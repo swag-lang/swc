@@ -277,7 +277,7 @@ namespace
 
 Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
 {
-    if (!context.builder || !context.instructions || !context.operands || !context.encoder || !context.sanitizerFunction)
+    if (!context.encoder || !context.sanitizerFunction)
         return Result::Continue;
     if (!context.builder->backendBuildCfg().runsCostlyOptimizations())
         return Result::Continue;

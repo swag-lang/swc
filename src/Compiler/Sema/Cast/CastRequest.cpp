@@ -1,5 +1,7 @@
 #include "pch.h"
 #include "Compiler/Sema/Cast/CastRequest.h"
+#include "Compiler/Sema/Constant/ConstantManager.h"
+#include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -39,6 +41,11 @@ void CastRequest::setConstantFoldingSrc(ConstantRef v)
 void CastRequest::setConstantFoldingResult(ConstantRef v)
 {
     outConstRef = v;
+}
+
+void CastRequest::setConstantFoldingResult(Sema& sema, const ConstantValue& value)
+{
+    outConstRef = sema.cstMgr().addConstant(sema.ctx(), value);
 }
 
 SWC_END_NAMESPACE();

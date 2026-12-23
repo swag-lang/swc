@@ -6,6 +6,7 @@
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Support/Core/Utf8Helper.h"
 #include "Support/Math/Hash.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -1275,25 +1276,11 @@ uint64_t TypeInfo::sizeOf(TaskContext& ctx) const
         case TypeInfoKind::AggregateStruct:
         case TypeInfoKind::AggregateArray:
         {
-            uint64_t size  = 0;
-            uint32_t align = 1;
-
+            AggregateLayout layout;
             for (const TypeRef tr : payloadAggregate_.types)
-            {
-                const TypeInfo& ty = ctx.typeMgr().get(tr);
-                const uint64_t  s  = ty.sizeOf(ctx);
-                if (!s)
-                    continue;
+                layout.place(ctx, ctx.typeMgr().get(tr));
 
-                const uint32_t a = std::max<uint32_t>(ty.alignOf(ctx), 1);
-
-                align = std::max(align, a);
-                size  = ((size + static_cast<uint64_t>(a) - 1) / static_cast<uint64_t>(a)) * static_cast<uint64_t>(a);
-                size += s;
-            }
-
-            size = ((size + static_cast<uint64_t>(align) - 1) / static_cast<uint64_t>(align)) * static_cast<uint64_t>(align);
-            return size;
+            return Math::alignUpU64(layout.size, layout.align);
         }
 
         default:
@@ -1622,6 +1609,19 @@ TypeInfo::TypeInfo(TypeInfoKind kind, TypeInfoFlags flags) :
     kind_(kind),
     flags_(flags)
 {
+}
+
+AggregateLayout::Field AggregateLayout::place(TaskContext& ctx, const TypeInfo& fieldType)
+{
+    const uint64_t fieldSize = fieldType.sizeOf(ctx);
+    if (!fieldSize)
+        return {.offset = size};
+
+    const uint32_t fieldAlign = std::max<uint32_t>(fieldType.alignOf(ctx), 1);
+    const uint64_t offset     = Math::alignUpU64(size, fieldAlign);
+    size                      = offset + fieldSize;
+    align                     = std::max(align, fieldAlign);
+    return {.offset = offset, .size = fieldSize};
 }
 
 SWC_END_NAMESPACE();

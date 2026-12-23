@@ -633,7 +633,7 @@ namespace
             for (uint32_t depth = 0; depth < MicroOptimizationLimits::StrengthReduction::K_MAX_TEST_COPY_DEPTH && tested.valid(); ++depth)
             {
                 outTests.push_back({.valueId = tested.valueId, .proven = proven, .bits = bits});
-                if (tested.isPhi || !tested.inst || tested.inst->op != MicroInstrOpcode::LoadRegReg)
+                if (!tested.isInstruction(MicroInstrOpcode::LoadRegReg))
                     break;
                 const MicroInstrOperand* copyOps = tested.inst->ops(operands);
                 if (!copyOps || getNumBits(copyOps[2].opBits) < getNumBits(bits) || !copyOps[1].reg.isVirtualInt())
@@ -656,7 +656,7 @@ namespace
                     return true;
             }
 
-            if (reach.isPhi || !reach.inst)
+            if (!reach.isInstruction())
                 return false;
             const MicroInstrOperand* defOps = reach.inst->ops(operands);
             if (!defOps)
@@ -853,7 +853,7 @@ namespace
                 if (const auto* range = ranges_.find(value.valueId);
                     range && (range->bits == bits || (bits == MicroOpBits::B32 && range->bits == MicroOpBits::B64 && range->upper <= (getBitsMask(MicroOpBits::B32) >> 1))))
                     return range->upper;
-                if (value.isPhi || !value.inst || value.inst->op != MicroInstrOpcode::LoadRegReg)
+                if (!value.isInstruction(MicroInstrOpcode::LoadRegReg))
                     break;
                 // A copy at least as wide as the read forwards the bits read.
                 const auto* copy = value.inst->ops(*context_->operands);
@@ -867,17 +867,14 @@ namespace
     private:
         std::optional<uint64_t> seedValue(uint32_t valueId, MicroOpBits bits) const
         {
-            const auto* value = ssa_->valueInfo(valueId);
-            if (!value || value->isPhi())
-                return {};
-            const auto* inst = context_->instructions->ptr(value->instRef);
-            const auto* ops  = inst ? inst->ops(*context_->operands) : nullptr;
-            if (!ops || (inst->op != MicroInstrOpcode::ClearReg && inst->op != MicroInstrOpcode::LoadRegImm))
+            const auto  def = ssa_->definition(valueId);
+            const auto* ops = def.isInstruction() ? def.inst->ops(*context_->operands) : nullptr;
+            if (!ops || (def.inst->op != MicroInstrOpcode::ClearReg && def.inst->op != MicroInstrOpcode::LoadRegImm))
                 return {};
             const MicroOpBits writeBits = ops[1].opBits;
             if (writeBits != MicroOpBits::B32 && writeBits != MicroOpBits::B64)
                 return {};
-            if (inst->op == MicroInstrOpcode::ClearReg)
+            if (def.inst->op == MicroInstrOpcode::ClearReg)
                 return 0;
             if (ops[2].hasWideImmediateValue())
                 return {};
@@ -1088,25 +1085,23 @@ namespace
         {
             for (uint32_t depth = 0; depth < MicroOptimizationLimits::StrengthReduction::K_MAX_VALUE_COPY_DEPTH; ++depth)
             {
-                const auto* value = ssa_.valueInfo(id);
-                const auto* inst  = value && !value->isPhi() ? context_.instructions->ptr(value->instRef) : nullptr;
-                const auto* ops   = inst ? inst->ops(*context_.operands) : nullptr;
-                if (!ops || inst->op != MicroInstrOpcode::LoadRegReg || getNumBits(ops[2].opBits) < getNumBits(bits))
+                const auto  def = ssa_.definition(id);
+                const auto* ops = def.isInstruction() ? def.inst->ops(*context_.operands) : nullptr;
+                if (!ops || def.inst->op != MicroInstrOpcode::LoadRegReg || getNumBits(ops[2].opBits) < getNumBits(bits))
                     break;
-                id = ssa_.reachingValueId(ops[1].reg, value->instRef);
+                id = ssa_.reachingValueId(ops[1].reg, def.instRef);
             }
             return id;
         }
         std::optional<int64_t> literal(uint32_t id, MicroOpBits bits) const
         {
-            id                = canonical(id, bits);
-            const auto* value = ssa_.valueInfo(id);
-            const auto* inst  = value && !value->isPhi() ? context_.instructions->ptr(value->instRef) : nullptr;
-            const auto* ops   = inst ? inst->ops(*context_.operands) : nullptr;
-            if (!ops || (inst->op != MicroInstrOpcode::ClearReg && inst->op != MicroInstrOpcode::LoadRegImm) ||
+            id              = canonical(id, bits);
+            const auto  def = ssa_.definition(id);
+            const auto* ops = def.isInstruction() ? def.inst->ops(*context_.operands) : nullptr;
+            if (!ops || (def.inst->op != MicroInstrOpcode::ClearReg && def.inst->op != MicroInstrOpcode::LoadRegImm) ||
                 (ops[1].opBits != bits && !(ops[1].opBits == MicroOpBits::B32 && bits == MicroOpBits::B64)))
                 return {};
-            if (inst->op == MicroInstrOpcode::ClearReg)
+            if (def.inst->op == MicroInstrOpcode::ClearReg)
                 return 0;
             if (ops[2].hasWideImmediateValue())
                 return {};
@@ -1404,24 +1399,23 @@ namespace
                 step = 0;
                 return true;
             }
-            const auto* value = ssa_.valueInfo(id);
-            const auto* inst  = value && !value->isPhi() ? context_.instructions->ptr(value->instRef) : nullptr;
-            const auto* ops   = inst ? inst->ops(*context_.operands) : nullptr;
+            const auto  def = ssa_.definition(id);
+            const auto* ops = def.isInstruction() ? def.inst->ops(*context_.operands) : nullptr;
             if (!ops)
                 return false;
-            if (inst->op == MicroInstrOpcode::OpBinaryRegImm && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add && !ops[3].hasWideImmediateValue())
+            if (def.inst->op == MicroInstrOpcode::OpBinaryRegImm && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add && !ops[3].hasWideImmediateValue())
             {
-                base = canonical(ssa_.reachingValueId(ops[0].reg, value->instRef), bits);
+                base = canonical(ssa_.reachingValueId(ops[0].reg, def.instRef), bits);
                 step = ops[3].valueU64 & getBitsMask(bits);
             }
-            else if (inst->op == MicroInstrOpcode::LoadAddrRegMem && ops[2].opBits == bits)
+            else if (def.inst->op == MicroInstrOpcode::LoadAddrRegMem && ops[2].opBits == bits)
             {
-                base = canonical(ssa_.reachingValueId(ops[1].reg, value->instRef), bits);
+                base = canonical(ssa_.reachingValueId(ops[1].reg, def.instRef), bits);
                 step = ops[3].valueU64;
             }
-            else if (inst->op == MicroInstrOpcode::OpUnaryReg && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add)
+            else if (def.inst->op == MicroInstrOpcode::OpUnaryReg && ops[1].opBits == bits && ops[2].microOp == MicroOp::Add)
             {
-                base = canonical(ssa_.reachingValueId(ops[0].reg, value->instRef), bits);
+                base = canonical(ssa_.reachingValueId(ops[0].reg, def.instRef), bits);
                 step = 1;
             }
             else
@@ -1681,7 +1675,7 @@ namespace
             if (immediate != 0 && ((immediate >> (getNumBits(ops[1].opBits) - 1)) & 1) == 0)
                 candidates.push_back(it.current);
         }
-        if (candidates.empty() || !context.builder)
+        if (candidates.empty())
             return false;
 
         const MicroSsaState* ssa = MicroSsaState::ensureFor(context, ssaScratch);

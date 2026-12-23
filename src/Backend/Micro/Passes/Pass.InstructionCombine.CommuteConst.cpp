@@ -39,12 +39,7 @@ namespace InstructionCombine
 
     bool tryFoldConstantLhs(Context& ctx, MicroInstrRef binRef, const MicroInstr& binInst)
     {
-        if (ctx.isClaimed(binRef) || !ctx.ssa)
-            return false;
-
         const MicroInstrOperand* binOps = binInst.ops(*ctx.operands);
-        if (!binOps)
-            return false;
 
         const MicroReg    dst     = binOps[0].reg;
         const MicroReg    src     = binOps[1].reg;
@@ -110,12 +105,10 @@ namespace InstructionCombine
     //     OpBinaryRegRegReg d, k, c, fmul  ->   OpBinaryRegRegReg d, c, k, fmul
     bool tryCommuteFloatConstantLhs(Context& ctx, const MicroInstrRef binRef, const MicroInstr& binInst)
     {
-        if (ctx.isClaimed(binRef) || !ctx.ssa || binInst.numOperands < 5)
+        if (binInst.numOperands < 5)
             return false;
 
         const MicroInstrOperand* binOps = binInst.ops(*ctx.operands);
-        if (!binOps)
-            return false;
 
         const MicroOpBits bits = binOps[3].opBits;
         if (bits != MicroOpBits::B32 && bits != MicroOpBits::B64)

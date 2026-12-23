@@ -3,13 +3,6 @@
 
 using Core, Core.Errors, Pixel
 
-// One picture decoded and waiting for its turn to be shown.
-private struct Picture
-{
-    time:   s64     // Stream time, which is the order pictures are shown in.
-    planes: PlanarFrame
-}
-
 // One reference waits while the following B pictures are emitted.
 private const HeldPictures = 2_u64
 
@@ -26,9 +19,7 @@ struct Stream
     sampleAtRank:   Array!{u32}             // Sample of each display rank, by container time.
     payload:        Array!{u8}
     prefix:         Array!{u8}     // Bytes the container took off the front of every stored frame.
-    queue:          [HeldPictures] Picture
-    queued:         u64
-    emitRank:       u64      // Display rank of the next picture the queue gives up.
+    queue:          PictureQueue!{HeldPictures}
     nextRank:       u64      // Display rank the next call returns.
     nextDecode:     u64      // Decoding-order sample the decoder is about to read.
     startTime:      s64      // Pictures before this sync point need references outside the window.
@@ -66,20 +57,7 @@ impl Stream
     mtd rebuildOrder()
     {
         .sampleAtRank.clear()
-        .sampleAtRank.reserve(.frames.count)
-
-        // A stable insertion by presentation time: the tables are short, and equal times must
-        // keep the order the container stated.
-        for index in .frames.count
-        {
-            var at = .sampleAtRank.count
-            while at > 0 and .frames[cast(u64, .sampleAtRank[at - 1])].presentationTime > .frames[index].presentationTime
-            {
-                at -= 1
-            }
-
-            .sampleAtRank.insertAt(at, cast(u32, index))
-        }
+        rankByTime(ref .sampleAtRank, .frames.toSlice())
     }
 
     // Installs a window and starts over from its first picture.
@@ -90,7 +68,7 @@ impl Stream
         .nextRank       = 0
         .nextDecode     = 0
         .started        = false
-        .queued         = 0
+        .queue.count    = 0
         .maxEmittedTime = 0
         .hasEmittedTime = false
         .decoder.reset()
@@ -128,33 +106,10 @@ impl Stream
         .rebuildOrder()
     }
 
-    mtd const presentationTimeAtRank(rank: u64)->s64
-    {
-        if rank >= .sampleAtRank.count
-        {
-            return 0
-        }
-
-        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
-    }
-
     mtd const isSyncRank(rank: u64)->bool
     {
         let sample = cast(u64, .sampleAtRank[rank])
         return sample < .frames.count and .frames[sample].isSync
-    }
-
-    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
-    // Returns the stream length when no sync sample remains past `rank`.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var scan = rank
-        while scan < .sampleAtRank.count and not .isSyncRank(scan)
-        {
-            scan += 1
-        }
-
-        return Math.min(scan, .sampleAtRank.count)
     }
 
     // Returns the last display rank at or before `rank` whose sample starts a clean decode,
@@ -175,32 +130,10 @@ impl Stream
         return scan
     }
 
-    // Positions the stream so the next decoded picture has display rank `rank`.
-    mtd seekTo(rank: u64)
-    {
-        if rank == .nextRank
-        {
-            return
-        }
-
-        .nextRank = rank
-        .started  = false
-    }
-
-    mtd releasePending()
-    {
-        .queued  = 0
-        .started = false
-        for ref picture in .queue
-        {
-            picture.planes = {}
-        }
-    }
-
     // Reads samples until enough pictures are held to know which of them comes first.
     mtd fill(source: *ByteSource) fail
     {
-        while .queued < 2 and .nextDecode < .frames.count
+        while .queue.count < 2 and .nextDecode < .frames.count
         {
             let entry = .frames[.nextDecode]
             .nextDecode += 1
@@ -214,43 +147,79 @@ impl Stream
 
             try readStoredFrame(source, entry, .prefix.toSlice(), ref .payload)
 
-            try .decoder.decode(.payload.toSlice(), ref .queue[.queued].planes)
-            .queue[.queued].time = entry.presentationTime
-            .queued += 1
+            try .decoder.decode(.payload.toSlice(), .queue.free())
+            .queue.push(entry.presentationTime)
         }
     }
+}
 
-    // Which held picture is shown first.
-    mtd const earliest()->u64
+internal impl IPictureTrack for Stream
+{
+    mtd impl replace(frames, _: [..] const SampleEntry) fail
     {
-        var at = 0_u64
-        for index in .queued where .queue[index].time < .queue[at].time
-        {
-            at = index
-        }
-
-        return at
+        var owned: Array!{SampleEntry}
+        owned.add(frames)
+        try .replaceFrames(#move owned)
     }
 
-    // Gives up one held picture, either to the caller or to the floor.
-    mtd release(at: u64, target: maybe *PlanarFrame)
+    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+
+    mtd const impl frameCount()->u64 => .sampleAtRank.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
+
+    mtd const impl presentationTimeAtRank(rank: u64)->s64
     {
-        if let output = target
+        if rank >= .sampleAtRank.count
         {
-            Core.swap(output, ref .queue[at].planes)
+            return 0
         }
 
-        .queued -= 1
-        if at != .queued
-        {
-            Core.swap(ref .queue[at], ref .queue[.queued])
-        }
-
-        .emitRank += 1
+        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
     }
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
+    // Returns the stream length when no sync sample remains past `rank`.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .sampleAtRank.count and not .isSyncRank(scan)
+        {
+            scan += 1
+        }
+
+        return Math.min(scan, .sampleAtRank.count)
+    }
+
+    // Positions the stream so the next decoded picture has display rank `rank`.
+    mtd impl seekTo(rank: u64)
+    {
+        if rank == .nextRank
+        {
+            return
+        }
+
+        .nextRank = rank
+        .started  = false
+    }
+
+    mtd impl releasePending()
+    {
+        .queue.count = 0
+        .started     = false
+        for ref picture in .queue.pictures
+        {
+            deref picture = {}
+        }
+    }
+}
+
+internal impl IPictureDecoder for Stream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height}
 
     // Decodes forward until the picture of the current rank is reconstructed.
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         if .nextRank >= .sampleAtRank.count
         {
@@ -258,29 +227,32 @@ impl Stream
         }
 
         // A picture that is not a clean decode point needs everything back to the last one.
-        if not .started or .emitRank > .nextRank
+        if not .started or .queue.firstRank > .nextRank
         {
             .decoder.reset()
-            .queued     = 0
-            .emitRank   = .decodeStartRank(.nextRank)
-            .nextDecode = cast(u64, .sampleAtRank[.emitRank])
+            .queue.restart(.decodeStartRank(.nextRank))
+            .nextDecode = cast(u64, .sampleAtRank[.queue.firstRank])
             .startTime  = .frames[.nextDecode].presentationTime
-            .started    = true
         }
 
         while true
         {
+            // A sample that fails may have changed the reference pictures first, and has no
+            // picture to keep the display ranks of the ones after it.
+            .started = false
             try .fill(source)
-            if not .queued
+            if not .queue.count
             {
                 fail InvalidFormatError{"RealVideo stream ends before the picture asked for"}
             }
 
-            let at = .earliest()
-            if .emitRank == .nextRank
+            .started = true
+
+            let at = .queue.earliest()
+            if .queue.firstRank == .nextRank
             {
-                let emittedTime = .queue[at].time
-                .release(at, target)
+                let emittedTime = .queue.times[at]
+                .queue.remove(at, target)
                 if .hasEmittedTime
                 {
                     .maxEmittedTime = Math.max(.maxEmittedTime, emittedTime)
@@ -297,15 +269,9 @@ impl Stream
 
             // A picture shown before the one asked for is decoded for what it anchors, not for
             // itself.
-            .release(at, null)
+            .queue.remove(at)
         }
     }
 
-    // Decodes the picture of the current rank and converts it to packed colour.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
-    {
-        var planes: PlanarFrame
-        try .decodeNextPlanes(source, ref planes)
-        planes.view().convertToRgb(target)
-    }
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }
 }

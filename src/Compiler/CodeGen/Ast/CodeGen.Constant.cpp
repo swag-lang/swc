@@ -20,6 +20,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Main/Command/CommandLine.h"
 #include "Support/Core/DataSegment.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -32,13 +33,6 @@ namespace
         TypeRef    typeRef  = TypeRef::invalid();
         uint32_t   offset   = 0;
     };
-
-    uint64_t alignUpTo(uint64_t value, uint32_t alignment)
-    {
-        SWC_ASSERT(alignment != 0);
-        const uint64_t align = alignment;
-        return ((value + align - 1) / align) * align;
-    }
 
     AstNodeRef codeGenErrorNodeRef(CodeGen& codeGen)
     {
@@ -204,33 +198,17 @@ namespace
 
             outLayout.reserve(elementRefs.size());
 
-            uint32_t maxAlignment = 1;
-            uint64_t offset       = 0;
+            AggregateLayout aggregateLayout;
             for (size_t i = 0; i < elementRefs.size(); ++i)
             {
-                const TypeRef   elementTypeRef = elementTypes[i];
-                const TypeInfo& elementType    = codeGen.typeMgr().get(elementTypeRef);
-                uint32_t        alignment      = elementType.alignOf(codeGen.ctx());
-                if (!alignment)
-                    alignment = 1;
-
-                const uint64_t elementSize = elementType.sizeOf(codeGen.ctx());
-                if (!elementSize)
-                    continue;
-
-                SWC_ASSERT(elementSize <= std::numeric_limits<uint32_t>::max());
-                offset        = alignUpTo(offset, alignment);
-                auto& elem    = outLayout.emplace_back();
-                elem.valueRef = elementRefs[i];
-                elem.typeRef  = elementTypeRef;
-                elem.offset   = static_cast<uint32_t>(offset);
-                offset += elementSize;
-                maxAlignment = std::max(maxAlignment, alignment);
+                const auto field = aggregateLayout.place(codeGen.ctx(), codeGen.typeMgr().get(elementTypes[i]));
+                if (field.size)
+                    outLayout.push_back({.valueRef = elementRefs[i], .typeRef = elementTypes[i], .offset = static_cast<uint32_t>(field.offset)});
             }
 
-            offset = alignUpTo(offset, maxAlignment);
-            SWC_ASSERT(offset <= std::numeric_limits<uint32_t>::max());
-            outTotalSize = static_cast<uint32_t>(offset);
+            const uint64_t totalSize = Math::alignUpU64(aggregateLayout.size, aggregateLayout.align);
+            SWC_ASSERT(totalSize <= std::numeric_limits<uint32_t>::max());
+            outTotalSize = static_cast<uint32_t>(totalSize);
             return true;
         }
 

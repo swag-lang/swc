@@ -659,4 +659,20 @@ struct TypeInfoHash
     size_t operator()(const TypeInfo& t) const noexcept { return t.hash(); }
 };
 
+// The memory layout of an aggregate, found by placing its fields in order. A field without storage
+// sits where the previous one ended and imposes no alignment.
+struct AggregateLayout
+{
+    struct Field
+    {
+        uint64_t offset = 0;
+        uint64_t size   = 0;
+    };
+
+    uint64_t size  = 0;
+    uint32_t align = 1;
+
+    Field place(TaskContext& ctx, const TypeInfo& fieldType);
+};
+
 SWC_END_NAMESPACE();

@@ -1,29 +1,5 @@
 #global private
 
-func aesGcmHexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func aesGcmHexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, (aesGcmHexDigit(text[index]) << 4) | aesGcmHexDigit(text[index + 1])))
-        index += 2
-    }
-
-    return result
-}
-
 #test
 {
     // Carry-less GHASH agrees with the portable multiply across a chained sequence of blocks.
@@ -63,7 +39,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     var nonce: [12] u8
     var tag:   [16] u8
     var empty: Array!{u8}
-    let expected = aesGcmHexBytes("58e2fccefa7e3061367f1d57a4e7455a")
+    let expected = hexBytes("58e2fccefa7e3061367f1d57a4e7455a")
     expect Crypto.aesGcmEncrypt(key, nonce, "", "", empty.toSlice(), tag)
     Swag.require(Crypto.constantTimeEqual(tag, expected.toSlice()))
 }
@@ -74,10 +50,10 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     var nonce: [12] u8
     var tag:   [16] u8
     var empty: Array!{u8}
-    let expected192 = aesGcmHexBytes("cd33b28ac773f74ba00ed1f312572435")
-    let expected256 = aesGcmHexBytes("530f8afbc74536b9a963b4f1c4cb738b")
-    let key192      = aesGcmHexBytes("000000000000000000000000000000000000000000000000")
-    let key256      = aesGcmHexBytes("0000000000000000000000000000000000000000000000000000000000000000")
+    let expected192 = hexBytes("cd33b28ac773f74ba00ed1f312572435")
+    let expected256 = hexBytes("530f8afbc74536b9a963b4f1c4cb738b")
+    let key192      = hexBytes("000000000000000000000000000000000000000000000000")
+    let key256      = hexBytes("0000000000000000000000000000000000000000000000000000000000000000")
     expect Crypto.aesGcmEncrypt(key192.toSlice(), nonce, "", "", empty.toSlice(), tag)
     Swag.require(Crypto.constantTimeEqual(tag, expected192.toSlice()))
     expect Crypto.aesGcmEncrypt(key256.toSlice(), nonce, "", "", empty.toSlice(), tag)
@@ -92,8 +68,8 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     var plaintext:  [16] u8
     var ciphertext: [16] u8
     var tag:        [16] u8
-    let expectedCiphertext = aesGcmHexBytes("0388dace60b6a392f328c2b971b2fe78")
-    let expectedTag        = aesGcmHexBytes("ab6e47d42cec13bdf53a67b21257bddf")
+    let expectedCiphertext = hexBytes("0388dace60b6a392f328c2b971b2fe78")
+    let expectedTag        = hexBytes("ab6e47d42cec13bdf53a67b21257bddf")
     expect Crypto.aesGcmEncrypt(key, nonce, "", plaintext, ciphertext, tag)
     Swag.require(Crypto.constantTimeEqual(ciphertext, expectedCiphertext.toSlice()))
     Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
@@ -110,7 +86,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     var nonce: [12] u8
     var block: [16] u8
     var tag:   [16] u8
-    let expectedCiphertext = aesGcmHexBytes("0388dace60b6a392f328c2b971b2fe78")
+    let expectedCiphertext = hexBytes("0388dace60b6a392f328c2b971b2fe78")
     expect Crypto.aesGcmEncrypt(key, nonce, "", block, block, tag)
     Swag.require(Crypto.constantTimeEqual(block, expectedCiphertext.toSlice()))
     expect Crypto.aesGcmDecrypt(key, nonce, "", block, tag, block)
@@ -121,12 +97,12 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 #test
 {
     // NIST SP 800-38D, Test Case 3 exercises partial final blocks and authenticated data.
-    let key                = aesGcmHexBytes("feffe9928665731c6d6a8f9467308308")
-    let nonce              = aesGcmHexBytes("cafebabefacedbaddecaf888")
-    var aad                = aesGcmHexBytes("feedfacedeadbeeffeedfacedeadbeefabaddad2")
-    let plaintext          = aesGcmHexBytes("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39")
-    let expectedCiphertext = aesGcmHexBytes("42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091")
-    let expectedTag        = aesGcmHexBytes("5bc94fbc3221a5db94fae95ae7121a47")
+    let key                = hexBytes("feffe9928665731c6d6a8f9467308308")
+    let nonce              = hexBytes("cafebabefacedbaddecaf888")
+    var aad                = hexBytes("feedfacedeadbeeffeedfacedeadbeefabaddad2")
+    let plaintext          = hexBytes("d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a721c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39")
+    let expectedCiphertext = hexBytes("42831ec2217774244b7221b784d0d49ce3aa212f2c02a4e035c17e2329aca12e21d514b25466931c7d8f6a5aac84aa051ba30b396a0aac973d58e091")
+    let expectedTag        = hexBytes("5bc94fbc3221a5db94fae95ae7121a47")
     var ciphertext: Array!{u8}
     ciphertext.resize(plaintext.count)
     var tag: [16] u8
@@ -224,7 +200,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 
     let plaintext = textBytes
 
-    let expectedTag = aesGcmHexBytes("983a075befb90a3d32e4f3e97a165225")
+    let expectedTag = hexBytes("983a075befb90a3d32e4f3e97a165225")
     var tag: [16] u8
     expect Crypto.aesGcmEncrypt(key, nonce, aad, message, message, tag)
     Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
@@ -258,7 +234,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
     }
 
     // Independently computed with OpenSSL 4.1.0.
-    let expectedTag = aesGcmHexBytes("d89ee607471cf6690b2b509edcb4f05a")
+    let expectedTag = hexBytes("d89ee607471cf6690b2b509edcb4f05a")
     var tag: [16] u8
     expect Crypto.aesGcmEncrypt(Key, Nonce, aad, payload, payload, tag)
     Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
@@ -297,7 +273,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
         payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
     }
 
-    let expectedTag = aesGcmHexBytes("09d520dfdb5b40ebe637248970d70393")
+    let expectedTag = hexBytes("09d520dfdb5b40ebe637248970d70393")
     var tag: [Crypto.AesGcmTagSize] u8
     expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
     Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
@@ -343,7 +319,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
         payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
     }
 
-    let expectedTag = aesGcmHexBytes("f7834902e9d20b2a9fe851f3e65338eb")
+    let expectedTag = hexBytes("f7834902e9d20b2a9fe851f3e65338eb")
     var tag: [Crypto.AesGcmTagSize] u8
     expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
     Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
@@ -381,7 +357,7 @@ func aesGcmHexBytes(text: string)->Array!{u8}
         payload[index] = cast(u8, (index * 73 + 11) & 0xFF)
     }
 
-    let expectedTag = aesGcmHexBytes("831cfe49ecf831c96c2593414f65b39e")
+    let expectedTag = hexBytes("831cfe49ecf831c96c2593414f65b39e")
     var tag: [Crypto.AesGcmTagSize] u8
     expect Crypto.aesGcmEncrypt(Key, Nonce, aad.toSlice(), payload, payload, tag)
     Swag.require(Crypto.constantTimeEqual(tag, expectedTag.toSlice()))
@@ -407,10 +383,10 @@ func aesGcmHexBytes(text: string)->Array!{u8}
 #test
 {
     // OpenSSL AES-192-GCM with 96-bit nonce bytes and a partial counter group.
-    let key         = aesGcmHexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
-    let nonce       = aesGcmHexBytes("c0c1c2c3c4c5c6c7d8d9dadb")
+    let key         = hexBytes("000102030405060708090a0b0c0d0e0f1011121314151617")
+    let nonce       = hexBytes("c0c1c2c3c4c5c6c7d8d9dadb")
     let aad         = "wide counter test"
-    let expectedTag = aesGcmHexBytes("6d2371f51a205275fdc664d26a44e42d")
+    let expectedTag = hexBytes("6d2371f51a205275fdc664d26a44e42d")
     let expected: Hash.Sha256.Digest = [0xD1BD120B, 0xBF217991, 0x93B94A12, 0x63B551FA, 0x0627BF40, 0x9181AF45, 0xBA5589BD, 0x11B68E21]
     var storage:  [8211] u8
     storage[0]    = 0xA5

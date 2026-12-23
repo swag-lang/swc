@@ -60,13 +60,13 @@ public struct ScrollWnd
     isHotBarH:  bool     // Whether the pointer is over the horizontal track.
     isPressedH: bool     // Whether the horizontal thumb is being dragged.
 
-    isMoving:     bool     // Whether a thumb is being dragged with the left button.
-    isGrabbing:   bool     // Whether the content is being panned with the middle button.
-    correcMoving: f32      // Offset of the pointer inside the dragged thumb.
-    barWidthV:    f32      // Width reserved for the vertical bar.
-    barHeightH:   f32      // Height reserved for the horizontal bar.
-    balanceX:     f32      // Width borrowed from the parent's trailing padding.
-    balanceY:     f32      // Height borrowed from the parent's bottom padding.
+    isMoving:   bool     // Whether a thumb is being dragged with the left button.
+    isGrabbing: bool     // Whether the content is being panned with the middle button.
+    grabOffset: f32      // Offset of the pointer inside the dragged thumb.
+    barWidthV:  f32      // Width reserved for the vertical bar.
+    barHeightH: f32      // Height reserved for the horizontal bar.
+    balanceX:   f32      // Width borrowed from the parent's trailing padding.
+    balanceY:   f32      // Height borrowed from the parent's bottom padding.
 
     // A view can update its extent while it is being resized. Finish that one
     // resize before computing the bars from the resulting extent.
@@ -201,21 +201,7 @@ public impl IWnd for ScrollWnd
                 break
             }
 
-            if .isPressedV
-            {
-                let travel = Math.max(.view.position.height - .sizeBoxV, 1)
-                let f      = (pos.y - .correcMoving - .view.position.y) / travel *
-                             Math.max(.scrollSize.y - .view.position.height, 0)
-                .setScrollPos(.view.scrollPos.x, f)
-            }
-            else if .isPressedH
-            {
-                let travel = Math.max(.view.position.width - .sizeBoxH, 1)
-                let f      = (pos.x - .correcMoving - .view.position.x) / travel *
-                             Math.max(.scrollSize.x - .view.position.width, 0)
-                .setScrollPos(f, .view.scrollPos.y)
-            }
-
+            .dragThumbTo(pos)
             .invalidate()
 
         case .Pressed:
@@ -233,31 +219,25 @@ public impl IWnd for ScrollWnd
                 .isMoving = true
                 if .isHotV
                 {
-                    .isPressedV   = true
-                    .correcMoving = pos.y - .posBoxV
+                    .isPressedV = true
+                    .grabOffset = pos.y - .posBoxV
                 }
                 else if .isHotH
                 {
-                    .isPressedH   = true
-                    .correcMoving = pos.x - .posBoxH
+                    .isPressedH = true
+                    .grabOffset = pos.x - .posBoxH
                 }
                 else if .isHotBarV
                 {
-                    .correcMoving = 0
-                    .isPressedV   = true
-                    let travel = Math.max(.view.position.height - .sizeBoxV, 1)
-                    let f      = (pos.y - .view.position.y) / travel *
-                                 Math.max(.scrollSize.y - .view.position.height, 0)
-                    .setScrollPos(.view.scrollPos.x, f)
+                    .grabOffset = 0
+                    .isPressedV = true
+                    .dragThumbTo(pos)
                 }
                 else if .isHotBarH
                 {
-                    .correcMoving = 0
-                    .isPressedH   = true
-                    let travel = Math.max(.view.position.width - .sizeBoxH, 1)
-                    let f      = (pos.x - .view.position.x) / travel *
-                                 Math.max(.scrollSize.x - .view.position.width, 0)
-                    .setScrollPos(f, .view.scrollPos.y)
+                    .grabOffset = 0
+                    .isPressedH = true
+                    .dragThumbTo(pos)
                 }
 
                 .oldMouseCapture = .mouseCapture()
@@ -473,6 +453,24 @@ impl ScrollWnd
         {
             .animateBarExpansion(wasBarV, wasBarH)
             .invalidate()
+        }
+    }
+
+    // Scrolls so the pressed thumb keeps its grab offset under the pointer at `pos`.
+    mtd dragThumbTo(pos: Math.Point)
+    {
+        let view = .view.position
+        if .isPressedV
+        {
+            let travel = Math.max(view.height - .sizeBoxV, 1)
+            let f      = (pos.y - .grabOffset - view.y) / travel * Math.max(.scrollSize.y - view.height, 0)
+            .setScrollPos(.view.scrollPos.x, f)
+        }
+        else if .isPressedH
+        {
+            let travel = Math.max(view.width - .sizeBoxH, 1)
+            let f      = (pos.x - .grabOffset - view.x) / travel * Math.max(.scrollSize.x - view.width, 0)
+            .setScrollPos(f, .view.scrollPos.y)
         }
     }
 

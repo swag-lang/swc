@@ -260,8 +260,7 @@ void MicroRegisterAllocationPass::coalesceLocalCopies() const
             continue;
         if (!dstReg.isSameClass(srcReg))
             continue;
-        if (context_->builder &&
-            (context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg)))
+        if ((context_->builder->shouldPreserveVirtualCopy(dstReg) || context_->builder->shouldPreserveVirtualCopy(srcReg)))
             continue;
         // A partial integer copy does not make the registers equal: a 32-bit
         // move clears the upper half of the destination, a narrower one keeps
@@ -394,7 +393,7 @@ namespace
 // of the pass is stale.
 bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
 {
-    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+    if (!context_->isFirstAllocationSweep || !context_->builder->backendBuildCfg().optimizes())
         return false;
 
     const auto     instrRefs = controlFlowGraph_->instructionRefs();
@@ -502,7 +501,7 @@ bool MicroRegisterAllocationPass::commuteCopiesTowardDyingOperand() const
 // is stale.
 bool MicroRegisterAllocationPass::computeIntoCopyDestination() const
 {
-    if (!context_->isFirstAllocationSweep || !context_->builder || !context_->builder->backendBuildCfg().optimizes())
+    if (!context_->isFirstAllocationSweep || !context_->builder->backendBuildCfg().optimizes())
         return false;
 
     constexpr uint32_t   maxDistance = MicroOptimizationLimits::RegisterAllocation::K_COPY_DESTINATION_DISTANCE;
@@ -5032,7 +5031,7 @@ namespace
     bool foldLocalStackBaseIntoStackPointer(MicroPassContext& context)
     {
         const MicroReg base = context.debugStackBaseVirtualReg;
-        if (!base.isValid() || !base.isVirtual() || context.keepLocalStackBase || !context.instructions || !context.operands)
+        if (!base.isValid() || !base.isVirtual() || context.keepLocalStackBase)
             return false;
 
         MicroStorage&        storage  = *context.instructions;
@@ -5273,8 +5272,7 @@ Result MicroRegisterAllocationPass::run(MicroPassContext& context)
         if (!analyze())
             return Result::Continue;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+    context.observeBudget("register-join-rounds", rounds, K_MAX_JOIN_ROUNDS, stopped);
     setupPools();
 
     // The gated interval path replaces everything below when it

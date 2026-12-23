@@ -2,13 +2,7 @@
 
 using Swag, Core
 
-func ddsAddU32(result: *ConcatBuffer, value: u32)
-{
-    result.addNative(cast(u8, (value & 0xFF)))
-    result.addNative(cast(u8, ((value >> 8) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 16) & 0xFF)))
-    result.addNative(cast(u8, ((value >> 24) & 0xFF)))
-}
+func ddsAddU32(result: *ConcatBuffer, value: u32) => result.addLittleEndian(value)
 
 func ddsBc1Fixture(height: u32 = 4, hasAlpha = false)->ConcatBuffer
 {
@@ -842,10 +836,7 @@ func checkTextureWorkers(dxgiFormat, blockBytes, width, height: u32)
     var seed = 0x2545F491_u32
     for ref value in blocks
     {
-        seed        ^= seed << 13
-        seed        ^= seed >> 17
-        seed        ^= seed << 5
-        deref value = cast(u8, seed >> 24)
+        deref value = cast(u8, nextRandom(ref seed) >> 24)
     }
 
     let fixture = ddsDxgiBlockFixture(dxgiFormat, blocks.toSlice(), width, height).toArray()

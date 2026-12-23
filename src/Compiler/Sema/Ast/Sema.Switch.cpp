@@ -727,25 +727,11 @@ namespace
     // next case.
     bool caseMayFallThrough(Sema& sema, AstNodeRef bodyRef)
     {
-        SmallVector<AstNodeRef> stack;
-        stack.push_back(bodyRef);
-        while (!stack.empty())
-        {
-            const AstNodeRef nodeRef = stack.back();
-            stack.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
+        return !Ast::visit(sema.ast(), bodyRef, [](AstNodeRef, const AstNode& node) {
             if (node.is(AstNodeId::FallThroughStmt))
-                return true;
-            if (node.is(AstNodeId::SwitchStmt))
-                continue;
-
-            node.collectChildrenFromAst(stack, sema.ast());
-        }
-
-        return false;
+                return Ast::VisitResult::Stop;
+            return node.is(AstNodeId::SwitchStmt) ? Ast::VisitResult::Skip : Ast::VisitResult::Continue;
+        });
     }
 
     void pushTaggedCaseFact(Sema& sema, const AstSwitchCaseStmt& caseStmt, AstNodeRef childRef)

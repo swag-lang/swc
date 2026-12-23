@@ -119,20 +119,6 @@ private func aacTestSound51()->SoundFile fail
     Swag.require(Memory.compare(first, sparseSamples.buffer + IntoGap * 2, resumed.size) == 0)
 }
 
-private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channels, channel: u64, sampleRate, frequency: f64)->f64
-{
-    var real, imaginary: f64
-    for frame in frameCount
-    {
-        let angle = 2.0 * Math.ConstF64.Pi * frequency * cast(f64, frame) / sampleRate
-        let value = cast(f64, samples[(firstFrame + frame) * channels + channel])
-        real      += value * Math.cos(angle)
-        imaginary -= value * Math.sin(angle)
-    }
-
-    return real * real + imaginary * imaginary
-}
-
 // A short final AAC packet still decodes its full transform block, but only the
 // unpadded source frames reach sequential consumers and a seeked voice.
 #test
@@ -251,8 +237,8 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     }
 
     Swag.require(peak > 1_000)
-    Swag.require(aacTonePower(samples, 2_048, 2_048, 2, 0, 44_100, 440) > 10.0 * aacTonePower(samples, 2_048, 2_048, 2, 0, 44_100, 660))
-    Swag.require(aacTonePower(samples, 2_048, 2_048, 2, 1, 44_100, 660) > 10.0 * aacTonePower(samples, 2_048, 2_048, 2, 1, 44_100, 440))
+    Swag.require(audioTonePower(samples, 2_048, 2_048, 2, 0, 440, 44_100) > 10.0 * audioTonePower(samples, 2_048, 2_048, 2, 0, 660, 44_100))
+    Swag.require(audioTonePower(samples, 2_048, 2_048, 2, 1, 660, 44_100) > 10.0 * audioTonePower(samples, 2_048, 2_048, 2, 1, 440, 44_100))
 
     discard expect voice.seekSampleFrame(5 * 1024 + 256)
     let afterSeek = expect voice.readBuffer()
@@ -285,8 +271,8 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
             continue
         }
 
-        let wanted = aacTonePower(samples, 2_048, 2_048, 6, channel, 48_000, Frequencies[channel])
-        let other  = aacTonePower(samples, 2_048, 2_048, 6, channel, 48_000, Frequencies[(channel + 1) % 6])
+        let wanted = audioTonePower(samples, 2_048, 2_048, 6, channel, Frequencies[channel], 48_000)
+        let other  = audioTonePower(samples, 2_048, 2_048, 6, channel, Frequencies[(channel + 1) % 6], 48_000)
         Swag.require(wanted > 8.0 * other)
     }
 
@@ -346,7 +332,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
     defer destroyEngine()
     let voice = expect Voice.create(ref sound)
     discard expect voice.play()
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() == sound.sampleFrameCount())
     Swag.require(not cast(*NoSoundVoice, unwrap voice.handle).isPlaying)
     voice.destroy()
@@ -373,7 +359,7 @@ private func aacTonePower(samples: [*] const s16, firstFrame, frameCount, channe
 
     discard expect voice.play()
     Swag.require(voice.hasState(.PlayedOnce))
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() > 2 * 1024)
 }
 

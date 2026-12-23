@@ -7,29 +7,6 @@ const DngSensorIfd  = 208_u32
 const DngTopStrip   = 544_u32
 const DngLowerStrip = 512_u32
 
-func putDngPreviewInteger(bytes: [..] u8, offset, size: u64, value: u32, littleEndian: bool)
-{
-    for index in size
-    {
-        let shift = (littleEndian ? index : size - index - 1) * 8
-        bytes[offset + index] = cast(u8, (value >> shift) & 255)
-    }
-}
-
-func writeDngPreviewDirectory(bytes: [..] u8, offset: u64, entries: [..] const ([4] u32), littleEndian: bool)
-{
-    putDngPreviewInteger(bytes, offset, 2, cast(u32, entries.count), littleEndian)
-    for entry, index in entries
-    {
-        let field = offset + 2 + index * 12
-        putDngPreviewInteger(bytes, field, 2, entry[0], littleEndian)
-        putDngPreviewInteger(bytes, field + 2, 2, entry[1], littleEndian)
-        putDngPreviewInteger(bytes, field + 4, 4, entry[2], littleEndian)
-        let inlineShort = entry[1] == 3 and entry[2] == 1
-        putDngPreviewInteger(bytes, field + 8, inlineShort ? 2 : 4, entry[3], littleEndian)
-    }
-}
-
 func dngTiffPreviewFixture(littleEndian: bool, colorSpace = 2_u32, topStrip = DngTopStrip)->Array!{u8}
 {
     const BitsPerSample = 400_u32
@@ -41,8 +18,8 @@ func dngTiffPreviewFixture(littleEndian: bool, colorSpace = 2_u32, topStrip = Dn
     let bytes = result.toSlice()
     bytes[0] = littleEndian ? 0x49_u8 : 0x4D_u8
     bytes[1] = bytes[0]
-    putDngPreviewInteger(bytes, 2, 2, 42, littleEndian)
-    putDngPreviewInteger(bytes, 4, 4, DngPreviewIfd, littleEndian)
+    putTiffNumber(bytes, 2, 2, 42, littleEndian)
+    putTiffNumber(bytes, 4, 4, DngPreviewIfd, littleEndian)
     let version            = littleEndian ? 0x00000401_u32 : 0x01040000_u32
     let backwardVersion    = littleEndian ? 1_u32 : 0x01000000_u32
     let root: [16] [4] u32 = [[254, 4, 1, 1], [256, 4, 1, 3], [257, 4, 1, 2], [258, 3, 3, BitsPerSample],
@@ -50,7 +27,7 @@ func dngTiffPreviewFixture(littleEndian: bool, colorSpace = 2_u32, topStrip = Dn
                               [277, 3, 1, 3], [278, 4, 1, 1], [279, 4, 2, StripLengths], [284, 3, 1, 1],
                               [330, 4, 1, DngSensorIfd], [50706, 1, 4, version], [50707, 1, 4, backwardVersion],
                               [50970, 4, 1, colorSpace]]
-    writeDngPreviewDirectory(bytes, DngPreviewIfd, root, littleEndian)
+    putTiffDirectory(bytes, DngPreviewIfd, root, 0, littleEndian)
 
     // The full-resolution directory is a Bayer mosaic, so it cannot be selected as a rendered preview.
     let pattern = littleEndian ? 0x02010100_u32 : 0x00010102_u32
@@ -58,21 +35,21 @@ func dngTiffPreviewFixture(littleEndian: bool, colorSpace = 2_u32, topStrip = Dn
                                 [259, 3, 1, 1], [262, 3, 1, 32803], [273, 4, 1, SensorPixels], [277, 3, 1, 1],
                                 [278, 4, 1, 4], [279, 4, 1, 32], [33421, 3, 2, 0x00020002], [33422, 1, 4, pattern],
                                 [50717, 4, 1, 1023]]
-    writeDngPreviewDirectory(bytes, DngSensorIfd, sensor, littleEndian)
+    putTiffDirectory(bytes, DngSensorIfd, sensor, 0, littleEndian)
     for sample in 16
     {
-        putDngPreviewInteger(bytes, SensorPixels + sample * 2, 2, 16 + cast(u32, sample) * 56, littleEndian)
+        putTiffNumber(bytes, SensorPixels + sample * 2, 2, 16 + cast(u32, sample) * 56, littleEndian)
     }
 
     for channel in 3
     {
-        putDngPreviewInteger(bytes, BitsPerSample + channel * 2, 2, 8, littleEndian)
+        putTiffNumber(bytes, BitsPerSample + channel * 2, 2, 8, littleEndian)
     }
 
-    putDngPreviewInteger(bytes, StripOffsets, 4, topStrip, littleEndian)
-    putDngPreviewInteger(bytes, StripOffsets + 4, 4, DngLowerStrip, littleEndian)
-    putDngPreviewInteger(bytes, StripLengths, 4, 9, littleEndian)
-    putDngPreviewInteger(bytes, StripLengths + 4, 4, 9, littleEndian)
+    putTiffNumber(bytes, StripOffsets, 4, topStrip, littleEndian)
+    putTiffNumber(bytes, StripOffsets + 4, 4, DngLowerStrip, littleEndian)
+    putTiffNumber(bytes, StripLengths, 4, 9, littleEndian)
+    putTiffNumber(bytes, StripLengths + 4, 4, 9, littleEndian)
     const Top:   [9] u8 = [255, 0, 0, 0, 255, 0, 0, 0, 255]
     const Lower: [9] u8 = [255, 255, 0, 255, 0, 255, 0, 255, 255]
     Memory.copy(result.storage() + DngTopStrip, Top.buffer, Top.count)

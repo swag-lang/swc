@@ -946,9 +946,6 @@ namespace
 
 bool BranchSimplify::convertFloatStoreTriangles(MicroPassContext& context)
 {
-    if (!context.builder || !context.instructions || !context.operands)
-        return false;
-
     MicroStorage&              storage  = *context.instructions;
     const MicroOperandStorage& operands = *context.operands;
 

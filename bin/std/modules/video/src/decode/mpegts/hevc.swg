@@ -222,6 +222,6 @@ impl IPictureParser for HevcParser
             }
         }
 
-        try stream.openAnnexB(PictureHevc, config.toSlice(), #move frames, .sets.changes.toSlice())
+        try stream.openAnnexB(PictureKind.Hevc, config.toSlice(), #move frames, .sets.changes.toSlice())
     }
 }

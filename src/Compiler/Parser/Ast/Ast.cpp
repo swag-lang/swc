@@ -326,31 +326,4 @@ bool Ast::collectReachableNodePath(SmallVector<AstNodeRef>& outPath, const AstNo
     return collectReachableNodePathFromIndex(*reachableNodeIndex_, outPath, targetRef);
 }
 
-void Ast::visit(const Ast& ast, AstNodeRef root, const Visitor& f)
-{
-    SmallVector<AstNodeRef> stack;
-    stack.push_back(root);
-
-    while (!stack.empty())
-    {
-        const AstNodeRef nodeRef = stack.back();
-        stack.pop_back();
-        if (!nodeRef.isValid())
-            continue;
-
-        const AstNode&    node = ast.node(nodeRef);
-        const VisitResult res  = f(nodeRef, node);
-        if (res == VisitResult::Stop)
-            break;
-        if (res == VisitResult::Skip)
-            continue;
-
-        // Collectors append without touching pending siblings. Reverse only the new
-        // suffix so the LIFO walk still visits children in their declaration order.
-        const size_t firstChild = stack.size();
-        nodeIdInfos(node.id()).collectChildren(stack, ast, node);
-        std::reverse(stack.begin() + firstChild, stack.end());
-    }
-}
-
 SWC_END_NAMESPACE();

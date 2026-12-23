@@ -5,8 +5,9 @@ using Core, Pixel
 
 struct ThemeBackground
 {
-    color:   String
-    picture: SharedBytes
+    color:      String
+    picture:    SharedBytes     // The markup of a layer that covers the slide: a picture or a gradient.
+    simplified: bool            // The layer leaves out or only approximates part of the saved fill.
 }
 
 private struct ThemeBackgroundEntry
@@ -21,8 +22,9 @@ private struct ThemeBackgroundEntry
 // Several slides can refer to the same master bitmap. Share its immutable rendered markup.
 struct ThemeBackgroundCache
 {
-    private entries: Array!{ThemeBackgroundEntry}
-    private bytes:   u64
+    private entries:     Array!{ThemeBackgroundEntry}
+    private bytes:       u64
+    private directBytes: u64
 }
 
 impl ThemeBackgroundCache
@@ -54,6 +56,217 @@ impl ThemeBackgroundCache
         .entries.add(ThemeBackgroundEntry{part, index, placeholder, map, next})
         return next
     }
+
+    // Reads the `bgPr` element that `part` states itself. Slides that repeat one picture share its markup.
+    mtd resolveDirect(parts: *const Package.PartReader, part, source: string, size: Math.Vector2, theme: *const SlideTheme)->ThemeBackground
+    {
+        let fill = directFill(source)
+        switch fill.kind
+        {
+        case "noFill":
+            return {}
+
+        case "solidFill":
+            let color = theme.transformedColor(fill.source, linearTintShade: true)
+            return {color: color, simplified: color.isEmpty()}
+
+        case "gradFill":
+            let gradient = readDrawingGradient(fill.source, theme)
+            if gradient.css.isEmpty()
+            {
+                return {simplified: true}
+            }
+
+            return {picture: sharedMarkup(Format.toString("<div style=\"position:absolute;left:0;top:0;width:100vw;height:100vh;background:%;pointer-events:none\"></div>", gradient.css)),
+                    simplified: gradient.approximate}
+
+        case "blipFill":
+            break
+
+        default:
+            return {simplified: true}
+        }
+
+        var shape  = directPicture(fill.source, size, theme)
+        var images = catch slideImageCatalog(parts, part) orelse Package.ImageCatalog{}
+        var key: String
+        for ref link in images.links where link.id == shape.blipId
+        {
+            // The relationship name can differ between slides that repeat the same picture.
+            key = fill.source
+            key.replace(shape.blipId, link.path)
+            break
+        }
+
+        if key.isEmpty()
+        {
+            return {simplified: true}
+        }
+
+        for ref entry in .entries where entry.part.isEmpty() and entry.placeholder == key
+        {
+            return entry.fill
+        }
+
+        const MaxBytes = 32 * 1024 * 1024_u64
+        let html = directPictureHtml(ref shape, ref images)
+        if html.isEmpty() or .directBytes + html.count > MaxBytes
+        {
+            return {simplified: true}
+        }
+
+        .directBytes += html.count
+        let result = ThemeBackground{picture: sharedMarkup(html), simplified: hasPictureEffects(fill.source)}
+        .entries.add(ThemeBackgroundEntry{placeholder: key, fill: result})
+        return result
+    }
+}
+
+// The fill that a `bgPr` element holds, from its content to its closing tag.
+private struct DirectFill
+{
+    kind:   string = ""
+    source: string = ""
+}
+
+private func directFill(source: string)->DirectFill
+{
+    var result: #returntype
+    var scan    = Package.Scanner.create(source)
+    var token:  Package.Token
+    var depth   = 0_u32
+    var content = 0_u64
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            if depth == 1
+            {
+                for name in ["noFill", "solidFill", "gradFill", "blipFill"] where token.isElement(name)
+                {
+                    result.kind = name
+                }
+
+                content = scan.offset
+                if token.empty
+                {
+                    return result
+                }
+            }
+
+            depth += token.empty ? 0 : 1
+        }
+        else if token.kind == .End
+        {
+            depth -= 1
+            if depth == 1
+            {
+                result.source = source[content until scan.offset]
+                return result
+            }
+        }
+    }
+
+    return result
+}
+
+// Whether the picture carries an effect that the background leaves out, such as a duotone or a brightness.
+private func hasPictureEffects(source: string)->bool
+{
+    var scan  = Package.Scanner.create(source)
+    var token: Package.Token
+    var depth = 0_u32
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            if depth == 1 and
+               not token.isElement("extLst") and
+               not token.isElement("alphaModFix") and
+               not token.isElement("stretch") and
+               not token.isElement("fillRect") and
+               (not token.isElement("lum") or token.attribute("bright") or token.attribute("contrast"))
+            {
+                return true
+            }
+
+            depth += token.empty ? 0 : 1
+        }
+        else if token.kind == .End
+        {
+            // The content of the fill ends with the closing tag of the fill itself.
+            if not depth
+            {
+                break
+            }
+
+            depth -= 1
+        }
+    }
+
+    return false
+}
+
+// Reads the picture fill as a picture that covers the slide.
+private func directPicture(source: string, size: Math.Vector2, theme: *const SlideTheme)->SlideShape
+{
+    let markup = Format.toString("<p:pic><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"%{f0}\" cy=\"%{f0}\"/></a:xfrm></p:spPr><a:blipFill>%</p:pic>",
+                                 size.x * 9525,
+                                 size.y * 9525,
+                                 source)
+    return catch SlideShape.parse(markup, theme) orelse {}
+}
+
+private func directPictureHtml(shape: *SlideShape, images: *Package.ImageCatalog)->String
+{
+    const Styled = "max-width:100%;height:auto"
+    const Cover  = "display:block;position:absolute;left:0;top:0;width:100vw;height:100vh;max-width:none;pointer-events:none"
+    if shape.blipTile or shape.blipAlpha < 1
+    {
+        // Tiles and translucency are drawn into one bitmap of the slide's proportions.
+        shape.bakePicture(images)
+        var baked = shape.html
+        baked.replace(Styled, Cover)
+        return baked
+    }
+
+    var image = images.html(shape.blipId, 0, 0, "")
+    let crop  = shape.blipCrop
+    let inset = shape.fillRect
+    let cropW = 1 - crop.x - crop.z
+    let cropH = 1 - crop.y - crop.w
+    let areaW = 1 - inset.x - inset.z
+    let areaH = 1 - inset.y - inset.w
+    if image.isEmpty() or
+       cropW <= 0.01 or
+       cropH <= 0.01 or
+       areaW <= 0.01 or
+       areaH <= 0.01
+    {
+        return {}
+    }
+
+    let imageW = areaW / cropW
+    let imageH = areaH / cropH
+    image.replace(Styled,
+                  Format.toString("display:block;position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;max-width:none",
+                                  -crop.x * imageW * 100,
+                                  -crop.y * imageH * 100,
+                                  imageW * 100,
+                                  imageH * 100))
+    return Format.toString("<div style=\"position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;overflow:hidden;pointer-events:none\">%</div>",
+                           inset.x * 100,
+                           inset.y * 100,
+                           areaW * 100,
+                           areaH * 100,
+                           image)
+}
+
+private func sharedMarkup(html: string)->SharedBytes
+{
+    var storage: Array!{u8}
+    storage.add(cast([..] const u8, html))
+    return SharedBytes.create(#move storage)
 }
 
 // The entry of the theme's fill lists that a one-based style index names, or an empty string.
@@ -320,9 +533,7 @@ private func themeBitmapHtml(parts: *const Package.PartReader, part: string, bit
         html += ";base64,"
         html += Base64.encode(bytes.toSlice())
         html += "\">"
-        var storage: Array!{u8}
-        storage.add(html.toSlice())
-        return SharedBytes.create(#move storage)
+        return sharedMarkup(html)
     }
 
     return {}

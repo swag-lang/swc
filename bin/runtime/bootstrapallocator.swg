@@ -9,6 +9,8 @@ internal struct BootstrapAllocationHeader
 
 internal const BootstrapAllocationHeaderSize = #sizeof(BootstrapAllocationHeader)
 
+// Returns the bytes to reserve for `size` bytes at `alignment` and their header, or zero when the
+// alignment is not a power of two or the total does not fit.
 internal func __bootstrapRoundedSize(size: u64, alignment: u32)->u64
 {
     if alignment == 0 or (alignment & (alignment - 1)) != 0
@@ -46,13 +48,7 @@ internal func __bootstrapRoundedSize(size: u64, alignment: u32)->u64
 
 internal func __bootstrapAllocAligned(size: u64, alignment: u32)->maybe [*] void
 {
-    if alignment == 0 or (alignment & (alignment - 1)) != 0
-    {
-        return null
-    }
-
-    let effectiveAlignment = Swag.max(alignment, cast(u32, #alignof(BootstrapAllocationHeader)))
-    let reservedSize       = __bootstrapRoundedSize(size, effectiveAlignment)
+    let reservedSize = __bootstrapRoundedSize(size, alignment)
     if not reservedSize
     {
         return null
@@ -70,10 +66,10 @@ internal func __bootstrapAllocAligned(size: u64, alignment: u32)->maybe [*] void
         return null
     }
 
-    let alignment64 = cast(u64, effectiveAlignment)
-    let unalignedUserAddress = cast(u64, base) + cast(u64, BootstrapAllocationHeaderSize)
-    let userAddress = (unalignedUserAddress + alignment64 - 1_u64) & ~(alignment64 - 1_u64)
-    let header      = cast(*BootstrapAllocationHeader, userAddress - cast(u64, BootstrapAllocationHeaderSize))
+    let effectiveAlignment = cast(u64, Swag.max(alignment, cast(u32, #alignof(BootstrapAllocationHeader))))
+    let firstAddress       = cast(u64, base) + BootstrapAllocationHeaderSize
+    let userAddress        = (firstAddress + effectiveAlignment - 1) & ~(effectiveAlignment - 1)
+    let header             = cast(*BootstrapAllocationHeader, userAddress - BootstrapAllocationHeaderSize)
     header.base         = base
     header.reservedSize = reservedSize
     return cast([*] void, userAddress)
@@ -88,6 +84,6 @@ internal func __bootstrapFree(ptr: maybe [*] void)
         return
     }
 
-    let header = cast(*BootstrapAllocationHeader, (cast(u64, ptr) - cast(u64, BootstrapAllocationHeaderSize)))
+    let header = cast(*BootstrapAllocationHeader, cast(u64, ptr) - BootstrapAllocationHeaderSize)
     __hostPageRelease(header.base, header.reservedSize)
 }

@@ -458,13 +458,10 @@ namespace PreRaPeephole
 
     bool tryForwardLoadAddr(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (defInst.op != MicroInstrOpcode::LoadAddrRegMem || ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
         // Folding a truncated address into a memory operand would restore
         // discarded high bits and could access a different cell.
-        if (!defOps || defOps[2].opBits != MicroOpBits::B64)
+        if (defOps[2].opBits != MicroOpBits::B64)
             return false;
 
         const MicroReg addrReg = defOps[0].reg;
@@ -531,11 +528,8 @@ namespace PreRaPeephole
     // lea form stays opaque to them.
     bool tryFoldZeroDisplacementLoadAddr(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (defInst.op != MicroInstrOpcode::LoadAddrRegMem || ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
-        if (!defOps || defOps[3].valueU64 != 0 || defOps[2].opBits != MicroOpBits::B64)
+        if (defOps[3].valueU64 != 0 || defOps[2].opBits != MicroOpBits::B64)
             return false;
         if (!defOps[0].reg.isVirtualInt() || !defOps[1].reg.isVirtualInt() || defOps[0].reg == defOps[1].reg)
             return false;
@@ -549,11 +543,8 @@ namespace PreRaPeephole
 
     bool tryForwardLoadAddrAmc(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (defInst.op != MicroInstrOpcode::LoadAddrAmcRegMem || ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
-        if (!defOps || defOps[3].opBits != MicroOpBits::B64)
+        if (defOps[3].opBits != MicroOpBits::B64)
             return false;
 
         const MicroReg addrReg = defOps[0].reg;

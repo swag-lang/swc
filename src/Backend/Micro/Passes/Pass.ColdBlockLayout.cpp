@@ -176,8 +176,6 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
     SWC_ASSERT(context.operands != nullptr);
 
     context.coldTailRef = MicroInstrRef::invalid();
-    if (!context.builder)
-        return Result::Continue;
     if (context.instructions->count() == 0)
         return Result::Continue;
     if (!context.builder->hasLabelReferences())

@@ -44,13 +44,14 @@ public func isCancelled()->bool
     return cancelScope != null and cancelScope.isRaised()
 }
 
-// Runs `body` with `scope` as the cancellation state of this thread, then restores the previous one.
-private func runInScope(cancelScope: maybe *CancelScope, body: func||())
+// Runs `body` with `cancelScope` as the cancellation state of this thread, then restores the
+// previous one.
+private func runInScope(cancelScope: maybe *CancelScope, body: func||(), priority = TaskPriority.Normal)
 {
     let context  = Swag.getContext()
     let previous = context.cancelScope
     context.cancelScope = cancelScope
-    runTaskBody(body)
+    runTaskBody(body, priority)
     context.cancelScope = previous
 }
 
@@ -189,7 +190,7 @@ impl Task
 
         let task = me
         .run = func|task|() { task.runPlainBody() }
-        .dispatch(executor)
+        dispatchWork(ref .node, priority, executor)
     }
 
     // Submits a `body` that can fail for one execution; [[Swag.Task.take]] raises its error.
@@ -201,7 +202,7 @@ impl Task
 
         let task = me
         .run = func|task|() { task.runFallibleBody() }
-        .dispatch(executor)
+        dispatchWork(ref .node, priority, executor)
     }
 
     // Asks the running work to stop.
@@ -222,11 +223,7 @@ impl Task
     mtd const hasFailed()->bool => .isDone() and not .failure.isEmpty()
 
     // Returns whether the task is submitted and not finished.
-    mtd const isPending()->bool
-    {
-        let state = .node.state.load()
-        return isWorkPending(state)
-    }
+    mtd const isPending()->bool => isWorkPending(.node.state.load())
 
     // Returns whether the last submission finished and its outcome was not taken yet.
     //
@@ -287,22 +284,6 @@ private impl Task
         .cancelScope.stop.reset()
     }
 
-    // Hands the prepared submission to `executor`, or to the pool.
-    mtd dispatch(executor: maybe *Executor)
-    {
-        if executor
-        {
-            if not executor.post(ref .node)
-            {
-                Swag.panic("cannot submit work while the executor is closing", #curlocation)
-            }
-        }
-        else
-        {
-            submitWork(ref .node, .priority == .Background)
-        }
-    }
-
     // Runs a body that cannot fail and stores its value.
     mtd runPlainBody()
     {
@@ -351,28 +332,32 @@ private func taskEntry(node: *WorkNode)
         return
     }
 
-    if state.priority == .Background
-    {
-        let previous = __hostThreadEnterBackground()
-        runInScope(ref state.cancelScope, run)
-        __hostThreadLeaveBackground(previous)
-    }
-    else
-    {
-        runInScope(ref state.cancelScope, run)
-    }
-
+    runInScope(ref state.cancelScope, run, state.priority)
     if let notify = state.notify
     {
         notify()
     }
 }
 
+// Runs `body` at `priority`, isolated from the error state of the thread that runs it.
+#[Swag.NoDoc]
+internal func runTaskBody(body: func||(), priority: TaskPriority)
+{
+    if priority != .Background
+    {
+        runIsolated(body)
+        return
+    }
+
+    let previous = __hostThreadEnterBackground()
+    runIsolated(body)
+    __hostThreadLeaveBackground(previous)
+}
+
 // A helped child is a separate computation, even when its caller is handling or unwinding an
 // error. Park the caller's error frame and hide its pending-failure marker from child defers.
 // Completion restores the caller before the scheduler publishes the task as done.
-#[Swag.NoDoc]
-internal func runTaskBody(body: func||())
+private func runIsolated(body: func||())
 {
     // Ordinary descendant joins consume no error frames and need no error-stack bookkeeping.
     if not __isErrContext()
@@ -700,30 +685,7 @@ private func runFallibleChild(child: *GroupChild)
 // task's error again. Every task must be submitted, and its outcome not taken yet.
 public func whenAll!{T}(tasks: [..] Task!{T}) fail
 {
-    for ref task in tasks
-    {
-        requestWork(ref task.node)
-    }
-
-    waitWorkChange(func|tasks|()->bool
-    {
-        var pending = false
-        for task in tasks
-        {
-            if task.hasFailed()
-            {
-                return true
-            }
-
-            if task.isPending()
-            {
-                pending = true
-            }
-        }
-
-        return not pending
-    })
-
+    waitOutcome(tasks, failed: true)
     for task in tasks where task.hasFailed()
     {
         for ref other in tasks
@@ -749,30 +711,7 @@ public func whenAll!{T}(tasks: [..] Task!{T}) fail
 public func whenAny!{T}(tasks: [..] Task!{T})->u64 fail
 {
     Swag.assert(tasks.count != 0, "whenAny needs at least one task")
-    for ref task in tasks
-    {
-        requestWork(ref task.node)
-    }
-
-    waitWorkChange(func|tasks|()->bool
-    {
-        var pending = false
-        for task in tasks
-        {
-            if task.isDone() and not task.hasFailed()
-            {
-                return true
-            }
-
-            if task.isPending()
-            {
-                pending = true
-            }
-        }
-
-        return not pending
-    })
-
+    waitOutcome(tasks, failed: false)
     var winner = Swag.U64.Max
     for task, index in tasks where task.isDone() and not task.hasFailed()
     {
@@ -797,4 +736,30 @@ public func whenAny!{T}(tasks: [..] Task!{T})->u64 fail
 
     Swag.assert(false, "whenAny needs submitted tasks whose outcome was not taken")
     return Swag.U64.Max
+}
+
+// Waits until one task of `tasks` finishes with the wanted outcome, a failure or a success, or
+// until none is pending.
+private func waitOutcome!{T}(tasks: [..] Task!{T}, failed: bool)
+{
+    for ref task in tasks
+    {
+        requestWork(ref task.node)
+    }
+
+    waitWorkChange(func|tasks, failed|()->bool
+    {
+        var pending = false
+        for task in tasks
+        {
+            if task.isDone() and task.hasFailed() == failed
+            {
+                return true
+            }
+
+            pending = pending or task.isPending()
+        }
+
+        return not pending
+    })
 }

@@ -27,20 +27,6 @@ private func paintCopyRectScene(painter: *Painter)
     painter.end()
 }
 
-private func hashCopyRectImage(image: *Image)->u64
-{
-    var hash = 14695981039346656037_u64
-    for y in image.height
-    {
-        for x in image.width
-        {
-            hash = (hash ^ cast(u64, image.pixelColor(cast(s32, x), cast(s32, y)).argb)) * #wrap 1099511628211_u64
-        }
-    }
-
-    return hash
-}
-
 #[Swag.TestTag("functional.pixel.copy.simple.parity")]
 #test
 {
@@ -48,9 +34,9 @@ private func hashCopyRectImage(image: *Image)->u64
     paintCopyRectScene(ref painter)
     var image = renderCpu(CopyRectWidth, CopyRectHeight, ref painter)
     Swag.require(image.isValid())
-    Swag.require(hashCopyRectImage(ref image) == 3060326535016842021_u64,
+    Swag.require(hashImage(ref image) == 3060326535016842021_u64,
                  "Copy rectangle CPU pixels changed")
-    Console.println("copy-simple checksum=", hashCopyRectImage(ref image))
+    Console.println("copy-simple checksum=", hashImage(ref image))
 }
 
 #[Swag.TestTag("integration.renderer.opengl")]
@@ -93,9 +79,9 @@ private func hashCopyRectImage(image: *Image)->u64
     }
 
     var actual = gpu.readRenderTarget(ref target, 0, 0, CopyRectWidth, CopyRectHeight)
-    Swag.require(hashCopyRectImage(ref actual) == hashCopyRectImage(ref expected))
+    Swag.require(hashImage(ref actual) == hashImage(ref expected))
     Testing.assertImagesNear(ref expected, ref actual, "copy.simple.rect.ogl", {maxChannelDelta: 0})
-    Console.println("copy-simple gpu-checksum=", hashCopyRectImage(ref actual))
+    Console.println("copy-simple gpu-checksum=", hashImage(ref actual))
     gpu.unbindRenderTarget()
     gpu.end()
 }

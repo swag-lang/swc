@@ -184,9 +184,8 @@ namespace InstructionCombine
         mutable MicroInstrRef lastFlagsDeadRef = MicroInstrRef::invalid();
         mutable bool          lastFlagsDead    = false;
 
-        // Claim every ref atomically: returns false without side-effects if
-        // any was already claimed, or if one carries a relocation the caller
-        // did not take responsibility for.
+        // Also refuses an instruction that carries a relocation, unless the
+        // caller took responsibility for it.
         bool claimAll(std::span<const MicroInstrRef> refs, bool allowRelocated = false);
         bool claimAll(std::initializer_list<MicroInstrRef> refs, bool allowRelocated = false)
         {

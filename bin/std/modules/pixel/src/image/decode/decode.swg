@@ -91,6 +91,32 @@ private struct DecoderMatch
     ambiguous: bool
 }
 
+// Checks that `size` bytes remain between `ptr` and `last`.
+#[Swag.Inline]
+internal func checkBuffer(ptr, last: [*] const u8, size: u64) fail
+{
+    if ptr > last or size > cast(u64, last - ptr)
+    {
+        fail InvalidFormatError{"invalid source buffer"}
+    }
+}
+
+// Runs a decoding step once per lane. Lanes must write to disjoint memory.
+internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
+{
+    var jobs: Swag.TaskGroup
+    for lane in 1 until lanes
+    {
+        jobs.spawn(func|work, lane, lanes, step|() fail
+        {
+            try step(work, lane, lanes)
+        })
+    }
+
+    try step(work, 0, lanes)
+    try jobs.join()
+}
+
 private func readSignatureValue(bytes: [..] const u8, offset: u32, length: u8)->u64
 {
     var value: u64

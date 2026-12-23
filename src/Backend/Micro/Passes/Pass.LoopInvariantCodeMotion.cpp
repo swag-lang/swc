@@ -1311,8 +1311,6 @@ Result MicroLoopInvariantCodeMotionPass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
-    if (!context.builder)
-        return Result::Continue;
     if (!context.builder->hasLabelReferences())
         return Result::Continue;
 
@@ -1335,8 +1333,7 @@ Result MicroLoopInvariantCodeMotionPass::run(MicroPassContext& context)
             break;
         changedAny = true;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("loop-invariant-rounds", rounds, K_MAX_ROUNDS, stopped);
+    context.observeBudget("loop-invariant-rounds", rounds, K_MAX_ROUNDS, stopped);
 
     if (changedAny)
         context.passChanged = true;

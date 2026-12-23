@@ -56,11 +56,6 @@ namespace PostRaPeephole
         bool isRegDeadAfter(MicroReg reg, uint32_t index);
         bool isFullyDeadAfter(MicroInstrRef ref, MicroReg reg, uint32_t visitLimit);
 
-        bool claimAll(std::span<const MicroInstrRef> refs);
-        bool claimAll(std::initializer_list<MicroInstrRef> refs)
-        {
-            return claimAll(std::span<const MicroInstrRef>{refs.begin(), refs.size()});
-        }
         bool isPrivateFrameBase(MicroReg reg) const;
     };
 

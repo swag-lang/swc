@@ -216,6 +216,8 @@ struct Sheet
     cells:                  u64
     readingBytes:           u64
     simplifiedStyles:       bool
+    omittedDrawings:        u64
+    simplifiedDrawings:     bool     // A shape, picture or group is drawn without part of its look.
     showGridLines:          bool = true
     savedView:              SavedWorksheetView
     zoom:                   u32  = 100     // Saved view scale in percent; the grid scales its geometry by it.
@@ -260,6 +262,16 @@ impl Sheet
         if .simplifiedStyles
         {
             result += texts().ui_StylesSimplified
+        }
+
+        if .omittedDrawings
+        {
+            result += .omittedDrawings == 1 ? String.from(texts().ui_OneDrawingOmitted) : Format.toString(texts().ui_DrawingsOmitted, .omittedDrawings)
+        }
+
+        if .simplifiedDrawings
+        {
+            result += texts().ui_DrawingsSimplified
         }
 
         return result

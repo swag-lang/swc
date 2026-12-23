@@ -382,7 +382,7 @@ namespace PostRaPeephole
 
             bool build(const Context& ctx)
             {
-                if (!ctx.builder || !pendingActions.build(ctx))
+                if (!pendingActions.build(ctx))
                     return false;
                 return solve(ctx.builder->controlFlowGraph(), [&](IntegerWidthDemand& demand, MicroInstrRef ref) { transferIntegerWidthDemand(demand, ctx, pendingActions, ref); });
             }
@@ -622,7 +622,7 @@ namespace PostRaPeephole
 
     void rewriteUnobservedPartialWrites(Context& ctx)
     {
-        if (!ctx.builder || !ctx.encoder)
+        if (!ctx.encoder)
             return;
         const auto& cfg = ctx.builder->controlFlowGraph();
         if (!cfg.hasExactFlow())

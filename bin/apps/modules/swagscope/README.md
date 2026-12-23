@@ -385,7 +385,9 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Print preview and PDF output use one saved rectangular print area and repeat up to
+  supported. Shapes keep their preset or custom outline, connectors and nested groups keep their
+  place, flips and rotation, and the sheet's details count the drawings that are not shown or name them
+  as simplified. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
   grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
   are not calculated, and formula search is not reproduced.
@@ -435,7 +437,7 @@ are also available.
   `.ppt`/`.pps` presentations and `.pot`/`.potx`/`.potm` templates receive a format-specific
   unsupported notice. It fits one slide at a time at its authored aspect ratio. The first
   visible slide can appear while the rest of the deck is decoded. Text boxes, bounded
-  raster pictures, solid backgrounds, common shapes, simple connectors, groups, and static tables
+  raster pictures, solid, picture and gradient backgrounds, common shapes, simple connectors, groups, and static tables
   keep their supported positions and sizes. Supported shapes and their text follow authored rotation
   and flips, including within groups. Title placeholders inherit layout/master bounds
   and basic theme colors and text sizes. Cached bar, column, line, area, scatter, pie and doughnut

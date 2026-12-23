@@ -206,7 +206,8 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         result = code.run(.Trunc, type, a)
 
     case .MulAdd:
-        result = code.run(.Add, type, code.run(.Mul, type, a, body.addressOf(values[1])), body.addressOf(values[2]))
+        let product = code.run(.Mul, type, a, body.addressOf(values[1]), RoundedLanes)
+        result = code.run(.Add, type, product, body.addressOf(values[2]), RoundedLanes)
 
     case .FusedMulAdd:
         result = code.copy(a)

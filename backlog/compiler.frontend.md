@@ -383,7 +383,51 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: find the attempt that pairs `output` with `header`, and drop it before its body is checked.
 - Done when: the program above compiles, with a sema test.
 
-### compiler.frontend.043 — Refuse a read-only field as a writable interface
+### compiler.frontend.043 — A recursion of generic functions called with constants never ends the analysis
+
+- Evidence: this valid program keeps `swc` busy forever, in `devmode` and `release` alike:
+
+  ```swag
+  func even!{T}(n: T)->T => n == 0 ? 1 : odd!{T}(0)
+  func odd!{T}(n: T)->T => n == 0 ? 0 : even!{T}(0)
+
+  #main
+  {
+      discard odd!{s32}(1)
+  }
+  ```
+
+  The same program without the generic parameters runs. A call with constant arguments waits for the purity
+  of its callee through `Sema::waitSemaCompletedOptional`, and the body of a generic instance is analyzed by a
+  nested `Sema` that shares the task of its parent. `releaseOptionalWaits` releases the wait on the `Sema` of
+  the job, while the nested one keeps an empty `releasedOptionalWaits_` and waits again. A debugger shows the
+  two addresses alternate. The loop also hides ordinary errors: with a duplicate `struct` in a large module, the
+  compiler ran until the cycle check was forced, and then printed the error.
+- Next: release the wait on the `Sema` that asked, or keep the released symbols where nested ones share
+  them, in the task context for example. `Sema::waitPostCopyDecided` waits the same way.
+- Done when: the program above runs, an unknown name added to it is reported, and a test covers both.
+
+### compiler.frontend.044 — An inferred function literal body fails without a diagnostic in a generic call
+
+- Evidence: this program stops on `internal compiler error: job 'Sema' returned an error without a diagnostic`
+  at the `return`:
+
+  ```swag
+  func apply!{T}(value: T, change: func(T)->s32)->s32 => change(value)
+
+  #main
+  {
+      discard apply(1, func(a) { return a })
+  }
+  ```
+
+  It compiles with `func(a)->s32 { return a }`, with `func(a) => a`, and when `apply` is not generic.
+  `Slice.sort(items, func(a, b) { return a.x <=> b.x })` fails for the same reason.
+- Next: find what the body is analyzed against before `T` is known, and either wait for the type of the
+  parameter or infer the result from the `return`, as the arrow form does.
+- Done when: the program runs and a test covers it, and a body whose result does not fit reports an error.
+
+### compiler.frontend.045 — Refuse a read-only field as a writable interface
 
 - Evidence: in `struct H { s: S }`, `func f(p: *const H) { let i: I = p.s }` compiles, and so does `let i: I = .s`
   in a `mtd const`. A method of `I` can then write the field. `p.l[1]`, `deref p` and a field of a `let` are

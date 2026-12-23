@@ -1124,7 +1124,10 @@ private impl Body
             inst.c  = .addAddress(Address{kind: .Data, disp: cast #bit(s64, inst.imm)})
 
         case .Packed:
-            .simplifyPacked(inst)
+            if not .contractFloats or not .contractPacked(inst)
+            {
+                .simplifyPacked(inst)
+            }
 
         case .Load:
             inst.c = .foldAddress(inst.a, cast #bit(s64, inst.imm))
@@ -1177,7 +1180,7 @@ private impl Body
         case .AddF, .SubF:
             if inst.form != .None
             {
-                .foldFactor(inst)
+                .foldFactor(inst, inst.type)
             }
             else if not .contractFloats or inst.imm == RoundedFloat or not .contract(inst)
             {
@@ -1737,14 +1740,14 @@ private impl Body
     }
 
     // Reads a factor of a fused operation from memory instead of loading it first.
-    mtd foldFactor(inst: *Inst)
+    mtd foldFactor(inst: *Inst, type: IrType)
     {
         if inst.a == inst.c or inst.b == inst.c
         {
             return
         }
 
-        let address = .foldLoad(inst.c, inst.type)
+        let address = .foldLoad(inst.c, type)
         if address != NoValue
         {
             inst.c     = address

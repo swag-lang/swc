@@ -684,6 +684,13 @@ private impl Inliner
                         inst.imm = RoundedFloat
                     }
 
+                case .Vector, .Packed:
+                    let lane = inst.op == .Vector ? inst.type : packedLane(inst.detail)
+                    if callee.isStrictFloat and not function.isStrictFloat and canRoundLanes(inst.detail, lane)
+                    {
+                        inst.detail |= cast(u32, RoundedLanes) << 8
+                    }
+
                 default:
                     break
                 }

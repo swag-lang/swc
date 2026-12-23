@@ -235,7 +235,7 @@ func placeSources(module: *IrModule, sources: [..] const LoweringSource, hasFaul
     var positions: Array!{u32}
     for ref function in module.functions
     {
-        for ref inst in function.code where hasFaults or inst.op == .Trap or inst.op == .Breakpoint or traitsOf(inst.op) & .Divides
+        for ref inst in function.code where hasFaults or canStop(inst.op)
         {
             if inst.position != NoValue
             {

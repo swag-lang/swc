@@ -73,6 +73,15 @@ using Core
         func lanes(a, b, c: #simd [4] f64)->#simd [4] f64 => Swag.mulAdd(a, b, c)
 
         #[Swag.StrictFloat, Swag.Inline]
+        func strictLanes(a, b, c: #simd [4] f64)->#simd [4] f64 => a * b + c
+
+        #[Swag.NoInline]
+        func copiedLanes(a, b, c: #simd [4] f64)->#simd [4] f64 => strictLanes(a, b, c)
+
+        #[Swag.NoInline]
+        func freeLanes(a, b, c: #simd [4] f64)->#simd [4] f64 => a * b + c
+
+        #[Swag.StrictFloat, Swag.Inline]
         func strict(a, b, c: f64)->f64 => a * b + c
 
         #[Swag.NoInline]
@@ -111,7 +120,8 @@ using Core
             let y: #simd [4] f64 = [g_Y, g_Y, g_Y, g_Y]
             let lane = lanes(x, x, y)
             Swag.print(Exact == 0.0, " ", alone(g_X, g_X, g_Y) == 0.0, " ", isRounded, " ", lane[0] == 0.0 and lane[3] == 0.0, " ")
-            Swag.print(nested(g_X, g_X, g_Y) == 0.0, " ", copied(g_X, g_X, g_Y) == 0.0, " ", both(g_X, g_X, g_Y) / rest, "\\n")
+            Swag.print(nested(g_X, g_X, g_Y) == 0.0, " ", copied(g_X, g_X, g_Y) == 0.0, " ", both(g_X, g_X, g_Y) / rest, " ")
+            Swag.print(copiedLanes(x, x, y)[1] == 0.0, " ", freeLanes(x, x, y)[1] / rest, "\\n")
         }
         """
 
@@ -124,7 +134,7 @@ using Core
         let process = expect Env.runProcess(Path.combine(work.directory, "out", "file"))
         Swag.require(process.exitCode() == 0)
         let output = process.standardOutput()
-        Swag.require(output == (configuration == "release" ? "true true true true true true 4.0\n" : "true true true true true true 0.0\n"), output)
+        Swag.require(output == (configuration == "release" ? "true true true true true true 4.0 true 1.0\n" : "true true true true true true 0.0 true 0.0\n"), output)
     }
 }
 

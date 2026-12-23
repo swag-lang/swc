@@ -69,9 +69,9 @@ impl Allocator
 
     private mtd trySaving(body: *Body, abi: *const Abi, value: u32, steps: *u32)
     {
-        // A call costs a write and a read. The calls of a loop are more often than not on its rare paths, which
-        // makes up for the instructions that read a value in memory for little.
-        const CallCost = 2_f32
+        // A call costs a write and a read, and a bit more: a copy that costs nothing in the end counts as two
+        // accesses to the value, and many instructions read memory for little.
+        const CallCost = 2.5_f32
 
         // What a single instruction computes again needs no copy.
         let interval = ref .intervals[value]

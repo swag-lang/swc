@@ -278,7 +278,7 @@ is the current scorecard.
   them where a destructuring or a field access reads the result.
 - Done when: the second `splitPath` in the move of a node is gone and a sanity test covers the shape.
 
-### compiler.safety.047 — A view loaded through a local pointer is judged as the slot that holds it
+### compiler.safety.048 — A view loaded through a local pointer is judged as the slot that holds it
 
 - Evidence: on 2026-12-23, with `let text = "string"` and `let r: *const string = ref text`, the correct
   `return deref r` is refused with `sanity_err_borrow_escape` on `text`. So is `return (deref r)[1 to 3]`

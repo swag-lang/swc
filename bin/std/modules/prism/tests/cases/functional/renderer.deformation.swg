@@ -203,13 +203,15 @@ using Core, Core.Math
     let stored = cast([*] const Vector4, cast([*] const void, unwrap device.contents[gpu.influences.buffer.id - 1].buffer))
     Swag.require(stored[0] == Vector4{4, 5, 6, 7} and stored[1] == Vector4{0.125, 0.125, 0.125, 0.125})
 
+    // Rendering can move the primitives, so keep the index rather than a view of them.
+    let influencesIndex = gpu.influences.descriptor.index
+
     var world: RenderWorld
     world.extract(ref scene)
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let gpuDevice: IDevice = ref device
-    let target             = expect gpuDevice.createTarget({width: 16, height: 16})
-    let influences         = gpu.influences.descriptor.index
+    let target = expect gpuDevice.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     var named = 0_u32
@@ -218,7 +220,7 @@ using Core, Core.Math
         for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
         {
             let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
-            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == influences)
+            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == influencesIndex)
             named += 1
         }
     }

@@ -9,7 +9,9 @@ impl SceneReader
     // Reads the point cloud `prim`. Its points have a width and are lit, so each becomes a small
     // tetrahedron as wide as the point, or sized from the spacing of the cloud when it has no
     // widths. The normal of a corner points away from the center.
-    mtd readPoints(prim: u32)->Array!{Primitive} fail
+    //
+    // `clip` receives the weights of the targets of a cloud whose points are animated.
+    mtd readPoints(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
     {
         var result: #returntype
         let builder = .builder
@@ -70,6 +72,21 @@ impl SceneReader
             }
         }
 
+        var frames = try readFramesOf(builder, prim, points.toSlice(), primitive.positions.count)
+        for ref offsets in frames.offsets
+        {
+            try checkImportCancellation("USD")
+            var target: MorphTarget
+            target.positions.reserve(primitive.positions.count)
+            for offset in offsets
+            {
+                target.positions.add([offset, offset, offset, offset])
+            }
+
+            primitive.targets.add(#move target)
+        }
+
+        deref clip = #move frames.clip
         try .finishPrimitive(prim, bound, ref primitive)
         result.add(#move primitive)
         return result

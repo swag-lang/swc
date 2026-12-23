@@ -21,8 +21,9 @@ A blend shape channel gives one morph target per shape, and its percentage weigh
 around it. Each animation stack becomes one clip that blends its layers by their weights, with curves
 sampled where they are not straight and repeated outside their keys as the file says. The curves of
 visibility, materials, lights and cameras animate the converted values of the scene, such as the
-roughness a highlight becomes. Area lights, whose size no file states, and meshes stored as NURBS or
-patches are left out. Line geometry becomes lines of the mesh, and
+roughness a highlight becomes. NURBS surfaces become polygons, by the steps the file gives, with
+coordinates along both directions; their trims, skins and blend shapes are left out. Area lights,
+whose size no file states, and patches are left out. Line geometry becomes lines of the mesh, and
 [[Prism.Scene.skippedPrimitives]] counts the NURBS curves left out.
 
 The scene is converted to meters and to a right-handed space with Y up by a root node, present
@@ -97,7 +98,7 @@ private func buildScene(graph: *const ObjectGraph, baseDirectory: maybe string, 
         for ref object, index in graph.objects where object.kind == .Geometry
         {
             let class = graph.classOf(cast(u32, index))
-            if class != "Mesh" and class != "Shape"
+            if class != "Mesh" and class != "NurbsSurface" and class != "Shape"
             {
                 fail unsupportedError("FBX document holds only % geometry, which is not read", class)
             }

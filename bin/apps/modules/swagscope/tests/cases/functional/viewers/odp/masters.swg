@@ -35,7 +35,9 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     let page   = ref deck.slides[2]
     let canvas = page.canvasHtml(deck.width, deck.height)
     Swag.require(not page.simplified and page.usesFittedCanvas())
-    Swag.require(page.shapes[3].fill == "2e8b57" and page.shapes[3].line == "5a1a12")
+    Swag.require(page.shapes[3].fill == "2e8b57" and
+                 near(page.shapes[3].lineWidth, 3.78) and
+                 not page.shapes[3].strokeHtml.isEmpty())
 
     // HtmlView has no repeating gradient, so the hatch is thin polygons over its backdrop color.
     Swag.require(page.shapes[4].fillGradient.isEmpty() and page.shapes[4].fill == "f8f4e0")

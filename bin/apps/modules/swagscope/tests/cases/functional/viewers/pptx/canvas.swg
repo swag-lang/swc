@@ -257,7 +257,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         Swag.require(Utf8.contains(shape.plainText, "▪ Find less noisy data"))
         Swag.require(Utf8.contains(shape.plainText, "▪ Sometimes we can de-noise"))
         Swag.require(not Utf8.contains(shape.html, "§"))
-        Swag.require(Utf8.contains(shape.html, "<span style=\"color:#0C7B9C;\">▪</span>"))
+        Swag.require(Utf8.contains(shape.html, "color:#0C7B9C;\">▪ </span>"))
     }
 
     var pictures = 0_u32
@@ -395,7 +395,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(Utf8.startsWith(numbered.plainText, "3. First\n4. Second\n(1) Third\n(5) Fourth"))
     Swag.require(Utf8.contains(numbered.html, "3. First") and Utf8.contains(numbered.html, "4. Second"))
 
-    let unsupported = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buAutoNum type="romanUcPeriod"/></a:pPr><a:r><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
+    let unsupported = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:pPr><a:buAutoNum type="hindiNumPeriod"/></a:pPr><a:r><a:t>Item</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(unsupported.requiresSimplified and Utf8.contains(unsupported.plainText, "• Item"))
 }
 

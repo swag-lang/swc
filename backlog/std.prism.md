@@ -94,13 +94,15 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
   `KHR_animation_pointer` channels import when the scene model has their property, and the extension is
   listed as ignored otherwise.
-- Evidence: all 353 documents of the Khronos Sample Assets import, except the two forms of
-  SpecGlossVsMetalRough, which requires `KHR_materials_pbrSpecularGlossiness`. Over that set the importer
+- Evidence: all 353 documents of the Khronos Sample Assets import. Over that set the importer
   ignores `KHR_materials_scatter`, `KHR_materials_retroreflection`, `EXT_lights_image_based` and the
   metadata of `KHR_xmp_json_ld`. Triangle counts agree with trimesh on every document it could
   compare, hidden nodes and strips aside.
-- Next: convert specular-glossiness materials to metallic-roughness, which older Sketchfab and Substance
-  exports need, then decide whether scattering and retroreflection belong in the material model.
+- Evidence: specular-glossiness materials convert to a metallic-roughness material without metal, whose
+  specular color is their reflectance (`gltf.images.swg`). The two bottles of SpecGlossVsMetalRough were not
+  compared in a render.
+- Decision: whether scattering and retroreflection belong in the material model.
+- Next: render SpecGlossVsMetalRough and compare its bottles.
 - Done when: every scene of the benchmark ladder whose extensions have decoders imports, and
   SpecGlossVsMetalRough shows two matching bottles.
 - Related: std.prism.013, std.prism.streaming.001, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
@@ -1170,23 +1172,27 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.193 — Finish FBX import
 
-- Evidence: `Prism.Fbx.Importer` leaves out NURBS surfaces, patches, area and volume lights,
+- Evidence: `Prism.Fbx.Importer` leaves out patches, area and volume lights,
   shininess and reflection maps, and the 6.x texture layers after the first. A texture turned by
   other than quarter turns and scaled unevenly loses its turn.
+- Evidence: NURBS surfaces become polygons (`src/import/nurbssurface.swg`). Their trims, and the skins and
+  blend shapes that move their control points, are left out.
 - Evidence: the curves of visibility, materials, lights and cameras animate the converted values
   (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
   (`FilmOffsetX`, `FilmOffsetY`, see std.prism.025) and animated texture placements are not read.
 - Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
-- Next: tessellate NURBS surfaces. Render one textured and one animated character, and confirm the light
+- Decision: which size an area light gets, since no FBX file states one.
+- Next: render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
-- Done when: NURBS surfaces import, and those characters look as in an independent viewer.
+- Done when: those characters look as in an independent viewer.
 - Related: std.prism.025, app.scope.model.007
 
 ### std.prism.194 — Import the USD features a scene still loses
 
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
-  `Scene.ignoredExtensions`: animated curves, point clouds, instancers and dome lights, Hermite
-  curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes and volumes. Animated shader
+  `Scene.ignoredExtensions`: animated instancers and dome lights, the trims of NURBS patches and
+  curves, and volumes. The animation of the tangents of a Hermite curve whose points stay, and of the
+  widths of points and curves, is lost without a name. Animated shader
   inputs that would change the texels of an image, turn texture coordinates, move them to other
   tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
   its node has at the start. A variant set that changes more than material bindings stays with its
@@ -1261,22 +1267,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: the golden passes on both hosts, or the case has a reference or tolerance with a stated reason.
 - Related: std.prism.008
 
-### std.prism.200 — Open the model files that other importers accept
-
-- Evidence: in a sweep of the assimp, OpenUSD and Khronos test sets, 745 files import and 43 are refused,
-  most of them invalid on purpose. These remain:
-  - glTF 1.0 documents fail with "glTF JSON is malformed: JSON number is missing its integer part",
-    because their arrays became objects in 2.0. Only a version 1 GLB names its version.
-  - `issue623.ply` stores a list of floats, which the reader refuses even in a property it does not use.
-  - `box_UTF16BE.obj` is UTF-16 text and reads as an empty document.
-  - `pointsTypes.usda` declares the points of a mesh with an integer type, and the whole stage fails for
-    that mesh.
-  - `.vrm` avatars are GLB files, and no importer claims the extension.
-- Next: read `asset.version` before the rest of a glTF document and name the version in the refusal. Then
-  claim `.vrm`.
-- Done when: the PLY, OBJ, USD and VRM files open, and a glTF 1.0 file is refused by its version.
-- Related: std.prism.006, std.prism.194
-
 ### std.prism.201 — Choose which remaining model formats to import
 
 - Evidence: Prism imports glTF, OBJ, FBX, USD, 3MF, STL and PLY. The assimp test set also has COLLADA
@@ -1286,7 +1276,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   map onto the scene model without a new feature. STEP needs a tessellator for exact surfaces.
 - Next: decide the list, then give each chosen format its own entry with a published fixture.
 - Done when: every format above has an entry, an importer, or a recorded choice to leave it out.
-- Related: std.prism.200, app.scope.model.005
+- Related: app.scope.model.005
 
 ## Previous entry identifiers
 

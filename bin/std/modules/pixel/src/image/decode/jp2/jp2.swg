@@ -18,7 +18,8 @@ private struct DecodeCancelledError
 
 private func undoMaximumShift(samples: [..] s32, shift: u32)
 {
-    let threshold = 1_s64 << shift
+    // Coefficients are in half units, and those of the background stay below two to the shift.
+    let threshold = 2_s64 << shift
     for ref sample in samples
     {
         let value     = cast(s64, deref sample)
@@ -53,7 +54,7 @@ internal func laneCount(pixels: u64)->u32
 }
 
 // Runs a step whose lanes share a list of items, and reports the first failing item in file order.
-private func runOrderedLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
+internal func runOrderedLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
 {
     var error: Swag.Error
     catch { try runLanes(work, lanes, step) } into error
@@ -91,6 +92,26 @@ private func reconstructWideBlock(target: [..] s64, stride: u32, source: *const 
     }
 }
 
+private func readHtBlock(job: CoefficientJob, verticalCausal: bool)->Jp2Tier1.HtBlock
+{
+    // Each cleanup pass codes the whole block again, so that only the last one with data counts.
+    let block = job.block
+    var last  = block.segments.count / 2 - 1
+    while last and block.segments[last * 2].bytes.isEmpty()
+    {
+        last -= 1
+    }
+
+    let refinement = ref block.segments[last * 2 + 1]
+    let planes     = block.bitPlanes - block.emptyPlanes - cast(u32, last)
+    return {block.bounds.width(), block.bounds.height(), planes,
+            job.band.quantization.magnitudeBits + job.roiShift,
+            1 + (refinement.bytes.isEmpty() ? 0_u32 : refinement.passes),
+            verticalCausal,
+            block.segments[last * 2].bytes.toSlice(),
+            refinement.bytes.toSlice()}
+}
+
 #[Swag.Inline]
 private func reconstructBlock!{Sample}(target: [..] Sample, width, height: u32, style: u8, job: CoefficientJob, scratch: *CoefficientScratch) fail
 {
@@ -116,44 +137,42 @@ private func reconstructBlock!{Sample}(target: [..] Sample, width, height: u32, 
     }
 
     let start = cast(u64, y) * width + x
-    var source: Jp2Tier1.HtBlock = {
-        blockWidth, blockHeight, block.bitPlanes, band.quantization.magnitudeBits, block.passes,
-        (style & 8) != 0, cleanup: [], refinement: []}
-    if style & HighThroughput
-    {
-        source.cleanup    = block.segments[0].bytes.toSlice()
-        source.refinement = block.segments[1].bytes.toSlice()
-    }
-
     #static if Sample == s64
     {
-        if not (style & HighThroughput)
+        if block.coder != .HighThroughput or job.roiShift
         {
-            fail UnsupportedFormatError{"JPEG 2000 samples above 16 bits need high-throughput blocks"}
+            fail UnsupportedFormatError{"JPEG 2000 samples above 16 bits need high-throughput blocks without a region of interest"}
         }
 
+        let source = readHtBlock(job, (style & 8) != 0)
         try reconstructWideBlock(target[start to], width, ref source, ref scratch.wide)
     }
     else
     {
         let coefficients = scratch.buffer[until blockWidth * blockHeight]
-        if style & HighThroughput
+        if block.coder == .HighThroughput
         {
+            let source = readHtBlock(job, (style & 8) != 0)
             try Jp2Tier1.decodeHtBlock!{s32}(coefficients, ref source)
         }
         else
         {
+            // Some encoders announce passes below the last bit plane, which hold nothing.
+            var passes = 3 * block.bitPlanes - 2
             scratch.segments.count = 0
-            for ref segment in block.segments
+            for ref segment in block.segments where passes
             {
-                scratch.segments.add({segment.bytes.toSlice(), segment.passes})
+                let used = Math.min(segment.passes, passes)
+                scratch.segments.add({segment.bytes.toSlice(), used})
+                passes -= used
             }
 
-            try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style, scratch.segments.toSlice(), job.roiShift)
-            if job.roiShift
-            {
-                undoMaximumShift(coefficients, job.roiShift)
-            }
+            try Jp2Tier1.decodeBlock(coefficients, blockWidth, blockHeight, Orientations[band.orientation], block.bitPlanes, style & 63, scratch.segments.toSlice())
+        }
+
+        if job.roiShift
+        {
+            undoMaximumShift(coefficients, job.roiShift)
         }
 
         #static if Sample == s32
@@ -189,7 +208,7 @@ private func reconstructBlocks!{Sample}(target: [..] Sample, component: *const P
         {
             for ref precinct in band.precincts
             {
-                for ref block in precinct.blocks where block.passes
+                for ref block in precinct.blocks where block.segments.count
                 {
                     let job = CoefficientJob{block, band, res.roiShift}
                     if distribute and jobs.count < MaxJobs
@@ -271,8 +290,10 @@ private func reconstructPlane!{Sample}(samples: *Array!{Sample}, component: *con
 
 private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const Stream, index: u32, part: *const TileData, reduction: u32, useWorkers: bool) fail
 {
-    let tileBounds = stream.geometry.tileBounds(index)
-    let bounds     = resolutionBounds(tileBounds, reduction)
+    // Every component has the sampling of the image here.
+    let geometry   = ref stream.geometry
+    let parameters = part.parametersOf(stream)
+    let bounds     = resolutionBounds(geometry.componentBounds(geometry.tileBounds(index), 0), reduction)
     let width      = bounds.width()
     let height     = bounds.height()
     if not width or not height
@@ -280,9 +301,8 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
         return
     }
 
-    let levels = stream.coding.levels - reduction
-    let tile   = try readTilePackets(stream, index, part.payload(), levels, part.progression.toSlice())
-    let count  = stream.channelCount
+    let tile  = try readTilePackets(stream, index, part, reduction)
+    let count = stream.channelCount
     var samples:         [4] Array!{Sample}
     var alternates:      [4] Array!{Alternate}
     var sources, planes: [4] OutputPlane
@@ -293,31 +313,30 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
         if not plane.precision
         {
             let component = ref tile.components[source]
-            let precision = stream.geometry.precisions[source]
+            let precision = geometry.precisions[source]
+            let coding    = ref parameters.codings[source]
+            let levels    = coding.levels - reduction
             #static if Sample != Alternate
             {
-                if stream.waveletOverrides & (1_u32 << source)
+                if parameters.waveletOverrides & (1_u32 << source)
                 {
-                    deref plane = try reconstructPlane!{Alternate}(ref alternates[source], component, bounds, ref stream.codings[source],
-                                                                   levels, precision, useWorkers)
+                    deref plane = try reconstructPlane!{Alternate}(ref alternates[source], component, bounds, coding, levels, precision, useWorkers)
                 }
                 else
                 {
-                    deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.codings[source],
-                                                                levels, precision, useWorkers)
+                    deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, coding, levels, precision, useWorkers)
                 }
             }
             else
             {
-                deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, ref stream.codings[source],
-                                                            levels, precision, useWorkers)
+                deref plane = try reconstructPlane!{Sample}(ref samples[source], component, bounds, coding, levels, precision, useWorkers)
             }
         }
 
         planes[c] = deref plane
     }
 
-    let canvas = resolutionBounds(stream.geometry.canvas, reduction)
+    let canvas = resolutionBounds(geometry.imageBounds(), reduction)
     let left   = bounds.x0 - canvas.x0
     let top    = bounds.y0 - canvas.y0
     if stream.palette.entries
@@ -326,8 +345,8 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
     }
     else
     {
-        let reversible = stream.coding.reversible != ((stream.waveletOverrides & 1) != 0)
-        let transform: OutputTransform = not stream.coding.multipleComponent ? .None :
+        let reversible = parameters.codings[0].reversible
+        let transform: OutputTransform = not parameters.coding.multipleComponent ? .None :
                                          (reversible ? .Reversible : .Irreversible)
         try writeReconstructedTile(image, planes[until count], transform, left, top, width, height, useWorkers)
     }
@@ -335,9 +354,10 @@ private func reconstructTile!{Sample, Alternate}(image: *Image, stream: *const S
 
 private func reconstructPart(image: *Image, stream: *const Stream, index: u32, part: *const TileData, reduction: u32, useWorkers = false) fail
 {
-    if stream.waveletOverrides
+    let parameters = part.parametersOf(stream)
+    if parameters.waveletOverrides
     {
-        if stream.coding.reversible
+        if parameters.coding.reversible
         {
             try reconstructTile!{s32, f32}(image, stream, index, part, reduction, useWorkers)
         }
@@ -346,7 +366,7 @@ private func reconstructPart(image: *Image, stream: *const Stream, index: u32, p
             try reconstructTile!{f32, s32}(image, stream, index, part, reduction, useWorkers)
         }
     }
-    else if stream.coding.reversible
+    else if parameters.coding.reversible
     {
         try reconstructTile!{s32, s32}(image, stream, index, part, reduction, useWorkers)
     }
@@ -358,10 +378,14 @@ private func reconstructPart(image: *Image, stream: *const Stream, index: u32, p
 
 internal struct TileData
 {
-    first:          [..] const u8 = ""
-    joined:         Array!{u8}
-    progression:    Array!{PocHeader}
-    seen, expected: u32
+    first:            [..] const u8 = ""
+    joined:           Array!{u8}
+    progression:      Array!{PocHeader}
+    seen, expected:   u32
+    hasParameters:    bool     // The tile header replaces some parameters of the main one.
+    parameters:       Parameters
+    hasPacketHeaders: bool     // Packet headers are in `packetHeaders` instead of the payload.
+    packetHeaders:    Array!{u8}
 }
 
 internal impl TileData
@@ -371,13 +395,36 @@ internal impl TileData
         return .joined.count ? .joined.toSlice() : .first
     }
 
-    mtd append(part: *const TilePart) fail
+    mtd const parametersOf(stream: *const Stream)->*const Parameters
     {
+        return .hasParameters ? ref .parameters : ref stream.parameters
+    }
+
+    mtd append(part: *const TilePart, stream: *const Stream) fail
+    {
+        // Some encoders count the parts from zero, so that the last number equals the count.
+        let isExtra = part.total != 0 and part.number == part.total
         if part.number != .seen or
-           (.expected and part.number >= .expected) or
+           (.expected and part.number >= .expected and not isExtra) or
            (part.total and .expected and part.total != .expected)
         {
             fail InvalidFormatError{"JPEG 2000 tile parts are out of sequence"}
+        }
+
+        if not part.parameters.isEmpty()
+        {
+            if .seen
+            {
+                fail InvalidFormatError{"JPEG 2000 coding parameters are missing from the first tile part"}
+            }
+
+            .parameters    = try part.parameters.resolve(ref stream.parameters, stream.geometry.count)
+            .hasParameters = true
+        }
+
+        if .seen and .hasPacketHeaders != part.hasPacketHeaders
+        {
+            fail UnsupportedFormatError{"JPEG 2000 tile packs the packet headers of some tile parts only"}
         }
 
         if part.progression.count
@@ -387,12 +434,13 @@ internal impl TileData
                 fail InvalidFormatError{"JPEG 2000 tile progression is missing from its first tile part"}
             }
 
-            .progression.add({.payload().count, part.progression})
+            let offset = part.hasPacketHeaders ? .packetHeaders.count : .payload().count
+            .progression.add({offset, part.progression})
         }
 
         if part.total
         {
-            .expected = part.total
+            .expected = part.total + (isExtra ? 1_u32 : 0_u32)
         }
 
         if not .seen
@@ -409,6 +457,8 @@ internal impl TileData
             .joined.add(part.data)
         }
 
+        .hasPacketHeaders = part.hasPacketHeaders
+        .packetHeaders.add(part.packetHeaders.toSlice())
         .seen += 1
     }
 }
@@ -419,8 +469,12 @@ internal func readTileParts(stream: *const Stream)->Array!{TileData} fail
     let count = stream.geometry.tilesX * stream.geometry.tilesY
     var tiles: Array!{TileData}
     tiles.resize(count)
-    while true
+
+    // The main header holds one run of packet headers per tile part, in the order of the file.
+    var packetHeaders = Cursor{stream.packetHeaders.toSlice()}
+    while input.remaining()
     {
+        // Some encoders leave out the end marker, and others write padding after it.
         let start = input.offset
         if (try input.marker()) == 0xFFD9
         {
@@ -428,18 +482,25 @@ internal func readTileParts(stream: *const Stream)->Array!{TileData} fail
         }
 
         input.offset = start
-        let part = try readTilePart(ref input, stream)
-        try tiles[part.index].append(ref part)
-    }
+        var part = try readTilePart(ref input, stream)
+        if stream.hasPacketHeaders
+        {
+            if part.hasPacketHeaders
+            {
+                fail InvalidFormatError{"JPEG 2000 packet headers are in both the main and tile headers"}
+            }
 
-    if input.remaining()
-    {
-        fail InvalidFormatError{"JPEG 2000 codestream has data after its end marker"}
+            let size = try packetHeaders.long()
+            part.hasPacketHeaders = true
+            part.packetHeaders.add(try packetHeaders.take(size))
+        }
+
+        try tiles[part.index].append(ref part, stream)
     }
 
     for ref tile in tiles
     {
-        if not tile.payload().count or (tile.expected and tile.expected != tile.seen)
+        if not tile.seen or (tile.expected and tile.expected != tile.seen)
         {
             fail InvalidFormatError{"JPEG 2000 tile parts are missing or empty"}
         }
@@ -506,14 +567,16 @@ private struct SyccTileWork!{Sample}
 
 private func reconstructSyccTile!{Sample}(work: *const SyccTileWork!{Sample}, index, reduction: u32, scratch: *Array!{Sample}) fail
 {
-    let stream   = work.stream
-    let geometry = ref stream.geometry
-    let levels   = stream.coding.levels - reduction
-    let part     = ref work.parts[index]
-    let tile     = try readTilePackets(stream, index, part.payload(), levels, part.progression.toSlice())
+    let stream     = work.stream
+    let geometry   = ref stream.geometry
+    let part       = ref work.parts[index]
+    let parameters = part.parametersOf(stream)
+    let tile       = try readTilePackets(stream, index, part, reduction)
     for ref plane, channel in work.planes
     {
         let component = stream.channels[channel]
+        let coding    = ref parameters.codings[component]
+        let levels    = coding.levels - reduction
         let bounds    = resolutionBounds(geometry.componentBounds(tile.bounds, component), reduction)
         let width     = bounds.width()
         let height    = bounds.height()
@@ -531,13 +594,13 @@ private func reconstructSyccTile!{Sample}(work: *const SyccTileWork!{Sample}, in
         {
             // There are no tile borders to scatter, and the full plane starts zeroed.
             let contiguous = Swag.makeSlice(target, area)
-            try reconstructComponent!{Sample}(contiguous, ref tile.components[component], bounds, ref stream.codings[component], levels, true)
+            try reconstructComponent!{Sample}(contiguous, ref tile.components[component], bounds, coding, levels, true)
             continue
         }
 
         scratch.count = 0
         scratch.resize(area)
-        try reconstructComponent!{Sample}(scratch.toSlice(), ref tile.components[component], bounds, ref stream.codings[component], levels)
+        try reconstructComponent!{Sample}(scratch.toSlice(), ref tile.components[component], bounds, coding, levels)
         let source = scratch.toSlice().buffer
         for y in height
         {
@@ -612,8 +675,8 @@ private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, part
         plane.y0     = bounds.y0
         plane.width  = width
         plane.height = height
-        plane.dx     = geometry.samplingX[component]
-        plane.dy     = geometry.samplingY[component]
+        plane.dx     = geometry.samplingX[component] / geometry.stepX
+        plane.dy     = geometry.samplingY[component] / geometry.stepY
         plane.plane.precision = geometry.precisions[component]
         #static if Sample == s32
         {
@@ -631,13 +694,46 @@ private func reconstructSycc!{Sample}(image: *Image, stream: *const Stream, part
     let lanes = tileLanes(syccWorkers(stream, parts.count, reduction, residentBytes))
     try runOrderedLanes(ref work, lanes, func(input, lane, lanes) fail => try reconstructSyccLane!{Sample}(input, lane, lanes))
 
-    let canvas = resolutionBounds(geometry.canvas, reduction)
+    let canvas = resolutionBounds(geometry.imageBounds(), reduction)
     try writeSyccImage(image, planes[until geometry.count], canvas.x0, canvas.y0)
+}
+
+// Whether every luma, chroma and alpha plane has a sampling that color conversion reads directly.
+internal func hasSyccSampling(stream: *const Stream)->bool
+{
+    let geometry = ref stream.geometry
+    var steps: [4][2] u32
+    for channel in stream.channelCount
+    {
+        let component = stream.channels[channel]
+        steps[channel] = [geometry.samplingX[component] / geometry.stepX, geometry.samplingY[component] / geometry.stepY]
+    }
+
+    let chroma = steps[1]
+    return steps[0] == [1, 1] and
+           steps[2] == chroma and
+           chroma[0] <= 2 and
+           chroma[1] <= chroma[0] and
+           (stream.channelCount < 4 or steps[3] == [1, 1])
+}
+
+private func hasSharedWavelet(stream: *const Stream, tiles: [..] const TileData)->bool
+{
+    for ref tile in tiles
+    {
+        let parameters = tile.parametersOf(stream)
+        if parameters.waveletOverrides or parameters.coding.reversible != stream.coding.reversible
+        {
+            return false
+        }
+    }
+
+    return true
 }
 
 private func decodeAtResolution(stream: *const Stream, options: DecodeOptions, reduction: u32)->Image fail
 {
-    let canvas = resolutionBounds(stream.geometry.canvas, reduction)
+    let canvas = resolutionBounds(stream.geometry.imageBounds(), reduction)
     let width  = canvas.width()
     let height = canvas.height()
     var planes: [4] OutputPlane
@@ -670,8 +766,13 @@ private func decodeAtResolution(stream: *const Stream, options: DecodeOptions, r
     }
 
     let parts = try readTileParts(stream)
+    for ref part in parts where part.hasParameters
+    {
+        try checkColorTransform(stream, ref part.parameters)
+    }
+
     image.allocPixels()
-    if stream.sycc
+    if stream.sycc and hasSyccSampling(stream) and hasSharedWavelet(stream, parts.toSlice())
     {
         if stream.coding.reversible
         {
@@ -681,6 +782,10 @@ private func decodeAtResolution(stream: *const Stream, options: DecodeOptions, r
         {
             try reconstructSycc!{f32}(ref image, stream, parts.toSlice(), reduction)
         }
+    }
+    else if stream.sycc or stream.geometry.isSubsampled()
+    {
+        try reconstructSampled(ref image, stream, parts.toSlice(), reduction)
     }
     else
     {
@@ -728,49 +833,74 @@ public func decodeCmykSamples(bytes: [..] const u8, width, height: s32)->Array!{
     return #move packed.pixels
 }
 
-private func reconstructSampledColors!{Sample}(stream: *const Stream, part: *const TileData)->Array!{u8} fail
+private func writeSampledColor!{Sample}(target: [*] u8, samples: [..] const Sample, bounds: Rect, geometry: *const Geometry, component: u32) fail
 {
-    let geometry = ref stream.geometry
+    const Scale = OutputScale{128, 255, 255}
     let canvas   = geometry.canvas
     let width    = canvas.width()
     let height   = canvas.height()
     let channels = geometry.count
-    let levels   = stream.coding.levels
-    let tile     = try readTilePackets(stream, 0, part.payload(), levels, part.progression.toSlice())
-    const Scale = OutputScale{128, 255, 255}
-    var result: Array!{u8}
-    result.reserve(cast(u64, width) * height * channels)
-    result.count = cast(u64, width) * height * channels
-    var samples: Array!{Sample}
-    for c in channels
+    let dx       = geometry.samplingX[component]
+    let dy       = geometry.samplingY[component]
+    for y in height
     {
-        let bounds = geometry.componentBounds(canvas, c)
-        samples.count = 0
-        samples.resize(cast(u64, bounds.width()) * bounds.height())
-        try reconstructComponent!{Sample}(samples.toSlice(), ref tile.components[c], bounds, ref stream.codings[c], levels, true)
-        let dx = geometry.samplingX[c]
-        let dy = geometry.samplingY[c]
-        for y in height
+        // A nonzero canvas origin may leave a leading pixel before the first stored
+        // sample. Extend the nearest edge sample on the component's reference grid.
+        let sourceY = Math.max(bounds.y0, (canvas.y0 + y) / dy) - bounds.y0
+        let source  = samples.buffer + cast(u64, sourceY) * bounds.width()
+        var pixel   = target + cast(u64, height - 1 - y) * width * channels + component
+        for x in width
         {
-            // A nonzero canvas origin may leave a leading pixel before the first stored
-            // sample. Extend the nearest edge sample on the component's reference grid.
-            let sourceY = Math.max(bounds.y0, (canvas.y0 + y) / dy) - bounds.y0
-            let source  = samples.toSlice().buffer + cast(u64, sourceY) * bounds.width()
-            var target  = result.storage() + cast(u64, height - 1 - y) * width * channels + c
-            for x in width
+            let sourceX = Math.max(bounds.x0, (canvas.x0 + x) / dx) - bounds.x0
+            #static if Sample == s32
             {
-                let sourceX = Math.max(bounds.x0, (canvas.x0 + x) / dx) - bounds.x0
-                #static if Sample == s32
-                {
-                    target[0] = cast(u8, Scale.packed(source[sourceX]))
-                }
-                else
-                {
-                    target[0] = cast(u8, try Scale.packedReal(source[sourceX]))
-                }
-
-                target += channels
+                pixel[0] = cast(u8, Scale.packed(source[sourceX]))
             }
+            else
+            {
+                pixel[0] = cast(u8, try Scale.packedReal(source[sourceX]))
+            }
+
+            pixel += channels
+        }
+    }
+}
+
+private func reconstructSampledColors(stream: *const Stream, part: *const TileData)->Array!{u8} fail
+{
+    let geometry   = ref stream.geometry
+    let canvas     = geometry.canvas
+    let parameters = part.parametersOf(stream)
+    if parameters.coding.multipleComponent
+    {
+        fail UnsupportedFormatError{"JPEG 2000 sampled colors need independent components"}
+    }
+
+    let tile = try readTilePackets(stream, 0, part, 0)
+    var result: Array!{u8}
+    result.reserve(cast(u64, canvas.width()) * canvas.height() * geometry.count)
+    result.count = cast(u64, canvas.width()) * canvas.height() * geometry.count
+    var integers: Array!{s32}
+    var reals:    Array!{f32}
+    for c in geometry.count
+    {
+        let bounds    = geometry.componentBounds(canvas, c)
+        let area      = cast(u64, bounds.width()) * bounds.height()
+        let coding    = ref parameters.codings[c]
+        let component = ref tile.components[c]
+        if coding.reversible
+        {
+            integers.count = 0
+            integers.resize(area)
+            try reconstructComponent!{s32}(integers.toSlice(), component, bounds, coding, coding.levels, true)
+            try writeSampledColor!{s32}(result.storage(), integers.toSlice(), bounds, geometry, c)
+        }
+        else
+        {
+            reals.count = 0
+            reals.resize(area)
+            try reconstructComponent!{f32}(reals.toSlice(), component, bounds, coding, coding.levels, true)
+            try writeSampledColor!{f32}(result.storage(), reals.toSlice(), bounds, geometry, c)
         }
     }
 
@@ -807,19 +937,14 @@ private func decodeIndependentSamples(bytes: [..] const u8, width, height: s32, 
 
     try Options.checkImage(width, height, PixelFormat.RGB8)
     let parts = try readTileParts(ref stream)
-    if stream.coding.reversible
-    {
-        return try reconstructSampledColors!{s32}(ref stream, ref parts[0])
-    }
-
-    return try reconstructSampledColors!{f32}(ref stream, ref parts[0])
+    return try reconstructSampledColors(ref stream, ref parts[0])
 }
 
 // Decodes the independent color components of a raw JPEG 2000 codestream.
 //
 // Returns an empty array for containers. The image must match `width`, `height`, and
 // `components`, and is limited to 16,777,216 pixels. Supports one tile with one to five
-// independent, unsigned eight-bit components and common wavelet settings. Each component
+// independent, unsigned eight-bit components with their own wavelet settings. Each component
 // may step by one or two pixels per reference grid axis. The result owns interleaved
 // bottom-up samples in codestream order. The caller supplies the color space and any tint
 // transformation.
@@ -832,7 +957,7 @@ public func decodeIndependentComponents(bytes: [..] const u8, width, height: s32
 //
 // Returns an empty array for containers and full-sampling codestreams. The image must
 // match `width`, `height`, and `components`, and is limited to 16,777,216 pixels. Supports
-// one tile with one to five independent, unsigned eight-bit components and common wavelet
+// one tile with one to five independent, unsigned eight-bit components with their own wavelet
 // settings. Each component may step by one or two pixels per reference grid axis. The
 // result owns interleaved bottom-up samples in codestream order. The caller supplies the
 // color space and any tint transformation.
@@ -853,8 +978,11 @@ public func loadPreview(bytes: [..] const u8, width, height: s32, minimumWidth, 
 {
     let stream = try readStream(bytes, options)
     let canvas = stream.geometry.canvas
+    let levels = stream.minLevels()
     if width <= 0 or
        height <= 0 or
+       stream.geometry.stepX != 1 or
+       stream.geometry.stepY != 1 or
        not minimumWidth or
        not minimumHeight or
        canvas.x0 != 0 or
@@ -888,7 +1016,7 @@ public func loadPreview(bytes: [..] const u8, width, height: s32, minimumWidth, 
     var reduction: u32
     var levelWidth  = cast(u32, width) / 2
     var levelHeight = cast(u32, height) / 2
-    while reduction < stream.coding.levels and levelWidth >= minimumWidth and levelHeight >= minimumHeight
+    while reduction < levels and levelWidth >= minimumWidth and levelHeight >= minimumHeight
     {
         reduction   += 1
         levelWidth  /= 2
@@ -938,10 +1066,12 @@ public func loadPreview(fileName: string, preferredSide: u32, options: DecodeOpt
 private func previewReduction(stream: *const Stream, preferredSide: u32)->u32 fail
 {
     var reduction: u32
-    var bounds = stream.geometry.canvas
-    while Math.max(bounds.width(), bounds.height()) > preferredSide and reduction < stream.coding.levels
+    let image  = stream.geometry.imageBounds()
+    let levels = stream.minLevels()
+    var bounds = image
+    while Math.max(bounds.width(), bounds.height()) > preferredSide and reduction < levels
     {
-        bounds = resolutionBounds(stream.geometry.canvas, reduction + 1)
+        bounds = resolutionBounds(image, reduction + 1)
         if not bounds.width() or not bounds.height()
         {
             break

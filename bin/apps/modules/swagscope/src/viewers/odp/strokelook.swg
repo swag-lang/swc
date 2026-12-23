@@ -27,6 +27,8 @@ struct StrokeLook
     color: String
     width: f32 = 1
     alpha: f32 = 1
+    round: bool       // Corners are rounded.
+    cap:   String     // How the ends of the stroke are cut: `round`, `square` or empty.
     dash:  Array!{f32}
     ends:  [2] StrokeMark
 }
@@ -34,7 +36,12 @@ struct StrokeLook
 impl StrokeLook
 {
     // True when a plain solid, opaque CSS border would draw something else.
-    mtd const decorated()->bool => .dash.count or .alpha < 1 or .ends[0].present or .ends[1].present
+    mtd const decorated()->bool => .dash.count or
+                                   .alpha < 1 or
+                                   .round or
+                                   not .cap.isEmpty() or
+                                   .ends[0].present or
+                                   .ends[1].present
 
     // The room a stroke needs around its geometry, beyond the line itself, for a marker or a thick end.
     mtd const padding()->f32
@@ -112,9 +119,19 @@ impl StrokeLook
     }
 
     // The presentation attributes shared by every stroked element.
-    private mtd const attributes()->String
+    mtd const attributes()->String
     {
         var result: String = Format.toString("fill=\"none\" stroke=\"#%\" stroke-width=\"%{f4}\"", .color, .width)
+        if .round
+        {
+            result += " stroke-linejoin=\"round\""
+        }
+
+        if not .cap.isEmpty()
+        {
+            result += Format.toString(" stroke-linecap=\"%\"", .cap)
+        }
+
         if .dash.count
         {
             result += " stroke-dasharray=\""

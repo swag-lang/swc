@@ -102,6 +102,20 @@ by at most one LSB.
 - `dts-stereo-44100.pcm` SHA-256: `0df83d1cfbce6b38fcd483265a226470cfccf10f846b2adf7ef4726bdd1e8965`
 - License: same as this repository.
 
+`dts-6.1-48000.dts` contains eight packets of a synthetic DTS-ES 6.1 sound. FFmpeg's `dca` encoder made the 5.1
+core at 768 kbit/s, from sines of amplitude 0.2 at 220, 330, 440, 60, 550 and 660 Hz, and a mono stream at
+192 kbit/s, from a sine at 1,100 Hz. A script put the coded bits of the mono frames behind the core ones as
+XCh extensions, and set the header fields that announce them. `dts-joint-48000.dts` contains three stereo
+frames that a script wrote from a pseudo-random sequence. The right channel codes three subbands and takes
+five more from the left one through joint intensity. The `.pcm` files hold the interleaved frames that FFmpeg
+decodes from both.
+
+- `dts-6.1-48000.dts` SHA-256: `bbd85b9c5b7b6e4a49588a8688fd985b854848f6d7f676ec0e69d919b7dfd45f`
+- `dts-6.1-48000.pcm` SHA-256: `aa482ee951e2b61e14283fb367b43fdb2f344d470d597638c258c46d0a12aa47`
+- `dts-joint-48000.dts` SHA-256: `2296a477a87ef412028af016c828de4b47a4494ad2fb79ed1666d8cd1e3708c4`
+- `dts-joint-48000.pcm` SHA-256: `69e2ad3ae8c47ba55598936a5cd9cc76a0bc07914d2e1fbb6511f79c2697c4f0`
+- License: same as this repository.
+
 `dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
 repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its synthetic PCM16 inputs use 311,
 421, 523, 647, and 809 Hz sine waves at amplitudes 9,000, 9,000, 8,500, 8,000, and 7,500, in
@@ -139,6 +153,18 @@ the complete streams by FFmpeg 9.1. They contain no third-party recording.
 - `ac3-5.0-48000.pcm` SHA-256: `42319d5ca4b7a148fa61f39971c0249613661320b177a5a7b1ed26cfd6aaa3d7`
 - `eac3-5.0-48000.eac3` SHA-256: `c866e875206a3e9e925c1d345cc31dd86c95ca34fdd1cf5b96596aa3bebd92e0`
 - `eac3-5.0-48000.pcm` SHA-256: `d5a3c5afdc00f115eb1ad01d1dd22f3bb634ddc60012e32ddd7ec2716046a6b6`
+- License: same as this repository.
+
+`eac3-7.1-48000.eac3` contains three packets of a synthetic Dolby Digital Plus 7.1 sound. Each is an
+AC-3 5.1 frame at 384 kbit/s followed by a dependent E-AC-3 frame at 192 kbit/s, whose channel map 0x1A00
+names the side and back pairs. FFmpeg encoded both parts from sines of amplitude 0.2: 220, 330, 440, 60, 550 and
+660 Hz for the core in WAVE order, and 1,100, 1,320, 1,540 and 1,760 Hz for the four others. FFmpeg writes only
+independent substreams, so a script rewrote the headers of the second part: the substream type, the
+channel map, and the removal of the converter fields. The `.pcm` file holds the 4,608 interleaved frames that
+FFmpeg decodes from the result.
+
+- `eac3-7.1-48000.eac3` SHA-256: `a5f256a057db6b5c5379fded89e4e358eee2ab320fbe29ae02cca80513229f1c`
+- `eac3-7.1-48000.pcm` SHA-256: `32589fb0a33e0019f546b55e7285178b5c5fbbaa6dcdbd906cb65f5a7e59acc1`
 - License: same as this repository.
 
 `ac3-3.0-48000.ac3` and `ac3-quad-48000.ac3` are the first three frames from synthetic 48 kHz

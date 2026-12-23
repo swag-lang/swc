@@ -305,3 +305,10 @@ func subgroupFault(which, k: u32, loc: Swag.SourceCodeLocation = #callerlocation
     words[at + 3] = words[at + 6]
     Swag.require(parseFailure(words.toSlice()).contains("unsupported scope of a group operation"))
 }
+
+// The scheduler compares positions, so a branch may go back to the header of a loop only.
+#test
+{
+    let refused = loadWords("subgroups-order.spv")
+    Swag.require(parseFailure(refused.toSlice()).contains("unsupported order of blocks in a module that uses subgroups"))
+}

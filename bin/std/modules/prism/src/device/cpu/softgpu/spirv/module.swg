@@ -23,6 +23,7 @@ public struct Module
     resources:    Array!{ResourceVar}
     functions:    Array!{FunctionInfo}
     machine:      Machine
+    scratchWords: u32 = 256            // Words that the largest copy through `Machine.tmp` needs.
     tangled:      bool                 // The module uses subgroups, see subgroups.swg.
     loops:        Array!{LoopInfo}     // Loops of a module that uses subgroups.
 

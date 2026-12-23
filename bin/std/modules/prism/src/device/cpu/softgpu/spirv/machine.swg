@@ -119,11 +119,11 @@ impl Machine
             Memory.clear(.shared.storage(), cast(u64, mod.sharedWords) * 4)
         }
 
-        .tmp.resize(256)
+        .tmp.resize(mod.scratchWords)
         if mod.checked
         {
             .sharedUnset.resize(mod.sharedWords)
-            .tmpUnset.resize(256)
+            .tmpUnset.resize(mod.scratchWords)
         }
     }
 

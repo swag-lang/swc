@@ -209,3 +209,12 @@ func halfFault(which: u32, x: f32, loc: Swag.SourceCodeLocation = #callerlocatio
     words[at + 2] = 8
     Swag.require(parseFailure(words.toSlice()).contains("unsupported SPIR-V float"))
 }
+
+// A conversion that rounds towards zero, and an image of 16-bit texels.
+#test
+{
+    let rounding = loadWords("half-rounding.spv")
+    Swag.require(parseFailure(rounding.toSlice()).contains("unsupported rounding mode of a conversion"))
+    let image = loadWords("half-image.spv")
+    Swag.require(parseFailure(image.toSlice()).contains("unsupported image whose texels are not 32-bit wide"))
+}

@@ -41,6 +41,11 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -g -V --target-env vulkan1.3 -S comp  double-faults.comp  -o double-faults.spv
     spirv-as --target-env vulkan1.3 double-refused.spvasm  -o double-refused.spv
     spirv-as --target-env vulkan1.3 split.spvasm           -o split.spv
+    spirv-as --target-env vulkan1.3 large-copy.spvasm      -o large-copy.spv
+    spirv-as --target-env vulkan1.3 narrow-atomic.spvasm   -o narrow-atomic.spv
+    spirv-as --target-env vulkan1.3 half-rounding.spvasm   -o half-rounding.spv
+    spirv-as --target-env vulkan1.3 half-image.spvasm      -o half-image.spv
+    spirv-as --target-env vulkan1.3 subgroups-order.spvasm -o subgroups-order.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  rayquery.comp      -o rayquery.spv
@@ -83,6 +88,11 @@ floats. `split.spvasm` holds the forms of modf and frexp that write through a po
 
 `row-major.comp` reads and writes columns of row-major matrices through pointers.
 [Row-major tests](../../cases/functional/softgpu/spirv.rowmajor.swg)
+
+`large-copy.spvasm` copies 400 words with one OpCopyMemory, then swaps two arrays of 200 words in the
+phis of a loop. [Large copy tests](../../cases/functional/softgpu/spirv.copy.swg)
+
+`narrow-atomic`, `half-rounding`, `half-image` and `subgroups-order` hold what the parser refuses.
 
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)

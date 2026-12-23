@@ -265,3 +265,10 @@ func narrowFault(which, a, b: u32, loc: Swag.SourceCodeLocation = #callerlocatio
 
     Swag.require(parseFailure(words.toSlice()).contains("unsupported SPIR-V capability 4436"))
 }
+
+// Memory exchanges no 8 or 16-bit integer in one operation.
+#test
+{
+    let refused = loadWords("narrow-atomic.spv")
+    Swag.require(parseFailure(refused.toSlice()).contains("unsupported 16-bit integer instruction AtomicIAdd"))
+}

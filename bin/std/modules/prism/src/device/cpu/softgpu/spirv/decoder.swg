@@ -1485,6 +1485,17 @@ impl Decoder
         let index = cast(u32, .mod.moves.count)
         .mod.moves.add(cast(u32, count))
         .mod.moves.add(overlap ? 1 : 0)
+        if overlap
+        {
+            var words = 0_u32
+            for i in count
+            {
+                words += entries[i * 3 + 2]
+            }
+
+            .mod.scratchWords = Math.max(.mod.scratchWords, words)
+        }
+
         for value in entries
         {
             .mod.moves.add(value)
@@ -2787,6 +2798,7 @@ impl Decoder
             let srcPtr  = .ids[.word(at, 2)]
             let pointee = .typeOf(dstPtr.type).elem
             let effects = .mod.sideEffects
+            .mod.scratchWords = Math.max(.mod.scratchWords, .typeOf(pointee).words)
             .op(.CopyMem)
             .emit(dstPtr.slot)
             .emit(srcPtr.slot)

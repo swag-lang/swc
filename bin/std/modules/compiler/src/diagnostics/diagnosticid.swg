@@ -274,11 +274,14 @@ enum DiagnosticId: u16
     SemaErrNullableCall
     SemaErrBoolTestNotNullable
     SemaErrBoolTestNotNullableEmptiness
+    SemaErrBoolTestNotNullableAbsence
     SafetyErrDivisionZero
     SafetyErrIntegerOverflow
     SafetyErrNegativeShift
     SafetyErrLargeShift
     SafetyErrInvalidArgument
+    SafetyErrRuntime
+    SemaErrAssertFailed
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
     SemaNoteOtherDefinition
@@ -412,6 +415,11 @@ enum DiagnosticId: u16
     SemaNoteFunctionContinues
     SemaNoteLoopBreakContinues
     SemaNoteConditionFalseContinues
+    SemaNoteConditionTrueContinues
+    SemaNoteBindingMissContinues
+    SemaNoteBindingMatchContinues
+    SemaNoteSwitchCaseContinues
+    SemaNoteLoopFinishesContinues
     SemaErrRangeEmptyOpSlice
     SemaErrSpecOpUnknown
     SemaNoteSpecOpReserved
@@ -791,12 +799,15 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNullableIndex,                        "sema_err_nullable_index",                           .Error,   "cannot index a '{type}' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant"},
     {.SemaErrNullableCall,                         "sema_err_nullable_call",                            .Error,   "cannot call a '{type}' value that can still be null; [help] test the function value against null before calling. Use '!' only when null would break an invariant"},
     {.SemaErrBoolTestNotNullable,                  "sema_err_bool_test_not_nullable",                   .Error,   "a pointer in a condition tests whether it is null, but '{type}' can never be null; [help] test the pointed value with 'deref', or declare the pointer nullable with 'maybe' if absence is the question"},
+    {.SemaErrBoolTestNotNullableAbsence,           "sema_err_bool_test_not_nullable_absence",           .Error,   "{a-type-fam} in a condition tests whether it is null, but '{type}' can never be null; [help] declare it nullable with 'maybe' if absence is the question"},
     {.SemaErrBoolTestNotNullableEmptiness,         "sema_err_bool_test_not_nullable_emptiness",         .Error,   "{a-type-fam} in a condition tests whether its data is null, but '{type}' can never be null; [help] compare '.count' against 0 for emptiness, or declare it nullable with 'maybe' if absence is the question"},
     {.SafetyErrDivisionZero,                       "safety_err_division_zero",                          .Error,   "division by zero"},
     {.SafetyErrIntegerOverflow,                    "safety_err_integer_overflow",                       .Error,   "integer overflow"},
     {.SafetyErrNegativeShift,                      "safety_err_negative_shift",                         .Error,   "shift amount is negative"},
     {.SafetyErrLargeShift,                         "safety_err_large_shift",                            .Error,   "shift amount is not below the bit width of the shifted value"},
     {.SafetyErrInvalidArgument,                    "safety_err_invalid_argument",                       .Error,   "argument to '{sym}' is outside its accepted domain"},
+    {.SafetyErrRuntime,                            "safety_err_runtime",                                .Error,   "{because}"},
+    {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},
     {.SemaNoteCastExplicit,                        "sema_note_cast_explicit",                           .Note,    "consider an explicit cast if this conversion is intentional"},
     {.SemaNoteOtherDefinition,                     "sema_note_other_definition",                        .Note,    "previous definition of '{tok}' is here"},
@@ -951,6 +962,11 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteFunctionContinues,                   "sema_note_function_continues",                      .Note,    "the function can reach its end from here"},
     {.SemaNoteLoopBreakContinues,                  "sema_note_loop_break_continues",                    .Note,    "taking this 'break' leaves the loop and can reach the end of the function"},
     {.SemaNoteConditionFalseContinues,             "sema_note_condition_false_continues",               .Note,    "when this condition is false, the function can reach its end"},
+    {.SemaNoteLoopFinishesContinues,               "sema_note_loop_finishes_continues",                 .Note,    "when this loop finishes, control can reach the end of the function"},
+    {.SemaNoteSwitchCaseContinues,                 "sema_note_switch_case_continues",                   .Note,    "this case can leave the switch and reach the end of the function"},
+    {.SemaNoteBindingMatchContinues,               "sema_note_binding_match_continues",                 .Note,    "when this binding succeeds, the function can reach its end"},
+    {.SemaNoteBindingMissContinues,                "sema_note_binding_miss_continues",                  .Note,    "when this binding or its guard does not match, the function can reach its end"},
+    {.SemaNoteConditionTrueContinues,              "sema_note_condition_true_continues",                .Note,    "when this condition is true, the function can reach its end"},
     {.SemaErrRangeEmptyOpSlice,                    "sema_err_range_empty_op_slice",                     .Error,   "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},

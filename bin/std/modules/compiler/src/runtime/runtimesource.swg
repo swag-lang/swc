@@ -288,6 +288,8 @@ namespace Stop
         case 5:  return "value is null"
         case 6:  return "dynamic cast does not match the concrete type"
         case 7:  return "argument is outside the accepted domain"
+        case 8:  return "cannot access the payload because a different tagged-union case is active"
+        case 9:  return "uncaught runtime error"
         default: return "runtime error"
         }
     }

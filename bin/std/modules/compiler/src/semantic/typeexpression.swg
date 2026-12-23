@@ -258,11 +258,16 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
 // Returns the number of elements a dimension asks for, or zero after an error.
 private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u64
 {
-    let program = outer.program
-    var inner   = openConstant(outer)
-    let body    = ref inner
-    let value   = evaluate(body, node)
-    closeConstant(outer, body)
+    let program  = outer.program
+    let hasNames = not isLiteral(outer.tree().kindOf(node))
+    var inner    = hasNames ? openConstant(outer) : Body.forConstants(program, outer.unit, outer.parent)
+    let body     = ref inner
+    let value    = evaluate(body, node)
+    if hasNames
+    {
+        closeConstant(outer, body)
+    }
+
     if value.kind == .Type and program.types.kindOf(value.type) == .Enum
     {
         completeType(program, value.type)

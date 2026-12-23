@@ -242,7 +242,7 @@
     expectMessages("func f(values: ..., last: s32) { discard values, last }\n#main { f(1, last: 2) }",
                    "1:8 sema_err_variadic_not_last: variadic parameter 'values' is followed by parameter 'last'; [help] move 'values' to the end of the parameter list")
     expectMessages("#main { let a: any = 5\n if a { discard a } }",
-                   "2:5 sema_err_bool_test_not_nullable_emptiness: a slice in a condition tests whether its data is null, but 'any' can never be null; [help] compare '.count' against 0 for emptiness, or declare it nullable with 'maybe' if absence is the question")
+                   "2:5 sema_err_bool_test_not_nullable_absence: an any in a condition tests whether it is null, but 'any' can never be null; [help] declare it nullable with 'maybe' if absence is the question")
 }
 
 // A known argument outside of the domain of a mathematical function is an error, whatever the checks.

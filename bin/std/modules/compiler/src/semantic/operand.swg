@@ -41,6 +41,10 @@ enum OperandFlags: u16
     Guarded   = 0x2000     // Field that only the code of its type can write
     Lending   = 0x4000     // Field whose own fields are also reached from what holds it
     Kept      = 0x8000     // Place whose value is replaced: the whole it belongs to stays the same
+
+    // Address that its type does not tell to be null, although it can be. It shares the bit of `Kept`, which
+    // only marks the place of a struct: another bit would make every operand larger.
+    Unproven = Kept
 }
 
 // Holds the result of an expression.

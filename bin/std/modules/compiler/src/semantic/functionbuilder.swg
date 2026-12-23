@@ -6,6 +6,9 @@ using Core
 // Greatest alignment that a stack variable can ask for by itself.
 private const MaxSlotAlign = 16_u32
 
+// Number of values and of instructions that a function has room for at first.
+private const FirstCapacity = 16_u64
+
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -27,6 +30,16 @@ private struct PendingTrap
     position: u32
 }
 
+// Holds the array that the address of one of its elements comes from.
+struct ElementOrigin
+{
+    address: IrValue     // Address of the element
+    index:   IrValue     // Its index as a 64-bit number, or `NoValue` when `known` holds it
+    known:   u64         // Its index when it is a constant
+    count:   u64         // Number of elements of the array
+    size:    u64         // Size of one of them in bytes
+}
+
 // Writes the IR of one function.
 //
 // Code after a jump, a return or a trap cannot run, and is dropped until a block that something
@@ -37,6 +50,7 @@ struct FunctionBuilder
     position: u32            // Source position given to the next instructions
     block:    u32            // Current block
     isDead:   bool           // Whether the current position cannot be reached
+    origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
 
     private
     {
@@ -55,6 +69,7 @@ impl FunctionBuilder
         .target.returnType = returnType
         .reached.clear()
         .traps.clear()
+        .origins.clear()
         .isDead   = false
         .position = 0
         .block    = .addBlock()
@@ -162,6 +177,17 @@ impl FunctionBuilder
 
     private mtd sortBlocks()
     {
+        var isSorted = true
+        for i in 1 until .target.blocks.count
+        {
+            isSorted = isSorted and .target.blocks[i - 1].first <= .target.blocks[i].first
+        }
+
+        if isSorted
+        {
+            return
+        }
+
         // Each key holds the start of a block, then its number.
         let count = .target.blocks.count
         var order:  Array!{u64}
@@ -222,6 +248,11 @@ impl FunctionBuilder
         .target.arguments.resize(mark.arguments)
         .reached.resize(mark.blocks)
         .traps.resize(mark.traps)
+        while .origins.count != 0 and .origins.back().address >= mark.values
+        {
+            .origins.removeBack()
+        }
+
         .block  = mark.block
         .isDead = mark.isDead
         with .target.blocks[mark.block]
@@ -230,8 +261,28 @@ impl FunctionBuilder
         }
     }
 
+    // Tells that `copy` is the address `address`, and never becomes another one.
+    mtd keepOrigin(address, copy: IrValue)
+    {
+        for i in .origins.count where .origins[i].address == address
+        {
+            var origin = .origins[i]
+            origin.address = copy
+            .origins.add(origin)
+            break
+        }
+    }
+
     // Adds a value of type `type`.
-    mtd newValue(type: IrType)->IrValue => .target.addValue(type)
+    mtd newValue(type: IrType)->IrValue
+    {
+        if .target.values.count == 0
+        {
+            .target.values.reserve(FirstCapacity)
+        }
+
+        return .target.addValue(type)
+    }
 
     // Adds an instruction as it is, unless it cannot run.
     mtd emit(inst: IrInst)
@@ -239,6 +290,11 @@ impl FunctionBuilder
         if .isDead
         {
             return
+        }
+
+        if .target.code.count == 0
+        {
+            .target.code.reserve(FirstCapacity)
         }
 
         var located = inst
@@ -321,7 +377,10 @@ impl FunctionBuilder
             }
 
             // One that is aligned more than a slot takes the instructions that [[addSlot]] writes.
-            if inst.op == .And and inst.dst == address and i >= 4 and .target.code[i - 4].op == .SlotAddress
+            if inst.op == .And and
+               inst.dst == address and
+               i >= 4 and
+               .target.code[i - 4].op == .SlotAddress
             {
                 for j in 5
                 {

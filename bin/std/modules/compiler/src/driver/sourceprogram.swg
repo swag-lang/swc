@@ -208,7 +208,24 @@ impl SourceProgram
         .printed.arguments.clear()
         .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
         .printed.arguments.append(0_u8)
-        .lowered = lowerSources(.sources.toSlice(), {safety: .safety(.options.command == .Test), hasTests: .options.command == .Test, needsStart: .options.command == .Test, modules: .modules.toSlice(), isDevmode: .options.configuration != .Release, isRuntime: .isRuntime, context: cast(u64, ref .printed)})
+        .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
+    }
+
+    // Returns how to check the sources, for a program whose host functions receive `context`.
+    //
+    // A file that is written must not hold an address of this process.
+    private mtd const loweringOptions(context: u64)->LoweringOptions
+    {
+        let isBuild = .options.command == .Build
+        let isTest  = .options.command == .Test or isBuild and .artifact == .Test
+        return {
+            safety: .safety(isTest),
+            hasTests: isTest,
+            needsStart: .options.command == .Test,
+            modules: .modules.toSlice(),
+            isDevmode: .options.configuration != .Release,
+            isRuntime: .isRuntime,
+            context: isBuild ? 0 : context}
     }
 
     // Writes the diagnostics that are new and that no source expects.
@@ -343,7 +360,7 @@ impl SourceProgram
             {
                 if kind == .Test
                 {
-                    .runTest(ref runner, name, entry.function, passed, refused)
+                    .runTest(ref runner, name, entry, passed, refused)
                 }
                 else
                 {
@@ -363,12 +380,12 @@ impl SourceProgram
     }
 
     // Runs one test between the lines that a tool reads to follow the run.
-    private mtd runTest(runner: *ProgramRunner, engine: string, function: u32, passed, refused: *u32)
+    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)
     {
-        let place = .placeOfTest(function)
+        let place = .placeOfTest(entry.position)
         let done  = deref passed + deref refused
         .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, deref refused, place))
-        let isPassed = .finishes(runner.call(function))
+        let isPassed = .finishes(runner.call(entry.function))
         if isPassed
         {
             deref passed += 1
@@ -391,54 +408,32 @@ impl SourceProgram
             return true
         }
 
-        const Id = "safety_err_runtime"
+        let id    = stop.id.name()
         let place = placeOfStop(.sources.toSlice(), ref stop)
         if not place.source
         {
-            .writer.error(Id, stop.message)
+            .writer.error(id, stop.message)
             return false
         }
 
         var text: String
         let file = cast #unconst (*SourceFile, place.source.file)
-        appendError(ref text, .options.directory, file, place.start, place.length, Id, stop.message)
+        appendError(ref text, .options.directory, file, place.start, place.length, id, stop.message)
         .writer.errorCount += 1
         .writer.write(text)
         return false
     }
 
     // Names a test by the file and the line of its `#test`.
-    private mtd placeOfTest(function: u32)->String
+    private mtd placeOfTest(position: u32)->String
     {
-        var first = NoValue
-        for ref inst in .lowered.module.functions[function].code where inst.position != 0
-        {
-            first = Math.min(first, inst.position)
-        }
-
-        let place = placeOf(.sources.toSlice(), first)
+        let place = placeOf(.sources.toSlice(), position)
         if not place.source
         {
             return "test"
         }
 
-        // The function holds no place of its own, so its word is the last one before its code.
-        let tokens = ref place.source.syntax.tokens
-        var start  = place.start
-        for token in tokens.items
-        {
-            if token.start > place.start
-            {
-                break
-            }
-
-            if token.kind == .CompilerFuncTest
-            {
-                start = token.start
-            }
-        }
-
-        let line = (cast #unconst (*SourceFile, place.source.file)).locationOf(start).line
+        let line = (cast #unconst (*SourceFile, place.source.file)).locationOf(place.start).line
         return Format.toString("%:%", Path.fileName(place.source.file.path), line)
     }
 
@@ -515,10 +510,16 @@ impl SourceProgram
             return {}
         }
 
-        var exports: Array!{FunctionExport}
+        var names: Array!{String}
         if artifact == .SharedLibrary or artifact == .Object
         {
-            exports = .collectExports()
+            names = .collectExports()
+        }
+
+        var exports: Array!{FunctionExport}
+        for ref name in names
+        {
+            exports.add(FunctionExport{name.toString()})
         }
 
         var native = NativeOptions{contractFloats: contractsFloats(.options.configuration)}
@@ -530,13 +531,18 @@ impl SourceProgram
         }
 
         let choices = ProgramOptions{
-            lowering: {safety: .safety(artifact == .Test), modules: .modules.toSlice()},
+            lowering: .loweringOptions(0),
             level: levelOf(.options.configuration),
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
             isTest: artifact == .Test,
             native: native}
-        let program = catch compileProgram(.sources.toSlice(), choices) as error
+
+        // The tests can have run already with another engine, which changes the program.
+        let functions = countText(.lowered.module.functions.count, "function")
+        let program   = catch (.options.command == .Build
+                               ? finishProgram(ref .lowered, .sources.toSlice(), choices)
+                               : compileProgram(.sources.toSlice(), choices)) as error
         {
             let because = (catch cast(Swag.BaseError, error) orelse {}).message orelse "the file cannot be made"
             .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", because))
@@ -551,13 +557,12 @@ impl SourceProgram
             return {}
         }
 
-        let functions = countText(.lowered.module.functions.count, "function")
         .stage("build", [functions.toString(), file.toString()], watch.elapsedMicroseconds(), errors)
         return path
     }
 
     // Lists the functions of the program that its sources declare public.
-    private mtd collectExports()->Array!{FunctionExport}
+    private mtd collectExports()->Array!{String}
     {
         var result: #returntype
         let prefix = .space.length ? String.join(.space, ".") : String{}
@@ -576,7 +581,7 @@ impl SourceProgram
         return result
     }
 
-    private mtd collectExports(result: *Array!{FunctionExport}, source: *const LoweringSource, nodes: [..] const NodeId, prefix: string, isPublic: bool)
+    private mtd collectExports(result: *Array!{String}, source: *const LoweringSource, nodes: [..] const NodeId, prefix: string, isPublic: bool)
     {
         let tree   = ref source.syntax.tree
         let tokens = ref source.syntax.tokens
@@ -615,11 +620,11 @@ impl SourceProgram
     }
 
     // Adds a function if the program has it: a generic one, or one for another system, has no code.
-    private mtd addExport(result: *Array!{FunctionExport}, name: string)
+    private mtd addExport(result: *Array!{String}, name: string)
     {
         for ref function in .lowered.module.functions where function.name == name
         {
-            result.add(FunctionExport{function.name})
+            result.add(function.name)
             return
         }
     }

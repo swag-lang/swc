@@ -65,14 +65,17 @@ struct CompiledProgram
 // ```
 func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
 {
-    var result: CompiledProgram
     var program = lowerSources(sources, options.lowering)
-    result.errorCount = program.errorCount
-    if program.errorCount
-    {
-        return result
-    }
+    return program.errorCount ? {errorCount: program.errorCount} : try finishProgram(ref program, sources, options)
+}
 
+// Turns a program without errors, which [[Compiler.lowerSources]] made from `sources`, into the bytes of a file.
+//
+// It does what [[Compiler.compileProgram]] does after the sources are checked, and ignores
+// [[Compiler.ProgramOptions.lowering]]. The program is changed: it cannot be used again.
+func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
+{
+    var result: CompiledProgram
     let module  = ref program.module
     var runtime = addNativeRuntime(module, sources)
     for i in runtime.imports.count
@@ -138,22 +141,22 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
     {
     case .Executable:
         let work = options.isTest ? EntryKind.Test : EntryKind.Main
-        if not options.isTest and not hasEntry(ref program, .Main)
+        if not options.isTest and not hasEntry(program, .Main)
         {
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(ref program, "main", [.Need, .Run, .Init, work, .Drop])
+        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop])
 
     case .SharedLibrary:
-        if hasEntry(ref program, .Need) or hasEntry(ref program, .Run) or hasEntry(ref program, .Init)
+        if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
         {
-            native.initialize = addEntry(ref program, "initialize", [.Need, .Run, .Init])
+            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init])
         }
 
-        if hasEntry(ref program, .Drop)
+        if hasEntry(program, .Drop)
         {
-            native.finalize = addEntry(ref program, "finalize", [.Drop])
+            native.finalize = addEntry(program, "finalize", [.Drop])
         }
 
     case .Object:

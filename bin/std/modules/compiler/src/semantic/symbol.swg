@@ -31,11 +31,12 @@ struct Symbol
     state:      ResolveState     // Whether `type` and `value` are known
     isPrivate:  bool             // Visible from its own source only
     isPublic:   bool             // Visible from the modules that need its own
-    hasUsing:   bool             // Another scope lends it its names
+    usings:     u32              // First scope that lends it its names, in the ones of the program, plus one, or zero
     attributes: Attributes       // What its attributes change
     name:       NameId           // Name
     parent:     SymbolId         // Scope that holds it
     next:       SymbolId         // Next declaration of the same name in the same scope
+    last:       SymbolId         // Last one of these, for the first one alone
     unit:       u32              // Source that declares it
     node:       NodeId           // Declaration, or zero
     token:      TokenId          // Name in the source

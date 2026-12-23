@@ -6,18 +6,22 @@ using Core
 // Holds the blocks of a loop being lowered.
 private struct Loop
 {
-    test:  u32             // Decides whether to go on
-    step:  u32             // Prepares the next iteration
-    after: u32             // Follows the loop
-    facts: Array!{u32}     // What is known before every iteration
+    test:    u32             // Decides whether to go on
+    step:    u32             // Prepares the next iteration
+    after:   u32             // Follows the loop
+    facts:   Array!{u32}     // What is known before every iteration
+    doubted: Array!{u32}     // Facts that could be asserted again around the loop
 }
 
 private func openLoop(body: *Body, nodes: NodeId...)->Loop
 {
     forgetChanged(body, nodes)
+    let doubted = body.doubted
+    doubtFacts(body, nodes)
     let builder = ref body.builder
     var loop    = Loop{test: builder.addBlock(), step: builder.addBlock(), after: builder.addBlock()}
-    loop.facts = saveFacts(body)
+    loop.facts   = saveFacts(body)
+    loop.doubted = doubted
     body.jumps.add(JumpScope{kind: .Loop, onBreak: loop.after, onContinue: loop.step, defers: body.defers.count})
     return loop
 }
@@ -27,6 +31,7 @@ private func closeLoop(body: *Body, loop: *const Loop)
     body.jumps.removeBack()
     beginAfter(ref body.builder, loop.after)
     restoreFacts(body, ref loop.facts)
+    body.doubted = loop.doubted
 }
 
 func lowerWhile(body: *Body, node: NodeId)

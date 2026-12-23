@@ -112,7 +112,18 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     let isWritable = isOwn or (isArray ? value.hasWritableElements() : cast(bool, value.flags & .Mutable))
     let flags      = isWritable ? TypeFlags.Zero : .Const
     let type       = isArray ? types.blockPointerTo(value.type, flags) : types.pointerTo(value.type, flags)
-    return Operand.value(type, body.addressOf(value))
+    var address    = body.addressOf(value)
+    let element    = body.lastElement
+    if element.count != 0 and
+       element.address == value.first and
+       body.tree().kindOf(operand) == .IndexExpr
+    {
+        // The address of the first element can also be the one of what holds the array.
+        address = address == value.first ? body.builder.compute(.Copy, .I64, address) : address
+        body.builder.origins.add({address, element.index, element.known, element.count, element.size})
+    }
+
+    return Operand.value(type, address)
 }
 
 func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
@@ -139,14 +150,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
             return told
         }
 
-        let kind   = body.kindOf(value.type)
-        let isTest = kind != .Array and
-                     kind != .Record and
-                     kind != .Struct and
-                     (kind != .Enum or program.types.enumOf(value.type).isFlags)
-        if value.isValue() and
-           not isTest and
-           (kind != .Struct or findCast(program, value, Native.Bool, {}) == NoValue)
+        if value.isValue() and not isCondition(body, value)
         {
             return body.reject(.SemaErrUnaryOperandType, node, {"tok", "not"}, {"type", program.typeName(value.type)})
         }
@@ -181,7 +185,6 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let type = value.type
     let kind = program.types.storageKind(type)
-    let name = program.typeName(type)
     let word = program.tokenText(body.unit, body.tree().node(node).token)
     switch operator
     {
@@ -189,12 +192,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         let record = body.typeOf(type)
         if record.kind != .Pointer and record.kind != .BlockPointer or record.element == Native.Void
         {
-            return body.reject(.SemaErrDerefOperandType, node, {"type", name})
+            return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
 
         if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
         {
-            return body.reject(.SemaErrNullableDeref, operand, {"type", name})
+            return body.reject(.SemaErrNullableDeref, operand, {"type", program.typeName(type)})
         }
 
         completeType(program, record.element)
@@ -203,12 +206,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .SymPlus:
         return TypeTable.isNumeric(kind)
                ? value
-               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
 
     case .SymMinus:
         if program.types.kindOf(type) == .Enum or not TypeTable.isNumeric(kind) or kind == .Rune
         {
-            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
         if TypeTable.isFloat(kind) or kind == .FloatLiteral
@@ -228,7 +231,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         let isFlags = body.kindOf(type) == .Enum and program.types.enumOf(type).isFlags
         if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral and kind != .Rune
         {
-            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
         if value.kind == .Constant
@@ -1078,11 +1081,13 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     // A side without a type of its own takes it from the other one.
     if tree.kindOf(leftNode) == .AutoMemberAccessExpr and tree.kindOf(rightNode) != .AutoMemberAccessExpr
     {
-        let mark = body.builder.mark()
-        let ends = body.defers.count
-        let peer = evaluate(body, rightNode)
+        let mark  = body.builder.mark()
+        let ends  = body.defers.count
+        let facts = saveFacts(body)
+        let peer  = evaluate(body, rightNode)
         body.builder.rewind(mark)
         body.defers.resize(ends)
+        restoreFacts(body, ref facts)
         let left = evaluate(body, leftNode, peer.isError() ? 0 : peer.type)
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
@@ -1247,7 +1252,9 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
 
     if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
     {
-        let isAlike = body.typeOf(left.type).element == body.typeOf(right.type).element
+        // As in `swc`, any two pointers can be compared, but the signatures of functions must agree.
+        let isLink  = isPointerKind(leftKind) and isPointerKind(rightKind)
+        let isAlike = isLink or left.type == right.type
         if not isAlike and
            not accepts(program, left, right.type, {}) and
            not accepts(program, right, left.type, {})
@@ -1255,7 +1262,14 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
             return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
         }
 
-        let isKnown = left.kind == right.kind and (left.kind == .Constant or left.kind == .Data or left.kind == .Function)
+        let isKnown      = left.kind == right.kind and (left.kind == .Constant or left.kind == .Data or left.kind == .Function)
+        let areAddresses = left.kind == .Constant and right.kind == .Constant
+        if not isEquality and areAddresses
+        {
+            let order = left.bits < right.bits ? -1 : left.bits > right.bits ? 1 : 0
+            return foldOrder(operator, order)
+        }
+
         if isEquality and isKnown
         {
             let isEqual = left.kind == .Function ? left.first == right.first : left.bits == right.bits
@@ -1263,8 +1277,13 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
         }
 
         body.locate(node)
-        let first   = body.scalar(left)
-        let second  = body.scalar(right)
+        let first  = body.scalar(left)
+        let second = body.scalar(right)
+        if operator == .SymLessEqualGreater
+        {
+            return orderValues(body, .LtU, .I64, first, second)
+        }
+
         let swaps   = operator == .SymGreater or operator == .SymGreaterEqual
         let compare = isEquality ? isSame ? IrOp.Eq : IrOp.Ne : operator == .SymLess or
                                                                 operator == .SymGreater ? IrOp.LtU : IrOp.LeU
@@ -1481,30 +1500,26 @@ private func compareNumbers(body: *Body, operator: TokenKind, left, right: Opera
     let atMost   = isFloat ? IrOp.LeF : isSigned ? IrOp.LeS : IrOp.LeU
     switch operator
     {
-    case .SymEqualEqual:
-        return Operand.value(Native.Bool, builder.compare(isFloat ? .EqF : .Eq, type, first, second))
-
-    case .SymBangEqual:
-        return Operand.value(Native.Bool, builder.compare(isFloat ? .NeF : .Ne, type, first, second))
-
-    case .SymLess:
-        return Operand.value(Native.Bool, builder.compare(below, type, first, second))
-
-    case .SymLessEqual:
-        return Operand.value(Native.Bool, builder.compare(atMost, type, first, second))
-
-    case .SymGreater:
-        return Operand.value(Native.Bool, builder.compare(below, type, second, first))
-
-    case .SymGreaterEqual:
-        return Operand.value(Native.Bool, builder.compare(atMost, type, second, first))
-
-    default:
-        let isMore = resize(body, builder.compare(below, type, second, first), .Bool, .I32)
-        let isLess = resize(body, builder.compare(below, type, first, second), .Bool, .I32)
-        return Operand.value(Native.S32, builder.compute(.Sub, .I32, isMore, isLess))
+    case .SymEqualEqual:   return Operand.value(Native.Bool, builder.compare(isFloat ? .EqF : .Eq, type, first, second))
+    case .SymBangEqual:    return Operand.value(Native.Bool, builder.compare(isFloat ? .NeF : .Ne, type, first, second))
+    case .SymLess:         return Operand.value(Native.Bool, builder.compare(below, type, first, second))
+    case .SymLessEqual:    return Operand.value(Native.Bool, builder.compare(atMost, type, first, second))
+    case .SymGreater:      return Operand.value(Native.Bool, builder.compare(below, type, second, first))
+    case .SymGreaterEqual: return Operand.value(Native.Bool, builder.compare(atMost, type, second, first))
+    default:               return orderValues(body, below, type, first, second)
     }
 }
+
+// Writes the order of two numbers or addresses: -1, 0 or 1.
+private func orderValues(body: *Body, below: IrOp, type: IrType, first, second: IrValue)->Operand
+{
+    let builder = ref body.builder
+    let isMore  = resize(body, builder.compare(below, type, second, first), .Bool, .I32)
+    let isLess  = resize(body, builder.compare(below, type, first, second), .Bool, .I32)
+    return Operand.value(Native.S32, builder.compute(.Sub, .I32, isMore, isLess))
+}
+
+private func isPointerKind(kind: TypeKind)->bool => kind == .Pointer or kind == .BlockPointer
 
 // Returns the result of a comparison from the order of its operands: -1, 0, 1, or 2 without any.
 private func foldOrder(operator: TokenKind, order: s32)->Operand
@@ -1610,8 +1625,8 @@ func lowerEquality(program: *Program, index: u32)
     body.builder.target.paramCount = 2
     body.builder.leave(equalValues(ref body, Operand.place(info.receiver, left), Operand.place(info.receiver, right)))
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Compares two constants kept in the module data, or gives an error when one holds an address.
@@ -1828,6 +1843,20 @@ private func equalElements(body: *Body, element: TypeId, left, right, count: IrV
 // ------------------------------------------------------------------------------------------------
 // Conditions
 
+// Names what kind of value a condition asks the presence of.
+private func absentFamily(kind: TypeKind)->string
+{
+    switch kind
+    {
+    case .Any:       return "an any"
+    case .Interface: return "an interface"
+    case .CString:   return "a cstring"
+    case .Function:  return "a function"
+    case .Closure:   return "a function"
+    default:         return "a typeinfo"
+    }
+}
+
 // Returns a value as the `bool` a condition tests.
 func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
 {
@@ -1847,23 +1876,28 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     let isPointer = TypeTable.isAddress(kind) or kind == .Closure
-    if (isPointer or TypeTable.isPair(kind)) and not program.types.allowsNull(value.type)
+    if (isPointer or TypeTable.isPair(kind) and kind != .Variadic) and not program.types.allowsNull(value.type)
     {
         if isLateSlot(body, node)
         {
             return body.reject(.SemaErrBoolTestLateSlot, node, {"type", name})
         }
 
-        if isPointer
+        if isPointerKind(kind) and not isInfoPointer(program, value.type)
         {
             return body.reject(.SemaErrBoolTestNotNullable, node, {"type", name})
+        }
+
+        if kind != .String and kind != .Slice
+        {
+            return body.reject(.SemaErrBoolTestNotNullableAbsence, node, {"type", name}, {"a-type-fam", absentFamily(kind)})
         }
 
         return body.reject(.SemaErrBoolTestNotNullableEmptiness, node, {"type", name}, {"a-type-fam", kind == .String ? "a string" : "a slice"})
     }
 
     let isFlags = kind == .Enum and program.types.enumOf(value.type).isFlags
-    if isPointer or TypeTable.isPair(kind) or isFlags or TypeTable.isNumeric(kind)
+    if isPointer or TypeTable.isPair(kind) and kind != .Variadic or isFlags or TypeTable.isNumeric(kind)
     {
         body.locate(node)
         var stored = value
@@ -1877,6 +1911,31 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     return body.reject(.SemaErrCannotCast, node, {"type", name}, {"requested-type", "bool"})
+}
+
+// Returns whether a value can be tested as a `bool`, even when the answer is always the same.
+private func isCondition(body: *Body, value: Operand)->bool
+{
+    let kind = body.kindOf(value.type)
+    return kind == .Bool or
+           kind == .Closure or
+           TypeTable.isAddress(kind) or
+           TypeTable.isPair(kind) and
+           kind != .Variadic or
+           TypeTable.isNumeric(kind) or
+           kind == .Enum and
+           body.program.types.enumOf(value.type).isFlags or
+           kind == .Struct and
+           findCast(body.program, value, Native.Bool, {}) != NoValue
+}
+
+// Evaluates one side of `and` or `or`, and tells its type.
+private func lowerSide(body: *Body, node: NodeId, yes, no: u32)->Operand
+{
+    body.side = {isWanted: true}
+    let result = lowerCondition(body, node, yes, no)
+    body.side.isWanted = false
+    return result
 }
 
 func evaluateLogical(body: *Body, node: NodeId)->Operand
@@ -1925,9 +1984,14 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         return lowerCondition(body, tree.slot(node, 0), yes, no)
     }
 
+    let isSide   = body.side.isWanted
+    let negation = body.side.negation
+    body.side = {}
     if kind == .UnaryExpr and body.operatorOf(node) == .KwdNot
     {
+        body.side.negation = node
         let inner = lowerCondition(body, tree.slot(node, 0), no, yes)
+        body.side = {type: inner.isError() ? Native.Invalid : Native.Bool}
         return inner.isKnown() ? Operand.boolean(inner.bits == 0) : inner
     }
 
@@ -1937,18 +2001,37 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
+        body.plain   = {}
         let left     = isAnd
-                       ? lowerCondition(body, leftNode, next, no)
-                       : lowerCondition(body, leftNode, yes, next)
+                       ? lowerSide(body, leftNode, next, no)
+                       : lowerSide(body, leftNode, yes, next)
+        let first = body.side
         let facts = saveFacts(body)
         builder.begin(next)
-        applyFacts(body, leftNode, isAnd)
+
+        // The left part of a long chain is itself one, which was looked at for its own right part.
+        var plain    = body.plain
+        let wasPlain = hasNoFact(body)
+        let count    = body.reproven.count
+        applyFacts(body, leftNode, isAnd, plain)
+        plain = wasPlain and hasNoFact(body) and body.reproven.count == count ? PlainCondition{leftNode, isAnd} : {}
 
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
         body.isConstant = wasConstant and not (left.isKnown() and (left.bits != 0) != isAnd)
-        let right = lowerCondition(body, tree.child(node, Slot.LogicalExpr.Right), yes, no)
+        let right  = lowerSide(body, tree.child(node, Slot.LogicalExpr.Right), yes, no)
+        let second = body.side
+        body.side       = {type: Native.Bool}
         body.isConstant = wasConstant
+        body.plain      = plain
+        if (first.isRefused or second.isRefused) and
+           first.type != Native.Invalid and
+           second.type != Native.Invalid
+        {
+            let word = body.program.tokenText(body.unit, tree.node(node).token)
+            body.program.reportToken(body.unit, .SemaErrBinaryOperandType, tree.node(node).token, {"tok", word}, {"left", body.program.typeName(first.type)}, {"right", body.program.typeName(second.type)})
+        }
+
         mergeFacts(body, facts)
         if left.isError() or right.isError()
         {
@@ -1965,8 +2048,16 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
     }
 
     // What it builds ends before the paths part, unless both meet again in the same statement.
-    let mark  = body.defers.count
-    let value = conditionOf(body, evaluateValue(body, node), node)
+    let mark      = body.defers.count
+    let given     = evaluateValue(body, node)
+    let isRefused = not given.isError() and not isCondition(body, given)
+    body.side = {type: given.isError() ? Native.Invalid : given.type, isRefused: isSide and isRefused}
+    if negation != NoValue and isRefused
+    {
+        return body.reject(.SemaErrUnaryOperandType, negation, {"tok", "not"}, {"type", body.program.typeName(given.type)})
+    }
+
+    let value = isSide and isRefused ? Operand.error() : conditionOf(body, given, node)
     let test  = value.isKnown() ? NoValue : body.scalar(value)
     if not keeps
     {

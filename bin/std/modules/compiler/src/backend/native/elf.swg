@@ -321,6 +321,11 @@ func filledSize(module: *const IrModule)->u64
 
     let bytes = module.data.storage()
     var end   = module.data.count
+    while end >= least + ZeroBlockSize and isZeroBlock(bytes + end - ZeroBlockSize)
+    {
+        end -= ZeroBlockSize
+    }
+
     while end > least and not bytes[end - 1]
     {
         end -= 1

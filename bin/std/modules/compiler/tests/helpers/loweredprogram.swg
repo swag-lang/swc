@@ -49,16 +49,13 @@ func expectCompiledOutput(source, expected: string, caller = #callerlocation)
 }
 
 // Checks that the `#main` of a program stops at a position for a reason, in every mode.
-//
-// The optimizer moves what it inlines to the position of the call, so its position is not checked.
 func expectTrap(source: string, trap: IrTrap, line, column: u32, options: LoweringOptions = {}, caller = #callerlocation)
 {
     for mode in RunMode
     {
         let report  = runProgram(source, mode, options, caller)
-        let isMoved = mode == .InterpretedOptimized or mode == .CompiledOptimized
         let isThere = report.location.line == line and report.location.column == column
-        if report.isEnded or report.trap != trap or not isMoved and not isThere
+        if report.isEnded or report.trap != trap or not isThere
         {
             Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
         }

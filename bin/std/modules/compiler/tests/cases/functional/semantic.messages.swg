@@ -587,7 +587,8 @@
 
            #main { Swag.print(f(1)) }"""
     let expected =
-        """1:17 sema_err_missing_return: function 'f' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown"""
+        """1:17 sema_err_missing_return: function 'f' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown
+           3:8 sema_note_condition_false_continues: when this condition is false, the function can reach its end"""
     expectMessages(source, expected)
 }
 

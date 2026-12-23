@@ -74,8 +74,7 @@
            const A = f(1)
            #main { Swag.print(A) }"""
     let expected =
-        """2:11 sema_err_compiler_error: compile-time error: a condition it asserts is false, or it does not handle an error
-           1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
+        """1:28 sema_err_assert_failed: assertion does not hold"""
     expectMessages(source, expected)
 }
 
@@ -86,8 +85,7 @@
            const A = f(1)
            #main { Swag.print(A) }"""
     let expected =
-        """2:11 sema_err_compiler_error: compile-time error: it divides an integer by zero
-           1:47 sema_note_not_constant: this subexpression is not a compile-time constant"""
+        """1:47 safety_err_runtime: division by zero"""
     expectMessages(source, expected)
 }
 
@@ -231,8 +229,7 @@
            const B = expect f(9)
            #main { Swag.print(B) }"""
     let expected =
-        """2:11 sema_err_compiler_error: compile-time error: a condition it asserts is false, or it does not handle an error
-           2:11 sema_note_not_constant: this subexpression is not a compile-time constant"""
+        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error"""
     expectMessages(source, expected)
 }
 

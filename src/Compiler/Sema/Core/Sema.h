@@ -680,6 +680,8 @@ public:
     Result waitSemaCompleted(const TypeInfo* type, AstNodeRef nodeRef);
     Result waitTypeInfoGeneration(std::atomic<uint64_t>& owner, uint64_t generation, AstNodeRef nodeRef);
 
+    bool hasExcludedWaitRetries() const { return !excludedWaitRetries_.empty(); }
+
     // A candidate that a compiler condition excludes after lookup ends its wait at once. The
     // node then resolves its name again; a second wait on that symbol is a stale reference.
     bool canRetryExcludedWait(const Symbol* symbol) const { return std::ranges::find(excludedWaitRetries_, symbol) == excludedWaitRetries_.end(); }

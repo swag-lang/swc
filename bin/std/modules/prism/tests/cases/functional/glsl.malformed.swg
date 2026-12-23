@@ -55,6 +55,15 @@ func requireHandled(text: string)
     }
 }
 
+// A body that closes more than it opens, then opens again, is refused.
+#test
+{
+    for body in ["int x; ) ( x = 1;", "int x; ] [ x = 1;", "} } { int x = 1;"]
+    {
+        Swag.require(glslFailure(Format.toString("#version 450\nvoid main() { % }\n", body), .Compute).count > 0)
+    }
+}
+
 // A source with damaged, removed or doubled bytes compiles or is refused.
 #test
 {

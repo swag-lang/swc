@@ -323,6 +323,12 @@ func fused(type: IrType, a, b, c: u64)->u64
     return cast #bit(u32, result)
 }
 
+// Adds a product that no sum can leave exact.
+private func roundedProduct(b: *IrBuilder)->u32
+{
+    return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
+}
+
 // A product and a sum keep their two roundings, unless the options say otherwise.
 #test
 {
@@ -342,9 +348,23 @@ func fused(type: IrType, a, b, c: u64)->u64
     discard b.begin("fused", .F64, params)
     b.ret(.F64, b.emit(.MulAddF, .F64, .F64, 0, 1, 2))
 
-    // This sum asks for two roundings, whatever the options say.
-    discard b.begin("rounded", .F64, params)
-    b.ret(.F64, b.emit(.AddF, .F64, .F64, b.binary(.MulF, .F64, 0, 1), 2, 1))
+    // A mark on the product, on the sum, and the same product with and without it.
+    discard b.begin("rounded product", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, roundedProduct(ref b), 2))
+    discard b.begin("rounded sum", .F64, params)
+    b.ret(.F64, b.emit(.AddF, .F64, .F64, b.binary(.MulF, .F64, 0, 1), 2, RoundedFloat))
+    for isFirst in [false, true]
+    {
+        discard b.begin("both", .F64, params)
+        var sums: [2] u32
+        for i in 2_u32
+        {
+            sums[i] = b.binary(.AddF, .F64, isFirst == (i == 0) ? roundedProduct(ref b) : b.binary(.MulF, .F64, 0, 1), 2)
+        }
+
+        // Only the free one can have something left.
+        b.ret(.F64, b.binary(.SubF, .F64, sums[isFirst ? 1 : 0], b.binary(.MulF, .F64, sums[isFirst ? 0 : 1], b.float64(3.0))))
+    }
 
     let x    = 1.0_f64 + 1.0 / 134217728.0
     let y    = -1.0_f64 - 1.0 / 67108864.0
@@ -354,10 +374,10 @@ func fused(type: IrType, a, b, c: u64)->u64
         optimizeModule(ref b.module, level)
         let exact    = expect JitProgram.compile(ref b.module)
         let contract = expect JitProgram.compile(ref b.module, JitOptions{contractFloats: true})
-        for i in 5_u32
+        for i in 9_u32
         {
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == rest)
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
         }
 
         Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
@@ -370,7 +390,7 @@ func fused(type: IrType, a, b, c: u64)->u64
         }
 
         let program = expect JitProgram.compile(ref strict, JitOptions{contractFloats: true})
-        for i in 5_u32
+        for i in 9_u32
         {
             Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
         }

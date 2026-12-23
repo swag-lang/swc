@@ -815,8 +815,9 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
 
     if kind == .MulAdd
     {
-        let product = builder.compute(.MulF, machine, registers[0], registers[1])
-        return Operand.value(type, builder.compute(.AddF, machine, product, registers[2]))
+        // Two roundings, whatever the build allows.
+        let product = builder.compute(.MulF, machine, registers[0], registers[1], imm: RoundedFloat)
+        return Operand.value(type, builder.compute(.AddF, machine, product, registers[2], imm: RoundedFloat))
     }
 
     let call   = kind == .Floor ? RuntimeCall.Floor : kind == .Ceil ? RuntimeCall.Ceil : kind == .Round ? RuntimeCall.Round : RuntimeCall.Trunc

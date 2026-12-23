@@ -658,6 +658,13 @@ impl Assembler
         }
     }
 
+    // Loads the 8 bytes at `offset` from the address that the system gives to the running thread.
+    mtd loadThread(dst, offset: Reg)
+    {
+        .byte(0x64)
+        .rm(0, 0x8B, 0x48, dst, Mem{base: offset})
+    }
+
     // Stores the low `1 << sizeLog2` bytes of `src`.
     mtd store(sizeLog2: u8, mem: Mem, src: Reg)
     {

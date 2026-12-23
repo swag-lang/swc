@@ -327,11 +327,16 @@ func lowerFunction(program: *Program, index: u32)
     body.builder.finish()
     let target = targetOf(program, index)
     body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
-    body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext"
+    body.builder.target.isOpening = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
     body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true
+    }
+
+    if body.builder.target.name == "Swag.__threadWord"
+    {
+        writeThreadWord(ref body.builder.target)
     }
 
     deref ref program.module.functions[target] = #move body.builder.target

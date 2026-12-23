@@ -267,3 +267,28 @@
            #main { var s: S; let i: I = ref s; i.a(1, 2); Swag.print(i.b(2)) }"""
     expectOutput(source, "true")
 }
+
+// A method that never fails implements one that can.
+#test
+{
+    let source =
+        """interface IReader
+           {
+               mtd read(n: s32)->s32 fail;
+           }
+           struct Plain
+           {
+               base: s32
+           }
+           impl IReader for Plain
+           {
+               mtd impl read(n: s32)->s32 => .base + n
+           }
+           #main
+           {
+               var plain = Plain{1}
+               let reader: IReader = ref plain
+               Swag.print(expect reader.read(3), "\\n")
+           }"""
+    expectOutput(source, "4\n")
+}

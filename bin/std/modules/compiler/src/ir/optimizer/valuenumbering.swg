@@ -16,6 +16,7 @@ struct ValueNumbering
     {
         function:    maybe *IrFunction
         module:      maybe *const IrModule
+        signatures:  maybe *const Signatures
         definitions: maybe *const Definitions
         variables:   [..] const bool = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
         placer:      MergePlacer
@@ -34,6 +35,31 @@ struct ValueNumbering
         sorted:   Array!{IrInst}
         position: u32
     }
+}
+
+// Holds the types of the parameters of the functions, which another thread can be changing.
+struct Signatures
+{
+    first: Array!{u32}
+    types: Array!{IrType}
+}
+
+impl Signatures
+{
+    mtd start(module: *const IrModule)
+    {
+        .first.clear()
+        .types.clear()
+        for ref function in module.functions
+        {
+            .first.add(cast(u32, .types.count))
+            .types.add(rangeOf(ref function.values, 0, function.paramCount))
+        }
+
+        .first.add(cast(u32, .types.count))
+    }
+
+    mtd const paramsOf(function: u32)->[..] const IrType => .types.toSlice()[.first[function] until .first[function + 1]]
 }
 
 // Describes one number: the operation that computes it, on other numbers.
@@ -75,9 +101,10 @@ private const RecentLoadCount = 8
 impl ValueNumbering
 {
     // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions)
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures)
     {
         .module      = module
+        .signatures  = signatures
         .function    = function
         .variables   = definitions.isVariable.toSlice()
         .definitions = definitions
@@ -551,7 +578,7 @@ private impl ValueNumbering
         {
             // It can be called with more than it takes, whether it needs an error or not.
             let callee = ref module.functions[address.a]
-            let params = rangeOf(ref callee.values, 0, callee.paramCount)
+            let params = .signatures!.paramsOf(address.a)
             let extra  = arguments.count > params.count ? arguments.count - params.count : 0
             if .matches(inst, arguments[0 until arguments.count - extra], callee.returnType, params)
             {

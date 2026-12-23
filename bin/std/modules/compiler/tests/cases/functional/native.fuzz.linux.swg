@@ -51,3 +51,28 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
     Swag.require(batch.cases.count > 30)
     checkBatch(ref batch, true)
 }
+
+#test
+{
+    // The optimized program and its file do not depend on the number of threads.
+    var batch: ElfBatch
+    batch.begin()
+    for seed in 120_u64
+    {
+        batch.addFuzz(seed, .None)
+        batch.addRandom(seed, .None)
+    }
+
+    let options = batch.finish()
+    var alone   = batch.module
+    optimizeModule(ref alone, .Full, workers: 1)
+    let wanted = expect buildNative(ref alone, options, workers: 1)
+    for workers in [2_u32, 3, 8]
+    {
+        var shared = batch.module
+        optimizeModule(ref shared, .Full, workers)
+        Swag.require(printModule(ref shared) == printModule(ref alone))
+        let bytes = expect buildNative(ref shared, options, workers)
+        Swag.require(bytes.toSlice() == wanted.toSlice())
+    }
+}

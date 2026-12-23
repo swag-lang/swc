@@ -876,9 +876,9 @@ private impl Composer
         let order = index.strengthOrder()
         for step in .clipSets.count
         {
-            let set  = ref .clipSets[.clipSets.count - 1 - step]
-            var below: string
-            var site = Swag.U64.Max
+            let set   = ref .clipSets[.clipSets.count - 1 - step]
+            var below = ""
+            var site  = Swag.U64.Max
             for position, rank in order
             {
                 let node = ref index.nodes[position]

@@ -145,3 +145,65 @@
            #main { let a = [1_u8, 2, 3]; let s: [..] const u8 = a; Swag.print(sizeOf(ref s)) }"""
     expectOutput(source, "3")
 }
+
+// The fields of a struct received by value, and what they show, are only read.
+#test
+{
+    let source =
+        """struct Item
+           {
+               v: s32
+           }
+           struct Group
+           {
+               y: [..] s32
+               p: *Item
+           }
+           func write(group: Group)
+           {
+               group.y[0] = 5
+               group.p.v = 5
+           }
+           func allowed(group: Group, slice: [..] s32, item: *Item, shown: *const Group)
+           {
+               slice[0] = 1
+               item.v = 1
+               shown.y[0] = 1
+               let copy = group
+               copy.y[0] = 1
+               deref group.p = Item{2}
+           }
+           #main
+           {
+               var a: [1] s32
+               var item: Item
+               var group = Group{a, ref item}
+               write(group)
+               allowed(group, a, ref item, ref group)
+           }"""
+    let expected =
+        """12:5 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value
+           13:5 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
+    expectMessages(source, expected)
+}
+
+// Nothing names the storage of an array literal, so a slice of it is read-only.
+#test
+{
+    let source =
+        """func write(items: [..] s32)
+           {
+               items[0] = 5
+           }
+           #main
+           {
+               var x = 3
+               let read: [..] const s32 = [x, 2]
+               let kept = [x, 2]
+               write(kept)
+               write([x, read[0]])
+           }"""
+    let expected =
+        """11:11 sema_err_cannot_cast_const: cannot cast from '[2] s32' to '[..] s32', because it would remove the 'const' qualifier"""
+    expectMessages(source, expected)
+}

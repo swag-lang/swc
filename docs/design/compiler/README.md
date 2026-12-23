@@ -51,6 +51,13 @@ pages when the program first reads them. A short evaluation runs the code as it 
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
 instruction of several ones. Both forms of the decoded code must give the same result.
 
+Threads share the optimizer and the generation of machine code, and their number never changes the result. A
+thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
+these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the
+order. So a pass only writes in its function, never reads the code of the other functions of the same cycle, and
+keeps nothing from one function to the next that could change what it does. The machine code is written in parts
+of consecutive functions, which are then joined in order.
+
 ## Contracts
 
 These files are the boundaries between layers. Changing one is a change to every layer that reads

@@ -224,6 +224,7 @@ impl SourceProgram
             needsStart: .options.command == .Test,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
+            configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
             isFile: isBuild,
             context: isBuild ? 0 : context}

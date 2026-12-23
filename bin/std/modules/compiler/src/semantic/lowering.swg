@@ -19,15 +19,16 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:     SafetyOptions           // Mistakes the code detects
-    public system:     Swag.TargetOs = #os     // Value of `#os`
-    public hasTests:   bool = true             // Check the `#test` functions; they are left out without it
-    public needsStart: bool                    // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:    [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public isDevmode:  bool                    // The allocator of the program looks for its mistakes
-    public isFile:     bool                    // The program has a process of its own, or shares one that expects it
-    public isRuntime:  bool                    // The sources are those of the runtime, which declare all that others find in it
-    public context:    u64                     // First argument given to the host functions behind `Swag.print`
+    public safety:        SafetyOptions                      // Mistakes the code detects
+    public system:        Swag.TargetOs = #os                // Value of `#os`
+    public hasTests:      bool          = true               // Check the `#test` functions; they are left out without it
+    public needsStart:    bool                               // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public isDevmode:     bool                               // The allocator of the program looks for its mistakes
+    public configuration: string        = "devmode"          // Value of `#cfg`
+    public isFile:        bool                               // The program has a process of its own, or shares one that expects it
+    public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
+    public context:       u64                                // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -309,13 +310,14 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.checks     = Semantic.checksOf(options.safety)
-    program.context    = options.context
-    program.system     = options.system
-    program.hasTests   = options.hasTests
-    program.isFile     = options.isFile
-    program.hasRuntime = options.isRuntime
-    program.isDevmode  = options.isDevmode
+    program.checks        = Semantic.checksOf(options.safety)
+    program.context       = options.context
+    program.system        = options.system
+    program.hasTests      = options.hasTests
+    program.isFile        = options.isFile
+    program.hasRuntime    = options.isRuntime
+    program.isDevmode     = options.isDevmode
+    program.configuration = options.configuration
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32

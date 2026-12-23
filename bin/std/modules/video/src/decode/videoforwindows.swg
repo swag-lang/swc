@@ -1,6 +1,6 @@
 //! Format: Video for Windows bitmap headers, as containers of that era carried them.
-//! Supported: The size of the header, the four characters naming a codec, and the codes that name MPEG-4 Part 2.
-//! Not supported: Palettes, and any picture codec other than the one named here.
+//! Supported: The size of the header, the four characters naming a codec, and the codes that name MPEG-4 Part 2 or VC-1.
+//! Not supported: Palettes, and any picture codec other than those named here.
 //! Role: This file owns what a bitmap header says about a picture codec, for every container that carries one.
 //
 #global namespace Video
@@ -65,6 +65,15 @@ func upperFourCc(code: u32)->u32
 
 // Whether four characters name a picture codec this module reads as MPEG-4 Part 2.
 func isMpeg4FourCc(code: u32)->bool => Slice.contains(Mpeg4FourCcs, upperFourCc(code))
+
+// Whether `code` names VC-1, or the WMV9 pictures that its simple and main profiles cover.
+func isVc1FourCc(code: u32)->bool
+{
+    const Wmv3 = 0x33564D57_u32
+    const Wvc1 = 0x31435657_u32
+    let upper = upperFourCc(code)
+    return upper == Wmv3 or upper == Wvc1
+}
 
 // The four characters a bitmap header names its codec with.
 func bitmapCompression(header: [..] const u8)->u32

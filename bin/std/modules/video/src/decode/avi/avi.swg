@@ -1,5 +1,5 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
+//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, VC-1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
 //! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
 //! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
 //! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565, or other video codecs.
@@ -243,6 +243,7 @@ private struct Layout
     indexSize:         u64                    // Length of the `idx1` payload, in bytes.
     streamIndex:       u32                    // Ordinal of the video stream among the streams of the file.
     audioTracks:       Array!{AudioTrack}     // Playable sound streams, in declaration order.
+    setup:             Array!{u8}             // What follows that bitmap header, for VC-1.
     hasMain:           bool
     hasStream:         bool
 }
@@ -534,6 +535,14 @@ private impl Layout
                     .isRgb565 = isRgb565
                 }
 
+                // What follows the header configures the decoder of VC-1.
+                const MaxSetupBytes = 64 * 1024_u64
+                if Video.isVc1FourCc(format.biCompression) and chunk.size > #sizeof(Bmp.Header)
+                {
+                    .setup.resize(Math.min(chunk.size - #sizeof(Bmp.Header), MaxSetupBytes))
+                    try source.readExact(.setup.toSlice())
+                }
+
                 .format      = format
                 .stream      = header
                 .streamIndex = index
@@ -699,6 +708,7 @@ impl IDecoder for Decoder
         }
         else if .isElementary
         {
+            .track.setup.add(layout.setup.toSlice())
             try .track.open(source, .frames.toSlice(), .info.width, .info.height)
             .frames.free()
             try .describeElementaryPictures()
@@ -1673,6 +1683,7 @@ private impl Decoder
         case .Vp8:  .info.codecName = "VP8"
         case .Vp9:  .info.codecName = "VP9"
         case .Av1:  .info.codecName = "AV1"
+        case .Vc1:  .info.codecName = video.vc1.decoder.codecName()
         default:    .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
         }
 

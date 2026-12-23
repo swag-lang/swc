@@ -413,29 +413,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
 - Related: std.video.047, app.scope.video.020
 
-### std.video.064 — Read the VC-1 pictures of ASF files
-
-- Evidence: `Reader` refuses ASF files (`.wmv`, `.asf`), whose common video is VC-1. FLV, MXF and bare AV1
-  streams have readers.
-- Decision: the other containers stay out. `Reader` refuses Ogg, RealMedia and NUT files by name.
-- Next: read ASF after std.video.065, with its VC-1 and Windows Media Video 9 pictures and the sound tracks the
-  audio module decodes. Leave out and name a Windows Media Audio track, which has no decoder, and refuse a
-  protected file by name.
-- Done when: the ASF files of FATE play, or are refused with the reason.
-- Related: std.video.047, std.video.065
-
-### std.video.065 — Decode VC-1
-
-- Evidence: VC-1 streams (SMPTE ST 421), on many Blu-ray discs and in Windows Media files, are refused.
-- Decision: VC-1, with the Windows Media Video 9 profiles it covers, and DNxHD were the two codecs to add, and
-  DNxHD has its decoder. The others stay out and are refused by name: CineForm, DV and DVCPRO HD, HAP, Ut Video,
-  `v210` and `r210`, Matroska `V_UNCOMPRESSED`, APV, MS-MPEG-4, Windows Media Video 7 and 8, Theora and VP3, VP6,
-  VVC, EVC, Cinepak, Animation, RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE, 8BPS and Fraps.
-- Next: decode the simple and main profiles, then the advanced one with interlaced frames and fields, in
-  Matroska, transport streams, AVI and MP4.
-- Done when: the VC-1 streams of FATE decode to the pictures of FFmpeg, and seek.
-- Related: std.video.050, std.video.064
-
 ### std.video.066 — Order the FLV pictures whose offsets are all zero
 
 - Evidence: FATE `Enigma_Principles_of_Lust-part.flv` holds H.264 pictures in decoding order, some of which are
@@ -463,3 +440,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
 - Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
 - Related: std.video.047, std.video.059
+
+### std.video.070 — Play VC-1 pictures of MXF files and of reduced size
+
+- Evidence: `mxf/mxf.swg` refuses the VC-1 essence of SMPTE ST 2037 by name, as no sample was at hand. `vc1/decoder.swg`
+  refuses pictures coded at half the width or height (`RESPIC`, section 7.1.1.10), which the `rcv` encoders of 2003 could
+  write at low rates.
+- Next: find or write an MXF file with VC-1 and map its container label to the track. Then predict from reference
+  pictures scaled as annex B states.
+- Done when: such an MXF file and a stream with each value of `RESPIC` show their pictures.
+- Related: std.video.047

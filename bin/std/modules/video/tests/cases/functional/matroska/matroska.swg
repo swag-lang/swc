@@ -911,3 +911,33 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
         Swag.require(error.value() is UnsupportedFormatError and Utf8.contains(Errors.message(error.value()), "V_TST"))
     }
 }
+
+// A film describes its pictures the same way from memory as from its file.
+#test
+{
+    for name in [
+        "ffmpeg-h264-open-gop.mkv",
+        "jvt-fields-hcaff1-hhi-twice.mkv",
+        "ffmpeg-hevc-main.mkv",
+        "ffmpeg-mpeg2.mkv",
+        "ffmpeg-mpeg4-bvop.mkv",
+        "ffmpeg-prores-422.mkv",
+        "rv40-ipb.mkv",
+        "generated-vc1-simple.mkv",
+        "generated-vc1-groups.mkv",
+        "av1-aom-sizeup.mkv",
+        "vp8-inter.webm",
+        "vp9-inter.webm"]
+    {
+        let path   = videoFixturePath(name)
+        let bytes  = expect File.readAllBytes(path)
+        let file   = expect Reader.open(path)
+        let memory = expect Reader.openMemory(name, bytes.toSlice())
+        let stored = file.streamInfo()
+        let lent   = memory.streamInfo()
+        Swag.require(stored.codecName.count and lent.codecName == stored.codecName, name)
+        Swag.require(memory.width() > 0 and memory.width() == file.width() and memory.height() == file.height(), name)
+        Swag.require(memory.displayWidth() == file.displayWidth() and memory.displayHeight() == file.displayHeight(), name)
+        Swag.require(memory.frameCount() != 0, name)
+    }
+}

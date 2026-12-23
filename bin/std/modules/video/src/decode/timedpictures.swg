@@ -109,6 +109,7 @@ impl TimedPictures
         case .Av1:       info.codecName = "AV1"
         case .Mpeg2:     info.codecName = Mpeg2.codecName(.video.mpeg2.decoder.sequence.isMpeg1)
         case .ProRes:    info.codecName = "Apple ProRes"
+        case .Vc1:       info.codecName = .video.vc1.decoder.codecName()
         case .Dnxhd:     info.codecName = .video.dnxhd.codecName()
         }
     }

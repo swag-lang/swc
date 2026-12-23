@@ -200,6 +200,8 @@ impl Decoder
             .emit(.registerWord(.ids[.word(at, 1)].type, .word(at, 3 + i * 2)))
             .emitTarget(.word(at, 4 + i * 2))
         }
+
+        .emitMerge()
     }
 
     // Emits `OpFunctionCall`.

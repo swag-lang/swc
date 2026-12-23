@@ -715,7 +715,7 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     // read-only formats.
     let decodable = Reader.decodableFormats()
     let encodable = Writer.encodableFormats()
-    Swag.require(decodable.count == 14 and encodable.count == 3)
+    Swag.require(decodable.count == 15 and encodable.count == 3)
     for index in encodable.count
     {
         Swag.require(decodable[index].name == encodable[index].name)
@@ -729,17 +729,18 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
                  decodable[2].matches("a.F4V"))
     Swag.require(decodable[3].matches("a.mkv") and decodable[3].matches("a.WEBM"))
     Swag.require(decodable[4].matches("a.flv"))
-    Swag.require(decodable[5].matches("a.mxf"))
-    Swag.require(decodable[6].matches("a.ivf"))
-    Swag.require(decodable[7].matches("a.obu"))
-    Swag.require(decodable[8].matches("a.mjpeg") and decodable[8].matches("a.MJPG"))
-    Swag.require(decodable[9].matches("a.h264") and decodable[9].matches("a.264"))
-    Swag.require(decodable[10].matches("a.hevc") and decodable[10].matches("a.H265"))
-    Swag.require(decodable[11].matches("a.m4e"))
-    Swag.require(decodable[12].matches("a.mpg") and
-                 decodable[12].matches("a.VOB") and
-                 decodable[12].matches("a.m2v"))
-    Swag.require(decodable[13].matches("a.ts") and
-                 decodable[13].matches("a.M2TS") and
-                 decodable[13].matches("a.mts"))
+    Swag.require(decodable[5].matches("a.wmv") and decodable[5].matches("a.ASF"))
+    Swag.require(decodable[6].matches("a.mxf"))
+    Swag.require(decodable[7].matches("a.ivf"))
+    Swag.require(decodable[8].matches("a.obu"))
+    Swag.require(decodable[9].matches("a.mjpeg") and decodable[9].matches("a.MJPG"))
+    Swag.require(decodable[10].matches("a.h264") and decodable[10].matches("a.264"))
+    Swag.require(decodable[11].matches("a.hevc") and decodable[11].matches("a.H265"))
+    Swag.require(decodable[12].matches("a.m4e"))
+    Swag.require(decodable[13].matches("a.mpg") and
+                 decodable[13].matches("a.VOB") and
+                 decodable[13].matches("a.m2v"))
+    Swag.require(decodable[14].matches("a.ts") and
+                 decodable[14].matches("a.M2TS") and
+                 decodable[14].matches("a.mts"))
 }

@@ -185,6 +185,7 @@ impl AvcParser
         deref next = {
             order: order,
             startsGroup: isIdr or resetsOrder,
+            changesSequence: .sets.changesSequence(.sequence),
             isReference: isReference,
             isSync: isIdr or (recovery.isFound and not recovery.delay and isIntra),
             isClosed: isIdr,
@@ -232,7 +233,7 @@ impl IPictureParser for AvcParser
         }
     }
 
-    mtd impl acceptPicture(picture: *const PictureHeader) fail => try .sets.accept(.sequence, picture.isSync)
+    mtd impl acceptPicture() { .sets.accept(.sequence); }
 
     mtd impl restart()
     {
@@ -249,12 +250,16 @@ impl IPictureParser for AvcParser
 
     mtd impl openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
     {
-        let sequence = unwrap .sets.find(.Sequence, .sets.sequence)
-        var pictures: Array!{u8}
-        var count    = 0_u8
-        for ref entry in .sets.sets where entry.kind == .Picture and entry.sequence == .sets.sequence
+        var sequence, pictures: Array!{u8}
+        var count = 0_u8
+        for ref entry in .sets.opening where entry.kind == .Sequence and entry.id == .sets.openingSequence
         {
-            appendSized(ref pictures, entry.openingBytes())
+            sequence.add(entry.bytes.toSlice())
+        }
+
+        for ref entry in .sets.opening where entry.kind == .Picture and entry.sequence == .sets.openingSequence
+        {
+            appendSized(ref pictures, entry.bytes.toSlice())
             count += 1
             if count == Swag.U8.Max
             {
@@ -264,12 +269,11 @@ impl IPictureParser for AvcParser
 
         // An AVCDecoderConfigurationRecord with 4-byte lengths, ISO/IEC 14496-15 clause 5.3.3.
         var config: Array!{u8}
-        let bytes = sequence.bytes.toSlice()
-        config.add([1, bytes[1], bytes[2], bytes[3], 0xFF, 0xE1])
-        appendSized(ref config, bytes)
+        config.add([1, sequence[1], sequence[2], sequence[3], 0xFF, 0xE1])
+        appendSized(ref config, sequence.toSlice())
         config.add(count)
         config.add(pictures.toSlice())
-        try stream.openAnnexB(PictureKind.Avc, config.toSlice(), #move frames, .sets.changes.toSlice())
+        try stream.openAnnexB(PictureKind.Avc, config.toSlice(), #move frames, .sets.changes())
     }
 }
 

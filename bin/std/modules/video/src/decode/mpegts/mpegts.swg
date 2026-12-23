@@ -1,6 +1,6 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
 //! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, clock breaks, and lost packets.
-//! Not supported: VC-1 video, scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their sequence parameters or their packet identifier.
+//! Not supported: VC-1 video, scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their codec.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
 #global namespace MpegTs
@@ -158,7 +158,7 @@ impl StreamIndex
         const SubtitleSlot = SoundSlot + cast(u8, MaxSoundTracks)
 
         let number   = program.number
-        let clockPid = program.clockPid
+        var clockPid = program.clockPid
         var slots: [PidCount] u8
         for ref track in program.tracks where track.codec == .Sound and not slots[track.pid] and .sounds.count < MaxSoundTracks
         {
@@ -195,6 +195,9 @@ impl StreamIndex
             .layout.framing   = .framing
         }
 
+        var pid     = picturePid
+        let track   = program.pictureTrack()
+        let codec   = track ? track.codec : TrackCodec.Other
         var packets = .packetReader(source)
         var payload: PayloadReader
         var packet:  Packet
@@ -257,7 +260,21 @@ impl StreamIndex
             }
             else if .table.accept(ref packet)
             {
-                try .checkProgram(number, pictures ? picturePid : NullPid)
+                for ref known in .table.programs where known.number == number
+                {
+                    clockPid = known.clockPid
+                }
+
+                let moved = try .movedPictures(number, pictures ? pid : NullPid, codec)
+                if moved != pid and pictures and not slots[moved]
+                {
+                    slots[pid]   = 0
+                    slots[moved] = PictureSlot
+                    try pictures.interrupt(payload.isUnfinished())
+                    payload = {}
+                    pid     = moved
+                    .layout.moveTo(pid, packet.position)
+                }
             }
         }
 
@@ -299,8 +316,9 @@ impl StreamIndex
         }
     }
 
-    // Fails when the selected program no longer is what the index was started for.
-    private mtd const checkProgram(number, picturePid: u32) fail
+    // Returns where the pictures of the selected program, found in track `picturePid` so far, go on.
+    // Fails when it no longer is what the index was started for.
+    private mtd const movedPictures(number, picturePid: u32, codec: TrackCodec)->u32 fail
     {
         for ref program in .table.programs where program.number == number
         {
@@ -309,13 +327,25 @@ impl StreamIndex
                 fail UnsupportedFormatError{"MPEG transport stream replaces its program"}
             }
 
-            let track = program.pictureTrack()
-            let pid   = track ? track.pid : NullPid
-            if pid != picturePid
+            for ref track in program.tracks where track.pid == picturePid and track.codec == codec
             {
-                fail UnsupportedFormatError{"MPEG transport stream moves its pictures to another track"}
+                return picturePid
+            }
+
+            // A radio program between two others has no pictures for a while.
+            let track = program.pictureTrack()
+            if track
+            {
+                if track.codec != codec
+                {
+                    fail UnsupportedFormatError{"MPEG transport stream changes the codec of its pictures"}
+                }
+
+                return track.pid
             }
         }
+
+        return picturePid
     }
 
     private mtd indexPictures(source: *ByteSource, program: *const Program, pid: u32, parser: IPictureParser) fail

@@ -128,6 +128,7 @@ impl HevcParser
             isSync: irap,
             isClosed: Hevc.isIdrNal(kind),
             startsSequence: starts,
+            changesSequence: .sets.changesSequence(pps.spsId),
             crossesSync: Hevc.isRaslNal(kind),
             isHidden: not fields.output,
             isWhole: true}
@@ -184,7 +185,7 @@ impl IPictureParser for HevcParser
         }
     }
 
-    mtd impl acceptPicture(picture: *const PictureHeader) fail => try .sets.accept(.sequence, picture.isSync)
+    mtd impl acceptPicture() { .sets.accept(.sequence); }
 
     mtd impl restart()
     {
@@ -212,16 +213,16 @@ impl IPictureParser for HevcParser
         let kinds:  [3] ParameterSetKind = [.Video, .Sequence, .Picture]
         for kind in kinds
         {
-            for ref entry in .sets.sets where entry.kind == kind
+            for ref entry in .sets.opening where entry.kind == kind
             {
-                let isUsed = kind == .Video or (kind == .Sequence ? entry.id : entry.sequence) == .sets.sequence
+                let isUsed = kind == .Video or (kind == .Sequence ? entry.id : entry.sequence) == .sets.openingSequence
                 if isUsed
                 {
-                    appendAnnexNal(ref config, entry.openingBytes())
+                    appendAnnexNal(ref config, entry.bytes.toSlice())
                 }
             }
         }
 
-        try stream.openAnnexB(PictureKind.Hevc, config.toSlice(), #move frames, .sets.changes.toSlice())
+        try stream.openAnnexB(PictureKind.Hevc, config.toSlice(), #move frames, .sets.changes())
     }
 }

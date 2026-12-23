@@ -68,6 +68,7 @@ struct JitProgram
         context:  maybe *X64.Context
         entries:  Array!{u32}     // Offset of the entry of each function
         sites:    Array!{X64.TrapSite}
+        faults:   Array!{Faults.FaultMap}     // One, at an address that does not change
         dataSize: u64
         codeSize: u64
         isOpen:   bool     // It calls foreign functions, which can start other threads
@@ -75,9 +76,9 @@ struct JitProgram
 }
 
 // Every trap, by number.
-private const TrapCodes: [11] IrTrap = [
+private const TrapCodes: [12] IrTrap = [
     .Unreachable, .Assert, .Bounds, .DivideByZero, .Overflow, .NullAddress, .InvalidCast, .Domain, .WrongCase,
-    .Breakpoint, .Uncaught]
+    .Breakpoint, .Uncaught, .BadAddress]
 
 // Marks a stop asked by the host, above the numbers of the trap sites.
 private const HostStop = 0x8000_0000_u32
@@ -96,6 +97,11 @@ impl JitProgram
     // Keeps the memory when other threads can still run the program: one that stopped did not wait for them.
     mtd opDrop()
     {
+        for ref map in .faults
+        {
+            Faults.forget(map)
+        }
+
         let context = .context
         if not .isOpen or context == null
         {
@@ -165,7 +171,7 @@ impl JitProgram
             }
         }
 
-        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats}
+        var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, hasLines: true, contractFloats: options.contractFloats}
         for ref host in module.hosts
         {
             emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect or host.isWindows
@@ -177,6 +183,10 @@ impl JitProgram
             emitter.emit(cast(u32, i))
         }
 
+        // The last site is for the faults of the processor.
+        let codeEnd = emitter.asm.size()
+        let site    = cast(u32, emitter.sites.count + 1)
+        emitter.sites.add(X64.TrapSite{.Trap, 0, 0, 0})
         emitter.asm.finish()
         let layout = try X64.layOut(ref emitter, ExecutableMemory.pageSize())
         var result: #returntype
@@ -197,6 +207,17 @@ impl JitProgram
         }
 
         result.sites = #move emitter.sites
+
+        var map: Faults.FaultMap
+        map.lines   = #move emitter.map.lines
+        map.code    = cast(u64, pages)
+        map.first   = module.functions.count ? emitter.functions[0] : codeEnd
+        map.end     = codeEnd
+        map.routine = emitter.routines[cast(u8, module.trapped != NoValue ? X64.Routine.Raise : X64.Routine.Trap)]
+        map.site    = site
+        map.known   = ref result.sites[site - 1]
+        result.faults.add(#move map)
+        Faults.remember(ref result.faults[0])
         return result
     }
 }

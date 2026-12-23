@@ -1090,6 +1090,7 @@ func trapText(trap: IrTrap)->string
     case .Domain:       return "argument is outside the accepted domain"
     case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     case .Uncaught:     return "uncaught runtime error"
+    case .BadAddress:   return "memory access violation"
     case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
 }
@@ -1252,7 +1253,9 @@ impl ResultReader
                 return true
             }
 
-            if .image.isPart and address >= AbsentFunction and (address - AbsentFunction) / AbsentTokenSize < .program.module.functions.count
+            if .image.isPart and
+               address >= AbsentFunction and
+               (address - AbsentFunction) / AbsentTokenSize < .program.module.functions.count
             {
                 .program.relocate(target, (address - AbsentFunction) / AbsentTokenSize, true)
                 return true

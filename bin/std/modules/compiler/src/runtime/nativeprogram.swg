@@ -82,7 +82,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
-    var runtime   = addNativeRuntime(module, sources, isWindows ? .Windows : .Linux)
+    var runtime   = addNativeRuntime(module, sources, isWindows ? .Windows : .Linux, options.isTest and not isWindows)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -143,6 +143,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     native.initialize = NoValue
     native.finalize   = NoValue
     native.trap       = runtime.trap
+    native.fault      = runtime.fault
     native.imports    = runtime.imports.toSlice()
     native.exports    = exports.toSlice()
     switch native.output
@@ -154,7 +155,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop])
+        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], runtime.release)
 
     case .SharedLibrary:
         if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
@@ -171,7 +172,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         break
     }
 
-    dropUnused(module, ref native, ref exports)
+    dropUnused(module, ref native, ref exports, dropsData: true)
     moveZeros(module)
     optimizeModule(module, options.level, options.workers)
     if options.level != .None
@@ -184,10 +185,10 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     return result
 }
 
-// Removes the functions that the program cannot reach, and translates the indices of the others.
-private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport})
+// Removes the functions that the program cannot reach, with the data if asked, and translates the indices of the others.
+private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport}, dropsData = false)
 {
-    let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap]
+    let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap, ref native.fault]
     var kept: Array!{u32}
     for entry in entries where deref entry != NoValue
     {
@@ -199,7 +200,7 @@ private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Arr
         kept.add(it.function)
     }
 
-    let moved = removeUnusedFunctions(module, kept.toSlice())
+    let moved = removeUnusedFunctions(module, kept.toSlice(), dropsData)
     for entry in entries where deref entry != NoValue
     {
         deref entry = moved[deref entry]
@@ -252,14 +253,56 @@ private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
 }
 
 // Adds the function that runs the entries of some kinds in order.
-private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind)->u32
+//
+// The tests run only when [[Compiler.LoweredProgram.testGuard]] tells so, and `#main` runs in their place otherwise.
+// Such a process first calls `release`, if any: its faults are those of an ordinary program.
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, release = NoValue)->u32
 {
     var function: IrFunction
     function.name = name
-    let block = function.addBlock()
+    var block = function.addBlock()
     function.beginBlock(block)
+    if program.testGuard != NoValue and release != NoValue
+    {
+        let answer  = function.addValue(IrType.I8)
+        let outside = function.addBlock()
+        let start   = function.addBlock()
+        function.emit(block, IrInst{op: .Call, type: IrType.I8, dst: answer, a: program.testGuard, b: 0, position: NoValue})
+        function.emit(block, IrInst{op: .Branch, type: IrType.I8, dst: answer, a: start, b: outside, position: NoValue})
+        function.beginBlock(outside)
+        function.emit(outside, IrInst{op: .Call, type: .Void, dst: NoValue, a: release, b: 0, position: NoValue})
+        function.emit(outside, IrInst{op: .Jump, type: .Void, dst: NoValue, a: start, b: NoValue, position: NoValue})
+        block = start
+        function.beginBlock(block)
+    }
+
     for kind in kinds
     {
+        if kind == .Test and program.testGuard != NoValue
+        {
+            let answer  = function.addValue(IrType.I8)
+            let tests   = function.addBlock()
+            let work    = function.addBlock()
+            let outside = function.addBlock()
+            function.emit(block, IrInst{op: .Call, type: IrType.I8, dst: answer, a: program.testGuard, b: 0, position: NoValue})
+            function.emit(block, IrInst{op: .Branch, type: IrType.I8, dst: answer, a: tests, b: work, position: NoValue})
+            for entries, i in [EntryKind.Test, .Main]
+            {
+                block = i == 0 ? tests : work
+                function.beginBlock(block)
+                for entry in program.entries where entry.kind == entries
+                {
+                    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: entry.function, b: 0, position: NoValue})
+                }
+
+                function.emit(block, IrInst{op: .Jump, type: .Void, dst: NoValue, a: outside, b: NoValue, position: NoValue})
+            }
+
+            block = outside
+            function.beginBlock(block)
+            continue
+        }
+
         for entry in program.entries where entry.kind == kind
         {
             function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: entry.function, b: 0, position: NoValue})

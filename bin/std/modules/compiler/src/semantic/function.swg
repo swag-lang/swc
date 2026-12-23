@@ -27,6 +27,10 @@ func lowerProgram(program: *Program)
 
     resolveAll(program)
     discard checkAttributes(program)
+    if program.guardsTests
+    {
+        program.testGuard = addTestGuard(program)
+    }
 
     // A body can declare other functions, which are added at the end, and use other variables.
     var i, next = 0_u64

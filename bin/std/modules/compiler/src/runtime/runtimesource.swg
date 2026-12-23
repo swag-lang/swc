@@ -13,6 +13,7 @@ namespace System
     func close(descriptor: s32)->s64;
     func map(address, size: u64, protection, flags, descriptor: s32, offset: u64)->s64;
     func unmap(address, size: u64)->s64;
+    func action(signal: s32, new, old, size: u64)->s64;
 }
 """
 
@@ -49,6 +50,51 @@ namespace Host
 
         discard System.close(cast(s32, file))
         return total
+    }
+}
+
+namespace Fault
+{
+    // Gives the faults back to the system, which ends the process by a signal.
+    func release()
+    {
+        var none: [4] u64
+        for signal in [11, 7, 8] { discard System.action(signal, cast(u64, ref none[0]), 0, 8) }
+    }
+
+    // Sends the thread to the routine that stops the program, with the place of the instruction that the
+    // processor refused. The kernel ends the signal first, so this stop is like any other.
+    //
+    // Each row holds an offset in the code, then the position from there on in its upper half. The code of the
+    // program starts at `base` with this routine, and the last row is its end.
+    func handle(signal: s32, info, context, rows: u64, count: u32, base: u64)
+    {
+        let registers = cast([*] u64, context + 40)
+        let known     = cast([*] const u64, rows)
+        let place     = registers[16] - #wrap base
+        var position  = 0xFFFF_FFFF_u64
+        if count != 0 and place < known[count - 1] & 0xFFFF_FFFF
+        {
+            var low  = 0_u32
+            var high = count
+            while low < high
+            {
+                let middle = (low + high) / 2
+                if known[middle] & 0xFFFF_FFFF <= place { low = middle + 1 }
+                else { high = middle }
+            }
+
+            if low != 0 { position = known[low - 1] >> 32 }
+        }
+
+        // The system gives no address for one that the processor cannot have.
+        let hasAddress = cast([*] const s32, info)[2] != 0x80
+        let address    = cast([*] const u64, info)[2]
+        registers[8]  = signal == 8 ? 3 : hasAddress and address < 0x1_0000 ? 5 : 11
+        registers[9]  = position
+        registers[12] = 0
+        registers[15] = ((registers[15] - 128) & ~15_u64) - 8
+        registers[16] = base
     }
 }
 """
@@ -447,7 +493,9 @@ namespace Stop
         case 6:  return "dynamic cast does not match the concrete type"
         case 7:  return "argument is outside the accepted domain"
         case 8:  return "cannot access the payload because a different tagged-union case is active"
-        case 9:  return "uncaught runtime error"
+        case 9:  return "a breakpoint was reached without a debugger"
+        case 10: return "uncaught runtime error"
+        case 11: return "memory access violation"
         default: return "runtime error"
         }
     }

@@ -68,6 +68,20 @@ func expectTrap(source: string, trap: IrTrap, line, column: u32, options: Loweri
     }
 }
 
+// Checks that a program stops at an `expect` for an error, with what the runtime says of it.
+func expectUncaught(source, error: string, line, column: u32, caller = #callerlocation)
+{
+    let expected = Format.toString("[panic at %:%: uncaught runtime error %]", line, column, error)
+    for mode in RunMode
+    {
+        let report = runProgram(source, mode, {skipsValues: true}, caller)
+        if not Utf8.endsWith(report.output.toString(), expected)
+        {
+            Swag.panic(Format.toString("%: printed `%` instead of `%`", mode, report.output, expected), caller)
+        }
+    }
+}
+
 // Checks that a program reads or writes at null at a position. Machine code does not test the addresses that it uses.
 func expectNullAccess(source: string, line, column: u32, caller = #callerlocation)
 {

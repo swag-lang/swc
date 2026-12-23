@@ -1454,7 +1454,27 @@
     let written  = Format.toString("%#main { var d = D{{6}};    discard d.copy().bump() }", Types)
     let function = Format.toString("%#main {                    discard make().look() }", Types)
     expectMessages(written.toString(), Format.toString(Refused, "bump").toString())
-    let ofType   = Format.toString("%#main {                    discard D.start().look() }", Types)
+    let ofType = Format.toString("%#main {                    discard D.start().look() }", Types)
     expectMessages(function.toString(), Format.toString(Refused, "look").toString())
     expectMessages(ofType.toString(), Format.toString(Refused, "look").toString())
+}
+
+// An array can be compared with a slice of the same elements, but not with a string, and not in order.
+#test
+{
+    let source =
+        """#main {
+            let r = cast([..] const u8, "abc")
+            let m: maybe [..] const u8 = r
+            var a: [3] u8 = [97, 98, 99]
+            var z: [2] [2] s32
+            let q: [..] [2] s32 = z
+            let t: [..] const string = ["a", "b"]
+            var u: [2] string = ["a", "b"]
+            Swag.print(a == r, r == a, a != r, a == r[0 until 2], a == m, z == q, u == t)
+            a[2] = 0
+            Swag.print(a == r) }"""
+    expectOutput(source, "truetruefalsefalsetruetruetruefalse")
+    expectMessages("#main { var a: [3] u8 = [97, 98, 99]; let s = \"abc\"; Swag.print(a == s) }",
+                   "1:67 sema_err_compare_operand_type: cannot compare '[3] u8' with 'string' using '=='\n1:65 sema_note_operand_has_type: operand has type '[3] u8'")
 }

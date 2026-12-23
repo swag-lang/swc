@@ -342,6 +342,10 @@ func fused(type: IrType, a, b, c: u64)->u64
     discard b.begin("fused", .F64, params)
     b.ret(.F64, b.emit(.MulAddF, .F64, .F64, 0, 1, 2))
 
+    // This sum asks for two roundings, whatever the options say.
+    discard b.begin("rounded", .F64, params)
+    b.ret(.F64, b.emit(.AddF, .F64, .F64, b.binary(.MulF, .F64, 0, 1), 2, 1))
+
     let x    = 1.0_f64 + 1.0 / 134217728.0
     let y    = -1.0_f64 - 1.0 / 67108864.0
     let rest = 1.0_f64 / 18014398509481984.0
@@ -355,6 +359,8 @@ func fused(type: IrType, a, b, c: u64)->u64
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
             Swag.require(cast(Ternary, contract.address(i))(x, x, y) == rest)
         }
+
+        Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
 
         // A strict function does as if nothing was allowed.
         var strict = b.module

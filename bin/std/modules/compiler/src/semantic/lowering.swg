@@ -31,6 +31,7 @@ struct LoweringOptions
     public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
     public workers:       u32                                       // Largest number of threads, or zero for one per processor
     public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
+    public guardsTests:   bool                                      // A file that holds tests only runs them with the argument `swag.test`, and runs `#main` without it
     public isRuntime:     bool                                      // The sources are those of the runtime, which declare all that others find in it
     public tellsAdded:    bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
     public canStop:       bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
@@ -87,9 +88,10 @@ struct LoweredEntry
 // Holds the code of a program.
 struct LoweredProgram
 {
-    public module:     IrModule     // Code and data, only usable without errors
+    public module:     IrModule                 // Code and data, only usable without errors
     public entries:    Array!{LoweredEntry}     // Functions that run without being called by name
-    public errorCount: u32          // Number of errors added to the sources
+    public errorCount: u32                      // Number of errors added to the sources
+    public testGuard:  u32 = NoValue            // Function that tells whether to run the tests, or none to run them always
 
     // Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty
     // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
@@ -338,6 +340,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.testTags.add(options.testTags)
     program.isFile        = options.isFile
     program.canStop       = options.canStop
+    program.guardsTests   = options.isFile and options.guardsTests and not options.isRuntime
     program.hasRuntime    = options.isRuntime
     program.isDevmode     = options.isDevmode
     program.configuration = options.configuration
@@ -474,6 +477,8 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         }
     }
 
-    result.module = #move program.module
+    program.module.values = #move program.dataMap.starts
+    result.testGuard      = program.testGuard
+    result.module         = #move program.module
     return result
 }

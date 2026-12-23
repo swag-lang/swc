@@ -180,6 +180,22 @@ private func leaveFailed(body: *Body, state: IrValue)
     builder.leave(type == .Void ? NoValue : builder.constant(type, 0))
 }
 
+// Stops the program for the error at the address `state`, that `node` does not expect.
+private func stopWithError(body: *Body, state: IrValue, node: NodeId)
+{
+    let program = body.program
+    body.locate(node)
+    if not program.hasRuntime
+    {
+        discard loadProcess(program)
+        let host  = Operand.constant(Native.U64, program.context)
+        let error = Operand.value(program.types.pointerTo(errorType(program)), state)
+        discard callLibrary(body, "__stopWithError", [host, error, expressionLocation(body, node)], node)
+    }
+
+    body.builder.trap(.Uncaught)
+}
+
 // ------------------------------------------------------------------------------------------------
 // Raising
 
@@ -468,8 +484,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     builder.begin(onFail)
     if guard.word != .KwdCatch
     {
-        body.locate(node)
-        builder.trap(.Uncaught)
+        stopWithError(body, state, node)
         restoreFacts(body, ref passed)
         builder.begin(after)
         body.defers.add(built.toSlice())
@@ -664,8 +679,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     builder.begin(onFail)
     if guard.word != .KwdCatch
     {
-        body.locate(node)
-        builder.trap(.Uncaught)
+        stopWithError(body, state, node)
         restoreFacts(body, ref passed)
         beginAfter(builder, after)
         return

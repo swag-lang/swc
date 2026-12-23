@@ -694,7 +694,9 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
         count = wanted.count
     }
 
-    var placed = body.takeDestination(expected)
+    // The place of a slice is for the address and the count, not for the elements.
+    let given  = body.takeDestination(expected)
+    let placed = isSlice ? Operand.nothing() : given
     if isSlice and children.count == 0
     {
         // Nothing depends on the size of the elements.

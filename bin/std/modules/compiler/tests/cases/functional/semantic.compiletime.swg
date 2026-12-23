@@ -229,7 +229,7 @@
            const B = expect f(9)
            #main { Swag.print(B) }"""
     let expected =
-        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error"""
+        """2:11 sema_err_compiler_panic: compiler panic: uncaught runtime error [[string]]"""
     expectMessages(source, expected)
 }
 

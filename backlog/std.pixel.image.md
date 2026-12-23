@@ -483,26 +483,13 @@ ships; history lives in Git, not here.
   its refusal names the feature.
 - Related: std.pixel.image.059
 
-### std.pixel.image.088 — Decode the remaining JPEG layouts
-
-- Evidence: refused, with the pictures FFmpeg or Pillow shows: RGB and XYB files with subsampled components
-  (`george-insect-rgb-xyb.jpg`, two files of FATE's `jpg` folder), which jpegli writes with its XYB option;
-  12-bit extended sequential files (`12bpp.jpg`, reported as an invalid Huffman symbol); JPEG-LS
-  (`.jls`), used in medical imaging.
-- Next: upsample the components of RGB files through the path YCbCr uses, then name the 12-bit
-  precision in the refusal.
-- Done when: subsampled RGB files match FFmpeg, 12-bit files decode or are refused by name, and
-  JPEG-LS has its own entry or a refusal that names it.
-- Related: std.pixel.image.066
-
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
 - Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,
-  JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
+  JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
   and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
 - Decision: which ones to read. ICNS is the only one still produced by current software, and most of
   its large entries are PNG or JPEG 2000 streams that Pixel already decodes. Metafiles are the pictures
   Office documents embed.
 - Next: read ICNS entries as sizes of one image, as ICO entries are, then decide on the others.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
-- Related: std.pixel.image.088

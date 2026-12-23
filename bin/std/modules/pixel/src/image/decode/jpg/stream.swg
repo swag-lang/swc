@@ -1,5 +1,5 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, RGB, and CMYK or YCCK images.
 //! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns buffered bit reads, byte stuffing, marker traversal, and marker payload parsing.
 //
@@ -259,8 +259,8 @@ impl Decoder
             let c = .nextMarker()
             switch c
             {
-            case .M_SOF0, .M_SOF1, .M_SOF2, .M_SOF3, .M_SOF5, .M_SOF6, .M_SOF7, .M_SOF9,
-                 .M_SOF10, .M_SOF11, .M_SOF13, .M_SOF14, .M_SOF15, .M_SOI, .M_EOI, .M_SOS:
+            case .M_SOF0, .M_SOF1, .M_SOF2, .M_SOF3, .M_SOF5, .M_SOF6, .M_SOF7, .M_SOF9, .M_SOF10,
+                 .M_SOF11, .M_SOF13, .M_SOF14, .M_SOF15, .M_SOF55, .M_SOI, .M_EOI, .M_SOS:
                 return c
 
             case .M_JPG, .M_RST0, .M_RST1, .M_RST2, .M_RST3,
@@ -835,6 +835,9 @@ impl Decoder
             .arithmeticFlag  = true
             .sequentialFlag  = c == .M_SOF9
             try .readSofMarker()
+
+        case .M_SOF55:
+            fail UnsupportedFormatError{"JPEG-LS compression is not supported"}
 
         default:
             fail UnsupportedFormatError{"unsupported marker"}

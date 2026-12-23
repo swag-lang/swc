@@ -544,10 +544,14 @@ impl Body
             return type
         }
 
+        const Weight = 4_u32
+        try .enter(Weight)
+        defer .depth -= Weight
+
         // The first size is the outermost: `float a[2][3]` holds two arrays of three.
         if .accept(.RightBracket)
         {
-            return .types.runtimeArray(try .parseArraySuffix(type))
+            return try .checkNesting(.types.runtimeArray(try .parseArraySuffix(type)))
         }
 
         let line   = .line()
@@ -575,12 +579,28 @@ impl Body
             fail .error(line, "array size must be a positive integer")
         }
 
-        return .types.array(try .parseArraySuffix(type), length, sizeId)
+        return try .checkNesting(.types.array(try .parseArraySuffix(type), length, sizeId))
+    }
+
+    // Returns `type`, unless it nests more arrays and structs than the recursion over types allows.
+    private mtd checkNesting(type: TypeId)->TypeId fail
+    {
+        const MaxNesting = 128_u32
+        if .types.get(type).nesting > MaxNesting
+        {
+            fail .error(.line(), "type nested too deeply")
+        }
+
+        return type
     }
 
     // Reads a struct after its keyword, and declares its name when it has one.
     private mtd parseStruct()->TypeId fail
     {
+        const Weight = 4_u32
+        try .enter(Weight)
+        defer .depth -= Weight
+
         var name = 0_u32
         let line = .line()
         if .kind() == .Identifier
@@ -592,7 +612,7 @@ impl Body
         let first = .scratch.members.count
         let noDefaults: Qualifiers
         try .parseMembers(noDefaults)
-        let type = .types.structType(name, .scratch.membersFrom(first))
+        let type = try .checkNesting(.types.structType(name, .scratch.membersFrom(first)))
         .scratch.members.resize(first)
         if name
         {

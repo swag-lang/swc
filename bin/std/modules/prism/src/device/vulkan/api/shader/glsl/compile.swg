@@ -201,7 +201,11 @@ impl Context
             Done
         }
 
-        func visit(context: *Context, visits: *Array!{Visit}, function: u32) fail
+        // The later stages visit the calls again, so the limit covers their recursion too.
+        const MaxNesting = 512_u32
+
+        // Gives in `heights` how many calls are one in the other from `function`.
+        func visit(context: *Context, visits: *Array!{Visit}, heights: *Array!{u32}, function: u32, depth: u32) fail
         {
             deref ref visits[function] = .Open
             for callee in context.module.functions[function].calls
@@ -222,7 +226,14 @@ impl Context
 
                 if visits[callee] == .New
                 {
-                    try visit(context, visits, callee)
+                    try visit(context, visits, heights, callee, depth + 1)
+                }
+
+                heights[function] = Math.max(heights[function], heights[callee] + 1)
+                if depth == MaxNesting or heights[function] > MaxNesting
+                {
+                    let line = context.stream.tokens[symbol.order].line
+                    fail shaderError(context.unit.source, line, Format.toString("calls nested too deeply: %", name))
                 }
             }
 
@@ -231,9 +242,11 @@ impl Context
 
         var visits: Array!{Visit}
         visits.resize(.module.functionCount)
+        var heights: Array!{u32}
+        heights.resize(.module.functionCount)
         for index in .module.functionCount where visits[index] == .New
         {
-            try visit(me, ref visits, index)
+            try visit(me, ref visits, ref heights, index, 0)
         }
     }
 }

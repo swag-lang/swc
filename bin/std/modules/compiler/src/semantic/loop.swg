@@ -292,7 +292,7 @@ private func lowerCounter(body: *Body, node: NodeId, names: [..] const u32, low,
     let hasNext     = includesHigh and
                       high.kind == .Constant and
                       (high.bits & maskOf(type)) != highest and
-                      not (isNamed and changesName(body, inner, name))
+                      not (isNamed and changesCounter(body, inner, name))
     let isInclusive = includesHigh and not hasNext
     let last        = hasNext
                       ? builder.constant(type, (high.bits + #wrap 1) & maskOf(type))
@@ -353,6 +353,14 @@ private func advance(body: *Body, counter: IrValue, type: IrType)
     builder.copyTo(counter, builder.compute(.Add, type, counter, builder.constant(type, 1)))
 }
 
+// Returns whether the body of a loop can change the counter called `name`.
+private func changesCounter(body: *Body, inner: NodeId, name: NameId)->bool
+{
+    var written = WrittenPlace{isLoose: true}
+    written.names.add(name)
+    return changesPlace(body, inner, ref written)
+}
+
 // Declares a name of a loop. The body gets its own copy of the counter only when it changes it.
 private func declareCounter(body: *Body, names: [..] const u32, place: u64, counter: Operand, inner: NodeId)
 {
@@ -361,11 +369,9 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
         return
     }
 
-    let name    = body.program.nameOf(body.unit, names[place])
-    var held    = counter
-    var written = WrittenPlace{isLoose: true}
-    written.names.add(name)
-    if changesPlace(body, inner, ref written)
+    let name = body.program.nameOf(body.unit, names[place])
+    var held = counter
+    if changesCounter(body, inner, name)
     {
         held = variableStorage(body, name, counter.type)
         body.store(held, counter)

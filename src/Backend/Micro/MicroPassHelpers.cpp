@@ -644,42 +644,75 @@ void MicroPassHelpers::collectFrameDerivedRegs(FlatKeySet& out, const MicroStora
         }
     }
 
-    bool changed = true;
-    while (changed)
+    // How one instruction carries an address on: its result is derived when a source is.
+    struct Flow
     {
-        changed = false;
-        for (const MicroInstr& inst : storage.view())
+        MicroReg dst;
+        MicroReg srcA;
+        MicroReg srcB;
+    };
+
+    const auto isDerived = [&](const Flow& flow) {
+        return out.contains(flow.srcA.packed) || (flow.srcB.isValid() && out.contains(flow.srcB.packed));
+    };
+
+    // One walk settles every flow whose source is already known. Only the others can still
+    // be reached, through a register a later instruction derives, so only they are read again.
+    SmallVector<Flow, 32> pending;
+    bool                  changed = false;
+    for (const MicroInstr& inst : storage.view())
+    {
+        const MicroInstrOperand* ops = inst.ops(operands);
+        if (!ops)
+            continue;
+
+        Flow flow;
+        switch (inst.op)
         {
-            const MicroInstrOperand* ops = inst.ops(operands);
-            if (!ops)
+            case MicroInstrOpcode::LoadRegReg:
+                if (std::ranges::find(incomingReads, &inst) != incomingReads.end())
+                    continue;
+                break;
+            case MicroInstrOpcode::LoadAddrRegMem:
+            case MicroInstrOpcode::LoadAddrAmcRegMem:
+                break;
+            case MicroInstrOpcode::OpBinaryRegReg:
+                if (ops[3].microOp != MicroOp::Add)
+                    continue;
+                break;
+            case MicroInstrOpcode::OpBinaryRegRegReg:
+                if (ops[4].microOp != MicroOp::Add)
+                    continue;
+                flow.srcB = ops[2].reg;
+                break;
+            case MicroInstrOpcode::OpBinaryRegRegImm:
+                if (ops[3].microOp != MicroOp::Add && ops[3].microOp != MicroOp::Subtract)
+                    continue;
+                break;
+            default:
                 continue;
-            if (inst.op == MicroInstrOpcode::LoadRegReg && std::ranges::find(incomingReads, &inst) != incomingReads.end())
-                continue;
-
-            bool derived = false;
-            switch (inst.op)
-            {
-                case MicroInstrOpcode::LoadRegReg:
-                case MicroInstrOpcode::LoadAddrRegMem:
-                case MicroInstrOpcode::LoadAddrAmcRegMem:
-                    derived = out.contains(ops[1].reg.packed);
-                    break;
-                case MicroInstrOpcode::OpBinaryRegReg:
-                    derived = ops[3].microOp == MicroOp::Add && out.contains(ops[1].reg.packed);
-                    break;
-                case MicroInstrOpcode::OpBinaryRegRegReg:
-                    derived = ops[4].microOp == MicroOp::Add && (out.contains(ops[1].reg.packed) || out.contains(ops[2].reg.packed));
-                    break;
-                case MicroInstrOpcode::OpBinaryRegRegImm:
-                    derived = (ops[3].microOp == MicroOp::Add || ops[3].microOp == MicroOp::Subtract) && out.contains(ops[1].reg.packed);
-                    break;
-                default:
-                    break;
-            }
-
-            if (derived && out.insert(ops[0].reg.packed))
-                changed = true;
         }
+
+        flow.dst  = ops[0].reg;
+        flow.srcA = ops[1].reg;
+        if (isDerived(flow))
+            changed |= out.insert(flow.dst.packed);
+        else
+            pending.push_back(flow);
+    }
+
+    while (changed && !pending.empty())
+    {
+        changed         = false;
+        size_t numKept  = 0;
+        for (const Flow& flow : pending)
+        {
+            if (isDerived(flow))
+                changed |= out.insert(flow.dst.packed);
+            else
+                pending[numKept++] = flow;
+        }
+        pending.resize(numKept);
     }
 }
 

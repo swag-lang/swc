@@ -683,6 +683,21 @@ namespace
                 }
             }
 
+            // A generic function, or an overload set, has no type before a call selects an instance.
+            // Asserting its presence is an error of its own: 'apply!(4)' is not a call of 'apply'.
+            const SemaNodeView symbolView = sema.viewNodeSymbolList(managedChildRef);
+            for (const Symbol* symbol : symbolView.symbols())
+            {
+                if (!symbol || !symbol->isFunction())
+                    continue;
+
+                auto diag = SemaError::report(sema, DiagnosticId::sema_err_notnull_operand_function, managedChildRef);
+                diag.addArgument(Diagnostic::ARG_TOK, Token::toName(tokenId));
+                diag.addArgument(Diagnostic::ARG_VALUE, symbol->name(sema.ctx()));
+                diag.report(sema.ctx());
+                return Result::Error;
+            }
+
             // An invalid or untyped child already emitted its own diagnostic. Avoid
             // adding a secondary "notnull operand" error that hides the root cause.
             return Result::Error;
@@ -1925,7 +1940,13 @@ Result AstErrorManagementExpr::semaPostNode(Sema& sema) const
             SemaNodeView fallbackView = sema.viewNodeTypeConstant(nodeFallbackRef);
             SWC_RESULT(SemaCheck::isValue(sema, fallbackView.nodeRef()));
             SWC_RESULT(Cast::cast(sema, fallbackView, resultTypeRef, CastKind::Implicit));
-            SWC_RESULT(SemaSpecOp::addValueTransferCallDependencies(sema, nodeFallbackRef, resultTypeRef, AstModifierFlagsE::Zero, false));
+
+            // A value with hooks ends in a slot that 'catch' owns, whichever side gave it. A side
+            // that names a place is therefore copied.
+            SWC_RESULT(SemaCheck::noCopyOfNonCopyable(sema, resolvedExprRef, resultTypeRef, resultTypeRef, AstModifierFlagsE::Zero, false));
+            SWC_RESULT(SemaCheck::noCopyOfNonCopyable(sema, nodeFallbackRef, resultTypeRef, resultTypeRef, AstModifierFlagsE::Zero, false));
+            if (SemaHelpers::typeHasLifecycle(sema.ctx(), resultTypeRef))
+                sema.unsetIsLValue(sema.curNodeRef());
         }
     }
     else if (!isNotNullUnwrap && hasResult && tokenId == TokenId::KwdCatch && !isErrorManagementResultDiscarded(sema))

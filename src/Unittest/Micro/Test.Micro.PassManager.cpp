@@ -512,6 +512,40 @@ SWC_TEST_BEGIN(MicroControlFlowGraph_KeepsEdgeOrderAcrossRebuilds)
 }
 SWC_TEST_END()
 
+// Only a graph that still describes the function can rule a loop out, and asking never builds one.
+SWC_TEST_BEGIN(MicroBuilder_MayHaveLoopReadsCurrentGraphOnly)
+{
+    MicroBuilder builder(ctx);
+    if (builder.mayHaveLoop())
+        return Result::Error;
+
+    const auto header = builder.createLabel();
+    const auto exit   = builder.createLabel();
+    builder.placeLabel(header);
+    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+    builder.emitNop();
+    builder.placeLabel(exit);
+    builder.emitRet();
+
+    const uint64_t buildId = builder.controlFlowGraphBuildId();
+    if (!builder.mayHaveLoop() || builder.controlFlowGraphBuildId() != buildId)
+        return Result::Error;
+    builder.controlFlowGraph();
+    if (builder.mayHaveLoop())
+        return Result::Error;
+
+    // A new instruction leaves that graph behind.
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, header);
+    if (!builder.mayHaveLoop())
+        return Result::Error;
+    builder.controlFlowGraph();
+    if (!builder.mayHaveLoop())
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(MicroControlFlowGraph_ReachabilityRootsAndConservativeFallbacks)
 {
     MicroBuilder builder(ctx);

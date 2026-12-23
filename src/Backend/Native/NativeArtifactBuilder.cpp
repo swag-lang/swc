@@ -585,12 +585,12 @@ void NativeArtifactBuilder::queryPaths(NativeArtifactPaths& outPaths, const uint
     outPaths.objectPaths.reserve(numObjects);
     const Utf8 objectExt = objectExtension();
     for (uint32_t i = 0; i < numObjects; ++i)
-        outPaths.objectPaths.push_back(objectPath(outPaths, i, objectExt));
+        outPaths.objectPaths.push_back(outPaths.buildDir / objectFileName(outPaths, i, objectExt).c_str());
 }
 
-fs::path NativeArtifactBuilder::objectPath(const NativeArtifactPaths& paths, const uint32_t index, const Utf8& objectExt)
+Utf8 NativeArtifactBuilder::objectFileName(const NativeArtifactPaths& paths, const uint32_t index, const Utf8& objectExt)
 {
-    return paths.buildDir / std::format("{}_{:02}{}", paths.name, index, objectExt).c_str();
+    return std::format("{}_{:02}{}", paths.name, index, objectExt);
 }
 
 Utf8 NativeArtifactBuilder::artifactExtension() const
@@ -976,7 +976,7 @@ Result NativeArtifactBuilder::partitionArchiveObjects() const
         description.index                 = i;
         description.includeData           = i == 0;
         description.splitRDataReferences  = true;
-        description.objPath               = objectPath(paths, i, objectExt);
+        description.objPath               = objectFileName(paths, i, objectExt).c_str();
         if (i == 0)
             return;
 

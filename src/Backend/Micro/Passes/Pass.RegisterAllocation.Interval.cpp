@@ -1436,7 +1436,7 @@ bool MicroRegisterAllocationPass::retryComputedJumpAllocation(IntervalWalkResult
     const MicroInstr* tableLabel   = instructions_->ptr(instructions[dispatch + 1]);
     const MicroInstr* table        = instructions_->ptr(instructions[dispatch + 2]);
     SWC_ASSERT(jump && jump->op == MicroInstrOpcode::JumpReg);
-    const auto successors = controlFlowGraph_->successors(dispatch).span();
+    const auto successors = controlFlowGraph_->successors(dispatch);
     if (!tableLabel || tableLabel->op != MicroInstrOpcode::Label || !table || table->op != MicroInstrOpcode::JumpTableData ||
         successors.empty() || successors.front() != dispatch + 1)
         return false;

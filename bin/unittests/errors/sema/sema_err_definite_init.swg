@@ -61,3 +61,26 @@ func definiteInitNestedWrite(item: *DefiniteInitItem)
     value.required   = item
     value.part.other = 1     // swc-expected-error {{sema_err_definite_init_field_use}}
 }
+
+// A 'late' field is checked when it is read. The fields beside it still need a value.
+struct DefiniteInitLate
+{
+    late link: *DefiniteInitItem
+    count:     u64 = Swag.U64.Max
+    name:      string
+}
+
+func definiteInitBesideLate(item: *DefiniteInitItem)
+{
+    var value: DefiniteInitLate
+    value.link = item
+    discard value.count     // swc-expected-error {{sema_err_definite_init_field_use}}
+}
+
+func definiteInitWholeBesideLate(item: *DefiniteInitItem)
+{
+    var value: DefiniteInitLate
+    value.link  = item
+    value.count = 1
+    discard value     // swc-expected-error {{sema_err_definite_init_use}}
+}

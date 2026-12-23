@@ -5038,27 +5038,22 @@ namespace
         MicroOperandStorage& operands = *context.operands;
         const MicroReg       stack    = CallConv::get(context.callConvKind).stackPointer;
 
-        std::vector<MicroInstrRef> refs;
-        refs.reserve(storage.count());
-        for (auto it = storage.view().begin(); it != storage.view().end(); ++it)
-            refs.push_back(it.current);
+        const auto view  = storage.view();
+        const auto endIt = view.end();
 
         // The frame release before a return: stack-pointer additions and pops up to the return.
-        size_t     cachedReleaseBegin = refs.size();
-        size_t     cachedReturnIndex  = refs.size();
-        const auto releasesFrame      = [&](size_t index) {
-            if (index >= cachedReleaseBegin && index < cachedReturnIndex)
+        // Once one is recognized, everything up to that return belongs to it.
+        bool       releasing     = false;
+        const auto releasesFrame = [&](auto cursor) {
+            if (releasing)
                 return true;
 
-            for (size_t cursor = index; cursor < refs.size(); ++cursor)
+            for (; cursor != endIt; ++cursor)
             {
-                const MicroInstr* inst = storage.ptr(refs[cursor]);
-                if (!inst)
-                    return false;
+                const MicroInstr* inst = &*cursor;
                 if (inst->op == MicroInstrOpcode::Ret)
                 {
-                    cachedReleaseBegin = index;
-                    cachedReturnIndex  = cursor;
+                    releasing = true;
                     return true;
                 }
                 if (inst->op == MicroInstrOpcode::Pop)
@@ -5085,11 +5080,10 @@ namespace
         std::vector<BaseUse> uses;
         MicroInstrUseDef     useDef;
         bool                 formsOtherAddress = false;
-        for (size_t index = 0; index < refs.size(); ++index)
+        for (auto it = view.begin(); it != endIt; ++it)
         {
-            MicroInstr* inst = storage.ptr(refs[index]);
-            if (!inst)
-                return false;
+            MicroInstr* inst = &*it;
+            releasing &= inst->op != MicroInstrOpcode::Ret;
             inst->collectUseDef(useDef, operands, context.encoder);
             bool defsBase  = false;
             bool defsStack = false;
@@ -5110,13 +5104,13 @@ namespace
                     distance = ops[3].valueU64;
                 else
                     return false;
-                defRef = refs[index];
+                defRef = it.current;
                 continue;
             }
             if (defsStack)
             {
                 // Before the copy, the frame allocation; after it, only the release.
-                if (defRef.isValid() && !releasesFrame(index))
+                if (defRef.isValid() && !releasesFrame(it))
                     return false;
                 continue;
             }
@@ -5141,7 +5135,7 @@ namespace
                 if (operand.mode != MicroInstrRegMode::Use)
                     return false;
 
-                BaseUse use{.ref = refs[index], .regIdx = static_cast<uint8_t>(operand.index)};
+                BaseUse use{.ref = it.current, .regIdx = static_cast<uint8_t>(operand.index)};
                 if (distance)
                 {
                     MicroPassHelpers::AmcLayout layout;

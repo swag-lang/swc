@@ -204,10 +204,11 @@ func conditionalRange(source: string)->MergedCells fail
 
 private func cachedBarName(name: string, names: [..] const DefinedName, sheets: [..] const Sheet, index: u64)->f64
 {
-    if let definition = definedName(names, name, index)
+    let definition = definedName(names, name, index)
+    let reference  = definition ? definition.value.toString() : name
+    if reference.count
     {
-        let reference = definition.value.toString()
-        let number    = catch StrConv.toF64(reference) orelse Swag.F64.NaN
+        let number = catch StrConv.toF64(reference) orelse Swag.F64.NaN
         if Math.isFinite(number)
         {
             return number
@@ -263,6 +264,39 @@ private func dataBarExtreme(sheet: *const Sheet, range: MergedCells, minimum: bo
     return Math.isFinite(value) ? value : Swag.F64.NaN
 }
 
+// A percentile falls between two values of the range, as the color scales count it.
+private func dataBarPercentile(sheet: *const Sheet, range: MergedCells, percentile: f64)->f64
+{
+    var values: Array!{f64}
+    for index in sheet.findRow(range.first.row) until sheet.rows.count
+    {
+        let row = ref sheet.rows[index]
+        if row.index > range.last.row
+        {
+            break
+        }
+
+        for ref cell in row.cells where cell.column >= range.first.column and
+                                        cell.column <= range.last.column and
+                                        cell.numeric and
+                                        Math.isFinite(cell.number)
+        {
+            values.add(cell.number)
+        }
+    }
+
+    if values.isEmpty()
+    {
+        return Swag.F64.NaN
+    }
+
+    values.sort(func(a, b) => a <=> b)
+    let position = cast(f64, values.count - 1) * percentile / 100
+    let first    = cast(u64, position)
+    let last     = Math.min(first + 1, values.count - 1)
+    return Math.lerp(values[first], values[last], position - cast(f64, first))
+}
+
 private func resolveBarLimit(limit: *const DataBarLimit, range: MergedCells, names: [..] const DefinedName, sheets: [..] const Sheet, index: u64)->f64
 {
     switch limit.kind.toString()
@@ -278,6 +312,15 @@ private func resolveBarLimit(limit: *const DataBarLimit, range: MergedCells, nam
     case "max", "autoMax":
         let value = dataBarExtreme(ref sheets[index], range, false)
         return Math.isFinite(value) and limit.kind == "autoMax" ? Math.max(value, 0) : value
+
+    case "percent", "percentile":
+        let share = catch StrConv.toF64(limit.value) orelse Swag.F64.NaN
+        if Math.isFinite(share) and share >= 0 and share <= 100
+        {
+            return limit.kind == "percentile" ?
+                   dataBarPercentile(ref sheets[index], range, share) :
+                   Math.lerp(dataBarExtreme(ref sheets[index], range, true), dataBarExtreme(ref sheets[index], range, false), share / 100)
+        }
     }
 
     return Swag.F64.NaN

@@ -351,7 +351,7 @@ func decodeUncompressedDirect(result: *Image, src, last: [*] const u8, bitCount:
 func decodeRegionRow(layout: *const Layout, region: ImageRegion, source: [*] const u8, target: [*] u8, width: s32) fail
 {
     let bits   = layout.header.biBitCount
-    let direct = bits == 24 or (bits == 32 and layout.header.biCompression == BI_RGB)
+    let direct = bits == 24 or (bits == 32 and layout.header.biCompression == BI_RGB and layout.masks.a.value != 0)
     let bytes  = layout.format.bitsPerPixel() / 8
     if direct and region.step == 1
     {

@@ -13,6 +13,10 @@ Heap visitors in `src/arena/arena-page.c` also acquire ownership of abandoned pa
 collecting cross-thread frees in builds without QSBR. Collection updates allocation sampling
 and requires page ownership even for area-only visits.
 
+`src/prim/unix/prim.c` keeps a `MI_UNIX_MAX_THP_PAGE_SIZE` defined by the includer. `Mimalloc.cpp`
+sets it to 0, which applies `MADV_NOHUGEPAGE` to arenas: with huge pages a hello build held twice
+the memory for the same time.
+
 Archive: `https://codeload.github.com/microsoft/mimalloc/tar.gz/refs/tags/v3.6.0`
 
 SHA-256: `c663101ba193b5b823c8541c1b719ab67e3ebf9976e425a02359a5cad5e52990`

@@ -2,7 +2,7 @@
 """Compare the runtime math functions with MPFR and with the C library of a Linux host.
 
     python tools/std/math/compare-libm.py accuracy --compiler <swc>     # f64, on many kinds of arguments
-    python tools/std/math/compare-libm.py exhaustive --compiler <swc>   # f32, all 2^32 arguments: an hour
+    python tools/std/math/compare-libm.py exhaustive --compiler <swc>   # f32, all 2^32 arguments, or as many random pairs: an hour
     python tools/std/math/compare-libm.py speed --compiler <swc>        # throughput and latency, in TSC ticks
 
 Run it after any change to `bin/runtime/math*.swg`. `--functions sin,cos` narrows a run. The accuracy
@@ -114,9 +114,49 @@ func error(got: f32, exact: f64)->f64
     Swag.print("{name} ", worst, " ", worstLib, " ", missed, " ", missedLib, " ", cast #bit (f32, at), "\\n")
 }}
 ''')
+    for name in BINARY:
+        lines.append(f'''func {name}Sweep(low, high: u64)
+{{
+    var worst, worstLib: f64
+    var at, atY: f32
+    var missed, missedLib: u64
+    for i in low until high
+    {{
+        // Any bits for both numbers, then a second one that keeps most results finite and far from a limit.
+        var random = (i + #wrap 1) * #wrap 0x9E37_79B9_7F4A_7C15
+        random = (random ^ (random >> 30)) * #wrap 0xBF58_476D_1CE4_E5B9
+        random = (random ^ (random >> 27)) * #wrap 0x94D0_49BB_1331_11EB
+        random ^= random >> 31
+        let x = cast #bit (f32, cast(u32, random >> 32))
+        var y = cast #bit (f32, cast(u32, random & 0xFFFF_FFFF))
+        if i & 3
+        {{
+            let part = cast(f32, cast(s32, random & 0xFF_FFFF) - 0x80_0000) / 0x80_0000
+            y = {'part * 150 / Swag.max(Swag.abs(cast(f32, Native.log2(cast(f64, Swag.abs(x))))), 1.0e-7)' if name == 'pow' else 'x * part * (i & 4 ? 1_f32 : 40_f32)'}
+            {'y = i & 4 ? cast(f32, cast(s32, Swag.max(Swag.min(y, 1.0e9), -1.0e9))) : y' if name == 'pow' else ''}
+        }}
+
+        let exact = Native.{name}(cast(f64, x), cast(f64, y))
+        let mine  = error(Swag.{name}(x, y), exact)
+        let lib   = error(Native.{name}f(x, y), exact)
+        if mine > worst
+        {{
+            worst = mine
+            at    = x
+            atY   = y
+        }}
+
+        worstLib = Swag.max(worstLib, lib)
+        missed += mine > 0.5 ? 1 : 0
+        missedLib += lib > 0.5 ? 1 : 0
+    }}
+
+    Swag.print("{name} ", worst, " ", worstLib, " ", missed, " ", missedLib, " ", at, ",", atY, "\\n")
+}}
+''')
     lines += ['#main', '{', '    let low  = cast(u64, Native.comparePart()) << 28', '    let high = low + (1_u64 << 28)']
     lines += ['    switch Native.compareFunction()', '    {']
-    lines += [f'    case {i}: {name}Sweep(low, high)' for i, name in enumerate(UNARY)]
+    lines += [f'    case {i}: {name}Sweep(low, high)' for i, name in enumerate(FUNCTIONS)]
     return lines + ['    }', '}']
 
 
@@ -200,7 +240,6 @@ def accuracy(program, environment, names, options):
 
 def exhaustive(program, environment, names, options):
     failed = False
-    names = [name for name in names if name in UNARY]
     jobs = [(FUNCTIONS.index(name), part, 0) for name in names for part in range(16)]
     results = run_all(program, environment, jobs, options.jobs)
     for name in names:

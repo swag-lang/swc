@@ -1,0 +1,46 @@
+; A switch on a signed 8-bit integer, whose negative literal extends its sign. GLSL has no such switch.
+               OpCapability Shader
+               OpCapability Int8
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %in %out
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %words ArrayStride 4
+               OpDecorate %Block Block
+               OpMemberDecorate %Block 0 Offset 0
+               OpDecorate %in DescriptorSet 0
+               OpDecorate %in Binding 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 1
+       %void = OpTypeVoid
+         %fn = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+       %char = OpTypeInt 8 1
+         %u0 = OpConstant %uint 0
+        %u10 = OpConstant %uint 10
+        %u20 = OpConstant %uint 20
+        %u30 = OpConstant %uint 30
+      %words = OpTypeRuntimeArray %uint
+      %Block = OpTypeStruct %words
+     %ptrBlk = OpTypePointer StorageBuffer %Block
+     %ptrInt = OpTypePointer StorageBuffer %uint
+         %in = OpVariable %ptrBlk StorageBuffer
+        %out = OpVariable %ptrBlk StorageBuffer
+       %main = OpFunction %void None %fn
+      %entry = OpLabel
+        %src = OpAccessChain %ptrInt %in %u0 %u0
+       %word = OpLoad %uint %src
+       %sel = OpSConvert %char %word
+               OpSelectionMerge %end None
+               OpSwitch %sel %other -3 %minus 5 %five
+      %minus = OpLabel
+               OpBranch %end
+       %five = OpLabel
+               OpBranch %end
+      %other = OpLabel
+               OpBranch %end
+        %end = OpLabel
+     %result = OpPhi %uint %u10 %minus %u20 %five %u30 %other
+        %dst = OpAccessChain %ptrInt %out %u0 %u0
+               OpStore %dst %result
+               OpReturn
+               OpFunctionEnd

@@ -196,4 +196,7 @@ enum Ins: u32
 
     // `[op, first, words]`: a variable of a function starts without a value.
     Unset
+
+    // 8, 16 and 64-bit types, see typed.swg: `[op, length, family, ...]`.
+    Typed
 }

@@ -188,6 +188,7 @@ struct Decoder
     curSite:     u32 = NoValue     // Its site in a checked module, once a check names it.
     curLine:     u32
     curFile:     u32 = NoValue
+    typed:       bool     // The module declares types of 8, 16 or 64 bits, see typed.swg.
 }
 
 // The text of the last rejection. An error carries a view of its message, so a message that is
@@ -594,11 +595,11 @@ impl Decoder
         switch info.kind
         {
         case .Bool, .Int, .Float, .Vector:
-            return true
+            return info.elemBytes >= 4
 
         case .Matrix:
             let column = .typeOf(info.elem)
-            return not rowMajor and matrixStride == column.words * 4
+            return not rowMajor and column.elemBytes >= 4 and matrixStride == column.words * 4
 
         case .Array:
             let elem = .typeOf(info.elem)
@@ -637,15 +638,17 @@ impl Decoder
             info.bits  = 32
 
         case SpvOp.TypeInt:
-            if .word(at, 2) != 32 and .word(at, 2) != 64
+            if .word(at, 2) != 8 and .word(at, 2) != 16 and .word(at, 2) != 32 and .word(at, 2) != 64
             {
-                fail reject("unsupported SPIR-V integer width (only 32-bit and 64-bit integers are executed)")
+                fail reject("unsupported SPIR-V integer width (only 8, 16, 32 and 64-bit integers are executed)")
             }
 
-            info.kind   = .Int
-            info.bits   = .word(at, 2)
-            info.signed = .word(at, 3) != 0
-            info.words  = info.bits / 32
+            info.kind      = .Int
+            info.bits      = .word(at, 2)
+            info.signed    = .word(at, 3) != 0
+            info.words     = Math.max(info.bits / 32, 1)
+            info.elemBytes = info.bits / 8
+            .typed         = .typed or info.bits != 32
 
         case SpvOp.TypeFloat:
             if .word(at, 2) != 32
@@ -659,17 +662,19 @@ impl Decoder
 
         case SpvOp.TypeVector:
             let elem = .ids[.word(at, 2)].type
-            info.kind  = .Vector
-            info.elem  = elem
-            info.count = .word(at, 3)
-            info.words = info.count * .typeOf(elem).words
+            info.kind      = .Vector
+            info.elem      = elem
+            info.count     = .word(at, 3)
+            info.words     = info.count * .typeOf(elem).words
+            info.elemBytes = .typeOf(elem).elemBytes
 
         case SpvOp.TypeMatrix:
             let elem = .ids[.word(at, 2)].type
-            info.kind  = .Matrix
-            info.elem  = elem
-            info.count = .word(at, 3)
-            info.words = info.count * .typeOf(elem).words
+            info.kind      = .Matrix
+            info.elem      = elem
+            info.count     = .word(at, 3)
+            info.words     = info.count * .typeOf(elem).words
+            info.elemBytes = .typeOf(elem).elemBytes
 
         case SpvOp.TypeImage:
             info.kind         = .Image
@@ -681,6 +686,10 @@ impl Decoder
             info.imageMs      = .word(at, 6)
             info.imageSampled = .word(at, 7)
             info.imageFormat  = .word(at, 8)
+            if info.sampledType != NoValue and .typeOf(info.sampledType).kind != .Void and .typeOf(info.sampledType).elemBytes != 4
+            {
+                fail reject("unsupported image whose texels are not 32-bit wide")
+            }
 
         case SpvOp.TypeSampler:
             info.kind  = .Sampler
@@ -755,7 +764,7 @@ impl Decoder
         }
         else if info.kind == .Bool or info.kind == .Int or info.kind == .Float or info.kind == .Vector
         {
-            .mod.types[index].contiguous = true
+            .mod.types[index].contiguous = info.elemBytes >= 4
         }
     }
 
@@ -787,14 +796,14 @@ impl Decoder
                 fail reject("unsupported constant width")
             }
 
-            .mod.template[slot] = .word(at, 3)
+            .mod.template[slot] = .registerWord(type, .word(at, 3))
             if words == 2
             {
                 .mod.template[slot + 1] = .word(at, 4)
             }
 
             .ids[id].constant = true
-            .ids[id].cv       = .word(at, 3)
+            .ids[id].cv       = .mod.template[slot]
 
         case SpvOp.ConstantComposite, SpvOp.SpecConstantComposite:
             var offset = 0_u32
@@ -959,7 +968,7 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
-            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
+            case 2, 3, 4, 5, 6, 9, 10, 4429, 4430, 4436, 4472, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -1561,7 +1570,7 @@ impl Decoder
                 }
                 else if mRow
                 {
-                    stride     = 4
+                    stride     = info.elemBytes
                     rowPending = true
                 }
                 else
@@ -1578,7 +1587,7 @@ impl Decoder
                 }
                 else
                 {
-                    stride     = rowPending ? mStride : .typeOf(info.elem).words * 4
+                    stride     = rowPending ? mStride : info.elemBytes
                     rowPending = false
                 }
 
@@ -2619,6 +2628,12 @@ impl Decoder
     // Emits one instruction of a function body.
     mtd emitInstruction(at, len: u32, opcode: SpvOp) fail
     {
+        let typed = try .emitTypedInstruction(at, len, opcode)
+        if typed
+        {
+            return
+        }
+
         let wide = try .emitWideInstruction(at, len, opcode)
         if wide
         {
@@ -3031,23 +3046,6 @@ impl Decoder
                 fail reject("unsupported GLSL.std.450 instruction InterpolateAt")
             }
 
-            if len > 5 and .isWide(.ids[.word(at, 5)].type)
-            {
-                // Only the integer minimum and maximum run on 64-bit operands.
-                var sub = Wide.UMin
-                switch cast(GlslOp, glslOp)
-                {
-                case GlslOp.UMin: sub = .UMin
-                case GlslOp.UMax: sub = .UMax
-                case GlslOp.SMin: sub = .SMin
-                case GlslOp.SMax: sub = .SMax
-                default: fail reject("unsupported GLSL.std.450 instruction on 64-bit integers")
-                }
-
-                .emitWide(sub, .slotOf(.word(at, 2)), .slotOf(.word(at, 5)), .slotOf(.word(at, 6)), .elementCount(.ids[.word(at, 5)].type), 2)
-                return
-            }
-
             .op(.ExtInst)
             .emit(.slotOf(.word(at, 2)))
             .emit(glslOp)
@@ -3140,7 +3138,7 @@ impl Decoder
             for i in cases
             {
                 let target = .word(at, 4 + i * 2)
-                .emit(.word(at, 3 + i * 2))
+                .emit(.registerWord(.ids[.word(at, 1)].type, .word(at, 3 + i * 2)))
                 .patches.add({cast(u32, .mod.code.count), target})
                 .emit(0)
                 .emit(.edge(target))

@@ -405,10 +405,17 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
     switch info.kind
     {
     case .Bool, .Int, .Float, .Vector:
-        let bytes = cast(u64, info.words) * 4
+        let bytes = cast(u64, info.words) * Math.min(info.elemBytes, 4)
         if offset + bytes <= size
         {
-            Memory.copy(dst, base + offset, bytes)
+            if info.elemBytes < 4
+            {
+                loadComponents(dst, base + offset, info.words, info.elemBytes)
+            }
+            else
+            {
+                Memory.copy(dst, base + offset, bytes)
+            }
         }
 
     case .Matrix:
@@ -419,6 +426,16 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
             // Row-major: the elements of a column are one stride apart.
             for c in info.count
             {
+                if info.elemBytes != 4
+                {
+                    for r in column.count
+                    {
+                        loadExplicit(mod, column.elem, 0, base, size, offset + r * stride + c * info.elemBytes, dst + c * column.words + r * column.words / column.count)
+                    }
+
+                    continue
+                }
+
                 for r in column.words
                 {
                     let at = cast(u64, offset) + cast(u64, r) * stride + cast(u64, c) * 4
@@ -464,10 +481,17 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
     switch info.kind
     {
     case .Bool, .Int, .Float, .Vector:
-        let bytes = cast(u64, info.words) * 4
+        let bytes = cast(u64, info.words) * Math.min(info.elemBytes, 4)
         if offset + bytes <= size
         {
-            Memory.copy(base + offset, src, bytes)
+            if info.elemBytes < 4
+            {
+                storeComponents(base + offset, src, info.words, info.elemBytes)
+            }
+            else
+            {
+                Memory.copy(base + offset, src, bytes)
+            }
         }
 
     case .Matrix:
@@ -477,6 +501,16 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
         {
             for c in info.count
             {
+                if info.elemBytes != 4
+                {
+                    for r in column.count
+                    {
+                        storeExplicit(mod, column.elem, 0, base, size, offset + r * stride + c * info.elemBytes, src + c * column.words + r * column.words / column.count)
+                    }
+
+                    continue
+                }
+
                 for r in column.words
                 {
                     let at = cast(u64, offset) + cast(u64, r) * stride + cast(u64, c) * 4
@@ -3063,6 +3097,16 @@ impl Machine
                 }
 
                 pc += 4
+
+            case Ins.Typed:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    execTyped(groupPtr(me.groupMem[ln]), code + pc)
+                    ln += 1
+                }
+
+                pc += code[pc + 1]
 
             case Ins.Unset:
                 var ln = 0_u32

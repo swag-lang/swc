@@ -45,6 +45,12 @@ enum Wide: u32
     FToS           // Float to signed 64-bit integer.
     FToU           // Float to unsigned 64-bit integer.
     BitCount
+    SAbs
+    SSign
+    Not     // This one and the next three only on 8 and 16-bit integers: whole words need no other instruction.
+    And
+    Or
+    Xor
 }
 
 // Operations of an atomic instruction on a 64-bit word, `Ins.Atomic64` is `[op, kind, d, p, a, b]`.
@@ -223,6 +229,12 @@ func execInt64(mem: [*] u32, rec: [*] u32)
 
         case Wide.SMax:
             set64(mem, d + i * 2, sx < sy ? y : x)
+
+        case Wide.SAbs:
+            set64(mem, d + i * 2, sx < 0 ? 0 - x : x)
+
+        case Wide.SSign:
+            set64(mem, d + i * 2, sx > 0 ? 1 : (sx < 0 ? Swag.U64.Max : 0))
 
         case Wide.BitCount:
             mem[d + i] = cast(u32, Swag.countOnes(x))

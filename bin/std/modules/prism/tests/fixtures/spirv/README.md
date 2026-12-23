@@ -20,6 +20,11 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S frag  image-bindless.frag    -o image-bindless.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  image-storage.comp     -o image-storage.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  narrow.comp          -o narrow.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  narrow-storage.comp  -o narrow-storage.spv
+    glslangValidator -g -V --target-env vulkan1.3 -S comp  narrow-faults.comp  -o narrow-faults.spv
+    spirv-as --target-env vulkan1.3 narrow-switch.spvasm   -o narrow-switch.spv
+    spirv-as --target-env spv1.6    narrow-refused.spvasm  -o narrow-refused.spv
     glslangValidator -g -V --target-env vulkan1.3 -S comp  faults.comp   -o faults-comp.spv
     glslangValidator -g -V --target-env vulkan1.3 -S frag  faults.frag   -o faults-frag.spv
 
@@ -38,6 +43,11 @@ The PBR test stores expected colors from an independent float64 calculation.
 
 `int64` covers 64-bit integer arithmetic, shifts, comparisons, conversions, `u64vec2` and
 64-bit buffer atomics.
+
+The `narrow` fixtures cover 8 and 16-bit integers: every operation, the byte offsets of each kind of
+buffer, a switch, and what a checked module reports. The two `.spvasm` ones hold what GLSL cannot
+write. The expected words come from a reference with integers of any size.
+[Narrow integer tests](../../cases/functional/softgpu/spirv.narrow.swg)
 
 The `faults` fixtures run undefined operations, each alone and behind a guard. They keep their debug
 information, so a fault has its line. [Fault tests](../../cases/functional/softgpu/spirv.faults.swg)

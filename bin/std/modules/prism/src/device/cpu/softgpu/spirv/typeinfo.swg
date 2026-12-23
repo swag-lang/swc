@@ -58,8 +58,9 @@ struct TypeInfo
     arrayStride:  u32      // Byte stride of an array element in the explicit layout.
     rowMajor:     bool     // Matrix decoration of the type when it is a matrix.
     matrixStride: u32
-    contiguous:   bool     // The explicit layout equals the register layout.
-    block:        bool     // Struct decorated `Block` or `BufferBlock`.
+    elemBytes:    u32 = 4     // Bytes of a component of a scalar, vector or matrix in the explicit layout.
+    contiguous:   bool        // The explicit layout equals the register layout.
+    block:        bool        // Struct decorated `Block` or `BufferBlock`.
     imageDim:     u32
     imageDepth:   u32
     imageArrayed: u32

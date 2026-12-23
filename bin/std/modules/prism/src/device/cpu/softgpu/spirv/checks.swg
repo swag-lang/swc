@@ -46,14 +46,13 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
     switch info.kind
     {
     case .Matrix:
-        let rows   = mod.types[info.elem].words
         let stride = cast(u64, context & 0x7FFF_FFFF)
         if (context & 0x8000_0000) != 0
         {
-            return stride * (rows - 1) + info.count * 4
+            return stride * (mod.types[info.elem].count - 1) + info.count * info.elemBytes
         }
 
-        return stride * (info.count - 1) + rows * 4
+        return stride * (info.count - 1) + explicitSize(mod, info.elem, context)
 
     case .Array:
         return cast(u64, info.arrayStride) * (info.count - 1) + explicitSize(mod, info.elem, context)
@@ -70,7 +69,7 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
         return size
 
     default:
-        return cast(u64, info.words) * 4
+        return cast(u64, info.words) * Math.min(info.elemBytes, 4)
     }
 }
 
@@ -332,7 +331,7 @@ impl Machine
 
         if let fault = .report(mod, lane, .Shift)
         {
-            fault.detail = Format.toString("shifts a %-bit value by %", width, amount)
+            fault.detail = Format.toString("shifts % %-bit value by %", width == 8 ? "an" : "a", width, amount)
         }
     }
 
@@ -683,6 +682,9 @@ impl Machine
         case Ins.ExtInst:
             .checkExtInst(mod, lane, rec)
 
+        case Ins.Typed:
+            .checkTyped(mod, lane, rec)
+
         case Ins.Br:
             if a != 0
             {
@@ -778,6 +780,8 @@ impl Machine
         let narrow = op == Wide.ZeroExtend or op == Wide.SignExtend or op == Wide.FToS or op == Wide.FToU
         let unary  = narrow or
                      op == Wide.Neg or
+                     op == Wide.SAbs or
+                     op == Wide.SSign or
                      op == Wide.BitCount or
                      op == Wide.Truncate or
                      op == Wide.SToF or

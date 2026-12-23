@@ -1,0 +1,54 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+// 8 and 16-bit integers: every operation on scalars, for both widths and both signs.
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint d[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+const uint PerCase = 135u;
+uint o;
+void put(uint v) { outb.r[gl_GlobalInvocationID.x * PerCase + o] = v; o++; }
+
+#define OPS(U, S, UV, SV, ua, ub, bits) { \
+    U a = U(ua); U b = U(ub); S sa = S(a); S sb = S(b); U sh = b & U(bits - 1); \
+    put(uint(a + b)); put(uint(a - b)); put(uint(a * b)); put(uint(-sa)); \
+    put(uint(a / max(b, U(1)))); put(uint(a % max(b, U(1)))); \
+    bool div = sb != S(0) && !(sb == S(-1) && a == U(1u << (bits - 1))); S den = div ? sb : S(1); \
+    put(uint(int(sa / den))); put(uint(int(sa - den * (sa / den)))); \
+    put(uint(a << sh)); put(uint(a >> sh)); put(uint(int(sa >> sh))); put(uint(int(sa << sh))); \
+    put(uint(a & b)); put(uint(a | b)); put(uint(a ^ b)); put(uint(~a)); \
+    put(uint(a < b)); put(uint(a <= b)); put(uint(a > b)); put(uint(a >= b)); put(uint(a == b)); put(uint(a != b)); \
+    put(uint(sa < sb)); put(uint(sa <= sb)); put(uint(sa > sb)); put(uint(sa >= sb)); \
+    put(uint(min(a, b))); put(uint(max(a, b))); put(uint(int(min(sa, sb)))); put(uint(int(max(sa, sb)))); \
+    put(uint(int(abs(sa)))); put(uint(int(sign(sa)))); \
+    put(uint(clamp(a, U(20), U(100)))); put(uint(int(clamp(sa, S(-20), S(20))))); \
+    put(uint(a)); put(uint(int(a))); put(uint(sa)); put(uint(int(sa))); \
+    put(floatBitsToUint(float(a))); put(floatBitsToUint(float(sa))); \
+    put(uint(U(float(a) * 0.5))); put(uint(int(S(float(sa) * 0.5)))); \
+    uint64_t w = uint64_t(sa); put(uint(w)); put(uint(w >> 32)); put(uint(U(w + 1ul))); \
+    UV v = UV(a, b, U(a + b), U(7)); v = v * v + UV(U(3)); put(uint(v.x)); put(uint(v.y)); put(uint(v.z)); put(uint(v.w)); \
+    v = v.wzyx; v[int(ub & 3u)] = a; put(uint(v[int(ua & 3u)])); put(uint(v.x ^ v.w)); \
+    SV t = SV(v) >> SV(S(1)); put(uint(int(t.x))); put(uint(int(t.y))); \
+    U acc = U(0); for (U i = U(0); i < U(5); i++) { if ((i & U(1)) == U(0)) acc += a; else acc ^= b; } put(uint(acc)); \
+}
+
+void main()
+{
+    o = 0u;
+    uint ua = inb.d[gl_GlobalInvocationID.x * 2u];
+    uint ub = inb.d[gl_GlobalInvocationID.x * 2u + 1u];
+    OPS(uint8_t, int8_t, u8vec4, i8vec4, ua, ub, 8)
+    OPS(uint16_t, int16_t, u16vec4, i16vec4, ua, ub, 16)
+    // Conversions between the narrow widths, and bit casts between vectors of different widths.
+    put(uint(uint16_t(uint8_t(ua)))); put(uint(int(int16_t(int8_t(ua))))); put(uint(int(int8_t(int16_t(ua)))));
+    put(pack32(u8vec4(ua, ub, 3u, 4u))); put(pack32(u16vec2(ua, ub))); put(uint(pack16(u8vec2(ua, ub))));
+    u8vec4 bytes = unpack8(ua * 0x01020408u); put(uint(bytes.x)); put(uint(bytes.y)); put(uint(bytes.z)); put(uint(bytes.w));
+    u16vec2 halves = unpack16(ua * 0x01020408u); put(uint(halves.x)); put(uint(halves.y));
+    uint64_t q = pack64(u16vec4(ua, ub, 5u, 6u)); put(uint(q)); put(uint(q >> 32));
+    u8vec4 a4 = u8vec4(ua, ub, 1u, 255u); put(uint(all(equal(a4, a4.xyzw)))); put(uint(any(lessThan(a4, a4.yxwz))));
+    // Shifts of other widths by an amount of its own width, and vectors of 64-bit components.
+    uvec2 z = uvec2(ua, ub) << u64vec2(ub & 15u, ua & 15u); put(z.x); put(z.y);
+    u64vec2 y = u64vec2(uint64_t(ua), uint64_t(ub) << 32); y = y.yx + u64vec2(1ul, 2ul); y[int(ua & 1u)] += 5ul;
+    put(uint(y.x)); put(uint(y.x >> 32)); put(uint(y.y)); put(uint(y[int(ub & 1u)] >> 32));
+    int64_t s = int64_t(int(ua)) - 100l; put(uint(abs(s))); put(uint(int(sign(s)))); put(uint(int(clamp(s, -5l, 5l))));
+    put(uint(int(int8_t(-100)) ^ int(ua))); put(uint(o == 0u));
+}

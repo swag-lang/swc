@@ -1,0 +1,49 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_8bit_storage : require
+#extension GL_EXT_shader_16bit_storage : require
+// 8 and 16-bit integers in storage buffers, a uniform buffer, push constants and workgroup memory.
+layout(local_size_x = 2) in;
+struct S
+{
+    uint8_t  a;
+    u8vec3   b;
+    int16_t  c;
+    u16vec2  d;
+    int8_t   e[3];
+    uint     f;
+    uint16_t g[2];
+};
+layout(std430, set = 0, binding = 0) readonly buffer In { S s[4]; uint8_t tail[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { S s[4]; uint8_t bytes[]; } outb;
+layout(std140, set = 0, binding = 2) uniform Uni { uint8_t a; u16vec3 b; int8_t c; uint16_t g[2]; } uni;
+layout(push_constant) uniform Push { uint8_t a; i16vec2 b; uint8_t c[3]; } push;
+shared S kept[2];
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    uint l = gl_LocalInvocationIndex;
+    kept[l] = inb.s[i];
+    barrier();
+    S s = kept[l];                                   // The whole structure.
+    s.a++;
+    s.b.y = uint8_t(inb.s[i].b.z + uint8_t(1));      // One component.
+    s.c = int16_t(-s.c);
+    s.d = s.d.yx;
+    s.e[i % 3u] = int8_t(kept[1u - l].e[i % 3u]);    // The other invocation of the group.
+    s.g[1] = uint16_t(inb.s[3u - i].g[i & 1u]);
+    outb.s[i] = s;
+    outb.s[i].b[i % 3u] = uint8_t(0xEE);             // A dynamic component of memory.
+
+    uint at = i * 12u;
+    outb.bytes[at + 0u] = inb.tail[i];
+    outb.bytes[at + 1u] = uint8_t(inb.tail.length());
+    outb.bytes[at + 2u] = uni.a;
+    outb.bytes[at + 3u] = uint8_t(uni.b[i % 3u]);
+    outb.bytes[at + 4u] = uint8_t(uni.b[i % 3u] >> 8us);
+    outb.bytes[at + 5u] = uint8_t(uni.c);
+    outb.bytes[at + 6u] = uint8_t(uni.g[i & 1u] >> 4us);
+    outb.bytes[at + 7u] = push.a;
+    outb.bytes[at + 8u] = uint8_t(push.b[i & 1u] >> 8s);
+    outb.bytes[at + 9u] = push.c[i % 3u];
+}

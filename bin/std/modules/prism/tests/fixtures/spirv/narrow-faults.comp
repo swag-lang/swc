@@ -1,0 +1,25 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+#extension GL_EXT_shader_8bit_storage : require
+// Undefined operations on 8 and 16-bit integers, each chosen by the first byte of the input.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint8_t which; int8_t a; int8_t b; uint8_t c; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint8_t r[4]; } outb;
+void main()
+{
+    uint8_t unset;
+    if (inb.a == int8_t(77)) unset = inb.c;
+    int8_t v = int8_t(0);
+    switch (uint(inb.which))
+    {
+    case 0u: v = int8_t(inb.a / inb.b); break;
+    case 1u: v = int8_t(inb.a << inb.b); break;
+    case 2u: v = int8_t(float(inb.a) * 100.0); break;
+    case 3u: v = int8_t(unset); break;
+    case 4u: v = int8_t((unset & uint8_t(0)) | (unset | uint8_t(255))); break;
+    case 5u: v = int8_t(unset * uint8_t(0)); break;
+    case 6u: outb.r[int(inb.a)] = uint8_t(1); break;
+    case 7u: v = int8_t(unpack8(uint(unset) << 8).x); break;
+    }
+    outb.r[0] = uint8_t(v);
+}

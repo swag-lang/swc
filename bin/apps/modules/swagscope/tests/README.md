@@ -902,6 +902,13 @@ dates.
 
 - SHA-256: `0ecc8ee30ee4a6c9a55c8cc8ae639e7bc4cd3060a88754b2f51bdd8c1d36682c`
 
+`ods/rules-gallery.ods` and `ods/sparklines-tables.ods` are the LibreOffice 24.2.7.2 conversions of
+the local `xlsx/rules-gallery.xlsx` and `xlsx/sparklines-tables.xlsx`, covered by this repository's
+licence. They carry the same rules and sparklines in Calc's own elements.
+
+- SHA-256 (`rules-gallery.ods`): `44dd55d130bf20e382253233a9297e5231d3eb8eb05d184c5ded18cbb4e3f201`
+- SHA-256 (`sparklines-tables.ods`): `895b274be8e0e080c1fcccf2b0074522935b2376e8b56d2950935247a9fa50e1`
+
 `ods/number-locales.ods` is an original single-sheet ODF 1.3 spreadsheet named `Names` of 19 rows
 and 13 columns. A Python 3 zipfile script writes `mimetype` (stored), `META-INF/manifest.xml`,
 `content.xml` and `styles.xml` with a fixed 2026-12-16 00:00:00 timestamp, mode 0644 and Deflate.

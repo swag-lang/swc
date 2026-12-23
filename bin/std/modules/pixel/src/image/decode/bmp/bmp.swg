@@ -400,6 +400,26 @@ func readLayout(buffer: [..] const u8)->Layout fail
     return {bh, height, format, masks, palette, paletteEntrySize, paletteCount, pixelData, last}
 }
 
+// Forgets the alpha of a 32-bit `BI_RGB` picture that never sets it.
+//
+// The format reserves the fourth byte. Some writers store an alpha there and the others leave it at
+// zero, which must not hide the picture. Checks that the pixels lie within the input.
+func dropUnusedAlpha(layout: *Layout) fail
+{
+    let bh = ref layout.header
+    if bh.biBitCount != 32 or bh.biCompression != BI_RGB
+    {
+        return
+    }
+
+    let pixelCount = cast(u64, bh.biWidth) * cast(u64, layout.height)
+    try checkBuffer(layout.data, layout.last, pixelCount * 4)
+    if not PackedPixel.hasPacked32Alpha(cast([*] const u32, layout.data), pixelCount)
+    {
+        layout.masks.a = {}
+    }
+}
+
 // Decodes BMP or packed DIB bytes using the supplied input and decoded image limits.
 //
 // Malformed or unsupported input fails. The returned image owns its pixel data.
@@ -412,7 +432,7 @@ internal impl IImageDecoder for Decoder
 
     mtd impl decode(buffer: [..] const u8, options: DecodeOptions)->Image fail
     {
-        let layout  = try readLayout(buffer)
+        var layout  = try readLayout(buffer)
         let bh      = ref layout.header
         let topDown = bh.biHeight < 0
         var result: #returntype
@@ -423,6 +443,7 @@ internal impl IImageDecoder for Decoder
             return result
         }
 
+        try dropUnusedAlpha(ref layout)
         result.allocPixels()
 
         // Decode
@@ -456,7 +477,7 @@ internal impl IImageDecoder for Decoder
                 try decodeUncompressedDirect(ref result, dataof, last, bh.biBitCount, topDown)
 
             case 32:
-                if bh.biCompression == BI_BITFIELDS
+                if bh.biCompression == BI_BITFIELDS or not layout.masks.a.value
                 {
                     try decode32(ref result, dataof, last, layout.masks, topDown)
                 }
@@ -486,7 +507,8 @@ internal impl IImageRegionDecoder for Decoder
 
     mtd const impl decodeRegion(buffer: [..] const u8, _: u32, region: ImageRegion, options: DecodeOptions)->Image fail
     {
-        let layout = try readLayout(buffer)
+        var layout = try readLayout(buffer)
+        try dropUnusedAlpha(ref layout)
         let stride = rowStride(layout.header.biWidth, layout.header.biBitCount)
         try checkBuffer(layout.data, layout.last, stride * cast(u64, layout.height))
 

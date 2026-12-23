@@ -526,62 +526,17 @@ impl Decoder
 
     // Turns one row of a four-component unit into packed colour triplets.
     //
-    // Four components are the inks of a printed page, in one of two spellings. The luminance and
-    // chrominance form carries the three chromatic inks the way a photograph carries colour, and
-    // its definition already complements them: converting the three back yields the complement of
-    // each ink, and the black channel is stored plainly. The direct form spells the four inks
-    // themselves, complemented when the file carries the Adobe marker, which is what that
-    // producer writes and what the marker is read for here.
+    // The samples are the inks of a printed page, and each channel is the light that its ink and the
+    // black ink both let through. `cmykMasks` turns a stored sample into that light.
     mtd convertCmykH1V1!{Rgb: bool}(output: [*] u8)
     {
-        if .mapCmyk
+        if .simpleCmyk
         {
-            if .simpleCmyk
-            {
-                .convertMappedCmykH1V1!{Rgb, true}(output)
-            }
-            else
-            {
-                .convertMappedCmykH1V1!{Rgb, false}(output)
-            }
-
-            return
+            .convertMappedCmykH1V1!{Rgb, true}(output)
         }
-
-        let row         = .maxMcuSizeY - .mcuLinesLeft
-        let chromatic   = .adobeTransform == 2
-        let inverse     = .hasAdobeMarker and not chromatic
-        let colorMask   = Math.Simd.splat(inverse ? 0_u8 : 255_u8)
-        let blackMask   = ~colorMask
-        var destination = output
-        var source      = .safeSampleBuf() + row * 8
-        for .maxMcusPerRow
+        else
         {
-            var firstGreen, last: Math.Simd.U8x16
-            if chromatic
-            {
-                let luma  = cast #bit(Math.Simd.S16x8, Math.Simd.widenLow(Math.Simd.load(source)))
-                let bias  = chromaBias8(source + 64, source + 128)
-                let first = luma + (Rgb ? bias.rc : bias.bc)
-                let end   = luma + (Rgb ? bias.bc : bias.rc)
-                firstGreen = Math.Simd.packUnsigned(first, luma + bias.gc)
-                last       = Math.Simd.packUnsigned(end, end)
-            }
-            else
-            {
-                const First = Rgb ? 0 : 128
-                const Last  = 128 - First
-                firstGreen = joinLow8(source + First, source + 64) ^ colorMask
-                last       = Math.Simd.load(source + Last) ^ colorMask
-            }
-
-            // Each channel is the remaining light after subtracting the black ink.
-            let black     = Math.Simd.load(source + 192) ^ blackMask
-            let blackLow  = cast #bit(Math.Simd.U64x2, black)
-            let blackPair = cast #bit(Math.Simd.U8x16, Math.Simd.interleaveLow(blackLow, blackLow))
-            storeTriplets(destination, Math.Simd.subSaturating(firstGreen, blackPair), Math.Simd.subSaturating(last, black))
-            destination += 24
-            source      += 64 * 4
+            .convertMappedCmykH1V1!{Rgb, false}(output)
         }
     }
 
@@ -795,8 +750,6 @@ impl Decoder
         let layout      = .genericRowLayout()
         let groups      = .maxMcuSizeX / 8
         let chromatic   = .adobeTransform == 2
-        let colorMask   = splat(.hasAdobeMarker and not chromatic ? 0_u8 : 255_u8)
-        let blackMask   = ~colorMask
         var destination = output
         var mcu         = cast([*] const u8, .safeSampleBuf())
         for .maxMcusPerRow
@@ -809,6 +762,7 @@ impl Decoder
                     channels[component] = shuffle(load(mcu + layout.offsets[group][component]), layout.indices[group][component])
                 }
 
+                // The stored chromatic samples are the complement of the transformed colors.
                 if chromatic
                 {
                     let luma = cast #bit(S16x8, widenLow(channels[0]))
@@ -831,58 +785,47 @@ impl Decoder
 
                 const First = Rgb ? 0 : 2
                 const Last  = 2 - First
-                if .mapCmyk
+                if .simpleCmyk
                 {
-                    if .simpleCmyk
+                    for component in 4
                     {
-                        for component in 4
-                        {
-                            channels[component] ^= splat(.cmykMasks[component])
-                        }
-                    }
-                    else
-                    {
-                        for component in 4
-                        {
-                            var mapped: [16] u8
-                            for lane in 8
-                            {
-                                mapped[lane] = .cmykSamples[component][channels[component][lane]]
-                            }
-
-                            channels[component] = cast(U8x16, mapped)
-                        }
-                    }
-
-                    let black = channels[3]
-                    if .hasCmykColorKey
-                    {
-                        let first = packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[First], black))
-                        let green = packUnsigned(multiplyLight(channels[1], black), multiplyLight(channels[1], black))
-                        let last  = packUnsigned(multiplyLight(channels[Last], black), multiplyLight(channels[Last], black))
-                        const FirstOffset = Rgb ? 2_u64 : 0_u64
-                        const LastOffset  = 2 - FirstOffset
-                        for lane in 8
-                        {
-                            destination[lane * 4 + FirstOffset] = first[lane]
-                            destination[lane * 4 + 1]           = green[lane]
-                            destination[lane * 4 + LastOffset]  = last[lane]
-                            destination[lane * 4 + 3]           = .cmykColorKeyCanMatch and colorKeyOutside[lane] == 0 ? 0 : 255
-                        }
-                    }
-                    else
-                    {
-                        let end = multiplyLight(channels[Last], black)
-                        storeTriplets(destination, packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[1], black)), packUnsigned(end, end))
+                        channels[component] ^= splat(.cmykMasks[component])
                     }
                 }
                 else
                 {
-                    let black = channels[3] ^ blackMask
-                    let first = subSaturating(channels[First] ^ colorMask, black)
-                    let green = subSaturating(channels[1] ^ colorMask, black)
-                    let end   = subSaturating(channels[Last] ^ colorMask, black)
-                    storeTriplets(destination, joinLow8(first, green), end)
+                    for component in 4
+                    {
+                        var mapped: [16] u8
+                        for lane in 8
+                        {
+                            mapped[lane] = .cmykSamples[component][channels[component][lane]]
+                        }
+
+                        channels[component] = cast(U8x16, mapped)
+                    }
+                }
+
+                let black = channels[3]
+                if .hasCmykColorKey
+                {
+                    let first = packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[First], black))
+                    let green = packUnsigned(multiplyLight(channels[1], black), multiplyLight(channels[1], black))
+                    let last  = packUnsigned(multiplyLight(channels[Last], black), multiplyLight(channels[Last], black))
+                    const FirstOffset = Rgb ? 2_u64 : 0_u64
+                    const LastOffset  = 2 - FirstOffset
+                    for lane in 8
+                    {
+                        destination[lane * 4 + FirstOffset] = first[lane]
+                        destination[lane * 4 + 1]           = green[lane]
+                        destination[lane * 4 + LastOffset]  = last[lane]
+                        destination[lane * 4 + 3]           = .cmykColorKeyCanMatch and colorKeyOutside[lane] == 0 ? 0 : 255
+                    }
+                }
+                else
+                {
+                    let end = multiplyLight(channels[Last], black)
+                    storeTriplets(destination, packUnsigned(multiplyLight(channels[First], black), multiplyLight(channels[1], black)), packUnsigned(end, end))
                 }
 
                 destination += .hasCmykColorKey ? 32 : 24

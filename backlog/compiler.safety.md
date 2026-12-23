@@ -270,27 +270,19 @@ is the current scorecard.
   `bin/` still compile, and the reference states the rule beside the growing collections.
 - Related: compiler.safety.037, compiler.safety.038.
 
-### compiler.safety.043 — A reference to a field of a temporary outlives the temporary undiagnosed
+### compiler.safety.044 — A view reached through a second owned block is not tied to its owner
 
-- Evidence: the borrow rules say a view of a temporary is dead at the end of its statement
-  ([013_004_borrowing.swg](../bin/reference/modules/language/src/013_004_borrowing.swg)), and
-  `let whole = ref make()` is rejected by `sema_err_take_address_not_lvalue`. Selecting a field
-  bypasses both. With `struct Outer { items: Array!{String}; }` and `func make()->Outer`,
-  `let items = ref make().items` compiles without a diagnostic and `items.count` then reads zero
-  instead of one. `let items = ref outers.back().items` followed by `items[0]` stops on an
-  out-of-range index in `devmode` and on an access violation in `release`.
-- Evidence: `make().items.toSlice()` bound to a local is also accepted. Its count is copied with
-  the slice, so the stale storage only shows when an element is read.
-- Impact: found in the Swag Scope file search, where `Array.back`, which returns a copy, was
-  written for `backPtr`. The dropped copy released strings the original still used, and an
-  unrelated Lens row title was overwritten. Nothing pointed at the faulty line.
-- Evidence: in that module, `back()` was also accepted on an `Array` whose element is not copyable.
-  A script with the same nesting is rejected by `sema_err_cannot_copy_owning`, as it should be.
-  The condition that lets the module through is not known.
-- Next: treat a field selected from a call result as part of the temporary when it is addressed,
-  then report a stored view derived from it with a note naming the temporary. Suggest a named owner.
-  Reduce the accepted owning copy from a module that imports Core before changing that check.
-- Done when: the field reference and the slice above are rejected at compile time in every
-  configuration, a view consumed inside the same statement stays legal, and an owning element
-  cannot be copied through `Array.back` from a module or a script.
-- Related: compiler.codegen.037.
+- Evidence: `ConcatBuffer.toSlice` returns `.firstBucket.data`, so the view sits two pointers away
+  from the receiver. With `var b: ConcatBuffer; b.addBytes("abc")`, a module compiles all of these
+  without a diagnostic: `return unwrap b.toSlice()`, and `let v = unwrap b.toSlice()` followed by
+  `b.release()` or by `b.addBytes("def")`, then `v[0]`. The first form is rejected for
+  `Array.toSlice`, whose buffer is one pointer away.
+- Evidence: a JPEG test of `pixel` bound `nnBytes((expect source.encode(name)).toSlice())` and read
+  the bytes of a dropped `ConcatBuffer`. The rule on temporaries missed it for the same reason.
+- Impact: every collection that keeps its elements in nodes or buckets escapes the always-on rules.
+- Next: when a method returns or releases a pointer read out of a block its receiver owns, follow
+  the block to that receiver in the callee summary. A block the receiver only refers to must stay
+  independent, so start from the ownership proof used for `Array`.
+- Done when: the three forms are rejected in every configuration, and a view that a node merely
+  refers to stays accepted.
+- Related: compiler.safety.037, compiler.safety.042.

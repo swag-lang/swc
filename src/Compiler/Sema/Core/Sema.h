@@ -92,8 +92,12 @@ struct SemaEscapeInfo
     // accessor's final returned-payload projection decides whether each one detached it.
     SmallVector4<SemaEscapeDetachedPayloadField> detachedOwnedPayloadFields;
 
-    // Lexical depth of the storage backing a Materialized borrow (0 = unknown).
+    // Lexical depth of the storage backing a Materialized or Temporary borrow (0 = unknown).
     uint32_t sourceScopeDepth = 0;
+
+    // The expansion that evaluated a Temporary as its argument. The temporary outlives the
+    // expansion, so code the expansion runs, a loop body included, can name it.
+    AstNodeRef sourceExpansionRef = AstNodeRef::invalid();
 
     // This borrow refers to an owned allocation, not the owner's storage.
     // Its normal release must not imply that the callee frees a passed parameter.

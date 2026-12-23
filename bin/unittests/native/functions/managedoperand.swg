@@ -135,12 +135,14 @@ func readView(view: [..] const s64, drops: *u32)->s64
 {
     var drops:  u32
     var copies: u32
-    let snapshot = {view: (expect buildOwner(ref drops, ref copies, true)).viewValue()}
-    let views    = [(expect buildOwner(ref drops, ref copies, true)).viewValue()]
-    let boxed:  const any = (expect buildOwner(ref drops, ref copies, true)).viewValue()
-    Swag.require(drops == 0 and copies == 0)
-    let restored = expect cast([..] const s64, boxed)
-    Swag.require(snapshot.view[0] == 42 and views[0][0] == 42 and restored[0] == 42)
+    let count = (expect buildOwner(ref drops, ref copies, true)).viewValue().count
+    Swag.require(drops == 1)
+    let other: [..] const s64 = [7]
+    let first = (drops == 1 ? (expect buildOwner(ref drops, ref copies, true)).viewValue() : other)[0]
+    Swag.require(drops == 2)
+    let owner = expect buildOwner(ref drops, ref copies, true)
+    Swag.require(drops == 2 and copies == 0)
+    Swag.require(count == 1 and first == 42 and owner.viewValue()[0] == 42)
 }
 
 #[Swag.NoInline]

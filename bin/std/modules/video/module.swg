@@ -210,7 +210,7 @@ The built-in formats cover these streams.
   reduced to 8 bits. Alpha is left out.
 - VC-1 (SMPTE ST 421) video decodes the simple, main, and advanced profiles, and so Windows Media Video 9, in
   progressive pictures, interlaced frames, and pairs of fields. Matroska, MP4, AVI, ASF, and transport stream readers
-  give its pictures. A stream that changes its size, or that codes pictures at half their size, fails.
+  give its pictures. A picture coded at half the size of its sequence fails.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
   VC-1, MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.

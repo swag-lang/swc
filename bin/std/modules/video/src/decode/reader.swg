@@ -31,6 +31,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Mp4.Decoder}(),
     builtinDecoder!{Matroska.Decoder}(),
     builtinDecoder!{Flv.Decoder}(),
+    builtinDecoder!{Asf.Decoder}(),
     builtinDecoder!{Mxf.Decoder}(),
     builtinDecoder!{Ivf.Decoder}(),
     builtinDecoder!{Av1.ElementaryReader}(),
@@ -435,7 +436,7 @@ impl Reader
         return found
     }
 
-    // Names the container that `head` starts when it is known and has no decoder, or returns nothing.
+    // Names the container that `head` starts when it is one of those left out by choice, or returns nothing.
     private func unsupportedContainer(head: [..] const u8)->string
     {
         const Containers = [

@@ -1,6 +1,6 @@
 //! Format: MPEG-2 transport stream reader, ISO/IEC 13818-1.
-//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, clock breaks, and lost packets.
-//! Not supported: VC-1 video, scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their sequence parameters or their packet identifier.
+//! Supported: Packets of 188, 192, and 204 bytes, one program at a time, H.264/AVC, H.265/HEVC, VC-1, MPEG-1, and MPEG-2 pictures, ADTS and LATM AAC-LC and HE-AAC, AC-3, E-AC-3, DTS core, and MPEG Layer II and III sound, DVB and Blu-ray subtitle pictures, clock breaks, and lost packets.
+//! Not supported: Scrambled programs, MPEG Layer I sound, teletext, and programs whose pictures change their sequence parameters or their packet identifier.
 //! Role: This file indexes one program in a single pass over the file, or over its beginning, and drives the picture and sound decoders.
 //
 #global namespace MpegTs
@@ -79,6 +79,11 @@ impl StreamIndex
             var parser: HevcParser
             try .indexPictures(source, program, track.pid, ref parser)
             .info.codecName = "H.265 / HEVC"
+
+        case .Vc1:
+            var parser: Vc1Parser
+            try .indexPictures(source, program, track.pid, ref parser)
+            .info.codecName = "VC-1"
 
         case .MpegVideo:
             var parser: Mpeg2Parser

@@ -1,5 +1,5 @@
 //! Format: Matroska/EBML container decoder component.
-//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
+//! Supported: H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, ProRes, VC-1, VP8 version 0 through 3, VP9 and AV1 picture tracks, the last three with undisplayed key and prediction pictures, including Xiph, fixed, and EBML lacing with declared timestamps; AAC-LC, HE-AAC, AC-3, independent E-AC-3, DTS Core, FLAC, Layers II and III, Vorbis, or Opus audio; UTF-8 or ASS/SSA subtitle tracks, and PGS, VobSub, or DVB subtitle pictures, with cues, codec delay, and discard padding.
 //! Not supported: Other picture codecs, laced video without declared timing, WebVTT and DVB teletext subtitles, invisible pictures of the other codecs, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
 //! Role: This file owns tracks, clusters, cues, timestamps, progressive indexing, and media dispatch.
 //
@@ -61,6 +61,7 @@ internal struct Track
     displayWidth:          u64     // What the track states it is shown at, in the unit below.
     displayHeight:         u64
     displayUnit:           u64     // 0 is pixels, 3 is a bare ratio; everything else is unusable here.
+    vc1Sequence:           Vc1.Sequence     // What the headers of a VC-1 track state.
     videoSamples:          Array!{SampleEntry}
     fields:                H264.FieldPairing     // Recognizes the blocks that hold one field of an H.264 frame.
     knowsFields:           bool
@@ -232,7 +233,7 @@ private impl Track
             return not .codecPrivate.isEmpty()
         }
 
-        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4() or .proResName() != null
+        return .hasUndisplayedPackets() or .isMpeg2() or .isVfwMpeg4() or .isVc1() or .proResName() != null
     }
 
     mtd const isHevcVideo()->bool => .codecId == HevcCodecId
@@ -288,6 +289,43 @@ private impl Track
         }
 
         return Video.isMpeg4FourCc(Video.bitmapCompression(.codecPrivate.toSlice()))
+    }
+
+    // Whether a Video for Windows header names VC-1 or WMV9 and holds its setup.
+    mtd const isVc1()->bool
+    {
+        if .codecId != VfwCodecId or .codecPrivate.count <= Video.BitmapInfoHeaderSize
+        {
+            return false
+        }
+
+        return Video.isVc1FourCc(Video.bitmapCompression(.codecPrivate.toSlice()))
+    }
+
+    // Takes the mark of the last picture away when it refers to others. FFmpeg marks every picture of
+    // VC-1 as one that a decode can start at.
+    mtd confirmSync(stored: [..] const u8)
+    {
+        let sample = ref .videoSamples[.videoSamples.count - 1]
+        if not sample.isSync or not .headerStrip.isEmpty()
+        {
+            return
+        }
+
+        if not .vc1Sequence.width
+        {
+            var probe: Vc1.PictureDecoder
+            probe.containerWidth  = .width
+            probe.containerHeight = .height
+            catch probe.configure(.videoConfiguration())
+            .vc1Sequence = probe.sequence
+        }
+
+        if .vc1Sequence.width
+        {
+            let summary = catch Vc1.summarizeSample(ref .vc1Sequence, stored) orelse {isSync: true}
+            sample.isSync = summary.isSync
+        }
     }
 
     // The setup headers of a picture track, wherever the file states them.
@@ -348,6 +386,11 @@ private impl Track
         if .codecId == ProResCodecId
         {
             return PictureKind.ProRes
+        }
+
+        if .isVc1()
+        {
+            return PictureKind.Vc1
         }
 
         if .codecId == Mpeg4CodecId or .codecId == VfwCodecId
@@ -1607,6 +1650,11 @@ private impl Layout
                     }
                 }
 
+                if track.isVc1() and not track.isZlib
+                {
+                    track.confirmSync(stored)
+                }
+
                 frameOffset += size
             }
 
@@ -2162,6 +2210,19 @@ private impl Decoder
             .info.height = cast(s32, probe.layer.height)
             aspectWidth  = probe.layer.sampleAspectWidth
             aspectHeight = probe.layer.sampleAspectHeight
+        }
+        else if video.pictureKind() == PictureKind.Vc1
+        {
+            var probe: Vc1.PictureDecoder
+            probe.containerWidth  = video.width
+            probe.containerHeight = video.height
+            try probe.configure(video.videoConfiguration())
+            let shape = probe.layout()
+            .info.codecName = probe.codecName()
+            .info.width     = shape.width
+            .info.height    = shape.height
+            aspectWidth     = shape.sampleAspectWidth
+            aspectHeight    = shape.sampleAspectHeight
         }
         else if video.isHevcVideo()
         {

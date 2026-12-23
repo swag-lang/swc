@@ -32,6 +32,7 @@ struct PictureHeader
     needsField:     bool     // One of its two fields has not been read.
     startsRefresh:  bool     // A gradual refresh starts here: a decode can too, and shows what follows its end.
     isExact:        bool     // That refresh gives what a decode from the start would.
+    isDelayed:      bool     // It is shown just before the next picture with this mark, and `order` is its rank in the file.
     endsRefresh:    bool     // The refresh started by an earlier picture ends here.
 }
 
@@ -57,6 +58,9 @@ interface IPictureParser
     // Configures the decoder with the indexed pictures.
     mtd openStream(stream: *PictureStream, frames: #move Array!{SampleEntry}) fail
 }
+
+// Added to the order of a delayed picture until the next one gives it a place, past any other order.
+private const DelayedOrder = 1_s64 << 40
 
 // The presentation time stated by the PES packet that starts at an elementary stream offset.
 struct UnitTime
@@ -95,6 +99,9 @@ struct PictureIndex
     group:     u32
     dropped:   u64     // Pictures left out because they could not be decoded.
     leftOut:   u32     // Reference pictures among them since the last one of the index, after its sync picture.
+
+    delayed: u64 = Swag.U64.Max     // The last picture whose place on screen depends on one to come.
+    stored:  s64     // Rank in the file of the last picture, for the codecs that have some.
 
     // The gradual refreshes a decode can start from. The last one can still be in progress, and the
     // stream has nothing right to show before its end when a decode has to start there.
@@ -159,6 +166,7 @@ impl PictureIndex
             }
         }
 
+        .placeDelayed(.stored)
         .hasUnits   = false
         .hasPicture = false
         .needsSync  = true
@@ -232,11 +240,13 @@ impl PictureIndex
     {
         let size    = end - .start
         let timing  = .takeTimes(.code)
-        let picture = .header
+        var picture = .header
         let start   = .start
         .hasPicture = false
         .hasUnits   = false
 
+        // A picture shown at once takes the place before its own in the file.
+        .stored = picture.isDelayed ? picture.order : picture.order + 1
         if .needsSync and not ((picture.isSync or picture.startsRefresh) and picture.isWhole)
         {
             .dropped += 1
@@ -254,6 +264,12 @@ impl PictureIndex
         if .frames.count == MaxAnnexFrames
         {
             fail UnsupportedFormatError{"video stream exceeds 1048576 pictures"}
+        }
+
+        if picture.isDelayed
+        {
+            .placeDelayed(picture.order - 1)
+            picture.order += DelayedOrder
         }
 
         let startsSequence = .needsSync or picture.startsSequence
@@ -288,6 +304,11 @@ impl PictureIndex
             crosses = true
         }
 
+        if picture.isDelayed
+        {
+            .delayed = .timings.count
+        }
+
         try .parser!.acceptPicture(ref picture)
         .followRefresh(ref picture, opensRefresh)
         .needsSync = false
@@ -301,6 +322,24 @@ impl PictureIndex
             leftOutBefore: picture.isSync or opensRefresh ? 0 : .leftOut})
         .leftOut = 0
         .timings.add({picture.order, .group, timing.time.epoch, timing.isStated, picture.isHidden or .isHiddenEarly(ref picture)})
+    }
+
+    // Gives the last delayed picture its place on screen.
+    private mtd placeDelayed(order: s64)
+    {
+        if .delayed == Swag.U64.Max
+        {
+            return
+        }
+
+        let timing = ref .timings[.delayed]
+        if .lastSync.order == timing.order
+        {
+            .lastSync.order = order
+        }
+
+        timing.order = order
+        .delayed     = Swag.U64.Max
     }
 
     // Follows the gradual refreshes up to `picture`, the next one of the index. `opensRefresh` says
@@ -367,6 +406,7 @@ impl PictureIndex
     // Ends the index: the last refresh can lack its end. Returns false when no picture is left.
     mtd finish()->bool
     {
+        .placeDelayed(.stored)
         if .isRefreshing
         {
             let refresh = .refreshes.popBack()

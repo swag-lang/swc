@@ -4032,6 +4032,73 @@ ffmpeg -r 25 -i fate-slice2-field-aurora4.h264 -c copy -frames:v 4 -bsf:v setts=
 License: same as this repository. FFmpeg decodes the MPEG-2 pictures of `fixtures/sha256`. The digests of the two
 other files are those of the decoders of this module.
 
+## VC-1 and Windows Media Video 9
+
+FFmpeg has no encoder of this format. The `generated-` streams come from a random bitstream writer: it writes the
+headers of SMPTE ST 421 with every tool on or off, then random bits, and keeps the pictures that are a valid whole.
+Each file holds four pictures or fewer: intra, predicted, bidirectional and skipped ones. The digests in
+`fixtures/sha256` are those of the pictures `ffmpeg -cpuflags 0 -flags bitexact` decodes. The writer leaves out what
+FFmpeg 6.1.1 decodes against the standard: two quantizers with `DQUANT` 2, range reduction in predicted pictures,
+`FASTUVMC` in bidirectional ones, the vectors that figure 68 pulls back, direct vectors that mix fields and frames,
+predicted coefficients that section 8.1.3.9 limits to 12 bits, escape codes of a null level, and the
+loop filter exceptions of the main profile.
+
+The `groups` files hold a file three times, as three groups of pictures. FFmpeg 6.1.1 copied the `.mkv` file into the
+other containers with `-fflags +bitexact -c copy`, and with these times for the first two:
+
+```
+-bsf:v "setts=time_base=1/1000:dts=N*40:pts=(N+if(eq(mod(N\,4)\,1)\,2\,if(mod(N\,4)\,-1\,0)))*40"
+```
+
+The transport stream adds 80 to `pts`.
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `generated-vc1-fields-1.mkv` | 825 | `1cb7583ad8424d0cbee6d4b84cb8e17d5cc6da97b4a2efa416f7e75f39033793` |
+| `generated-vc1-fields-2.mkv` | 623 | `6d9a8dacbc491ef37eb763f5634d4b57d9fc856d11411ebc0e3c621c0a43f4b3` |
+| `generated-vc1-fields-3.mkv` | 598 | `76fd7321f326905482e8293c09f70e6e30f8bc0c7f9953ac1c77603104de8b5d` |
+| `generated-vc1-fields-4.mkv` | 733 | `895d621b59978ef66e29c80ab4eb5ff4ef8971a206f0b1d816dd813caf1a51a3` |
+| `generated-vc1-frames-1.mkv` | 853 | `4a29023900c0e3fe82eef7e8d56bcd66b59ac290f81f31e81477e2ae03381ab2` |
+| `generated-vc1-frames-2.mkv` | 859 | `f0ac1d26432b774fea0176c84afe9239c8e65ddde78a011ddf8c8123be39bd5c` |
+| `generated-vc1-frames-3.mkv` | 804 | `a4747f516c009a8c4d7af25a5e294c852b9afd4e1e96d57f35550d7b99a60a69` |
+| `generated-vc1-frames-4.mkv` | 974 | `3e4c13efa19207bf41637419af0ed5e4ba1c0ca7cc52739b33ef2f1401874fcf` |
+| `generated-vc1-groups.mkv` | 2,526 | `164df89c5ff210a607ba6df0848bc0ccaac5d06d527af116fca31c89bd7daea3` |
+| `generated-vc1-groups.mp4` | 3,308 | `08fc020cabdd8b3b8fc2823d1f3323f736ce7a47baa460cbe70bb5f6a2dfeb30` |
+| `generated-vc1-groups.ts` | 5,076 | `af60043287e77c2922f74188ed19d371e31ff0cdf4b6f493f584d9fdf4adc568` |
+| `generated-vc1-main-1.mkv` | 877 | `5be7b97a37ce4b7fa70049292e0d0880ab16c285d90b4538dcd71f443a48c3ef` |
+| `generated-vc1-main-2.mkv` | 555 | `0393381668749c3c9baed23972834403af277c8c09e06f6273c62a9b12c3610c` |
+| `generated-vc1-main-3.mkv` | 740 | `95c3e008388ff7911cf3e08c959393466af0596d3a036fb476055547cab119d7` |
+| `generated-vc1-progressive-1.mkv` | 861 | `133163ae5c550740088cdfe198f8a925b59d46e27897c5e35ce38359d4d57148` |
+| `generated-vc1-progressive-2.mkv` | 901 | `ceaaf354f0935dafd6fe8314cbcdc82183152daa0e8a1ccaab1eb698e250cf88` |
+| `generated-vc1-progressive-3.mkv` | 956 | `8ea9c288b77ef0e42bee4bb88c8c10c2e469647edae2aebe510a5f8a42ff7b96` |
+| `generated-vc1-progressive-4.mkv` | 703 | `33ba933e069ce823afb1859466ba037fb9ac4fbe84343c27c07971245fa596a2` |
+| `generated-vc1-simple.mkv` | 305 | `1e71a85431d36c40c435133ae05e48bebe70785089ab2f913099451f5697034c` |
+| `generated-wmv9-groups.avi` | 7,400 | `5bc78054db5a960f5367593cb32cccb9899a2c4f2050e5269fb503a260e31bf9` |
+| `generated-wmv9-groups.mkv` | 1,299 | `17d4971ece09980e6f2cd51498ba959d1c21f8fda422ecfb6e9046f71cca83c8` |
+
+License: same as this repository.
+
+## Windows Media files
+
+FFmpeg 6.1.1 made these with `-fflags +bitexact -flags +bitexact`, from the streams of the previous section:
+
+```
+ffmpeg -i generated-vc1-groups.mkv -f lavfi -i sine=440:r=44100:d=0.48 -map 0:v -map 1:a -c:v copy \
+  -bsf:v "setts=time_base=1/1000:dts=N*40:pts=N*40" -c:a libmp3lame -b:a 64k generated-vc1-groups-mp3.wmv
+ffmpeg -i generated-wmv9-groups.mkv -f lavfi -i sine=440:r=44100:d=0.48 -map 0:v -map 1:a -c:v copy \
+  -bsf:v "setts=time_base=1/1000:dts=N*40:pts=N*40" -c:a wmav2 -b:a 48k generated-wmv9-groups-wma.wmv
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=25:d=0.08 -f lavfi -i sine=440:r=44100:d=0.1 -c:v wmv2 -c:a ac3 \
+  -b:a 64k ffmpeg-wmv8-ac3.wmv
+```
+
+| File | Bytes | SHA-256 |
+| --- | --- | --- |
+| `ffmpeg-wmv8-ac3.wmv` | 7,247 | `330953c7ff16ae8df2a4200e13693ff1e6b5e4831c505745bf31767692231ab4` |
+| `generated-vc1-groups-mp3.wmv` | 10,593 | `205597d61ab7ccbf2337c3026a137fc2f5815f5912f475a700dd2cfa422871f6` |
+| `generated-wmv9-groups-wma.wmv` | 7,416 | `77db7cb0be1f05548897d5d63cfd54a6a1dcf6f800a274a49a63e3138760a10d` |
+
+License: same as this repository.
+
 ## Sound that a container carries alone
 
 Generated for this repository with FFmpeg 6.1.1. The ALAC files hold 9,000 stereo frames of sines at 440 Hz, and at

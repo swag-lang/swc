@@ -69,10 +69,11 @@
         #raw """alias Eight = #simd [8] f32
            alias Two   = #simd [2] f64
            #[Swag.NoInline] func scaled(lanes: Eight, by: f32)->Eight => lanes * Swag.vecSplatWide(by)
+           #[Swag.NoInline] func filled(by: f32)->Eight => Swag.vecSplatWide(by)
            #[Swag.NoInline] func same(value: f64)->Two => Swag.vecSplat(value * 2)
            #main
            {
-               let list = cast([8] f32, scaled(Swag.vecSplatWide(1.5_f32), 2))
+               let list = cast([8] f32, scaled(filled(1.5), 2))
                let two  = cast([2] f64, same(0.25))
                Swag.print(list[0] == 3, list[7] == 3, two[0] == 0.5, two[1] == 0.5, "\n")
            }"""

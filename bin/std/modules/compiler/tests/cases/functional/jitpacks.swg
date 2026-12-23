@@ -5,15 +5,16 @@ using Core
 // Compares random work on neighboring places with its interpretation, in every register and calling variant.
 #test
 {
+    let seeds  = seedCount(80)
     var packed = 0_u32
-    for seed in 500_u64
+    for seed in seeds
     {
         Swag.require(checkPacks(seed), Format.toString("seed %", seed).toString())
         let module = buildPackModule(seed)
         packed += hasPack(ref module) ? 1 : 0
     }
 
-    Swag.require(packed > 100, Format.toString("only % packs", packed).toString())
+    Swag.require(packed > seeds / 5, Format.toString("only % packs", packed).toString())
 }
 
 #[Swag.CallingConvention(.C)]

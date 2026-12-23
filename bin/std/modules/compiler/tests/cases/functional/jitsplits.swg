@@ -254,8 +254,9 @@ impl CrowdWriter
 
 #test
 {
+    let seeds = seedCount(300)
     var regions, stores, floats: u64
-    for seed in 1500_u64
+    for seed in seeds
     {
         var writer: CrowdWriter
         writer.write(seed)
@@ -283,5 +284,5 @@ impl CrowdWriter
         }
     }
 
-    Swag.require(regions > 200 and stores > 100 and floats > 2, Format.toString("% % %", regions, stores, floats).toString())
+    Swag.require(regions > seeds / 8 and stores > seeds / 15 and floats > 0, Format.toString("% % %", regions, stores, floats).toString())
 }

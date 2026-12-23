@@ -823,7 +823,7 @@ private func requireLosslessReference(sound: *const SoundFile, fixture: string, 
         skipped:    u32     // Sample frames that the reference does not have.
     }
 
-    const Cases: [..] Case = [
+    const Cases: [5] Case = [
         {"dts-hd-5.1-48000",     6, 48_000, 0x003F, 512,  0},
         {"dts-hd-7.1-48000",     8, 48_000, 0x063F, 512,  512},
         {"dts-hd-stereo-96000",  2, 96_000, 0x0003, 1024, 0},
@@ -880,7 +880,7 @@ private func requireLosslessReference(sound: *const SoundFile, fixture: string, 
     {
         let row = samples.toSlice()[Kept + frame * 8 until Kept + frame * 8 + 8]
         isHeard = isHeard or row[0] != 0
-        Swag.require(not row[6] and not row[7])
+        Swag.require(not row[4] and not row[5])
     }
 
     Swag.require(isHeard)

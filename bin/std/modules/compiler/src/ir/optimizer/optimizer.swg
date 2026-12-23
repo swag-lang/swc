@@ -238,6 +238,7 @@ internal impl Optimizer
         if level == .Full and hasZeroToTrim(function) and .zeros.run(function, ref .graph)
         {
             .graph.forgetValues()
+            .graph.build(function)
         }
 
         .copies.run(function, ref .graph)

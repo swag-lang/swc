@@ -174,3 +174,44 @@ func clearedAfter(offsets: [..] const u64, step: u64)->u64
     // A write that starts inside a group of 8 bytes covers none of the two it touches.
     Swag.require(clearedAfter([4], 0) == 96)
 }
+
+// The passes that come after one which removed a useless clear must look at the code again: the step of the
+// counter below would otherwise go before its last read.
+#test
+{
+    var module: IrModule
+    var use = IrWriter.start(ref module, "use", .I64, [.I64])
+    use.ret(use.op(.Load, .I64, 0, imm: 8))
+    module.functions[0].isKept = true
+    var b     = IrWriter.start(ref module, "f", .I64, [.I64])
+    let slot  = b.op(.SlotAddress, .I64, b.slot(64))
+    let row   = b.op(.SlotAddress, .I64, b.slot(64))
+    let index = b.value(.I64)
+    let total = b.value(.I64)
+    let loop  = b.addBlock()
+    let done  = b.addBlock()
+    b.emit({op: .MemZero, dst: NoValue, a: slot, imm: 64})
+    for i in 8_u64
+    {
+        b.store(.I64, slot, 0, i * 8)
+    }
+
+    b.emit({op: .MemZero, dst: NoValue, a: row, imm: 64})
+    b.copy(index, b.integer(.I64, 0))
+    b.copy(total, b.integer(.I64, 1))
+    b.jump(loop)
+    b.begin(loop)
+    let next = b.op(.Add, .I64, index, b.integer(.I64, 1))
+    b.store(.I64, b.op(.Add, .I64, row, b.op(.Shl, .I64, index, b.integer(.I64, 3))), 0)
+    b.copy(total, b.op(.Add, .I64, b.op(.Mul, .I64, total, b.integer(.I64, 31)), 0))
+    b.copy(index, next)
+    b.branch(b.op(.LtU, .I64, next, b.op(.And, .I64, 0, b.integer(.I64, 7))), loop, done)
+    b.begin(done)
+    let first = b.call(.Call, .I64, 0, [slot])
+    b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, b.op(.Sub, .I64, first, b.op(.Load, .I64, row)), b.integer(.I64, 1000)), total))
+    let source = module
+    optimizeModule(ref module, .Full)
+    var plain   = IrInterpreter{module: ref source}
+    var changed = IrInterpreter{module: ref module}
+    Swag.require(changed.run(1, [5_u64, 0, 0, 0]) == plain.run(1, [5_u64, 0, 0, 0]))
+}

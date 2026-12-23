@@ -625,7 +625,8 @@ private impl Switcher
 
         for ref info in body.values where info.lastDef != 0
         {
-            info.lastDef = .moved[info.lastDef - 1]
+            // A value that nothing computes any more can still name an instruction that is gone.
+            info.lastDef = info.lastDef <= .moved.count ? .moved[info.lastDef - 1] : 0
         }
 
         swap(ref body.insts, ref .insts)

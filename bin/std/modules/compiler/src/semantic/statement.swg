@@ -142,8 +142,10 @@ private func lowerAlone(body: *Body, node: NodeId)
 
         collectRun(body, node)
 
-    case .UnionDecl,
-         .ParallelForStmt, .CompilerCodeBlock:
+    case .ParallelForStmt:
+        lowerParallelFor(body, node)
+
+    case .UnionDecl, .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
     default:
@@ -671,6 +673,12 @@ private func lowerJump(body: *Body, node: NodeId)
             continue
         }
 
+        if i == 0 and kind == .BreakStmt and target.kind == .Loop and isPartition(body)
+        {
+            body.report(.SemaErrBreakLeavesParallelFor, node)
+            return
+        }
+
         runDefers(body, target.defers, false)
         body.builder.jump(kind == .ContinueStmt ? target.onContinue : target.onBreak)
         return
@@ -748,6 +756,12 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     if body.isDeferring
     {
         body.report(.SemaErrControlFlowLeavesDefer, node, {"tok", "return"})
+        return
+    }
+
+    if isPartition(body)
+    {
+        body.report(.SemaErrReturnLeavesParallelFor, node)
         return
     }
 

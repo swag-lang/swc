@@ -260,6 +260,11 @@ impl Interpreter
         }
 
         .relocate(module)
+        if module.interpreted != 0 and module.interpreted <= module.data.count
+        {
+            (unwrap .memory)[.dataStart + module.interpreted - 1] = 1
+        }
+
         return check
     }
 

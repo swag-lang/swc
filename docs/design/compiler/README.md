@@ -189,6 +189,13 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
 `indent-width`, the C++ formatter indents a little more at each level.
 
+Two results of the vector types follow the language reference, where the C++ compiler has a defect:
+
+- `Swag.vecReduceAdd`, `vecReduceMin` and `vecReduceMax` on floats combine adjacent lanes first, then
+  their results. The C++ compiler combines each lane with the one half a vector away.
+- Unary minus on a float lane changes its sign, so `-(+0)` is `-0` as on a scalar. The C++ compiler
+  subtracts the lane from zero, which gives `+0`.
+
 The pages of the documentation were first made identical to those of `swc doc`, then corrected where
 the C++ generator has a defect:
 

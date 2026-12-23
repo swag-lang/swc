@@ -768,3 +768,22 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   of the field.
 - Done when: the program prints `true`, and a native case covers a comparison, an arithmetic operator and an
   assignment through a `using` field at an offset other than zero.
+
+### compiler.codegen.052 — Negate the lanes of a vector as a float is negated
+
+- Evidence: the unary minus on a float lane that holds +0 gives +0, while the same operator on a scalar
+  gives -0. This program prints `0 2147483648`.
+
+  ```swag
+  #main
+  {
+      var a: #simd [4] f32
+      a = -a
+      var b: f32
+      b = -b
+      Swag.print(cast #bit (u32, a[0]), " ", cast #bit (u32, b), "\n")
+  }
+  ```
+
+- Next: flip the sign bit of each lane in place of a subtraction from zero, for `f32` and `f64`.
+- Done when: both numbers are equal, and a native case covers zero, infinity and a NaN in each lane type.

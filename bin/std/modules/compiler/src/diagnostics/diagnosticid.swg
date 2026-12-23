@@ -166,6 +166,7 @@ enum DiagnosticId: u16
     SemaErrSimdLaneCount
     SemaErrSimdOperator
     SemaErrSimdScalarCast
+    SemaErrForeignSimdType
     SemaErrBitCastInvalidType
     SemaErrInvalidEnumType
     SemaErrInvalidEnumFlagsType
@@ -218,6 +219,8 @@ enum DiagnosticId: u16
     SemaErrMethodOutsideImpl
     SemaErrTokOutsideImpl
     SemaErrControlFlowLeavesDefer
+    SemaErrBreakLeavesParallelFor
+    SemaErrReturnLeavesParallelFor
     SemaErrBreakOutsideBreakable
     SemaErrBreakTargetsScope
     SemaErrContinueOutsideBreakable
@@ -396,6 +399,8 @@ enum DiagnosticId: u16
     SemaErrInvalidLocation
     SemaErrBoolTestLateSlot
     SemaErrLateNotField
+    SemaErrTlsNotGlobal
+    SemaErrTlsGlobalWithDrop
     SemaErrLateWithInitializer
     SemaErrLateBadType
     SemaErrLateReadNeverSet
@@ -626,6 +631,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSimdLaneCount,                        "sema_err_simd_lane_count",                          .Error,   "'{requested-type}' needs {value} lane values, found {count}"},
     {.SemaErrSimdOperator,                         "sema_err_simd_operator",                            .Error,   "'{type}' does not support operator '{tok}' on its lanes"},
     {.SemaErrSimdScalarCast,                       "sema_err_simd_scalar_cast",                         .Error,   "cannot cast from '{type}' to '{requested-type}', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar"},
+    {.SemaErrForeignSimdType,                      "sema_err_foreign_simd_type",                        .Error,   "a foreign function with a C calling convention does not accept the simd type '{type}'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"},
     {.SemaErrBitCastInvalidType,                   "sema_err_bit_cast_invalid_type",                    .Error,   "cannot bit-cast from '{type}' to '{requested-type}'; bit casts accept numeric scalar pairs or a SIMD vector paired with an equally sized vector or typed array"},
     {.SemaErrInvalidEnumType,                      "sema_err_invalid_enum_type",                        .Error,   "type '{type}' cannot be used as an enum underlying type; [help] choose a supported scalar underlying type"},
     {.SemaErrInvalidEnumFlagsType,                 "sema_err_invalid_enum_flags_type",                  .Error,   "type '{type}' cannot be used as a flags enum underlying type; [help] use an unsigned integer type"},
@@ -697,6 +703,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMethodOutsideImpl,                    "sema_err_method_outside_impl",                      .Error,   "method declaration is outside an implementation block; [help] declare it inside an 'impl <Type> { ... }' block"},
     {.SemaErrTokOutsideImpl,                       "sema_err_tok_outside_impl",                         .Error,   "'{tok}' can only be used inside an implementation block; [help] move it into an 'impl <Type> { ... }' block"},
     {.SemaErrControlFlowLeavesDefer,               "sema_err_control_flow_leaves_defer",                .Error,   "'{tok}' cannot leave a 'defer' body, which runs while its scope is already being left; [help] keep the deferred statement free of '{tok}', or move the decision before the 'defer'"},
+    {.SemaErrBreakLeavesParallelFor,               "sema_err_break_leaves_parallel_for",                .Error,   "'break' cannot leave a 'parallel for' body; [help] a partition that stops early skips indices the loop runs exactly once, so record each partition's result separately or synchronize shared writes, then select the result after the loop"},
+    {.SemaErrReturnLeavesParallelFor,              "sema_err_return_leaves_parallel_for",               .Error,   "'return' cannot leave a 'parallel for' body; [help] a 'return' here would end one partition and leave the others running, so collect per-index results or synchronize shared writes, then return after the loop"},
     {.SemaErrBreakOutsideBreakable,                "sema_err_break_outside_breakable",                  .Error,   "'break' is used outside a loop or a switch; [help] use 'break' inside a 'for' or 'while' body or a switch case, or 'break to <name>' inside a named 'scope'"},
     {.SemaErrBreakTargetsScope,                    "sema_err_break_targets_scope",                      .Error,   "cannot leave a 'scope' with a bare 'break'; [help] write 'break to {sym}'"},
     {.SemaErrBreakTargetsScope,                    "sema_err_break_targets_scope",                      .Error,   "cannot leave a 'scope' with a bare 'break'; [help] name it 'scope(<name>)', then write 'break to <name>'"},
@@ -905,6 +913,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
+    {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'tls' can only qualify a global variable; [help] move the declaration to global storage, or remove 'tls'"},
+    {.SemaErrTlsGlobalWithDrop,                    "sema_err_tls_global_with_drop",                     .Error,   "'tls' does not accept type '{type}', because its per-thread copy is released without running 'opDrop'; [help] store a type with no drop lifecycle, and manage the resource explicitly"},
     {.SemaErrLateWithInitializer,                  "sema_err_late_with_initializer",                    .Error,   "a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier"},
     {.SemaErrLateBadType,                          "sema_err_late_bad_type",                            .Error,   "'late' needs a non-null nullable-capable type, not '{type}'; [help] use a pointer, slice, string, interface or function type without 'maybe'"},
     {.SemaErrLateReadNeverSet,                     "sema_err_late_read_never_set",                      .Error,   "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"},

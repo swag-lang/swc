@@ -15,7 +15,7 @@ private const ReflectionSource: [..] const u8 = #include("../../../../../runtime
 private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
 
 // Number of sources a program can receive after its own.
-const LibrarySources = 13_u32
+const LibrarySources = 15_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
@@ -23,6 +23,8 @@ struct Library
     mathScope:   SymbolId            // Scope of the mathematical functions, once they are read
     memoryScope: SymbolId            // Scope of what works on ranges of bytes, once it is read
     vectorScope: SymbolId            // Scope of what works on ranges of vectors, once it is read
+    rangeScope:  SymbolId            // Scope of what runs a `parallel for`, once it is read
+    threadScope: SymbolId            // Scope of what gives a thread its variables, once it is read
     hasCpu:      bool                // The declarations about the processor are read
     infoUnit:    u32                 // Source of the records that describe types, or zero before it is read
     infoType:    TypeId              // Struct `Swag.TypeInfo`, or `Invalid` before it is known
@@ -30,8 +32,8 @@ struct Library
     thread:      ThreadStart         // First thread that the program starts
     count:       u32                 // Number of sources read
     isMerging:   bool                // The source being read also declares types that are already known
-    files:       [13] SourceFile     // Texts
-    syntaxes:    [13] SyntaxUnit     // Tokens and trees
+    files:       [15] SourceFile     // Texts
+    syntaxes:    [15] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -196,6 +198,13 @@ func callMemory(body: *Body, name: string, values: [..] const Operand, node: Nod
 func callText(body: *Body, space: *SymbolId, title, text, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
     let program = body.program
+    let index   = textFunction(program, space, title, text, name)
+    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+}
+
+// Finds a function of a source of the compiler, which is read the first time in a scope of its own.
+func textFunction(program: *Program, space: *SymbolId, title, text, name: string)->u32
+{
     if deref space == 0
     {
         let label = Format.toString("Swag.%", title)
@@ -205,5 +214,21 @@ func callText(body: *Body, space: *SymbolId, title, text, name: string, values: 
 
     let index = program.symbols[program.find(deref space, program.names.intern(name))].index
     resolveSignature(program, index)
-    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+    return index
+}
+
+// Finds a function of the runtime. When the program does not have it, the one of the same name in a source
+// of the compiler takes its place.
+func runtimeOr(program: *Program, space: *SymbolId, title, text, name: string)->u32
+{
+    let runtime = runtimeScope(program)
+    let known   = runtime != 0 ? program.find(runtime, program.names.intern(name)) : 0_u32
+    if known != 0 and program.symbols[known].kind == .Function
+    {
+        let index = program.symbols[known].index
+        resolveSignature(program, index)
+        return index
+    }
+
+    return textFunction(program, space, title, text, name)
 }

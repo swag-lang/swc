@@ -180,6 +180,60 @@ func isNative(program: *const Program, index: u32)->bool
            : info.attributes.flags & .Native != .Zero
 }
 
+// Refuses a foreign function that takes or returns a vector, for which the C convention has no rule.
+func checkForeignVectors(program: *Program, index: u32)
+{
+    let info = deref program.function(index)
+    if info.kind != .Foreign or program.origins[info.attributes.foreign - 1].convention == .Swag
+    {
+        return
+    }
+
+    var type = info.returnType
+    for ref param in program.paramsOf(index)
+    {
+        if isVector(program, type)
+        {
+            break
+        }
+
+        type = param.type
+    }
+
+    if isVector(program, type)
+    {
+        let token = program.treeOf(info.unit).node(info.node).token
+        program.reportToken(info.unit, .SemaErrForeignSimdType, token, {"type", program.typeName(type)})
+    }
+}
+
+// Tells whether a value is a vector, or has one among its parts.
+private func holdsVector(program: *const Program, type: TypeId)->bool
+{
+    let types = ref program.types
+    let kind  = types.storageKind(type)
+    if kind == .Array
+    {
+        return isVector(program, type) or holdsVector(program, types.get(type).element)
+    }
+
+    if kind != .Struct and kind != .Record
+    {
+        return false
+    }
+
+    let layout = types.structOf(type)
+    for i in layout.fieldCount
+    {
+        if holdsVector(program, types.fields[layout.firstField + i].type)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
 // Calls a function that follows the C convention of Linux on x86-64: the foreign `function`, or the
 // one at `address` when it is `NoValue`.
 //
@@ -190,6 +244,18 @@ func emitNativeCall(body: *Body, function: u32, address: IrValue, values: [..] c
     let builder = ref body.builder
     var arguments: NativeArguments
     body.locate(node)
+
+    // An array travels by address, whatever it holds.
+    var hasVector = holdsVector(program, result)
+    for ref value in values where isVector(program, value.type) or body.kindOf(value.type) != .Array
+    {
+        hasVector = hasVector or holdsVector(program, value.type)
+    }
+
+    if hasVector
+    {
+        return body.unsupported(node, "a vector in the call of a C function")
+    }
 
     let isStored = returnsInMemory(program, result)
     var storage: Operand

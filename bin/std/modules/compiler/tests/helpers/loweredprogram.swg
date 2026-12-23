@@ -34,6 +34,20 @@ func expectOutput(source, expected: string, options: LoweringOptions = {}, calle
     }
 }
 
+// Checks what a program prints as machine code, when it does what the interpreter refuses, such as to give
+// the address of a function to the system.
+func expectCompiledOutput(source, expected: string, caller = #callerlocation)
+{
+    for mode in [RunMode.Compiled, .CompiledOptimized]
+    {
+        let report = runProgram(source, mode, {}, caller)
+        if report.output != expected or not report.isEnded
+        {
+            Swag.panic(Format.toString("%: printed `%` instead of `%`, last trap %", mode, report.output, expected, report.trap), caller)
+        }
+    }
+}
+
 // Checks that the `#main` of a program stops at a position for a reason, in every mode.
 //
 // The optimizer moves what it inlines to the position of the call, so its position is not checked.
@@ -48,6 +62,16 @@ func expectTrap(source: string, trap: IrTrap, line, column: u32, options: Loweri
         {
             Swag.panic(Format.toString("%: trap % at %:%, printed `%`", mode, report.trap, report.location.line, report.location.column, report.output), caller)
         }
+    }
+}
+
+// Checks that a program stops for a reason as machine code.
+func expectCompiledTrap(source: string, trap: IrTrap, caller = #callerlocation)
+{
+    for mode in [RunMode.Compiled, .CompiledOptimized]
+    {
+        let report = runProgram(source, mode, {}, caller)
+        Swag.require(not report.isEnded and report.trap == trap, "the machine code did not stop as expected", caller)
     }
 }
 

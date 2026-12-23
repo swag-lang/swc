@@ -55,8 +55,10 @@ struct JitOptions
 // }
 // ```
 //
-// A program has one stack and one copy of its global variables: only one thread at a time can run
-// it. The addresses it gave are no longer valid once it is dropped.
+// A program has one copy of its global variables, and one thread of the host at a time can call it. The
+// program can give the address of a function to the system, which calls it on other threads meanwhile:
+// their stack has no limit but its own, and a trap there ends the call and is reported like any other.
+// The addresses it gave are no longer valid once it is dropped.
 #[Swag.NoCopy]
 struct JitProgram
 {
@@ -68,6 +70,7 @@ struct JitProgram
         sites:    Array!{X64.TrapSite}
         dataSize: u64
         codeSize: u64
+        isOpen:   bool     // It calls foreign functions, which can start other threads
     }
 }
 
@@ -87,6 +90,21 @@ impl JitProgram
     func compile(module: *const IrModule, options: JitOptions = {})->JitProgram fail
     {
         return try compileFor(module, options, X64.abiOf(#os == Swag.TargetOs.Windows ? .Windows : .SystemV))
+    }
+
+    // Keeps the memory when other threads can still run the program: one that stopped did not wait for them.
+    mtd opDrop()
+    {
+        let context = .context
+        if not .isOpen or context == null
+        {
+            return
+        }
+
+        if context.pending != 0 or Swag.atomicLoad(ref context.running) != 0
+        {
+            .memory.forget()
+        }
     }
 
     // Returns the address of function `index`, to be called with the C convention.
@@ -147,6 +165,11 @@ impl JitProgram
         }
 
         var emitter = X64.Emitter{module: module, abi: abi, checkStack: options.stackSize != 0, contractFloats: options.contractFloats}
+        for ref host in module.hosts
+        {
+            emitter.isOpen = emitter.isOpen or host.library.length != 0 or host.isIndirect
+        }
+
         emitter.begin()
         for i in module.functions.count
         {
@@ -165,6 +188,7 @@ impl JitProgram
         result.dataSize = module.data.count
         result.codeSize = layout.pool + emitter.pool.count * 8
         result.context.stackSize = options.stackSize
+        result.isOpen   = emitter.isOpen
         result.entries.reserve(module.functions.count)
         for i in module.functions.count
         {

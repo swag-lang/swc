@@ -481,6 +481,11 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         }
 
         body.locate(node)
+        if symbol.value.count != 0
+        {
+            return threadLocalPlace(body, symbol.value, node)
+        }
+
         let address = body.builder.compute(.GlobalAddress, .I64, imm: symbol.value.bits)
         return Operand.place(symbol.value.type, address, flags: symbol.value.flags)
 

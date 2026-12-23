@@ -199,6 +199,8 @@ impl Program
         .library.mathScope   = 0
         .library.memoryScope = 0
         .library.vectorScope = 0
+        .library.rangeScope  = 0
+        .library.threadScope = 0
         .library.hasCpu      = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid

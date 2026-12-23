@@ -4,10 +4,13 @@
 using Core
 
 // Instructions that one evaluation at compile time can run.
-private const StepLimit = 1_000_000_000_s64
+private const StepLimit = 500_000_000_s64
+
+// Instructions that it runs before the optimizer works on its code.
+private const ShortSteps = 2_000_000_s64
 
 // Instructions that all of those of a program can run.
-const TotalSteps = 1_000_000_000_s64
+const TotalSteps = 4_000_000_000_s64
 
 // Bytes that the result of an evaluation can add to the module data.
 private const ResultLimit = 64_u64 * 1024 * 1024
@@ -240,22 +243,35 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         return program.errors != 0 ? Operand.error() : body.unsupported(node, "this compile-time evaluation")
     }
 
-    for i in program.module.hosts.count
+    var memory: CompilerMemory
+    defer memory.release()
+    bindHosts(program, ref interpreter)
+    bindContext(program, ref interpreter, ref memory)
+    let limit = Math.min(StepLimit, program.steps)
+    interpreter.budget = Math.min(limit, ShortSteps)
+    var result = interpreter.call(0, [])
+    var used   = Math.min(limit, ShortSteps) - interpreter.budget
+    if result.status == .OutOfBudget and limit > ShortSteps
     {
-        let call = runtimeCallOf(program, cast(u32, i))
-        if call >= cast(u8, RuntimeCall.Floor) and call != Swag.U8.Max
+        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
+        optimizeModule(ref image.module, .Full)
+        discard interpreter.load(ref image.module)
+        memory.release()
+        interpreter.forbidMemory()
+        bindHosts(program, ref interpreter)
+        bindContext(program, ref interpreter, ref memory)
+        interpreter.budget = limit
+        let start = result.position
+        result = interpreter.call(0, [])
+        used   += limit - interpreter.budget
+        if result.status == .OutOfBudget
         {
-            interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
+            // The optimizer can lose the place of what never ends.
+            result.position = start
         }
     }
 
-    var memory: CompilerMemory
-    defer memory.release()
-    bindContext(program, ref interpreter, ref memory)
-    let limit = Math.min(StepLimit, program.steps)
-    interpreter.budget = limit
-    let result = interpreter.call(0, [])
-    program.steps -= limit - interpreter.budget
+    program.steps -= used
     if not result.isFinished()
     {
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)
@@ -269,6 +285,19 @@ private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     }
 
     return body.loadData(value.type, offset)
+}
+
+// Gives the interpreter the functions of the host that compute at compile time.
+private func bindHosts(program: *const Program, interpreter: *Interpreter)
+{
+    for i in program.module.hosts.count
+    {
+        let call = runtimeCallOf(program, cast(u32, i))
+        if call >= cast(u8, RuntimeCall.Floor) and call != Swag.U8.Max
+        {
+            interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
+        }
+    }
 }
 
 // Adds to an image the functions that those it has can call. Returns false after an error.
@@ -435,9 +464,10 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
 
 private func copyModuleData(program: *Program, image: *Image, size: u64)
 {
-    image.module.hosts = program.module.hosts
-    image.module.data  = program.module.data
-    image.dataSize     = program.module.data.count
+    image.module.hosts       = program.module.hosts
+    image.module.data        = program.module.data
+    image.module.interpreted = program.module.interpreted
+    image.dataSize           = program.module.data.count
     image.module.data.resize(size)
     for ref relocation in program.module.relocations
     {

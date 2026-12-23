@@ -172,7 +172,7 @@
 #test
 {
     let source =
-        """#main { parallel for i in 3 { discard i } }"""
+        """#main { union U { a: s32; b: f32 } }"""
     let expected =
         """1:9 sema_err_not_supported: this statement is not supported yet by this compiler"""
     expectMessages(source, expected)

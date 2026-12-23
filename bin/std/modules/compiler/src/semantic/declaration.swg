@@ -513,11 +513,6 @@ private func collectVariable(program: *Program, item: Symbol, token: TokenId)
 {
     let node  = program.treeOf(item.unit).node(item.node)
     var added = item
-    if node.modifiers & NodeModifier.StoreTls != 0
-    {
-        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this storage"})
-    }
-
     added.kind  = node.flags & NodeFlag.VarConst != 0 ? .Constant : .Global
     added.token = token
     added.name  = program.nameOf(item.unit, token)
@@ -1085,8 +1080,10 @@ private func resolveVariable(program: *Program, id: SymbolId)
         writeDefault(ref body, type, offset, symbol.token)
     }
 
+    let isShared = tree.node(symbol.node).modifiers & NodeModifier.StoreTls == 0
+    let key      = isShared ? 0_u64 : reserveThreadLocal(program, symbol, type)
     program.symbols[id].type  = type
-    program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset}
+    program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset, count: key}
 }
 
 // Lays out a declared type, whose size is needed.
@@ -1236,7 +1233,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             field.isLate  = tree.node(child).modifiers & NodeModifier.StoreLate != 0
             if tree.node(child).modifiers & NodeModifier.StoreTls != 0
             {
-                discard body.unsupported(child, "this storage")
+                rejectThreadLocal(body, child)
             }
 
             if field.type != Native.Invalid and program.types.get(field.type).count == OpenCount
@@ -1659,6 +1656,7 @@ func resolveSignature(program: *Program, index: u32)
     checkLifetimeFunction(program, index)
     checkImplMethod(program, index)
     checkSpecialFunction(program, index)
+    checkForeignVectors(program, index)
 }
 
 private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId

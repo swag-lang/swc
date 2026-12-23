@@ -10,10 +10,13 @@ struct Context
     stackLimit: u64     // Lowest stack address the outermost call may use
     stackSize:  u64     // Stack the outermost call may use
     pending:    u32     // Index of the trap that stopped the program plus one, or zero
-    padding:    [36] u8
+    running:    u32     // Number of calls that other threads make
+    owner:      u64     // Thread that calls the program, or zero
+    padding:    [24] u8
+    threads:    [128] u64     // Stack pointers of the calls that other threads make, or zero
 }
 
-#assert(#sizeof(Context) == 64)
+#assert(#sizeof(Context) == 64 + ThreadEntries * 8)
 
 // States why compiled code stopped before returning.
 enum StopReason: u8
@@ -103,6 +106,7 @@ struct Emitter
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
+    isOpen:         bool     // Code for this process that foreign functions can call on other threads
     trap:           u32 = NoValue      // Function that native code calls to stop, if any
     map:            Native.CodeMap     // Describes native code to a debugger
 
@@ -204,7 +208,7 @@ private impl Emitter
         let savedInts   = .abi.calleeSaved & 0xFFFF
         let savedFloats = .abi.calleeSaved >> 16
         let vectorBytes = cast(s32, Math.countOnes(savedFloats)) * 16
-        asm.need(1024)
+        asm.need(2048)
 
         // Save what the host expects to find unchanged, and link this call to the enclosing one.
         .routines[cast(u8, Routine.Enter)] = asm.size()
@@ -220,6 +224,12 @@ private impl Emitter
 
         asm.loadZero(3, R10, contextMem(EntryAt))
         asm.push(R10)
+        let isOther = .isOpen ? .skipUnlessOwner() : 0_u32
+        if .isOpen
+        {
+            asm.loadZero(3, R10, contextMem(EntryAt))
+        }
+
         asm.testSelf(3, R10)
         let nested = asm.skipIf(.NotEqual)
         asm.mov(true, R10, Rsp)
@@ -229,8 +239,59 @@ private impl Emitter
         asm.bind(nested)
         .moveVectors(savedFloats, vectorBytes, true)
         asm.store(3, contextMem(EntryAt), Rsp)
+        let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
+        .emitEnterCall(vectorBytes, saves)
 
-        // Pass the stack arguments again, the last one first.
+        let leave = asm.size()
+        asm.loadZero(3, Rsp, contextMem(EntryAt))
+        .moveVectors(savedFloats, vectorBytes, false)
+        asm.pop(R10)
+        asm.store(3, contextMem(EntryAt), R10)
+        if .isOpen
+        {
+            .emitRelease()
+        }
+
+        .emitRestore()
+
+        var leaveThread = 0_u32
+        if .isOpen
+        {
+            asm.bindFar(isOther)
+            .emitThreadEntry(savedFloats, vectorBytes, saves)
+            leaveThread = asm.size()
+            .emitThreadExit(savedFloats, vectorBytes)
+        }
+
+        // The first trap is the one to report.
+        .routines[cast(u8, Routine.Trap)] = asm.size()
+        asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
+        let known = asm.skipIf(.NotEqual)
+        asm.store(2, contextMem(PendingAt), Rax)
+        asm.bind(known)
+        .routines[cast(u8, Routine.Unwind)] = asm.size()
+        let isAway = .isOpen ? .skipOtherThread(R10) : 0_u32
+        asm.movImm(Rax, 0)
+        asm.clearFloat(Xmm0)
+        asm.byte(0xE9)
+        asm.dword(leave - #wrap (asm.size() + 4))
+        if not .isOpen
+        {
+            return
+        }
+
+        asm.bindFar(isAway)
+        .emitFindEntry()
+        asm.movImm(Rax, 0)
+        asm.clearFloat(Xmm0)
+        asm.byte(0xE9)
+        asm.dword(leaveThread - #wrap (asm.size() + 4))
+    }
+
+    // Passes the stack arguments again, the last one first, and calls the function in `rax`.
+    mtd emitEnterCall(vectorBytes, saves: s32)
+    {
+        let asm = ref .asm
         asm.testSelf(2, R11)
         let noStack = asm.skipIf(.Equal)
         asm.mov(true, R10, Rsp)
@@ -239,8 +300,7 @@ private impl Emitter
         let isEven = asm.skipIf(.Equal)
         asm.push(Rax)
         asm.bind(isEven)
-        let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
-        let loop  = asm.size()
+        let loop = asm.size()
         asm.rm(0, 0xFF, 0, 6, Mem{base: R10, index: R11, scale: 3, disp: vectorBytes + 8 + saves + 8 + cast(s32, .abi.shadow) - 8})
         asm.aluImm(.Sub, false, regOperand(R11), 1)
         asm.byte(0x75)
@@ -252,12 +312,13 @@ private impl Emitter
         }
 
         asm.callOperand(regOperand(Rax))
+    }
 
-        let leave = asm.size()
-        asm.loadZero(3, Rsp, contextMem(EntryAt))
-        .moveVectors(savedFloats, vectorBytes, false)
-        asm.pop(R10)
-        asm.store(3, contextMem(EntryAt), R10)
+    // Gives back the registers of the host and returns to it.
+    mtd emitRestore()
+    {
+        let asm       = ref .asm
+        let savedInts = .abi.calleeSaved & 0xFFFF
         if Math.countOnes(savedInts) & 1
         {
             asm.pop(R10)
@@ -273,18 +334,6 @@ private impl Emitter
         }
 
         asm.ret()
-
-        // The first trap is the one to report.
-        .routines[cast(u8, Routine.Trap)] = asm.size()
-        asm.compareImm(2, memOperand(contextMem(PendingAt)), 0)
-        let known = asm.skipIf(.NotEqual)
-        asm.store(2, contextMem(PendingAt), Rax)
-        asm.bind(known)
-        .routines[cast(u8, Routine.Unwind)] = asm.size()
-        asm.movImm(Rax, 0)
-        asm.clearFloat(Xmm0)
-        asm.byte(0xE9)
-        asm.dword(leave - #wrap (asm.size() + 4))
     }
 
     mtd moveVectors(mask: u32, bytes: s32, isSave: bool)
@@ -750,10 +799,15 @@ private impl Emitter
 
     mtd emitCold()
     {
-        .asm.need(.cold.count * 32)
+        .asm.need(.cold.count * 32 + 64)
         for jump in .cold
         {
             .patch(jump.end, .asm.size())
+            if .isOpen and .sites[jump.site - 1].reason == .StackOverflow
+            {
+                .emitThreadTest(jump.end)
+            }
+
             .noteLine(.sites[jump.site - 1].position)
             .emitStop(jump.site)
         }

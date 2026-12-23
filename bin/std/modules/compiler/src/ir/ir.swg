@@ -246,4 +246,5 @@ struct IrModule
     public relocations: Array!{IrRelocation}       // Addresses to write in `data`
     public distances:   Array!{u64}                // Offsets in `data` of the 4-byte distances from their own end to other data
     public variables:   Array!{IrVariable}         // The ones that can move in `data`, in the order of their offsets
+    public interpreted: u64                        // Offset plus one in `data` of the word that is one when an interpreter runs the module, or zero
 }

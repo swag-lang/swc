@@ -480,6 +480,7 @@ impl CompilerMemory
         }
 
         .blocks.clear()
+        .size = 0
     }
 }
 

@@ -210,7 +210,7 @@ it, so discuss the contract before the code.
 
 - `swcs name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
 - The first run keeps the machine code of the script, and the next ones start it without reading a source.
-  With `core`, a run takes 3 to 4 ms instead of 80 to 90 ms. Each script and configuration has one file, in
+  With `core`, a run takes 3 to 4 ms instead of 45 ms. Each script and configuration has one file, in
   `~/.cache/swag/scripts` or `%LOCALAPPDATA%\swag\scripts`.
 - The code does not depend on its address. What does is listed beside it: the addresses that the data holds,
   and the functions of the host, whose addresses the constants start with. The first argument of the
@@ -218,6 +218,11 @@ it, so discuss the contract before the code.
 - The file states what the compilation read: the text of the script and of each `module.swg`, the names, sizes
   and dates of the sources of the modules, the files that the sources include, the places where an import was
   searched without success, and the compiler itself. A run that finds one of them changed compiles again.
+- The first run of another script, or of one that changed, does not parse the modules again: their tokens and
+  their trees are kept in `modules`, beside the code, in one file for each module. It takes 32 ms with `core`,
+  where a run without any cache takes 45 ms. The files of the modules of `bin/std` have 90 MB.
+- What `core` prepares when a program starts is compiled with every program. A table is therefore filled when
+  something uses it, and `Swag.NoSandboxArgument` tells `core` that no argument asks for its sandbox.
 - The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads
   its sources again to show the place.
 - A program that uses memory that it does not own stops at the place of the mistake, and `swcs` goes on. When a

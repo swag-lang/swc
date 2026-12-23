@@ -885,10 +885,15 @@ impl Program
     // Tells whether bytes of the module data are all zeros, and hold no address.
     mtd isZeroData(offset, size: u64)->bool
     {
-        // An address is always aligned.
-        for i in size
+        if not isZero(.module.data.toSlice()[offset until offset + size])
         {
-            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
+            return false
+        }
+
+        // An address is always aligned.
+        for i in (size + 7) / 8
+        {
+            if .relocated.tryFind(offset + i * 8) != null
             {
                 return false
             }

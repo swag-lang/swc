@@ -173,8 +173,14 @@ private impl Session
         }
 
         var imported = ImportedSources{.options, .writer, ref set}
-        let name     = .options.artifactName.length ? .options.artifactName : set.modules[0].name
-        var program  = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0)}
+        if .options.cacheDirectory.length and .options.compiler.length
+        {
+            imported.cache  = Path.combine(.options.cacheDirectory, "modules")
+            imported.script = ref cache
+        }
+
+        let name    = .options.artifactName.length ? .options.artifactName : set.modules[0].name
+        var program = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0)}
         program.cache = cache.isOpen() ? ref cache : null
         .runSources(ref program, [path], .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success

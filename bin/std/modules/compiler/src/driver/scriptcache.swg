@@ -101,6 +101,17 @@ impl ScriptCache
         }
     }
 
+    // Returns the state of a directory that a module of the script has, or zero when it is not known.
+    mtd const stampOfSources(directory: string)->u64
+    {
+        for ref place in .watched where place.kind == .Directory and place.path == directory
+        {
+            return place.stamp
+        }
+
+        return 0
+    }
+
     // Adds the files that the sources include. One that is newer than the compilation closes the cache: what the
     // program holds can be older.
     mtd watchIncluded(paths: [..] const String)
@@ -190,19 +201,24 @@ impl ScriptCache
         writer.writeImage(image)
         writer.value(Hash.xxHash64(writer.bytes.toSlice()))
 
-        // Another process can read the file or write it at the same time.
-        let directory = Path.directoryName(.path) orelse ""
-        if not Directory.exists(directory)
-        {
-            catch Directory.create(directory, recurse: true) { return; }
-        }
+        writeCached(.path, writer.bytes.toSlice())
+    }
+}
 
-        let made = Format.toString("%.%", .path, Env.Process.currentProcessId())
-        catch File.writeAllBytes(made, writer.bytes.toSlice()) { return; }
-        catch File.move(.path, made)
-        {
-            discard catch File.delete(made)
-        }
+// Writes a file of the cache, which another process can read or write at the same time.
+func writeCached(path: string, bytes: [..] const u8)
+{
+    let directory = Path.directoryName(path) orelse ""
+    if not Directory.exists(directory)
+    {
+        catch Directory.create(directory, recurse: true) { return; }
+    }
+
+    let made = Format.toString("%.%", path, Env.Process.currentProcessId())
+    catch File.writeAllBytes(made, bytes) { return; }
+    catch File.move(path, made)
+    {
+        discard catch File.delete(made)
     }
 }
 
@@ -245,7 +261,7 @@ private func isSame(path: string, kind: WatchedKind, stamp: u64)->bool
 }
 
 // Returns a number that changes with the file, or zero when it does not exist.
-private func stampOfFile(path: string)->u64
+func stampOfFile(path: string)->u64
 {
     let info = catch File.info(path)
     {
@@ -265,7 +281,7 @@ private func stampOf(info: *const File.FileInfo, name: string)->u64
 
 // Returns a number that changes with the sources of a directory and of those inside, whatever the order that the
 // system lists them in.
-private func stampOfDirectory(path: string)->u64
+func stampOfDirectory(path: string)->u64
 {
     let entries = catch Directory.enumerate(path, {recurse: true, wantDirectories: false})
     {
@@ -291,7 +307,7 @@ private func stampOfDirectory(path: string)->u64
 }
 
 // Returns whether a file exists, and nobody but the user or the administrator of the machine could write it.
-private func isOwned(path: string)->bool
+func isOwned(path: string)->bool
 {
     #static if #os == Swag.TargetOs.Linux
     {
@@ -320,12 +336,12 @@ private func isOwned(path: string)->bool
 }
 
 // Writes values one after the other.
-private struct CacheWriter
+struct CacheWriter
 {
     bytes: Array!{u8}
 }
 
-private impl CacheWriter
+impl CacheWriter
 {
     mtd value!{T}(item: T) { .bytes.add(Swag.makeSlice(cast([*] const u8, ref item), #sizeof(T))) }
 
@@ -339,6 +355,12 @@ private impl CacheWriter
     mtd items!{T}(list: *const Array!{T})
     {
         .value(list.count)
+        .bytes.add(Swag.makeSlice(cast([*] const u8, list.storage()), list.count * #sizeof(T)))
+    }
+
+    // Writes these items without their number.
+    mtd raw!{T}(list: *const Array!{T})
+    {
         .bytes.add(Swag.makeSlice(cast([*] const u8, list.storage()), list.count * #sizeof(T)))
     }
 
@@ -377,14 +399,14 @@ private impl CacheWriter
 }
 
 // Reads what a [[CacheWriter]] wrote, and gives nothing past the end.
-private struct CacheReader
+struct CacheReader
 {
     bytes:   [..] const u8
     at:      u64
     isWrong: bool     // The bytes ended too early
 }
 
-private impl CacheReader
+impl CacheReader
 {
     mtd take(size: u64)->[..] const u8
     {
@@ -434,6 +456,16 @@ private impl CacheReader
         {
             list.resize(count)
             Memory.copy(list.storage(), source.buffer, source.count)
+        }
+    }
+
+    // Reads `count` items that [[CacheWriter.raw]] wrote.
+    mtd raw!{T}(list: *Array!{T}, count: u64)
+    {
+        let source = .take(count * #sizeof(T))
+        if source.count != 0
+        {
+            Memory.copy(list.emplaceAddress(cast(u32, count)), source.buffer, source.count)
         }
     }
 

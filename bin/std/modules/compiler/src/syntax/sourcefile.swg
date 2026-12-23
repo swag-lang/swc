@@ -16,8 +16,8 @@ struct SourceLocation
 struct SourceFile
 {
     public path:        String          // Name shown in diagnostics
-    private bytes:      Array!{u8}      // Text, then `Padding` zero bytes
-    private byteCount:  u64             // Text length, padding excluded
+    internal bytes:     Array!{u8}      // Text, then `Padding` zero bytes
+    internal byteCount: u64             // Text length, padding excluded
     private lineStarts: Array!{u32}     // Offset of each line, built on the first location query
 }
 

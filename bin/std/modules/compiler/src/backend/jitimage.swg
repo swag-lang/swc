@@ -108,6 +108,3 @@ impl JitImage
         }
     }
 }
-
-// Returns whether every byte is zero.
-private func isZero(bytes: [..] const u8)->bool => bytes[0] == 0 and Memory.compare(bytes.buffer, bytes.buffer + 1, bytes.count - 1) == 0

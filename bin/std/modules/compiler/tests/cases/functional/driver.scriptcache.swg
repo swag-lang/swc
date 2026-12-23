@@ -121,3 +121,83 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     requireRun(ref work, "a.swgs swag.sandbox=x", "false\nexit 0\n", false)
     requireRun(ref work, "a.swgs swag.sandbox=y", "false\nexit 0\n", true)
 }
+
+// Scripts share the syntax of the modules that they import.
+#test
+{
+    var work: DriverWorkspace
+    let text = "#import(\"lib\", location: \"modules\")\n#main { Swag.print(Lib.half(%), \"\\n\") }\n"
+    work.add("a.swgs", Format.toString(text, 8).toString())
+    work.add("b.swgs", Format.toString(text, 6).toString())
+    work.add("c.swgs", Format.toString(text, 5).toString())
+    work.add("d.swgs", Format.toString(text, 4).toString())
+    work.add("compiler", "1")
+    work.add("modules/lib/module.swg", "#run {}\n")
+    work.add("modules/lib/src/lib.swg", "#global public\nfunc half(x: s32)->s32\n{\n    Swag.assert(x % 2 == 0, \"odd\")\n    return x / 2\n}\n")
+    work.add("modules/lib/src/none.swg", "#global if #os == Swag.TargetOs.Windows and #os == Swag.TargetOs.Linux\nfunc none() {}\n")
+    work.options.cacheDirectory = Path.combine(work.directory, "cache")
+    work.options.compiler       = Path.combine(work.directory, "compiler")
+    let kept = Path.combine(work.directory, "cache/modules")
+    work.require("a.swgs", "4\nexit 0\n")
+    let first = expect Directory.enumerateFiles(kept)
+    Swag.require(first.count == 1)
+    Threading.Thread.sleep(5_ms)
+    work.require("b.swgs", "3\nexit 0\n")
+    let second = expect Directory.enumerateFiles(kept)
+    Swag.require(second.count == 1 and second[0].lastWriteTime == first[0].lastWriteTime)
+
+    // An error in the module names its place, and a file that something damaged is not used.
+    Swag.require(Utf8.contains(cast([..] const u8, work.run("c.swgs")), "lib.swg:4:"))
+    var bytes = expect File.readAllBytes(first[0].fullName)
+    bytes[bytes.count - 20] ^= 1
+    discard expect File.writeAllBytes(first[0].fullName, bytes.toSlice())
+    work.require("d.swgs", "2\nexit 0\n")
+    let last = expect File.readAllBytes(first[0].fullName)
+    Swag.require(last.count == bytes.count and last[bytes.count - 20] != bytes[bytes.count - 20])
+}
+
+// The cache gives back what the parser made.
+#test
+{
+    var work: DriverWorkspace
+    var long = String.from("const Long = \"")
+    for 70000
+    {
+        long.append('x'_u8)
+    }
+
+    long.append("\"\n")
+    work.add("src/a.swg", Library)
+    work.add("src/b.swg", long.toString())
+    work.add("src/c.swg", "")
+    work.add("src/d.swg", "#global if #os == Swag.TargetOs.Windows and #os == Swag.TargetOs.Linux\nfunc none() {}\n")
+    work.add("compiler", "1")
+    work.options.compiler = Path.combine(work.directory, "compiler")
+    let source = Path.combine(work.directory, "src")
+    var paths: Array!{String}
+    for name in ["a.swg", "b.swg", "c.swg", "d.swg"]
+    {
+        paths.add(Path.combine(source, name))
+    }
+
+    var made, read: Driver.SourceSet
+    made.load(paths.toSlice(), 1)
+    var cache: Driver.SyntaxCache
+    cache.open(work.directory, ref work.options, source, 0)
+    Swag.require(cache.isOpen() and not cache.load(ref read, 1) and Driver.SyntaxCache.accepts(ref made))
+    cache.save(ref made)
+    Swag.require(cache.load(ref read, 2) and read.files.count == 4)
+    for i in 4
+    {
+        let a = ref made.units[i]
+        let b = ref read.units[i]
+        Swag.require(made.files[i].path == read.files[i].path and made.files[i].text() == read.files[i].text())
+        Swag.require(Memory.compare(made.files[i].start(), read.files[i].start(), made.files[i].count() + SourceFile.Padding) == 0)
+        Swag.require(a.tokens.items.count == b.tokens.items.count and a.tokens.skipped == b.tokens.skipped)
+        Swag.require(a.tree.nodes.count == b.tree.nodes.count and a.tree.root == b.tree.root)
+        for j in a.tokens.items.count
+        {
+            Swag.require(a.tokens.lengthOf(cast(u32, j)) == b.tokens.lengthOf(cast(u32, j)))
+        }
+    }
+}

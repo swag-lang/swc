@@ -283,11 +283,10 @@ in the `compiler.*` files.
 
 ### std.compiler.028 — Shorten the first run of a script
 
-- Evidence: a script that imports `core` and prints one line takes 77 ms at its first run on four threads: 12 ms
-  to read and parse 346 files, 53 ms for the semantic pass, which uses one thread, and 12 ms for the machine
-  code. A script without import takes 0.5 ms. The program has 1000 functions, almost all of them reached by the
-  five `#init` blocks of `core` for Linux, whatever the script uses. The next runs take 3 to 4 ms.
-- Next: find which `#init` blocks only fill variables that the rest of the program does not read, and leave them
-  out. Then measure what is left before thinking of a state of `core` that is kept between scripts.
-- Done when: the first run of that script takes less than 30 ms.
+- Evidence: on four threads, the first run of a script that imports `core` and prints one line takes 32 ms once
+  the syntax of the modules is in the cache: 4 ms to read it, 20 ms for the semantic pass and 5 ms for the
+  machine code. The semantic pass uses one thread. A script that opens a window takes much longer:
+  `bin/examples/scripts/clock.swgs` 1 s and `chess.swgs` 1.7 s, and 50 ms at the next runs.
+- Next: profile the semantic pass and the optimizer on `chess.swgs`.
+- Done when: the first run of `chess.swgs` takes less than 500 ms.
 - Related: std.compiler.022, std.compiler.023

@@ -17,7 +17,7 @@ func moveZeros(module: *IrModule)
     isMoved.resize(module.variables.count)
     for ref it, i in module.variables
     {
-        isMoved[i] = it.size >= Alignment and isZero(module, it)
+        isMoved[i] = it.size >= Alignment and isZero(module.data.toSlice()[it.offset until it.offset + it.size])
     }
 
     for ref it in module.relocations
@@ -149,12 +149,12 @@ private func writeDistances(module: *IrModule, targets: [..] const u64)
     }
 }
 
-private func isZero(module: *const IrModule, variable: IrVariable)->bool
+// Returns whether every byte is zero.
+internal func isZero(bytes: [..] const u8)->bool
 {
-    let bytes = module.data.storage()
-    let end   = variable.offset + variable.size
-    var at    = variable.offset
-    while end - at >= ZeroBlockSize and isZeroBlock(bytes + at)
+    let end = bytes.count
+    var at  = 0_u64
+    while end - at >= ZeroBlockSize and isZeroBlock(bytes.buffer + at)
     {
         at += ZeroBlockSize
     }

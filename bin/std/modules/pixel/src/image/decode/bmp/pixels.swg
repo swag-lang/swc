@@ -262,7 +262,7 @@ private func palette1RowFits(source: [*] const u8, count: u64)->bool
 func decodePackedPalette(result: *Image, src, last: [*] const u8, palette: [*] const u8, paletteEntrySize, paletteCount: u32, bitCount: u16, topDown: bool) fail
 {
     let stride = rowStride(result.width, bitCount)
-    try checkBuffer(src, last, stride * cast(u64, result.height))
+    try checkBuffer(src, last, packedBytes(result.width, bitCount, result.height))
 
     // A full palette covers every value representable by the packed pixel, so it
     // needs no validation pass. A shorter declared palette must contain every
@@ -339,7 +339,7 @@ func decodeUncompressedDirect(result: *Image, src, last: [*] const u8, bitCount:
 {
     let stride   = rowStride(result.width, bitCount)
     let rowBytes = cast(u64, result.width) * result.bytesPerPixel
-    try checkBuffer(src, last, stride * cast(u64, result.height))
+    try checkBuffer(src, last, packedBytes(result.width, bitCount, result.height))
 
     for y in result.height
     {
@@ -493,7 +493,7 @@ func decode16Row(source: [*] const u8, destination: [*] u8, pixelCount: u64, dec
 func decode16(result: *Image, src, last: [*] const u8, masks: Masks, topDown: bool) fail
 {
     let stride = rowStride(result.width, 16)
-    try checkBuffer(src, last, stride * cast(u64, result.height))
+    try checkBuffer(src, last, packedBytes(result.width, 16, result.height))
 
     let decoder = prepareRowDecoder16(masks)
     for y in result.height
@@ -591,7 +591,7 @@ private func byteFieldOrder(masks: Masks)->Math.Simd.U8x16
 func decode32(result: *Image, src, last: [*] const u8, masks: Masks, topDown: bool) fail
 {
     let stride = rowStride(result.width, 32)
-    try checkBuffer(src, last, stride * cast(u64, result.height))
+    try checkBuffer(src, last, packedBytes(result.width, 32, result.height))
 
     let aligned = masks.r.bits == 8 and
                   masks.g.bits == 8 and

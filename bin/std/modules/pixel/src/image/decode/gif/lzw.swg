@@ -121,7 +121,7 @@ impl Decoder
         let start      = cast([*] const u8, unwrap indexed.data)
         var bits       = LzwBits{cursor: start, blockEnd: start}
 
-        let frameSize = cast(u32, indexed.width) * indexed.height
+        let frameSize = cast(u32, indexed.storedWidth) * indexed.storedHeight
         .frame.grow(frameSize)
         .frame.count = frameSize
         let frame = .frame.storage()
@@ -142,7 +142,7 @@ impl Decoder
         var prefixOffsets: [OffsetCount] u32
         #static if not FAST_LITERAL
         {
-            for literal in clear
+            for literal in Math.min(clear, 256)
             {
                 entries[literal] = cast(u32, literal)
             }
@@ -200,6 +200,12 @@ impl Decoder
                 if key >= nextCode
                 {
                     fail InvalidFormatError{"GIF LZW code is outside its dictionary"}
+                }
+
+                // Code sizes above eight bits have literals that no palette can color.
+                if key > 0xFF and key < clear
+                {
+                    fail InvalidFormatError{"GIF palette index is out of range"}
                 }
 
                 if frameOffset >= frameSize
@@ -320,7 +326,7 @@ impl Decoder
         let start      = cast([*] const u8, unwrap indexed.data)
         var bits       = LzwBits{cursor: start, blockEnd: start}
 
-        let frameSize = cast(u32, indexed.width) * indexed.height
+        let frameSize = cast(u32, indexed.storedWidth) * indexed.storedHeight
 
         // A packed word may extend past the end of the final one- to three-byte phrase.
         .frame.grow(cast(u64, frameSize) + 3)
@@ -506,5 +512,31 @@ impl Decoder
         case .CopyPrefixes:  try .readImageData!{true, false}(indexed)
         case .DenseLiterals: try .readImageData!{false, true}(indexed)
         }
+
+        if indexed.isClipped()
+        {
+            .clipIndices(indexed)
+        }
+    }
+
+    // Keeps the indices that lie on the canvas, in row order.
+    private mtd clipIndices(indexed: *const IndexedFrame)
+    {
+        let width        = cast(u64, indexed.width)
+        let height       = cast(s32, indexed.height)
+        let storedWidth  = cast(u64, indexed.storedWidth)
+        let storedHeight = cast(s32, indexed.storedHeight)
+        var clipped: Array!{u8}
+        clipped.resize(width * cast(u64, height))
+        for encodedRow in storedHeight
+        {
+            let row = indexed.interlaced ? Decoder.interlacedLineIndex(storedHeight, encodedRow) : encodedRow
+            if row < height
+            {
+                Memory.copy(clipped.storage() + cast(u64, row) * width, .frame.storage() + cast(u64, encodedRow) * storedWidth, width)
+            }
+        }
+
+        .frame = #move clipped
     }
 }

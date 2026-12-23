@@ -495,25 +495,6 @@ ships; history lives in Git, not here.
   JPEG-LS has its own entry or a refusal that names it.
 - Related: std.pixel.image.066
 
-### std.pixel.image.090 — Open the last refused files of the FATE and Pillow image sets
-
-- Evidence: files that both FFmpeg and Pillow, or one of them, open and Pixel refuses, apart from those
-  damaged on purpose:
-  - BMP: OS/2 version 2 headers (`pal8os2sp.bmp`, `test4os2v2.bmp`), and run-length data that ends early or
-    slightly overruns a row;
-  - Sun raster: run-length files (`lena-1bit-rle.sun`, `lena-24bit-rle.sun`, `sunraster.im1`);
-  - TIFF: an ICC tag of an unexpected type (`hopper.iccprofile_binary.tif`), extra samples in separate
-    planes (`separate_planar_extra_samples.tiff`), a wrong count of bits per sample;
-  - GIF: frames that reach outside the canvas (`test_extents*.gif`), and files without a color table;
-  - PNG: a `tRNS` key above the bit depth (`1_trns.png`);
-  - EXR: a scanline offset table of zeros (`rgb_scanline_zip1_half_float_zero_offsets.exr`), which an
-    interrupted render leaves;
-  - FITS: a gzip file that exceeds the inflate limit (`m13_gzip.fits`).
-- Next: start with the OS/2 headers, the Sun run-length files and the EXR offset table, whose content is
-  complete.
-- Done when: each file opens like the reference, or its refusal states why it cannot.
-- Related: std.pixel.image.066
-
 ### std.pixel.image.091 — Choose which remaining image formats to read
 
 - Evidence: no decoder claims these formats of the FATE and Pillow sets: Apple icons (ICNS), IFF ILBM,

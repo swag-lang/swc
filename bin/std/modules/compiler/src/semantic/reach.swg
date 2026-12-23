@@ -43,15 +43,16 @@ impl DataMap
 
     // Returns the first multiple of 8 from `offset` on where an address or a distance can start in the 8 bytes,
     // or `U64.Max`.
-    mtd const nextWord(offset: u64)->u64 => nextMark(ref .addresses, offset)
+    mtd const nextWord(offset: u64)->u64 => nextMark(ref .addresses, offset, Swag.U64.Max)
 
-    // Returns the first multiple of 8 from `offset` on where an address can start in the 8 bytes, or `U64.Max`.
-    mtd const nextLink(offset: u64)->u64 => nextMark(ref .links, offset)
+    // Returns the first multiple of 8 from `offset` on where an address can start in the 8 bytes. It can give
+    // any larger number when there is none before `end`.
+    mtd const nextLink(offset, end: u64)->u64 => nextMark(ref .links, offset, end)
 
-    private func nextMark(bits: *const Array!{u64}, offset: u64)->u64
+    private func nextMark(bits: *const Array!{u64}, offset, end: u64)->u64
     {
         var word = offset / 8
-        while word / 64 < bits.count
+        while word < end / 8 + 1 and word / 64 < bits.count
         {
             let rest = bits[word / 64] >> cast(u32, word % 64)
             if rest != 0
@@ -102,7 +103,7 @@ impl Program
     // Returns where the first address of the module data starts from `offset` on, or `end` without one before it.
     mtd const nextAddress(offset, end: u64)->u64
     {
-        var word = .dataMap.nextLink(offset)
+        var word = .dataMap.nextLink(offset, end)
         while word < end
         {
             for place in Math.max(word, offset) until Math.min(word + 8, end) where .relocationAt(place) != null
@@ -110,7 +111,7 @@ impl Program
                 return place
             }
 
-            word = .dataMap.nextLink(word + 8)
+            word = .dataMap.nextLink(word + 8, end)
         }
 
         return end

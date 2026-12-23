@@ -62,6 +62,14 @@ struct Traits
     isLazy:     bool           // The functions are only written when something calls them
 }
 
+// Tells whether the compiler provides what a name of the runtime tells, once it was asked.
+enum Provision: u8
+{
+    Unknown
+    No
+    Yes
+}
+
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
@@ -137,6 +145,7 @@ struct Program
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
     lastExpansion:   u32                                // Number of the last one
     acts:            Array!{NodeId}                     // Nodes of functions that can change what a parameter points to, each list ending with zero
+    provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
     firstActs:       Array!{u32}                        // Place in `acts` of the first one of each function plus one, or zero
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
@@ -194,6 +203,7 @@ impl Program
         .firstNamed.clear()
         .acts.clear()
         .firstActs.clear()
+        .provided.clear()
         .lastNamed.clear()
         .nextNamed.clear()
         .lookup.clear()

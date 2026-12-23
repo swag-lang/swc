@@ -345,7 +345,7 @@ func findEverywhere(body: *Body, name: NameId)->Found
     let isHidden = found.symbol != 0 and
                    program.symbols[found.symbol].parent == space and
                    not program.units[body.unit].isOwn and
-                   isProvided(program.names.get(name))
+                   isProvided(program, name)
     return isHidden ? Found{} : found
 }
 

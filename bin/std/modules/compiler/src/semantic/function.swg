@@ -540,6 +540,12 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
     for i in before + 1 until last
     {
         let node = tree.node(i)
+        switch node.kind
+        {
+        case .CallExpr, .ClosureArgument, .UnaryExpr: break
+        default: continue
+        }
+
         var next = node.kind == .CallExpr ? nextMixin(body, i, 0) : Swag.U64.Max
         while next != Swag.U64.Max
         {

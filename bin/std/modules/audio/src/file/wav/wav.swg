@@ -1,5 +1,5 @@
 //! Format: RIFF/WAVE and RF64 sound-file decoder.
-//! Supported: PCM8/16/24/32, IEEE Float32/64, and G.711 A-law and mu-law in classic and extensible headers. Microsoft and IMA ADPCM blocks are indexed as packets. The fixed descriptive Broadcast Wave fields are read on request.
+//! Supported: PCM8/16/24/32, IEEE Float32/64, and G.711 A-law and mu-law in classic and extensible headers. Microsoft and IMA ADPCM blocks are indexed as packets, and so are AC-3 and DTS frames in the place of PCM16 samples. The fixed descriptive Broadcast Wave fields are read on request.
 //! Not supported: Other compressed WAVE codecs, Sony WAVE64, big-endian RIFX, and multiple data segments.
 //! Role: This file owns RIFF chunk traversal, WAVE format validation, metadata, and SoundFile construction.
 //
@@ -126,7 +126,7 @@ private const MaxLongChunks = 1024_u32
 
 // What the `fmt ` chunk declares, kept apart from the sound so a compressed format can build its
 // packet index from it before any [[Audio.SoundFile]] exists.
-private struct Format
+internal struct Format
 {
     channels:      u32
     sampleRate:    u32
@@ -398,7 +398,7 @@ private func parseFormat(bytes: [..] const u8)->Format fail
 }
 
 // Where the audio and its declared length were found while walking the chunks.
-private struct Layout
+internal struct Layout
 {
     format:     Format
     dataOffset: u64
@@ -408,6 +408,9 @@ private struct Layout
     hasData:    bool
     bextOffset: u64
     bextSize:   u64
+
+    // The `cue `, `smpl` and `LIST` chunks, which can describe markers.
+    markerChunks: Array!{{id: ChunkID, offset, size: u64}}
 }
 
 // The sizes that an RF64 file states in 64 bits, all zero in any other file.
@@ -477,7 +480,7 @@ impl LongSizes
 // The size a chunk states is checked against the file rather than against the RIFF size, which
 // writers leave wrong when a recording is interrupted or when they do not count every chunk. What
 // is cut after the sound has no effect on it.
-private func readLayout(stream: *File.FileStream)->Layout fail
+internal func readLayout(stream: *File.FileStream)->Layout fail
 {
     enum Stage
     {
@@ -631,6 +634,9 @@ private func readLayout(stream: *File.FileStream)->Layout fail
 
                 streamOffset += rawFrameCount.count
             }
+
+        case .SND_WAV_FOURCC_cue, .SND_WAV_FOURCC_smpl, .SND_WAV_FOURCC_LIST:
+            result.markerChunks.add({header.chunkID, payloadOffset, chunkSize})
 
         case .SND_WAV_FOURCC_bext:
             if result.bextOffset
@@ -800,7 +806,7 @@ private func openAdpcm(path: string, layout: *const Layout)->SoundFile fail
 // Opens a RIFF/WAVE or RF64 file.
 //
 // Fixed-width samples are kept in memory when `preloadData` is set and streamed from `path`
-// otherwise. ADPCM blocks are indexed as packets and always decoded on demand.
+// otherwise. ADPCM blocks and coded frames are indexed as packets and always decoded on demand.
 internal func openFile(path: string, preloadData: bool)->SoundFile fail
 {
     var stream = try File.openRead(path)
@@ -810,6 +816,16 @@ internal func openFile(path: string, preloadData: bool)->SoundFile fail
     {
         stream.close()
         return try openAdpcm(path, ref layout)
+    }
+
+    if format.encoding == .Pcm16 and format.channels == 2
+    {
+        var coded: SoundFile
+        if try tryOpenCodedFrames(path, layout.dataOffset, layout.dataSize, ref coded)
+        {
+            coded.incomplete = coded.incomplete or layout.isCut
+            return coded
+        }
     }
 
     let bytesPerSample = format.bitsPerSample / 8

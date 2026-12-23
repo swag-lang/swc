@@ -107,8 +107,9 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 
 ### app.scope.odt.006 — Present the first page of a large ODT before projecting the full body
 
-- Evidence: the loader validates and reads all of `content.xml`, scans it for automatic styles,
-  then builds the document before the viewer can display it.
+- Evidence: styling and laying out a long body no longer hold the window, but its first screens still
+  wait for the loader to validate and read all of `content.xml`, scan it for automatic styles and
+  build the whole document.
 - Next: resolve automatic styles independently of body projection and build the selected page
   and its referenced assets from a bounded source.
 - Done when: later body content and unrelated images do not delay first content, and navigation,

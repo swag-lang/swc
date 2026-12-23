@@ -131,7 +131,10 @@ namespace
                 continue;
             }
 
+            // An escaped backslash does not escape the end of the line that follows it.
             result += str[i];
+            if (str[i + 1] == '\\')
+                result += str[++i];
         }
 
         return result;

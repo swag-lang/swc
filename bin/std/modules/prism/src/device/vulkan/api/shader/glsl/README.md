@@ -32,6 +32,24 @@ dependency but `core`. `Vulkan.Shader.Compiler` is its public face.
   bits as before.
 - Same input, same words, whatever the thread count.
 
+## Optimization
+
+The driver runs its own optimizer on what it gets, so ours serves two ends: less for the driver to
+read, and faster code on the software GPU, which runs the words as they are.
+
+Measured on 251 shaders of Prism with the AMD driver of Mesa 25.2 (RADV, `navi31`), which reports the
+instructions, the registers and an estimated cost without the card:
+
+- Copying a function with several returns to its callers needs a loop or a switch to leave the copy. The
+  estimated cost of the shaders grew by 31 %, and up to six times for one of them. Such a function stays a call.
+- Calls to the large functions stay, since copying them all makes the driver slower for the same code.
+- Replacing `!(a < b)` by `a >= b` often keeps both comparisons. A negation is taken by the branch or
+  the selection that uses it instead.
+- Folding, value numbering and redundant loads give the code that the driver finds by itself.
+
+Against no optimization, the estimated cost of all of them is 6 % lower, that of the median shader is
+unchanged, the driver takes about 13 % less time and the SPIR-V is 28 % smaller.
+
 ## Not supported
 
 A shader that uses one of these gets an error that names the feature or its extension

@@ -153,3 +153,41 @@ func requireGuarded(text: string, guarded: Guarded, stage: Vulkan.Shader.Stage)
         requireGuarded(text, guarded, .Fragment)
     }
 }
+
+// A function that returns early stays a call: only a loop or a switch around its body could leave it,
+// and drivers compile those badly. A negated condition swaps the sides of its branch.
+#test
+{
+    const OpSwitch     = 251_u32
+    const OpLoopMerge  = 246_u32
+    const OpLogicalNot = 168_u32
+    const Text         = """
+                 #version 460
+                 layout(local_size_x = 1) in;
+                 layout(std430, binding = 0) buffer Output { uint o[4]; };
+                 uint early(uint x)
+                 {
+                     if (x == 0u) return 7u;
+                     o[1] = x;
+                     return 100u / x;
+                 }
+                 void main()
+                 {
+                     uint x = o[0];
+                     if (x > 3u || o[x] == 2u) o[2] = early(x);
+                     bool small = x < 2u;
+                     if (!small) o[3] = o[2] + 1u;
+                 }
+                 """
+
+    let words = expect compileGlsl(Text, .Compute, .Performance)
+    var functions: u32
+    for var at = 5_u64; at < words.count; at += words[at] >> 16
+    {
+        let opcode = words[at] & 0xFFFF
+        Swag.require(opcode != OpSwitch and opcode != OpLoopMerge and opcode != OpLogicalNot)
+        functions += opcode == OpFunction ? 1 : 0
+    }
+
+    Swag.require(functions == 2)
+}

@@ -3947,3 +3947,26 @@ ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 5 -pix_fmt yuv420p -c:v libvp
 - License: same as this repository.
 
 The digests in the test come from FFmpeg, with `-autoscale 0` for the first file.
+
+## Sound that a container carries alone
+
+Generated for this repository with FFmpeg 6.1.1. The ALAC files hold 9,000 stereo frames of sines at 440 Hz, and at
+660 and 5,000 Hz, whose samples are in the `.pcm` file. The transport stream holds `eac3-7.1-48000.eac3` of std/audio.
+
+```
+ffmpeg -f lavfi -i "aevalsrc=0.3*sin(2*PI*440*t)|0.2*sin(2*PI*660*t)+0.1*sin(2*PI*5000*t):s=48000" \
+  -af atrim=end_sample=9000 -c:a pcm_s16le -bitexact -f s16le audio-only-alac.pcm
+ffmpeg -f s16le -ar 48000 -ac 2 -i audio-only-alac.pcm -c:a alac -bitexact audio-only-alac.m4a
+ffmpeg -f s16le -ar 48000 -ac 2 -i audio-only-alac.pcm -c:a alac -bitexact audio-only-alac.mov
+ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
+```
+
+- `audio-only-alac.m4a`: 14,784 bytes, SHA-256
+  `09a7873e3fced4548e7f79e8483c9af8c980eaea74e4ae0e6d3b19aa6a07e4c5`.
+- `audio-only-alac.mov`: 14,827 bytes, SHA-256
+  `c0ea199608bb510daa960344a848c08d26c9c177ecffb35926201d01e46ff011`.
+- `audio-only-alac.pcm`: 36,000 bytes, SHA-256
+  `e8bd1fd0243f4c60e04233bb253f44bce1d297ba7ebbdcad7895b9f9c46814c5`.
+- `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256
+  `dc1347b1192f0a52d7b257fb8445e4f70098c0b8a002d06c5744a896adb87731`.
+- License: same as this repository.

@@ -31,6 +31,9 @@ struct Writer
         isLong:     bool     // The file is RF64 already.
         isEnded:    bool
     }
+
+    // Largest value written in a 32-bit size. Tests lower it to reach the 64-bit ones in a small file.
+    shortSizeLimit: u64 = MaxShortSize
 }
 
 // Size of the header this writer makes, which keeps room for the `ds64` chunk in a `JUNK` one.
@@ -274,7 +277,7 @@ impl Writer
         try .sink.flush()
         let dataSize = .dataBytes()
         let riffSize = dataSize + .headerSize - 8
-        if riffSize <= MaxShortSize
+        if riffSize <= .shortSizeLimit
         {
             try .patchSize(4, cast(u32, riffSize))
             try .patchSize(.headerSize - 4, cast(u32, dataSize))
@@ -324,7 +327,7 @@ private impl Writer
     mtd validateAdditionalFrames(count: u64) fail
     {
         let hasRoom       = .headerSize == LongHeaderSize
-        let limit         = (hasRoom ? cast(u64, Swag.S64.Max) : MaxShortSize) - .headerSize
+        let limit         = (hasRoom ? cast(u64, Swag.S64.Max) : .shortSizeLimit) - .headerSize
         let bytesPerFrame = cast(u64, .channels) * #sizeof(s16)
         if count > (limit - .dataBytes()) / bytesPerFrame
         {

@@ -44,9 +44,6 @@ internal func speakerMask(channels: u32)->u32 => channels <= 8 ? SpeakerMasks[ch
 // Returns where channel `channel` of a stream of `channels` channels lands in WAVE order.
 internal func channelSlot(channels, channel: u32)->u32 => ChannelSlots[channels, channel]
 
-// Returns the number of bits needed to hold `value`, which is what the format calls `ilog`.
-private func ilog(value: u32)->u32 => value ? 32 - cast(u32, Swag.leadingZeros(value)) : 0
-
 // Unpacks the 32-bit floating-point representation the format uses for codebook scales.
 private func unpackFloat(raw: u32)->f32
 {
@@ -489,7 +486,7 @@ private impl Codebook
             var index   = 0_u32
             while index < .entries
             {
-                let count = reader.read(ilog(.entries - index))
+                let count = reader.read(Math.bitWidth(.entries - index))
                 if count > .entries - index
                 {
                     fail InvalidFormatError{"Vorbis codebook length runs exceed its entries"}
@@ -865,7 +862,7 @@ private impl Residue
             }
 
             cascade[cls] = bits
-            .stages      = Math.max(.stages, ilog(bits))
+            .stages      = Math.max(.stages, Math.bitWidth(bits))
         }
 
         for cls in .classifications
@@ -955,7 +952,7 @@ private impl Mapping
         if reader.readFlag()
         {
             .couplingSteps = reader.read(8) + 1
-            let bits = ilog(channels - 1)
+            let bits = Math.bitWidth(channels - 1)
             for .couplingSteps
             {
                 let magnitude = reader.read(bits)
@@ -1255,7 +1252,7 @@ private impl Codec
             }
         }
 
-        .modeBits = ilog(modeCount - 1)
+        .modeBits = Math.bitWidth(modeCount - 1)
         if not reader.readFlag() or reader.overran
         {
             fail InvalidFormatError{"Vorbis setup header has no framing bit"}
@@ -1427,7 +1424,7 @@ private impl Codec
             return false
         }
 
-        let bookNumber = reader.read(ilog(cast(u32, floor.books.count)))
+        let bookNumber = reader.read(Math.bitWidth(cast(u32, floor.books.count)))
         if bookNumber >= floor.books.count
         {
             return false
@@ -1485,7 +1482,7 @@ private impl Codec
 
         const Ranges: [4] u32 = [256, 128, 86, 64]
         let range = Ranges[floor.multiplier - 1]
-        let bits  = ilog(range - 1)
+        let bits  = Math.bitWidth(range - 1)
         let count = floor.posts.count
         let posts = ref .floorPosts[channel]
         let used  = ref .floorUsed[channel]

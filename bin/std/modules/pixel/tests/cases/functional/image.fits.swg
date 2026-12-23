@@ -914,3 +914,37 @@ func addFitsHdu(file: *Array!{u8}, cards: [..] const string, samples: [..] const
     let oracle = Swag.makeSlice(cast([*] const u8, Expected.buffer), Expected.count * 4)
     Swag.require(Slice.equals(decoded.pixels.toSlice(), oracle))
 }
+
+// Early compressors stored the integers of a gzip tile as 32-bit words for every depth.
+#test
+{
+    for bitpix in ["8", "16"]
+    {
+        const Words: [12] u8 = [0, 0, 0, 5, 0, 0, 0, 200, 0, 0, 0, 100]
+        var gzip:  Compress.Gzip
+        let packet = expect gzip.compress(Words, .BestSpeed)
+        let heap   = Format.toString("PCOUNT  = %", packet.count)
+        let depth  = Format.toString("ZBITPIX = %", bitpix)
+        let cards: [19] string = [
+            "XTENSION= 'BINTABLE'", "BITPIX  = 8", "NAXIS   = 2", "NAXIS1  = 8", "NAXIS2  = 1", "GCOUNT  = 1",
+            "TFIELDS = 1", "ZIMAGE  = T", "ZNAXIS  = 2", "ZNAXIS1 = 3", "ZNAXIS2 = 1", "ZTILE1  = 3", "ZTILE2  = 1",
+            "ZCMPTYPE= 'GZIP_1'", "TTYPE1  = 'COMPRESSED_DATA'", "TFORM1  = '1PB'",
+            heap.toString(), depth.toString(), "END"]
+
+        var data: ConcatBuffer
+        data.addBigEndian(cast(u32, packet.count))
+        data.addBigEndian(0_u32)
+        data.addBytes(packet.toSlice())
+        var file: Array!{u8}
+        addFitsHdu(ref file, ["SIMPLE  = T", "BITPIX  = 8", "NAXIS   = 0", "EXTEND  = T", "END"], "")
+        addFitsHdu(ref file, cards, nnBytes(data.toSlice()))
+        let image = expect Image.decode("wide.fits", file.toSlice())
+        Swag.require(image.width == 3 and image.height == 1)
+        for expected, x in [5_u8, 200, 100]
+        {
+            let pixel = image.pixels.storage() + x * image.bytesPerPixel
+            let value = image.pixelFormat == .GrayF32 ? (deref cast(*const f32, pixel)) : cast(f32, pixel[0])
+            Swag.require(value == cast(f32, expected))
+        }
+    }
+}

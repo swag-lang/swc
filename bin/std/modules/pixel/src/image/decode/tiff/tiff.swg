@@ -89,14 +89,15 @@ private func readSampleField(file: FileLayout, directory: *const Directory, tag,
         return defValue
     }
 
+    // One value can stand for every sample, and values past the last sample have no meaning.
     let values = try file.readValues(field)
-    if values.count != samples
+    if values.count < samples and values.count != 1
     {
         fail InvalidFormatError{"TIFF sample field count differs from samples per pixel"}
     }
 
     let first = values.read(0)
-    for i in values.count where values.read(i) != first
+    for i in Math.min(values.count, cast(u64, samples)) where values.read(i) != first
     {
         fail UnsupportedFormatError{"TIFF samples with different layouts are not supported"}
     }
@@ -342,7 +343,14 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
         fail UnsupportedFormatError{"image is too big"}
     }
 
-    let samples     = try directory.readScalar(file, TAG_SAMPLES_PER_PIXEL, 1)
+    // The depths tell the number of samples when its own field is missing.
+    var describedSamples = 1_u32
+    if let field = directory.find(TAG_BITS_PER_SAMPLE)
+    {
+        describedSamples = cast(u32, Math.clamp((try file.readValues(field)).count, 1_u64, cast(u64, Swag.U32.Max)))
+    }
+
+    let samples     = try directory.readScalar(file, TAG_SAMPLES_PER_PIXEL, describedSamples)
     let photometric = try directory.readScalar(file, TAG_PHOTOMETRIC, PHOTO_BLACK_IS_ZERO)
     let planar      = try directory.readScalar(file, TAG_PLANAR_CONFIG, 1)
     let predictor   = try directory.readScalar(file, TAG_PREDICTOR, 1)

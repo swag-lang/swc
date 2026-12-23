@@ -57,7 +57,7 @@ impl BitReader
     // Reads a value below `limit` in as few bits as its distribution allows.
     mtd bounded(limit: u32)->u32 fail
     {
-        let width = 32 - Swag.leadingZeros(limit)
+        let width = Math.bitWidth(limit)
         let short = (1_u64 << width) - limit
         let value = try .read(width - 1)
         if value < short

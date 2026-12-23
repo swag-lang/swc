@@ -31,6 +31,10 @@ namespace SemaEscape
     // mutation checks apply the same rule specifically to loops.
     void noteBorrowInvalidation(Sema& sema, AstNodeRef callRef, const SymbolFunction& calledFn);
     void noteBorrowInvalidation(Sema& sema, AstNodeRef mutationRef, AstNodeRef ownerAddressRef, const SymbolFunction& calledFn);
+
+    // A method that drops elements of the storage its receiver owns ends their lifetime even
+    // when the storage stays in place. Summarize it like one that releases the storage.
+    void notePayloadDrop(Sema& sema, AstNodeRef addressRef);
     void noteTaggedUnionAssignment(Sema& sema, AstNodeRef mutationRef, AstNodeRef unionRef);
 
     // Check later view reads after the entire body has resolved.

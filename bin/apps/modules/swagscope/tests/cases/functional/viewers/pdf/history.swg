@@ -109,8 +109,8 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(pdf.pageIndex == 1 and Math.isEqualEpsilon(pdf.readingPosition().point.y, 80, 0.5))
 }
 
-// Alt and the arrows walk the history from the page itself, and the lens names both steps in
-// the reader's language, each faint while it has nowhere to go.
+// Alt and the arrows walk the history from the page itself, and the command catalog names both
+// steps in the reader's language, each disabled while it has nowhere to go.
 #test
 {
     var host: HeadlessHost
@@ -130,24 +130,12 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.pdfView.pageIndex == 1)
 
     expect host.app.setLanguage("fr")
-    var results: Lens.Results
-    var entries = Viewer.LensEntries.create(ref results, "PDF", host.theme)
-    view.describeLens(ref entries)
-    var back, forward: maybe *const Lens.Entry
-    for ref entry in entries.section!.entries
-    {
-        if entry.title == "Retour dans le document"
-        {
-            back = entry
-        }
-        else if entry.title == "Avancer dans le document"
-        {
-            forward = entry
-        }
-    }
-
-    Swag.require(back != null and forward != null)
-    Swag.require(not back.disabled and forward.disabled)
+    var back    = Viewer.LensEntries.resolve("scope.pdf.back", host.theme)
+    var forward = Viewer.LensEntries.resolve("scope.pdf.forward", host.theme)
+    view.describeLens(ref back)
+    view.describeLens(ref forward)
+    Swag.require(back.resolved.title == "Retour dans le document" and not back.resolved.disabled)
+    Swag.require(forward.resolved.title == "Avancer dans le document" and forward.resolved.disabled)
 }
 
 // A search jump carries the reading corner and zoom in both directions. Rejected hits and

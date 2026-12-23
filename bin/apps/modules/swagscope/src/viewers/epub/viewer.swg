@@ -1523,17 +1523,15 @@ private impl Panel
 
     mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
+        // Without a place of its own left, the key returns to the document a link came from.
         let direction = Viewer.historyKeyDirection(evt)
-        if direction < 0
+        if not direction or not .history.canGo(direction)
         {
-            .sendCommandEvent("scope.epub.back")
-        }
-        else if direction > 0
-        {
-            .sendCommandEvent("scope.epub.forward")
+            return false
         }
 
-        return direction != 0
+        .sendCommandEvent(direction < 0 ? "scope.epub.back" : "scope.epub.forward")
+        return true
     }
 
     mtd applyReadingStyle()
@@ -1615,8 +1613,8 @@ private impl Panel
             return
         }
 
-        entries.add(texts().ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.epub.back")
-        entries.add(texts().ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.epub.forward")
+        entries.add(texts().ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.epub.back", listed: false)
+        entries.add(texts().ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.epub.forward", listed: false)
         entries.add(texts().ui_Flow, .Outline, func|view = me|() { view.setPaged(false) }, checked: not .isPaged(), bindId: "scope.epub.flow")
         entries.add(texts().ui_Paged, .File, func|view = me|() { view.setPaged(true) }, checked: .isPaged(), disabled: not .view or not .canPageChapter(.chapter) or not .resource.isEmpty(), bindId: "scope.epub.paged")
         entries.add(texts().ui_SetBookmark,

@@ -20,3 +20,6 @@ ui_Characters   % caractères
 
 ui_Back     Retour dans le document
 ui_Forward  Avancer dans le document
+
+ui_LinkMissing    Le fichier lié est introuvable.
+ui_SectionMissing La section liée est introuvable.

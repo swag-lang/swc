@@ -100,6 +100,10 @@ struct SemaEscapeDeferredCheck
     const SymbolVariable*               borrowedPayloadField    = nullptr;
     const SymbolVariable*               receiverProjectionField = nullptr;
     SmallVector4<const SymbolVariable*> detachedPayloadFields;
+
+    // The field of 'borrowedVar' the call was made on. Changing another field leaves the view.
+    const SymbolVariable* argumentField = nullptr;
+
     Utf8                                valueName;
 };
 

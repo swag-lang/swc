@@ -364,6 +364,7 @@ impl ViewerWindow
             .readingState.playing = true
         }
 
+        .linkHistory.clear()
         .queueFile(fileName, preserveReading: true, offerForgetMissing: fromHistory)
     }
 

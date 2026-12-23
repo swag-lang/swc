@@ -111,13 +111,14 @@ private impl Layout
         let stride     = ((cast(u64, width) * depth + 15) / 16) * 2
         let imageBytes = stride * height
         let dataOffset = HeaderSize + mapLength
-        if dataOffset > bytes.count or length > bytes.count - dataOffset
+        if dataOffset > bytes.count or (kind != ByteRle and length > bytes.count - dataOffset)
         {
             fail InvalidFormatError{"Sun Rasterfile color map or raster data is truncated"}
         }
 
-        // Old-style headers leave the byte count at zero.
-        let dataLength = length ? length : bytes.count - dataOffset
+        // Old-style headers leave the byte count at zero. Many encoded files store the size of the
+        // decoded raster instead, so the runs are read up to the end of the file.
+        let dataLength = length and kind != ByteRle ? length : bytes.count - dataOffset
         if kind == ByteRle
         {
             // A three-byte run can account for at most 256 bytes of raster data.

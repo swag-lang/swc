@@ -27,7 +27,7 @@ impl Panel
                 return true
             }
 
-            .sendCommandEvent(ViewerCommands.Open, [Format.toString("--path=%", target).toString()])
+            sendDocumentLink(me, target, linkSection(url))
             return true
         }
 
@@ -41,6 +41,14 @@ impl Panel
         if target.isEmpty()
         {
             return false
+        }
+
+        // A folder without an index page is shown in Explorer.
+        let folder = Path.directoryName(target) orelse ""
+        if Path.fileName(target) == "index.html" and Directory.exists(folder)
+        {
+            .sendCommandEvent(ViewerCommands.Explore, [Format.toString("--path=%", folder).toString()])
+            return true
         }
 
         .reportMissing(target.toString())
@@ -108,12 +116,14 @@ impl Panel
 
     internal mtd handleHistoryKey(evt: *const KeyEvent)->bool
     {
+        // Without a page of its own left, the key returns to the document a link came from.
         let direction = Viewer.historyKeyDirection(evt)
-        if direction
+        if not direction or not .history.canGo(direction)
         {
-            .sendCommandEvent(direction < 0 ? "scope.html.back" : "scope.html.forward")
+            return false
         }
 
-        return direction != 0
+        .sendCommandEvent(direction < 0 ? "scope.html.back" : "scope.html.forward")
+        return true
     }
 }

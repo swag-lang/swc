@@ -30,6 +30,9 @@ impl History
     // Reports whether a return can be undone with [[Viewer.History.forward]].
     mtd const canGoForward()->bool => not .forwardVisits.isEmpty()
 
+    // Reports whether [[Viewer.History.back]], for a negative direction, or [[Viewer.History.forward]] has a place to show.
+    mtd const canGo(direction: s32)->bool => direction < 0 ? .canGoBack() : .canGoForward()
+
     // Records `current`, the place the reader is about to leave for a new one.
     //
     // A new jump starts a new branch: the places a return had left ahead are forgotten.

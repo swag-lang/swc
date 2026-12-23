@@ -1,5 +1,5 @@
 //! Format: Joint Photographic Experts Group (JPEG) decoder component.
-//! Supported: Sequential, progressive and lossless grayscale, YCbCr, directly sampled RGB, and CMYK or YCCK images.
+//! Supported: Sequential, progressive and lossless grayscale, YCbCr, RGB, and CMYK or YCCK images.
 //! Not supported: Arithmetic-coded lossless and hierarchical JPEG, and unsupported chroma sampling layouts.
 //! Role: This file owns marker parsing, component metadata, and top-level decoding.
 //
@@ -120,23 +120,24 @@ private
         M_APP0  = 0xE0
         M_APP15 = 0xEF
         M_JPG0  = 0xF0
+        M_SOF55 = 0xF7     // The frame of a JPEG-LS image.
         M_JPG13 = 0xFD
         M_COM   = 0xFE
         M_TEM   = 0x01
         M_ERROR = 0x100
     }
 
-    const ExtendOff: [16] s32 = [
+    const ExtendOff: [17] s32 = [
         0,
         (-1 << 1) + 1, (-1 << 2) + 1, (-1 << 3) + 1, (-1 << 4) + 1,
         (-1 << 5) + 1, (-1 << 6) + 1, (-1 << 7) + 1, (-1 << 8) + 1,
         (-1 << 9) + 1, (-1 << 10) + 1, (-1 << 11) + 1, (-1 << 12) + 1,
-        (-1 << 13) + 1, (-1 << 14) + 1, (-1 << 15) + 1]
+        (-1 << 13) + 1, (-1 << 14) + 1, (-1 << 15) + 1, (-1 << 16) + 1]
 
-    internal const ExtendTest: [16] s32 = [
+    internal const ExtendTest: [17] s32 = [
         0, 0x0001, 0x0002, 0x0004, 0x0008, 0x0010, 0x0020,
         0x0040, 0x0080, 0x0100, 0x0200, 0x0400, 0x0800,
-        0x1000, 0x2000, 0x4000]
+        0x1000, 0x2000, 0x4000, 0x8000]
 
     // Maps the wire zigzag order into the layout used by the first IDCT pass.
     internal const ZigzagToTransposed: [64] u32 = [

@@ -302,7 +302,15 @@ private impl BlockReader
             return .embedded
         }
 
-        return try .file.view(.offsets.read(index), .counts.read(index))
+        let offset = .offsets.read(index)
+        var count  = .counts.read(index)
+        if .compression == COMPRESSION_NONE
+        {
+            // Uncompressed rows have a known size, so a byte count can pass the end of the file.
+            count = Math.min(count, .file.bytes.count - Math.min(offset, .file.bytes.count))
+        }
+
+        return try .file.view(offset, count)
     }
 
     // Decodes a block that is a complete image and checks that it covers the visible area.
@@ -614,7 +622,10 @@ private impl BlockReader
         let pixelBytes  = storedBytes * channels
         scratch.interleaved.reserve(.blockWidth * area.height * pixelBytes)
         scratch.row.reserve(.blockWidth * storedBytes)
-        for plane in channels
+
+        // The planes of ignored extra samples can be missing.
+        let used = .samples.photometric == PHOTO_CMYK ? 4_u64 : cast(u64, .samples.channels)
+        for plane in used
         {
             let source = try .unpackBlock(index + plane * .blockCount(), rowBytes * area.storedRows, rowBytes * .blockHeight, area, ref scratch.decoded, scratch)
             for y in area.height

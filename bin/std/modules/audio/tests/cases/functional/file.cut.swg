@@ -5,14 +5,14 @@ using Swag, Core
 // Writes `bytes` as a file of the given extension and opens it.
 func openBytes(bytes: [..] const u8, extension: string)->SoundFile fail
 {
-    let path = audioTempPath("file-cut", extension)
+    let path = audioRunTempPath("file-cut", extension)
     try File.writeAllBytes(path, bytes)
     return try SoundFile.load(path, preloadData: false)
 }
 
 func closeBytes(extension: string)
 {
-    discard catch File.delete(audioTempPath("file-cut", extension))
+    discard catch File.delete(audioRunTempPath("file-cut", extension))
 }
 
 // Requires `cut` to play the first frames of `whole`, and nothing else.
@@ -23,7 +23,7 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
 
     let pcm      = expect audioDecodeSoundPcm16(cut)
     let expected = expect audioDecodeSoundPcm16(whole)
-    Swag.require(Slice.equals(pcm.toSlice(), expected[until frames * whole.numChannels()]), name)
+    Swag.require(Slice.equals(pcm.toSlice(), expected.toSlice()[until frames * whole.numChannels()]), name)
 }
 
 // Every format plays its complete packets or sample frames before the end of a file that is cut, and
@@ -62,7 +62,7 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
         requirePrefix(ref cut, ref whole, whole.sampleFrameCount() - lost, sound.name)
 
         let start = whole.isPacketStream() ? (expect whole.packet(0)).sourceOffset : whole.dataOffset
-        requireError(try openBytes(bytes[until start], extension), Errors.InvalidFormatError)
+        requireError(try openBytes(bytes.toSlice()[until start], extension), Errors.InvalidFormatError)
         requireError(try openBytes(bytes[until start + 1], extension), Errors.InvalidFormatError)
     }
 }

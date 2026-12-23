@@ -295,18 +295,11 @@ namespace
         if (safeDefaultValueRef.isInvalid())
             return false;
 
-        std::span<const std::byte> payloadBytes;
-        const ConstantValue&       safeDefaultValue = codeGen.cstMgr().get(safeDefaultValueRef);
-        if (safeDefaultValue.isStruct())
-            payloadBytes = safeDefaultValue.getStruct();
-        else if (safeDefaultValue.isArray())
-            payloadBytes = safeDefaultValue.getArray();
-        else
+        if (!codeGen.cstMgr().get(safeDefaultValueRef).isStructOrArray())
             return false;
 
-        MicroBuilder&  builder    = codeGen.builder();
         const MicroReg payloadReg = codeGen.nextVirtualIntRegister();
-        builder.emitLoadRegPtrReloc(payloadReg, reinterpret_cast<uint64_t>(payloadBytes.data()), safeDefaultValueRef);
+        CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payloadReg, safeDefaultValueRef);
         CodeGenMemoryHelpers::emitMemCopy(codeGen, dstReg, payloadReg, localSize);
         return true;
     }

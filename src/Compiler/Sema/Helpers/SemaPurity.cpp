@@ -295,14 +295,9 @@ namespace
                     return false;
             }
 
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, sema.ast());
-
+            const SmallVector<AstNodeRef> children = sema.ast().childrenOf(node);
             for (const AstNodeRef childRef : std::ranges::reverse_view(children))
-            {
-                if (childRef.isValid())
-                    toScan.push_back(childRef);
-            }
+                toScan.push_back(childRef);
         }
 
         return true;
@@ -345,7 +340,6 @@ namespace
     void collectLocals(Sema& sema, const SymbolFunction& fn, AstNodeRef rootRef, std::unordered_set<const SymbolVariable*>& out)
     {
         SmallVector<AstNodeRef> pending;
-        SmallVector<AstNodeRef> children;
         RefSet<AstNodeRef>      visited;
         pending.push_back(rootRef);
         while (!pending.empty())
@@ -357,10 +351,7 @@ namespace
             if (const SymbolVariable* var = localOf(sema, fn, ref))
                 out.insert(var);
 
-            children.clear();
-            sema.node(ref).collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef child : children)
-                pending.push_back(child);
+            sema.node(ref).collectChildrenFromAst(pending, sema.ast());
         }
     }
 
@@ -415,7 +406,6 @@ namespace
         std::unordered_set<const SymbolVariable*> returned;
         std::unordered_set<const SymbolVariable*> hidden;
         RefSet<AstNodeRef>                        visited;
-        SmallVector<AstNodeRef>                   children;
         bool                                      hasReturn = false;
 
         visits.push_back({bodyRef, K_NO_PARENT, false});
@@ -475,12 +465,8 @@ namespace
                     hidden.insert(&declView.sym()->cast<SymbolVariable>());
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef child : children)
+            for (const AstNodeRef child : sema.ast().childrenOf(node))
             {
-                if (child.isInvalid())
-                    continue;
                 visits.push_back({child, index, nested});
                 pending.push_back(static_cast<uint32_t>(visits.size() - 1));
             }
@@ -540,7 +526,6 @@ namespace
             }
 
             SmallVector<AstNodeRef> pending;
-            SmallVector<AstNodeRef> children;
             RefSet<AstNodeRef>      visited;
             pending.push_back(bodyRef);
 
@@ -571,13 +556,7 @@ namespace
                 if (!descend)
                     continue;
 
-                children.clear();
-                sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-                for (const AstNodeRef child : children)
-                {
-                    if (child.isValid())
-                        pending.push_back(child);
-                }
+                sema_.node(ref).collectChildrenFromAst(pending, sema_.ast());
             }
 
             return true;
@@ -654,11 +633,9 @@ namespace
             bool result  = !scanNode(ref, descend);
             if (!result && descend)
             {
-                SmallVector<AstNodeRef> children;
-                sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-                for (const AstNodeRef child : children)
+                for (const AstNodeRef child : sema_.ast().childrenOf(ref))
                 {
-                    if (child.isValid() && flags(child, depth + 1))
+                    if (flags(child, depth + 1))
                     {
                         result = true;
                         break;
@@ -701,26 +678,20 @@ namespace
 
         void visitChildren(AstNodeRef ref, bool address, uint32_t depth)
         {
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-            for (const AstNodeRef child : children)
-            {
-                if (child.isValid())
-                    visit(child, address, depth + 1);
-            }
+            for (const AstNodeRef child : sema_.ast().childrenOf(ref))
+                visit(child, address, depth + 1);
         }
 
         bool flagsInChildren(AstNodeRef ref)
         {
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
+            const SmallVector<AstNodeRef> children = sema_.ast().childrenOf(ref);
 
             // A single operand has no sibling its effect could precede: what it holds is ordered
             // inside it. The nodes that name a type run nothing and are no operand.
             uint32_t operands = 0;
             for (const AstNodeRef child : children)
             {
-                if (child.isValid() && !isTypeOperandNode(sema_.node(child).id()))
+                if (!isTypeOperandNode(sema_.node(child).id()))
                     ++operands;
             }
 
@@ -729,7 +700,7 @@ namespace
 
             for (const AstNodeRef child : children)
             {
-                if (child.isValid() && flags(child, 0))
+                if (flags(child, 0))
                     return true;
             }
             return false;
@@ -743,15 +714,9 @@ namespace
             const SymbolFunction* callee       = calledFunctionOf(ref, call.nodeExprRef);
             const bool            viaInterface = callee && callee->hasInterfaceMethodSlot();
 
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
             const AstNodeRef calleeRef = sema_.resolvedNodeRef(call.nodeExprRef);
-            for (const AstNodeRef child : children)
-            {
-                if (child.isInvalid())
-                    continue;
+            for (const AstNodeRef child : sema_.ast().childrenOf(ref))
                 visit(child, sema_.resolvedNodeRef(child) == calleeRef && !viaInterface, depth + 1);
-            }
         }
 
         static bool isBranchOfIf(int parentId)
@@ -768,9 +733,8 @@ namespace
             if (!node.is(AstNodeId::EmbeddedBlock))
                 return false;
 
-            SmallVector<AstNodeRef> statements;
-            node.collectChildrenFromAst(statements, sema_.ast());
-            return !statements.empty() && statements.back().isValid() && sema_.node(sema_.resolvedNodeRef(statements.back())).is(AstNodeId::ReturnStmt);
+            const SmallVector<AstNodeRef> statements = sema_.ast().childrenOf(node);
+            return !statements.empty() && sema_.node(sema_.resolvedNodeRef(statements.back())).is(AstNodeId::ReturnStmt);
         }
 
         // A conversion keeps the address of its operand when its result refers to the operand's
@@ -794,14 +758,8 @@ namespace
         // An argument, or the operand of a cast, that is not a scalar may be handed on by address.
         void visitArgumentLike(AstNodeRef ref, uint32_t depth)
         {
-            SmallVector<AstNodeRef> children;
-            sema_.node(ref).collectChildrenFromAst(children, sema_.ast());
-            for (const AstNodeRef child : children)
-            {
-                if (child.isInvalid())
-                    continue;
+            for (const AstNodeRef child : sema_.ast().childrenOf(ref))
                 visit(child, argUnsafe_ && !isScalarExpr(child), depth + 1);
-            }
         }
 
         // 'address' is set while visiting a chain of field accesses, indexes and parentheses that
@@ -1237,12 +1195,8 @@ namespace
                     const TypeInfo* self = storedTypeOf(ref);
                     if (!self || self->isStructOrAggregateStruct())
                         return false;
-                    SmallVector<AstNodeRef> children;
-                    node.collectChildrenFromAst(children, sema_.ast());
-                    for (const AstNodeRef child : children)
+                    for (const AstNodeRef child : sema_.ast().childrenOf(node))
                     {
-                        if (child.isInvalid())
-                            continue;
                         const TypeInfo* operand = storedTypeOf(child);
                         if (operand && operand->isStructOrAggregateStruct())
                             return false;
@@ -1441,9 +1395,7 @@ namespace
                         return false;
                     if (sema_.node(leftRef).is(AstNodeId::AssignList))
                     {
-                        SmallVector<AstNodeRef> targets;
-                        sema_.node(leftRef).collectChildrenFromAst(targets, sema_.ast());
-                        for (const AstNodeRef targetRef : targets)
+                        for (const AstNodeRef targetRef : sema_.ast().childrenOf(leftRef))
                         {
                             const AstNodeRef resolved = sema_.resolvedNodeRef(targetRef);
                             if (resolved.isInvalid() || (!sema_.node(resolved).is(AstNodeId::AssignIgnore) && !isOwnStorageTarget(resolved)))

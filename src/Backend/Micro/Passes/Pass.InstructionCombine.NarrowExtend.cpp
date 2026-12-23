@@ -257,11 +257,7 @@ namespace InstructionCombine
         narrowOps[2].opBits = MicroOpBits::B8;
         ctx.emitRewrite(sub.instRef, MicroInstrOpcode::OpBinaryRegReg, narrowOps);
 
-        MicroInstrOperand extendOps[4] = {};
-        extendOps[0]                   = ops[0];
-        extendOps[1]                   = ops[1];
-        extendOps[2].opBits            = copy ? MicroOpBits::B32 : ops[2].opBits;
-        extendOps[3].opBits            = MicroOpBits::B8;
+        const auto extendOps = MicroOperands::list(ops[0], ops[1], copy ? MicroOpBits::B32 : ops[2].opBits, MicroOpBits::B8);
         ctx.emitRewrite(ref, MicroInstrOpcode::LoadSignedExtRegReg, extendOps, copy);
         return true;
     }
@@ -1045,10 +1041,7 @@ namespace InstructionCombine
         if (value > getBitsMask(sourceBits) || !MicroPassHelpers::areCpuFlagsReadOnlyUnsigned(*ctx.storage, *ctx.operands, ref, ctx.builder) || !ctx.claimAll({ref, claims[0], claims[1]}))
             return false;
 
-        MicroInstrOperand narrow[3] = {ops[0], ops[1], ops[2]};
-        narrow[0].reg               = source;
-        narrow[1].opBits            = sourceBits;
-        narrow[2].valueU64          = value;
+        const auto narrow = MicroOperands::with<3>(ops, 0, source, 1, sourceBits, 2, value);
         ctx.emitRewrite(ref, MicroInstrOpcode::CmpRegImm, narrow);
         return true;
     }

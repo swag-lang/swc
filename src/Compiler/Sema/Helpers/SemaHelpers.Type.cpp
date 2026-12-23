@@ -873,8 +873,7 @@ Result SemaHelpers::tryMaterializeAggregateLiteralConstant(Sema& sema, const Ast
     if (!typeInfo.isAggregateArray() && !typeInfo.isAggregateStruct())
         return Result::Continue;
 
-    SmallVector<AstNodeRef> children;
-    sema.node(exprRef).collectChildrenFromAst(children, sema.ast());
+    const SmallVector<AstNodeRef> children = sema.ast().childrenOf(exprRef);
     if (children.empty())
         return Result::Continue;
 
@@ -883,9 +882,6 @@ Result SemaHelpers::tryMaterializeAggregateLiteralConstant(Sema& sema, const Ast
 
     for (const AstNodeRef childRef : children)
     {
-        if (childRef.isInvalid())
-            return Result::Continue;
-
         const SemaNodeView childView = sema.viewTypeConstant(childRef);
         if (childView.cstRef().isInvalid())
             return Result::Continue;

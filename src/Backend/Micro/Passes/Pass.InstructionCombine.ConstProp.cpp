@@ -556,10 +556,7 @@ namespace InstructionCombine
             return false;
 
         const MicroReg    constant = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
-        MicroInstrOperand load[3]  = {};
-        load[0].reg                = constant;
-        load[1].opBits             = MicroOpBits::B64;
-        load[2]                    = ops[3];
+        const auto        load            = MicroOperands::list(constant, MicroOpBits::B64, ops[3]);
         const auto op              = MicroOperands::regRegOp(ops[0].reg, constant, MicroOpBits::B64, ops[2].microOp);
         ctx.emitInsertBefore(ref, MicroInstrOpcode::LoadRegImm, load);
         ctx.emitRewrite(ref, MicroInstrOpcode::OpBinaryRegReg, op);
@@ -1542,8 +1539,7 @@ namespace InstructionCombine
             return true;
         }
 
-        MicroInstrOperand newOps[3] = {jumpOps[0], jumpOps[1], jumpOps[2]};
-        newOps[0].cpuCond           = MicroCond::Unconditional;
+        const auto newOps = MicroOperands::with<3>(jumpOps, 0, MicroCond::Unconditional);
         ctx.emitRewrite(jumpRef, MicroInstrOpcode::JumpCond, newOps);
         return true;
     }

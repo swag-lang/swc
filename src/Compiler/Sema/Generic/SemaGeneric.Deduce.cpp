@@ -35,7 +35,19 @@ namespace
         return AstNodeRef::invalid();
     }
 
-    Result deduceFromTypePattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef patternRef, TypeRef rawArgTypeRef, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode);
+    // One argument of a generic call, matched against the pattern its parameter declares.
+    struct Deduction
+    {
+        Sema&                                          sema;
+        std::span<const SemaGeneric::GenericParamDesc> params;
+        std::span<SemaGeneric::GenericResolvedArg>     resolvedArgs;
+        AstNodeRef                                     argExprRef;
+        uint32_t                                       callArgIndex;
+        CastFailure*                                   outFailure;
+        DeductionMode                                  mode;
+    };
+
+    Result deduceFromTypePattern(const Deduction& deduction, AstNodeRef patternRef, TypeRef rawArgTypeRef);
 
     void setGenericTypeDeductionFailure(Sema& sema, CastFailure& outFailure, IdentifierRef idRef, const SemaGeneric::GenericResolvedArg& previousArg, AstNodeRef currentArgRef, TypeRef newTypeRef)
     {
@@ -234,10 +246,7 @@ namespace
             return isMissingGenericParam(params, resolvedArgs, idRef);
         }
 
-        SmallVector<AstNodeRef> children;
-        patternNode.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(patternNode))
         {
             if (patternCanDeduceMissingGenericParam(sema, params, resolvedArgs, childRef))
                 return true;
@@ -258,9 +267,7 @@ namespace
             return std::ranges::any_of(params, [&](const SemaGeneric::GenericParamDesc& param) { return param.isErased() && param.idRef == idRef; });
         }
 
-        SmallVector<AstNodeRef> children;
-        typeNode.collectChildrenFromAst(children, sema.ast());
-        return std::ranges::any_of(children, [&](AstNodeRef childRef) { return typeMentionsErasedParam(sema, params, childRef); });
+        return std::ranges::any_of(sema.ast().childrenOf(typeNode), [&](AstNodeRef childRef) { return typeMentionsErasedParam(sema, params, childRef); });
     }
 
     // A callback written for a base of 'T' accepts every 'T': a pointer to 'T' is a pointer to
@@ -496,8 +503,38 @@ namespace
         return Result::Continue;
     }
 
-    Result deduceFromValuePattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef patternRef, ConstantRef cstRef, TypeRef typeRef, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    bool bindTypeParam(const Deduction& deduction, IdentifierRef idRef, TypeRef typeRef)
     {
+        return bindGenericTypeParamImpl(deduction.sema, deduction.params, deduction.resolvedArgs, idRef, deduction.argExprRef, deduction.callArgIndex, typeRef, deduction.outFailure, deduction.mode);
+    }
+
+    bool bindValueParam(const Deduction& deduction, IdentifierRef idRef, ConstantRef cstRef, TypeRef typeRef)
+    {
+        return bindGenericValueParamImpl(deduction.sema, deduction.params, deduction.resolvedArgs, idRef, deduction.argExprRef, deduction.callArgIndex, cstRef, typeRef, deduction.outFailure, deduction.mode);
+    }
+
+    // Deduce on a copy of the resolved arguments, kept only when the whole pattern matches. A
+    // mismatch stops this deduction without rejecting the overload, so it reports nothing.
+    template<typename T>
+    Result tryDeduction(const Deduction& deduction, const T& deduce)
+    {
+        SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
+        trialResolvedArgs.assign(deduction.resolvedArgs.begin(), deduction.resolvedArgs.end());
+
+        Deduction trial    = deduction;
+        trial.resolvedArgs = trialResolvedArgs.span();
+        trial.outFailure   = nullptr;
+
+        const Result result = deduce(trial);
+        if (result == Result::Continue)
+            std::ranges::copy(trialResolvedArgs, deduction.resolvedArgs.begin());
+
+        return result == Result::Error ? Result::Continue : result;
+    }
+
+    Result deduceFromValuePattern(const Deduction& deduction, AstNodeRef patternRef, ConstantRef cstRef, TypeRef typeRef)
+    {
+        Sema& sema = deduction.sema;
         if (patternRef.isInvalid() || !cstRef.isValid())
             return Result::Continue;
 
@@ -505,7 +542,7 @@ namespace
         if (const auto* ident = patternNode.safeCast<AstIdentifier>())
         {
             const IdentifierRef idRef = SemaHelpers::resolveIdentifier(sema, ident->codeRef());
-            if (!bindGenericValueParamImpl(sema, params, resolvedArgs, idRef, argExprRef, callArgIndex, cstRef, typeRef, outFailure, mode))
+            if (!bindValueParam(deduction, idRef, cstRef, typeRef))
                 return Result::Error;
 
             return Result::Continue;
@@ -612,16 +649,16 @@ namespace
         if (bodyRef.isInvalid())
             return;
 
-        SmallVector<AstNodeRef> fields;
-        sema.node(bodyRef).collectChildrenFromAst(fields, sema.ast());
+        const SmallVector<AstNodeRef> fields = sema.ast().childrenOf(bodyRef);
         outFields.reserve(fields.size());
 
         for (const AstNodeRef fieldRef : fields)
             appendFunctionParamDesc(sema, fieldRef, outFields);
     }
 
-    Result deduceFromAggregateStructPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, const AstNamedType& namedType, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromAggregateStructPattern(const Deduction& deduction, const AstNamedType& namedType, const TypeInfo& argType)
     {
+        Sema& sema = deduction.sema;
         if (!argType.isAggregateStruct())
             return Result::Continue;
 
@@ -662,7 +699,7 @@ namespace
             return Result::Continue;
 
         SmallVector<SemaGeneric::GenericResolvedArg> rootResolvedArgs(rootParams.size());
-        CastFailure                                  trialFailure{};
+        const Deduction                              rootDeduction{*rootSema, rootParams.span(), rootResolvedArgs.span(), deduction.argExprRef, deduction.callArgIndex, nullptr, deduction.mode};
 
         for (size_t i = 0; i < rootFields.size(); ++i)
         {
@@ -673,7 +710,7 @@ namespace
             if (actualFieldIndex == SIZE_MAX)
                 continue;
 
-            const Result fieldResult = deduceFromTypePattern(*rootSema, rootParams.span(), rootResolvedArgs.span(), rootFields[i].typeRef, actualAggregate.types[actualFieldIndex], argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
+            const Result fieldResult = deduceFromTypePattern(rootDeduction, rootFields[i].typeRef, actualAggregate.types[actualFieldIndex]);
             if (fieldResult == Result::Pause)
                 return Result::Pause;
 
@@ -681,36 +718,28 @@ namespace
                 return Result::Continue;
         }
 
-        SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
-        trialResolvedArgs.assign(resolvedArgs.begin(), resolvedArgs.end());
+        return tryDeduction(deduction, [&](const Deduction& trial) {
+            for (size_t i = 0; i < rootResolvedArgs.size(); ++i)
+            {
+                const auto& rootArg = rootResolvedArgs[i];
+                if (!rootArg.present)
+                    continue;
 
-        for (size_t i = 0; i < rootResolvedArgs.size(); ++i)
-        {
-            const auto& rootArg = rootResolvedArgs[i];
-            if (!rootArg.present)
-                continue;
+                if (rootParams[i].kind == SemaGeneric::GenericParamKind::Value && rootArg.cstRef.isValid())
+                    SWC_RESULT(deduceFromValuePattern(trial, patternArgs[i], rootArg.cstRef, rootArg.typeRef));
+                else if (rootArg.typeRef.isValid())
+                    SWC_RESULT(deduceFromTypePattern(trial, patternArgs[i], rootArg.typeRef));
+            }
 
-            auto result = Result::Continue;
-            if (rootParams[i].kind == SemaGeneric::GenericParamKind::Value && rootArg.cstRef.isValid())
-                result = deduceFromValuePattern(sema, params, trialResolvedArgs.span(), patternArgs[i], rootArg.cstRef, rootArg.typeRef, argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-            else if (rootArg.typeRef.isValid())
-                result = deduceFromTypePattern(sema, params, trialResolvedArgs.span(), patternArgs[i], rootArg.typeRef, argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-
-            if (result == Result::Pause)
-                return Result::Pause;
-
-            if (result == Result::Error)
-                return Result::Continue;
-        }
-
-        std::ranges::copy(trialResolvedArgs, resolvedArgs.begin());
-        return Result::Continue;
+            return Result::Continue;
+        });
     }
 
-    Result deduceFromStructPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, const AstNamedType& namedType, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromStructPattern(const Deduction& deduction, const AstNamedType& namedType, const TypeInfo& argType)
     {
+        Sema& sema = deduction.sema;
         if (argType.isAggregateStruct())
-            return deduceFromAggregateStructPattern(sema, params, resolvedArgs, namedType, argType, argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromAggregateStructPattern(deduction, namedType, argType);
 
         if (!argType.isStruct())
             return Result::Continue;
@@ -744,31 +773,22 @@ namespace
         if (patternArgs.size() != actualArgs.size())
             return Result::Continue;
 
-        SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
-        trialResolvedArgs.assign(resolvedArgs.begin(), resolvedArgs.end());
-        CastFailure trialFailure{};
+        return tryDeduction(deduction, [&](const Deduction& trial) {
+            for (size_t i = 0; i < actualArgs.size(); ++i)
+            {
+                if (actualArgs[i].typeRef.isValid())
+                    SWC_RESULT(deduceFromTypePattern(trial, patternArgs[i], actualArgs[i].typeRef));
+                else if (actualArgs[i].cstRef.isValid())
+                    SWC_RESULT(deduceFromValuePattern(trial, patternArgs[i], actualArgs[i].cstRef, actualArgs[i].typeRef));
+            }
 
-        for (size_t i = 0; i < actualArgs.size(); ++i)
-        {
-            auto result = Result::Continue;
-            if (actualArgs[i].typeRef.isValid())
-                result = deduceFromTypePattern(sema, params, trialResolvedArgs.span(), patternArgs[i], actualArgs[i].typeRef, argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-            else if (actualArgs[i].cstRef.isValid())
-                result = deduceFromValuePattern(sema, params, trialResolvedArgs.span(), patternArgs[i], actualArgs[i].cstRef, actualArgs[i].typeRef, argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-
-            if (result == Result::Pause)
-                return Result::Pause;
-
-            if (result == Result::Error)
-                return Result::Continue;
-        }
-
-        std::ranges::copy(trialResolvedArgs, resolvedArgs.begin());
-        return Result::Continue;
+            return Result::Continue;
+        });
     }
 
-    Result deduceFromFunctionPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, const AstLambdaType& lambdaType, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, const CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromFunctionPattern(const Deduction& deduction, const AstLambdaType& lambdaType, const TypeInfo& argType)
     {
+        Sema& sema = deduction.sema;
         if (!argType.isFunction())
             return Result::Continue;
 
@@ -781,36 +801,21 @@ namespace
         if (patternParams.size() != argParams.size())
             return Result::Continue;
 
-        SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
-        trialResolvedArgs.assign(resolvedArgs.begin(), resolvedArgs.end());
-        CastFailure trialFailure{};
+        return tryDeduction(deduction, [&](const Deduction& trial) {
+            for (size_t i = 0; i < patternParams.size(); ++i)
+            {
+                const AstLambdaParam& patternParam = sema.node(patternParams[i]).cast<AstLambdaParam>();
+                if (patternParam.nodeTypeRef.isInvalid())
+                    continue;
 
-        for (size_t i = 0; i < patternParams.size(); ++i)
-        {
-            const AstLambdaParam& patternParam = sema.node(patternParams[i]).cast<AstLambdaParam>();
-            if (patternParam.nodeTypeRef.isInvalid())
-                continue;
+                SWC_RESULT(deduceFromTypePattern(trial, patternParam.nodeTypeRef, argParams[i]->typeRef()));
+            }
 
-            const Result paramResult = deduceFromTypePattern(sema, params, trialResolvedArgs.span(), patternParam.nodeTypeRef, argParams[i]->typeRef(), argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-            if (paramResult == Result::Pause)
-                return Result::Pause;
+            if (lambdaType.nodeReturnTypeRef.isValid())
+                SWC_RESULT(deduceFromTypePattern(trial, lambdaType.nodeReturnTypeRef, argFunction.returnTypeRef()));
 
-            if (paramResult == Result::Error)
-                return Result::Continue;
-        }
-
-        if (lambdaType.nodeReturnTypeRef.isValid())
-        {
-            const Result returnResult = deduceFromTypePattern(sema, params, trialResolvedArgs.span(), lambdaType.nodeReturnTypeRef, argFunction.returnTypeRef(), argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-            if (returnResult == Result::Pause)
-                return Result::Pause;
-
-            if (returnResult == Result::Error)
-                return Result::Continue;
-        }
-
-        std::ranges::copy(trialResolvedArgs, resolvedArgs.begin());
-        return Result::Continue;
+            return Result::Continue;
+        });
     }
 
     void collectAnonymousAggregateFieldDescs(Sema& sema, AstNodeRef patternRef, SmallVector<SemaGeneric::GenericFunctionParamDesc>& outFields)
@@ -835,8 +840,9 @@ namespace
             appendFunctionParamDesc(sema, fieldRef, outFields);
     }
 
-    Result deduceFromAnonymousStructPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef patternRef, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromAnonymousStructPattern(const Deduction& deduction, AstNodeRef patternRef, const TypeInfo& argType)
     {
+        Sema&                                              sema = deduction.sema;
         SmallVector<SemaGeneric::GenericFunctionParamDesc> patternFields;
         collectAnonymousAggregateFieldDescs(sema, patternRef, patternFields);
         if (patternFields.empty())
@@ -844,31 +850,23 @@ namespace
 
         if (argType.isStruct())
         {
-            SWC_RESULT(sema.waitSemaCompleted(&argType, argExprRef));
+            SWC_RESULT(sema.waitSemaCompleted(&argType, deduction.argExprRef));
             const auto& actualFields = argType.payloadSymStruct().fields();
             if (patternFields.size() != actualFields.size())
                 return Result::Continue;
 
-            SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
-            trialResolvedArgs.assign(resolvedArgs.begin(), resolvedArgs.end());
-            CastFailure trialFailure{};
+            return tryDeduction(deduction, [&](const Deduction& trial) {
+                for (size_t i = 0; i < patternFields.size(); ++i)
+                {
+                    const SymbolVariable* actualField = actualFields[i];
+                    if (!actualField || patternFields[i].idRef != actualField->idRef() || patternFields[i].typeRef.isInvalid())
+                        return Result::Error;
 
-            for (size_t i = 0; i < patternFields.size(); ++i)
-            {
-                const SymbolVariable* actualField = actualFields[i];
-                if (!actualField || patternFields[i].idRef != actualField->idRef() || patternFields[i].typeRef.isInvalid())
-                    return Result::Continue;
+                    SWC_RESULT(deduceFromTypePattern(trial, patternFields[i].typeRef, actualField->typeRef()));
+                }
 
-                const Result fieldResult = deduceFromTypePattern(sema, params, trialResolvedArgs.span(), patternFields[i].typeRef, actualField->typeRef(), argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-                if (fieldResult == Result::Pause)
-                    return Result::Pause;
-
-                if (fieldResult == Result::Error)
-                    return Result::Continue;
-            }
-
-            std::ranges::copy(trialResolvedArgs, resolvedArgs.begin());
-            return Result::Continue;
+                return Result::Continue;
+            });
         }
 
         if (!argType.isAggregateStruct())
@@ -880,33 +878,26 @@ namespace
         if (!buildAggregateFieldOrder(patternFields.span(), actualAggregate, actualFieldOrder, allowPartial))
             return Result::Continue;
 
-        SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
-        trialResolvedArgs.assign(resolvedArgs.begin(), resolvedArgs.end());
-        CastFailure trialFailure{};
+        return tryDeduction(deduction, [&](const Deduction& trial) {
+            for (size_t i = 0; i < patternFields.size(); ++i)
+            {
+                if (patternFields[i].typeRef.isInvalid())
+                    return Result::Error;
 
-        for (size_t i = 0; i < patternFields.size(); ++i)
-        {
-            if (patternFields[i].typeRef.isInvalid())
-                return Result::Continue;
+                const size_t actualFieldIndex = actualFieldOrder[i];
+                if (actualFieldIndex == SIZE_MAX)
+                    continue;
 
-            const size_t actualFieldIndex = actualFieldOrder[i];
-            if (actualFieldIndex == SIZE_MAX)
-                continue;
+                SWC_RESULT(deduceFromTypePattern(trial, patternFields[i].typeRef, actualAggregate.types[actualFieldIndex]));
+            }
 
-            const Result fieldResult = deduceFromTypePattern(sema, params, trialResolvedArgs.span(), patternFields[i].typeRef, actualAggregate.types[actualFieldIndex], argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-            if (fieldResult == Result::Pause)
-                return Result::Pause;
-
-            if (fieldResult == Result::Error)
-                return Result::Continue;
-        }
-
-        std::ranges::copy(trialResolvedArgs, resolvedArgs.begin());
-        return Result::Continue;
+            return Result::Continue;
+        });
     }
 
-    bool tryDeduceAggregateArrayDimension(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef dimRef, size_t actualSize, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    bool tryDeduceAggregateArrayDimension(const Deduction& deduction, AstNodeRef dimRef, size_t actualSize)
     {
+        Sema& sema = deduction.sema;
         if (dimRef.isInvalid())
             return true;
 
@@ -915,7 +906,7 @@ namespace
         if (const auto* ident = dimNode.safeCast<AstIdentifier>())
         {
             const IdentifierRef idRef = SemaHelpers::resolveIdentifier(sema, ident->codeRef());
-            return bindGenericValueParamImpl(sema, params, resolvedArgs, idRef, argExprRef, callArgIndex, actualSizeRef, sema.cstMgr().get(actualSizeRef).typeRef(), outFailure, mode);
+            return bindValueParam(deduction, idRef, actualSizeRef, sema.cstMgr().get(actualSizeRef).typeRef());
         }
 
         const SemaNodeView dimView = sema.viewNodeTypeConstant(dimRef);
@@ -925,8 +916,9 @@ namespace
         return true;
     }
 
-    Result deduceFromAggregateArrayPatternRec(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, std::span<const AstNodeRef> dims, size_t dimIndex, AstNodeRef elemPatternRef, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromAggregateArrayPatternRec(const Deduction& deduction, std::span<const AstNodeRef> dims, size_t dimIndex, AstNodeRef elemPatternRef, const TypeInfo& argType)
     {
+        Sema& sema = deduction.sema;
         if (!argType.isAggregateArray())
             return Result::Error;
 
@@ -934,7 +926,7 @@ namespace
         if (aggregate.types.empty())
             return Result::Error;
 
-        if (dimIndex < dims.size() && !tryDeduceAggregateArrayDimension(sema, params, resolvedArgs, dims[dimIndex], aggregate.types.size(), argExprRef, callArgIndex, outFailure, mode))
+        if (dimIndex < dims.size() && !tryDeduceAggregateArrayDimension(deduction, dims[dimIndex], aggregate.types.size()))
             return Result::Error;
 
         const bool hasNestedDims     = dimIndex + 1 < dims.size();
@@ -953,7 +945,7 @@ namespace
             if (hasNestedDims)
             {
                 const TypeInfo& elemType     = sema.typeMgr().get(SemaGeneric::unwrapGenericDeductionType(sema.ctx(), elemTypeRef));
-                const Result    nestedResult = deduceFromAggregateArrayPatternRec(sema, params, resolvedArgs, dims, dimIndex + 1, elemPatternRef, elemType, argExprRef, callArgIndex, outFailure, mode);
+                const Result    nestedResult = deduceFromAggregateArrayPatternRec(deduction, dims, dimIndex + 1, elemPatternRef, elemType);
                 if (nestedResult != Result::Continue)
                     return nestedResult;
 
@@ -965,7 +957,7 @@ namespace
             if (directTypeBinding && previousTypeRef.isValid() && elemTypeRef == previousTypeRef)
                 continue;
 
-            const Result elemResult = deduceFromTypePattern(sema, params, resolvedArgs, elemPatternRef, elemTypeRef, argExprRef, callArgIndex, outFailure, mode);
+            const Result elemResult = deduceFromTypePattern(deduction, elemPatternRef, elemTypeRef);
             if (elemResult != Result::Continue)
                 return elemResult;
 
@@ -975,34 +967,25 @@ namespace
         return Result::Continue;
     }
 
-    Result deduceFromAggregateArrayElementsPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, std::span<const AstNodeRef> dims, AstNodeRef elemPatternRef, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, const CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromAggregateArrayElementsPattern(const Deduction& deduction, std::span<const AstNodeRef> dims, AstNodeRef elemPatternRef, const TypeInfo& argType)
     {
         if (!argType.isAggregateArray())
             return Result::Continue;
 
-        SmallVector<SemaGeneric::GenericResolvedArg> trialResolvedArgs;
-        trialResolvedArgs.assign(resolvedArgs.begin(), resolvedArgs.end());
-        CastFailure  trialFailure{};
-        const Result aggregateResult = deduceFromAggregateArrayPatternRec(sema, params, trialResolvedArgs.span(), dims, 0, elemPatternRef, argType, argExprRef, callArgIndex, outFailure ? &trialFailure : nullptr, mode);
-        if (aggregateResult == Result::Pause)
-            return Result::Pause;
-
-        if (aggregateResult != Result::Continue)
-            return Result::Continue;
-
-        std::ranges::copy(trialResolvedArgs, resolvedArgs.begin());
-        return Result::Continue;
+        return tryDeduction(deduction, [&](const Deduction& trial) { return deduceFromAggregateArrayPatternRec(trial, dims, 0, elemPatternRef, argType); });
     }
 
-    Result deduceFromAggregateArrayPattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, const AstArrayType& arrayType, const TypeInfo& argType, AstNodeRef argExprRef, uint32_t callArgIndex, const CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromAggregateArrayPattern(const Deduction& deduction, const AstArrayType& arrayType, const TypeInfo& argType)
     {
+        Sema&                   sema = deduction.sema;
         SmallVector<AstNodeRef> dims;
         sema.ast().appendNodes(dims, arrayType.spanDimensionsRef);
-        return deduceFromAggregateArrayElementsPattern(sema, params, resolvedArgs, dims.span(), arrayType.nodePointeeTypeRef, argType, argExprRef, callArgIndex, outFailure, mode);
+        return deduceFromAggregateArrayElementsPattern(deduction, dims.span(), arrayType.nodePointeeTypeRef, argType);
     }
 
-    Result deduceFromTypePattern(Sema& sema, std::span<const SemaGeneric::GenericParamDesc> params, std::span<SemaGeneric::GenericResolvedArg> resolvedArgs, AstNodeRef patternRef, TypeRef rawArgTypeRef, AstNodeRef argExprRef, uint32_t callArgIndex, CastFailure* outFailure, DeductionMode mode)
+    Result deduceFromTypePattern(const Deduction& deduction, AstNodeRef patternRef, TypeRef rawArgTypeRef)
     {
+        Sema& sema = deduction.sema;
         if (patternRef.isInvalid() || !rawArgTypeRef.isValid())
             return Result::Continue;
 
@@ -1012,7 +995,7 @@ namespace
         if (const auto* ident = patternNode.safeCast<AstIdentifier>())
         {
             const IdentifierRef idRef = SemaHelpers::resolveIdentifier(sema, ident->codeRef());
-            if (!bindGenericTypeParamImpl(sema, params, resolvedArgs, idRef, argExprRef, callArgIndex, rawArgTypeRef, outFailure, mode))
+            if (!bindTypeParam(deduction, idRef, rawArgTypeRef))
                 return Result::Error;
 
             return Result::Continue;
@@ -1025,7 +1008,7 @@ namespace
             if (const auto* ident = identNode.safeCast<AstIdentifier>())
             {
                 const IdentifierRef idRef = SemaHelpers::resolveIdentifier(sema, ident->codeRef());
-                if (!bindGenericTypeParamImpl(sema, params, resolvedArgs, idRef, argExprRef, callArgIndex, rawArgTypeRef, outFailure, mode))
+                if (!bindTypeParam(deduction, idRef, rawArgTypeRef))
                     return Result::Error;
 
                 return Result::Continue;
@@ -1037,28 +1020,26 @@ namespace
         const TaskContext& ctx        = sema.ctx();
 
         if (namedType)
-        {
-            return deduceFromStructPattern(sema, params, resolvedArgs, *namedType, argType, argExprRef, callArgIndex, outFailure, mode);
-        }
+            return deduceFromStructPattern(deduction, *namedType, argType);
 
         if (const auto* lambdaType = patternNode.safeCast<AstLambdaType>())
-            return deduceFromFunctionPattern(sema, params, resolvedArgs, *lambdaType, argType, argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromFunctionPattern(deduction, *lambdaType, argType);
 
         if (const auto* codeType = patternNode.safeCast<AstCodeType>())
         {
             if (!argType.isCodeBlock())
                 return Result::Continue;
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, codeType->nodeTypeRef, argType.payloadTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, codeType->nodeTypeRef, argType.payloadTypeRef());
         }
 
         if (patternNode.is(AstNodeId::AnonymousStructDecl) || patternNode.is(AstNodeId::AnonymousUnionDecl))
-            return deduceFromAnonymousStructPattern(sema, params, resolvedArgs, patternRef, argType, argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromAnonymousStructPattern(deduction, patternRef, argType);
 
         if (const auto* arrayType = patternNode.safeCast<AstArrayType>())
         {
             if (argType.isAggregateArray())
-                return deduceFromAggregateArrayPattern(sema, params, resolvedArgs, *arrayType, argType, argExprRef, callArgIndex, outFailure, mode);
+                return deduceFromAggregateArrayPattern(deduction, *arrayType, argType);
 
             if (!argType.isArray())
                 return Result::Continue;
@@ -1081,12 +1062,12 @@ namespace
                     {
                         const IdentifierRef idRef  = SemaHelpers::resolveIdentifier(sema, ident->codeRef());
                         const ConstantRef   cstRef = sema.cstMgr().addInt(ctx, actualDims[i]);
-                        if (!bindGenericValueParamImpl(sema, params, resolvedArgs, idRef, argExprRef, callArgIndex, cstRef, sema.cstMgr().get(cstRef).typeRef(), outFailure, mode))
+                        if (!bindValueParam(deduction, idRef, cstRef, sema.cstMgr().get(cstRef).typeRef()))
                             return Result::Error;
                     }
                 }
 
-                return deduceFromTypePattern(sema, params, resolvedArgs, arrayType->nodePointeeTypeRef, actualElemTypeRef, argExprRef, callArgIndex, outFailure, mode);
+                return deduceFromTypePattern(deduction, arrayType->nodePointeeTypeRef, actualElemTypeRef);
             }
 
             const auto& argDims = argType.payloadArrayDims();
@@ -1100,29 +1081,29 @@ namespace
                 {
                     const IdentifierRef idRef  = SemaHelpers::resolveIdentifier(sema, ident->codeRef());
                     const ConstantRef   cstRef = sema.cstMgr().addInt(ctx, argDims[i]);
-                    if (!bindGenericValueParamImpl(sema, params, resolvedArgs, idRef, argExprRef, callArgIndex, cstRef, sema.cstMgr().get(cstRef).typeRef(), outFailure, mode))
+                    if (!bindValueParam(deduction, idRef, cstRef, sema.cstMgr().get(cstRef).typeRef()))
                         return Result::Error;
                 }
             }
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, arrayType->nodePointeeTypeRef, argType.payloadArrayElemTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, arrayType->nodePointeeTypeRef, argType.payloadArrayElemTypeRef());
         }
 
         if (const auto* sliceType = patternNode.safeCast<AstSliceType>())
         {
             if (argType.isAggregateArray())
-                return deduceFromAggregateArrayElementsPattern(sema, params, resolvedArgs, {}, sliceType->nodePointeeTypeRef, argType, argExprRef, callArgIndex, outFailure, mode);
+                return deduceFromAggregateArrayElementsPattern(deduction, {}, sliceType->nodePointeeTypeRef, argType);
 
             if (argType.isArray())
-                return deduceFromTypePattern(sema, params, resolvedArgs, sliceType->nodePointeeTypeRef, sema.typeMgr().arrayElementTypeRef(argType), argExprRef, callArgIndex, outFailure, mode);
+                return deduceFromTypePattern(deduction, sliceType->nodePointeeTypeRef, sema.typeMgr().arrayElementTypeRef(argType));
 
             if (argType.isString())
-                return deduceFromTypePattern(sema, params, resolvedArgs, sliceType->nodePointeeTypeRef, sema.typeMgr().typeU8(), argExprRef, callArgIndex, outFailure, mode);
+                return deduceFromTypePattern(deduction, sliceType->nodePointeeTypeRef, sema.typeMgr().typeU8());
 
             if (!argType.isSlice())
                 return Result::Continue;
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, sliceType->nodePointeeTypeRef, argType.payloadTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, sliceType->nodePointeeTypeRef, argType.payloadTypeRef());
         }
 
         if (const auto* moveRefType = patternNode.safeCast<AstMoveRefType>())
@@ -1130,7 +1111,7 @@ namespace
             if (!argType.isMoveReference())
                 return Result::Continue;
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, moveRefType->nodePointeeTypeRef, argType.payloadTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, moveRefType->nodePointeeTypeRef, argType.payloadTypeRef());
         }
 
         if (const auto* valuePtrType = patternNode.safeCast<AstValuePointerType>())
@@ -1138,7 +1119,7 @@ namespace
             if (!argType.isAnyPointer())
                 return Result::Continue;
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, valuePtrType->nodePointeeTypeRef, argType.payloadTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, valuePtrType->nodePointeeTypeRef, argType.payloadTypeRef());
         }
 
         if (const auto* blockPtrType = patternNode.safeCast<AstBlockPointerType>())
@@ -1146,18 +1127,18 @@ namespace
             if (!argType.isAnyPointer())
                 return Result::Continue;
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, blockPtrType->nodePointeeTypeRef, argType.payloadTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, blockPtrType->nodePointeeTypeRef, argType.payloadTypeRef());
         }
 
         if (const auto* qualifiedType = patternNode.safeCast<AstQualifiedType>())
-            return deduceFromTypePattern(sema, params, resolvedArgs, qualifiedType->nodeTypeRef, rawArgTypeRef, argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, qualifiedType->nodeTypeRef, rawArgTypeRef);
 
         if (const auto* variadicType = patternNode.safeCast<AstTypedVariadicType>())
         {
             if (!argType.isTypedVariadic())
                 return Result::Continue;
 
-            return deduceFromTypePattern(sema, params, resolvedArgs, variadicType->nodeTypeRef, argType.payloadTypeRef(), argExprRef, callArgIndex, outFailure, mode);
+            return deduceFromTypePattern(deduction, variadicType->nodeTypeRef, argType.payloadTypeRef());
         }
 
         return Result::Continue;
@@ -1557,7 +1538,7 @@ namespace SemaGeneric
                 return Result::Continue;
             }
 
-            const Result paramResult = deduceFromTypePattern(*declSema, genericParams, ioResolvedArgs.span(), patternRef, argTypeRef, valueArgRef, entry.callArgIndex, outFailure, DeductionMode::Normal);
+            const Result paramResult = deduceFromTypePattern({*declSema, genericParams, ioResolvedArgs.span(), valueArgRef, entry.callArgIndex, outFailure, DeductionMode::Normal}, patternRef, argTypeRef);
             setDeducedDiagAst(ioResolvedArgs.span(), sema.ast());
             if (paramResult == Result::Pause)
                 return Result::Pause;
@@ -1586,7 +1567,7 @@ namespace SemaGeneric
                     if (!argTypeRef.isValid())
                         return Result::Continue;
 
-                    const Result variadicResult = deduceFromTypePattern(*declSema, genericParams, ioResolvedArgs.span(), patternRef, argTypeRef, valueArgRef, entry.callArgIndex, outFailure, DeductionMode::Normal);
+                    const Result variadicResult = deduceFromTypePattern({*declSema, genericParams, ioResolvedArgs.span(), valueArgRef, entry.callArgIndex, outFailure, DeductionMode::Normal}, patternRef, argTypeRef);
                     setDeducedDiagAst(ioResolvedArgs.span(), sema.ast());
                     if (variadicResult == Result::Pause)
                         return Result::Pause;
@@ -1624,7 +1605,7 @@ namespace SemaGeneric
             if (!defaultTypeRef.isValid())
                 continue;
 
-            const Result defaultResult = deduceFromTypePattern(*declSema, genericParams, ioResolvedArgs.span(), params[i].typeRef, defaultTypeRef, defaultRef, UINT32_MAX, outFailure, DeductionMode::MissingOnly);
+            const Result defaultResult = deduceFromTypePattern({*declSema, genericParams, ioResolvedArgs.span(), defaultRef, UINT32_MAX, outFailure, DeductionMode::MissingOnly}, params[i].typeRef, defaultTypeRef);
             setDeducedDiagAst(ioResolvedArgs.span(), declSema->ast());
             if (defaultResult == Result::Pause)
                 return Result::Pause;

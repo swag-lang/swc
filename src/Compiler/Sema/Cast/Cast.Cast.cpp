@@ -1629,8 +1629,7 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
 
     if (srcType.isReference())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         const auto      srcPointeeTypeRef = srcType.payloadTypeRef();
         const TypeInfo& srcPointeeType    = typeMgr.get(srcPointeeTypeRef);
@@ -1662,8 +1661,7 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (srcType.isNullable() && !castRequest.flags.has(CastFlagsE::UfcsArgument))
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         if (srcType.payloadTypeRef() == dstPointeeTypeRef)
             return Result::Continue;
@@ -1708,9 +1706,7 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (!receiverMatches)
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        const bool sourceIsConst = srcType.isConst() || castRequest.flags.has(CastFlagsE::ConstSource) || castRequest.isConstantFolding();
-        if (sourceIsConst && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(castRequest.readsConstStorage(srcType) || castRequest.isConstantFolding(), dstType, srcTypeRef, dstTypeRef));
 
         if (castRequest.materializeConstantResult())
         {
@@ -1815,15 +1811,13 @@ Result Cast::castAllowed(Sema& sema, CastRequest& castRequest, TypeRef srcTypeRe
     auto res = Result::Error;
     if (srcType.isAny() && dstType.isAny())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         res = castIdentity(sema, castRequest, srcTypeRef, dstTypeRef);
     }
     else if (dstType.isAny())
     {
-        if (srcType.isConst() && !dstType.isConst() && !castRequest.flags.has(CastFlagsE::UnConst))
-            return castRequest.fail(DiagnosticId::sema_err_cannot_cast_const, srcTypeRef, dstTypeRef);
+        SWC_RESULT(castRequest.checkConstKept(srcType.isConst(), dstType, srcTypeRef, dstTypeRef));
 
         res = castToAny(sema, castRequest, srcTypeRef, dstTypeRef);
     }

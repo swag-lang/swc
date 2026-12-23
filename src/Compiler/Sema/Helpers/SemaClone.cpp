@@ -100,9 +100,7 @@ namespace
         if (node.is(AstNodeId::AutoMemberAccessExpr))
             return true;
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
             if (containsAutoMemberAccess(sema, childRef))
                 return true;
@@ -366,9 +364,7 @@ namespace
         if (node.is(AstNodeId::Identifier))
             outIdentifiers.push_back(sema.idMgr().addIdentifier(sema.ctx(), node.codeRef()));
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sourceAst);
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sourceAst.childrenOf(node))
             collectSourceIdentifierUses(sema, sourceAst, childRef, outIdentifiers);
     }
 

@@ -189,6 +189,11 @@ namespace PostRaPeephole
         return ctx.encoder && ctx.encoder->queryConformanceIssue(issue, inst, ops);
     }
 
+    bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const std::span<const MicroInstrOperand> ops)
+    {
+        return hasConformanceIssue(ctx, inst, ops.data());
+    }
+
     bool hasConformanceIssue(const Context& ctx, const MicroInstrOpcode op, const std::span<const MicroInstrOperand> ops)
     {
         MicroInstr inst;

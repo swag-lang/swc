@@ -839,11 +839,8 @@ namespace
 
     SemaEscapeInfo childrenEscapeInfo(Sema& sema, const AstNode& node, uint32_t& budget)
     {
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
         SemaEscapeInfo result;
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             result = mergeEscapeInfo(sema, result, expressionEscapeInfoRec(sema, childRef, budget));
 
         return result;
@@ -864,11 +861,8 @@ namespace
 
         // Only returned values flow out of an expansion. Receiver homes, local
         // initializers and expressions used for side effects do not all escape with it.
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
         SemaEscapeInfo result;
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             result = mergeEscapeInfo(sema, result, inlineReturnEscapeInfo(sema, childRef, budget));
 
         return result;
@@ -3979,7 +3973,6 @@ namespace
         const SourceCodeRange assignmentRange = sema.node(assignmentRef).codeRange(sema.ctx());
 
         SmallVector<AstNodeRef> worklist{bodyRef};
-        SmallVector<AstNodeRef> children;
         uint32_t                budget = 8192;
         while (!worklist.empty() && budget--)
         {
@@ -4004,10 +3997,7 @@ namespace
                     return false;
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef child : children)
-                worklist.push_back(child);
+            node.collectChildrenFromAst(worklist, sema.ast());
         }
 
         return budget != 0;
@@ -4026,18 +4016,6 @@ namespace
         return arms.size();
     }
 
-    inline void appendValidChildren(Sema& sema, const AstNode& node, SmallVector<AstNodeRef>& children, SmallVector<AstNodeRef>& worklist)
-    {
-        children.clear();
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
-        {
-            if (childRef.isValid())
-                worklist.push_back(childRef);
-        }
-    }
-
     // Diagnostic codeRangeWithChildren stays on one line. To find a block's full
     // extent, inspect the furthest token carried by any descendant.
     SourceCodeRange subtreeRange(Sema& sema, AstNodeRef nodeRef)
@@ -4050,7 +4028,6 @@ namespace
         uint32_t last  = result.offset + result.len;
 
         SmallVector<AstNodeRef> worklist;
-        SmallVector<AstNodeRef> children;
         worklist.push_back(nodeRef);
 
         uint32_t budget = 8192;
@@ -4070,7 +4047,7 @@ namespace
                 last  = std::max(last, range.offset + range.len);
             }
 
-            appendValidChildren(sema, node, children, worklist);
+            node.collectChildrenFromAst(worklist, sema.ast());
         }
 
         result.offset = first;
@@ -4097,7 +4074,6 @@ namespace
         const SourceCodeRange declarationRange = viewVar.codeRange(sema.ctx());
 
         SmallVector<AstNodeRef> worklist;
-        SmallVector<AstNodeRef> children;
         worklist.push_back(bodyRef);
 
         uint32_t budget = 8192;
@@ -4117,7 +4093,7 @@ namespace
                     outLoops.push_back({nodeRef, range});
             }
 
-            appendValidChildren(sema, node, children, worklist);
+            node.collectChildrenFromAst(worklist, sema.ast());
         }
 
         // The innermost loop takes its back edge first.
@@ -4153,12 +4129,9 @@ namespace
 
         if (node.is(AstNodeId::SwitchStmt))
         {
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, sema.ast());
-
-            for (const AstNodeRef childRef : children)
+            for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             {
-                if (childRef.isValid() && sema.node(childRef).is(AstNodeId::SwitchCaseStmt))
+                if (sema.node(childRef).is(AstNodeId::SwitchCaseStmt))
                     addArm(childRef);
             }
         }
@@ -4178,7 +4151,6 @@ namespace
         worklist.push_back({bodyRef, false});
 
         uint32_t                     budget = 8192;
-        SmallVector<AstNodeRef>      children;
         SmallVector<SourceCodeRange> arms;
 
         while (!worklist.empty() && budget != 0)
@@ -4203,13 +4175,8 @@ namespace
             }
 
             const bool insideLoop = pending.insideLoop || isLoopStatement(node);
-            children.clear();
-            node.collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef childRef : children)
-            {
-                if (childRef.isValid())
-                    worklist.push_back({childRef, insideLoop});
-            }
+            for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+                worklist.push_back({childRef, insideLoop});
         }
 
         return false;
@@ -4226,7 +4193,6 @@ namespace
 
         uint32_t budget = 8192;
 
-        SmallVector<AstNodeRef>      children;
         SmallVector<SourceCodeRange> arms;
 
         SourceCodeRange innermostLoop;
@@ -4255,7 +4221,7 @@ namespace
                 }
             }
 
-            appendValidChildren(sema, node, children, worklist);
+            node.collectChildrenFromAst(worklist, sema.ast());
         }
 
         // A continue only makes the view safe when the targeted loop rebuilds it. A
@@ -4281,12 +4247,10 @@ namespace
                 if (!sourceRangeContains(armRange, mutationRange) || sourceRangeContains(armRange, readRange))
                     continue;
 
-                AstNodeRef              armRef = AstNodeRef::invalid();
-                SmallVector<AstNodeRef> branchChildren;
-                sema.node(nodeRef).collectChildrenFromAst(branchChildren, sema.ast());
-                for (const AstNodeRef childRef : branchChildren)
+                AstNodeRef armRef = AstNodeRef::invalid();
+                for (const AstNodeRef childRef : sema.ast().childrenOf(nodeRef))
                 {
-                    if (childRef.isValid() && sourceRangeContains(armRange, subtreeRange(sema, childRef)))
+                    if (sourceRangeContains(armRange, subtreeRange(sema, childRef)))
                     {
                         armRef = childRef;
                         break;
@@ -4296,13 +4260,8 @@ namespace
                 if (armRef.isInvalid())
                     continue;
 
-                SmallVector<AstNodeRef> statements;
-                sema.node(armRef).collectChildrenFromAst(statements, sema.ast());
-                for (const AstNodeRef statementRef : statements)
+                for (const AstNodeRef statementRef : sema.ast().childrenOf(armRef))
                 {
-                    if (statementRef.isInvalid())
-                        continue;
-
                     const SourceCodeRange statementRange = subtreeRange(sema, statementRef);
                     if (statementRange.srcView != mutationRange.srcView || statementRange.offset <= mutationRange.offset)
                         continue;
@@ -4320,7 +4279,7 @@ namespace
                 }
             }
 
-            appendValidChildren(sema, sema.node(nodeRef), children, worklist);
+            sema.node(nodeRef).collectChildrenFromAst(worklist, sema.ast());
         }
 
         return false;
@@ -4377,8 +4336,6 @@ namespace
         worklist.push_back({bodyRef, AstNodeRef::invalid()});
 
         uint32_t budget = 16384;
-
-        SmallVector<AstNodeRef> children;
 
         while (!worklist.empty() && budget != 0)
         {
@@ -4447,13 +4404,8 @@ namespace
                 }
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef childRef : children)
-            {
-                if (childRef.isValid())
-                    worklist.push_back({childRef, nodeRef});
-            }
+            for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+                worklist.push_back({childRef, nodeRef});
         }
 
         if (found.empty())
@@ -4575,8 +4527,7 @@ namespace
         SmallVector<AstNodeRef> worklist;
         worklist.push_back(declRef);
 
-        uint32_t                budget = 8192;
-        SmallVector<AstNodeRef> children;
+        uint32_t budget = 8192;
 
         while (!worklist.empty() && budget != 0)
         {
@@ -4593,7 +4544,7 @@ namespace
                 !setContextInstallsFrameStorage(sema, sema.ast().nthNode(node.cast<AstIntrinsicCallExpr>().spanChildrenRef, 0)))
                 return true;
 
-            appendValidChildren(sema, node, children, worklist);
+            node.collectChildrenFromAst(worklist, sema.ast());
         }
 
         return false;
@@ -4619,8 +4570,7 @@ namespace
         SmallVector<Pending> worklist;
         worklist.push_back({bodyRef, false});
 
-        uint32_t                budget = 8192;
-        SmallVector<AstNodeRef> children;
+        uint32_t budget = 8192;
 
         while (!worklist.empty() && budget != 0)
         {
@@ -4641,15 +4591,10 @@ namespace
                     return true;
             }
 
-            children.clear();
-            node.collectChildrenFromAst(children, sema.ast());
             const bool insideNestedBreakable = pending.insideNestedBreakable ||
                                                (nodeRef != bodyRef && (isLoopStatement(node) || node.is(AstNodeId::SwitchStmt)));
-            for (const AstNodeRef childRef : children)
-            {
-                if (childRef.isValid())
-                    worklist.push_back({childRef, insideNestedBreakable});
-            }
+            for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+                worklist.push_back({childRef, insideNestedBreakable});
         }
 
         return false;
@@ -4940,10 +4885,7 @@ namespace
                 if (live && lowersToRuntimeCall(ref))
                     return false;
 
-                SmallVector<AstNodeRef> children;
-                node.collectChildrenFromAst(children, sema_->ast());
-                for (const AstNodeRef child : children)
-                    pending.push_back(child);
+                node.collectChildrenFromAst(pending, sema_->ast());
             }
 
             return valid_;
@@ -5024,9 +4966,7 @@ namespace
                 return;
             }
 
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, sema_->ast());
-            for (const AstNodeRef child : children)
+            for (const AstNodeRef child : sema_->ast().childrenOf(node))
                 expression(child, state, callArgument);
         }
 
@@ -5053,9 +4993,7 @@ namespace
         {
             const size_t first = defers_.size();
 
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, sema_->ast());
-            for (const AstNodeRef child : children)
+            for (const AstNodeRef child : sema_->ast().childrenOf(node))
             {
                 if (state.reachable && valid_)
                     walk(child, state);

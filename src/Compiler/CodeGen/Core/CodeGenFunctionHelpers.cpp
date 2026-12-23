@@ -925,10 +925,9 @@ namespace
         {
             // Construction already identified the live relocations. A raw byte round trip
             // would lose that inventory and reinterpret inactive union alternatives.
-            const auto payload = value.isStruct() ? value.getStruct() : value.getArray();
-            SWC_ASSERT(payload.size() == size);
+            SWC_ASSERT(value.getStructOrArray().size() == size);
             const MicroReg payloadReg = codeGen.nextVirtualIntRegister();
-            codeGen.builder().emitLoadRegPtrReloc(payloadReg, reinterpret_cast<uint64_t>(payload.data()), valueRef);
+            CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payloadReg, valueRef);
             CodeGenMemoryHelpers::emitMemCopy(codeGen, dstAddressReg, payloadReg, size);
             return Result::Continue;
         }

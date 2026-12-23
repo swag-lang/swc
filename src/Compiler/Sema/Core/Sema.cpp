@@ -116,10 +116,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             cleanupUnvisitedDeclarations(sema, childRef, excludedByCondition);
     }
 

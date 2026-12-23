@@ -313,17 +313,12 @@ namespace
             const SymbolFunction* childCurrentFn = inlineBindingValidationFunction(sema, nodeRef, currentFn);
             if (childCurrentFn != &currentFn)
             {
-                SmallVector<AstNodeRef> children;
-                node.collectChildrenFromAst(children, sema.ast());
-                for (const AstNodeRef childRef : children)
+                for (const AstNodeRef childRef : sema.ast().childrenOf(node))
                     SWC_RESULT(validateInlineBindingOuterScopeVariables(sema, *childCurrentFn, childRef, visited));
                 continue;
             }
 
-            SmallVector<AstNodeRef> children;
-            node.collectChildrenFromAst(children, sema.ast());
-            for (const AstNodeRef childRef : children)
-                pending.push_back(childRef);
+            node.collectChildrenFromAst(pending, sema.ast());
         }
 
         return Result::Continue;
@@ -1247,9 +1242,7 @@ namespace
 
         // Resolve the remaining identifiers even after a match: compiler-unique names can
         // be allocated by that resolution, and their order must stay unchanged.
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             checkInlineLocalIdentifierUses(sema, childRef, localIdentifiers, found);
     }
 
@@ -1501,9 +1494,7 @@ namespace
         if (node.is(AstNodeId::CallExpr) || node.is(AstNodeId::IntrinsicCallExpr))
             return true;
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
             if (inlineBindingExprCalls(sema, childRef))
                 return true;
@@ -1564,9 +1555,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
             if (inlineBindingCarriesFlowProvenNonNull(sema, childRef))
                 return true;
@@ -1780,9 +1769,7 @@ namespace
         if (symbol && symbol->isVariable() && SemaTagged::ownerUnion(symbol->cast<SymbolVariable>()))
             return true;
 
-        SmallVector<AstNodeRef> children;
-        sema.node(nodeRef).collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(nodeRef))
         {
             if (inlineBindingDependsOnNarrowFact(sema, childRef))
                 return true;
@@ -1896,9 +1883,7 @@ namespace
                 break;
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             collectInlineArgumentReads(sema, childRef, outReads);
     }
 
@@ -2523,9 +2508,7 @@ namespace
 
         sema.setInlinePayload(nodeRef, inlinePayload);
 
-        SmallVector<AstNodeRef> children;
-        sema.node(nodeRef).collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(nodeRef))
             setInlinePayloadRecursive(sema, childRef, inlinePayload);
     }
 
@@ -2551,9 +2534,7 @@ namespace
         if (node.is(AstNodeId::CompilerCodeBlock) || node.is(AstNodeId::CompilerCodeExpr))
             return;
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
             collectInlineLocalFunctionDecls(sema, childRef, outFunctionRefs);
     }
 
@@ -3540,8 +3521,7 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
 
     if (isOrdinaryInline)
     {
-        SmallVector<AstNodeRef> rootChildren;
-        sema.node(inlineRootRef).collectChildrenFromAst(rootChildren, sema.ast());
+        const SmallVector<AstNodeRef> rootChildren = sema.ast().childrenOf(inlineRootRef);
         if (materializedBindings.size() < rootChildren.size())
             inlinePayload->narrowFactsBodyStartRef = rootChildren[materializedBindings.size()];
     }

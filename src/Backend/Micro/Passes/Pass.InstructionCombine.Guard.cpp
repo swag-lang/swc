@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.InstructionCombine.Internal.h"
@@ -196,9 +197,8 @@ namespace InstructionCombine
                 return false;
             // The join is entered by the guard's jump, and by the report falling into it
             // unless the report ends in a trap.
-            const auto  addressTaken = cfg.addressTakenLabelIndices();
             const auto& incoming     = cfg.predecessors(joinIndex);
-            if (incoming.empty() || incoming.size() > 2 || std::ranges::find(addressTaken, joinIndex) != addressTaken.end())
+            if (incoming.empty() || incoming.size() > 2 || cfg.isAddressTaken(joinIndex))
                 return false;
             const uint32_t jumpIndex = incoming[0] == joinIndex - 1 ? incoming.back() : incoming[0];
             if (jumpIndex >= joinIndex - 1 || (incoming.size() == 2 && incoming[0] != joinIndex - 1 && incoming[1] != joinIndex - 1))
@@ -230,8 +230,7 @@ namespace InstructionCombine
         if (!ctx.claimAll({jumpRef}))
             return false;
 
-        MicroInstrOperand newOps[3] = {jumpOps[0], jumpOps[1], jumpOps[2]};
-        newOps[0].cpuCond           = MicroCond::Unconditional;
+        const auto newOps = MicroOperands::with<3>(jumpOps, 0, MicroCond::Unconditional);
         ctx.emitRewrite(jumpRef, MicroInstrOpcode::JumpCond, newOps);
         return true;
     }
@@ -503,8 +502,7 @@ namespace InstructionCombine
         if (!proven || !ctx.claimAll({jumpRef}))
             return false;
 
-        MicroInstrOperand newOps[3] = {jumpOps[0], jumpOps[1], jumpOps[2]};
-        newOps[0].cpuCond           = MicroCond::Unconditional;
+        const auto newOps = MicroOperands::with<3>(jumpOps, 0, MicroCond::Unconditional);
         ctx.emitRewrite(jumpRef, MicroInstrOpcode::JumpCond, newOps);
         return true;
     }

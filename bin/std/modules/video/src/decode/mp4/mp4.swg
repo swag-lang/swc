@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC, HE-AAC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, HE-AAC, AC-3, or MPEG Layers II and III.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, or DNxHD video, AAC-LC, HE-AAC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes/DNxHD, and audio codecs other than AAC-LC, HE-AAC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -81,6 +81,9 @@ const HevcCodecIds: [4] u32 = [
     fourCc('h'_u32, 'e'_u32, 'v'_u32, '1'_u32),
     fourCc('d'_u32, 'v'_u32, 'h'_u32, '1'_u32),
     fourCc('d'_u32, 'v'_u32, 'h'_u32, 'e'_u32)]
+
+// Avid stores both generations of its codec as a track of plain frames.
+const DnxhdCodecIds = [fourCc('A'_u32, 'V'_u32, 'd'_u32, 'n'_u32), fourCc('A'_u32, 'V'_u32, 'd'_u32, 'h'_u32)]
 
 // QuickTime names MPEG video in the sample entry, which then holds no setup headers.
 const Mpeg2CodecIds: [4] u32 = [
@@ -266,6 +269,7 @@ struct Track
     isVp9:             bool
     isAv1:             bool
     isProRes:          bool
+    isDnxhd:           bool
     isAac:             bool
     isHeAac:           bool     // AAC that rebuilds its upper bands.
     isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
@@ -296,7 +300,7 @@ private impl Track
 {
     // Whether the track carries a coded picture stream this module decodes across access units,
     // as opposed to the still images a Motion JPEG track stores.
-    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isMpeg4 or .isProRes
+    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isMpeg4 or .isProRes or .isDnxhd
 
     // Which coded picture format the track names, once it is known to carry one.
     internal mtd const pictureKind()->PictureKind
@@ -309,6 +313,7 @@ private impl Track
         case .isMpeg2:  return PictureKind.Mpeg2
         case .isMpeg4:  return PictureKind.Mpeg4
         case .isProRes: return PictureKind.ProRes
+        case .isDnxhd:  return PictureKind.Dnxhd
         default:        return PictureKind.Avc
         }
     }
@@ -392,12 +397,13 @@ private func readMpeg2Setup(source: *ByteSource, samples: [..] const SampleEntry
     config.resize(Mpeg2.setupHeaders(config.toSlice()).count)
 }
 
-// Takes the header of the first frame of a ProRes track, which alone states its geometry in full.
-private func readProResSetup(source: *ByteSource, samples: [..] const SampleEntry, config: *Array!{u8}) fail
+// Takes the header of the first frame of a ProRes or DNxHD track, which alone states its geometry in
+// full. `maxSize` bytes hold it.
+func readFrameSetup(source: *ByteSource, samples: [..] const SampleEntry, maxSize: u64, config: *Array!{u8}) fail
 {
     if samples.count
     {
-        config.resize(Math.min(samples[0].size, ProRes.MaxSetupSize))
+        config.resize(Math.min(samples[0].size, maxSize))
         try source.seek(samples[0].offset)
         try source.readExact(config.toSlice())
     }
@@ -1633,6 +1639,7 @@ impl Track
         .isJpeg   = Slice.contains(JpegCodecIds, .codec)
         .isMpeg2  = Slice.contains(Mpeg2CodecIds, .codec)
         .isProRes = ProRes.codecName(.codec) != null
+        .isDnxhd  = Slice.contains(DnxhdCodecIds, .codec)
         if .codec == Mpeg4VisualId
         {
             let objectType = try .parseMpeg4VisualDescription(source, entry)
@@ -1642,7 +1649,7 @@ impl Track
             .isMpeg4 = objectType == Mpeg4VisualObjectType and .videoConfig.count != 0
         }
 
-        if .isJpeg or .isMpeg2 or .isMpeg4 or .isProRes
+        if .isJpeg or .isMpeg2 or .isMpeg4 or .isProRes or .isDnxhd
         {
             try .parseStillSampleProperties(source, entry)
         }
@@ -3047,6 +3054,7 @@ impl IDecoder for Decoder
             case layout.track.isAvc:    .info.codecName = "H.264 / AVC"
             case layout.track.isJpeg:   .info.codecName = "Motion JPEG"
             case layout.track.isProRes: .info.codecName = unwrap ProRes.codecName(layout.track.codec)
+            case layout.track.isDnxhd:  .info.codecName = "Avid DNxHD"
             default: .info.codecName = "MPEG-4 Part 2"
             }
 
@@ -3097,7 +3105,11 @@ impl IDecoder for Decoder
                 }
                 else if layout.track.isProRes
                 {
-                    try readProResSetup(source, samples.toSlice(), ref layout.track.videoConfig)
+                    try readFrameSetup(source, samples.toSlice(), ProRes.MaxSetupSize, ref layout.track.videoConfig)
+                }
+                else if layout.track.isDnxhd
+                {
+                    try readFrameSetup(source, samples.toSlice(), Dnxhd.MaxSetupSize, ref layout.track.videoConfig)
                 }
                 else if (layout.track.isAvc or layout.track.isHevc) and samples.count
                 {
@@ -3111,6 +3123,10 @@ impl IDecoder for Decoder
                 if layout.track.isMpeg2
                 {
                     .info.codecName = Mpeg2.codecName(.video.mpeg2.decoder.sequence.isMpeg1)
+                }
+                else if layout.track.isDnxhd
+                {
+                    .info.codecName = .video.dnxhd.codecName()
                 }
 
                 if layout.track.isAvc

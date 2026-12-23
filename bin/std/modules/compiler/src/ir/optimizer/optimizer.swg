@@ -90,6 +90,7 @@ internal impl Optimizer
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
+        .graph.forgetValues()
         .separateArguments(function)
         if level == .Full
         {
@@ -366,6 +367,7 @@ internal impl Optimizer
 
     mtd numberValues(module: *IrModule, function: *IrFunction)
     {
+        .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
         .numbers.run(module, function, ref .graph, ref .webs.definitions)

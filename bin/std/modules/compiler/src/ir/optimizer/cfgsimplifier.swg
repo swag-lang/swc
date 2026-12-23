@@ -33,6 +33,11 @@ impl CfgSimplifier
     // Simplifies `function`, and tells whether anything changed.
     mtd run(function: *IrFunction)->bool
     {
+        if function.blocks.count == 1 and successorsOf(function.terminatorOf(0)).count == 0
+        {
+            return false
+        }
+
         let threaded = .threadJumps(function)
         .countPredecessors(function)
         .findChains(function)

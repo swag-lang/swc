@@ -98,13 +98,11 @@ private impl DeadCodeEliminator
     mtd findDefinitions(function: *IrFunction)
     {
         // Every entry of the last two arrays is written before it is read.
-        let count = cast(u32, function.code.count)
+        let count = function.code.count
         reset(ref .firstDefinition, function.values.count, NoValue)
         reset(ref .isRead, function.values.count, false)
-        .nextDefinition.clear()
-        .isLive.clear()
-        discard .nextDefinition.emplaceAddress(count)
-        discard .isLive.emplaceAddress(count)
+        discard emplace(ref .nextDefinition, count)
+        discard emplace(ref .isLive, count)
         for ref inst, i in function.code
         {
             if writesValue(inst)

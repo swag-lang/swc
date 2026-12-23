@@ -231,7 +231,7 @@ a saturating sum, 'Swag.vecSumAbsDiff' sums groups of eight absolute byte differ
 toward zero, 'Swag.vecGather' loads four 's32' values through four '_u32' indices,
 and 'Swag.vecPermute' permutes bytes through a dynamic table. NaN and
 values outside the 's32' range become 's32.Min'. 'Swag.min',
-'Swag.max', 'Swag.abs', 'Swag.sqrt', 'Swag.mulAdd', 'Swag.floor', 'Swag.ceil' and 'Swag.trunc' also accept
+'Swag.max', 'Swag.abs', 'Swag.sqrt', 'Swag.mulAdd', 'Swag.fusedMulAdd', 'Swag.floor', 'Swag.ceil' and 'Swag.trunc' also accept
 vectors and compute per lane. Integer 'Swag.abs' wraps the minimum lane value back
 to itself, like unary minus, while a float lane clears its sign bit, so a NaN
 stays that NaN and a negative zero becomes a positive one.

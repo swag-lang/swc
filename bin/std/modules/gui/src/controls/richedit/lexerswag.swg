@@ -168,7 +168,7 @@ impl RichEditLexerSwag
             "Swag.ror", "Swag.min", "Swag.max", "Swag.sqrt", "Swag.sin", "Swag.cos", "Swag.tan",
             "Swag.sinh", "Swag.cosh", "Swag.tanh", "Swag.asin", "Swag.acos", "Swag.atan", "Swag.atan2",
             "Swag.log", "Swag.log2", "Swag.log10", "Swag.floor", "Swag.ceil", "Swag.trunc", "Swag.round",
-            "Swag.abs", "Swag.exp", "Swag.exp2", "Swag.pow", "Swag.mulAdd", "Swag.mulWide", "Swag.memcpy",
+            "Swag.abs", "Swag.exp", "Swag.exp2", "Swag.pow", "Swag.mulAdd", "Swag.fusedMulAdd", "Swag.mulWide", "Swag.memcpy",
             "Swag.memmove", "Swag.memset", "Swag.memcmp", "Swag.prefetch", "Swag.__x64CpuId",
             "Swag.__x64ReadXcr0", "Swag.atomicAdd", "Swag.atomicAnd", "Swag.atomicOr", "Swag.atomicXor",
             "Swag.atomicExchange", "Swag.atomicCompareExchange", "Swag.atomicLoad", "Swag.atomicStore",

@@ -1,7 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 
 #foreignlib("c")
-#foreignlib("m")
 
 // GNU/Linux x86-64 runtime bootstrap. These declarations cannot depend on std/core.
 namespace __LinuxRT
@@ -381,90 +380,4 @@ impl MutexRW
 {
     mtd lock()   => __hostLockExclusive(ref .v)
     mtd unlock() => __hostUnlockExclusive(ref .v)
-}
-
-// HOSTED MATH
-
-namespace __LinuxRT
-{
-    #[Swag.Foreign(module: "libm.so.6", link: "m", callconv: Swag.CallConv.C)]
-    {
-        func sinf(val: f32)->f32
-        func cosf(val: f32)->f32
-        func tanf(val: f32)->f32
-        func sinhf(val: f32)->f32
-        func coshf(val: f32)->f32
-        func tanhf(val: f32)->f32
-        func asinf(val: f32)->f32
-        func acosf(val: f32)->f32
-        func atanf(val: f32)->f32
-        func logf(val: f32)->f32
-        func log2f(val: f32)->f32
-        func log10f(val: f32)->f32
-        func expf(val: f32)->f32
-        func exp2f(val: f32)->f32
-
-        func sin(val: f64)->f64
-        func cos(val: f64)->f64
-        func tan(val: f64)->f64
-        func sinh(val: f64)->f64
-        func cosh(val: f64)->f64
-        func tanh(val: f64)->f64
-        func asin(val: f64)->f64
-        func acos(val: f64)->f64
-        func atan(val: f64)->f64
-        func log(val: f64)->f64
-        func log2(val: f64)->f64
-        func log10(val: f64)->f64
-        func exp(val: f64)->f64
-        func exp2(val: f64)->f64
-
-        func powf(val1, val2: f32)->f32
-        func atan2f(val1, val2: f32)->f32
-        func pow(val1, val2: f64)->f64
-        func atan2(val1, val2: f64)->f64
-    }
-}
-
-// INTRINSIC WRAPPERS
-
-{
-    func sin(value: f32)->f32 => __LinuxRT.sinf(value)
-    func sin(value: f64)->f64 => __LinuxRT.sin(value)
-    func cos(value: f32)->f32 => __LinuxRT.cosf(value)
-    func cos(value: f64)->f64 => __LinuxRT.cos(value)
-    func tan(value: f32)->f32 => __LinuxRT.tanf(value)
-    func tan(value: f64)->f64 => __LinuxRT.tan(value)
-
-    func sinh(value: f32)->f32 => __LinuxRT.sinhf(value)
-    func sinh(value: f64)->f64 => __LinuxRT.sinh(value)
-    func cosh(value: f32)->f32 => __LinuxRT.coshf(value)
-    func cosh(value: f64)->f64 => __LinuxRT.cosh(value)
-    func tanh(value: f32)->f32 => __LinuxRT.tanhf(value)
-    func tanh(value: f64)->f64 => __LinuxRT.tanh(value)
-
-    func asin(value: f32)->f32 => __LinuxRT.asinf(value)
-    func asin(value: f64)->f64 => __LinuxRT.asin(value)
-    func acos(value: f32)->f32 => __LinuxRT.acosf(value)
-    func acos(value: f64)->f64 => __LinuxRT.acos(value)
-    func atan(value: f32)->f32 => __LinuxRT.atanf(value)
-    func atan(value: f64)->f64 => __LinuxRT.atan(value)
-
-    func log(value: f32)->f32   => __LinuxRT.logf(value)
-    func log(value: f64)->f64   => __LinuxRT.log(value)
-    func log2(value: f32)->f32  => __LinuxRT.log2f(value)
-    func log2(value: f64)->f64  => __LinuxRT.log2(value)
-    func log10(value: f32)->f32 => __LinuxRT.log10f(value)
-    func log10(value: f64)->f64 => __LinuxRT.log10(value)
-
-    func exp(value: f32)->f32  => __LinuxRT.expf(value)
-    func exp(value: f64)->f64  => __LinuxRT.exp(value)
-    func exp2(value: f32)->f32 => __LinuxRT.exp2f(value)
-    func exp2(value: f64)->f64 => __LinuxRT.exp2(value)
-
-    func pow(value1, value2: f32)->f32 => __LinuxRT.powf(value1, value2)
-    func pow(value1, value2: f64)->f64 => __LinuxRT.pow(value1, value2)
-
-    func atan2(value1, value2: f32)->f32 => __LinuxRT.atan2f(value1, value2)
-    func atan2(value1, value2: f64)->f64 => __LinuxRT.atan2(value1, value2)
 }

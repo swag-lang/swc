@@ -256,6 +256,13 @@ func atomicStore(addr: *u64, value: u64)
     func mulAdd(val1, val2, val3: f32)->f32
     func mulAdd(val1, val2, val3: f64)->f64
 
+    // Returns '(val1 * val2) + val3', rounded once.
+    //
+    // The product is exact, whatever the build configuration. `fusedMulAdd(a, b, -(a * b))` is the rounding
+    // error of `a * b`.
+    func fusedMulAdd(val1, val2, val3: f32)->f32
+    func fusedMulAdd(val1, val2, val3: f64)->f64
+
     // Rounds toward minus infinity.
     func floor(value: f32)->f32
     func floor(value: f64)->f64
@@ -409,6 +416,12 @@ func atomicStore(addr: *u64, value: u64)
     func mulAdd(val1, val2, val3: #simd [8] f32)->#simd [8] f32
     func mulAdd(val1, val2, val3: #simd [2] f64)->#simd [2] f64
     func mulAdd(val1, val2, val3: #simd [4] f64)->#simd [4] f64
+
+    // Element-wise '(val1 * val2) + val3', rounded once.
+    func fusedMulAdd(val1, val2, val3: #simd [4] f32)->#simd [4] f32
+    func fusedMulAdd(val1, val2, val3: #simd [8] f32)->#simd [8] f32
+    func fusedMulAdd(val1, val2, val3: #simd [2] f64)->#simd [2] f64
+    func fusedMulAdd(val1, val2, val3: #simd [4] f64)->#simd [4] f64
 
     // Element-wise float rounding. There is no packed round-away-from-zero.
     func floor(value: #simd [4] f32)->#simd [4] f32

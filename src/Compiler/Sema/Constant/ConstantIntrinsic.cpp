@@ -9,6 +9,7 @@
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Helpers/SemaJIT.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Type/TypeGen.h"
@@ -101,6 +102,20 @@ namespace
         const ConstantRef cstRef = sema.cstMgr().addConstant(sema.ctx(), cv);
         sema.setConstant(callRef, cstRef);
         return Result::Continue;
+    }
+
+    // Evaluates a math function of the runtime on constant arguments, by running it: a constant
+    // then has the bits the same call computes at run time, whatever the C++ library of the host.
+    // 'estimate' is the value of that library, which only tells whether the result is finite.
+    Result foldRuntimeMathCall(Sema& sema, SymbolFunction& selectedFn, std::span<const ResolvedCallArgument> resolvedArgs, const double estimate)
+    {
+        const AstNodeRef callRef   = sema.curNodeRef();
+        const TypeInfo&  storageTy = SemaHelpers::aliasEnumType(sema, sema.viewType(callRef));
+        const bool       finite    = storageTy.isFloat() && storageTy.payloadFloatBits() == 32 ? std::isfinite(static_cast<float>(estimate)) : std::isfinite(estimate);
+        if (!finite)
+            return Result::Continue;
+
+        return SemaJIT::tryRunConstCall(sema, selectedFn, callRef, resolvedArgs);
     }
 
     // Swag.vecSplat folds a scalar by repeating lane bytes, producing the same packed
@@ -493,7 +508,7 @@ Result ConstantIntrinsic::tryConstantFoldCallBeforeParameterCasts(Sema& sema, co
     return Result::Continue;
 }
 
-Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, const SymbolFunction& selectedFn, std::span<AstNodeRef> args)
+Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, SymbolFunction& selectedFn, std::span<AstNodeRef> args, std::span<const ResolvedCallArgument> resolvedArgs)
 {
     const TokenId intrinsicId = selectedFn.intrinsicId();
 
@@ -623,7 +638,12 @@ Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, const SymbolFunction& 
             if (foldStatus != Math::FoldStatus::Ok)
                 return raiseIntrinsicFoldError(sema, selectedFn, args[0], foldStatus);
 
-            return makeFloatResult(sema, sema.curNodeRef(), foldedValue);
+            // Rounding is one instruction, with one possible result.
+            if (intrinsicId == TokenId::IntrinsicFloor || intrinsicId == TokenId::IntrinsicCeil ||
+                intrinsicId == TokenId::IntrinsicTrunc || intrinsicId == TokenId::IntrinsicRound)
+                return makeFloatResult(sema, sema.curNodeRef(), foldedValue);
+
+            return foldRuntimeMathCall(sema, selectedFn, resolvedArgs, foldedValue);
         }
 
         case TokenId::IntrinsicATan2:
@@ -639,7 +659,7 @@ Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, const SymbolFunction& 
             if (foldStatus != Math::FoldStatus::Ok)
                 return raiseIntrinsicFoldError(sema, selectedFn, args[0], foldStatus);
 
-            return makeFloatResult(sema, sema.curNodeRef(), foldedValue);
+            return foldRuntimeMathCall(sema, selectedFn, resolvedArgs, foldedValue);
         }
 
         case TokenId::IntrinsicPow:
@@ -655,10 +675,11 @@ Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, const SymbolFunction& 
             if (foldStatus != Math::FoldStatus::Ok)
                 return raiseIntrinsicFoldError(sema, selectedFn, args[0], foldStatus, args[1]);
 
-            return makeFloatResult(sema, sema.curNodeRef(), foldedValue);
+            return foldRuntimeMathCall(sema, selectedFn, resolvedArgs, foldedValue);
         }
 
         case TokenId::IntrinsicMulAdd:
+        case TokenId::IntrinsicFusedMulAdd:
         {
             SWC_ASSERT(args.size() == 3);
 
@@ -667,7 +688,8 @@ Result ConstantIntrinsic::tryConstantFoldCall(Sema& sema, const SymbolFunction& 
                 return Result::Continue;
 
             ApFloat                foldedValue;
-            const Math::FoldStatus foldStatus = Math::foldIntrinsicTernaryFloat(foldedValue, a, b, c, Math::FoldIntrinsicTernaryFloatOp::MulAdd);
+            const auto             foldOp     = intrinsicId == TokenId::IntrinsicMulAdd ? Math::FoldIntrinsicTernaryFloatOp::MulAdd : Math::FoldIntrinsicTernaryFloatOp::FusedMulAdd;
+            const Math::FoldStatus foldStatus = Math::foldIntrinsicTernaryFloat(foldedValue, a, b, c, foldOp);
             if (foldStatus != Math::FoldStatus::Ok)
                 return raiseIntrinsicFoldError(sema, selectedFn, args[0], foldStatus);
 

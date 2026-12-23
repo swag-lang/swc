@@ -1713,7 +1713,7 @@ namespace
             if constexpr (std::is_same_v<T, AstIntrinsicCallExpr>)
                 SWC_RESULT(applyAliasPreservingIntrinsicResultType(sema, node, args));
 
-            SWC_RESULT(ConstantIntrinsic::tryConstantFoldCall(sema, calledFn, args));
+            SWC_RESULT(ConstantIntrinsic::tryConstantFoldCall(sema, calledFn, args, resolvedArgs.span()));
         }
         else
         {

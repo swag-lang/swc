@@ -637,6 +637,12 @@ namespace
 
         if (idRef == idMgr.predefined(IdentifierManager::PredefinedName::Optimize))
             return collectOptimizeLevel(sema, args, outAttributes);
+        if (idRef == idMgr.predefined(IdentifierManager::PredefinedName::StrictFloat))
+        {
+            outAttributes.strictFloat = true;
+            return Result::Continue;
+        }
+
         if (idRef == idMgr.predefined(IdentifierManager::PredefinedName::PrintMicro))
             return collectPrintOptions(sema, args, outAttributes.printMicroPassOptions, "pre-emit");
         if (idRef == idMgr.predefined(IdentifierManager::PredefinedName::PrintAst))

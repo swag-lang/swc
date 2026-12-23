@@ -256,25 +256,6 @@ products.
 - Done when: the same timer lifecycle and periodic/cancellation tests run over Windows and
   the chosen second backend without duplicating scheduling policy.
 
-### platform.portability.031 — Decide deliberately whether Swag should ship its own libm
-
-- Evidence: the transcendental intrinsics (`Swag.sin` … `Swag.pow`) call UCRT at runtime, and
-  compile-time folding uses the compiler host's C++ math library. A hosted Linux target can
-  call the platform libm instead. A handwritten library is not a prerequisite for Linux:
-  these operations have no scalar x64 instruction, and a production implementation must
-  handle huge-argument reduction, subnormals, infinities, NaNs, signed zero, every `pow`
-  corner, bounded error, and competitive speed.
-- Next: decide whether any product goal requires an owned libm: freestanding builds,
-  bit-reproducible math across hosts, independence from platform libm quality, or a specified
-  accuracy/performance tradeoff. If one does, port a proven, permissively licensed corpus. State
-  the `f32`/`f64` error and special-value contract, test `f32` exhaustively and `f64` with
-  differential and adversarial vectors, benchmark against each system libm, and make constant
-  folding use the same semantics. Keep hardware lowerings for `sqrt`, rounding, abs, min/max,
-  FMA, bit operations, and atomics.
-- Done when: the hosted Linux ABI can ship without an owned libm, and any owned-libm goal has
-  recorded reasons, semantics, provenance, and acceptance tests.
-- Related: platform.portability.001
-
 ### platform.portability.032 — Validate Linux process ownership and lifecycle
 
 - Evidence: Linux uses `posix_spawnp` with owned argv/environment values and native file

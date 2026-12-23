@@ -21,6 +21,7 @@ The root contains the command runner and its host helpers. Other tools are group
 | `std/gui/` | Regenerate GUI theme rasters and compressed font resources. |
 | `std/net/` | Run Linux HTTP integration tests with isolated loopback fixtures. |
 | `std/prism/` | Bake Prism shaders, fit lighting tables, and prepare model fixtures. |
+| `std/math/` | Generate the tables and the test vectors of the runtime math functions, and compare them with MPFR and the C library. |
 | `std/ogl/` | Generate the OpenGL extension entry points of Pixel from their signature list. |
 | `std/vulkan/` | Generate the Vulkan bindings of Prism from the pinned Khronos registry. |
 | `apps/` | Prepare application assets and run application-specific checks. |

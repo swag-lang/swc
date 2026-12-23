@@ -1009,7 +1009,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     let name  = program.names.get(id)
     let local = id != 0 ? body.findLocal(id) : 0_u32
     var token = local != 0 ? body.locals[local - 1].token : NoToken
-    if target.flags & .Let
+    if target.flags & .Let and not (target.flags & .Temporary)
     {
         body.report(.SemaErrAssignToLet, node, {"sym", name})
         if token != NoToken

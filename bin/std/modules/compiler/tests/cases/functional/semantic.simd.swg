@@ -175,3 +175,11 @@ truetrue
            4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"""
     expectMessages(source, expected)
 }
+
+// Refuses to write in the vector that one constant fills, which no variable holds.
+#test
+{
+    expectMessages(
+        "#main { Swag.vecSplat(1_s32) = Swag.vecSplat(2_s32) }",
+        "1:14 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first")
+}

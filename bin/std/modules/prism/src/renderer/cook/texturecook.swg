@@ -653,7 +653,7 @@ internal impl ImageStreaming
 {
     // Requests what an image without levels reads first: the lookup of its cooked pack when it may
     // have one, its whole file otherwise.
-    mtd beginCooked(image: *StreamedImage)
+    mtd beginCooked(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
     {
         if not image.cook.enabled
         {
@@ -661,17 +661,17 @@ internal impl ImageStreaming
             return
         }
 
-        .requestCookLookup(image, false)
+        .requestCookLookup(image, false, stamps)
     }
 
     // Hashes the file unless the source index knows it, then looks for the selected pack.
-    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool)
+    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool, stamps: maybe *Cook.SourceStamps = null)
     {
         image.stage   = .Header
         image.looking = true
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
-        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture)
+        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture, stamps: stamps)
     }
 
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base

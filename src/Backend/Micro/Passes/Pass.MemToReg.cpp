@@ -46,14 +46,10 @@ namespace
         uint32_t nextIndex = std::max<uint32_t>(1, context.builder->nextVirtualIntRegIndexHint());
         for (const MicroInstr& inst : storage.view())
         {
-            const MicroInstrOperand* ops = inst.ops(operands);
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : inst.regOperands(operands))
             {
-                if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualInt() && ops[i].reg.index() < MicroReg::K_MAX_INDEX)
-                    nextIndex = std::max(nextIndex, ops[i].reg.index() + 1);
+                if (operand.reg.isVirtualInt() && operand.reg.index() < MicroReg::K_MAX_INDEX)
+                    nextIndex = std::max(nextIndex, operand.reg.index() + 1);
             }
         }
         return nextIndex;
@@ -161,10 +157,9 @@ namespace
             const MicroInstrOperand* ops  = inst->ops(operands);
             if (!ops)
                 continue;
-            const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg == reg)
+                if (operand.writes() && operand.reg == reg)
                     return inst->op == MicroInstrOpcode::ClearReg && ops[0].reg == reg;
             }
         }
@@ -385,10 +380,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
             if (!ops)
                 continue;
-            const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(it->op, ops))
             {
-                if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg == stackPointer)
+                if (operand.writes() && operand.reg == stackPointer)
                 {
                     spMoved = true;
                     break;
@@ -521,13 +515,12 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
             const MicroInstrOperand* ops = it->ops(operands);
             if (!ops)
                 continue;
-            const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(it->op, ops))
             {
-                if (modes[i] != MicroInstrRegMode::Def && modes[i] != MicroInstrRegMode::UseDef)
+                if (!operand.writes())
                     continue;
 
-                const MicroReg reg = ops[i].reg;
+                const MicroReg reg = operand.reg;
                 if (!reg.isVirtualInt())
                     continue;
 
@@ -962,12 +955,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         // Any tracked register appearing anywhere other than as the base of a
         // recognized scalar access is an escape the scalar analysis cannot
         // explain: poison the variable it points into.
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if (modes[i] == MicroInstrRegMode::None)
-                continue;
-            const MicroReg reg = ops[i].reg;
+            const MicroReg reg = operand.reg;
             if (!reg.isValid() || reg.isNoBase() ||
                 !(isTracked(reg) || reg == stackPointer))
                 continue;
@@ -1420,8 +1410,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     const MicroInstr* inst = ref.isValid() ? storage.ptr(ref) : nullptr;
                     if (!inst || steps >= MicroOptimizationLimits::MemToReg::K_MAX_PENDING)
                         break;
-                    const MicroInstrDef&     info = MicroInstr::info(inst->op);
-                    const MicroInstrOperand* ops  = inst->ops(operands);
+                    const MicroInstrOperand* ops = inst->ops(operands);
                     if (MicroPassHelpers::endsStraightLine(*inst))
                         break;
 
@@ -1446,14 +1435,10 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                         }
                     }
 
-                    if (ops)
+                    for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                     {
-                        const auto modes = info.resolvedRegModes(ops);
-                        for (size_t i = 0; i < modes.size(); ++i)
-                        {
-                            if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
-                                redefined.push_back(ops[i].reg);
-                        }
+                        if (operand.writes())
+                            redefined.push_back(operand.reg);
                     }
                     if (covered != 0xFFFF)
                         ref = storage.findPreviousInstructionRef(ref);
@@ -2752,15 +2737,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     uint32_t nextVirtualFloatRegIndex = 1;
     for (const MicroInstr& inst : storage.view())
     {
-        const MicroInstrOperand* ops = inst.ops(operands);
-        if (!ops)
-            continue;
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : inst.regOperands(operands))
         {
-            if (modes[i] == MicroInstrRegMode::None)
-                continue;
-            const MicroReg reg = ops[i].reg;
+            const MicroReg reg = operand.reg;
             if (!reg.isValid() || reg.isNoBase() || reg.index() >= MicroReg::K_MAX_INDEX)
                 continue;
             if (reg.isVirtualInt())

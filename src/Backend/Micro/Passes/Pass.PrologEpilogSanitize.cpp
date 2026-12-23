@@ -493,13 +493,11 @@ namespace
                 for (const MicroReg reg : useDef.defs)
                     markUsed(reg);
             }
-            else if (ops)
+            else
             {
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
                 {
-                    if (modes[i] != MicroInstrRegMode::None)
-                        markUsed(ops[i].reg);
+                    markUsed(operand.reg);
                 }
             }
         }
@@ -877,17 +875,16 @@ namespace
                 continue;
 
             const MicroInstrDef&        info  = MicroInstr::info(inst.op);
-            const auto                  modes = info.resolvedRegModes(ops);
             MicroPassHelpers::AmcLayout amcLayout;
             const bool                  amc         = MicroPassHelpers::amcLayoutFor(amcLayout, inst.op);
             const bool                  memForm     = info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands);
             const uint8_t               baseIndex   = amc ? amcLayout.baseIdx : info.memBaseOperandIndex;
             const uint8_t               offsetIndex = amc ? amcLayout.addIdx : info.memOffsetOperandIndex;
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
             {
-                if (modes[i] == MicroInstrRegMode::None || ops[i].reg != stackPointer)
+                if (operand.reg != stackPointer)
                     continue;
-                if (modes[i] != MicroInstrRegMode::Use || (!amc && !memForm) || i != baseIndex)
+                if (operand.mode != MicroInstrRegMode::Use || (!amc && !memForm) || operand.index != baseIndex)
                     return false;
 
                 const uint64_t offset = ops[offsetIndex].valueU64;
@@ -2512,10 +2509,9 @@ bool MicroPrologEpilogSanitizePass::unaddressedFrameRetainedSize(const MicroPass
 
         if (!ops)
             continue;
-        const auto modes = info.resolvedRegModes(ops);
-        for (size_t i = 0; i < modes.size(); ++i)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if (modes[i] != MicroInstrRegMode::None && ops[i].reg == stackPointer)
+            if (operand.reg == stackPointer)
                 return false;
         }
     }

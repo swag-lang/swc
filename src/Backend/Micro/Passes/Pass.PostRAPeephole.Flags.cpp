@@ -215,11 +215,9 @@ namespace PostRaPeephole
                 (copy->op != MicroInstrOpcode::LoadRegMem && copy->op != MicroInstrOpcode::LoadAmcRegMem) ||
                 middleOps[0].reg != addOps[1].reg)
                 return false;
-            const auto modes = MicroInstr::info(copy->op).resolvedRegModes(middleOps);
-            for (size_t operand = 0; operand < modes.size(); ++operand)
+            for (const auto& operand : MicroInstr::regOperands(copy->op, middleOps))
             {
-                if (modes[operand] != MicroInstrRegMode::None &&
-                    (middleOps[operand].reg == sum || middleOps[operand].reg == original))
+                if (operand.reg == sum || operand.reg == original)
                     return false;
             }
             middleLoadRef = copyRef;
@@ -615,38 +613,22 @@ namespace PostRaPeephole
             !ctx.areCpuFlagsDeadAfter(addRef))
             return false;
 
-        const MicroReg result                 = add[0].reg;
-        const MicroReg mask                   = add[1].reg;
-        const auto [shiftRef, shift, shifted] = ctx.previousView(addRef);
-        if (!MicroMatch::isBinaryImm(shift, shifted, result, MicroOpBits::B32, MicroOp::ShiftRight, 1))
+        const MicroReg result = add[0].reg;
+        AverageSteps   steps;
+        if (!steps.match(ctx, addRef, result, add[1].reg, MicroOp::And, MicroOpBits::B32, MicroOpBits::B32) ||
+            !ctx.isUpperHalfZeroBefore(steps.copyRef, result) || !ctx.isUpperHalfZeroBefore(steps.copyRef, steps.other))
             return false;
 
-        const auto [xorRef, xorInst, xorOps] = ctx.previousView(shiftRef);
-        if (!MicroMatch::isInstruction(xorInst, xorOps, MicroInstrOpcode::OpBinaryRegReg) ||
-            xorOps[0].reg != result ||
-            !xorOps[1].reg.isInt() || xorOps[1].reg == result || xorOps[1].reg == mask ||
-            xorOps[2].opBits != MicroOpBits::B32 || xorOps[3].microOp != MicroOp::Xor)
-            return false;
-        const MicroReg other = xorOps[1].reg;
-
-        const auto [andRef, andInst, andOps]    = ctx.previousView(xorRef);
-        const auto [copyRef, copyInst, copyOps] = ctx.previousView(andRef);
-        if (!MicroMatch::isBinary(andInst, andOps, mask, other, MicroOpBits::B32, MicroOp::And) ||
-            !MicroMatch::isCopy(copyInst, copyOps, mask, result, MicroOpBits::B32) ||
-            !ctx.isUpperHalfZeroBefore(copyRef, result) || !ctx.isUpperHalfZeroBefore(copyRef, other))
-            return false;
-
-        MicroInstrOperand widenedAdd[4]   = {add[0], xorOps[1], add[2], add[3]};
-        widenedAdd[2].opBits              = MicroOpBits::B64;
-        const auto widenedShift           = MicroOperands::with<4>(shifted, 1, MicroOpBits::B64);
+        const auto widenedAdd   = MicroOperands::with<4>(add, 1, steps.other, 2, MicroOpBits::B64);
+        const auto widenedShift = MicroOperands::with<4>(steps.shiftOps, 1, MicroOpBits::B64);
         if (hasConformanceIssue(ctx, addInst, widenedAdd) ||
-            hasConformanceIssue(ctx, *shift, widenedShift) ||
-            !ctx.claimAll({copyRef, andRef, xorRef, shiftRef, addRef}))
+            hasConformanceIssue(ctx, *steps.shift, widenedShift) ||
+            !ctx.claimAll({steps.copyRef, steps.mergeRef, steps.xorRef, steps.shiftRef, addRef}))
             return false;
-        ctx.emitErase(copyRef);
-        ctx.emitRewrite(andRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
-        ctx.emitErase(xorRef);
-        ctx.emitRewrite(shiftRef, shift->op, widenedShift);
+        ctx.emitErase(steps.copyRef);
+        ctx.emitRewrite(steps.mergeRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
+        ctx.emitErase(steps.xorRef);
+        ctx.emitRewrite(steps.shiftRef, steps.shift->op, widenedShift);
         ctx.emitErase(addRef);
         return true;
     }
@@ -669,54 +651,42 @@ namespace PostRaPeephole
         const MicroReg    merged = extend[1].reg;
 
         const auto [combineRef, combine, combined] = ctx.previousView(extendRef);
-        const auto [shiftRef, shift, shifted]      = ctx.previousView(combineRef);
-        const auto [xorRef, xorInst, xorOps]       = ctx.previousView(shiftRef);
-        const auto [mergeRef, merge, mergeOps]     = ctx.previousView(xorRef);
-        const auto [copyRef, copy, copyOps]        = ctx.previousView(mergeRef);
         if (!MicroMatch::isInstruction(combine, combined, MicroInstrOpcode::OpBinaryRegReg) ||
             combined[0].reg != merged || combined[1].reg != result || combined[2].opBits != bits ||
-            (combined[3].microOp != MicroOp::Add && combined[3].microOp != MicroOp::Subtract) ||
-            !MicroMatch::isBinaryImm(shift, shifted, result, bits, MicroOp::ShiftRight, 1) ||
-            !MicroMatch::isInstruction(xorInst, xorOps, MicroInstrOpcode::OpBinaryRegReg) ||
-            xorOps[0].reg != result ||
-            xorOps[2].opBits != bits || xorOps[3].microOp != MicroOp::Xor ||
-            !MicroMatch::isInstruction(merge, mergeOps, MicroInstrOpcode::OpBinaryRegReg) ||
-            mergeOps[0].reg != merged ||
-            mergeOps[1].reg != xorOps[1].reg || mergeOps[2].opBits != bits ||
-            !MicroMatch::isCopy(copy, copyOps, merged, result, MicroOpBits::B64) ||
+            (combined[3].microOp != MicroOp::Add && combined[3].microOp != MicroOp::Subtract))
+            return false;
+
+        const bool   ceil = combined[3].microOp == MicroOp::Subtract;
+        AverageSteps steps;
+        if (!steps.match(ctx, combineRef, result, merged, ceil ? MicroOp::Or : MicroOp::And, bits, MicroOpBits::B64) ||
             !ctx.areCpuFlagsDeadAfter(combineRef))
             return false;
-        const bool floor = mergeOps[3].microOp == MicroOp::And && combined[3].microOp == MicroOp::Add;
-        const bool ceil  = mergeOps[3].microOp == MicroOp::Or && combined[3].microOp == MicroOp::Subtract;
-        if ((!floor && !ceil) || !xorOps[1].reg.isInt() || xorOps[1].reg == result || xorOps[1].reg == merged)
-            return false;
-        const MicroReg other = xorOps[1].reg;
 
         WidenableAmcLoadPair loads;
-        if (!loads.match(ctx, copyRef, result, other, bits, MicroOpBits::B32))
+        if (!loads.match(ctx, steps.copyRef, result, steps.other, bits, MicroOpBits::B32))
             return false;
 
-        const auto widenedAdd             = MicroOperands::with<4>(mergeOps, 0, result, 2, MicroOpBits::B32, 3, MicroOp::Add);
-        const auto widenedShift           = MicroOperands::with<4>(shifted, 1, MicroOpBits::B32);
+        const auto widenedAdd             = MicroOperands::with<4>(steps.mergeOps, 0, result, 2, MicroOpBits::B32, 3, MicroOp::Add);
+        const auto widenedShift           = MicroOperands::with<4>(steps.shiftOps, 1, MicroOpBits::B32);
         const auto increment              = MicroOperands::regOp(result, MicroOpBits::B32, MicroOp::Add);
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps) ||
-            hasConformanceIssue(ctx, *merge, widenedAdd) ||
-            hasConformanceIssue(ctx, *shift, widenedShift) ||
+            hasConformanceIssue(ctx, *steps.merge, widenedAdd) ||
+            hasConformanceIssue(ctx, *steps.shift, widenedShift) ||
             (ceil && hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment)) ||
-            !ctx.claimAll({loads.resultRef, loads.otherRef, copyRef, mergeRef, xorRef, shiftRef, combineRef, extendRef}))
+            !ctx.claimAll({loads.resultRef, loads.otherRef, steps.copyRef, steps.mergeRef, steps.xorRef, steps.shiftRef, combineRef, extendRef}))
             return false;
 
         ctx.emitRewrite(loads.resultRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.resultOps, true);
         ctx.emitRewrite(loads.otherRef, MicroInstrOpcode::LoadZeroExtAmcRegMem, loads.otherOps, true);
-        ctx.emitErase(copyRef);
-        ctx.emitRewrite(mergeRef, merge->op, widenedAdd);
+        ctx.emitErase(steps.copyRef);
+        ctx.emitRewrite(steps.mergeRef, steps.merge->op, widenedAdd);
         if (ceil)
-            ctx.emitRewrite(xorRef, MicroInstrOpcode::OpUnaryReg, increment);
+            ctx.emitRewrite(steps.xorRef, MicroInstrOpcode::OpUnaryReg, increment);
         else
-            ctx.emitErase(xorRef);
-        ctx.emitRewrite(shiftRef, shift->op, widenedShift);
+            ctx.emitErase(steps.xorRef);
+        ctx.emitRewrite(steps.shiftRef, steps.shift->op, widenedShift);
         ctx.emitErase(combineRef);
         ctx.emitErase(extendRef);
         return true;

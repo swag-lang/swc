@@ -894,14 +894,12 @@ namespace InstructionCombine
             const MicroInstrOperand* useOps = useInst->ops(*ctx.operands);
             if (!useOps)
                 return false;
-            const auto modes = MicroInstr::info(useInst->op).resolvedRegModes(useOps);
             bool       found = false;
-            for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
+            for (const auto& operand : MicroInstr::regOperands(useInst->op, useOps))
             {
-                const MicroInstrRegMode mode = modes[operandIndex];
-                if (mode == MicroInstrRegMode::None || useOps[operandIndex].reg != result)
+                if (operand.reg != result)
                     continue;
-                if (mode != MicroInstrRegMode::Use)
+                if (operand.mode != MicroInstrRegMode::Use)
                     return false;
                 found = true;
             }
@@ -1024,15 +1022,9 @@ namespace InstructionCombine
             if (std::ranges::find(followers, betweenRef) != followers.end())
                 continue;
             const MicroInstr*        betweenInst = ctx.storage->ptr(betweenRef);
-            const MicroInstrOperand* betweenOps  = betweenInst->ops(*ctx.operands);
-            if (!betweenOps)
-                continue;
-            const auto modes = MicroInstr::info(betweenInst->op).resolvedRegModes(betweenOps);
-            for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
+            for (const auto& operand : betweenInst->regOperands(*ctx.operands))
             {
-                if (modes[operandIndex] == MicroInstrRegMode::None)
-                    continue;
-                const MicroReg reg = betweenOps[operandIndex].reg;
+                const MicroReg reg = operand.reg;
                 if (!reg.isValid() || reg.isNoBase())
                     continue;
                 if (reg == result || std::ranges::find(followerRegs, reg) != followerRegs.end())

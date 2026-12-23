@@ -698,23 +698,7 @@ namespace
     // Every register the instruction defines becomes an opaque value.
     void setDefsOpaque(const SlpFunctionContext& fn, BlockScan& scan, const MicroInstr& inst)
     {
-        const MicroInstrDef& info = MicroInstr::info(inst.op);
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-        {
-            const MicroInstrUseDef useDef = inst.collectUseDef(*fn.operands, fn.encoder);
-            for (const MicroReg reg : useDef.defs)
-                setOpaque(scan, reg);
-        }
-        else if (const MicroInstrOperand* ops = inst.ops(*fn.operands))
-        {
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
-            {
-                if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) &&
-                    ops[i].reg.isValid() && !ops[i].reg.isNoBase())
-                    setOpaque(scan, ops[i].reg);
-            }
-        }
+        MicroPassHelpers::visitRegDefs(inst, *fn.operands, fn.encoder, [&](const MicroReg reg) { setOpaque(scan, reg); });
     }
 
     void killLocationRange(BlockScan& scan, uint32_t rootKey, uint64_t offset, uint32_t size, MicroInstrRef storeRef)
@@ -3044,30 +3028,14 @@ namespace
             if (out.firstCallPos == K_INVALID_ID && MicroInstr::info(it->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
                 out.firstCallPos = position;
 
-            const auto recordDef = [&](const MicroReg reg) {
+            MicroPassHelpers::visitRegDefs(*it, operands, encoder, [&](const MicroReg reg) {
                 if (!reg.isVirtual())
                     return;
                 RegDefInfo& info = out.regDefs.getOrInsert(reg.packed);
                 info.defCount++;
                 info.defRef = it.current;
                 info.defPos = position;
-            };
-            const MicroInstrDef& info = MicroInstr::info(it->op);
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-            {
-                const MicroInstrUseDef useDef = it->collectUseDef(operands, encoder);
-                for (const MicroReg reg : useDef.defs)
-                    recordDef(reg);
-            }
-            else if (const MicroInstrOperand* ops = it->ops(operands))
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
-                        recordDef(ops[i].reg);
-                }
-            }
+            });
         }
 
         out.valid = true;

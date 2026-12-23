@@ -1014,11 +1014,10 @@ namespace InstructionCombine
                 const MicroInstrOperand* ops = it->ops(*ctx.operands);
                 if (!ops)
                     continue;
-                const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(it->op, ops))
                 {
-                    if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isVirtualInt())
-                        ++definitions.getOrInsert(ops[i].reg.packed);
+                    if (operand.writes() && operand.reg.isVirtualInt())
+                        ++definitions.getOrInsert(operand.reg.packed);
                 }
                 if ((it->op == MicroInstrOpcode::LoadRegReg || it->op == MicroInstrOpcode::LoadAddrRegMem) &&
                     ops[0].reg == frameBase && ops[1].reg == ctx.stackPointer && ops[2].opBits == MicroOpBits::B64)
@@ -1110,13 +1109,12 @@ namespace InstructionCombine
                                       (inst.op == MicroInstrOpcode::LoadRegReg || inst.op == MicroInstrOpcode::LoadAddrRegMem || inst.op == MicroInstrOpcode::LoadAddrAmcRegMem);
 
                 // Every other appearance of a frame address is an escape.
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
                 {
-                    if (modes[i] != MicroInstrRegMode::Use && modes[i] != MicroInstrRegMode::UseDef)
+                    if (!operand.reads())
                         continue;
-                    const MicroReg reg = ops[i].reg;
-                    if (reg == ctx.stackPointer || !isFrameAddress(reg) || (hasBase && i == baseIndex) || (recorded && i == 1))
+                    const MicroReg reg = operand.reg;
+                    if (reg == ctx.stackPointer || !isFrameAddress(reg) || (hasBase && operand.index == baseIndex) || (recorded && operand.index == 1))
                         continue;
                     if (!spoil(reg, it.current))
                         return;

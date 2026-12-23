@@ -75,15 +75,14 @@ namespace PreRaPeephole
             outAction.ops[idx] = ops[idx];
 
         bool       changed = false;
-        const auto modes   = MicroInstr::info(consumer.op).resolvedRegModes(ops);
-        for (size_t idx = 0; idx < modes.size() && idx < consumer.numOperands; ++idx)
+        for (const auto& operand : MicroInstr::regOperands(consumer.op, ops))
         {
-            if (modes[idx] != MicroInstrRegMode::Use)
+            if (operand.mode != MicroInstrRegMode::Use)
                 continue;
-            if (outAction.ops[idx].reg != fromReg)
+            if (outAction.ops[operand.index].reg != fromReg)
                 continue;
 
-            outAction.ops[idx].reg = toReg;
+            outAction.ops[operand.index].reg = toReg;
             changed                = true;
         }
 

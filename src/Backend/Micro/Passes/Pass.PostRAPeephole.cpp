@@ -1660,23 +1660,8 @@ namespace
             if (!inst)
                 return false;
             const MicroInstrOperand* ops  = inst->ops(operands);
-            const MicroInstrDef&     info = MicroInstr::info(inst->op);
             uint64_t                 defs = 0;
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) || (context.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-            {
-                const MicroInstrUseDef useDef = inst->collectUseDef(operands, context.encoder);
-                for (const MicroReg reg : useDef.defs)
-                    defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(reg);
-            }
-            else if (ops)
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
-                {
-                    if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
-                        defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(ops[operand].reg);
-                }
-            }
+            MicroPassHelpers::visitRegDefs(*inst, operands, context.encoder, [&](const MicroReg reg) { defs |= MicroPassHelpers::MicroPhysLiveness::maskOf(reg); });
             kills[index] = defs & clearedTwice;
             gens[index]  = clearsWholeRegister(*inst, ops) ? MicroPassHelpers::MicroPhysLiveness::maskOf(ops[0].reg) & clearedTwice : 0;
         }

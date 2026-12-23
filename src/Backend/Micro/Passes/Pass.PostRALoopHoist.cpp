@@ -207,29 +207,14 @@ namespace
             const MicroInstr& inst = *it;
             if (inst.op == MicroInstrOpcode::Pop && isTerminalRegisterRestore(storage, it.current))
                 continue;
-            const MicroInstrDef& info            = MicroInstr::info(inst.op);
-            const auto           countDefinition = [&](const MicroReg reg) {
+            MicroPassHelpers::visitRegDefs(inst, operands, encoder, [&](const MicroReg reg) {
                 const auto candidate = std::ranges::find(candidates, reg);
                 if (candidate == candidates.end())
                     return;
                 const size_t candidateIndex = static_cast<size_t>(candidate - candidates.begin());
                 if (defCounts[candidateIndex] < 2 && ++defCounts[candidateIndex] == 2)
                     --activeCandidates;
-            };
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-                (encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-            {
-                const MicroInstrUseDef useDef = inst.collectUseDef(operands, encoder);
-                for (const MicroReg def : useDef.defs)
-                    countDefinition(def);
-            }
-            else if (const MicroInstrOperand* ops = inst.ops(operands))
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                    if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
-                        countDefinition(ops[i].reg);
-            }
+            });
         }
 
         MicroReg selected;
@@ -389,24 +374,23 @@ namespace
 
             if (!ops)
                 continue;
-            const auto modes = info.resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
             {
-                if (modes[i] == MicroInstrRegMode::None || !isTrackedBase(ops[i].reg))
+                if (!isTrackedBase(operand.reg))
                     continue;
                 if (inst.op == MicroInstrOpcode::Push || inst.op == MicroInstrOpcode::Pop)
                     continue;
-                if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
+                if (operand.writes())
                     continue;
                 // The prologue copy that defines the local base is the one
                 // legitimate value use of the stack pointer.
                 if (inst.op == MicroInstrOpcode::LoadRegReg && ops &&
                     (isFrameBaseRegister(ops[0].reg, conv) || (out.localBaseReg.isValid() && ops[0].reg == out.localBaseReg)))
                     continue;
-                if (info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && i == info.memBaseOperandIndex)
+                if (info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) && operand.index == info.memBaseOperandIndex)
                     continue;
                 uint8_t memoryBase = 0;
-                if (ops[i].reg == out.localBaseReg && MicroPassHelpers::dereferenceBaseOperandIndex(memoryBase, inst.op, info) && i == memoryBase)
+                if (operand.reg == out.localBaseReg && MicroPassHelpers::dereferenceBaseOperandIndex(memoryBase, inst.op, info) && operand.index == memoryBase)
                 {
                     // An indexed access does not expose the address as a value,
                     // but its byte range is unknown. Spill caching can cross it
@@ -417,7 +401,7 @@ namespace
                 }
                 if (inst.op == MicroInstrOpcode::LoadAddrRegMem || inst.op == MicroInstrOpcode::LoadAddrAmcRegMem)
                     continue; // classified above, per object
-                if (isFrameBaseRegister(ops[i].reg, conv))
+                if (isFrameBaseRegister(operand.reg, conv))
                     markStackEscape();
                 else
                 {
@@ -685,13 +669,11 @@ namespace
             MicroInstrOperand* ops  = inst ? inst->ops(operands) : nullptr;
             if (!ops)
                 continue;
-            const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-            for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                const MicroInstrRegMode mode = modes[operandIndex];
-                if (mode != MicroInstrRegMode::Use && mode != MicroInstrRegMode::UseDef)
+                if (!operand.reads())
                     continue;
-                MicroReg& reg = ops[operandIndex].reg;
+                MicroReg& reg = operand.reg;
                 if (reg.isValid() && !reg.isNoBase() && reg == dead)
                     reg = hoisted;
             }
@@ -1174,9 +1156,8 @@ namespace
                     inst->op == MicroInstrOpcode::LoadAddrRegMem || MicroPassHelpers::amcLayoutFor(layout, inst->op) ||
                     MicroPassHelpers::isAtomicOrdering(*inst, ops))
                     return false;
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
-                    if (operand != info.memBaseOperandIndex && modes[operand] != MicroInstrRegMode::None && ops[operand].reg == frameBase)
+                for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
+                    if (operand.index != info.memBaseOperandIndex && operand.reg == frameBase)
                         return false;
                 uint64_t width = std::max<uint64_t>(info.fixedMemoryBytes, info.flags.has(MicroInstrFlagsE::Fixed128BitOperands) ? 16 : 0);
                 for (uint32_t operand = 0; operand < inst->numOperands; ++operand)
@@ -2611,17 +2592,16 @@ namespace
                 MicroInstrOperand probe[8] = {};
                 for (uint8_t o = 0; o < inst->numOperands; ++o)
                     probe[o] = ops[o];
-                const auto modes    = info.resolvedRegModes(ops);
                 bool       replaced = false;
-                for (size_t o = 0; o < modes.size() && o < inst->numOperands; ++o)
+                for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                 {
-                    if (modes[o] != MicroInstrRegMode::Use && modes[o] != MicroInstrRegMode::UseDef)
+                    if (!operand.reads())
                         continue;
-                    if (!probe[o].reg.isValid() || probe[o].reg.isNoBase() || probe[o].reg != dead)
+                    if (!probe[operand.index].reg.isValid() || probe[operand.index].reg.isNoBase() || probe[operand.index].reg != dead)
                         continue;
-                    if (modes[o] == MicroInstrRegMode::UseDef)
+                    if (operand.mode == MicroInstrRegMode::UseDef)
                         return false;
-                    probe[o].reg = held;
+                    probe[operand.index].reg = held;
                     replaced     = true;
                 }
                 if (!replaced)
@@ -2825,11 +2805,10 @@ namespace
                     {
                         const MicroInstr*  inst  = storage.ptr(refs[reader]);
                         MicroInstrOperand* ops   = inst->ops(operands);
-                        const auto         modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-                        for (size_t o = 0; o < modes.size() && o < inst->numOperands; ++o)
+                        for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                         {
-                            if (modes[o] == MicroInstrRegMode::Use && ops[o].reg.isValid() && !ops[o].reg.isNoBase() && ops[o].reg == dead)
-                                ops[o].reg = held;
+                            if (operand.mode == MicroInstrRegMode::Use && operand.reg.isValid() && !operand.reg.isNoBase() && operand.reg == dead)
+                                operand.reg = held;
                         }
                     }
                     storage.erase(refs[redirect.load]);
@@ -3012,11 +2991,10 @@ namespace
             {
                 const MicroInstr*  inst  = storage.ptr(refs[reader]);
                 MicroInstrOperand* ops   = inst->ops(operands);
-                const auto         modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-                for (size_t o = 0; o < modes.size() && o < inst->numOperands; ++o)
+                for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                 {
-                    if (modes[o] == MicroInstrRegMode::Use && ops[o].reg.isValid() && !ops[o].reg.isNoBase() && ops[o].reg == dead)
-                        ops[o].reg = reg;
+                    if (operand.mode == MicroInstrRegMode::Use && operand.reg.isValid() && !operand.reg.isNoBase() && operand.reg == dead)
+                        operand.reg = reg;
                 }
             }
             stale[v] |= loadedMask[i];

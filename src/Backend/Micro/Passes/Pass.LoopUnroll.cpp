@@ -112,24 +112,7 @@ namespace
     bool defsRegister(const MicroInstr& inst, const MicroOperandStorage& operands, const Encoder* encoder, const MicroReg reg)
     {
         SWC_ASSERT(reg.isVirtualInt());
-        const MicroInstrDef& info = MicroInstr::info(inst.op);
-        if (info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
-            (encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef)))
-        {
-            const MicroInstrUseDef useDef = inst.collectUseDef(operands, encoder);
-            return std::ranges::find(useDef.defs, reg) != useDef.defs.end();
-        }
-
-        const MicroInstrOperand* ops = inst.ops(operands);
-        if (!ops)
-            return false;
-        const auto modes = info.resolvedRegModes(ops);
-        for (size_t operand = 0; operand < modes.size(); ++operand)
-        {
-            if ((modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef) && ops[operand].reg == reg)
-                return true;
-        }
-        return false;
+        return MicroPassHelpers::regTouch(inst, operands, reg, encoder).def;
     }
 
     // Whether an instruction outside the loop from 'header' to 'jump' reads one of 'regs'.
@@ -6495,11 +6478,10 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                         if (!inst || !inst->numOperands)
                             continue;
                         const MicroInstrOperand* ops   = inst->ops(operands);
-                        const auto               modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-                        for (size_t i = 0; i < modes.size(); ++i)
-                            if ((modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isVirtual() &&
-                                ops[i].reg != counter && potentialRenamable.contains(ops[i].reg.packed))
-                                carriedOutside.insert(ops[i].reg.packed);
+                        for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
+                            if (operand.reads() && operand.reg.isVirtual() &&
+                                operand.reg != counter && potentialRenamable.contains(operand.reg.packed))
+                                carriedOutside.insert(operand.reg.packed);
                     }
                 };
                 excludeOutsideReads(0, bodyBegin);

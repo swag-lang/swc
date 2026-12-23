@@ -29,10 +29,9 @@ namespace
                 continue;
             const auto* instruction = context.instructions->ptr(use.instRef);
             auto*       ops         = instruction->ops(*context.operands);
-            const auto  modes       = MicroInstr::info(instruction->op).resolvedRegModes(ops);
-            for (uint32_t operand = 0; operand < modes.size(); ++operand)
-                if (modes[operand] == MicroInstrRegMode::Use && ops[operand].reg == from)
-                    ops[operand].reg = to;
+            for (const auto& operand : MicroInstr::regOperands(instruction->op, ops))
+                if (operand.mode == MicroInstrRegMode::Use && operand.reg == from)
+                    operand.reg = to;
         }
     }
 
@@ -463,18 +462,17 @@ bool SlpVectorize::exposeScalarValues(MicroPassContext& context)
             const auto* ops         = instruction.ops(*context.operands);
             if (!ops)
                 continue;
-            const auto    modes = MicroInstr::info(instruction.op).resolvedRegModes(ops);
             ScalarRewrite rewrite;
             rewrite.reference = reference;
             rewrite.opcode    = instruction.op;
             rewrite.operands.assign(ops, ops + instruction.numOperands);
-            for (uint32_t operand = 0; operand < modes.size(); ++operand)
+            for (const auto& operand : MicroInstr::regOperands(instruction.op, ops))
             {
-                if (modes[operand] == MicroInstrRegMode::None || !ops[operand].reg.isVirtualFloat())
+                if (!operand.reg.isVirtualFloat())
                     continue;
-                const MicroReg original = ops[operand].reg;
-                if (modes[operand] == MicroInstrRegMode::Use)
-                    rewrite.operands[operand].reg = useName(original, reference);
+                const MicroReg original = operand.reg;
+                if (operand.mode == MicroInstrRegMode::Use)
+                    rewrite.operands[operand.index].reg = useName(original, reference);
                 else
                 {
                     uint32_t value;
@@ -483,10 +481,10 @@ bool SlpVectorize::exposeScalarValues(MicroPassContext& context)
                         eligible = false;
                         break;
                     }
-                    rewrite.operands[operand].reg = *names.find(value);
-                    if (modes[operand] == MicroInstrRegMode::UseDef)
+                    rewrite.operands[operand.index].reg = *names.find(value);
+                    if (operand.mode == MicroInstrRegMode::UseDef)
                     {
-                        if (operand || (instruction.op != MicroInstrOpcode::OpBinaryRegReg && instruction.op != MicroInstrOpcode::OpBinaryRegMem) || ops[2].opBits != MicroOpBits::B64)
+                        if (operand.index || (instruction.op != MicroInstrOpcode::OpBinaryRegReg && instruction.op != MicroInstrOpcode::OpBinaryRegMem) || ops[2].opBits != MicroOpBits::B64)
                         {
                             eligible = false;
                             break;
@@ -619,9 +617,8 @@ namespace
                 continue;
             const auto* instruction = context.instructions->ptr(use.instRef);
             const auto* ops         = instruction->ops(*context.operands);
-            const auto  modes       = MicroInstr::info(instruction->op).resolvedRegModes(ops);
-            for (uint32_t operand = 0; operand < modes.size(); ++operand)
-                if (modes[operand] == MicroInstrRegMode::UseDef && ops[operand].reg == destination)
+            for (const auto& operand : MicroInstr::regOperands(instruction->op, ops))
+                if (operand.mode == MicroInstrRegMode::UseDef && operand.reg == destination)
                     return false;
         }
         return true;

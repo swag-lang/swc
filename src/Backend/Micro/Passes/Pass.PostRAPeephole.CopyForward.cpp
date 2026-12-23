@@ -90,14 +90,10 @@ namespace PostRaPeephole
                 return false;
             }
 
-            if (const MicroInstrOperand* ops = inst.ops(*ctx.operands))
+            for (const auto& operand : inst.regOperands(*ctx.operands))
             {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
-                {
-                    if (modes[operand] != MicroInstrRegMode::None && std::ranges::find(regs, ops[operand].reg) != regs.end())
-                        return true;
-                }
+                if (std::ranges::find(regs, operand.reg) != regs.end())
+                    return true;
             }
             return false;
         }
@@ -1953,36 +1949,27 @@ namespace PostRaPeephole
         const MicroReg result = resultCopy[0].reg;
         const MicroReg merged = resultCopy[1].reg;
 
-        const auto [subtractRef, subtract, sub]                   = ctx.previousView(resultCopyRef);
-        const auto [shiftRef, shift, shifted]                     = ctx.previousView(subtractRef);
-        const auto [xorRef, xorInst, xorOps]                      = ctx.previousView(shiftRef);
-        const auto [orRef, orInst, orOps]                         = ctx.previousView(xorRef);
-        const auto [initialCopyRef, initialCopyInst, initialCopy] = ctx.previousView(orRef);
+        const auto [subtractRef, subtract, sub] = ctx.previousView(resultCopyRef);
+        AverageSteps steps;
         if (!MicroMatch::isBinary(subtract, sub, merged, result, MicroOpBits::B64, MicroOp::Subtract) ||
-            !MicroMatch::isBinaryImm(shift, shifted, result, MicroOpBits::B64, MicroOp::ShiftRight, 1) ||
-            !MicroMatch::isInstruction(xorInst, xorOps, MicroInstrOpcode::OpBinaryRegReg) ||
-            xorOps[0].reg != result ||
-            xorOps[2].opBits != MicroOpBits::B64 || xorOps[3].microOp != MicroOp::Xor ||
-            !MicroMatch::isBinary(orInst, orOps, merged, xorOps[1].reg, MicroOpBits::B64, MicroOp::Or) ||
-            !MicroMatch::isCopy(initialCopyInst, initialCopy, merged, result, MicroOpBits::B64) ||
-            !xorOps[1].reg.isInt() || xorOps[1].reg == result || xorOps[1].reg == merged ||
+            !steps.match(ctx, subtractRef, result, merged, MicroOp::Or, MicroOpBits::B64, MicroOpBits::B64) ||
             !ctx.areCpuFlagsDeadAfter(subtractRef))
             return false;
 
-        const auto rewrittenXor      = MicroOperands::with<4>(orOps, 3, MicroOp::Xor);
-        const auto rewrittenOr       = MicroOperands::with<4>(xorOps, 3, MicroOp::Or);
-        const auto rewrittenShift    = MicroOperands::with<4>(shifted, 0, merged);
+        const auto rewrittenXor      = MicroOperands::with<4>(steps.mergeOps, 3, MicroOp::Xor);
+        const auto rewrittenOr       = MicroOperands::with<4>(steps.xorOps, 3, MicroOp::Or);
+        const auto rewrittenShift    = MicroOperands::with<4>(steps.shiftOps, 0, merged);
         const auto rewrittenSubtract = MicroOperands::with<4>(sub, 0, result, 1, merged);
 
-        if (hasConformanceIssue(ctx, *orInst, rewrittenXor) ||
-            hasConformanceIssue(ctx, *xorInst, rewrittenOr) ||
-            hasConformanceIssue(ctx, *shift, rewrittenShift) ||
+        if (hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, rewrittenXor) ||
+            hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, rewrittenOr) ||
+            hasConformanceIssue(ctx, *steps.shift, rewrittenShift) ||
             hasConformanceIssue(ctx, *subtract, rewrittenSubtract) ||
-            !ctx.claimAll({initialCopyRef, orRef, xorRef, shiftRef, subtractRef, resultCopyRef}))
+            !ctx.claimAll({steps.copyRef, steps.mergeRef, steps.xorRef, steps.shiftRef, subtractRef, resultCopyRef}))
             return false;
-        ctx.emitRewrite(orRef, orInst->op, rewrittenXor);
-        ctx.emitRewrite(xorRef, xorInst->op, rewrittenOr);
-        ctx.emitRewrite(shiftRef, shift->op, rewrittenShift);
+        ctx.emitRewrite(steps.mergeRef, MicroInstrOpcode::OpBinaryRegReg, rewrittenXor);
+        ctx.emitRewrite(steps.xorRef, MicroInstrOpcode::OpBinaryRegReg, rewrittenOr);
+        ctx.emitRewrite(steps.shiftRef, steps.shift->op, rewrittenShift);
         ctx.emitRewrite(subtractRef, subtract->op, rewrittenSubtract);
         ctx.emitErase(resultCopyRef);
         return true;
@@ -2003,44 +1990,26 @@ namespace PostRaPeephole
         const MicroReg merged = resultCopy[1].reg;
 
         const auto [subtractRef, subtract, sub] = ctx.previousView(resultCopyRef);
+        AverageSteps steps;
         if (!MicroMatch::isBinary(subtract, sub, merged, result, MicroOpBits::B32, MicroOp::Subtract) ||
-            !ctx.areCpuFlagsDeadAfter(subtractRef))
+            !steps.match(ctx, subtractRef, result, merged, MicroOp::Or, MicroOpBits::B32, MicroOpBits::B32) ||
+            !ctx.areCpuFlagsDeadAfter(subtractRef) ||
+            !ctx.isUpperHalfZeroBefore(steps.copyRef, result) || !ctx.isUpperHalfZeroBefore(steps.copyRef, steps.other))
             return false;
 
-        const auto [shiftRef, shift, shifted] = ctx.previousView(subtractRef);
-        if (!MicroMatch::isBinaryImm(shift, shifted, result, MicroOpBits::B32, MicroOp::ShiftRight, 1))
-            return false;
-
-        const auto [xorRef, xorInst, xorOps] = ctx.previousView(shiftRef);
-        if (!MicroMatch::isInstruction(xorInst, xorOps, MicroInstrOpcode::OpBinaryRegReg) ||
-            xorOps[0].reg != result ||
-            !xorOps[1].reg.isInt() || xorOps[1].reg == result || xorOps[1].reg == merged ||
-            xorOps[2].opBits != MicroOpBits::B32 || xorOps[3].microOp != MicroOp::Xor)
-            return false;
-        const MicroReg other = xorOps[1].reg;
-
-        const auto [orRef, orInst, orOps]                         = ctx.previousView(xorRef);
-        const auto [initialCopyRef, initialCopyInst, initialCopy] = ctx.previousView(orRef);
-        if (!MicroMatch::isBinary(orInst, orOps, merged, other, MicroOpBits::B32, MicroOp::Or) ||
-            !MicroMatch::isCopy(initialCopyInst, initialCopy, merged, result, MicroOpBits::B32) ||
-            !ctx.isUpperHalfZeroBefore(initialCopyRef, result) || !ctx.isUpperHalfZeroBefore(initialCopyRef, other))
-            return false;
-
-        MicroInstrOperand widenedAdd[4]   = {resultCopy[0], xorOps[1], resultCopy[2], {}};
-        widenedAdd[2].opBits              = MicroOpBits::B64;
-        widenedAdd[3].microOp             = MicroOp::Add;
-        const auto        increment       = MicroOperands::regOp(result, MicroOpBits::B64, MicroOp::Add);
-        const auto        widenedShift    = MicroOperands::with<4>(shifted, 1, MicroOpBits::B64);
+        const auto widenedAdd   = MicroOperands::regRegOp(result, steps.other, MicroOpBits::B64, MicroOp::Add);
+        const auto increment    = MicroOperands::regOp(result, MicroOpBits::B64, MicroOp::Add);
+        const auto widenedShift = MicroOperands::with<4>(steps.shiftOps, 1, MicroOpBits::B64);
 
         if (hasConformanceIssue(ctx, MicroInstrOpcode::OpBinaryRegReg, widenedAdd) ||
             hasConformanceIssue(ctx, MicroInstrOpcode::OpUnaryReg, increment) ||
-            hasConformanceIssue(ctx, *shift, widenedShift) ||
-            !ctx.claimAll({initialCopyRef, orRef, xorRef, shiftRef, subtractRef, resultCopyRef}))
+            hasConformanceIssue(ctx, *steps.shift, widenedShift) ||
+            !ctx.claimAll({steps.copyRef, steps.mergeRef, steps.xorRef, steps.shiftRef, subtractRef, resultCopyRef}))
             return false;
-        ctx.emitErase(initialCopyRef);
-        ctx.emitRewrite(orRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
-        ctx.emitRewrite(xorRef, MicroInstrOpcode::OpUnaryReg, increment);
-        ctx.emitRewrite(shiftRef, shift->op, widenedShift);
+        ctx.emitErase(steps.copyRef);
+        ctx.emitRewrite(steps.mergeRef, MicroInstrOpcode::OpBinaryRegReg, widenedAdd);
+        ctx.emitRewrite(steps.xorRef, MicroInstrOpcode::OpUnaryReg, increment);
+        ctx.emitRewrite(steps.shiftRef, steps.shift->op, widenedShift);
         ctx.emitErase(subtractRef);
         ctx.emitErase(resultCopyRef);
         return true;
@@ -3540,8 +3509,7 @@ namespace PostRaPeephole
 
         UpperHalfState upperHalfAfter(const Context& ctx, const MicroInstr& inst, const UpperHalfState before)
         {
-            const MicroInstrDef& info = MicroInstr::info(inst.op);
-            if (info.flags.has(MicroInstrFlagsE::IsCallInstruction))
+            if (MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::IsCallInstruction))
                 return 0;
 
             const MicroInstrOperand* ops       = inst.ops(*ctx.operands);
@@ -3553,21 +3521,7 @@ namespace PostRaPeephole
                 if (bit && definesUpperHalfZero(inst, ops, def, before))
                     generated |= bit;
             };
-            if (ctx.encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-            {
-                const MicroInstrUseDef useDef = inst.collectUseDef(*ctx.operands, ctx.encoder);
-                for (const MicroReg def : useDef.defs)
-                    recordDef(def);
-            }
-            else if (ops)
-            {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
-                {
-                    if (modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef)
-                        recordDef(ops[operand].reg);
-                }
-            }
+            MicroPassHelpers::visitRegDefs(inst, *ctx.operands, ctx.encoder, recordDef);
             return (before & ~killed) | generated;
         }
 

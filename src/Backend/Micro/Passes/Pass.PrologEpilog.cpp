@@ -69,32 +69,6 @@ namespace
         return false;
     }
 
-    uint64_t physicalRegMask(MicroReg reg)
-    {
-        const uint32_t bit = MicroPhysLiveness::bitOf(reg);
-        return bit < MicroPhysLiveness::K_INVALID_BIT ? 1ull << bit : 0;
-    }
-
-    template<typename F>
-    void visitRegOperands(const MicroInstr& inst, const MicroOperandStorage& operands, F&& visit)
-    {
-        const MicroInstrOperand* ops = inst.ops(operands);
-        if (!ops)
-            return;
-
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t index = 0; index < modes.size(); ++index)
-        {
-            const MicroInstrRegMode mode = modes[index];
-            if (mode == MicroInstrRegMode::None)
-                continue;
-
-            const MicroReg reg = ops[index].reg;
-            if (reg.isValid() && !reg.isNoBase())
-                visit(reg, mode);
-        }
-    }
-
     void collectUsedConcreteRegs(const MicroPassContext& context, const CallConv& conv, uint64_t& outUsedRegs, uint64_t& outDefinedBeforeUse, uint64_t& outFixedRegs)
     {
         SWC_ASSERT(context.instructions);
@@ -118,21 +92,17 @@ namespace
         {
             uint64_t usedRegs    = 0;
             uint64_t definedRegs = 0;
-            visitRegOperands(inst, operands, [&](MicroReg reg, MicroInstrRegMode mode) {
-                const uint64_t regMask = physicalRegMask(reg);
-                if (!regMask)
-                    return;
-
+            for (const auto& operand : inst.regOperands(operands))
+            {
+                const uint64_t regMask = MicroPhysLiveness::maskOf(operand.reg);
                 outUsedRegs |= regMask;
-                if (!pendingRegs)
-                    return;
 
                 const uint64_t mask = regMask & pendingRegs;
-                if (mode == MicroInstrRegMode::Use || mode == MicroInstrRegMode::UseDef)
+                if (operand.reads())
                     usedRegs |= mask;
-                if (mode == MicroInstrRegMode::Def || mode == MicroInstrRegMode::UseDef)
+                if (operand.writes())
                     definedRegs |= mask;
-            });
+            }
 
             // These fixed effects are absent from the editable operand list.
             if (context.encoder && MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::EncoderRegUseDef))
@@ -141,9 +111,9 @@ namespace
                 inst.collectUseDef(explicitEffects, operands, nullptr);
                 inst.collectUseDef(allEffects, operands, context.encoder);
                 for (size_t index = explicitEffects.uses.size(); index < allEffects.uses.size(); ++index)
-                    outFixedRegs |= physicalRegMask(allEffects.uses[index]);
+                    outFixedRegs |= MicroPhysLiveness::maskOf(allEffects.uses[index]);
                 for (size_t index = explicitEffects.defs.size(); index < allEffects.defs.size(); ++index)
-                    outFixedRegs |= physicalRegMask(allEffects.defs[index]);
+                    outFixedRegs |= MicroPhysLiveness::maskOf(allEffects.defs[index]);
             }
 
             // Aggregate the entire instruction before resolving first touches:
@@ -166,12 +136,13 @@ namespace
         {
             bool framePointerUsed = false;
             bool framePointerDef  = false;
-            visitRegOperands(inst, operands, [&](MicroReg reg, MicroInstrRegMode mode) {
-                if (reg != conv.framePointer)
-                    return;
-                framePointerUsed |= mode == MicroInstrRegMode::Use || mode == MicroInstrRegMode::UseDef;
-                framePointerDef |= mode == MicroInstrRegMode::Def || mode == MicroInstrRegMode::UseDef;
-            });
+            for (const auto& operand : inst.regOperands(operands))
+            {
+                if (operand.reg != conv.framePointer)
+                    continue;
+                framePointerUsed |= operand.reads();
+                framePointerDef |= operand.writes();
+            }
 
             if (framePointerUsed)
                 return false;
@@ -223,7 +194,7 @@ namespace
             if (!isSafeTransientReplacementIntReg(conv, reg))
                 continue;
 
-            const uint64_t mask = physicalRegMask(reg);
+            const uint64_t mask = MicroPhysLiveness::maskOf(reg);
             if (!mask || (usedRegs & mask))
                 continue;
 
@@ -247,15 +218,10 @@ namespace
 
     bool definesStackPointer(const MicroPassContext& context, const MicroInstr& inst, MicroReg stackPointer)
     {
-        const MicroInstrOperand* ops = inst.ops(*context.operands);
-        if (!ops)
-            return false;
-
-        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-        for (size_t index = 0; index < modes.size(); ++index)
+        for (const auto& operand : inst.regOperands(*context.operands))
         {
-            if ((modes[index] == MicroInstrRegMode::Def || modes[index] == MicroInstrRegMode::UseDef) &&
-                ops[index].reg == stackPointer)
+            if (operand.writes() &&
+                operand.reg == stackPointer)
                 return true;
         }
 
@@ -447,7 +413,8 @@ namespace
         for (const MicroInstr& inst : context.instructions->view())
         {
             bool namesFramePointer = false;
-            visitRegOperands(inst, operands, [&](const MicroReg reg, MicroInstrRegMode) { namesFramePointer |= reg == conv.framePointer; });
+            for (const auto& operand : inst.regOperands(operands))
+                namesFramePointer |= operand.reg == conv.framePointer;
             if (namesFramePointer)
                 return false;
         }
@@ -506,8 +473,8 @@ namespace
 
         if (conv.framePointer.isValid() &&
             conv.isIntPersistentReg(conv.framePointer) &&
-            (usedRegs & physicalRegMask(conv.framePointer)) &&
-            !(fixedRegs & physicalRegMask(conv.framePointer)) &&
+            (usedRegs & MicroPhysLiveness::maskOf(conv.framePointer)) &&
+            !(fixedRegs & MicroPhysLiveness::maskOf(conv.framePointer)) &&
             isFramePointerLocallyInitializedFromStackPointer(context, conv))
         {
             remapCandidates.push_back(conv.framePointer);
@@ -521,7 +488,7 @@ namespace
             if (persistentReg == conv.framePointer)
                 continue;
 
-            const uint64_t mask = physicalRegMask(persistentReg);
+            const uint64_t mask = MicroPhysLiveness::maskOf(persistentReg);
             if (!(usedRegs & mask) || (fixedRegs & mask))
                 continue;
 
@@ -560,7 +527,7 @@ namespace
             else
                 remap.emplace_back(persistentReg, replacementReg);
 
-            usedRegs |= physicalRegMask(replacementReg);
+            usedRegs |= MicroPhysLiveness::maskOf(replacementReg);
         }
 
         if (remap.empty())
@@ -579,17 +546,9 @@ namespace
         auto& operands = *context.operands;
         for (const auto& inst : context.instructions->view())
         {
-            MicroInstrOperand* ops = inst.ops(operands);
-            if (!ops)
-                continue;
-
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : inst.regOperands(operands))
             {
-                if (modes[i] == MicroInstrRegMode::None)
-                    continue;
-
-                const MicroReg reg = ops[i].reg;
+                const MicroReg reg = operand.reg;
                 if (!reg.isValid() || reg.isVirtual())
                     continue;
 
@@ -597,7 +556,7 @@ namespace
                 if (!mapped)
                     continue;
 
-                ops[i].reg = *mapped;
+                operand.reg = *mapped;
                 remapped   = true;
             }
         }
@@ -629,25 +588,18 @@ namespace
                 return false;
 
             bool namesFramePointer = false;
-            if (ops)
+            for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
             {
-                const auto modes = info.resolvedRegModes(ops);
-                for (size_t i = 0; i < modes.size(); ++i)
-                {
-                    if (modes[i] == MicroInstrRegMode::None)
-                        continue;
+                const bool defines = operand.writes();
+                if (defines && operand.reg == conv.stackPointer)
+                    return false;
 
-                    const bool defines = modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef;
-                    if (defines && ops[i].reg == conv.stackPointer)
-                        return false;
+                if (operand.reg != conv.framePointer)
+                    continue;
 
-                    if (ops[i].reg != conv.framePointer)
-                        continue;
-
-                    namesFramePointer = true;
-                    if (defines || !info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) || i != info.memBaseOperandIndex)
-                        return false;
-                }
+                namesFramePointer = true;
+                if (defines || !info.flags.has(MicroInstrFlagsE::HasMemBaseOffsetOperands) || operand.index != info.memBaseOperandIndex)
+                    return false;
             }
 
             if (!namesFramePointer)
@@ -841,7 +793,8 @@ void MicroPrologEpilogPass::buildSavedRegsPlan(MicroPassContext& context, const 
     const auto& storeOps = *context.operands;
     for (const auto& inst : context.instructions->view())
     {
-        visitRegOperands(inst, storeOps, classify);
+        for (const auto& operand : inst.regOperands(storeOps))
+            classify(operand.reg, operand.mode);
         if (inst.op == MicroInstrOpcode::CallAlignedIndirect)
         {
             // RSP changes inside the encoded call. Keep an explicit frame register so

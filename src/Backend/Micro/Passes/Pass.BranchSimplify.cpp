@@ -529,11 +529,10 @@ namespace
 
                 if (cache.countMentions && ops)
                 {
-                    const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-                    for (size_t i = 0; i < modes.size(); ++i)
+                    for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                     {
-                        if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualInt())
-                            ++scan.mentions.getOrInsert(ops[i].reg.index());
+                        if (operand.reg.isVirtualInt())
+                            ++scan.mentions.getOrInsert(operand.reg.index());
                     }
                 }
             }
@@ -2676,10 +2675,9 @@ namespace
             {
                 if (!scanOps)
                     continue;
-                const auto modes = MicroInstr::info(scanInst.op).resolvedRegModes(scanOps);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(scanInst.op, scanOps))
                 {
-                    if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && scanOps[i].reg == trackedReg)
+                    if (operand.writes() && operand.reg == trackedReg)
                         return scanRef;
                 }
             }
@@ -2867,14 +2865,10 @@ namespace
             mentions.emplace();
             for (const MicroInstr& inst : storage.view())
             {
-                const MicroInstrOperand* instOps = inst.ops(operands);
-                if (!instOps)
-                    continue;
-                const auto modes = MicroInstr::info(inst.op).resolvedRegModes(instOps);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : inst.regOperands(operands))
                 {
-                    if (modes[i] != MicroInstrRegMode::None && instOps[i].reg.isVirtual())
-                        ++mentions->getOrInsert(instOps[i].reg.index());
+                    if (operand.reg.isVirtual())
+                        ++mentions->getOrInsert(operand.reg.index());
                 }
             }
         };
@@ -3008,15 +3002,11 @@ namespace
             uint32_t secondUses = 0;
             for (auto it = storage.view().begin(), endIt = storage.view().end(); it != endIt; ++it)
             {
-                const MicroInstrOperand* instOps = it->ops(operands);
-                if (!instOps)
-                    continue;
-                const auto modes = MicroInstr::info(it->op).resolvedRegModes(instOps);
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : it->regOperands(operands))
                 {
-                    if (modes[i] != MicroInstrRegMode::Use && modes[i] != MicroInstrRegMode::UseDef)
+                    if (!operand.reads())
                         continue;
-                    const MicroReg use = instOps[i].reg;
+                    const MicroReg use = operand.reg;
                     if (use == firstReg && (++firstUses > 1 || it.current != firstReader))
                         return false;
                     if (use == secondReg && (++secondUses > 1 || it.current != secondReader))
@@ -3309,43 +3299,17 @@ namespace
         for (const MicroInstrRef ref : refs)
         {
             MicroInstr*        instruction    = storage.ptr(ref);
-            MicroInstrOperand* instructionOps = instruction->ops(operands);
-            if (!instructionOps)
-                continue;
-            const auto modes = MicroInstr::info(instruction->op).resolvedRegModes(instructionOps);
-            for (size_t operand = 0; operand < modes.size(); ++operand)
+            for (const auto& operand : instruction->regOperands(operands))
             {
-                if (modes[operand] != MicroInstrRegMode::None && instructionOps[operand].reg == from)
-                    instructionOps[operand].reg = to;
+                if (operand.reg == from)
+                    operand.reg = to;
             }
         }
     }
 
     bool definesEitherRegister(const MicroInstr& instruction, const MicroOperandStorage& operands, const Encoder* encoder, MicroReg first, MicroReg second)
     {
-        const MicroInstrDef& info = MicroInstr::info(instruction.op);
-        if (encoder && info.flags.has(MicroInstrFlagsE::EncoderRegUseDef))
-        {
-            const MicroInstrUseDef useDef = instruction.collectUseDef(operands, encoder);
-            for (const MicroReg reg : useDef.defs)
-            {
-                if (reg == first || reg == second)
-                    return true;
-            }
-            return false;
-        }
-
-        const MicroInstrOperand* instructionOps = instruction.ops(operands);
-        if (!instructionOps)
-            return false;
-        const auto modes = info.resolvedRegModes(instructionOps);
-        for (size_t operand = 0; operand < modes.size(); ++operand)
-        {
-            if ((modes[operand] == MicroInstrRegMode::Def || modes[operand] == MicroInstrRegMode::UseDef) &&
-                (instructionOps[operand].reg == first || instructionOps[operand].reg == second))
-                return true;
-        }
-        return false;
+        return MicroPassHelpers::regTouch(instruction, operands, first, encoder, second).def;
     }
 
     // Gives the results of a chain of `and`s or `or`s one register.
@@ -3432,15 +3396,9 @@ namespace
                     if (!inst)
                         continue;
 
-                    const MicroInstrOperand* instOps = inst->ops(operands);
-                    if (!instOps)
-                        continue;
-                    const auto modes = MicroInstr::info(inst->op).resolvedRegModes(instOps);
-                    for (size_t i = 0; i < modes.size(); ++i)
+                    for (const auto& operand : inst->regOperands(operands))
                     {
-                        if (modes[i] == MicroInstrRegMode::None)
-                            continue;
-                        const MicroReg reg = instOps[i].reg;
+                        const MicroReg reg = operand.reg;
                         if (!reg.isVirtualInt())
                             continue;
                         uint32_t& siteIndex = siteIndexByReg->getOrInsert(reg.index());
@@ -3450,9 +3408,9 @@ namespace
                             siteIndex = static_cast<uint32_t>(sites->size());
                         }
                         RegSites& sitesForReg = (*sites)[siteIndex - 1];
-                        if (modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef)
+                        if (operand.reads())
                             sitesForReg.uses.push_back(ordinal);
-                        if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
+                        if (operand.writes())
                             sitesForReg.defs.push_back(ordinal);
                     }
                 }
@@ -3608,11 +3566,10 @@ namespace
                 MicroInstrOperand* instructionOps = instruction->ops(operands);
                 if (!instructionOps)
                     return;
-                const auto modes = MicroInstr::info(instruction->op).resolvedRegModes(instructionOps);
-                for (size_t operand = 0; operand < modes.size(); ++operand)
+                for (const auto& operand : MicroInstr::regOperands(instruction->op, instructionOps))
                 {
-                    if (modes[operand] != MicroInstrRegMode::None && instructionOps[operand].reg == e)
-                        instructionOps[operand].reg = d;
+                    if (operand.reg == e)
+                        operand.reg = d;
                 }
             };
             // Both site lists are appended in program order. Merge them so a
@@ -3987,11 +3944,10 @@ namespace
             const MicroInstrOperand* thenOps = thenInst->ops(operands);
             if (!thenOps || thenOps[0].reg != result || wholeDefinitionBits(*thenInst, thenOps) < 32)
                 continue;
-            const auto thenModes   = MicroInstr::info(thenInst->op).resolvedRegModes(thenOps);
             bool       readsResult = false;
-            for (size_t operand = 0; operand < thenModes.size(); ++operand)
+            for (const auto& operand : MicroInstr::regOperands(thenInst->op, thenOps))
             {
-                if ((thenModes[operand] == MicroInstrRegMode::Use || thenModes[operand] == MicroInstrRegMode::UseDef) && thenOps[operand].reg == result)
+                if (operand.reads() && operand.reg == result)
                 {
                     readsResult = true;
                     break;
@@ -4205,14 +4161,10 @@ namespace
                 counts.emplace();
                 for (const MicroInstr& inst : storage.view())
                 {
-                    const MicroInstrOperand* ops = inst.ops(operands);
-                    if (!ops)
-                        continue;
-                    const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-                    for (size_t i = 0; i < modes.size(); ++i)
+                    for (const auto& operand : inst.regOperands(operands))
                     {
-                        if ((modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef) && ops[i].reg.isVirtualInt())
-                            ++counts->getOrInsert(ops[i].reg.index());
+                        if (operand.writes() && operand.reg.isVirtualInt())
+                            ++counts->getOrInsert(operand.reg.index());
                     }
                 }
             }
@@ -4871,11 +4823,10 @@ namespace
                             continue;
                         if (!isChainCompare(instruction))
                             insideDefs.push_back({index, instructionOps[0].reg});
-                        const auto modes = MicroInstr::info(instruction->op).resolvedRegModes(instructionOps);
-                        for (size_t operand = 0; operand < modes.size(); ++operand)
+                        for (const auto& operand : MicroInstr::regOperands(instruction->op, instructionOps))
                         {
-                            if (modes[operand] != MicroInstrRegMode::None && instructionOps[operand].reg.isVirtualInt())
-                                ++inside.getOrInsert(instructionOps[operand].reg.index());
+                            if (operand.reg.isVirtualInt())
+                                ++inside.getOrInsert(operand.reg.index());
                         }
                     }
 
@@ -5593,16 +5544,12 @@ namespace
                     bool touches = false;
                     if (!ops)
                         ops = inst->ops(operands);
-                    if (ops)
+                    for (const auto& operand : MicroInstr::regOperands(inst->op, ops))
                     {
-                        const auto modes = MicroInstr::info(inst->op).resolvedRegModes(ops);
-                        for (size_t operand = 0; operand < modes.size(); ++operand)
+                        if (operand.reg == result)
                         {
-                            if (modes[operand] != MicroInstrRegMode::None && ops[operand].reg == result)
-                            {
-                                touches = true;
-                                break;
-                            }
+                            touches = true;
+                            break;
                         }
                     }
                     if (touches)
@@ -6243,13 +6190,9 @@ namespace
                 {
                     for (MicroInstr& inst : storage.view())
                     {
-                        const MicroInstrOperand* instOps = inst.ops(operands);
-                        if (!instOps)
-                            continue;
-                        const auto modes = MicroInstr::info(inst.op).resolvedRegModes(instOps);
-                        for (size_t operand = 0; operand < modes.size(); ++operand)
+                        for (const auto& operand : inst.regOperands(operands))
                         {
-                            if (modes[operand] != MicroInstrRegMode::None && instOps[operand].reg == sourceLoadOps[0].reg)
+                            if (operand.reg == sourceLoadOps[0].reg)
                                 ++sourceMentions;
                         }
                     }
@@ -6346,15 +6289,11 @@ namespace
     {
         for (const MicroInstr& inst : storage.view())
         {
-            const MicroInstrOperand* ops = inst.ops(operands);
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : inst.regOperands(operands))
             {
-                if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtualInt())
+                if (!operand.reg.isVirtualInt())
                     continue;
-                uint32_t* found = counts.find(ops[i].reg.index());
+                uint32_t* found = counts.find(operand.reg.index());
                 if (found)
                     ++*found;
             }
@@ -9622,19 +9561,12 @@ namespace
         FlatKeyMap<MicroReg> renamed;
         const auto           renameInstruction = [&](const MicroInstrRef ref) {
             MicroInstr*        instruction    = storage.ptr(ref);
-            MicroInstrOperand* instructionOps = instruction->ops(operands);
-            if (!instructionOps)
-                return true;
-            const auto modes = MicroInstr::info(instruction->op).resolvedRegModes(instructionOps);
-            for (size_t operand = 0; operand < modes.size(); ++operand)
+            for (const auto& operand : instruction->regOperands(operands))
             {
-                const MicroInstrRegMode mode = modes[operand];
-                if (mode == MicroInstrRegMode::None)
-                    continue;
-                MicroReg& reg = instructionOps[operand].reg;
+                MicroReg& reg = operand.reg;
                 if (!reg.isValid() || reg.isNoBase())
                     continue;
-                const bool isDef = mode == MicroInstrRegMode::Def || mode == MicroInstrRegMode::UseDef;
+                const bool isDef = operand.writes();
                 if (isDef && ref == path.valueRef && reg == returnReg)
                 {
                     reg = valueReg;
@@ -9649,7 +9581,7 @@ namespace
                 }
                 if (!isDef || !reg.isVirtualInt())
                     continue;
-                if (mode == MicroInstrRegMode::UseDef)
+                if (operand.mode == MicroInstrRegMode::UseDef)
                     return false;
 
                 const MicroReg fresh = MicroReg::virtualIntReg(nextVirtualIntRegIndex++);

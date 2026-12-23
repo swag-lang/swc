@@ -107,6 +107,55 @@ namespace PostRaPeephole
         }
     };
 
+    // The overflow-free average of 'result' and 'other', up to the instruction that adds or subtracts
+    // the merged bits:
+    //
+    //     merged = result
+    //     merged &|= other
+    //     result ^= other
+    //     result >>= 1
+    struct AverageSteps
+    {
+        MicroInstrRef            copyRef;
+        MicroInstrRef            mergeRef;
+        MicroInstrRef            xorRef;
+        MicroInstrRef            shiftRef;
+        const MicroInstr*        merge    = nullptr;
+        const MicroInstr*        shift    = nullptr;
+        const MicroInstrOperand* mergeOps = nullptr;
+        const MicroInstrOperand* xorOps   = nullptr;
+        const MicroInstrOperand* shiftOps = nullptr;
+        MicroReg                 other;
+
+        bool match(const Context& ctx, MicroInstrRef lastRef, MicroReg result, MicroReg merged, MicroOp mergeOp, MicroOpBits bits, MicroOpBits copyBits)
+        {
+            const auto shiftView = ctx.previousView(lastRef);
+            const auto xorView   = ctx.previousView(shiftView.ref);
+            const auto mergeView = ctx.previousView(xorView.ref);
+            const auto copyView  = ctx.previousView(mergeView.ref);
+            if (!MicroMatch::isBinaryImm(shiftView.inst, shiftView.ops, result, bits, MicroOp::ShiftRight, 1) ||
+                !MicroMatch::isInstruction(xorView.inst, xorView.ops, MicroInstrOpcode::OpBinaryRegReg))
+                return false;
+            other = xorView.ops[1].reg;
+            if (!other.isInt() || other == result || other == merged ||
+                !MicroMatch::isBinary(xorView.inst, xorView.ops, result, other, bits, MicroOp::Xor) ||
+                !MicroMatch::isBinary(mergeView.inst, mergeView.ops, merged, other, bits, mergeOp) ||
+                !MicroMatch::isCopy(copyView.inst, copyView.ops, merged, result, copyBits))
+                return false;
+
+            copyRef  = copyView.ref;
+            mergeRef = mergeView.ref;
+            xorRef   = xorView.ref;
+            shiftRef = shiftView.ref;
+            merge    = mergeView.inst;
+            shift    = shiftView.inst;
+            mergeOps = mergeView.ops;
+            xorOps   = xorView.ops;
+            shiftOps = shiftView.ops;
+            return true;
+        }
+    };
+
     using PatternFn = bool (*)(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
 
     using PatternRegistry = MicroPeephole::PatternRegistry<PatternFn>;

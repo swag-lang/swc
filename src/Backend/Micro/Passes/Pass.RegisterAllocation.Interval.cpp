@@ -2259,16 +2259,12 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
         uint32_t idx = 0;
         for (auto it = instructions_->view().begin(), endIt = instructions_->view().end(); it != endIt && idx < instructionCount_; ++it, ++idx)
         {
-            const MicroInstrOperand* ops = it->ops(*operands_);
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            for (const auto& operand : it->regOperands(*operands_))
             {
-                if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtual())
+                if (!operand.reg.isVirtual())
                     continue;
-                const uint32_t      denseIndex = denseVirtualIndex(ops[i].reg);
-                const uint32_t      pos        = modes[i] == MicroInstrRegMode::Def ? idx * 2 + 1 : idx * 2;
+                const uint32_t      denseIndex = denseVirtualIndex(operand.reg);
+                const uint32_t      pos        = operand.mode == MicroInstrRegMode::Def ? idx * 2 + 1 : idx * 2;
                 const LiveInterval* node       = locate(denseIndex, pos);
                 if (!node || node->spilled || !node->assignedReg.isValid())
                     return false;
@@ -2465,19 +2461,15 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
         }
 
         MicroInstrOperand* ops = it->ops(*operands_);
-        if (ops)
+        for (const auto& operand : MicroInstr::regOperands(it->op, ops))
         {
-            const auto modes = MicroInstr::info(it->op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
-            {
-                if (modes[i] == MicroInstrRegMode::None || !ops[i].reg.isVirtual())
-                    continue;
-                const uint32_t      denseIndex = denseVirtualIndex(ops[i].reg);
-                const uint32_t      pos        = modes[i] == MicroInstrRegMode::Def ? idx * 2 + 1 : idx * 2;
-                const LiveInterval* node       = locate(denseIndex, pos);
-                SWC_ASSERT(node && !node->spilled && node->assignedReg.isValid()); // pre-validated
-                ops[i].reg = node->assignedReg;
-            }
+            if (!operand.reg.isVirtual())
+                continue;
+            const uint32_t      denseIndex = denseVirtualIndex(operand.reg);
+            const uint32_t      pos        = operand.mode == MicroInstrRegMode::Def ? idx * 2 + 1 : idx * 2;
+            const LiveInterval* node       = locate(denseIndex, pos);
+            SWC_ASSERT(node && !node->spilled && node->assignedReg.isValid()); // pre-validated
+            operand.reg = node->assignedReg;
         }
 
         // A copy both sides of which took the same register is a no-op and
@@ -2966,13 +2958,10 @@ bool MicroRegisterAllocationPass::coalesceSameValueCopies()
             }
         }
 
-        const auto modes   = MicroInstr::info(inst.op).resolvedRegModes(ops);
         bool       renamed = false;
-        for (size_t operandIndex = 0; operandIndex < modes.size(); ++operandIndex)
+        for (const auto& operand : MicroInstr::regOperands(inst.op, ops))
         {
-            if (modes[operandIndex] == MicroInstrRegMode::None)
-                continue;
-            MicroReg& reg = ops[operandIndex].reg;
+            MicroReg& reg = operand.reg;
             if (!reg.isValid() || reg.isNoBase())
                 continue;
             for (const auto& [fromReg, toReg] : renames)

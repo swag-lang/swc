@@ -176,19 +176,16 @@ namespace
 
             if (const MicroInstrOperand* ops = scanInst.ops(*context.operands))
             {
-                const auto modes   = info.resolvedRegModes(ops);
                 uint64_t   defined = 0;
-                for (size_t i = 0; i < modes.size(); ++i)
+                for (const auto& operand : MicroInstr::regOperands(scanInst.op, ops))
                 {
-                    if (modes[i] == MicroInstrRegMode::None)
-                        continue;
-                    const uint32_t bit = MicroPhysLiveness::bitOf(ops[i].reg);
+                    const uint32_t bit = MicroPhysLiveness::bitOf(operand.reg);
                     if (bit >= MicroPhysLiveness::K_INVALID_BIT)
                         continue;
                     const uint64_t mask = 1ull << bit;
-                    if (modes[i] == MicroInstrRegMode::Use || modes[i] == MicroInstrRegMode::UseDef)
+                    if (operand.reads())
                         liveRegs |= pendingRegs & mask;
-                    if (modes[i] == MicroInstrRegMode::Def || modes[i] == MicroInstrRegMode::UseDef)
+                    if (operand.writes())
                         defined |= mask;
                 }
                 pendingRegs &= ~(liveRegs | defined);

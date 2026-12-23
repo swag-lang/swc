@@ -20,6 +20,7 @@ namespace WorkbookCommands
 
 private struct SheetOptions
 {
+    #[CommandLine.ArgParams(help: "Number of a visible sheet, from 1.")]
     sheet: u64
 }
 
@@ -34,6 +35,7 @@ private struct FilterOptions
 
 private struct CellOptions
 {
+    #[CommandLine.ArgParams(help: "Address of the cell, with or without its sheet, or a defined name.")]
     address: String
 }
 
@@ -81,7 +83,8 @@ impl Panel
                                    .GoTo,
                                    func|view = me|(args) { view.goToCellCommand(args) },
                                    disabled: .visible.isEmpty(),
-                                   argumentHelp: "Use --address with a cell address, sheet-qualified address, or defined name.")
+                                   argumentHelp: "Use --address with a cell address, sheet-qualified address, or defined name.",
+                                   argumentType: CellOptions)
         entries.addArgumentCommand(WorkbookCommands.Pivot,
                                    local.ui_PivotTable,
                                    .GoTo,
@@ -125,7 +128,7 @@ impl Panel
 
     mtd addSheetCommands(entries: *Viewer.LensEntries)
     {
-        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false, argumentHelp: "Use --sheet with the one-based number of a visible sheet.")
+        entries.addArgumentCommand(WorkbookCommands.Sheet, appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|(args) { view.goToSheetCommand(args) }, list: false, argumentHelp: "Use --sheet with the one-based number of a visible sheet.", argumentType: SheetOptions)
         entries.add(appStrings().ui_MoreSheetsTip, .GoTo, func|view = me|() { view.sheetStrip.showMore() }, disabled: not .sheetStrip.more.isLocallyVisible(), bindId: WorkbookCommands.MoreSheets)
         if entries.query.isEmpty() and entries.prefix == .None
         {

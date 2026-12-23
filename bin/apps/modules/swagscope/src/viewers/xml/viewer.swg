@@ -7,7 +7,10 @@ private const StructureCommand = "scope.xml.goToElement"
 
 private struct StructureOptions
 {
-    index:     u64
+    #[CommandLine.ArgParams(help: "Number of the row, from 1. Without it, the selected row is used.")]
+    index: u64
+
+    #[CommandLine.ArgParams(help: "Target an attribute rather than an element.")]
     attribute: bool
 }
 
@@ -221,7 +224,8 @@ impl Panel
                                        }
                                    },
                                    disabled: .rows.isEmpty(),
-                                   argumentHelp: "Use --index with the one-based number of the row to select, and --attribute=true to target an attribute.")
+                                   argumentHelp: "Use --index with the one-based number of the row to select, and --attribute=true to target an attribute.",
+                                   argumentType: StructureOptions)
 
         let hasElement   = .selected < .document.elements.count
         let hasAttribute = .selectedAttribute < .document.attributes.count

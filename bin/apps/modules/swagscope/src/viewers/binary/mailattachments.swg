@@ -6,6 +6,7 @@ using Core
 // The folder an extraction writes into, as the extraction command receives it.
 struct MailExtractRequest
 {
+    #[CommandLine.ArgParams(help: "Folder that receives the attachments.")]
     folder: String
 }
 

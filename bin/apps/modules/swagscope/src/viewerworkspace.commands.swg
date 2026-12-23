@@ -205,6 +205,7 @@ impl ViewerWindow
         case TabCommands.Select:
             evt.help             = "Switch to the tab at the given position."
             evt.argumentHelp     = "Use --tab with the tab number shown in the lens, starting at one."
+            evt.argumentType     = TabOptions
             evt.argumentRequired = true
             name                 = text.scene_SceneList
             icon                 = .theme().icon(.Grid, size)

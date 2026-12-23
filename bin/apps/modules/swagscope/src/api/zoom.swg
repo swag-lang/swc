@@ -162,6 +162,7 @@ internal func showZoomChoices(owner: *Wnd, anchor: *IconButton, current: u32, id
 
 private struct ZoomOptions
 {
+    #[CommandLine.ArgParams(help: "Zoom, in whole percent.")]
     percent: u32
 }
 
@@ -186,7 +187,8 @@ internal func describeZoomPresets!{T}(entries: *LensEntries, id: WndId, current:
                                    }
                                },
                                list: false,
-                               argumentHelp: "Use --percent with a whole-number zoom percentage.")
+                               argumentHelp: "Use --percent with a whole-number zoom percentage.",
+                               argumentType: ZoomOptions)
     if entries.prefix == .Line or (entries.query.isEmpty() and entries.prefix == .None)
     {
         return

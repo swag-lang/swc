@@ -603,7 +603,8 @@ using Core, Gui, Pixel, Audio
         let workspace = testWorkspace(ref host)
         defer host.shutdown()
 
-        let folder = Path.directoryName(scopeTestFixturePath("cpp/sample.cpp")) orelse ""
+        let sample = scopeTestFixturePath("cpp/sample.cpp")
+        let folder = Path.directoryName(sample) orelse ""
         workspace.primary.openExplorer(folder)
         let explorer = unwrap workspace.primary.explorer
         completeExplorer(ref host, explorer)

@@ -23,16 +23,19 @@ const LogAllTimesCommand = "scope.text.log.allTimes"
 
 private struct LogEventsOptions
 {
+    #[CommandLine.ArgParams(help: "Kind of events to list. Without it, every event is listed.")]
     severity: LogGroup
 }
 
 private struct LogEventOptions
 {
+    #[CommandLine.ArgParams(help: "Position of the event in the file, in bytes.")]
     offset: u64
 }
 
 private struct LogTimeOptions
 {
+    #[CommandLine.ArgParams(help: "Date and time, as the log writes them.")]
     time: String
 }
 
@@ -273,7 +276,8 @@ impl Panel
                                        list.open(options.severity)
                                    },
                                    disabled: unavailable,
-                                   argumentHelp: "Use --severity with All, Errors, Warnings, Information, Details or Unlabelled. Without it every event is listed.")
+                                   argumentHelp: "Use --severity with All, Errors, Warnings, Information, Details or Unlabelled. Without it every event is listed.",
+                                   argumentType: LogEventsOptions)
         entries.addArgumentCommand(LogEventCommand,
                                    text.ui_GoToLogEvent,
                                    .GoTo,
@@ -288,7 +292,8 @@ impl Panel
                                    },
                                    disabled: unavailable or .logNavigation.index.events.isEmpty(),
                                    list: false,
-                                   argumentHelp: "Use --offset with the byte offset of an event read by the Log Events list.")
+                                   argumentHelp: "Use --offset with the byte offset of an event read by the Log Events list.",
+                                   argumentType: LogEventOptions)
         entries.addArgumentCommand(LogTimeCommand,
                                    text.ui_GoToLogTime,
                                    .GoTo,
@@ -300,7 +305,8 @@ impl Panel
                                    },
                                    disabled: unavailable or list.histogram.timeline.buckets.isEmpty(),
                                    list: false,
-                                   argumentHelp: "Use --time with a date and time as the log writes them, such as 2024-05-01 10:00:00, inside the times listed by Log Events.")
+                                   argumentHelp: "Use --time with a date and time as the log writes them, such as 2024-05-01 10:00:00, inside the times listed by Log Events.",
+                                   argumentType: LogTimeOptions)
         entries.add(text.ui_LogZoomTime,
                     .ZoomIn,
                     func|list|() { list.zoomTime() },

@@ -384,8 +384,8 @@ impl Panel
     {
         const TrackHelp = "Use --track (one-based) and optionally --enabled (boolean); without --enabled the state is toggled."
         let ready = .canPlay()
-        entries.addArgumentCommand(MuteTrack, texts().cmd_MuteTrack, .VolumeMute, func|view = me|(args) { view.changeMix(args, isSolo: false) }, disabled: not ready, list: false, argumentHelp: TrackHelp)
-        entries.addArgumentCommand(SoloTrack, texts().cmd_SoloTrack, .Volume, func|view = me|(args) { view.changeMix(args, isSolo: true) }, disabled: not ready, list: false, argumentHelp: TrackHelp)
+        entries.addArgumentCommand(MuteTrack, texts().cmd_MuteTrack, .VolumeMute, func|view = me|(args) { view.changeMix(args, isSolo: false) }, disabled: not ready, list: false, argumentHelp: TrackHelp, argumentType: TrackOptions)
+        entries.addArgumentCommand(SoloTrack, texts().cmd_SoloTrack, .Volume, func|view = me|(args) { view.changeMix(args, isSolo: true) }, disabled: not ready, list: false, argumentHelp: TrackHelp, argumentType: TrackOptions)
         entries.add(texts().cmd_HearAllTracks, .AudioTracks, func|view = me|() { view.resetMix() }, disabled: not ready or not .roll.mix.isChanged(), bindId: "scope.midi.hearAllTracks")
         if not ready or (entries.query.isEmpty() and entries.prefix == .None)
         {

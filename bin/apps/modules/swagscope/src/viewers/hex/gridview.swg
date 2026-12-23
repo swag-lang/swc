@@ -1155,10 +1155,17 @@ impl GridView
 
 private struct OffsetCommandOptions
 {
+    #[CommandLine.ArgParams(help: "Position, as the viewer writes it.")]
     position: String
-    offset:   u64
-    length:   u64
-    select:   bool
+
+    #[CommandLine.ArgParams(help: "Position of the first byte, from 0.")]
+    offset: u64
+
+    #[CommandLine.ArgParams(help: "Number of bytes to highlight.")]
+    length: u64
+
+    #[CommandLine.ArgParams(help: "Select the bytes instead of highlighting them.")]
+    select: bool
 }
 
 impl GridView
@@ -1275,6 +1282,7 @@ impl IActionUI for Action
             evt.name          = texts().ui_GoTo
             evt.shortcut      = "Ctrl G"
             evt.argumentHelp  = "Use --position with the viewer's offset syntax, or --offset with a zero-based byte offset. Add --length to highlight a range and --select to select without a search highlight."
+            evt.argumentType  = OffsetCommandOptions
         }
 
         return true

@@ -52,24 +52,34 @@ struct PictureAnalysis
 
 private struct ZoomRequest
 {
+    #[CommandLine.ArgParams(help: "Zoom, from 2 to 6400 percent. Without it, a prompt opens.")]
     percent: f32
 }
 
 private struct ChannelRequest
 {
+    #[CommandLine.ArgParams(help: "Channel to show alone, or the whole picture.")]
     channel: ImageRendition
 }
 
 private struct InspectionRequest
 {
-    area:      HistogramArea
-    shadow:    f32
+    #[CommandLine.ArgParams(help: "Part of the picture that is measured.")]
+    area: HistogramArea
+
+    #[CommandLine.ArgParams(help: "Level under which shadows are marked, in percent.")]
+    shadow: f32
+
+    #[CommandLine.ArgParams(help: "Level above which highlights are marked, in percent.")]
     highlight: f32
-    gridZoom:  f32
+
+    #[CommandLine.ArgParams(help: "Smallest zoom that shows the pixel grid, in percent.")]
+    gridZoom: f32
 }
 
 private struct ReadHistogramRequest
 {
+    #[CommandLine.ArgParams(help: "Groups in the distribution of each channel, up to 1024.")]
     bins: u32
 }
 
@@ -625,7 +635,7 @@ impl Panel
             entries.addCommand(PictureCommands.Clipping, me)
         }
 
-        entries.addArgumentCommand(PictureCommands.SetChannel, local.ui_ShowChannel, .Filter, func|view = me|(arguments) { view.setNamedChannel(arguments) }, disabled: not .canAnalyze(), list: false, argumentHelp: "Use --channel with Composite, Opaque, Luminance, Red, Green, Blue or Alpha.")
+        entries.addArgumentCommand(PictureCommands.SetChannel, local.ui_ShowChannel, .Filter, func|view = me|(arguments) { view.setNamedChannel(arguments) }, disabled: not .canAnalyze(), list: false, argumentHelp: "Use --channel with Composite, Opaque, Luminance, Red, Green, Blue or Alpha.", argumentType: ChannelRequest)
         for rendition in .renditions()
         {
             let option = Viewer.enumOption("channel", rendition)
@@ -641,13 +651,14 @@ impl Panel
                                    .Options,
                                    func|view = me|(arguments) { view.configureInspection(arguments) },
                                    list: false,
-                                   argumentHelp: "Use --area with Image or Visible, --shadow and --highlight with a percentage of full scale, or --grid-zoom with the smallest zoom percentage that shows the pixel grid.")
+                                   argumentHelp: "Use --area with Image or Visible, --shadow and --highlight with a percentage of full scale, or --grid-zoom with the smallest zoom percentage that shows the pixel grid.",
+                                   argumentType: InspectionRequest)
         for id in PictureCommands.Fits
         {
             entries.addCommand(id, me)
         }
 
-        entries.addArgumentCommand(PictureCommands.SetZoom, local.ui_ZoomTo, .ZoomLevels, func|view = me|(arguments) { view.setNamedZoom(arguments) }, argumentHelp: "Use --percent with a zoom percentage from 2 to 6400. Without it a prompt opens.")
+        entries.addArgumentCommand(PictureCommands.SetZoom, local.ui_ZoomTo, .ZoomLevels, func|view = me|(arguments) { view.setNamedZoom(arguments) }, argumentHelp: "Use --percent with a zoom percentage from 2 to 6400. Without it a prompt opens.", argumentType: ZoomRequest)
 
         // A percentage typed in the lens is a zoom of its own.
         let query = Latin1.trim(entries.query)

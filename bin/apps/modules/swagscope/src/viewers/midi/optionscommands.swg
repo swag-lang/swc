@@ -7,10 +7,19 @@ const Configure = "scope.midi.configure"
 
 private struct MidiOptions
 {
-    track:          String
-    mode:           RollMode
-    pitchLabels:    PitchLabelMode
-    keyboardWidth:  u32
+    #[CommandLine.ArgParams(help: "Number of the track to show, from 1, or all.")]
+    track: String
+
+    #[CommandLine.ArgParams(help: "What the colors of the notes tell apart.")]
+    mode: RollMode
+
+    #[CommandLine.ArgParams(help: "How the pitches are written.")]
+    pitchLabels: PitchLabelMode
+
+    #[CommandLine.ArgParams(help: "Choice of keyboard width, from 0.")]
+    keyboardWidth: u32
+
+    #[CommandLine.ArgParams(help: "Mark the notes of the key signature.")]
     scaleHighlight: bool
 }
 
@@ -78,7 +87,8 @@ impl Panel
                                    .Options,
                                    func|view = me|(args) { view.setNamedOptions(args) },
                                    list: false,
-                                   argumentHelp: "Use --track (one-based or all), --mode (Pitches or Tracks), --pitch-labels (Scientific or MidiNumber), --keyboard-width (zero-based choice), or --scale-highlight (boolean).")
+                                   argumentHelp: "Use --track (one-based or all), --mode (Pitches or Tracks), --pitch-labels (Scientific or MidiNumber), --keyboard-width (zero-based choice), or --scale-highlight (boolean).",
+                                   argumentType: MidiOptions)
         if entries.query.isEmpty() and entries.prefix == .None
         {
             return

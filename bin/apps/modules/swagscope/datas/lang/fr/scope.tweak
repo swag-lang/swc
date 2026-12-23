@@ -600,6 +600,124 @@ options_FollowPlayback Suivre la lecture
 # What each command is for.
 help_Open  Ouvrir un fichier dans Swag Scope.
 help_Explore  Parcourir le dossier du fichier courant.
+arg_MarkupShow  Afficher les modifications suivies, ou lire le texte avec toutes les modifications acceptées.
+arg_ChangeIndex  Numéro de la modification suivie, à partir de 1, dans l'ordre de la liste.
+arg_JumpToNameName  Début du nom d'un fichier ou d'un dossier.
+arg_IndexRoot  Dossier ou volume à indexer.
+arg_IndexRefresh  Reconstruire un index déjà enregistré.
+arg_SearchText  Nom à chercher, ou chemin d'un dossier suivi du début d'un nom. Terminer par une barre oblique pour lister le dossier.
+arg_SearchLimit  Nombre maximal de chemins renvoyés.
+arg_SearchRoot  Index dans lequel chercher.
+arg_LocationPathPaths  Un ou plusieurs dossiers ou volumes.
+arg_PlaceSectionSection  Section d'emplacements à replier ou déplier.
+arg_PinPlacePath  Dossier épinglé à déplacer.
+arg_PinPlacePosition  Nouvelle place dans la liste, à partir de 1.
+arg_QueryQuery  Noms et caractéristiques à chercher. Sans lui, la recherche en cours est conservée.
+arg_CriterionCriterion  Critère à retirer, tel que la recherche l'écrit, comme ext:md. Sans lui, le dernier est retiré.
+arg_LinkUrl  Adresse web à ouvrir dans le navigateur.
+arg_LinkPath  Fichier à ouvrir dans cette fenêtre.
+arg_LinkSection  Titre à afficher dans ce fichier.
+arg_ViewerViewer  Clé d'un afficheur capable de montrer le fichier courant.
+arg_OffsetOffset  Position du premier octet, à partir de 0.
+arg_OffsetLength  Nombre d'octets à mettre en évidence.
+arg_TabTab  Numéro de l'onglet, à partir de 1.
+arg_SearchMatchMatch  Numéro de l'occurrence dans les résultats, à partir de 1.
+arg_SearchContextRadius  Caractères à montrer de chaque côté d'une occurrence : 12, 24 ou 48.
+arg_OutlineHeadingTarget  Cible du titre, telle que le plan la donne.
+arg_PositionPosition  Position à atteindre, écrite comme l'afficheur la montre.
+arg_PagePage  Page à atteindre. Sans elle, une question s'affiche.
+arg_SortColumn  Numéro de la colonne, à partir de 1.
+arg_SortDescending  Trier du plus grand au plus petit. Sans lui, l'ordre d'une colonne déjà triée est inversé.
+arg_ZoomPercent  Zoom, en pourcentage entier.
+arg_MailExtractFolder  Dossier qui reçoit les pièces jointes.
+arg_FilterText  Partie d'un nom ou d'un chemin.
+arg_TypeFilterExtension  Extension avec son point, ou rien pour les fichiers qui n'en ont pas.
+arg_TypeSortColumn  Colonne qui ordonne les types de fichiers.
+arg_GlyphGlyph  Index du glyphe.
+arg_GlyphCharacter  Caractère, ou son point de code, comme U+0041.
+arg_RangeBlock  Bloc Unicode, par son nom.
+arg_RangeScript  Écriture Unicode, par son nom.
+arg_CoverageBlock  Bloc Unicode à vérifier, par son nom.
+arg_CoverageScript  Écriture Unicode à vérifier, par son nom.
+arg_CoverageAliases  Lister les caractères qui partagent un glyphe.
+arg_MissingText  Texte à vérifier. Sans lui, le texte d'exemple est vérifié.
+arg_MissingRange  Intervalle de caractères à vérifier, comme U+0600-U+06FF.
+arg_MissingClipboard  Vérifier le texte du presse-papiers.
+arg_FaceFace  Numéro de la police, à partir de 1. Sans lui, la liste des polices s'ouvre.
+arg_OffsetCommandPosition  Position, telle que l'afficheur l'écrit.
+arg_OffsetCommandSelect  Sélectionner les octets au lieu de les mettre en évidence.
+arg_HexRowWidth  Octets par ligne.
+arg_HexValueWidth  Octets par valeur.
+arg_HexFormat  Écriture d'une valeur.
+arg_HexBigEndian  Lire l'octet de poids fort en premier.
+arg_ChannelChannel  Canal à montrer seul, ou l'image entière.
+arg_InspectionArea  Partie de l'image à mesurer.
+arg_InspectionShadow  Niveau sous lequel les ombres sont marquées, en pourcentage.
+arg_InspectionHighlight  Niveau au-dessus duquel les hautes lumières sont marquées, en pourcentage.
+arg_InspectionGridZoom  Plus petit zoom qui montre la grille de pixels, en pourcentage.
+arg_ImageZoomPercent  Zoom, de 2 à 6400 pour cent. Sans lui, une question s'affiche.
+arg_ReadHistogramBins  Groupes dans la répartition de chaque canal, jusqu'à 1024.
+arg_StructureIndex  Numéro de la ligne, à partir de 1. Sans lui, la ligne sélectionnée est utilisée.
+arg_StructureAttribute  Viser un attribut plutôt qu'un élément.
+arg_ReadingWidth  Largeur du texte.
+arg_ReadingTheme  Apparence du document.
+arg_MidiTrack  Numéro de la piste à montrer, à partir de 1, ou all.
+arg_MidiMode  Ce que les couleurs des notes distinguent.
+arg_MidiPitchLabels  Écriture des hauteurs.
+arg_MidiKeyboardWidth  Choix de largeur du clavier, à partir de 0.
+arg_MidiScaleHighlight  Marquer les notes de l'armure.
+arg_AnimationPlaying  Lire l'animation, ou la mettre en pause.
+arg_SceneCameraCamera  Numéro de la caméra, à partir de 1, ou 0 pour se déplacer librement.
+arg_SkyFile  Panorama à charger. Sans lui, un fichier est demandé.
+arg_ModelTuningQuality  Qualité de l'image.
+arg_ModelTuningDiagnostic  Image de diagnostic à montrer.
+arg_ModelTuningClip  Numéro du clip d'animation, à partir de 1.
+arg_ModelTuningRestore  Réglage à ramener à sa valeur d'origine.
+arg_ExportMetadataPath  Fichier XMP à écrire.
+arg_ExtractPath  Dossier qui reçoit les fichiers.
+arg_CueNavigationExtend  Étendre la sélection au lieu de la déplacer.
+arg_LogEventsSeverity  Type d'événements à lister. Sans lui, tous les événements sont listés.
+arg_LogEventOffset  Position de l'événement dans le fichier, en octets.
+arg_LogTimeTime  Date et heure, telles que le journal les écrit.
+arg_RenameBookmarkBookmark  Numéro du signet, à partir de 1.
+arg_FollowFlowLink  Index du lien, tel que les dépendances le donnent.
+arg_CounterRangeTrack  Index de la piste du compteur, à partir de 0.
+arg_CounterRangeStartUs  Début de l'intervalle, en microsecondes.
+arg_CounterRangeEndUs  Fin de l'intervalle, en microsecondes.
+arg_FrameAnalysisBudgetMs  Durée permise pour une image, en millisecondes.
+arg_FrameAnalysisOverBudget  Ne lister que les images qui durent plus longtemps.
+arg_OccurrenceFiltersSelectedTracks  Ne garder que les pistes sélectionnées.
+arg_OccurrenceFiltersMeasuredRange  Ne garder que l'intervalle mesuré.
+arg_OccurrenceFiltersMinDurationUs  Durée minimale à garder, en microsecondes.
+arg_OccurrenceFiltersMaxDurationUs  Durée maximale à garder, en microsecondes.
+arg_OccurrenceFiltersArgumentKey  Nom d'un argument que l'événement doit avoir.
+arg_OccurrenceFiltersArgumentValue  Valeur que cet argument doit avoir.
+arg_OccurrenceFiltersReplacePredicates  Retirer les filtres en place avant ceux-ci.
+arg_GroupCollapseGroup  Index du groupe, à partir de 0.
+arg_GroupCollapseCollapsed  Replier le groupe, ou le déplier.
+arg_TrackFilterQuery  Partie du nom ou de l'identifiant d'une piste ou d'un processus. Vide, tout est montré.
+arg_TrackSelectionTrack  Index d'une piste visible, à partir de 0.
+arg_SelectEventTrack  Index de la piste, à partir de 0.
+arg_SelectEventEvent  Index de l'événement dans sa piste, à partir de 0.
+arg_SelectEventReveal  Amener l'événement à l'écran.
+arg_SelectEventFrame  Ajuster la vue à l'événement.
+arg_ChapterChapter  Numéro du chapitre, à partir de 1.
+arg_EditionEdition  Numéro de l'édition, à partir de 1.
+arg_AudioTrack  Numéro de la piste audio, à partir de 1.
+arg_SpeedRate  Vitesse de lecture, comme 1.5.
+arg_SubtitleSource  Origine des sous-titres.
+arg_SubtitleTrack  Numéro de la piste de sous-titres, à partir de 1.
+arg_SubtitleStyleFont  Police des sous-titres.
+arg_SubtitleStyleSize  Taille des sous-titres.
+arg_SubtitleStyleEffect  Effet autour des lettres.
+arg_SubtitleStylePosition  Place des sous-titres dans l'image.
+arg_SubtitleStyleColor  Couleur des sous-titres.
+arg_SubtitleStyleDelay  Décalage des sous-titres, en secondes.
+arg_VolumePercent  Volume, de 0 à 100.
+arg_VolumeStep  Monter le volume avec 1, ou le baisser avec -1.
+arg_CellAddress  Adresse de la cellule, avec ou sans sa feuille, ou un nom défini.
+arg_SheetSheet  Numéro d'une feuille visible, à partir de 1.
+arg_IndexStatusRoot  Dossier ou volume indexé à examiner. Sans lui, tous les index sont listés.
 help_Print  Imprimer le document courant.
 help_Close  Fermer le fichier courant.
 help_FullScreen  Afficher la fenêtre en plein écran, ou quitter le plein écran.

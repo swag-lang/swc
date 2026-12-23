@@ -1652,26 +1652,7 @@ namespace
 
     bool inlineReceiverContainsIndex(Sema& sema, AstNodeRef exprRef)
     {
-        if (exprRef.isInvalid())
-            return false;
-
-        SmallVector<AstNodeRef> worklist;
-        worklist.push_back(exprRef);
-        while (!worklist.empty())
-        {
-            const AstNodeRef nodeRef = worklist.back();
-            worklist.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
-            if (node.is(AstNodeId::IndexExpr) || node.is(AstNodeId::IndexListExpr))
-                return true;
-
-            node.collectChildrenFromAst(worklist, sema.ast());
-        }
-
-        return false;
+        return !Ast::visit(sema.ast(), exprRef, [](AstNodeRef, const AstNode& node) { return node.is(AstNodeId::IndexExpr) || node.is(AstNodeId::IndexListExpr) ? Ast::VisitResult::Stop : Ast::VisitResult::Continue; });
     }
 
     Result materializeInlineReceiverBinding(Sema& sema, SmallVector<SemaClone::ParamBinding>& ioBindings, SmallVector<AstNodeRef>& outStatements, bool narrowedReceiver)

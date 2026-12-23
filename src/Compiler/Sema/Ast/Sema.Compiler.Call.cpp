@@ -488,17 +488,9 @@ namespace
 
         // Macro-inject lookup overrides are bounded to the cloned subtree. Materialize
         // that node set once so later lookups do not need to rescan parent chains.
-        SmallVector<AstNodeRef> pending;
-        pending.push_back(rootRef);
-        while (!pending.empty())
-        {
-            const AstNodeRef nodeRef = pending.back();
-            pending.pop_back();
-            if (nodeRef.isInvalid() || !payload->nodeRefs.insert(nodeRef).second)
-                continue;
-
-            sema.node(nodeRef).collectChildrenFromAst(pending, sema.ast());
-        }
+        Ast::visit(sema.ast(), rootRef, [&](AstNodeRef nodeRef, const AstNode&) {
+            return payload->nodeRefs.insert(nodeRef).second ? Ast::VisitResult::Continue : Ast::VisitResult::Skip;
+        });
 
         return payload;
     }

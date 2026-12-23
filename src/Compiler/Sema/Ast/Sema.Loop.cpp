@@ -73,26 +73,15 @@ namespace
         if (index.hasExtraFlag(SymbolVariableFlagsE::NeedsAddressableStorage) || index.closureCaptureByRef())
             return true;
 
-        SmallVector<AstNodeRef> pending;
-        pending.push_back(bodyRef);
-        uint32_t budget = 16384;
-        while (!pending.empty() && budget--)
-        {
-            const AstNodeRef nodeRef = pending.back();
-            pending.pop_back();
-            if (nodeRef.isInvalid())
-                continue;
-
-            const AstNode& node = sema.node(nodeRef);
+        const auto visit = [&](AstNodeRef, const AstNode& node) {
             if (node.is(AstNodeId::FunctionDecl) || node.is(AstNodeId::FunctionExpr) || node.is(AstNodeId::ClosureExpr))
-                continue;
+                return Ast::VisitResult::Skip;
             if (node.is(AstNodeId::AssignStmt) && assignmentWritesSymbol(sema, node.cast<AstAssignStmt>().nodeLeftRef, index))
-                return true;
+                return Ast::VisitResult::Stop;
+            return Ast::VisitResult::Continue;
+        };
 
-            node.collectChildrenFromAst(pending, sema.ast());
-        }
-
-        return !pending.empty();
+        return !Ast::visit(sema.ast(), bodyRef, visit, 16384);
     }
 
     template<typename Node>

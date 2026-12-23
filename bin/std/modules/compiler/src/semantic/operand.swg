@@ -37,7 +37,6 @@ enum OperandFlags: u16
     Relocated = 0x400    // Named by `#relocate`, whose place is then forgotten
     Loose     = 0x800    // Destination that a call which fails can leave unfinished
     Guarded   = 0x2000   // Field that only the code of its type can write
-    Lent      = 0x1000   // `let` array given to a call, which can write to a copy of its elements
 }
 
 // Holds the result of an expression.
@@ -109,6 +108,14 @@ impl Operand
         mtd const hasWritableElements()->bool
         {
             return cast(bool, .flags & .Mutable) or cast(bool, .flags & .Parameter) and .local != 0
+        }
+
+        // Returns whether an array gives access to its elements to what can write them.
+        //
+        // A `let` protects the name alone: the slice made from it can be written.
+        mtd const lendsElements()->bool
+        {
+            return .hasWritableElements() or cast(bool, .flags & .Let)
         }
 
         // Returns the value of a float constant.

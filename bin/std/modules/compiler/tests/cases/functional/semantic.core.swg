@@ -75,7 +75,7 @@
            #main { let a: [4] u8 = [1, 2, 3, 4]
             clear(a)
             Swag.assert(a[1] == 1) }"""
-    expectTrap(source, .Assert, 4, 7)
+    expectOutput(source, "")
 }
 
 #test
@@ -187,7 +187,7 @@
            #main { let a = make()
             clear(a)
             Swag.assert(a[1] == 1) }"""
-    expectTrap(source, .Assert, 6, 7)
+    expectOutput(source, "")
 }
 
 #test
@@ -200,9 +200,7 @@
             let s: [..] u8 = a
             s[1] = 9
             Swag.assert(a[1] == 9) }"""
-    let expected =
-        """5:19 sema_err_cannot_cast_const: cannot cast from '[4] u8' to '[..] u8', because it would remove the 'const' qualifier"""
-    expectMessages(source, expected)
+    expectOutput(source, "")
 }
 
 #test
@@ -215,9 +213,7 @@
            #main { let a = make()
             clear(a.a)
             Swag.assert(a.a[1] == 1) }"""
-    let expected =
-        """6:8 sema_err_cannot_cast_const: argument 1 for call to 'clear' cannot cast from '[4] u8' to '[..] u8', because it would remove the 'const' qualifier"""
-    expectMessages(source, expected)
+    expectOutput(source, "")
 }
 
 #test
@@ -266,7 +262,7 @@
            #main { let a = make()
             clear(a)
             Swag.assert(a[0] == 1) }"""
-    expectTrap(source, .Assert, 6, 7)
+    expectOutput(source, "")
 }
 
 #test
@@ -524,7 +520,7 @@
            #main { let a = make()
             clear(a)
             Swag.assert(a[1] == 2) }"""
-    expectOutput(source, "")
+    expectTrap(source, .Assert, 6, 7)
 }
 
 #test
@@ -536,9 +532,7 @@
             let b = cast([..] u8, a)
             b[0] = 3
             Swag.assert(a[0] == 7) }"""
-    let expected =
-        """4:10 sema_err_cannot_cast_const: cannot cast from '[4] u8' to '[..] u8', because it would remove the 'const' qualifier"""
-    expectMessages(source, expected)
+    expectTrap(source, .Assert, 6, 7)
 }
 
 #test
@@ -647,7 +641,7 @@
            #main { let a = make()
             clear(a)
             Swag.assert(a[1] == 1) }"""
-    expectTrap(source, .Assert, 6, 7)
+    expectOutput(source, "")
 }
 
 #test
@@ -660,9 +654,7 @@
             let s: [..] u8 = a
             s[1] = 9
             Swag.assert(a[1] == 9) }"""
-    let expected =
-        """5:19 sema_err_cannot_cast_const: cannot cast from '[4] u8' to '[..] u8', because it would remove the 'const' qualifier"""
-    expectMessages(source, expected)
+    expectOutput(source, "")
 }
 
 #test
@@ -675,9 +667,7 @@
            #main { let a = make()
             clear(a.a)
             Swag.assert(a.a[1] == 1) }"""
-    let expected =
-        """6:8 sema_err_cannot_cast_const: argument 1 for call to 'clear' cannot cast from '[4] u8' to '[..] u8', because it would remove the 'const' qualifier"""
-    expectMessages(source, expected)
+    expectOutput(source, "")
 }
 
 #test
@@ -726,7 +716,7 @@
            #main { let a = make()
             clear(a)
             Swag.assert(a[0] == 1) }"""
-    expectTrap(source, .Assert, 6, 7)
+    expectOutput(source, "")
 }
 
 #test
@@ -984,7 +974,7 @@
            #main { let a = make()
             clear(a)
             Swag.assert(a[1] == 2) }"""
-    expectOutput(source, "")
+    expectTrap(source, .Assert, 6, 7)
 }
 
 #test
@@ -996,9 +986,7 @@
             let b = cast([..] u8, a)
             b[0] = 3
             Swag.assert(a[0] == 7) }"""
-    let expected =
-        """4:10 sema_err_cannot_cast_const: cannot cast from '[4] u8' to '[..] u8', because it would remove the 'const' qualifier"""
-    expectMessages(source, expected)
+    expectTrap(source, .Assert, 6, 7)
 }
 
 #test
@@ -1271,4 +1259,177 @@
         """3:15 sema_err_struct_circular_reference: field 'l' cannot have type 'L' because struct 'L' would contain itself by value
            2:34 sema_err_unknown_symbol: namespace 'Swag' has no member 'postCopy'"""
     expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func k(n: u8)->u8 { let a = make(n)
+            clear(a)
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func k(n: u8)->u8 { let a = make(n)
+            let s: [..] u8 = a
+            clear(s)
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func clear(b: [*] u8) { b[1] = 0 }
+           func k(n: u8)->u8 { let a = make(n)
+            clear(a)
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func k(n: u8)->u8 { let a = make(n)
+            a.clear()
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """struct S { a: [4] u8 }
+           func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func make(n: u8)->S { var r: S
+            r.a[1] = n
+            return r }
+           func k(n: u8)->u8 { let a = make(n)
+            clear(a.a)
+            return a.a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[2, 4] u8 { var r: [2, 4] u8
+            r[1, 1] = n
+            return r }
+           func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func k(n: u8)->u8 { let a = make(n)
+            clear(a[1])
+            return a[1, 1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func k(n: u8)->u8 { let a = make(n)
+            let s = a[0 until 2]
+            s[1] = 0
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func k(n: u8)->u8 { let a = make(n)
+            clear(a[0 until 3])
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func make(n: u8)->[4] u8 { var r: [4] u8
+            for i in 4 { r[i] = n + cast(u8, i) }
+            return r }
+           func clear!{T}(b: [..] T) { for i in b.count { b[i] = 0 } }
+           func k(n: u8)->u8 { let a = make(n)
+            clear(a)
+            return a[1] }
+           #main { Swag.print(k(5)) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
+           func k()->u8 { let a: [4] u8 = [1, 2, 3, 4]
+            clear(a)
+            return a[1] }
+           #main { Swag.print(k()) }"""
+    expectOutput(source, "0")
+}
+
+#test
+{
+    let source =
+        """func w(a: [2] s32) { let s: [..] s32 = a
+            s[0] = 5 }
+           func k(n: s32)->s32 { let a = [n, 2]
+            w(a)
+            return a[0] }
+           #main { Swag.print(k(1)) }"""
+    expectOutput(source, "1")
+}
+
+#test
+{
+    let source =
+        """func w(a: [2] s32) { let s: [..] s32 = a
+            s[0] = 5 }
+           #main { let a = [1, 2]
+            w(a)
+            Swag.print(a[0]) }"""
+    expectOutput(source, "1")
+}
+
+#test
+{
+    let source =
+        """func w(a: [2] s32) { let s: [..] s32 = a
+            s[0] = 5 }
+           #main { var a = [1, 2]
+            w(a)
+            Swag.print(a[0]) }"""
+    expectOutput(source, "5")
 }

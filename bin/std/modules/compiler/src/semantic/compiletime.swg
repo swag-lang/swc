@@ -83,7 +83,11 @@ func openConstant(outer: *Body)->Body
     {
         var copy = deref known
         copy.isUsed = false
-        if known.value.isValue() and not known.value.isKnown()
+        if known.known.isKnown()
+        {
+            copy.value = known.known
+        }
+        else if known.value.isValue() and not known.value.isKnown()
         {
             let flags = known.value.flags
             copy.value = known.value.kind == .Place

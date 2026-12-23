@@ -968,9 +968,10 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     let record = deref types.get(value.type)
     if record.kind == .Array
     {
-        let isConst = record.flags & .Const or not value.hasWritableElements()
+        let isConst = record.flags & .Const or not value.lendsElements()
         let type    = types.blockPointerTo(record.element, isConst ? .Const : .Zero)
-        return value.kind == .Data ? Operand.data(type, value.bits) : Operand.value(type, body.addressOf(value))
+        let place   = isConst ? value : body.lent(value)
+        return place.kind == .Data ? Operand.data(type, place.bits) : Operand.value(type, body.addressOf(place))
     }
 
     let isString = record.kind == .String
@@ -1192,8 +1193,9 @@ private func indexValue(body: *Body, value: Operand, node: NodeId)->Operand
     return Operand.value(Native.U64, resize(body, body.scalar(value), kind, .I64))
 }
 
-private func slice(body: *Body, value: Operand, range, node: NodeId)->Operand
+private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 {
+    var value   = whole
     let program = body.program
     let types   = ref program.types
     let tree    = body.tree()
@@ -1231,8 +1233,9 @@ private func slice(body: *Body, value: Operand, range, node: NodeId)->Operand
 
     let isString = record.kind == .String
     let element  = isString ? Native.U8 : record.element
-    let isConst  = record.flags & .Const or record.kind == .Array and not value.hasWritableElements()
+    let isConst  = record.flags & .Const or record.kind == .Array and not value.lendsElements()
     let type     = isString ? Native.String : types.sliceOf(element, isConst ? .Const : .Zero)
+    value = record.kind == .Array and not isConst ? body.lent(value) : value
     let size     = body.sizeOf(element)
     let isLong   = record.kind == .Array or value.kind == .Data and record.kind != .BlockPointer
     let known    = record.kind == .Array ? record.count : value.count

@@ -579,7 +579,7 @@ private func evaluateArguments(body: *Body, site: *CallSite)->bool
             break
 
         default:
-            argument.value       = body.detach(evaluateArgument(body, argument.node))
+            argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
             isRight              = isRight and not argument.value.isError()
         }
@@ -621,21 +621,6 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
     }
 
     return known.receiver == Native.Invalid or known.paramCount != 0 and program.params[known.firstParam].isMe
-}
-
-// Evaluates an argument, which a `let` array gives as a value of its own.
-private func evaluateArgument(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
-{
-    var value = expected != 0 ? evaluateGiven(body, node, expected) : evaluateGivenItem(body, node)
-    if value.flags & .Let and
-       body.kindOf(value.type) == .Array and
-       body.tree().kindOf(node) == .Identifier and
-       lifetimeOf(body.program, value.type) == .Zero
-    {
-        value.flags |= .Lent
-    }
-
-    return value
 }
 
 private func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool
@@ -1060,7 +1045,7 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         // Only a name stands for arguments that a function received.
         let isAlone = param.isVariadic and not isPassed and order[place] == i and i + 1 == site.arguments.count
         let isName  = isAlone and body.tree().kindOf(argument.node) == .Identifier
-        var value   = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        var value   = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
         if isName and body.kindOf(value.type) == .Variadic
         {
             argument.value       = value

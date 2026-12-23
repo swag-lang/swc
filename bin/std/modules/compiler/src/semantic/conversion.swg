@@ -440,7 +440,7 @@ private func planToSlice(program: *const Program, value: Operand, target: TypeId
             return refuse()
         }
 
-        if isWritable and (source.flags & .Const or not value.hasWritableElements() and not (value.flags & .Lent))
+        if isWritable and (source.flags & .Const or not value.lendsElements())
         {
             return refuse(.SemaErrCannotCastConst)
         }
@@ -502,7 +502,7 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
             return refuse()
         }
 
-        let isReadOnly = source.flags & .Const or not value.hasWritableElements() and not (value.flags & .Lent)
+        let isReadOnly = source.flags & .Const or not value.lendsElements()
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
     }
 
@@ -993,10 +993,10 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
 
         return Operand.value(target, body.irType(value.type) == type ? bits : builder.compute(.BitCast, type, bits))
 
-    case .ArrayToSlice, .ArrayToPointer where value.flags & .Lent and not (body.typeOf(target).flags & .Const):
-        let copy = body.addStorage(value.type)
-        body.store(copy, value)
-        return convertValue(body, copy, target, step, context)
+    case .ArrayToSlice, .ArrayToPointer where value.kind == .Data and
+                                              cast(bool, value.flags & .Let) and
+                                              not (body.typeOf(target).flags & .Const):
+        return convertValue(body, body.lent(value), target, step, context)
 
     case .ArrayToSlice:
         let size  = Math.max(body.sizeOf(body.typeOf(target).kind == .String ? Native.U8 : body.typeOf(target).element), 1)

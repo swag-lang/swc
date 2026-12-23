@@ -9,6 +9,7 @@ struct Local
     name:    NameId      // Name
     token:   TokenId     // Name in the source
     value:   Operand     // Where it is, or its value when it is constant
+    known:   Operand     // Value for the code that the compiler runs, when it is known but also has a place
     isParam: bool        // Declared by the parameter list
     isUsed:  bool        // Read somewhere
     isUnset: bool        // Declared without a value that its type needs
@@ -94,6 +95,7 @@ struct Body
     paths:          Array!{AccessPath}      // Places about which something was proven
     checked:        Array!{u32}             // Paths that are proven not to be null here
     keepsParts:     bool                    // The values built by the next condition live until the end of the statement
+    lendsLets:      bool                    // The arrays declared with `let` need a place, since something can write in one
     returnedName:   NameId                  // Variable that every `return` names, or zero
     destination:    Operand                 // Place the next expression can build its result in
     hiddenFirst:    u64                     // First name a running `defer` cannot see
@@ -410,6 +412,22 @@ impl Body
         let record  = .typeOf(type)
         let address = .builder.addSlot(record.size, Math.max(cast(u32, record.align), 1))
         return Operand.place(type, address, flags: .Temporary)
+    }
+
+    // Returns the array whose elements something can write, which is never in the constants.
+    //
+    // The function is written again with a place for each of its arrays.
+    mtd lent(value: Operand)->Operand
+    {
+        if value.kind != .Data or not (value.flags & .Let)
+        {
+            return value
+        }
+
+        .lendsLets = true
+        let copy = .addStorage(value.type)
+        .store(copy, value)
+        return copy
     }
 
     // Writes `value`, already of the type of `target`, in the place `target`.

@@ -253,11 +253,19 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
 
     // What never changes needs no storage when it is known.
     let lifetime = lifetimeOf(program, type)
+    var known: Operand
     if isLet and value.isKnown() and not body.addressed.contains(name) and not (lifetime & .Drop)
     {
         var held = value
         held.flags |= .Let
         held.local = 0
+        known      = held
+    }
+
+    // Its elements can still be written through a slice.
+    if known.isKnown() and not (body.lendsLets and holdsArray(program, type))
+    {
+        var held = known
         discard body.declareLocal(name, token, held)
         return
     }
@@ -282,12 +290,33 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
 
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
     held.local = 0
-    discard body.declareLocal(name, token, held)
+    body.declareLocal(name, token, held).known = known
     ownLocal(body)
     if body.program.types.allowsNull(type) and isPresent(body, value)
     {
         body.checked.add(addPath(body, 0, cast(u32, body.locals.count)))
     }
+}
+
+// Returns whether a value of type `type` has an array in it.
+private func holdsArray(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    if kind != .Struct and kind != .Record
+    {
+        return kind == .Array
+    }
+
+    let layout = program.types.structOf(type)
+    for i in layout.fieldCount
+    {
+        if holdsArray(program, program.types.fields[layout.firstField + i].type)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns whether a value is known not to be null.

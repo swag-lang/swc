@@ -216,11 +216,15 @@ func lowerFunction(program: *Program, index: u32)
 
     let start = body
     lowerCode(ref body, info, node, isShort, program.errors != hadErrors)
-    if not body.boxed.isEmpty() and program.errors == hadErrors
+    if program.errors == hadErrors and (body.lendsLets or not body.boxed.isEmpty())
     {
-        // An `any` refers to variables that were in registers.
-        let names = body.boxed
-        body = start
+        // An `any` refers to variables that were in registers, or something can write in an array
+        // that was taken for a constant.
+        let names     = body.boxed
+        let lendsLets = body.lendsLets
+        body.locals.clear()
+        body           = start
+        body.lendsLets = lendsLets
         for name in names
         {
             body.addressed.add(name)

@@ -1122,6 +1122,8 @@ private impl ValueNumbering
             if source != NoValue and .facts[fact.a].result != lane
             {
                 inst.a      = source
+                inst.b      = source
+                inst.imm    = source
                 inst.detail = packedDetail(.Splat, .facts[fact.a].result, isWideVector(inst.detail))
             }
 

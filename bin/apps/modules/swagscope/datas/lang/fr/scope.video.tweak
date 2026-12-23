@@ -116,6 +116,13 @@ ui_SubtitleColorYellow     Jaune
 ui_SubtitleDelay           Plus tôt (+)
 ui_SubtitleDelayReset      Réinitialiser le décalage
 
+ui_ObstacleCodec        aucun décodeur
+ui_ObstacleSetup        réglages du décodeur absents du fichier
+ui_ObstaclePacking      empaquetage non pris en charge
+ui_ObstacleProtection   chiffrée
+ui_ObstacleDisabled     désactivée dans le fichier
+ui_ObstacleData         rien de lisible
+
 err_AudioTrack  l'index de piste audio dépasse le nombre de pistes de la vidéo
 err_AudioEngine impossible de créer le moteur audio de la lecture vidéo
 ui_Name Vidéo

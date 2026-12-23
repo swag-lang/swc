@@ -66,6 +66,7 @@ struct AvcStream
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
     initialColor:       AvcColorDescription
+    output:             DisplayOutput
 }
 
 impl AvcStream
@@ -1223,15 +1224,39 @@ internal impl IPictureDecoder for AvcStream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .nextDisplayFrame(source)
+        defer .decoders[0].releaseFrame(frame)
+        if .output.begin(ref frame.color)
+        {
+            frame.copyDeep(ref .output.deep)
+            try .output.show(target)
+            return
+        }
+
         frame.copyPlanes(target)
-        .decoders[0].releaseFrame(frame)
+        target.color = .output.color
     }
 
     // Decodes the frame with the current display rank and converts it to RGB.
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .nextDisplayFrame(source)
+        defer .decoders[0].releaseFrame(frame)
+        if .output.begin(ref frame.color)
+        {
+            frame.copyDeep(ref .output.deep)
+            try .output.showImage(target)
+            return
+        }
+
         frame.toRgb(target)
-        .decoders[0].releaseFrame(frame)
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        defer .decoders[0].releaseFrame(frame)
+        discard .output.begin(ref frame.color)
+        frame.copyDeep(target)
+        .output.describe(target)
     }
 }

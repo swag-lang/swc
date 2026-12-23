@@ -127,7 +127,7 @@ impl Decoder
     // last reset, which has no frame before it to read.
     mtd const lacksOlderFrame()->bool => .pendingField != 0 and
                                          .picture.kind == PicturePredicted and
-                                         not .frames[.older].isReady
+                                         not .usableFrame(.older)
 
     // Returns the frame that holds the picture of `sample`, while a reference or the last
     // bidirectional frame still keeps it.
@@ -281,11 +281,6 @@ impl Decoder
             fail InvalidFormatError{"MPEG-2 picture and sequence disagree on their extensions"}
         }
 
-        if .hasGeometryChange()
-        {
-            fail UnsupportedFormatError{"MPEG-2 stream changes its picture geometry"}
-        }
-
         if not .picture.hasValidRanges()
         {
             fail InvalidFormatError{"MPEG-2 picture states an unusable motion range"}
@@ -317,9 +312,6 @@ impl Decoder
         .slices.clear()
         .pendingField = isFrame or isSecond ? 0 : .picture.structure
     }
-
-    // The setup headers size the output of a whole track, so later ones have to agree.
-    private mtd const hasGeometryChange()->bool => .configured.width != 0 and not .sequence.sameGeometry(ref .configured)
 
     // Picks the frame the picture writes. Returns whether it completes the frame of a first field.
     private mtd selectFrame()->bool fail
@@ -354,15 +346,26 @@ impl Decoder
             .current = .newer
         }
 
+        // The first field stored is the first one shown, clause 6.3.10.
+        let isTopFirst = .picture.structure == StructureFrame ? .picture.topFieldFirst : .picture.structure == StructureTop
+        let isWhole    = .sequence.isProgressive or .picture.progressiveFrame
         .frames[.current].prepare(ref .sequence)
+        .frames[.current].order = isWhole ? .Progressive : isTopFirst ? .TopFirst : .BottomFirst
         return false
+    }
+
+    // Returns a reference frame, or null when it is missing or comes from a sequence of another size.
+    private mtd const usableFrame(index: u32)->maybe *const Frame
+    {
+        let frame = ref .frames[index]
+        return frame.isReady and frame.sequence.sameGeometry(ref .sequence) ? frame : null
     }
 
     // The frames each direction reads, by the parity of the lines, clause 7.6.2.1.
     private mtd selectReferences(isSecond: bool)->[2, 2] maybe *const Frame
     {
-        let forward:  maybe *const Frame = .frames[.older].isReady ? ref .frames[.older] : null
-        let backward: maybe *const Frame = .frames[.newer].isReady ? ref .frames[.newer] : null
+        let forward  = .usableFrame(.older)
+        let backward = .usableFrame(.newer)
 
         var result: #returntype
         for parity in 2_u64

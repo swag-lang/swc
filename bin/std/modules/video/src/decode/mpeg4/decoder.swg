@@ -405,10 +405,11 @@ impl Decoder
     mtd decodePlane(reader: *BitReader, header: *const PlaneHeader) fail
     {
         var active = deref header
-        .quant       = active.quant
-        .packetStart = 0
-        .forward     = [Vector{}, Vector{}]
-        .backward    = [Vector{}, Vector{}]
+        .current.order = not .layer.interlaced ? .Progressive : header.topFieldFirst ? .TopFirst : .BottomFirst
+        .quant         = active.quant
+        .packetStart   = 0
+        .forward       = [Vector{}, Vector{}]
+        .backward      = [Vector{}, Vector{}]
 
         let columns = cast(u64, .layer.mbWidth)
         let total   = columns * cast(u64, .layer.mbHeight)

@@ -313,7 +313,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
   Keep ambiguous input available through extension or manual selection.
 - Done when: recognizable variants open through their offered viewer after renaming, and tests
   verify that still images, audio-only files, and unrelated text do not claim a video reader.
-- Related: app.scope.image.001, std.video.047
+- Related: app.scope.image.001
 
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
@@ -608,7 +608,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Compressed audio | `.mp3` `.mp2` `.flac` `.aac` `.latm` `.loas` `.ac3` `.eac3` `.ec3` `.dts` `.dtshd` `.ogg` `.oga` `.opus` `.mka` `.wv` `.ape` | full, streamed | professional transport, low-delay AAC and xHE-AAC, DTS Express | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.030](std.audio.md), [std.audio.024](std.audio.md) |
 | Core Audio | `.caf` | full, streamed | iLBC, USAC and low-delay AAC packets, surround Opus, markers and loops | [std.audio.026](std.audio.md), [std.audio.027](std.audio.md) |
 | AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | full, streamed | block compression, markers and loops | [std.audio.026](std.audio.md) |
-| MP4 and Matroska audio | `.m4a` `.m4b` `.mkv` `.webm` | `.m4a` / `.m4b` with any codec of the audio module, and playable Matroska audio when the picture is absent or unavailable | MP4 tags | [std.video.047](std.video.md), [std.video.059](std.video.md), [app.scope.audio.008](app.scope.audio.md) |
+| MP4 and Matroska audio | `.m4a` `.m4b` `.mkv` `.webm` | `.m4a` / `.m4b` with any codec of the audio module, and any playable sound of a file whose picture is absent or unavailable | MP4 tags | [std.video.059](std.video.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
 | Video playback | `.avi` `.mp4` `.m4v` `.mov` `.3gp` `.f4v` `.mkv` `.webm` `.ts` `.m2ts` `.mts` `.mpg` `.mpeg` `.vob` `.m2v` `.ivf` `.obu` `.flv` `.wmv` `.asf` `.mxf` `.h264` `.hevc` `.mjpeg` | Motion JPEG, uncompressed AVI, H.264, H.265, VP9, AV1, MPEG-1, MPEG-2, MPEG-4 Part 2, VC-1, ProRes and DNxHD, plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection, choice of a transport stream program | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [app.scope.video.022](app.scope.video.md) |
 | MIDI | `.mid` `.midi` | piano roll, playback and structure | loop and rate, event lanes, scalable timeline, optional score | [app.scope.midi.002](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |

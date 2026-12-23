@@ -53,9 +53,6 @@ struct ZipPackage
     }
 }
 
-private func readU64(bytes: [..] const u8, offset: u64)->u64
-    => (cast(u64, Gltf.readU32(bytes, offset + 4)) << 32) | Gltf.readU32(bytes, offset)
-
 func nameKey(name: string)->String
 {
     var result = String.from(name)
@@ -80,7 +77,7 @@ private func findEndRecord(bytes: [..] const u8)->u64 fail
         for commentSize in Math.min(last, cast(u64, Swag.U16.Max)) + 1
         {
             let at = last - commentSize
-            if Gltf.readU32(bytes, at) == EndSignature and Gltf.readU16(bytes, at + 20) == commentSize
+            if readLittleEndian!{u32}(bytes, at) == EndSignature and readLittleEndian!{u16}(bytes, at + 20) == commentSize
             {
                 return at
             }
@@ -94,30 +91,30 @@ private func readDirectory(bytes: [..] const u8)->Directory fail
 {
     let end = try findEndRecord(bytes)
     var result: #returntype
-    result.count  = Gltf.readU16(bytes, end + 10)
-    result.size   = Gltf.readU32(bytes, end + 12)
-    result.offset = Gltf.readU32(bytes, end + 16)
+    result.count  = readLittleEndian!{u16}(bytes, end + 10)
+    result.size   = readLittleEndian!{u32}(bytes, end + 12)
+    result.offset = readLittleEndian!{u32}(bytes, end + 16)
 
-    var disks    = cast(u32, Gltf.readU16(bytes, end + 4)) | Gltf.readU16(bytes, end + 6)
+    var disks    = cast(u32, readLittleEndian!{u16}(bytes, end + 4)) | readLittleEndian!{u16}(bytes, end + 6)
     var limit    = end
     let extended = result.count == Swag.U16.Max or result.size == Swag.U32.Max or result.offset == Swag.U32.Max
     if extended and
        end >= End64LocatorBytes and
-       Gltf.readU32(bytes, end - End64LocatorBytes) == End64LocatorSignature
+       readLittleEndian!{u32}(bytes, end - End64LocatorBytes) == End64LocatorSignature
     {
-        let record = readU64(bytes, end - End64LocatorBytes + 8)
+        let record = readLittleEndian!{u64}(bytes, end - End64LocatorBytes + 8)
         limit = end - End64LocatorBytes
         if limit < End64Bytes or
            record > limit - End64Bytes or
-           Gltf.readU32(bytes, record) != End64Signature
+           readLittleEndian!{u32}(bytes, record) != End64Signature
         {
             fail invalidError("ZIP64 locator does not lead to an end of central directory record")
         }
 
-        disks         = Gltf.readU32(bytes, record + 16) | Gltf.readU32(bytes, record + 20)
-        result.count  = readU64(bytes, record + 32)
-        result.size   = readU64(bytes, record + 40)
-        result.offset = readU64(bytes, record + 48)
+        disks         = readLittleEndian!{u32}(bytes, record + 16) | readLittleEndian!{u32}(bytes, record + 20)
+        result.count  = readLittleEndian!{u64}(bytes, record + 32)
+        result.size   = readLittleEndian!{u64}(bytes, record + 40)
+        result.offset = readLittleEndian!{u64}(bytes, record + 48)
         limit         = record
     }
 
@@ -152,8 +149,8 @@ private func applyZip64(part: *Part, extra: [..] const u8) fail
     var at = 0_u64
     while extra.count - at >= 4
     {
-        let id   = Gltf.readU16(extra, at)
-        let size = cast(u64, Gltf.readU16(extra, at + 2))
+        let id   = readLittleEndian!{u16}(extra, at)
+        let size = cast(u64, readLittleEndian!{u16}(extra, at + 2))
         at += 4
         if size > extra.count - at
         {
@@ -175,7 +172,7 @@ private func applyZip64(part: *Part, extra: [..] const u8) fail
                 fail invalidError("ZIP64 field of part \"%\" is truncated", part.name)
             }
 
-            deref value = readU64(extra, at)
+            deref value = readLittleEndian!{u64}(extra, at)
             at += 8
         }
 
@@ -200,14 +197,14 @@ impl ZipPackage
         var at  = directory.offset
         for directory.count
         {
-            if end - at < DirectoryBytes or Gltf.readU32(bytes, at) != DirectorySignature
+            if end - at < DirectoryBytes or readLittleEndian!{u32}(bytes, at) != DirectorySignature
             {
                 fail invalidError("ZIP central directory has a malformed record")
             }
 
-            let nameEnd    = at + DirectoryBytes + Gltf.readU16(bytes, at + 28)
-            let extraEnd   = nameEnd + Gltf.readU16(bytes, at + 30)
-            let commentEnd = extraEnd + Gltf.readU16(bytes, at + 32)
+            let nameEnd    = at + DirectoryBytes + readLittleEndian!{u16}(bytes, at + 28)
+            let extraEnd   = nameEnd + readLittleEndian!{u16}(bytes, at + 30)
+            let commentEnd = extraEnd + readLittleEndian!{u16}(bytes, at + 32)
             if commentEnd > end
             {
                 fail invalidError("ZIP central directory has a truncated record")
@@ -216,12 +213,12 @@ impl ZipPackage
             with var part: Part
             {
                 .name        = cast(string, bytes[at + DirectoryBytes until nameEnd])
-                .flags       = Gltf.readU16(bytes, at + 8)
-                .method      = Gltf.readU16(bytes, at + 10)
-                .crc         = Gltf.readU32(bytes, at + 16)
-                .packedSize  = Gltf.readU32(bytes, at + 20)
-                .size        = Gltf.readU32(bytes, at + 24)
-                .localOffset = Gltf.readU32(bytes, at + 42)
+                .flags       = readLittleEndian!{u16}(bytes, at + 8)
+                .method      = readLittleEndian!{u16}(bytes, at + 10)
+                .crc         = readLittleEndian!{u32}(bytes, at + 16)
+                .packedSize  = readLittleEndian!{u32}(bytes, at + 20)
+                .size        = readLittleEndian!{u32}(bytes, at + 24)
+                .localOffset = readLittleEndian!{u32}(bytes, at + 42)
             }
 
             try applyZip64(ref part, bytes[nameEnd until extraEnd])
@@ -316,20 +313,20 @@ impl ZipPackage
     {
         if part.localOffset > .bytes.count or
            .bytes.count - part.localOffset < LocalBytes or
-           Gltf.readU32(.bytes, part.localOffset) != LocalSignature
+           readLittleEndian!{u32}(.bytes, part.localOffset) != LocalSignature
         {
             fail invalidError("ZIP part \"%\" has no local header", part.name)
         }
 
         let name  = part.localOffset + LocalBytes
-        let start = name + Gltf.readU16(.bytes, part.localOffset + 26) + Gltf.readU16(.bytes, part.localOffset + 28)
+        let start = name + readLittleEndian!{u16}(.bytes, part.localOffset + 26) + readLittleEndian!{u16}(.bytes, part.localOffset + 28)
         if start > .bytes.count or part.packedSize > .bytes.count - start
         {
             fail invalidError("ZIP part \"%\" extends outside the package", part.name)
         }
 
         // A directory that renames a stored part would show another package to other readers.
-        let nameSize = cast(u64, Gltf.readU16(.bytes, part.localOffset + 26))
+        let nameSize = cast(u64, readLittleEndian!{u16}(.bytes, part.localOffset + 26))
         if cast(string, .bytes[name until name + nameSize]) != part.name
         {
             fail invalidError("ZIP part \"%\" has another name in its local header", part.name)

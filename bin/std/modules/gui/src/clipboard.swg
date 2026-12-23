@@ -7,6 +7,18 @@ public alias ValueFormat = u64
 
 var g_ValueFormat: ValueFormat
 
+// Copies `text` in place of the clipboard content, and reports whether there was any to copy.
+func copyText(text: string)->bool
+{
+    if not text.count
+    {
+        return false
+    }
+
+    setString(text)
+    return true
+}
+
 // Publishes the value `value` points to, of type `type`, on the clipboard.
 //
 // A `string` or a [[Core.String]] is published as text through [[Gui.Clipboard.addString]], and a

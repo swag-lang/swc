@@ -152,7 +152,7 @@ impl PdfPageCache
         {
             let loader: *PdfPageLoader = .loader
             .loader = null
-            app.retirePdfWorker(func|loader|(join) => loader.release(join))
+            app.retirePdfWorker(func|loader|(join) => Pdf.releaseWorker(loader, join))
         }
 
         for page in .pages
@@ -169,7 +169,7 @@ impl PdfPageCache
         .cancelLoad()
         if let loader = .loader
         {
-            discard loader.release(true)
+            discard Pdf.releaseWorker(loader, join: true)
         }
     }
 
@@ -347,19 +347,6 @@ impl PdfPageCache
 
 impl PdfPageLoader
 {
-    // Joins only on terminal shutdown. The normal reaper uses this after the task finishes.
-    mtd release(join: bool)->bool
-    {
-        if not join and .task.isPending()
-        {
-            return false
-        }
-
-        .task.wait()
-        Memory.delete(me, #copy .allocator)
-        return true
-    }
-
     // Runs on the worker: decodes one page and flattens it for the scale that asked for it.
     //
     // The snapshot is forked on the first page the view asks for and kept for the rest of

@@ -609,27 +609,24 @@ private impl EditBox
         case .Insert:
             if ctrl and not shift and .selBeg != .selEnd
             {
-                Clipboard.setString(Swag.makeString(.textStorage.buffer + .selectionStartIndex(), .selectionEndIndex() - .selectionStartIndex()))
-                return true
+                return Clipboard.copyText(.selectedText())
             }
             else if shift and not ctrl
             {
-                let str = Clipboard.getString()
-                .insertString(str.toString())
+                .insertString(Clipboard.getString().toString())
                 return true
             }
 
         case .C:
             if ctrl and .selBeg != .selEnd
             {
-                Clipboard.setString(Swag.makeString(.textStorage.buffer + .selectionStartIndex(), .selectionEndIndex() - .selectionStartIndex()))
-                return true
+                return Clipboard.copyText(.selectedText())
             }
 
         case .X:
             if ctrl and .selBeg != .selEnd
             {
-                Clipboard.setString(Swag.makeString(.textStorage.buffer + .selectionStartIndex(), .selectionEndIndex() - .selectionStartIndex()))
+                discard Clipboard.copyText(.selectedText())
                 .deleteSelection()
                 return true
             }
@@ -637,8 +634,7 @@ private impl EditBox
         case .V:
             if ctrl
             {
-                let str = Clipboard.getString()
-                .insertString(str.toString())
+                .insertString(Clipboard.getString().toString())
                 return true
             }
 
@@ -885,14 +881,7 @@ private impl EditBox
     // Returns the number of runes in the current selection.
     mtd selectedRuneCount()->s32
     {
-        let selB = .selectionStartIndex()
-        let selE = .selectionEndIndex()
-        if selB >= selE
-        {
-            return 0
-        }
-
-        return cast(s32, Utf8.countRunes(.textStorage[selB until selE]))
+        return cast(s32, Utf8.countRunes(.selectedText()))
     }
 
     // Inserts a single Unicode rune in place of the selection, enforcing maximum length and validation.
@@ -947,11 +936,14 @@ private impl EditBox
     #[Swag.Inline]
     {
         // Returns the first byte of the current selection.
-        internal mtd selectionStartIndex() => .selBeg <= .selEnd ? .selBeg : .selEnd
+        internal mtd const selectionStartIndex() => .selBeg <= .selEnd ? .selBeg : .selEnd
 
         // Returns the last byte of the current selection.
-        internal mtd selectionEndIndex() => .selBeg <= .selEnd ? .selEnd : .selBeg
+        internal mtd const selectionEndIndex() => .selBeg <= .selEnd ? .selEnd : .selBeg
     }
+
+    // Returns the selected text, valid until the content changes.
+    mtd const selectedText()->string => .textStorage[.selectionStartIndex() until .selectionEndIndex()]
 
     // Deletes the current selection without emitting change notifications.
     #[Swag.Discardable]

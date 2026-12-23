@@ -193,8 +193,8 @@ func lcm(a, b: s64)->s64 fail
     }
 
     let divisor = cast(u64, try gcd(a, b))
-    let left    = integerMagnitude(a) / divisor
-    let right   = integerMagnitude(b)
+    let left    = magnitude(a) / divisor
+    let right   = magnitude(b)
     if left > cast(u64, Swag.S64.Max) / right
     {
         fail Errors.OverflowError{"least common multiple does not fit in s64"}
@@ -203,13 +203,8 @@ func lcm(a, b: s64)->s64 fail
     return cast(s64, left * right)
 }
 
+// Returns the distance of `value` from zero, which an unsigned integer always holds.
+//
+// The smallest `s64` has no positive counterpart of its own type, so `abs` cannot answer it.
 #[ConstExpr]
-private func integerMagnitude(value: s64)->u64
-{
-    if value >= 0
-    {
-        return cast(u64, value)
-    }
-
-    return cast(u64, -(value + 1)) + 1
-}
+func magnitude(value: s64)->u64 => value < 0 ? cast(u64, -(value + 1)) + 1 : cast(u64, value)

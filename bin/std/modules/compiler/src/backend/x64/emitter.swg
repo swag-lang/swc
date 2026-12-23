@@ -2361,8 +2361,8 @@ private impl Emitter
 
             let info = .body.blocks[block]
             chain[count] = block
-            count += 1
-            insts += info.end - info.first
+            count        += 1
+            insts        += info.end - info.first
             if insts > MaxInsts
             {
                 return false
@@ -3672,8 +3672,17 @@ private impl Emitter
         let asm = ref .asm
         let ops = .body.vectorOps.storage()
         var mem: Mem
-        if op.shape == .Load or op.shape == .Pick or op.shape == .Store
+        if op.shape == .Load or
+           op.shape == .Fetch or
+           op.shape == .Store or
+           (op.shape == .Pick and op.a == NoValue)
         {
+            // Nothing uses it any more.
+            if op.address == NoValue
+            {
+                return
+            }
+
             mem = .addressOf(op.address)
         }
 
@@ -3728,7 +3737,15 @@ private impl Emitter
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
 
             case .Pick:
-                .emitPick(op, c, op.registers(copies), mem)
+                if op.a == NoValue
+                {
+                    .emitFetch(op, c, op.registers(copies), mem)
+                }
+
+                .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+
+            case .Fetch:
+                .emitFetch(op, c, op.registers(copies), mem)
 
             case .Store:
                 if op.c != NoValue
@@ -3860,27 +3877,47 @@ private impl Emitter
         }
     }
 
-    // Reads register `c` of `registers`. Each half takes its elements from 16 bytes.
-    mtd emitPick(op: *const VectorOp, c, registers: u32, mem: Mem)
+    // Reads the bytes of register `c` of `registers`. Each half takes its elements from 16 bytes.
+    mtd emitFetch(op: *const VectorOp, c, registers: u32, mem: Mem)
     {
         let asm    = ref .asm
         let dst    = op.regs[c]
-        let size   = 1_u32 << sizeLog2(op.from)
-        let stride = cast(u32, op.imm) * size
+        let stride = cast(u32, op.imm) << sizeLog2(op.from)
         let count  = 16_u32 >> sizeLog2(op.type)     // Elements in half a register
 
         // Find which halves the register holds. Packing joins the low halves of two registers.
         let group     = op.isInterleaved ? 1_u32 << op.level : 1
         let first     = (c & ~(group - 1)) * 2 + (c & (group - 1))
-        let last      = first + group == registers * 2 - 1
         var low, high = mem
         low.disp  += cast(s32, first * count * stride)
         high.disp += cast(s32, (first + group) * count * stride)
-        if last
+        if first + group == registers * 2 - 1
         {
-            // End with the last element, since the memory can end there too.
-            high.disp -= cast(s32, 16 - size - (count - 1) * stride)
+            high.disp -= cast(s32, spareBytes(op, op.shape == .Fetch ? op.offset : 0))
         }
+
+        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
+        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+        asm.byte(1)
+    }
+
+    // Returns how much sooner the last 16 bytes start, to end with the last element at `offset`, since
+    // the memory can end there too.
+    func spareBytes(op: *const VectorOp, offset: u8)->u32
+    {
+        let count = 16_u32 >> sizeLog2(op.type)
+        return 16 - offset - ((count - 1) * cast(u32, op.imm) + 1) * (1_u32 << sizeLog2(op.from))
+    }
+
+    // Takes the elements of register `c` of `registers` from the bytes in `from`.
+    mtd emitPick(op: *const VectorOp, c, registers: u32, from: Reg)
+    {
+        let size    = 1_u32 << sizeLog2(op.from)
+        let stride  = cast(u32, op.imm) * size
+        let group   = op.isInterleaved ? 1_u32 << op.level : 1
+        let first   = (c & ~(group - 1)) * 2 + (c & (group - 1))
+        let isLast  = first + group == registers * 2 - 1
+        let farther = op.a == NoValue ? 0_u8 : .body.vectorOps[op.a].offset
 
         // Each lane takes the bytes of one element, then zeros, whose number has its high bit set.
         var shuffle: [4] u64
@@ -3888,15 +3925,12 @@ private impl Emitter
         {
             let lane   = (i & 15) >> sizeLog2(op.type)
             let byte   = i & ((1_u32 << sizeLog2(op.type)) - 1)
-            let start  = last and i >= 16 ? 16 - size - (count - 1 - lane) * stride : lane * stride
+            let start  = lane * stride + op.offset + (isLast and i >= 16 ? spareBytes(op, farther) : 0)
             let number = byte < size ? start + byte : 0x80
             shuffle[i / 8] |= cast(u64, number) << ((i & 7) * 8)
         }
 
-        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
-        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
-        asm.byte(1)
-        asm.vex(true, .P66, .Op0F38, 0x00, dst, dst, memOperand(.poolVector(shuffle)))
+        .asm.vex(true, .P66, .Op0F38, 0x00, op.regs[c], from, memOperand(.poolVector(shuffle)))
     }
 
     // Extends one register to two, `c` and the next one.

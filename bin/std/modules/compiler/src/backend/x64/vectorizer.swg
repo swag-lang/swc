@@ -19,7 +19,8 @@ enum VectorShape: u8
     Index           // The number of the iteration, that constant `b` makes grow
     Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
-    Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign
+    Fetch           // Reads at address `address` the bytes that several `Pick` share, up to `offset` bytes further
+    Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign, or takes it from `Fetch` `a`, `offset` bytes further
     Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits
     Unary           // `code` on `a`
     Binary          // `code` on `a` and `b`
@@ -75,6 +76,7 @@ struct VectorOp
     // high half of its lanes from `b`.
     isInterleaved: bool
 
+    offset:  u8     // In bytes
     level:   u8     // Each copy takes `1 << level` registers
     code:    VectorCode
     a:       u32 = NoValue
@@ -501,7 +503,12 @@ impl Vectorizer
 
                 let entry   = cast(u32, .blocks.count)
                 let copies  = .fields == 1 ? .mostCopies() : .fields
-                let isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
+                var isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
+                if not isBuilt and .separatePicks()
+                {
+                    isBuilt = .build(copies)
+                }
+
                 if .isFlat
                 {
                     .flattener.drop(isBuilt)
@@ -3321,9 +3328,79 @@ private impl Vectorizer
         return .addOp(VectorOp{shape: .Binary, type: lanes, isMask: true, code: code, a: a, b: b})
     }
 
+    // Makes the elements that come from the same bytes share the instruction that reads them.
+    mtd joinPicks()
+    {
+        const HalfBytes = VectorBytes / 2
+
+        for access in .accesses
+        {
+            let first = .body().vectorOps[access.op]
+            if first.shape != .Pick or first.scalar != NoValue
+            {
+                continue
+            }
+
+            // Nothing may write there in between.
+            var least = access.disp
+            var isWritten: bool
+            for other in .accesses where other.group == access.group
+            {
+                isWritten = isWritten or other.isStore
+                let op = ref .body().vectorOps[other.op]
+                if op.shape == .Pick and op.scalar == NoValue
+                {
+                    least = Math.min(least, other.disp)
+                }
+            }
+
+            if isWritten
+            {
+                continue
+            }
+
+            let size  = 1_u32 << sizeLog2(first.from)
+            let count = HalfBytes >> sizeLog2(first.type)
+            let reach = cast(u32, first.imm) * size * (count - 1) + size
+            for other in .accesses where other.group == access.group and other.disp - least <= cast(s64, HalfBytes - reach)
+            {
+                let op = ref .body().vectorOps[other.op]
+                if op.shape == .Pick and
+                   op.scalar == NoValue and
+                   op.type == first.type and
+                   op.from == first.from and
+                   op.imm == first.imm
+                {
+                    op.scalar = access.op
+                    op.offset = cast(u8, other.disp - least)
+                }
+            }
+        }
+    }
+
+    // Undoes this, which takes registers. Returns whether there was something to undo.
+    mtd separatePicks()->bool
+    {
+        var isDone: bool
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            if op.shape == .Pick and op.a != NoValue
+            {
+                .body().vectorOps[op.a].address = NoValue
+                op.a      = NoValue
+                op.offset = 0
+                isDone    = true
+            }
+        }
+
+        return isDone
+    }
+
     // Fits the operations to registers.
     mtd lower()->bool
     {
+        .joinPicks()
         if not .lowering.run(.body(), .firstOp, ref .laneSize)
         {
             return false
@@ -3408,7 +3485,7 @@ private impl Vectorizer
                     return false
                 }
 
-            case .Pick, .MulHigh, .Index, .Keep:
+            case .Fetch, .Pick, .MulHigh, .Index, .Keep:
                 return false
 
             default:
@@ -4514,7 +4591,13 @@ private impl Vectorizer
             place.index = isTriple ? triple : index
             place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
             place.disp  += access.disp
-            .body().vectorOps[access.op].address = .body().addAddress(place)
+            let op = ref .body().vectorOps[access.op]
+            op.address = .body().addAddress(place)
+            if op.shape == .Pick and op.a != NoValue and not op.offset
+            {
+                .body().vectorOps[op.a].address = op.address
+            }
+
             if place.kind == .Value
             {
                 .body().arguments.add(place.base)

@@ -31,6 +31,7 @@ struct VectorLowering
         plans:         Array!{LoadPlan}
         absorbed:      Array!{bool}         // Extensions that a load does
         moved:         Array!{u32}          // New index of each operation
+        fetches:       Array!{u32}          // For the first operations that share a `Fetch`, its new index
         ops:           Array!{VectorOp}     // The new operations
         first:         u32                  // Index of the first one in the body
         base:          u8                   // Size of the lanes that fill one register
@@ -53,6 +54,13 @@ impl VectorLowering
         .moved.clear()
         .moved.resize(.count)
         for ref index in .moved
+        {
+            deref index = NoValue
+        }
+
+        .fetches.clear()
+        .fetches.resize(.count)
+        for ref index in .fetches
         {
             deref index = NoValue
         }
@@ -323,6 +331,7 @@ private impl VectorLowering
             case .Pick:
                 op.level         = sizeLog2(op.type) - .base
                 op.isInterleaved = .isInterleaved
+                .shareFetch(ref op)
 
             case .Index:
 
@@ -366,6 +375,43 @@ private impl VectorLowering
         }
 
         return true
+    }
+
+    // Makes `pick` read the bytes that it shares with others, when there are some.
+    mtd shareFetch(pick: *VectorOp)
+    {
+        let first = pick.scalar
+        var least = Swag.U8.Max
+        var most  = 0_u8
+        var count = 0_u32
+        for i in .first until .first + .count where .reads[i - .first] != 0
+        {
+            let op = .old(i)
+            if op.shape == .Pick and op.scalar == first
+            {
+                least = Math.min(least, op.offset)
+                most  = Math.max(most, op.offset)
+                count += 1
+            }
+        }
+
+        pick.scalar = NoValue
+        if first == NoValue or count < 2
+        {
+            pick.offset = 0
+            return
+        }
+
+        pick.offset -= least
+        if .fetches[first - .first] == NoValue
+        {
+            var fetch = deref pick
+            fetch.shape  = .Fetch
+            fetch.offset = most - least
+            .fetches[first - .first] = .add(fetch)
+        }
+
+        pick.a = .fetches[first - .first]
     }
 
     // Finds how many registers `op` takes, which is the number that its operands take.

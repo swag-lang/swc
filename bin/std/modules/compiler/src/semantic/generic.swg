@@ -234,7 +234,12 @@ private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
     var traits = item.traits
     traits.isLazy = true
     addImplementation(program, owner, item.unit)
-    collectAll(program, item.unit, owner, program.treeOf(item.unit).childList(item.node, Slot.Impl.Children), item.before, traits)
+    let tree  = program.treeOf(item.unit)
+    let place = tree.child(item.node, Slot.Impl.For) != 0 ? addInterfaceImpl(program, owner, item) : owner
+    if place != 0
+    {
+        collectAll(program, item.unit, place, tree.childList(item.node, Slot.Impl.Children), item.before, traits)
+    }
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -875,6 +880,7 @@ struct GenericRequest
     nodes:    Array!{NodeId}           // Their expressions, or zero for the receiver
     order:    Array!{u32}              // Argument of each parameter, or `NoValue`
     hasMe:    bool                     // The first argument is written before the dot
+    given:    Operand                  // The only argument when an operator gives it
 }
 
 // Returns the function that a call reaches in `index`, which is another one when it is generic.
@@ -891,6 +897,11 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 
     let place   = info.generic - 1
     var binding = openBinding(program, place)
+    if request.given.isValue() and binding.values.count == 1
+    {
+        binding.values[0] = request.given
+    }
+
     if not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
        not deduceAll(body, index, ref binding, request)
     {
@@ -934,7 +945,7 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 }
 
 // Returns whether the constraints of a function accept it.
-private func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
+func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
 {
     let program = body.program
     let info    = deref program.function(index)
@@ -990,6 +1001,9 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
         unit: info.unit,
         parent: info.container,
         binding: binding}
+
+    // What a function value returns can depend on what the other arguments tell.
+    var lambdas: Array!{{pattern: NodeId, node: NodeId, source: u32}}
     for i in info.paramCount
     {
         let param = program.params[info.firstParam + i]
@@ -1037,8 +1051,30 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
                 }
             }
 
+            let shape = codeResult(program.treeOf(info.unit), pattern)
+            if shape != NoValue
+            {
+                // Code gives the type of its value.
+                if shape != 0 and mentions(ref deduction, program, shape)
+                {
+                    let known = lookAtCode(body, node)
+                    if known.isError() or known.isValue() and not deduceValue(body, ref deduction, shape, known, node)
+                    {
+                        return false
+                    }
+                }
+
+                continue
+            }
+
             if value.kind == .Nothing and mentions(ref deduction, program, pattern)
             {
+                if isLambda(body, node)
+                {
+                    lambdas.add({pattern, node, j + 1})
+                    continue
+                }
+
                 value = lookAt(body, node)
             }
 
@@ -1060,7 +1096,135 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
         }
     }
 
+    for item in lambdas
+    {
+        deduction.source = item.source
+        deduction.node   = item.node
+        if not deduceLambda(body, ref deduction, item.pattern, item.node)
+        {
+            if deduction.isWrong
+            {
+                reportConflict(body, ref deduction, request)
+            }
+
+            return false
+        }
+    }
+
     return true
+}
+
+// Matches a function value with the pattern of a parameter: the types it states, then the one of its result.
+private func deduceLambda(body: *Body, deduction: *Deduction, pattern, node: NodeId)->bool
+{
+    let program = body.program
+    let tree    = program.treeOf(deduction.unit)
+    var shape   = pattern
+    while tree.kindOf(shape) == .NamedType or tree.kindOf(shape) == .QualifiedType
+    {
+        shape = tree.slot(shape, 0)
+    }
+
+    if tree.kindOf(shape) != .LambdaType
+    {
+        return true
+    }
+
+    let stated    = statedTypes(body, node)
+    let result    = tree.child(shape, Slot.LambdaType.ReturnType)
+    var isUnknown = false
+    for child, i in tree.childList(shape, Slot.LambdaType.Params) where i + 1 < stated.count
+    {
+        let type = tree.kindOf(child) == .LambdaParam ? tree.slot(child, 0) : child
+        if stated[i] != Native.Invalid and not deduce(program, deduction, type, stated[i])
+        {
+            return false
+        }
+
+        isUnknown = isUnknown or mentions(deduction, program, type)
+    }
+
+    if result == 0 or not mentions(deduction, program, result)
+    {
+        return true
+    }
+
+    if stated.back() != Native.Invalid
+    {
+        return deduce(program, deduction, result, stated.back())
+    }
+
+    if isUnknown
+    {
+        return true
+    }
+
+    // Its body tells the type, once the parameters have the ones already found.
+    let decl  = deref ref program.generics[deduction.decl]
+    let place = program.declare({kind: .Block, state: .Done, parent: deduction.parent, unit: deduction.unit})
+    for i in decl.paramCount
+    {
+        let param = program.genericParams[decl.firstParam + i]
+        let value = deduction.binding.values[i]
+        if value.kind != .Nothing
+        {
+            discard program.declare({
+                kind: param.isValue ? .Constant : .Alias,
+                state: .Done,
+                name: param.name,
+                parent: place,
+                unit: decl.unit,
+                token: param.token,
+                type: value.type,
+                value: param.isValue ? value : Operand{}})
+        }
+    }
+
+    var inner = Body.forConstants(program, deduction.unit, place)
+    var types: Array!{TypeId}
+    inner.receiver = decl.receiver
+    for child in tree.childList(shape, Slot.LambdaType.Params)
+    {
+        types.add(resolveType(ref inner, tree.kindOf(child) == .LambdaParam ? tree.slot(child, 0) : child))
+        completeType(program, types.back())
+    }
+
+    let value = evaluate(body, node, program.types.functionOf(types.toSlice(), Native.Invalid, .Fail))
+    return not value.isError() and deduce(program, deduction, result, body.typeOf(value.type).element)
+}
+
+// Returns the type of the value that a parameter takes as code, zero when it has none, or `NoValue`
+// when the parameter takes no code.
+private func codeResult(tree: *const SyntaxTree, pattern: NodeId)->NodeId
+{
+    var item = pattern
+    while tree.kindOf(item) == .NamedType
+    {
+        item = tree.slot(item, 0)
+    }
+
+    return tree.kindOf(item) == .CodeType ? tree.child(item, Slot.CodeType.Type) : NoValue
+}
+
+// Returns the value that code has by itself, or `Nothing`.
+private func lookAtCode(body: *Body, node: NodeId)->Operand
+{
+    let tree = body.tree()
+    if namesCode(body, node)
+    {
+        let code = ref body.codes[useLocal(body, body.findLocal(body.nameOf(node))).first]
+        return code.result == Native.Void ? Operand.nothing() : Operand.value(code.result, 0)
+    }
+
+    let kind = tree.kindOf(node)
+    if kind == .CompilerCodeBlock or kind == .EmbeddedBlock
+    {
+        return Operand.nothing()
+    }
+
+    // The names that the caller gives to the parameters of the code have no type yet.
+    let hasNames = kind == .CompilerCodeExpr and tree.slot(node, 0) != 0
+    return hasNames ? Operand.nothing() : lookAt(body, kind == .CompilerCodeExpr ? tree.slot(node, 1) : node)
 }
 
 // Returns the value a contextual argument has by itself, or `Nothing`.
@@ -1068,13 +1232,8 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
 // It is only looked at: the parameter gives its elements their type later.
 private func lookAt(body: *Body, node: NodeId)->Operand
 {
-    let kind = body.tree().kindOf(node)
-    if kind == .FunctionExpr
-    {
-        return Operand.nothing()
-    }
-
     // Only a literal can tell what is wrong in it: a name can also depend on the parameter.
+    let kind   = body.tree().kindOf(node)
     let isName = kind == .AutoMemberAccessExpr
     let tried  = isName ? beginAttempt(body.program) : 0_u32
     let mark   = body.builder.mark()
@@ -1201,6 +1360,9 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
                ? deduce(program, deduction, tree.slot(pattern, 0), Native.U8)
                : kind != .Slice and kind != .Array or deduce(program, deduction, tree.slot(pattern, 0), record.element)
 
+    case .SimdType:
+        return not isVector(program, type) or deduce(program, deduction, tree.slot(pattern, 0), type)
+
     case .ArrayType:
         var element = type
         for child in tree.childList(pattern, Slot.ArrayType.Dimensions)
@@ -1235,7 +1397,7 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
         return kind != .Record or deduceFields(program, deduction, type, ref names, ref patterns)
 
     case .LambdaType:
-        if kind != .Function
+        if kind != .Function and kind != .Closure
         {
             return true
         }

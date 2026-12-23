@@ -84,6 +84,7 @@ enum IrOp: u8
     AtomicXor          // d: T = integer at a, which becomes d ^ b
     AtomicExchange     // d: T = integer at a, which becomes b
     AtomicCompare      // d: T = integer at a, which becomes b when it was value `imm`
+    Vector             // the operation of `detail` on vectors of `T` in memory: writes a from b and value `imm`; see [[Compiler.IrVector]]
     Call               // d = function a of the module (args at b, imm of them)
     CallHost           // d = host function a of the module (args at b, imm of them), C convention
     CallIndirect       // d = the function whose address is value a (args at b, imm of them), C convention
@@ -123,6 +124,7 @@ struct IrInst
     public b:        u32        // Second operand
     public position: u32        // Byte offset in the source it comes from
     public imm:      u64        // Constant operand
+    public detail:   u32        // What a `Vector` does, from [[Compiler.vectorDetail]]
 }
 
 // Holds a run of instructions entered at its first one and left by its last one.
@@ -154,6 +156,8 @@ struct IrFunction
     public code:          Array!{IrInst}      // Instructions of every block
     public arguments:     Array!{IrValue}     // Arguments of the calls
     public isKept:        bool                // The optimizer does not copy the code in its callers
+    public isInlined:     bool                // The optimizer copies the code in its callers, unless it is really large
+    public isLocal:       bool                // Only the direct calls of the module run it; [[Compiler.removeUnusedFunctions]] finds it out
     public hasNewResult:  bool                // The first parameter is the address of a result that no other parameter is an address in
     public isStrictFloat: bool                // Floats round after each operation, whatever the options of the backend allow
 }
@@ -204,6 +208,17 @@ struct IrHostFunction
     public address:    maybe *const void     // Entry point, with the C calling convention
     public returnType: IrType                // Type of the result
     public params:     Array!{IrType}        // Type of each parameter
+    public library:    String                // Shared library that holds it, such as `libc.so.6`, or nothing when the caller of the compiler provides it
+
+    // Types of the two registers of a structure that it returns, `I64` or `F64`, or `Void` for none.
+    //
+    // `returnType` is then `Void`, and the last parameter, which goes on the stack, is not one of the
+    // function: it is the address where the caller writes both registers.
+    public words: [2] IrType
+
+    // The parameter before the address of `words` is that of the function to call, which only the program
+    // knows. `address`, `library` and `name` then mean nothing.
+    public isIndirect: bool
 }
 
 // Asks for the address of a function or of module data to be written in the module data.

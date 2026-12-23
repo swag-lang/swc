@@ -33,63 +33,98 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full)
     }
 
     var optimizer: Optimizer
-    optimizer.calls.build(module)
-    for function in optimizer.calls.order
-    {
-        optimizer.optimizeFunction(module, function, level)
-    }
+    optimizer.optimize(module, level)
 }
 
 // Runs the passes on one function after the other, and keeps their memory in between.
 internal struct Optimizer
 {
-    calls:     CallOrder
-    inliner:   Inliner
-    graph:     FlowGraph
-    cfg:       CfgSimplifier
-    slots:     SlotPromoter
-    webs:      WebRenamer
-    numbers:   ValueNumbering
-    deadCode:  DeadCodeEliminator
-    recursion: RecursionRemover
-    ifs:       IfConverter
-    rotator:   LoopRotator
-    indices:   IndexSimplifier
-    mover:     LoopInvariantMover
-    forwarder: LoadForwarder
-    copies:    CopyCoalescer
+    calls:      CallOrder
+    parameters: ParameterPropagator
+    evaluator:  CallEvaluator
+    inliner:    Inliner
+    graph:      FlowGraph
+    cfg:        CfgSimplifier
+    slots:      SlotPromoter
+    forwarder:  SlotForwarder
+    webs:       WebRenamer
+    numbers:    ValueNumbering
+    deadCode:   DeadCodeEliminator
+    recursion:  RecursionRemover
+    tests:      ConditionMerger
+    ifs:        IfConverter
+    rotator:    LoopRotator
+    indices:    IndexSimplifier
+    mover:      LoopInvariantMover
+    carrier:    LoadForwarder
+    copies:     CopyCoalescer
 
     arguments: Array!{IrValue}
 }
 
 internal impl Optimizer
 {
+    // Improves every function of `module`, whatever was optimized before.
+    mtd optimize(module: *IrModule, level: OptimizationLevel)
+    {
+        .calls.build(module)
+        .evaluator.start(module)
+        if level == .Full
+        {
+            .parameters.run(module, ref .calls)
+        }
+
+        for function in .calls.order
+        {
+            .optimizeFunction(module, function, level)
+        }
+    }
+
     mtd optimizeFunction(module: *IrModule, index: u32, level: OptimizationLevel)
     {
         let function = ref module.functions[index]
         .separateArguments(function)
         if level == .Full
         {
+            discard .evaluator.run(module, function)
             discard .inliner.run(module, index, ref .calls)
         }
 
         discard .cfg.run(function)
         discard .slots.run(function)
+        if level == .Full
+        {
+            .forwardSlots(function)
+        }
+
         .numberValues(module, function)
 
-        if level == .Full and .calls.isRecursive[index] and .recursion.run(function, index)
+        if level == .Full and .evaluator.run(module, function)
         {
-            // The new loop can hold a call that is worth following too.
-            discard .inliner.runOnItself(function, index)
-            .separateArguments(function)
             discard .cfg.run(function)
             .numberValues(module, function)
         }
 
+        if level == .Full and .calls.isRecursive[index]
+        {
+            .unfoldRecursion(module, function, index)
+        }
+
         var changed = .cfg.run(function)
-        if level == .Full and .convertBranches(function)
+        if level == .Full and .mergeConditions(module, function)
         {
             changed = true
+        }
+
+        if level == .Full and .convertBranches(function)
+        {
+            // The jumps between tests can be selections now.
+            changed = true
+            .graph.build(function)
+            if .tests.run(function, ref .graph)
+            {
+                discard .cfg.run(function)
+            }
         }
 
         if level == .Full and .rotateLoops(function)
@@ -112,6 +147,65 @@ internal impl Optimizer
         .copies.run(function, ref .graph)
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    // Turns recursive calls into loops, then puts several levels of the other ones in one call.
+    mtd unfoldRecursion(module: *IrModule, function: *IrFunction, index: u32)
+    {
+        if function.code.count <= MaxUnfoldedSize
+        {
+            .evaluator.keep(function, index)
+        }
+
+        if .recursion.run(function, index)
+        {
+            .separateArguments(function)
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        .graph.build(function)
+        if .inliner.unfold(function, index, ref .graph)
+        {
+            .separateArguments(function)
+            discard .cfg.run(function)
+            .numberValues(module, function)
+        }
+    }
+
+    // A copy can be read by another one.
+    mtd forwardSlots(function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            if not hasSlotCopy(function)
+            {
+                return
+            }
+
+            .graph.build(function)
+            if not .forwarder.run(function, ref .graph)
+            {
+                return
+            }
+        }
+    }
+
+    mtd mergeConditions(module: *IrModule, function: *IrFunction)->bool
+    {
+        .graph.build(function)
+        if not .tests.run(function, ref .graph)
+        {
+            return false
+        }
+
+        // The comparisons left without a use would count as work for a branch to convert.
+        discard .cfg.run(function)
+        .numberValues(module, function)
+        discard .cfg.run(function)
+        return true
     }
 
     // Converting a branch can make a short side of the one around it.
@@ -161,7 +255,7 @@ internal impl Optimizer
 
         .graph.build(function)
         .graph.findLoops()
-        if .forwarder.run(function, ref .graph, ref .indices)
+        if .carrier.run(function, ref .graph, ref .indices)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

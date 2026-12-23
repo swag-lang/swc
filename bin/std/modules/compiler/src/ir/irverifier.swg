@@ -79,6 +79,18 @@ private func moduleDefect(module: *const IrModule)->String
                 return Format.toString("host function % `%`: parameter % has no type", i, host.name, p)
             }
         }
+
+        let hasWords = host.words[0] != .Void
+        let isRight  = (host.words[0] == .I64 or host.words[0] == .F64) and
+                       (host.words[1] == .I64 or host.words[1] == .F64) and
+                       host.returnType == .Void and
+                       not host.params.isEmpty() and
+                       host.params.back() == .I64 and
+                       (not host.isIndirect or host.params.count > 1 and host.params[host.params.count - 2] == .I64)
+        if (hasWords and not isRight) or (not hasWords and (host.words[1] != .Void or host.isIndirect))
+        {
+            return Format.toString("host function % `%`: the registers of its result are not valid", i, host.name)
+        }
     }
 
     return ""
@@ -299,6 +311,19 @@ private impl IrVerifier
         return found == type or .fails("% is value % of type %, not %", name, value, nameOf(found), nameOf(type))
     }
 
+    mtd requireVector(inst: *const IrInst)->bool
+    {
+        let code = inst.detail & 0xFF
+        if code >= #typeof(IrVector).values.count
+        {
+            return .fails("vector operation % does not exist", code)
+        }
+
+        let op = vectorOpOf(inst.detail)
+        return acceptsLanes(op, inst.type) or
+               .fails("operation % does not work on lanes of type %", unwrap #typeof(IrVector).values[code].name, nameOf(inst.type))
+    }
+
     mtd requireInteger(type: IrType)->bool => isInteger(type) or .fails("works on integers, not on %", nameOf(type))
     mtd requireFloat(type: IrType)->bool   => isFloat(type) or .fails("works on floats, not on %", nameOf(type))
 
@@ -376,6 +401,12 @@ private impl IrVerifier
                    .require("a", inst.a, .I64) and
                    .require("b", inst.b, type) and
                    (inst.op != .AtomicCompare or .require("imm", cast(u32, inst.imm), type))
+
+        case .Vector:
+            return .require("a", inst.a, .I64) and
+                   .require("b", inst.b, .I64) and
+                   .require("imm", cast(u32, inst.imm), .I64) and
+                   .requireVector(inst)
 
         case .MemEqual:
             return .require("dst", inst.dst, .I8) and

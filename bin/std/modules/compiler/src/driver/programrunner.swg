@@ -64,6 +64,13 @@ struct ProgramStop
     position: u32 = NoValue     // Position of the program, as in `IrInst.position`, or `NoValue`
 }
 
+// Holds a shared library that a program calls.
+private struct LoadedLibrary
+{
+    name:   String
+    handle: NativeLibrary
+}
+
 // Runs the functions of a program in the process of the driver.
 //
 // The global variables keep their values from one call to the next.
@@ -75,6 +82,7 @@ struct ProgramRunner
         isCompiled:  bool
         interpreter: Interpreter
         compiled:    JitProgram
+        libraries:   Array!{LoadedLibrary}     // Those of the foreign functions
     }
 }
 
@@ -85,6 +93,22 @@ impl ProgramRunner
     {
         for ref host in module.hosts
         {
+            if host.isIndirect
+            {
+                continue
+            }
+
+            if host.library.length
+            {
+                let why = .findForeign(host)
+                if why.length
+                {
+                    return why
+                }
+
+                continue
+            }
+
             host.address = hostFunction(host.name)
             if host.address == null
             {
@@ -101,16 +125,45 @@ impl ProgramRunner
         .isCompiled = engine == .Jit
         if .isCompiled
         {
-            var compiled = catch JitProgram.compile(module)
+            // Commands run on the main thread, whose stack has 8 MB on Linux.
+            var compiled = catch JitProgram.compile(module, {stackSize: 4 * 1024 * 1024})
             {
                 return "the system does not give the memory of the program"
             }
 
             .compiled = #move compiled
         }
-        else if not .interpreter.load(module).isValid()
+        else if not .interpreter.load(module, {trustsAddresses: not .libraries.isEmpty()}).isValid()
         {
             return "internal compiler error: the interpreter refuses the code"
+        }
+
+        return {}
+    }
+
+    // Finds a foreign function in its library, and returns why it cannot.
+    private mtd findForeign(host: *IrHostFunction)->String
+    {
+        var place = 0_u64
+        while place < .libraries.count and .libraries[place].name != host.library
+        {
+            place += 1
+        }
+
+        if place == .libraries.count
+        {
+            var handle = catch NativeLibrary.load(host.library)
+            {
+                return Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
+            }
+
+            .libraries.add(LoadedLibrary{host.library, #move handle})
+        }
+
+        host.address = .libraries[place].handle.symbol(host.name)
+        if host.address == null
+        {
+            return Format.toString("the library '%' has no function '%'", host.library, host.name)
         }
 
         return {}

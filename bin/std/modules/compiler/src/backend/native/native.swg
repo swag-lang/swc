@@ -116,7 +116,7 @@ struct NativeOptions
 //
 // - The code follows the C convention of the system. It has no state besides the module data.
 // - Only the host functions that the program uses are imported. Their
-//   [[Compiler.IrHostFunction.address]] is ignored, and they cannot take a variable number of floats.
+//   [[Compiler.IrHostFunction.address]] is ignored.
 // - No page can be both written and executed. The addresses of the imports are
 //   protected once the loader has written them.
 // - The functions of a shared library call each other directly: another library cannot replace them.

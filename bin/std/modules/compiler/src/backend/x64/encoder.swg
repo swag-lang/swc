@@ -461,6 +461,13 @@ impl Assembler
         .op(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x3B : 0x3A, rex, a, b)
     }
 
+    // Compares an integer of memory with `b`.
+    mtd compareStore(sizeLog2: u8, a: Mem, b: Reg)
+    {
+        let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and b >= 4 ? 0x40 : 0
+        .rm(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x39 : 0x38, rex, b, a)
+    }
+
     mtd compareImm(sizeLog2: u8, a: Operand, imm: s32)
     {
         let prefix: u8 = sizeLog2 == 1 ? 0x66 : 0
@@ -494,6 +501,29 @@ impl Assembler
     {
         let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and reg >= 4 ? 0x40 : 0
         .rr(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x85 : 0x84, rex, reg, reg)
+    }
+
+    // Tests the bits of `mask` in an integer of `1 << sizeLog2` bytes.
+    mtd testImm(sizeLog2: u8, reg: Reg, mask: s32)
+    {
+        if mask >= 0 and mask <= 0xFF
+        {
+            .rr(0, 0xF6, reg >= 4 ? 0x40 : 0, 0, reg)
+            .byte(cast(u8, mask))
+            return
+        }
+
+        // Above a narrow integer the register holds anything, which the mask leaves out.
+        let kept = sizeLog2 == 0 ? mask & 0xFF : sizeLog2 == 1 ? mask & 0xFFFF : mask
+        .rr(0, 0xF7, sizeLog2 == 3 and mask < 0 ? 0x48 : 0, 0, reg)
+        .dword(cast #bit(u32, kept))
+    }
+
+    // Tests the bits that `a` and `b` share.
+    mtd testBoth(sizeLog2: u8, a, b: Reg)
+    {
+        let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and (a >= 4 or b >= 4) ? 0x40 : 0
+        .rr(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x85 : 0x84, rex, b, a)
     }
 
     // `dst op= imm`.
@@ -537,8 +567,13 @@ impl Assembler
         }
     }
 
-    // `dst op= cl`.
-    mtd shiftCl(what: Shift, wide: bool, dst: Operand) { .op(0, 0xD3, wide ? 0x48 : 0, cast(u8, what), dst) }
+    // `dst = src << count`, or another shift. The flags stay as they are, and only the low bits of the
+    // count matter.
+    mtd shiftBy(what: Shift, wide: bool, dst: Reg, src: Operand, count: Reg)
+    {
+        let prefix: VexPrefix = what == .Shl ? .P66 : what == .Sar ? .PF3 : .PF2
+        .vex(false, prefix, .Op0F38, 0xF7, dst, count, src, w: wide)
+    }
 
     // `test a, b`.
     mtd test(wide: bool, a, b: Reg) { .rr(0, 0x85, wide ? 0x48 : 0, b, a) }

@@ -17,6 +17,7 @@ enum CastRole: u8
 // Describes a requested conversion.
 struct CastContext
 {
+    isGiven: bool         // An element of an array literal, which a struct takes as a field does
     role:    CastRole     // What the value is for
     wraps:   bool         // `#wrap`: values out of range are cut
     bits:    bool         // `#bit`: the bits are kept as they are
@@ -25,6 +26,7 @@ struct CastContext
     name:    NameId       // Declaration the value is for
     callee:  NameId       // Function or struct that holds this declaration
     index:   u32          // Argument number, from one
+    isAlone: bool         // The functions of the structs take no part
 }
 
 // Names how a value is converted.
@@ -42,6 +44,7 @@ enum CastStep: u8
     ArrayToSlice       // Array to a view of its elements
     ArrayToPointer     // Array to the address of its first element
     PairToPointer      // String or slice to the address of its data
+    CStringToPair      // Address of bytes that a zero ends to a string or a slice
     ToAddress          // Struct to its address
     FromAddress        // Address of a struct or of an array to what it holds
     ToBase             // Address of a struct to the address of what it lends with `using`
@@ -50,22 +53,28 @@ enum CastStep: u8
     Fields             // Record or struct to another one with the same field names
     Box                // Value to an `any`
     Single             // Value to a struct that holds it in its only field
+    ToInterface        // Struct or its address to an interface it implements
+    ToClosure          // Function to a closure that captures nothing
+    FromInterface      // Interface to the address of what starts its object
+    Set                // Value to a struct whose `opSet` takes it
+    Cast               // Struct to what its `opCast` gives
 }
 
 // Holds the decision taken for a conversion.
 struct CastPlan
 {
-    step:    CastStep         // What to do
-    problem: DiagnosticId     // Why it fails, when it does
+    step:     CastStep         // What to do
+    problem:  DiagnosticId     // Why it fails, when it does
+    function: u32              // Function that does it, for `Set` and `Cast`
 }
 
-private func plan(step: CastStep)->CastPlan => {step, .SemaErrCannotCast}
-private func refuse(problem: DiagnosticId = .SemaErrCannotCast)->CastPlan => {.Fail, problem}
+func plan(step: CastStep)->CastPlan => {step: step, problem: .SemaErrCannotCast}
+func refuse(problem: DiagnosticId = .SemaErrCannotCast)->CastPlan => {step: .Fail, problem: problem}
 
 // Decides how a value becomes one of a strict alias, or stops being one.
 //
 // Only a value that already has the type behind the alias takes it without a cast.
-private func planStrict(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+private func planStrict(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
     let plain  = types.plainOf(target)
@@ -78,7 +87,45 @@ private func planStrict(program: *const Program, value: Operand, target: TypeId,
 }
 
 // Decides how `value` can become a `target`, without writing anything.
-func planCast(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+//
+// The functions of a struct decide first how it takes a value, and last what it becomes.
+func planCast(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    if value.type == target or context.isAlone or context.bits
+    {
+        return planBasic(program, value, target, context)
+    }
+
+    let from = program.types.storageKind(value.type)
+    if program.types.storageKind(target) == .Struct and
+       from != .Struct and
+       from != .Record and
+       from != .Invalid
+    {
+        // The address of a value of this type stands for the value.
+        let isOwn    = TypeTable.isAddress(from) and program.types.get(value.type).element == target
+        let function = isOwn ? NoValue : findSet(program, value, program.types.plainOf(target), context)
+        if function != NoValue
+        {
+            return {step: .Set, function: function}
+        }
+    }
+
+    let decided = planBasic(program, value, target, context)
+    if decided.step == .Fail and from == .Struct
+    {
+        let function = findCast(program, value, target, context)
+        if function != NoValue
+        {
+            return {step: .Cast, function: function}
+        }
+    }
+
+    return decided
+}
+
+// Decides how `value` can become a `target` without the functions of the structs.
+private func planBasic(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     if value.type == target
     {
@@ -109,6 +156,12 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
         return types.allowsNull(target) ? plan(.Null) : refuse()
     }
 
+    let isAddress = source.kind == .Pointer or source.kind == .BlockPointer
+    if isVector(program, target) and not isAddress or isVector(program, value.type)
+    {
+        return planVector(program, value, target, context)
+    }
+
     if context.bits
     {
         return planBitCast(program, value.type, target)
@@ -124,14 +177,21 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
         return plan(.FromAddress)
     }
 
-    // A value that can be null only fits where null is accepted.
+    // A value that can be null only fits where null is accepted, or where its address is a number.
     let isBoolTest = result.kind == .Bool
+    let isNumber   = explicit and TypeTable.isInteger(result.kind) and TypeTable.isAddress(source.kind)
+    let isFilled   = result.kind == .Array and
+                     source.kind != .Array and
+                     result.count != OpenCount and
+                     (context.role == .Initial or context.role == .Field)
     if types.allowsNull(value.type) and
        not types.allowsNull(target) and
        not (value.flags & .Checked) and
        value.kind != .Data and
        value.kind != .Function and
-       not isBoolTest
+       result.kind != .Array and
+       not isBoolTest and
+       not isNumber
     {
         return refuse()
     }
@@ -176,16 +236,22 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
     case .Pointer, .BlockPointer:
         return planToPointer(program, value, target, context)
 
+    case .CString:
+        return planToCString(program, value, target, context)
+
     case .Function:
         let isOpaque = (source.kind == .Pointer or source.kind == .BlockPointer) and source.element == Native.Void
         return isOpaque and explicit ? plan(.Retype) : planToFunction(program, value.type, target)
+
+    case .Closure:
+        let isAlike = hasSameSignature(types, value.type, target) and (not (source.flags & .Fail) or result.flags & .Fail)
+        return not isAlike ? refuse() : plan(source.kind == .Closure ? .Retype : .ToClosure)
 
     case .Struct, .Record:
         return planToFields(program, value, target, context)
 
     case .Array:
-        let isFilled = context.role == .Initial or context.role == .Field
-        if isFilled and source.kind != .Array and result.count != OpenCount
+        if isFilled
         {
             let decided = planCast(program, value, result.element, context)
             return decided.step == .Fail ? refuse() : plan(.Fill)
@@ -202,6 +268,9 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
                       TypeTable.isNumeric(types.kindOf(result.element))
         return source.element == result.element ? plan(.Retype) : isWider ? plan(.Elements) : refuse()
 
+    case .Interface:
+        return planToInterface(program, value, target, context)
+
     case .Any:
         let isKept = source.kind == .Any and (result.flags & .Const or context.isOpen or not (source.flags & .Const))
         return isKept ? plan(.Retype) : refuse(source.kind == .Any ? .SemaErrCannotCastConst : .SemaErrCannotCast)
@@ -212,7 +281,7 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
 }
 
 // Any value becomes dynamic. One that gives access to read-only elements only fits a `const any`.
-private func planToAny(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+private func planToAny(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let source = program.types.get(value.type)
     let result = program.types.get(target)
@@ -227,11 +296,16 @@ private func planToAny(program: *const Program, value: Operand, target: TypeId, 
 }
 
 // A record becomes any struct or record with the same names, and a struct does when it is asked.
-private func planToFields(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+private func planToFields(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
     let source = types.get(value.type)
     let result = types.get(target)
+    if (source.flags | result.flags) & .Union
+    {
+        return refuse()
+    }
+
     let isCast = source.kind == .Struct and result.kind == .Struct and context.role == .Explicit
     let isOpen = source.kind == .Record or isCast
     if result.kind == .Struct and source.kind != .Struct and source.kind != .Record
@@ -289,7 +363,7 @@ private func isIntegerLike(kind: TypeKind)->bool
            kind == .IntegerLiteral
 }
 
-private func planBitCast(program: *const Program, source, target: TypeId)->CastPlan
+private func planBitCast(program: *Program, source, target: TypeId)->CastPlan
 {
     let from   = program.types.storageKind(source)
     let result = program.types.storageKind(target)
@@ -307,7 +381,7 @@ private func planBitCast(program: *const Program, source, target: TypeId)->CastP
     return isSameWidth ? plan(.ToBits) : refuse(.SemaErrBitCastSize)
 }
 
-private func planFromEnum(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+private func planFromEnum(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let layout = program.types.enumOf(value.type)
     let result = program.types.kindOf(target)
@@ -328,7 +402,7 @@ private func planFromEnum(program: *const Program, value: Operand, target: TypeI
     return planCast(program, stored, target, context)
 }
 
-private func planToInteger(program: *const Program, value: Operand, target: TypeId, explicit: bool)->CastPlan
+private func planToInteger(program: *Program, value: Operand, target: TypeId, explicit: bool)->CastPlan
 {
     let source = program.types.kindOf(value.type)
     if source == .Bool
@@ -361,7 +435,7 @@ private func planToInteger(program: *const Program, value: Operand, target: Type
     return refuse()
 }
 
-private func planToFloat(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+private func planToFloat(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let source   = program.types.kindOf(value.type)
     let explicit = context.role == .Explicit
@@ -388,12 +462,17 @@ private func planToFloat(program: *const Program, value: Operand, target: TypeId
     return refuse()
 }
 
-private func planToString(program: *const Program, source: TypeId, explicit: bool)->CastPlan
+private func planToString(program: *Program, source: TypeId, explicit: bool)->CastPlan
 {
     let record = program.types.get(source)
     if record.kind == .String
     {
         return plan(.Retype)
+    }
+
+    if record.kind == .CString
+    {
+        return explicit ? plan(.CStringToPair) : refuse()
     }
 
     if record.element == Native.U8
@@ -412,7 +491,7 @@ private func planToString(program: *const Program, source: TypeId, explicit: boo
     return refuse()
 }
 
-private func planToSlice(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+private func planToSlice(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let source       = program.types.get(value.type)
     let result       = program.types.get(target)
@@ -448,12 +527,45 @@ private func planToSlice(program: *const Program, value: Operand, target: TypeId
         let size = program.types.sizeOf(result.element)
         return size != 0 and source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
 
+    case .CString:
+        if not explicit or result.element != Native.U8
+        {
+            return refuse()
+        }
+
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.CStringToPair)
+
     default:
         return refuse()
     }
 }
 
-private func planToPointer(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+// A pointer to bytes and an array of bytes become a `cstring`, which their content is trusted to be.
+private func planToCString(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let source     = program.types.get(value.type)
+    let result     = program.types.get(target)
+    let isWritable = not (result.flags & .Const) and not context.unconst
+    if source.element != Native.U8
+    {
+        return refuse()
+    }
+
+    switch source.kind
+    {
+    case .Pointer, .BlockPointer, .CString:
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+
+    case .Array:
+        let isReadOnly = source.flags & .Const or not value.lendsElements()
+        return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
+
+    default:
+        return refuse()
+    }
+}
+
+private func planToPointer(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let source     = program.types.get(value.type)
     let result     = program.types.get(target)
@@ -492,6 +604,18 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
         // The elements of an array tell by themselves that they are read-only.
         let isArray = program.types.get(result.element).flags & .Const
         return source.flags & .Const and isWritable and not isArray ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+    }
+
+    if source.kind == .Interface
+    {
+        let base   = program.types.interfaceOf(value.type).base
+        var offset = 0_u64
+        if base == Native.Invalid or base != result.element and not findBase(program, base, result.element, ref offset)
+        {
+            return refuse()
+        }
+
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.FromInterface)
     }
 
     if source.kind == .Array
@@ -533,7 +657,7 @@ private func planToPointer(program: *const Program, value: Operand, target: Type
 // Returns whether two pointed types are the same, but for the kind of the pointers they hold.
 //
 // A slot that accepts null is not seen as one that does not, nor the opposite.
-private func pointsAlike(program: *const Program, source, target: TypeId)->bool
+private func pointsAlike(program: *Program, source, target: TypeId)->bool
 {
     let left      = program.types.get(source)
     let right     = program.types.get(target)
@@ -578,29 +702,62 @@ func findBase(program: *const Program, type, base: TypeId, offset: *u64, depth =
     return false
 }
 
-private func planToFunction(program: *const Program, source, target: TypeId)->CastPlan
+private func planToFunction(program: *Program, source, target: TypeId)->CastPlan
 {
     let types  = ref program.types
     let from   = types.get(source)
     let result = types.get(target)
-    if from.kind != .Function or from.count != result.count or from.element != result.element
+    return from.kind != .Function or
+           from.flags & .Fail and
+           not (result.flags & .Fail) or
+           not hasSameSignature(types, source, target)
+           ? refuse()
+           : plan(.Retype)
+}
+
+// Returns whether two function types have the same parameters and result, whatever the names of the
+// parameters are and whether a call can fail.
+func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
+{
+    // A name inside the type of a parameter changes nothing either.
+    func isAlike(types: *const TypeTable, left, right: TypeId)->bool
     {
-        return refuse()
+        let a = types.get(left)
+        let b = types.get(right)
+        return left == right or
+               a.kind == b.kind and
+               (a.kind == .Function or a.kind == .Closure) and
+               (a.flags ^ b.flags) & (TypeFlags.Maybe | .Fail) == .Zero and
+               hasSameSignature(types, left, right)
+    }
+
+    let from     = types.get(left)
+    let result   = types.get(right)
+    let isFirst  = from.kind == .Function or from.kind == .Closure
+    let isSecond = result.kind == .Function or result.kind == .Closure
+    if not isFirst or
+       not isSecond or
+       from.strict != result.strict or
+       (from.flags ^ result.flags) & .Native != .Zero or
+       from.count != result.count or
+       not isAlike(types, from.element, result.element)
+    {
+        return false
     }
 
     for i in from.count
     {
-        if types.paramOf(source, i) != types.paramOf(target, i)
+        if not isAlike(types, types.paramOf(left, i), types.paramOf(right, i))
         {
-            return refuse()
+            return false
         }
     }
 
-    return plan(.Retype)
+    return true
 }
 
 // Returns whether `value` is accepted for a `target`, its constant value included.
-func accepts(program: *const Program, value: Operand, target: TypeId, context: CastContext)->bool
+func accepts(program: *Program, value: Operand, target: TypeId, context: CastContext)->bool
 {
     let decided = planCast(program, value, target, context)
     if decided.step == .Integer and value.kind == .Constant and not context.wraps
@@ -612,7 +769,7 @@ func accepts(program: *const Program, value: Operand, target: TypeId, context: C
 }
 
 // Returns the integer kind that stores a scalar type.
-private func integerTarget(program: *const Program, target: TypeId)->TypeKind
+private func integerTarget(program: *Program, target: TypeId)->TypeKind
 {
     let kind = program.types.storageKind(target)
     return kind == .Rune ? .U32 : TypeTable.isInteger(kind) ? kind : .U64
@@ -671,6 +828,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return reportCast(body, decided.problem, value, target, node, context)
     }
 
+    if decided.step == .Set or decided.step == .Cast
+    {
+        return convertSpecial(body, value, target, decided, node)
+    }
+
     if decided.step == .Box
     {
         return boxValue(body, value, target, node, context.isOpen)
@@ -687,6 +849,30 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
     if decided.step == .FromAddress
     {
         return pointedBy(body, value, node)
+    }
+
+    if decided.step == .ToInterface
+    {
+        let isKept = context.role != .Argument and context.role != .Explicit
+        if isKept and value.flags & .Owned and lifetimeOf(body.program, value.type) != .Zero
+        {
+            // The object ends with the statement.
+            return body.unsupported(node, "an interface to a temporary value that owns something")
+        }
+
+        return makeInterfaceOf(body, value, target, node)
+    }
+
+    if decided.step == .FromInterface
+    {
+        let base   = baseOfInterface(body, value)
+        let result = body.program.types.withFlags(base.type, body.typeOf(target).flags)
+        return result == target ? Operand.value(target, base.first) : convert(body, base, target, node, context)
+    }
+
+    if decided.step == .ToClosure
+    {
+        return closureFrom(body, value, target)
     }
 
     if decided.step == .Fill
@@ -744,10 +930,19 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
-    let source  = program.typeName(value.type)
     let result  = program.typeName(target)
-    let name    = program.names.get(context.name)
-    let callee  = program.names.get(context.callee)
+    var source  = program.typeName(value.type)
+    if problem == .SemaErrCannotCastConst and
+       program.types.kindOf(target) == .Interface and
+       program.types.kindOf(value.type) == .Struct and
+       context.role != .Argument
+    {
+        // Nothing in the type of the value tells that it is read-only.
+        source = Format.toString("const %", source)
+    }
+
+    let name   = program.names.get(context.name)
+    let callee = program.names.get(context.callee)
     if problem == .SemaErrBitCastSize
     {
         let left  = Format.toString("%", program.types.bitsOf(value.type))
@@ -916,7 +1111,7 @@ private func convertConstantInteger(body: *Body, value: Operand, target: TypeId,
     return result
 }
 
-private func isMember(program: *const Program, type: TypeId, bits: u64)->bool
+private func isMember(program: *Program, type: TypeId, bits: u64)->bool
 {
     let layout = program.types.enumOf(type)
     if layout.isFlags
@@ -1018,6 +1213,10 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
         return value.kind == .Data
                ? Operand.data(target, value.bits)
                : Operand.value(target, body.pair(value).first)
+
+    case .CStringToPair:
+        let view = viewCString(body, value, 0)
+        return {kind: view.kind, type: target, first: view.first, second: view.second, bits: view.bits, count: view.count}
 
     case .ToAddress:
         return value.kind == .Data
@@ -1138,7 +1337,7 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
         }
 
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
-        var item    = placeOfField(body, value, ref other)
+        var item    = readLate(body, placeOfField(body, value, ref other), 0)
         item.flags |= isSplit and lifetimeOf(program, item.type) != .Zero ? .Owned : .Zero
         let piece = convert(body, item, field.type, node, context)
         if piece.isError()
@@ -1202,9 +1401,18 @@ func testNonZero(body: *Body, value: Operand)->Operand
         return Operand.boolean(body.machineBits(value) != 0)
     }
 
+    if body.kindOf(value.type) == .Closure
+    {
+        let place = body.placeOf(value)
+        let first = builder.load(.I64, place.first, place.bits)
+        return Operand.value(Native.Bool, builder.compare(.Ne, .I64, first, builder.constant(.I64, 0)))
+    }
+
     if body.isPair(value.type)
     {
-        let first = body.pair(value).first
+        // An interface can have a table without an object.
+        let parts = body.pair(value)
+        let first = body.kindOf(value.type) == .Interface ? parts.second : parts.first
         return Operand.value(Native.Bool, builder.compare(.Ne, .I64, first, builder.constant(.I64, 0)))
     }
 

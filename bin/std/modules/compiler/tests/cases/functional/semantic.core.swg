@@ -342,8 +342,7 @@
             Swag.assert(a.x == 1) }"""
     let expected =
         """4:6 sema_err_spec_op_signature: signature of operator overload 'opDrop' does not match its contract
-           4:6 sema_note_expected_signature: expected signature: 'mtd opDrop()'
-           4:6 sema_err_missing_return: function 'opDrop' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown"""
+           4:6 sema_note_expected_signature: expected signature: 'mtd opDrop()'"""
     expectMessages(source, expected)
 }
 
@@ -796,8 +795,7 @@
             Swag.assert(a.x == 1) }"""
     let expected =
         """4:6 sema_err_spec_op_signature: signature of operator overload 'opDrop' does not match its contract
-           4:6 sema_note_expected_signature: expected signature: 'mtd opDrop()'
-           4:6 sema_err_missing_return: function 'opDrop' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown"""
+           4:6 sema_note_expected_signature: expected signature: 'mtd opDrop()'"""
     expectMessages(source, expected)
 }
 

@@ -150,6 +150,10 @@ enum ByteOp: u8
     // The integer of 1 << `size` bytes at a, in one access; `extra` is the operation, on b and on the `a` of the next word
     Atomic
 
+    // An operation of [[Compiler.IrVector]] on lanes of type `size` that writes at a from b and from the
+    // `a` of the next word, whose `d` is the rest of what the instruction tells
+    Vector
+
     Call             // d = function a, arguments at b
     CallHost         // d = host function a, arguments at b
     CallIndirect     // d = the function at address a, signature then arguments at b

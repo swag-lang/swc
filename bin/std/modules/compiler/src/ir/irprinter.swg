@@ -27,6 +27,12 @@ func printModule(module: *const IrModule)->String
             buffer.addBytes(nameOf(type))
         }
 
+        if host.words[0] != .Void
+        {
+            Format.append(ref buffer, ")->{%, %}\n", nameOf(host.words[0]), nameOf(host.words[1]))
+            continue
+        }
+
         Format.append(ref buffer, ")->%\n", nameOf(host.returnType))
     }
 
@@ -120,6 +126,10 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
     case .Store, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:
         appendAddress(buffer, inst)
         Format.append(buffer, ", v%", inst.b)
+
+    case .Vector:
+        let op = #typeof(IrVector).values[cast(u8, vectorOpOf(inst.detail))]
+        Format.append(buffer, " % % % [v%], [v%], [v%]", op.name, isWideVector(inst.detail) ? 32 : 16, selectorOf(inst.detail), inst.a, inst.b, inst.imm)
 
     case .AtomicCompare:
         Format.append(buffer, " [v%], v% ? v%", inst.a, inst.imm, inst.b)

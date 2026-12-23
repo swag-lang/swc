@@ -61,13 +61,11 @@
 #test
 {
     let source =
-        """interface I { mtd f() }
+        """interface I!{T} { mtd f()->T }
            struct S { x: s32 }
-           impl I for S { mtd impl f() {} }
            #main {}"""
     let expected =
-        """1:1 sema_err_not_supported: an interface is not supported yet by this compiler
-           3:6 sema_err_not_supported: an interface is not supported yet by this compiler"""
+        """1:1 sema_err_not_supported: a generic interface is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 
@@ -82,46 +80,11 @@
 #test
 {
     let source =
-        """#[Swag.Macro]
+        """#[Swag.PrintAst]
            func f(x: s32) { discard x }
            #main { f(1) }"""
     let expected =
-        """1:3 sema_err_not_supported: the attribute 'Swag.Macro' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct S { x: s32 }
-           impl S { mtd opSet(v: s32) { .x = v } }
-           #main
-           {
-               var s: S = 4
-               Swag.print(s.x)
-           }"""
-    let expected =
-        """2:14 sema_err_not_supported: the special function 'opSet' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct S { x: s32 }
-           impl S { mtd const opCount()->u64 => 3 }
-           #main
-           {
-               let s = S{1}
-               for i in s
-               {
-                   discard i
-               }
-
-               Swag.print(s.count)
-           }"""
-    let expected =
-        """2:20 sema_err_not_supported: the special function 'opCount' is not supported yet by this compiler"""
+        """1:3 sema_err_not_supported: the attribute 'Swag.PrintAst' is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 
@@ -145,11 +108,11 @@
     let source =
         """#main
            {
-               var a: #simd [4] f32
+               var a: #simd [3] f32
                discard a
            }"""
     let expected =
-        """3:12 sema_err_not_supported: this type is not supported yet by this compiler"""
+        """3:12 sema_err_simd_shape: a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, found '[3] f32'; [help] use a supported shape such as '#simd [4] f32' or '#simd [8] f32'"""
     expectMessages(source, expected)
 }
 
@@ -158,11 +121,10 @@
     let source =
         """#main
            {
-               var a = 1
-               discard Swag.vecSplat(a)
+               Swag.breakpoint()
            }"""
     let expected =
-        """4:18 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
+        """3:10 sema_err_not_supported: this intrinsic is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 
@@ -781,11 +743,11 @@
     let source =
         """#main
            {
-               let f = func(x: s32)->s32 => x + 1
+               let f: mtd||(s32)->s32
                Swag.print(f(2))
            }"""
     let expected =
-        """3:13 sema_err_not_supported: a function value is not supported yet by this compiler"""
+        """3:12 sema_err_not_supported: this function type is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

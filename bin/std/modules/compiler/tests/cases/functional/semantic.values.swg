@@ -627,3 +627,194 @@
            }"""
     expectOutput(source, "truetruetruetruetrue2.0")
 }
+
+// A `cstring` counts its bytes when something asks for them, up to the one that is zero.
+#test
+{
+    let source =
+        """func opt(v: maybe const cstring)->u64 { return v.count }
+           struct Holder { text: maybe cstring
+            need: const cstring }
+           const Empty: const cstring = cast(const cstring, ("").buffer)
+           const Known = cast(string, cast(const cstring, ("hello").buffer))
+           #assert(cast([..] const u8, Empty).count == 0)
+           #assert(Known == "hello" and Known.count == 5)
+           #main {
+             var bytes: [4] u8 = ['a'_u8, 'b'_u8, 'c'_u8, 0]
+             var c = cast(cstring, ref bytes[0])
+             let place = ref c
+             Swag.print(c.count, (deref place).count, opt(c), opt(null), " ", cast(string, c), " ", c[1], " ")
+             for b in c { Swag.print(b, ",") }
+             c[1] = 'z'
+             Swag.print(c[1 until 3].count, cast([..] u8, c).count, Swag.makeSlice(c, 2).count, " ")
+             let h = Holder{null, ("zz").buffer}
+             Swag.print(h.text == null, h.need != null, cast(string, h.need), " ")
+             bytes[2] = 0
+             Swag.print(cast(string, cast(cstring, bytes)), " ", #typeof(c).name, " ", #typeof(h.need).name, " ")
+             if h.text { Swag.print("no") }
+             var other = h.text
+             other = c
+             if other { Swag.print(cast(u64, other) == cast(u64, ref bytes[0]), #sizeof(cstring)) }
+             let boxed: any = c
+             Swag.print(" ", boxed, c.buffer == ref bytes[0], c[0 to 1] == "az", c[0 to 1] == "ab")
+           }"""
+    expectOutput(source, "3330 abc 98 97,98,99,232 truetruezz az cstring const cstring true8 aztruetruefalse")
+}
+
+#test
+{
+    expectTrap("#main { let c = cast(const cstring, (\"ab\").buffer)\n var i = 2\n i += 0\n Swag.print(c[i]) }", .Bounds, 4, 15)
+}
+
+#test
+{
+    let source =
+        """var A: [2] s32
+           var B: cstring = null
+           func f(a: const cstring, b: maybe const cstring, c: cstring) {
+             let d: cstring = a
+             let e: string = a
+             let g: [*] const u8 = a
+             let h = cast([..] u8, a)
+             discard b[0]
+             discard cast(string, b)
+             discard cast(cstring, ref A[0])
+             c = a
+             discard a[5 to 6]
+             a[0] = 1
+           }
+           #assert(cast(const cstring, ("abc").buffer)[3] == 0)"""
+    let expected =
+        """15:45 sema_err_index_out_of_range: index 3 is out of range for a sequence of size 3
+           2:18 sema_err_cannot_cast: 'B' needs 'cstring', but its initial value has type 'null'
+           4:20 sema_err_cannot_cast_const: cannot cast from 'const cstring' to 'cstring', because it would remove the 'const' qualifier
+           5:19 sema_err_cannot_cast: 'e' needs 'string', but its initial value has type 'const cstring'
+           5:19 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+           6:25 sema_err_cannot_cast: 'g' needs '[*] const u8', but its initial value has type 'const cstring'
+           7:11 sema_err_cannot_cast_const: cannot cast from 'const cstring' to '[..] u8', because it would remove the 'const' qualifier
+           8:11 sema_err_nullable_index: cannot index a 'maybe const cstring' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant
+           9:11 sema_err_cannot_cast: cannot cast from 'maybe const cstring' to 'string'
+           10:11 sema_err_cannot_cast: cannot cast from '*s32' to 'cstring'
+           11:3 sema_err_assign_to_const: cannot modify read-only parameter 'c' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value
+           13:3 sema_err_assign_to_const: cannot assign to read-only storage"""
+    expectMessages(source, expected)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Late values
+
+#test
+{
+    let source =
+        """struct Item { value: s32 }
+           struct Box
+           {
+           late item: *Item
+           late name: string
+           late list: [..] const s32
+           late call: func(x: s32)->s32
+           count: s32 = 3
+           }
+           impl Box
+           {
+           mtd const total()->s32 => .item.value + .count
+           mtd set(it: *Item) { .item = it }
+           }
+           struct Outer { box: Box; late inner: *Box }
+           var it = Item{value: 4}
+           late var g: *Item
+           late var gs: string
+           namespace N { late var n: *Item }
+           func twice(x: s32)->s32 => x * 2
+           func make()->Box { var b = Box{count: 9}; return b }
+           #main
+           {
+           var b: Box
+           Swag.print(b.item == null ? "unset " : "set ")
+           b.item = ref it
+           Swag.print(b.item == null ? "unset " : "set ")
+           b.item.value += 1
+           Swag.print(b.total(), " ")
+           b.name = "abc"
+           Swag.print(b.name, b.name.count, " ")
+           let nums = [1, 2, 3]
+           b.list = nums
+           for x in b.list { Swag.print(x) }
+           Swag.print(" ", b.call == null, "\\n")
+           var o: Outer
+           o.box.set(ref it)
+           o.inner = ref b
+           Swag.print(o.inner.item.value, o.box.item.value, o.inner.total(), "\\n")
+           let p = ref b.item
+           deref p = ref it
+           let {item, count} = b
+           Swag.print(item.value, count, "\\n")
+           Swag.print(g == null, gs == null, N.n == null, "\\n")
+           g = ref it
+           N.n = g
+           gs = "xyz"
+           Swag.print(g.value, gs, N.n.value, "\\n")
+           b.item = null
+           Swag.print(b.item != null, null == b.item, "\\n")
+           var c = make()
+           Swag.print(c.item == null, c.count, "\\n")
+           with c { .item = ref it; Swag.print(.item.value, "\\n") }
+           var arr: [2] Box
+           arr[1].item = ref it
+           Swag.print(arr[0].item == null, arr[1].item.value, "\\n")
+           }"""
+    let expected = "unset set 8 abc3 123 true\n558\n53\ntruetruetrue\n5xyz5\nfalsetrue\ntrue9\n5\ntrue5\n"
+    expectOutput(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct Box { late item: *s32 }
+           func read(ok: bool)->s32
+           {
+             var it = 4
+             var b: Box
+             if ok { b.item = ref it }
+             return deref b.item
+           }
+           #main { Swag.print(read(true), read(false)) }"""
+    expectTrap(source, .NullAddress, 7, 17)
+    expectTrap("late var name: string\n#main { Swag.print(name) }", .NullAddress, 2, 20)
+}
+
+#test
+{
+    let source =
+        """struct Item { value: s32 }
+           struct Box { late item: *Item; next: *Item; late bad: s32; late soft: maybe *Item; late text: string = "a" }
+           struct Slot { late item: *Item }
+           late var G: *Item
+           func f(late p: *Item) { discard p }
+           func g(cond: bool)->s32
+           {
+             var it = Item{value: 1}
+             let b = Box{bad: 1}
+             late var local: *Item
+             discard local
+             var s: Slot
+             if s.item { return 0 }
+             if G { return 1 }
+             discard s.item == null
+             var t: Slot
+             discard t.item.value
+             for 3 { if cond { discard t.item } \n t.item = ref it }
+             return t.item.value
+           }"""
+    let expected =
+        """2:55 sema_err_late_bad_type: 'late' needs a non-null nullable-capable type, not 's32'; [help] use a pointer, slice, string, interface or function type without 'maybe'
+           2:71 sema_err_late_bad_type: 'late' needs a non-null nullable-capable type, not 'maybe *Item'; [help] use a pointer, slice, string, interface or function type without 'maybe'
+           2:104 sema_err_late_with_initializer: a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier
+           5:16 sema_err_late_not_field: 'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead
+           9:11 sema_err_struct_cast_missing_field_no_default: struct literal for 'Box' is missing required field 'next'; [help] initialize 'next', or give it a default value in the struct declaration
+           10:19 sema_err_late_not_field: 'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead
+           13:6 sema_err_late_read_never_set: 'late' field 'item' of 's' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null
+           14:6 sema_err_bool_test_late_slot: a 'late' slot has type '*Item', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null
+           17:11 sema_err_late_read_never_set: 'late' field 'item' of 't' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"""
+    expectMessages(source, expected)
+}

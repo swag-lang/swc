@@ -5,10 +5,11 @@ using Core
 
 // Writes the body of small loops several times, to count and to test only once for all of them.
 //
-// This is for the loops the vectorizer left as they are, whose number of turns is a constant that the
-// number of copies divides: the only exit is then the test of the last copy. The counter keeps the value
-// it has at the start of the first copy. The other ones add their distance to the addresses that use it,
-// and to a value of their own when something else reads it.
+// The optimizer already wrote out the loops of a few turns, with [[Compiler.LoopUnroller]]. This is for the
+// ones that stay loops and that the vectorizer left as they are, when their number of turns is a constant
+// that the number of copies divides: the only exit is then the test of the last copy. The counter keeps the
+// value it has at the start of the first copy. The other ones add their distance to the addresses that use
+// it, and to a value of their own when something else reads it.
 struct Unroller
 {
     private

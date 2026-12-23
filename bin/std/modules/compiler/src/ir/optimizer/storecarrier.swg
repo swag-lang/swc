@@ -7,7 +7,8 @@ using Core
 // `row[i + 1] = row[i] + cost[i]` reads the number it has just written, which takes the machine several
 // cycles, and each turn waits for the one before. The first number is loaded ahead of the loop.
 //
-// This is for the loops without a loop inside where nothing else writes memory.
+// This is for the loops of several blocks, without a loop inside, where only one store that runs at each
+// turn writes memory. [[Compiler.LoadForwarder]] takes the loops of one block, whatever they write.
 struct StoreCarrier
 {
     private
@@ -30,10 +31,10 @@ private struct Carrier
     loop:       u32
     store:      u32      // Index of the instruction
     load:       u32      // One of the loads
-    firstTerm: u32      // Address of the load, without its constant part
-    endTerm:   u32
-    offset:    u64      // This part
-    value:     u32      // The variable
+    firstTerm:  u32      // Address of the load, without its constant part
+    endTerm:    u32
+    offset:     u64      // This part
+    value:      u32      // The variable
 }
 
 private const MaxSteps = 6_u32     // Instructions followed to the bounds of a counter
@@ -83,7 +84,7 @@ private impl StoreCarrier
 
             for block in graph.predecessorsOf(loop.header) where graph.dominates(loop.header, block)
             {
-                if .latches[i] != NoValue
+                if .latches[i] != NoValue or block == loop.header
                 {
                     .stores[i] = Changing
                 }

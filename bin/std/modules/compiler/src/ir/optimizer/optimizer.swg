@@ -54,11 +54,12 @@ internal struct Optimizer
     tests:      ConditionMerger
     ifs:        IfConverter
     rotator:    LoopRotator
+    unroller:   LoopUnroller
     indices:    IndexSimplifier
     mover:      LoopInvariantMover
+    carrier:    LoadForwarder
     copies:     CopyCoalescer
-    carrier:    StoreCarrier
-    unfolder:   LoopUnfolder
+    storer:     StoreCarrier
 
     arguments: Array!{IrValue}
 }
@@ -141,7 +142,7 @@ internal impl Optimizer
 
         if level == .Full
         {
-            .unfoldLoops(module, function)
+            .unrollLoops(module, function)
             .moveInvariants(module, function)
         }
 
@@ -166,7 +167,7 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
-        // The graph has no place for the blocks that a known condition leaves unreachable.
+        // The numbering can leave blocks that nothing reaches.
         discard .cfg.run(function)
         .graph.build(function)
         if .inliner.unfold(function, index, ref .graph)
@@ -244,15 +245,15 @@ internal impl Optimizer
         return true
     }
 
-    // Unfolding a loop can make the one around it short enough.
-    mtd unfoldLoops(module: *IrModule, function: *IrFunction)
+    // Copying the turns of a loop tells how many the loops inside make.
+    mtd unrollLoops(module: *IrModule, function: *IrFunction)
     {
-        const MaxRounds = 2
+        const MaxRounds = 3
         for MaxRounds
         {
             .graph.build(function)
             .graph.findLoops()
-            if not .unfolder.run(function, ref .graph)
+            if not .unroller.run(function, ref .graph)
             {
                 return
             }
@@ -260,6 +261,13 @@ internal impl Optimizer
             discard .cfg.run(function)
             .numberValues(module, function)
             discard .cfg.run(function)
+
+            // The elements of a small array can be values now.
+            if .slots.run(function)
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
+            }
         }
     }
 
@@ -278,6 +286,14 @@ internal impl Optimizer
         .graph.build(function)
         .graph.findLoops()
         if .carrier.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .storer.run(function, ref .graph, ref .indices)
         {
             discard .cfg.run(function)
             .numberValues(module, function)

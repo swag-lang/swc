@@ -50,3 +50,18 @@
     expectMessages("func f(a: func(), b: func(s32)) { discard a == b }\n#main {}",
                    "1:45 sema_err_compare_operand_type: cannot compare 'func()' with 'func(s32)' using '=='\n1:43 sema_note_operand_has_type: operand has type 'func()'")
 }
+
+// A slice is compared with an array as with a view of it.
+#test
+{
+    let source =
+        """#main
+           {
+               let a = [1_u8, 2, 3]
+               var b = [1_u8, 2, 3]
+               let s: [..] const u8 = b
+               var m: [..] u8 = b
+               Swag.print(s == a, a == s, m == a, a != m, m == [1_u8, 2, 3], m == [1_u8, 2], "\\n")
+           }"""
+    expectOutput(source, "truetruetruefalsetruefalse\n")
+}

@@ -312,8 +312,19 @@ private func evaluateElement(body: *Body, writer: *AggregateWriter, node: NodeId
         body.destination = Operand.place(type, writer.place.first, writer.place.bits + offset, .Temporary)
     }
 
-    let result = evaluateGiven(body, node, type)
+    let result = body.isArgument ? evaluateArgument(body, node, type) : evaluateGiven(body, node, type)
     body.destination = {}
+    return result
+}
+
+// Evaluates an argument, or a part of a literal that is one.
+func evaluateArgument(body: *Body, node: NodeId, type: TypeId)->Operand
+{
+    let kind     = body.tree().kindOf(node)
+    let wasGiven = body.isArgument
+    body.isArgument = kind == .StructLiteral or kind == .ArrayLiteral
+    let result = evaluateGiven(body, node, type)
+    body.isArgument = wasGiven
     return result
 }
 
@@ -400,7 +411,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         }
 
         isGiven[index] = true
-        let context = CastContext{role: .Field, name: field.name, callee: layout.name}
+        let context = CastContext{role: .Field, name: field.name, callee: layout.name, isPassed: body.isArgument}
         let value   = evaluateElement(body, ref writer, valueNode, field.type, field.offset)
         writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), valueNode, destination)
     }
@@ -498,7 +509,7 @@ private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
 
     // An error in it is told once the function is chosen.
     let value = lookQuietly(body, node)
-    return not value.isValue() or accepts(body.program, value, type, {role: .Field})
+    return not value.isValue() or accepts(body.program, value, type, {role: .Field, isPassed: true})
 }
 
 // Returns whether zero is not a valid value of a type.
@@ -716,7 +727,7 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child, {isGiven: true}), child, placed)
+        writer.add(body, offset, convert(body, value, element, child, {isGiven: true, isPassed: body.isArgument}), child, placed)
     }
 
     var result = writer.finish(body)
@@ -878,9 +889,14 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
     for child, i in children
     {
         let isList = body.tree().kindOf(child) == .ArrayLiteral and body.kindOf(type) == .Array
+        if isList and adaptsTo(body, child, type)
+        {
+            continue
+        }
+
         let isAlone = isList or body.kindOf(type) == .Record and standsAlone(body, child)
         let hint    = isAlone ? Native.Invalid : type
-        let value  = hint == Native.Invalid ? evaluateItem(body, child) : evaluateValue(body, child, hint)
+        let value   = hint == Native.Invalid ? evaluateItem(body, child) : evaluateValue(body, child, hint)
         if value.isError()
         {
             return Native.Invalid
@@ -958,6 +974,41 @@ private func standsAlone(body: *Body, node: NodeId)->bool
 }
 
 // Returns the type that holds both the elements met so far and `value`, or reports it.
+// Returns whether each number of an array literal fits in the type of the elements before it.
+private func adaptsTo(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let tree     = body.tree()
+    let record   = deref body.typeOf(type)
+    let children = tree.childList(node, Slot.ArrayLiteral.Children)
+    if record.kind != .Array or children.count != record.count
+    {
+        return false
+    }
+
+    for child in children
+    {
+        if tree.kindOf(child) == .ArrayLiteral
+        {
+            if not adaptsTo(body, child, record.element)
+            {
+                return false
+            }
+
+            continue
+        }
+
+        let value = lookQuietly(body, child)
+        if value.kind != .Constant or
+           not TypeTable.isNumeric(body.kindOf(record.element)) or
+           not accepts(body.program, value, record.element, {})
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeId)->TypeId
 {
     if value.type == type

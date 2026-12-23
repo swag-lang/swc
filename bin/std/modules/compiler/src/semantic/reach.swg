@@ -121,7 +121,7 @@ impl Program
 //
 // `sources` gives the function of the program that each one comes from, or `NoValue`. What is after `limit` is
 // not a value of the program. It gives the addresses that these values hold.
-func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..] const IrFunction, sources: [..] const u32, limit: u64)
+func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..] *const IrFunction, sources: [..] const u32, limit: u64)
 {
     let map = ref program.dataMap
     reached.clear()
@@ -129,7 +129,7 @@ func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..
     map.search += 1
 
     var waiting: Array!{u32}
-    for ref function, i in functions
+    for function, i in functions
     {
         let isSearch = sources[i] != NoValue and looksForTypes(program, program.owners[sources[i]])
         for ref inst in function.code where inst.op == .GlobalAddress and (inst.imm < limit or sources[i] != NoValue)

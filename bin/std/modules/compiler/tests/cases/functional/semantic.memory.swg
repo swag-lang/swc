@@ -253,3 +253,13 @@
            19:9 sema_err_assign_to_const: cannot modify read-only parameter 'group' through this expression; [help] copy it to a local 'var', or accept a pointer to mutate the caller's value"""
     expectMessages(source, expected)
 }
+
+// A struct without a field has a place too.
+#test
+{
+    let source =
+        """struct E {}
+           struct F { a: E; b: s32 }
+           #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof([3] E), "\\n") }"""
+    expectOutput(source, "1 8 4 3\n")
+}

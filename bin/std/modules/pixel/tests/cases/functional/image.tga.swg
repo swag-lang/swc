@@ -1147,7 +1147,7 @@ private func requireTgaDecodeFails(bytes: [..] const u8, options: DecodeOptions)
     srcBuf[2] = 3_u8
     srcBuf[3] = 4_u8
 
-    let cb = expect src.encode("memory.tga")
+    var cb = expect src.encode("memory.tga")
     cb.makeLinear()
     let bytes = nnBytes(cb.toSlice())
     Swag.require(bytes != null)

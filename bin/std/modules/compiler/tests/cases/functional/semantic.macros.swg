@@ -82,7 +82,7 @@
             { break }
             Swag.print("j") } }"""
     let expected =
-        """5:2 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
+        """6:7 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
            4:22 sema_note_flow_stops_here: the flow of the block stops here
            4:13 sema_err_unused_variable: unused variable 'j'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position"""
     expectMessages(source, expected)

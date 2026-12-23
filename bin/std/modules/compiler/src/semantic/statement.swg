@@ -7,8 +7,12 @@ using Core
 func lowerStatement(body: *Body, node: NodeId)
 {
     let mark = body.defers.count
+    let isDiscardable = body.isDiscardable
     lowerAlone(body, node)
     finishTemporaries(body, mark)
+
+    // A call that fails runs the deferred statements, which say nothing about it.
+    body.isDiscardable = isDiscardable
 }
 
 private func lowerAlone(body: *Body, node: NodeId)
@@ -262,9 +266,12 @@ func lowerList(body: *Body, children: [..] const u32)
         body.before   = child
         let isPast = body.isPast or body.builder.isDead and not wasDead
         body.isPast = false
-        if isPast and i + 1 < children.count
+
+        // The code given to a call is a part of it.
+        let next = i + (isTaken ? 2 : 1)
+        if isPast and next < children.count
         {
-            warnUnreachable(body, child, children[i + 1])
+            warnUnreachable(body, child, children[next])
         }
     }
 }

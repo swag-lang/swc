@@ -218,23 +218,20 @@ impl Interpreter
     // run, and is then empty.
     mtd load(module: *const IrModule, options: InterpreterOptions = {})->IrVerification
     {
-        return .loadWith(module, module.data.count, null, options)
+        let check = verifyModule(module)
+        return check.isValid() ? .loadWith(module, module.data.count, null, options) : check
     }
 
-    // Loads a module whose `dataSize` bytes of data come from `fill`, when the program uses them. Without it,
+    // Loads a valid module whose `dataSize` bytes of data come from `fill`, when the program uses them. Without it,
     // the module has them.
     //
     // With it, a function is only decoded when it is first called: `module` must stay as it is, and a host cannot
-    // call the interpreter back. `isVerified` tells the functions already known to be valid, or is empty.
-    internal mtd loadWith(module: *const IrModule, dataSize: u64, fill: maybe InterpreterFill, options: InterpreterOptions = {}, isVerified: [..] const bool = [])->IrVerification
+    // call the interpreter back. `sources` gives the functions that run instead of those of the module, or is empty.
+    // `places` then tells the index of each function that their code names.
+    internal mtd loadWith(module: *const IrModule, dataSize: u64, fill: maybe InterpreterFill, options: InterpreterOptions = {}, sources: [..] *const IrFunction = [], places: maybe *const HashTable!{u32, u32} = null)->IrVerification
     {
         .release()
-        var check = verifyParts(module, dataSize, isVerified)
-        if not check.isValid()
-        {
-            return check
-        }
-
+        var check: IrVerification
         .options = options
         .allocate(module, dataSize, fill)
 
@@ -244,7 +241,17 @@ impl Interpreter
         decoder.tokenAddress = .addressAt(0)
         decoder.wideMultiply = options.wideMultiply
         decoder.fuses        = options.runsLong
-        decoder.functions.reserve(module.functions.count)
+        decoder.places       = places
+        decoder.sources.add(sources)
+        if sources.count == 0
+        {
+            for ref function in module.functions
+            {
+                decoder.sources.add(function)
+            }
+        }
+
+        decoder.functions.reserve(decoder.sources.count)
         decoder.start()
         for ref host in module.hosts
         {
@@ -261,12 +268,12 @@ impl Interpreter
             .hosts.add(#move copy)
         }
 
-        for i in module.functions.count
+        for function, i in decoder.sources
         {
             if not decoder.addFunction(cast(u32, i))
             {
                 check.function = cast(u32, i)
-                check.message  = Format.toString("function % `%`: stack variables are too large", i, module.functions[i].name)
+                check.message  = Format.toString("function % `%`: stack variables are too large", i, function.name)
                 .release()
                 return check
             }

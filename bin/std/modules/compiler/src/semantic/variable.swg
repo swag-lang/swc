@@ -54,7 +54,7 @@ func lowerVariables(body: *Body, node: NodeId)
         return
     }
 
-    let outer    = body.locals.count
+    let outer = body.locals.count
     defer for i in outer until body.locals.count
     {
         body.locals[i].isTyped = typeNode != 0
@@ -355,7 +355,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     if isLet and value.isKnown() and not body.addressed.contains(name) and not (lifetime & .Drop)
     {
         var held = value
-        held.flags |= .Let
+        held.flags = held.flags & ~OperandFlags.Constant | .Let
         held.local = 0
         known      = held
     }
@@ -457,10 +457,14 @@ func lowerPatternDeclaration(body: *Body, node: NodeId)
 
 // Gives each name of a pattern the field it stands for. `flags` tells how the names are declared,
 // and is zero when they are existing places.
-private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
+private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8)
 {
-    let program  = body.program
-    let tree     = body.tree()
+    let program = body.program
+    let tree    = body.tree()
+
+    // A loop shows the tuples of an array where they are.
+    let shown    = body.typeOf(given.type).kind == .Pointer ? body.typeOf(given.type).element : 0_u32
+    let value    = shown != 0 and body.typeOf(shown).flags & .Tuple != .Zero ? followPointer(body, given, pattern) : given
     let children = tree.childList(pattern, Slot.AssignList.Children)
     let names    = tree.childList(pattern, Slot.AssignList.FieldNames)
     let isNamed  = tree.node(pattern).flags & NodeFlag.PatternNamed != 0

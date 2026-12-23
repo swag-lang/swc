@@ -115,11 +115,10 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         fail InvalidFormatError{"invalid AIFF form"}
     }
 
-    let formEnd = 8 + cast(u64, readU32(form, 4))
-    if formEnd > source.size()
-    {
-        fail InvalidFormatError{"truncated AIFF form"}
-    }
+    // A form longer than the file was cut: its sound chunk plays up to the cut.
+    let declaredEnd = 8 + cast(u64, readU32(form, 4))
+    let formEnd     = Math.min(declaredEnd, source.size())
+    let cut         = declaredEnd > formEnd
 
     let aifc        = form[8 until 12] == cast([..] const u8, "AIFC")
     var common: Common
@@ -131,20 +130,38 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         var header: [8] u8
         if formEnd - chunkOffset < header.count
         {
+            if cut and seenSound
+            {
+                break
+            }
+
             fail InvalidFormatError{"truncated AIFF chunk header"}
         }
 
         try source.seek(chunkOffset)
         try source.readExact(header)
-        let size      = cast(u64, readU32(header, 4))
+        let kind      = cast(string, header[0 until 4])
         let payloadAt = chunkOffset + header.count
-        let padded    = size + (size & 1)
-        if padded > formEnd - payloadAt
+        let available = formEnd - payloadAt
+        var size      = cast(u64, readU32(header, 4))
+        var padded    = size + (size & 1)
+        if padded > available
         {
-            fail InvalidFormatError{"AIFF chunk exceeds the form"}
+            if cut and seenSound
+            {
+                break
+            }
+
+            if not cut or kind != "SSND"
+            {
+                fail InvalidFormatError{"AIFF chunk exceeds the form"}
+            }
+
+            size   = Math.min(size, available)
+            padded = available
         }
 
-        switch cast(string, header[0 until 4])
+        switch kind
         {
         case "COMM":
             if seenCommon
@@ -200,11 +217,19 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
         fail InvalidFormatError{"incomplete AIFF format header"}
     }
 
-    let dataSize = cast(u64, common.frames) * common.channels * (common.bits / 8)
-    if dataSize > availableBytes
+    let bytesPerFrame = cast(u64, common.channels) * (common.bits / 8)
+    var frames        = cast(u64, common.frames)
+    if frames * bytesPerFrame > availableBytes
     {
-        fail InvalidFormatError{"AIFF sound chunk is shorter than its sample count"}
+        if not cut or availableBytes < bytesPerFrame
+        {
+            fail InvalidFormatError{"AIFF sound chunk is shorter than its sample count"}
+        }
+
+        frames = availableBytes / bytesPerFrame
     }
+
+    let dataSize = frames * bytesPerFrame
 
     var result: SoundFile
     result.path               = path
@@ -213,10 +238,11 @@ func openFile(path: string, preloadData: bool)->SoundFile fail
     result.channelCount       = common.channels
     result.bitsPerSample      = common.bits
     result.validBitsPerSample = common.bits
-    result.frameCount         = common.frames
+    result.frameCount         = frames
     result.dataOffset         = dataOffset
     result.dataSize           = dataSize
-    result.durationSeconds    = cast(f32, cast(f64, common.frames) / cast(f64, common.sampleRate))
+    result.incomplete         = frames < common.frames
+    result.durationSeconds    = cast(f32, cast(f64, frames) / cast(f64, common.sampleRate))
     result.availableFields    = .Format |
                                 .SampleRate |
                                 .ChannelCount |

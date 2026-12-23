@@ -110,6 +110,9 @@ private const FormatExtensibleSize = 40_u64     // WAVEFORMATEXTENSIBLE adds val
 // ADPCM coefficient table adds a few dozen more.
 private const MaxFormatChunk = 4096_u64
 
+// The size a writer that cannot seek back leaves in the headers: the chunk runs to the end of the file.
+private const UnknownSize = Swag.U32.Max
+
 // What the `fmt ` chunk declares, kept apart from the sound so a compressed format can build its
 // packet index from it before any [[Audio.SoundFile]] exists.
 private struct Format
@@ -278,7 +281,6 @@ private func parseFormat(bytes: [..] const u8)->Format fail
     let tag = readU16(bytes, 0)
     result.channels   = readU16(bytes, 2)
     result.sampleRate = readU32(bytes, 4)
-    let averageBytes = readU32(bytes, 8)
     result.blockAlign = readU16(bytes, 12)
     if not result.channels
     {
@@ -291,18 +293,22 @@ private func parseFormat(bytes: [..] const u8)->Format fail
     }
 
     // The oldest chunks state no sample width; the byte rate implies it.
-    let frameByteRate = cast(u64, result.channels) * cast(u64, result.sampleRate)
-    let inferredBits  = cast(u64, averageBytes) * 8 / frameByteRate
-    if inferredBits > Swag.U32.Max
-    {
-        fail InvalidFormatError{"WAV inferred sample width exceeds the supported range"}
-    }
-
-    result.bitsPerSample = cast(u32, inferredBits)
+    // Players ignore that rate otherwise, and some writers state a wrong one.
     if size >= FormatBitsSize
     {
         result.bitsPerSample = readU16(bytes, 14)
         result.hasBitsField  = true
+    }
+    else
+    {
+        let frameByteRate = cast(u64, result.channels) * cast(u64, result.sampleRate)
+        let inferredBits  = cast(u64, readU32(bytes, 8)) * 8 / frameByteRate
+        if inferredBits > Swag.U32.Max
+        {
+            fail InvalidFormatError{"WAV inferred sample width exceeds the supported range"}
+        }
+
+        result.bitsPerSample = cast(u32, inferredBits)
     }
 
     var extraStart = FormatExtraSize
@@ -344,12 +350,9 @@ private func parseFormat(bytes: [..] const u8)->Format fail
 
         let bytesPerSample = result.bitsPerSample / 8
         let expectedAlign  = result.channels * bytesPerSample
-        let expectedRate   = cast(u64, result.sampleRate) * expectedAlign
-        if expectedAlign > Swag.U16.Max or
-           result.blockAlign != expectedAlign or
-           expectedRate != averageBytes
+        if expectedAlign > Swag.U16.Max or result.blockAlign != expectedAlign
         {
-            fail InvalidFormatError{"WAV frame alignment or byte rate is inconsistent"}
+            fail InvalidFormatError{"WAV frame alignment is inconsistent"}
         }
 
     default:
@@ -369,8 +372,9 @@ private struct Layout
 {
     format:     Format
     dataOffset: u64
-    dataSize:   u64
-    factFrames: u64     // Sample frames the `fact` chunk states, or zero without one.
+    dataSize:   u64      // Bytes of the `data` chunk that are in the file.
+    isCut:      bool     // The file ends inside the `data` chunk.
+    factFrames: u64      // Sample frames the `fact` chunk states, or zero without one.
     hasData:    bool
     bextOffset: u64
     bextSize:   u32
@@ -380,6 +384,10 @@ private struct Layout
 //
 // Multiple `data` chunks are rejected instead of silently truncating the sound at the first
 // segment. The caller owns a newly opened stream positioned at the start of the file.
+//
+// The size a chunk states is checked against the file rather than against the RIFF size, which
+// writers leave wrong when a recording is interrupted or when they do not count every chunk. What
+// is cut after the sound has no effect on it.
 private func readLayout(stream: *File.FileStream)->Layout fail
 {
     enum Stage
@@ -399,12 +407,12 @@ private func readLayout(stream: *File.FileStream)->Layout fail
     for
     {
         // Offset arithmetic handles padding and skipped payloads without querying the file cursor.
-        if nextOffset == riffEnd and result.hasData
+        if result.hasData and (nextOffset >= riffEnd or fileBytes - nextOffset < #sizeof(ChunkHeader))
         {
             return result
         }
 
-        if nextOffset > riffEnd or riffEnd - nextOffset < #sizeof(ChunkHeader)
+        if fileBytes - nextOffset < #sizeof(ChunkHeader)
         {
             fail InvalidFormatError{"invalid wav"}
         }
@@ -425,7 +433,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
         streamOffset = payloadOffset
         if stage == .FindRiff and header.chunkID == .SND_WAV_FOURCC_RIFF
         {
-            if header.chunkSize < 4 or cast(u64, header.chunkSize) > fileBytes - payloadOffset
+            if header.chunkSize < 4
             {
                 fail InvalidFormatError{"invalid riff chunk"}
             }
@@ -441,7 +449,7 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 fail InvalidFormatError{"not a wav"}
             }
 
-            riffEnd      = payloadOffset + cast(u64, header.chunkSize)
+            riffEnd      = payloadOffset + Math.min(cast(u64, header.chunkSize), fileBytes - payloadOffset)
             streamOffset += #sizeof(fileType)
             nextOffset   = streamOffset
             stage        = .FindFmt
@@ -449,13 +457,22 @@ private func readLayout(stream: *File.FileStream)->Layout fail
         }
 
         // An odd-sized chunk has one padding byte within the RIFF boundary.
+        let available  = fileBytes - payloadOffset
         let paddedSize = cast(u64, header.chunkSize) + (header.chunkSize & 1)
-        if paddedSize > riffEnd - payloadOffset
+        if header.chunkSize > available
         {
-            fail InvalidFormatError{"invalid wav"}
+            if result.hasData
+            {
+                return result
+            }
+
+            if stage != .FindData or header.chunkID != .SND_WAV_FOURCC_data
+            {
+                fail InvalidFormatError{"invalid wav"}
+            }
         }
 
-        nextOffset = payloadOffset + paddedSize
+        nextOffset = payloadOffset + Math.min(paddedSize, available)
         switch header.chunkID
         {
         case .SND_WAV_FOURCC_fmt:
@@ -513,7 +530,15 @@ private func readLayout(stream: *File.FileStream)->Layout fail
 
                 result.hasData    = true
                 result.dataOffset = payloadOffset
-                result.dataSize   = header.chunkSize
+                result.dataSize   = Math.min(cast(u64, header.chunkSize), available)
+                if header.chunkSize == UnknownSize
+                {
+                    result.dataSize -= result.dataSize % Math.max(result.format.blockAlign, 1)
+                }
+                else
+                {
+                    result.isCut = header.chunkSize > available
+                }
             }
 
         default:
@@ -609,7 +634,12 @@ private func openAdpcm(path: string, layout: *const Layout)->SoundFile fail
     var dataOffset  = 0_u64
     while dataOffset < layout.dataSize
     {
-        let blockBytes  = Math.min(cast(u64, format.blockAlign), layout.dataSize - dataOffset)
+        let blockBytes = Math.min(cast(u64, format.blockAlign), layout.dataSize - dataOffset)
+        if layout.isCut and blockBytes < format.blockAlign
+        {
+            break
+        }
+
         let blockFrames = Adpcm.blockFrameCount(format.encoding, format.channels, blockBytes)
         if not blockFrames
         {
@@ -626,19 +656,21 @@ private func openAdpcm(path: string, layout: *const Layout)->SoundFile fail
         fail InvalidFormatError{"WAV ADPCM data holds no complete block"}
     }
 
-    if layout.factFrames > totalFrames
+    if layout.factFrames > totalFrames and not layout.isCut
     {
         fail InvalidFormatError{"WAV fact chunk declares more sample frames than the blocks decode to"}
     }
 
-    return try SoundFile.openPacketStream(path,
-                                          format.encoding,
-                                          format.sampleRate,
-                                          format.channels,
-                                          totalFrames,
-                                          packets.toSlice(),
-                                          format.extra.toSlice(),
-                                          {speakerMask: format.speakerMask})
+    var result = try SoundFile.openPacketStream(path,
+                                                format.encoding,
+                                                format.sampleRate,
+                                                format.channels,
+                                                totalFrames,
+                                                packets.toSlice(),
+                                                format.extra.toSlice(),
+                                                {speakerMask: format.speakerMask})
+    result.incomplete = layout.isCut
+    return result
 }
 
 // Opens a RIFF/WAVE file.
@@ -663,9 +695,16 @@ internal func openFile(path: string, preloadData: bool)->SoundFile fail
     }
 
     let bytesPerFrame = cast(u64, format.blockAlign)
-    if not bytesPerFrame or layout.dataSize % bytesPerFrame
+    let frameCount    = bytesPerFrame ? layout.dataSize / bytesPerFrame : 0
+    let dataSize      = frameCount * bytesPerFrame
+    if not bytesPerFrame or (dataSize != layout.dataSize and not layout.isCut)
     {
         fail InvalidFormatError{"WAV audio data is not aligned to sample frames"}
+    }
+
+    if layout.isCut and not frameCount
+    {
+        fail InvalidFormatError{"WAV file ends before its first sample frame"}
     }
 
     with var result: #returntype
@@ -692,19 +731,20 @@ internal func openFile(path: string, preloadData: bool)->SoundFile fail
 
     result.availableFields |= .Data | .FrameCount | .Duration
     result.dataOffset      = layout.dataOffset
-    result.dataSize        = layout.dataSize
-    result.frameCount      = layout.dataSize / bytesPerFrame
+    result.dataSize        = dataSize
+    result.frameCount      = frameCount
+    result.incomplete      = layout.isCut
     result.durationSeconds = cast(f32, (result.frameCount / cast(f64, format.sampleRate)))
     if preloadData
     {
-        result.data.reserve(layout.dataSize)
-        let payload = Swag.makeSlice(result.data.storage(), layout.dataSize)
+        result.data.reserve(dataSize)
+        let payload = Swag.makeSlice(result.data.storage(), dataSize)
         if not (try stream.readExactAt(layout.dataOffset, payload))
         {
             fail InvalidFormatError{"WAV audio data is truncated"}
         }
 
-        result.data.count = layout.dataSize
+        result.data.count = dataSize
     }
 
     return result

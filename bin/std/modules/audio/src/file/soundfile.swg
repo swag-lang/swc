@@ -310,12 +310,13 @@ struct SoundFile
         encoding = SoundFileEncoding.Unknown     // Encoding of the payload bytes.
 
         availableFields:    SoundFileFields     // Properties validated by the loader.
-        sampleRate:         u32     // Sample frames per second, in hertz.
-        channelCount:       u32     // Number of interleaved channels.
-        waveSpeakerMask:    u32     // WAVE speaker-position bit mask, when present.
-        bitsPerSample:      u32     // Storage width of one channel sample, in bits.
-        durationSeconds:    f32     // Playback duration in seconds.
-        validBitsPerSample: u16     // Significant bits per sample, at most `bitsPerSample`.
+        sampleRate:         u32      // Sample frames per second, in hertz.
+        channelCount:       u32      // Number of interleaved channels.
+        waveSpeakerMask:    u32      // WAVE speaker-position bit mask, when present.
+        bitsPerSample:      u32      // Storage width of one channel sample, in bits.
+        durationSeconds:    f32      // Playback duration in seconds.
+        validBitsPerSample: u16      // Significant bits per sample, at most `bitsPerSample`.
+        incomplete:         bool     // The source declares or holds more sound than this value plays.
     }
 }
 
@@ -570,6 +571,12 @@ impl SoundFile
     // Returns the language code supplied by the containing media, or an empty string.
     mtd const language()->string => cast(string, .mediaLanguage.toSlice())
 
+    // Returns whether the source declares or holds more sound than this value plays.
+    //
+    // A file that was cut short, as an interrupted download or recording is, plays the complete
+    // packets or sample frames before the cut. The frame count and the duration describe what plays.
+    mtd const isIncomplete()->bool => .incomplete
+
     // Returns whether the loader validated the requested property.
     mtd const hasField(field: SoundFileFields)->bool => .availableFields.has(field)
 
@@ -580,7 +587,8 @@ impl SoundFile
     // formats, including ADPCM WAVE, are always streamed.
     // A recognized extension selects the decoder. Without one, the selection follows
     // [[Audio.SoundFile.tryDetectFormat]]. Unrecognized formats, unsupported encodings, and malformed
-    // files fail.
+    // files fail. A file cut short plays up to the cut, which [[Audio.SoundFile.isIncomplete]] reports,
+    // and fails when no complete packet or sample frame comes before it.
     #[Swag.Propagate]
     func load(path: string, preloadData = true)->SoundFile fail
     {

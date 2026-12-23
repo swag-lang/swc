@@ -583,7 +583,8 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
             held = body.detach(held)
         }
 
-        if held.kind == .Value and body.addressed.contains(param.name)
+        let isShared = held.kind == .Place and not body.isAggregate(held.type) and not isMixin
+        if (held.kind == .Value or isShared) and body.addressed.contains(param.name)
         {
             held = body.addStorage(value.type)
             body.store(held, value)
@@ -1057,11 +1058,16 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
     let id      = local.isParam and local.isExpanded ? DiagnosticId.SemaErrLocalFunctionExpansionParameter : .SemaErrLocalFunctionOuterScopeVariable
     let name    = body.program.names.get(local.name)
     let isMacro = id == .SemaErrLocalFunctionExpansionParameter
+    let info    = deref body.program.function(body.function)
     let token   = local.token
-    body.report(id, node, {"sym", name})
+    body.report(info.canCapture and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
     if not isMacro and token != NoToken
     {
-        noteFunction(body, body.program.function(body.function))
+        if not info.canCapture
+        {
+            noteFunction(body, info)
+        }
+
         body.program.reportToken(body.unit, .SemaNoteCaptureSourceDeclaredHere, token, {"sym", name})
     }
 

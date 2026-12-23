@@ -592,6 +592,19 @@ impl ResultReader
         case .Interface:
             return .readAddress(.word(source), target) and .readAddress(.word(source + 8), target + 8)
 
+        case .Closure:
+
+            // The captured addresses have no meaning that something states.
+            for i in ClosureCaptureSize / 8
+            {
+                if .word(source + 8 + i * 8) != 0
+                {
+                    return false
+                }
+            }
+
+            return .readAddress(.word(source), target)
+
         case .Function, .Pointer, .BlockPointer, .CString:
             return .readAddress(.word(source), target)
 

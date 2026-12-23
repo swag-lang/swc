@@ -751,6 +751,15 @@ private func targetOf(body: *Body, node: NodeId, isPlain = true)->Operand
     return checkTarget(body, isPlain ? evaluateTarget(body, node) : evaluatePlace(body, node), node)
 }
 
+private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
+{
+    let local = body.locals[index - 1]
+    let name  = body.program.names.get(local.name)
+    body.report(.SemaErrAssignToCapture, node, {"sym", name})
+    body.program.reportToken(body.unit, .SemaNoteCaptureDeclaredHere, local.token, {"sym", name})
+    return Operand.error()
+}
+
 // Checks that a value can be written, and tells why it cannot.
 func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 {
@@ -764,6 +773,12 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     if not target.isValue()
     {
         return rejectNonValue(body, target, node)
+    }
+
+    let fixed = tree.kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    if fixed != 0 and body.locals[fixed - 1].isFixed
+    {
+        return rejectCapture(body, fixed, node)
     }
 
     if target.flags & .Mutable
@@ -807,6 +822,11 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
         }
 
         return Operand.error()
+    }
+
+    if local != 0 and body.locals[local - 1].isCapture and not (target.flags & .Let)
+    {
+        return rejectCapture(body, local, node)
     }
 
     if target.flags & .Constant

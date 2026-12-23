@@ -234,7 +234,7 @@
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\n#main { var s: S\n let i: I = s\n Swag.print(i.b()) }",
                    "6:15 sema_err_unknown_symbol: interface 'I' has no member 'b'")
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\n#main { var s: S\n let i: I = s\n Swag.print(I.a(i)) }",
-                   "6:17 sema_err_too_many_arguments: call to 'a' accepts 0 arguments, found 1\n5:6 sema_err_unused_variable: unused variable 'i'; [help] remove it (keep a needed initializer as 'discard <value>'), or write '_' in its binding position")
+                   "6:17 sema_err_too_many_arguments: call to 'a' accepts 0 arguments, found 1")
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\n#main { var s: S\n Swag.print(s.a()) }",
                    "5:15 sema_err_unknown_symbol: struct 'S' has no member 'a'")
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\nfunc f(i: maybe I)->s32 => i.a()\n#main { var s: S\n Swag.print(f(s)) }",

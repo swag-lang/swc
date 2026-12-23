@@ -309,6 +309,12 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         }
     }
 
+    // The fields of the receiver come before what is outside of the function.
+    if body.receiver != Native.Invalid and hasField(body, body.receiver, name)
+    {
+        return ownField(body, name, node)
+    }
+
     var found = findName(body, name)
     if found.symbol == 0 and found.owner == Native.Invalid
     {
@@ -330,6 +336,30 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     return outside.kind != .Nothing
            ? outside
            : body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
+}
+
+// Evaluates a field of the receiver named alone.
+private func ownField(body: *Body, name: NameId, node: NodeId)->Operand
+{
+    let program = body.program
+    let self    = body.findReceiver()
+    if self != 0
+    {
+        return memberOf(body, useLocal(body, self), node)
+    }
+
+    if body.isLooking
+    {
+        // Only its type matters.
+        return memberOf(body, Operand.place(body.receiver, body.builder.constant(.I64, 0)), node)
+    }
+
+    let isLambda = body.function != NoValue and program.function(body.function).isLambda
+    let text     = program.names.get(name)
+    let type     = program.typeName(body.receiver)
+    return isLambda
+           ? body.reject(.SemaErrInstanceFieldNeedsReceiver, node, {"sym", text}, {"type", type}, {"what", "function literal"})
+           : body.reject(.SemaErrInstanceFieldNeedsReceiver, node, {"sym", text}, {"type", type})
 }
 
 func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
@@ -934,7 +964,7 @@ func isAroundMember(body: *Body, node: NodeId)->bool
         }
     }
 
-    let self = body.findLocal(body.program.names.intern("me"))
+    let self = body.findReceiver()
     return self != 0 and hasMember(body, body.locals[self - 1].value, id)
 }
 
@@ -970,7 +1000,7 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
         }
     }
 
-    let self = body.findLocal(program.names.intern("me"))
+    let self = body.findReceiver()
     if self != 0 and (body.kindOf(expected) != .Enum or hasMember(body, body.locals[self - 1].value, id))
     {
         return memberOf(body, useLocal(body, self), name)
@@ -990,6 +1020,38 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", text})
 }
 
+// Returns whether a struct has a field, its own or one that it lends with `using`.
+func hasField(body: *Body, type: TypeId, name: NameId)->bool
+{
+    let program = body.program
+    let kind    = body.kindOf(type)
+    if kind != .Struct and kind != .Record
+    {
+        return false
+    }
+
+    // Its own layout has no use for the fields of a value.
+    if program.types.structOf(type).state == .Running
+    {
+        return false
+    }
+
+    completeType(program, type)
+    let layout = deref program.types.structOf(type)
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        let inner = TypeTable.isAddress(body.kindOf(field.type)) ? body.typeOf(field.type).element : field.type
+        if field.name == name or field.isUsing and hasField(body, inner, name)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns whether something has a member: a field, or a declaration of its type.
 func hasMember(body: *Body, subject: Operand, name: NameId)->bool
 {
     let program = body.program
@@ -1009,17 +1071,12 @@ func hasMember(body: *Body, subject: Operand, name: NameId)->bool
         return false
     }
 
-    completeType(program, type)
-    let layout = program.types.structOf(type)
-    for i in layout.fieldCount
+    if hasField(body, type, name)
     {
-        let field = ref program.types.fields[layout.firstField + i]
-        if field.name == name or field.isUsing and hasMember(body, Operand.typeName(field.type), name)
-        {
-            return true
-        }
+        return true
     }
 
+    let layout = deref program.types.structOf(type)
     return layout.symbol != 0 and (findOwned(body, layout.symbol, name) != 0 or hasImplementation(program, type, name))
 }
 

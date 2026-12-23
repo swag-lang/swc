@@ -175,8 +175,16 @@ func pathOf(body: *Body, node: NodeId)->u32
         return pathOf(body, tree.slot(node, 0))
 
     case .Identifier:
-        let local = body.findLocal(body.nameOf(node))
-        return local == 0 ? 0 : addPath(body, 0, local)
+        let name  = body.nameOf(node)
+        let local = body.findLocal(name)
+        if local != 0
+        {
+            return addPath(body, 0, local)
+        }
+
+        let self    = body.receiver != Native.Invalid ? body.findReceiver() : 0_u32
+        let isField = self != 0 and hasField(body, body.receiver, name)
+        return isField ? addPath(body, addPath(body, 0, self), name) : 0
 
     case .MemberAccessExpr:
         let name   = tree.child(node, Slot.MemberAccessExpr.Name)
@@ -196,7 +204,7 @@ func pathOf(body: *Body, node: NodeId)->u32
             }
         }
 
-        let self = body.findLocal(body.program.names.intern("me"))
+        let self = body.findReceiver()
         return self == 0 ? 0 : addPath(body, addPath(body, 0, self), name)
 
     default:

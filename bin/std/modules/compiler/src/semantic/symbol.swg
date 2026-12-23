@@ -90,6 +90,8 @@ struct FunctionInfo
     isWritable:     bool              // The value it finds in an `any` can be written
     isLazy:         bool              // Written only when something calls it
     isLambda:       bool              // A function value, which has no name
+    isClosure:      bool              // A function value that receives what it captured
+    canCapture:     bool              // A function value that could capture the variables around
     hasConstraints: bool              // Has a `where`
     verdict:        ResolveState      // Whether its constraints were checked, and accept it
     symbol:         SymbolId          // Name, or zero
@@ -103,6 +105,8 @@ struct FunctionInfo
     firstParam:     u32               // First parameter in [[Compiler.Semantic.Program.params]]
     paramCount:     u32               // Number of parameters
     returnType:     TypeId            // Type of its result
+    firstCapture:   u32               // First of the values it captures in [[Compiler.Semantic.Program.closureCaptures]]
+    captureCount:   u32               // Number of these
     target:         u32               // Index in the functions of the module, or in its hosts, except for one of a shared library
     generic:        u32               // Generic declaration plus one, or zero for a function that can be called
     bindings:       u32               // Generic instance plus one, or zero

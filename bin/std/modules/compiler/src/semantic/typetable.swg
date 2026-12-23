@@ -36,6 +36,7 @@ enum TypeKind: u8
     Array                // `[N] T`
     Struct               // A declared struct
     Record               // A tuple or a record without a name
+    Closure              // `func||(A)->B`, the address of a function and the values it captured
     Enum                 // A declared enum
     Function             // `func(A)->B`
     Code                 // `#code->T`, which only a macro can receive
@@ -88,6 +89,9 @@ enum TypeFlags: u16
     Fail    = 0x800      // Function type whose calls can fail
     Default = 0x1000     // Function type with the default values of its parameters
 }
+
+// Bytes that a closure can capture.
+const ClosureCaptureSize = 64_u64
 
 // Holds one type.
 struct TypeRecord
@@ -362,18 +366,32 @@ impl TypeTable
         return .internList(record)
     }
 
+    // Returns the type of the closures that a function type describes.
+    mtd closureOf(type: TypeId)->TypeId
+    {
+        var record = deref .get(type)
+        var list: Array!{u32}
+        list.add(.lists.toSlice()[record.index until record.index + listCount(ref record)])
+        record.kind  = .Closure
+        record.size  = 8 + ClosureCaptureSize
+        record.index = cast(u32, .lists.count)
+        .lists.add(list.toSlice())
+        return .internList(record)
+    }
+
     // Returns the type of the values of a function type, without the names of the parameters.
     mtd unnamed(type: TypeId)->TypeId
     {
         let record = deref .get(type)
-        if not (record.flags & .Named)
+        if not (record.flags & (TypeFlags.Named | .Default))
         {
             return type
         }
 
         var params: Array!{TypeId}
         params.add(.lists.toSlice()[record.index until record.index + record.count])
-        return .functionOf(params.toSlice(), record.element, record.flags & ~(TypeFlags.Named | .Default))
+        let plain = .functionOf(params.toSlice(), record.element, record.flags & ~(TypeFlags.Named | .Default))
+        return record.kind == .Closure ? .closureOf(plain) : plain
     }
 
     // Returns the type of a tuple or of a record.
@@ -565,7 +583,7 @@ impl TypeTable
         case .Any:
             return record.flags == .Zero ? Native.Any : .search(ref record)
 
-        case .Pointer, .BlockPointer, .CString, .Slice, .Array, .Record, .Function:
+        case .Pointer, .BlockPointer, .CString, .Slice, .Array, .Record, .Function, .Closure:
 
             // It was made with the strict one.
             return .search(ref record)
@@ -628,7 +646,7 @@ impl TypeTable
         func isDynamic(kind: TypeKind)->bool => kind == .Any or kind == .Interface
 
         // Returns whether a kind lives in memory rather than in values.
-        func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Record
+        func isAggregate(kind: TypeKind)->bool => kind >= .Array and kind <= .Closure
 
         // Returns whether a kind is a single address.
         func isAddress(kind: TypeKind)->bool
@@ -665,6 +683,7 @@ impl TypeTable
                kind == .BlockPointer or
                kind == .CString or
                kind == .Function or
+               kind == .Closure or
                isPair(kind)
     }
 
@@ -749,7 +768,7 @@ impl TypeTable
             .appendRecord(text, type, names, owner)
             return
 
-        case .Function:
+        case .Function, .Closure:
             .appendFunction(text, type, names, owner)
             return
 
@@ -821,7 +840,8 @@ impl TypeTable
     private mtd const appendFunction(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record = .get(type)
-        text.append(record.flags & .Method ? "mtd(" : "func(")
+        text.append(record.flags & .Method ? "mtd" : "func")
+        text.append(record.kind == .Closure ? "||(" : "(")
         for i in record.count
         {
             if i != 0
@@ -851,7 +871,7 @@ impl TypeTable
     // Returns the number of items a record owns in `lists`.
     private func listCount(record: *const TypeRecord)->u64
     {
-        if record.kind == .Function
+        if record.kind == .Function or record.kind == .Closure
         {
             let hasDefaults = record.flags & .Default != .Zero
             return record.count * (record.flags & .Named ? 2_u64 : 1_u64) + (hasDefaults ? record.count + 2 : 0)

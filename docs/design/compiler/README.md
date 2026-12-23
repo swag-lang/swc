@@ -119,6 +119,12 @@ it, so discuss the contract before the code.
 - The IR has no structure, so `src/semantic/foreign.swg` places the arguments of a C call: one word per
   register, zeros in the registers that a structure on the stack must not take, then the stack. The two
   registers of a structure that comes back are written at the address that is the last stack word.
+- A function receives the address of a result that needs memory, its arguments, the address where an
+  error goes, then the captures of a closure. A call by address always gives what the function type
+  announces, and the function ignores the addresses at the end that it does not know: a function that
+  cannot fail fits a type that can, and a plain function fits a closure type, without a wrapper.
+- A closure is 72 bytes, as `Swag.ClosureValue` describes them: the address of the function and 64 bytes
+  of captures, zero where nothing is captured. It is passed by address, and is null when its first word is.
 - A call out of the module always states how many float registers it uses, as a variadic C function needs.
   Each list of argument types of such a function is a host function of its own.
 - An instruction holds the source offset it comes from.
@@ -222,8 +228,11 @@ The semantic layer differs on purpose in these cases:
 - The address of a parameter that is passed by value is not the address of the argument, even when the
   function is expanded. `native/functions/value_borrow_injection.swg` compares the two, so it fails here.
 - A `const` method cannot write a field of its receiver, as the reference says. The C++ compiler accepts it.
-- `ref` on a struct parameter gives a read-only pointer. The C++ compiler gives a writable pointer, and what
-  is written through it is lost.
+- `ref p` on a struct parameter gives a `*const`, and `func|ref p|` a capture that cannot be written. With
+  `swc` the write goes to a copy of the argument, and the caller never sees it.
+- A function value that reads a variable around it without capturing it is refused. `swc` accepts it, and
+  the program reads something else.
+- A function value without captures is a constant, also as the default value of a field.
 
 ## Defects not to repeat
 

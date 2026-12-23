@@ -229,6 +229,8 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
+    body.isFunction = true
+    body.hadErrors  = hadErrors
     let start = body
     lowerCode(ref body, info, node, isShort, program.errors != hadErrors)
     if program.errors == hadErrors and (body.lendsLets or not body.boxed.isEmpty())
@@ -343,7 +345,12 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
     }
 
     // It comes last, so that a function that cannot fail can be called as one that can.
-    body.errorAddress = info.isFallible ? builder.newValue(.I64) : NoValue
+    body.errorAddress = info.isFallible or info.isClosure ? builder.newValue(.I64) : NoValue
+    let captures = info.isClosure ? builder.newValue(.I64) : NoValue
+    if not info.isFallible
+    {
+        body.errorAddress = NoValue
+    }
 
     builder.target.paramCount = cast(u32, builder.target.values.count)
     for i in first until body.locals.count
@@ -373,6 +380,25 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
             place.local = local.value.local
             local.value = place
         }
+    }
+
+    openCaptures(body, info, captures)
+}
+
+// Declares what a closure captured, which is at `address`.
+private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
+{
+    for i in info.captureCount
+    {
+        let item  = body.program.closureCaptures[info.firstCapture + i]
+        var value = item.isAddress
+                    ? Operand.place(item.type, body.builder.load(.I64, address, item.offset))
+                    : Operand.place(item.type, address, item.offset)
+        value.flags = item.flags
+        let local = body.declareLocal(item.name, item.token, value)
+        local.isCapture = true
+        local.isFixed   = item.isFixed
+        local.isUsed    = item.name == 0
     }
 }
 
@@ -455,6 +481,11 @@ func findAddressed(body: *Body, before, last: NodeId, depth = 0_u32)
             }
 
             next = nextMixin(body, i, next + 1)
+        }
+
+        if node.kind == .ClosureArgument and node.flags & NodeFlag.CaptureAddress != 0
+        {
+            add(body, tree.child(i, Slot.ClosureArgument.Value))
         }
 
         if node.kind == .UnaryExpr and body.program.tokenKind(body.unit, node.token) == .KwdRef

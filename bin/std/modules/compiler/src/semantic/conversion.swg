@@ -54,6 +54,7 @@ enum CastStep: u8
     Box                // Value to an `any`
     Single             // Value to a struct that holds it in its only field
     ToInterface        // Struct or its address to an interface it implements
+    ToClosure          // Function to a closure that captures nothing
     FromInterface      // Interface to the address of what starts its object
     Set                // Value to a struct whose `opSet` takes it
     Cast               // Struct to what its `opCast` gives
@@ -183,6 +184,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
        value.kind != .Data and
        value.kind != .Function and
        not isFilled and
+       result.kind != .Array and
        not isBoolTest and
        not isNumber
     {
@@ -235,6 +237,10 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
     case .Function:
         let isOpaque = (source.kind == .Pointer or source.kind == .BlockPointer) and source.element == Native.Void
         return isOpaque and explicit ? plan(.Retype) : planToFunction(program, value.type, target)
+
+    case .Closure:
+        let isAlike = hasSameSignature(types, value.type, target) and (not (source.flags & .Fail) or result.flags & .Fail)
+        return not isAlike ? refuse() : plan(source.kind == .Closure ? .Retype : .ToClosure)
 
     case .Struct, .Record:
         return planToFields(program, value, target, context)
@@ -696,7 +702,10 @@ private func planToFunction(program: *Program, source, target: TypeId)->CastPlan
     let types  = ref program.types
     let from   = types.get(source)
     let result = types.get(target)
-    return from.flags & .Fail and not (result.flags & .Fail) or not hasSameSignature(types, source, target)
+    return from.kind != .Function or
+           from.flags & .Fail and
+           not (result.flags & .Fail) or
+           not hasSameSignature(types, source, target)
            ? refuse()
            : plan(.Retype)
 }
@@ -711,15 +720,18 @@ func hasSameSignature(types: *const TypeTable, left, right: TypeId)->bool
         let a = types.get(left)
         let b = types.get(right)
         return left == right or
-               a.kind == .Function and
+               a.kind == b.kind and
+               (a.kind == .Function or a.kind == .Closure) and
                (a.flags ^ b.flags) & (TypeFlags.Maybe | .Fail) == .Zero and
                hasSameSignature(types, left, right)
     }
 
-    let from   = types.get(left)
-    let result = types.get(right)
-    if from.kind != .Function or
-       result.kind != .Function or
+    let from     = types.get(left)
+    let result   = types.get(right)
+    let isFirst  = from.kind == .Function or from.kind == .Closure
+    let isSecond = result.kind == .Function or result.kind == .Closure
+    if not isFirst or
+       not isSecond or
        from.strict != result.strict or
        (from.flags ^ result.flags) & .Native != .Zero or
        from.count != result.count or
@@ -851,6 +863,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         let base   = baseOfInterface(body, value)
         let result = body.program.types.withFlags(base.type, body.typeOf(target).flags)
         return result == target ? Operand.value(target, base.first) : convert(body, base, target, node, context)
+    }
+
+    if decided.step == .ToClosure
+    {
+        return closureFrom(body, value, target)
     }
 
     if decided.step == .Fill
@@ -1377,6 +1394,13 @@ func testNonZero(body: *Body, value: Operand)->Operand
     if value.kind == .Constant
     {
         return Operand.boolean(body.machineBits(value) != 0)
+    }
+
+    if body.kindOf(value.type) == .Closure
+    {
+        let place = body.placeOf(value)
+        let first = builder.load(.I64, place.first, place.bits)
+        return Operand.value(Native.Bool, builder.compare(.Ne, .I64, first, builder.constant(.I64, 0)))
     }
 
     if body.isPair(value.type)

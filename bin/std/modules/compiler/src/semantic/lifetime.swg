@@ -678,6 +678,11 @@ private func evaluateMove(body: *Body, node: NodeId, expected: TypeId)->Operand
         return value
     }
 
+    if value.flags & .Temporary and value.kind == .Place and value.local == 0
+    {
+        return body.reject(.SemaErrTakeAddressNotLvalue, node)
+    }
+
     if value.kind != .Place or not body.isAggregate(value.type)
     {
         value       = body.detach(value)

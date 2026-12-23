@@ -219,7 +219,7 @@ private func shapeOf(types: *const TypeTable, type: TypeId)->InfoShape
     case .Enum:
         return {.Enum, #sizeof(Swag.TypeInfoEnum), "TypeInfoEnum"}
 
-    case .Function:
+    case .Function, .Closure:
         return {.Func, #sizeof(Swag.TypeInfoFunc), "TypeInfoFunc"}
 
     default:
@@ -523,7 +523,7 @@ private func completeInfo(program: *Program, key: u64)
     case .Enum:
         writeEnum(program, offset, type)
 
-    case .Function:
+    case .Function, .Closure:
         writeFunctionType(program, offset, type)
 
     default:

@@ -411,10 +411,20 @@ private func collectMembers(body: *Body, children: [..] const u32, fields: *Arra
     return true
 }
 
+// Lays out a type that a function type names, unless this is part of its own layout.
+private func completeSignature(program: *Program, type: TypeId)
+{
+    let record = program.types.get(type)
+    if record.kind != .Struct or program.types.structs[record.index].state != .Running
+    {
+        completeType(program, type)
+    }
+}
+
 private func resolveLambda(body: *Body, node: NodeId)->TypeId
 {
     let tree = body.tree()
-    if tree.node(node).flags & NodeFlag.FuncClosure != 0
+    if tree.node(node).flags & NodeFlag.FuncMethod != 0
     {
         discard body.unsupported(node, "this function type")
         return Native.Invalid
@@ -431,7 +441,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
         let init     = isParam ? tree.child(child, Slot.LambdaParam.Default) : 0_u32
         let isNamed  = isParam and tree.node(child).flags & NodeFlag.LambdaParamNamed != 0
         params.add(typeNode != 0 ? resolveType(body, typeNode) : settle(body, valueOfType(body, evaluate(body, init)), init).type)
-        completeType(body.program, params.back())
+        completeSignature(body.program, params.back())
         names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
         defaults.add(init)
         hasNames    = hasNames or names.back() != 0
@@ -446,20 +456,22 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
 
     let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
     let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
-    completeType(body.program, result)
+    completeSignature(body.program, result)
     var flags: TypeFlags = tree.node(node).flags & NodeFlag.FuncFallible ? .Fail : .Zero
-    if body.isNative and flags & .Fail
+    let isClosure        = tree.node(node).flags & NodeFlag.FuncClosure != 0
+    if body.isNative and not isClosure and flags & .Fail
     {
         discard body.unsupported(node, "a C function that can fail")
         return Native.Invalid
     }
 
-    flags |= body.isNative ? .Native : .Zero
-    return body.program.types.functionOf(params.toSlice(),
-                                         result,
-                                         flags,
-                                         hasNames ? names.toSlice() : [],
-                                         hasDefaults ? defaults.toSlice() : [])
+    flags |= body.isNative and not isClosure ? .Native : .Zero
+    let type = body.program.types.functionOf(params.toSlice(),
+                                             result,
+                                             flags,
+                                             hasNames ? names.toSlice() : [],
+                                             hasDefaults ? defaults.toSlice() : [])
+    return isClosure ? body.program.types.closureOf(type) : type
 }
 
 // Evaluates an initial value for a declared type, or for the type it has when `type` is `Invalid`.

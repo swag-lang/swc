@@ -108,7 +108,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         return body.reject(.SemaErrBlockAfterCallNotCode, after)
     }
 
-    if target.isValue() and body.kindOf(target.type) == .Function
+    if target.isValue() and (body.kindOf(target.type) == .Function or body.kindOf(target.type) == .Closure)
     {
         return callValue(body, target, ref site)
     }
@@ -223,11 +223,11 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
         }
     }
 
-    let self = body.findLocal(program.names.intern("me"))
+    let self = body.findReceiver()
     if self != 0
     {
         body.locals[self - 1].isUsed = true
-        return findMethod(body, site, body.locals[self - 1].value, name)
+        return findMethod(body, site, withPath(body, body.locals[self - 1].value, findPath(body, 0, self)), name)
     }
 
     if body.kindOf(expected) == .Struct
@@ -317,7 +317,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
         let field = fieldOf(body, target, name, node)
         if field.kind != .Nothing
         {
-            return field
+            return target.path == 0 ? field : withPath(body, field, findPath(body, target.path, name))
         }
     }
 
@@ -1399,12 +1399,15 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     var op      = isSlot ? IrOp.CallIndirect : info.kind == .Host ? IrOp.CallHost : IrOp.Call
     var callee  = 0_u32
     var canFail = info.isFallible
+    var capture = NoValue
     if isValue
     {
         // A known function does not need its address, nor to be called as one that can fail.
+        let place   = body.kindOf(site.target.type) == .Closure ? body.placeOf(site.target) : Operand.nothing()
         let isKnown = site.target.kind == .Function
         op      = isKnown ? .Call : .CallIndirect
-        callee  = isKnown ? site.target.first : body.scalar(site.target)
+        callee  = isKnown ? site.target.first : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
+        capture = place.kind == .Place ? body.builder.addressAt(place.first, place.bits + 8) : NoValue
         canFail = canFail and (not isKnown or program.function(program.owners[site.target.first]).isFallible)
         if info.isFallible and not canFail
         {
@@ -1425,7 +1428,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 
     if not canFail
     {
-        let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node)
+        let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node, capture: capture)
         endWhenNoReturn(body, info)
         return value
     }
@@ -1437,7 +1440,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
+    let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state, capture)
     endWhenNoReturn(body, info)
     return value
 }
@@ -1827,8 +1830,9 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
 // Writes a call whose arguments are ready.
 //
 // A string or a slice takes two registers. A struct or an array is passed by address. A result
-// that does not fit one register is written at an address given before the other arguments.
-func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, result: TypeId, destination: Operand, node: NodeId, state: IrValue = NoValue)->Operand
+// that does not fit one register is written at an address given before the other arguments. The place of
+// an error comes after them, then the values of a closure: a function that needs neither ignores them.
+func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, result: TypeId, destination: Operand, node: NodeId, state: IrValue = NoValue, capture: IrValue = NoValue)->Operand
 {
     let builder  = ref body.builder
     let inMemory = returnsInMemory(body.program, result)
@@ -1864,6 +1868,16 @@ func emitCall(body: *Body, op: IrOp, callee: u32, values: [..] const Operand, re
     if state != NoValue
     {
         registers.add(state)
+    }
+
+    if capture != NoValue
+    {
+        if state == NoValue
+        {
+            registers.add(builder.constant(.I64, 0))
+        }
+
+        registers.add(capture)
     }
 
     body.locate(node)

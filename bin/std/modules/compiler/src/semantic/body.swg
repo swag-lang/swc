@@ -11,6 +11,8 @@ struct Local
     value:      Operand     // Where it is, or its value when it is constant
     known:      Operand     // Value for the code that the compiler runs, when it is known but also has a place
     isParam:    bool        // Declared by the parameter list
+    isCapture:  bool        // Captured by the closure
+    isFixed:    bool        // Captured by value: its name cannot be written, although its fields can
     isUsed:     bool        // Read somewhere
     isUnset:    bool        // Declared without a value that its type needs
     isOuter:    bool        // Belongs to the function around, which this one cannot reach
@@ -71,6 +73,8 @@ struct Body
     unit:           u32                     // Source that holds the code
     function:       u32     = NoValue       // Function record, or `NoValue` for a constant expression
     parent:         SymbolId                // Innermost scope of declarations
+    isFunction:     bool                    // It is the code of a function, not an expression
+    hadErrors:      u32                     // Number of errors before the function
     receiver:       TypeId                  // Type whose `impl` holds the code, or `Invalid`
     returnType:     TypeId                  // Type of the result
     isInferring:    bool                    // The first returned value gives the return type
@@ -296,6 +300,15 @@ impl Body
         return 0
     }
 
+    // Returns the index plus one of the `me` whose members a dot names, or zero.
+    //
+    // A closure only uses the one it captures by its name.
+    mtd const findReceiver()->u32
+    {
+        let index = .findLocal(.program.names.intern("me"))
+        return index != 0 and (.locals[index - 1].isOuter or .locals[index - 1].isCapture) ? 0 : index
+    }
+
     // Forgets the names declared since there were `count` of them, and reports the unused ones.
     mtd dropLocals(count: u64)
     {
@@ -304,13 +317,15 @@ impl Body
             let local = ref .locals[i]
 
             // What an instance does not use can depend on its arguments.
-            if local.isUsed or local.name == 0 or .program.instance != 0 or .expansion != 0
+            // An error can hide a use.
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0
             {
                 continue
             }
 
-            let id = local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
+            let id = local.isCapture ? DiagnosticId.SemaErrUnusedCapture : local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
             .program.reportToken(.unit, id, local.token, {"sym", .program.names.get(local.name)})
+            .hadErrors += 1
         }
 
         .locals.resize(count)
@@ -399,7 +414,10 @@ impl Body
     {
         if value.kind != .Data
         {
-            return value
+            // Only null makes a constant out of what is in memory.
+            return value.kind == .Constant and .isAggregate(value.type)
+                   ? Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: nullClosure(.program)))
+                   : value
         }
 
         return Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: value.bits))
@@ -519,6 +537,12 @@ impl Body
 
         if value.kind == .Constant
         {
+            if .isAggregate(value.type)
+            {
+                // The data is still empty.
+                return
+            }
+
             .program.writeData(offset, size, .machineBits(value))
             return
         }
@@ -550,7 +574,8 @@ impl Body
     {
         if .isAggregate(type)
         {
-            return Operand.data(type, offset)
+            let isNull = .kindOf(type) == .Closure and .program.relocationAt(offset) == null
+            return isNull ? Operand.constant(type, 0) : Operand.data(type, offset)
         }
 
         let relocation = .program.relocationAt(offset)

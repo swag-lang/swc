@@ -363,6 +363,7 @@ enum DiagnosticId: u16
     SemaErrClosureCaptureVarByRef
     SemaErrAssignToCapture
     SemaErrUnusedCapture
+    SemaErrInstanceFieldNeedsReceiver
     SemaErrLambdaParameterCount
     SemaErrLambdaParameterTypeNotInferred
     SemaNotePreviousCapture
@@ -846,6 +847,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it as 'var {sym}' to give the closure a writable copy, or as 'ref {sym}' to write the outer variable"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to a read-only capture; [help] capture it with 'var' to give the closure a writable copy, or with 'ref' to write the outer variable"},
     {.SemaErrUnusedCapture,                        "sema_err_unused_capture",                           .Error,   "unused closure capture '{sym}'; [help] remove it from the capture list"},
+    {.SemaErrInstanceFieldNeedsReceiver,           "sema_err_instance_field_needs_receiver",            .Error,   "instance field '{sym}' of '{type}' needs a receiver, but this {what} has none; [help] capture the receiver with 'func|me|' and read 'me.{sym}'"},
+    {.SemaErrInstanceFieldNeedsReceiver,           "sema_err_instance_field_needs_receiver",            .Error,   "instance field '{sym}' of '{type}' needs a receiver, but this function has none; [help] declare the function with 'mtd', or read the field through a '{type}' value"},
     {.SemaErrLambdaParameterCount,                 "sema_err_lambda_parameter_count",                   .Error,   "lambda parameter count is {value}, but its expected function type requires {count}; [help] make the parameter lists agree"},
     {.SemaErrLambdaParameterTypeNotInferred,       "sema_err_lambda_parameter_type_not_inferred",       .Error,   "cannot infer the type of this lambda parameter; [help] write its type or give the lambda a function type"},
     {.SemaNotePreviousCapture,                     "sema_note_previous_capture",                        .Note,    "previous capture of '{tok}' is here"},

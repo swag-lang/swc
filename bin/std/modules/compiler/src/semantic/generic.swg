@@ -1394,7 +1394,7 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
         return kind != .Record or deduceFields(program, deduction, type, ref names, ref patterns)
 
     case .LambdaType:
-        if kind != .Function
+        if kind != .Function and kind != .Closure
         {
             return true
         }

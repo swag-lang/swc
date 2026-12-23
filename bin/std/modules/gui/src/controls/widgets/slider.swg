@@ -27,22 +27,16 @@ struct Slider
         sigEndChange:   SigArray!{func||(*Wnd)}     // Emitted when a user-style change transaction ends.
     }
 
+    using range: ValueRange     // Values, bounds and step.
+
     // Drag and hover state of the two markers, and the color animations that follow it. The
     // mouse and keyboard events maintain all of it; connect to the signals to react to a change.
-    lowerRatio: f32         // Lower value normalized to the closed range 0 through 1.
-    upperRatio: f32 = 1     // Upper value normalized to the closed range 0 through 1.
-    min:        f32         // Inclusive value-space minimum.
-    max:        f32 = 1     // Inclusive value-space maximum.
-    steps:      f32         // Configured step normalized to the value range.
-
     isMoving:       bool     // Whether a drag gesture is in progress.
     isLowerPressed: bool     // Whether the first marker is held down.
     isUpperPressed: bool     // Whether the second marker is held down.
     isLowerHot:     bool     // Whether the mouse is over the first marker.
     isUpperHot:     bool     // Whether the mouse is over the second marker.
-    hasLowerValue:  bool     // Whether the first value was established.
-    hasUpperValue:  bool     // Whether the second value was established.
-    correcMoving:   f32      // Grab offset inside the marker, kept for the drag.
+    grabOffset:     f32      // Grab offset inside the marker, kept for the drag.
 
     lowerMarkerAnimation: BlendColor     // Color animation of the first marker.
     upperMarkerAnimation: BlendColor     // Color animation of the second marker.
@@ -60,6 +54,9 @@ impl IWnd for Slider
         let colors  = .themeColors()
         let rects   = .themeRects()
 
+        let isRange   = .flags.has(.Range)
+        let highlight = .flags.has(.HilightBar)
+
         var colorBkLeft:   Color
         var colorBkMiddle: Color
         var colorBkRight:  Color
@@ -71,16 +68,13 @@ impl IWnd for Slider
             colorBkLeft   = colors.slider_DisabledBk
             colorBkMiddle = colors.slider_DisabledBk
             colorBkRight  = colors.slider_DisabledBk
-            if .flags.has(.HilightBar)
+            if highlight and isRange
             {
-                if .flags.has(.Range)
-                {
-                    colorBkMiddle = colors.slider_DisabledHilightBk
-                }
-                else
-                {
-                    colorBkLeft = colors.slider_DisabledHilightBk
-                }
+                colorBkMiddle = colors.slider_DisabledHilightBk
+            }
+            else if highlight
+            {
+                colorBkLeft = colors.slider_DisabledHilightBk
             }
 
             colorMark1 = colors.slider_DisabledMark
@@ -88,50 +82,11 @@ impl IWnd for Slider
         }
         else
         {
-            colorBkRight = colors.slider_BkRight
-            if not .flags.has(.Range) and .flags.has(.HilightBar)
-            {
-                colorBkLeft = colors.slider_HilightBk
-            }
-            else
-            {
-                colorBkLeft = colors.slider_BkLeft
-            }
-
-            if .flags.has(.Range) and .flags.has(.HilightBar)
-            {
-                colorBkMiddle = colors.slider_HilightBk
-            }
-            else
-            {
-                colorBkMiddle = colors.slider_BkMiddle
-            }
-
-            if .isLowerPressed
-            {
-                colorMark1 = colors.slider_PressedMark
-            }
-            else if .isLowerHot
-            {
-                colorMark1 = colors.slider_HotMark
-            }
-            else
-            {
-                colorMark1 = colors.slider_Mark
-            }
-
-            if .isUpperPressed
-            {
-                colorMark2 = colors.slider_PressedMark
-            }
-            else if .isUpperHot
-            {
-                colorMark2 = colors.slider_HotMark
-            }
-            else
-            {
-                colorMark2 = colors.slider_Mark
-            }
+            colorBkLeft   = highlight and not isRange ? colors.slider_HilightBk : colors.slider_BkLeft
+            colorBkMiddle = highlight and isRange ? colors.slider_HilightBk : colors.slider_BkMiddle
+            colorBkRight  = colors.slider_BkRight
+            colorMark1    = .markerColor(.isLowerPressed, .isLowerHot)
+            colorMark2    = .markerColor(.isUpperPressed, .isUpperHot)
         }
 
         // Pos box
@@ -155,7 +110,7 @@ impl IWnd for Slider
         }
 
         // Bar right
-        let valueRight = .flags.has(.Range) ? .upperRatio : .lowerRatio
+        let valueRight = isRange ? .upperRatio : .lowerRatio
         var right      = trackRect
         if isVertical
         {
@@ -171,7 +126,7 @@ impl IWnd for Slider
         }
 
         // Bar middle
-        if .flags.has(.Range)
+        if isRange
         {
             var middle = trackRect
             if isVertical
@@ -206,24 +161,9 @@ impl IWnd for Slider
             {
                 let posStep = .thumbRectAt(x, metrics.slider_StepSize)
 
-                var colorStep: Color
-                if x <= .lowerRatio and .flags.has(.HilightBar)
-                {
-                    colorStep = .upperStepAnimation.cur()
-                }
-                else if x >= .lowerRatio and
-                        x <= .upperRatio and
-                        .flags.has(.HilightBar) and
-                        .flags.has(.Range)
-                {
-                    colorStep = .upperStepAnimation.cur()
-                }
-                else
-                {
-                    colorStep = .lowerStepAnimation.cur()
-                }
-
-                theme.drawSubRect(bc.painter, posStep, ref rects.slider_Step, colorStep)
+                let isFilled = x <= .lowerRatio or (isRange and x <= .upperRatio)
+                let color    = highlight and isFilled ? .upperStepAnimation.cur() : .lowerStepAnimation.cur()
+                theme.drawSubRect(bc.painter, posStep, ref rects.slider_Step, color)
             }
         }
 
@@ -233,7 +173,7 @@ impl IWnd for Slider
         theme.drawSubRect(bc.painter, posBox1, ref rects.slider_Mark, .lowerMarkerAnimation.cur())
         theme.drawSubRect(bc.painter, posBox1, ref rects.slider_MarkBorder, colors.slider_MarkBorder)
 
-        if .flags.has(.Range)
+        if isRange
         {
             .upperMarkerAnimation.apply(me, colorMark2)
             theme.drawSubRect(bc.painter, posBox2, ref rects.slider_Mark, .upperMarkerAnimation.cur())
@@ -243,8 +183,7 @@ impl IWnd for Slider
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        let pos        = .surfaceToLocal(evt.surfacePos)
-        let isVertical = .flags.has(.Vertical)
+        let pos = .surfaceToLocal(evt.surfacePos)
 
         switch evt.kind
         {
@@ -263,26 +202,14 @@ impl IWnd for Slider
                 break
             }
 
-            let clientRect = .offsetClientRect()
-            var f: f32
-            if isVertical
-            {
-                let diff = (pos.y - .correcMoving) - clientRect.y
-                f = diff / clientRect.height
-            }
-            else
-            {
-                let diff = (pos.x - .correcMoving) - clientRect.x
-                f = diff / clientRect.width
-            }
-
+            let ratio = .trackRatioAt(pos)
             if .isLowerPressed
             {
-                .setLowerRatio(f)
+                .setLowerRatio(ratio)
             }
             else if .isUpperPressed
             {
-                .setUpperRatio(f)
+                .setUpperRatio(ratio)
             }
 
             .invalidate()
@@ -290,81 +217,7 @@ impl IWnd for Slider
         case .Pressed:
             if evt.button == .Left
             {
-                .isMoving = true
-                .startChange()
-                if .isLowerHot
-                {
-                    .isLowerPressed = true
-                    let posBox = .firstThumbRect()
-                    if isVertical
-                    {
-                        .correcMoving = pos.y - posBox.vertCenter()
-                    }
-                    else
-                    {
-                        .correcMoving = pos.x - posBox.horzCenter()
-                    }
-                }
-                else if .isUpperHot
-                {
-                    .isUpperPressed = true
-                    let posBox = .secondThumbRect()
-                    if isVertical
-                    {
-                        .correcMoving = pos.y - posBox.vertCenter()
-                    }
-                    else
-                    {
-                        .correcMoving = pos.x - posBox.horzCenter()
-                    }
-                }
-                else if not .flags.has(.Range)
-                {
-                    .correcMoving   = 0
-                    .isLowerPressed = true
-                    let clientRect = .offsetClientRect()
-                    if isVertical
-                    {
-                        let diff = pos.y - clientRect.y
-                        .setLowerRatio(diff / clientRect.height)
-                    }
-                    else
-                    {
-                        let diff = pos.x - clientRect.x
-                        .setLowerRatio(diff / clientRect.width)
-                    }
-                }
-                else
-                {
-                    .correcMoving = 0
-                    let clientRect = .offsetClientRect()
-                    var f: f32
-                    if isVertical
-                    {
-                        let diff = pos.y - clientRect.y
-                        f = diff / clientRect.height
-                    }
-                    else
-                    {
-                        let diff = pos.x - clientRect.x
-                        f = diff / clientRect.width
-                    }
-
-                    let m = (.lowerRatio + .upperRatio) * 0.5
-                    if f <= m
-                    {
-                        .isLowerPressed = true
-                        .setLowerRatio(f)
-                    }
-                    else
-                    {
-                        .isUpperPressed = true
-                        .setUpperRatio(f)
-                    }
-                }
-
-                .captureMouse()
-                .invalidate()
+                .press(pos)
             }
 
         case .Released:
@@ -413,6 +266,68 @@ impl IWnd for Slider
 
 private impl Slider
 {
+    // Returns the color of a marker in its current interaction state.
+    mtd markerColor(pressed, hot: bool)->Color
+    {
+        let colors = .themeColors()
+        if pressed
+        {
+            return colors.slider_PressedMark
+        }
+
+        return hot ? colors.slider_HotMark : colors.slider_Mark
+    }
+
+    // Returns the track ratio under `pos`, less the offset at which the marker was grabbed.
+    mtd trackRatioAt(pos: Math.Point)->f32
+    {
+        let rect = .offsetClientRect()
+        return .flags.has(.Vertical) ?
+               (pos.y - .grabOffset - rect.y) / rect.height :
+               (pos.x - .grabOffset - rect.x) / rect.width
+    }
+
+    // Returns the distance along the track from the center of a marker to `pos`.
+    mtd distanceFromCenter(pos: Math.Point, marker: Math.Rectangle)->f32
+    {
+        return .flags.has(.Vertical) ? pos.y - marker.vertCenter() : pos.x - marker.horzCenter()
+    }
+
+    // Starts a drag: grabs the marker under the pointer, or jumps the nearest one to it.
+    mtd press(pos: Math.Point)
+    {
+        .isMoving = true
+        .startChange()
+        if .isLowerHot
+        {
+            .isLowerPressed = true
+            .grabOffset     = .distanceFromCenter(pos, .firstThumbRect())
+        }
+        else if .isUpperHot
+        {
+            .isUpperPressed = true
+            .grabOffset     = .distanceFromCenter(pos, .secondThumbRect())
+        }
+        else
+        {
+            .grabOffset = 0
+            let ratio = .trackRatioAt(pos)
+            if .flags.has(.Range) and ratio > (.lowerRatio + .upperRatio) * 0.5
+            {
+                .isUpperPressed = true
+                .setUpperRatio(ratio)
+            }
+            else
+            {
+                .isLowerPressed = true
+                .setLowerRatio(ratio)
+            }
+        }
+
+        .captureMouse()
+        .invalidate()
+    }
+
     // Normalized step used by keyboard control: the configured step, one integer
     // unit, or 5% of the range as a fallback.
     mtd keyStep()->f32
@@ -464,60 +379,22 @@ private impl Slider
         .endChange()
     }
 
-    mtd clamp(f: f32)->f32
-    {
-        let normalized = Math.clamp(f, 0, 1)
-        if .steps > 0
-        {
-            let r = cast(s32, ((normalized / .steps) + 0.5))
-            return Math.clamp(r * .steps, 0, 1)
-        }
-
-        if .flags.has(.Integer)
-        {
-            let val = Math.round((.min + (.max - .min) * normalized))
-            return Math.clamp((val - .min) / (.max - .min), 0, 1)
-        }
-
-        return normalized
-    }
-
     mtd setLowerRatio(f: f32)
     {
-        var fc = .clamp(f)
-        if .flags.has(.Range)
+        if .storeLower(f, .flags.has(.Range), .flags.has(.Integer))
         {
-            fc = Math.min(fc, .upperRatio)
+            .sigChanged.call(me)
+            .invalidate()
         }
-
-        if fc == .lowerRatio and .hasLowerValue
-        {
-            return
-        }
-
-        .hasLowerValue = true
-        .lowerRatio    = fc
-        .sigChanged.call(me)
-        .invalidate()
     }
 
     mtd setUpperRatio(f: f32)
     {
-        var fc = .clamp(f)
-        if .flags.has(.Range)
+        if .storeUpper(f, .flags.has(.Range), .flags.has(.Integer))
         {
-            fc = Math.max(fc, .lowerRatio)
+            .sigChanged.call(me)
+            .invalidate()
         }
-
-        if fc == .upperRatio and .hasUpperValue
-        {
-            return
-        }
-
-        .hasUpperValue = true
-        .upperRatio    = fc
-        .sigChanged.call(me)
-        .invalidate()
     }
 
     mtd hitTest(surfacePos: Math.Point)
@@ -638,10 +515,10 @@ impl Slider
     mtd const value()->f32 => .lowerValue()
 
     // Returns the lower value in configured value-space units.
-    mtd const lowerValue()->f32 => .min + (.max - .min) * .lowerRatio
+    mtd const lowerValue()->f32 => .valueAt(.lowerRatio)
 
     // Returns the upper value in configured value-space units.
-    mtd const upperValue()->f32 => .min + (.max - .min) * .upperRatio
+    mtd const upperValue()->f32 => .valueAt(.upperRatio)
 
     // Returns the inclusive minimum accepted by the slider.
     mtd const minimum()->f32 => .min
@@ -663,7 +540,7 @@ impl Slider
     // [[Gui.Slider.sigChanged]] is still emitted when the effective value changes.
     mtd setValueWithoutGesture(f: f32)
     {
-        .setLowerRatio((f - .min) / (.max - .min))
+        .setLowerRatio(.ratioOf(f))
     }
 
     // Sets the lower value and emits one start/change/end transaction.
@@ -678,7 +555,7 @@ impl Slider
     mtd setUpperValue(f: f32)
     {
         .startChange()
-        .setUpperRatio((f - .min) / (.max - .min))
+        .setUpperRatio(.ratioOf(f))
         .endChange()
     }
 
@@ -689,40 +566,15 @@ impl Slider
     // setting values.
     mtd setBounds(min, max: f32, steps: f32 = 0)
     {
-        Swag.assert(min < max)
-        Swag.assert(steps >= 0 and steps <= (max - min))
-        .min = min
-        .max = max
-        if steps > 0
-        {
-            .steps = steps / (max - min)
-        }     // Convert to normalized step size
-        else
-        {
-            .steps = 0
-        }
-
+        .storeBounds(min, max, steps)
         .invalidate()
     }
 
     // Sets both range endpoints and emits at most one change notification.
     mtd setRange(lower, upper: f32)
     {
-        Swag.assert(lower <= upper)
         Swag.assert(.flags.has(.Range))
-        let diff     = .max - .min
-        let newLower = .clamp((lower - .min) / diff)
-        let newUpper = .clamp((upper - .min) / diff)
-        Swag.assert(newLower <= newUpper)
-
-        let changed = not .hasLowerValue or
-                      not .hasUpperValue or
-                      newLower != .lowerRatio or
-                      newUpper != .upperRatio
-        .hasLowerValue, .hasUpperValue = true
-        .lowerRatio = newLower
-        .upperRatio = newUpper
-        if changed
+        if .storeBoth(lower, upper, .flags.has(.Integer))
         {
             .startChange()
             .sigChanged.call(me)

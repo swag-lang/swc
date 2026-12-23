@@ -189,6 +189,12 @@ impl Decoder
     #[Swag.Inline]
     mtd op(value: Ins)
     {
+        if value == Ins.Atomic64 or (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
+        {
+            .mod.atomics = true
+            .emit(cast(u32, Ins.InOrder))
+        }
+
         if .mod.checked
         {
             .emit(cast(u32, Ins.Check))
@@ -196,15 +202,6 @@ impl Decoder
         }
 
         .mod.code.add(cast(u32, value))
-        if value == Ins.StoreW or
-           value == Ins.StoreB or
-           value == Ins.StoreX or
-           value == Ins.CopyMem or
-           value == Ins.Atomic64 or
-           (value >= Ins.AtomicAdd and value <= Ins.AtomicDec)
-        {
-            .mod.sideEffects = true
-        }
     }
 
     // Appends an operation and its operands.

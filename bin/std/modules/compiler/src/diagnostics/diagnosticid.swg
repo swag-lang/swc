@@ -380,6 +380,13 @@ enum DiagnosticId: u16
     SemaErrRangeEmptyOpSlice
     SemaErrSpecOpUnknown
     SemaNoteSpecOpReserved
+    SemaErrCallerLocationDefaultOnly
+    SemaErrInvalidLocation
+    SemaErrBoolTestLateSlot
+    SemaErrLateNotField
+    SemaErrLateWithInitializer
+    SemaErrLateBadType
+    SemaErrLateReadNeverSet
 }
 
 // Holds the English text of one message.
@@ -855,6 +862,13 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave function '{sym}', because it is marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturn,                       "sema_err_noreturn_return",                          .Error,   "'return' cannot leave a function marked '#[Swag.NoReturn]'; [help] call a terminating function here, or remove '#[Swag.NoReturn]' if callers can receive control again"},
     {.SemaErrNoreturnReturnType,                   "sema_err_noreturn_return_type",                     .Error,   "'#[Swag.NoReturn]' needs a function without a return type, found '{type}'; [help] remove the return type, since no caller ever receives a result"},
-    {.SemaErrRangeEmptyOpSlice, "sema_err_range_empty_op_slice", .Error, "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
-    {.SemaErrSpecOpUnknown, "sema_err_spec_op_unknown", .Error, "unknown operator overload '{tok}'"},
-    {.SemaNoteSpecOpReserved, "sema_note_spec_op_reserved", .Note, "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"}]
+    {.SemaErrRangeEmptyOpSlice,                    "sema_err_range_empty_op_slice",                     .Error,   "'opSlice' receives an inclusive upper bound and cannot represent the empty range {left} until {right}; [help] guard the empty case before slicing"},
+    {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
+    {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
+    {.SemaErrCallerLocationDefaultOnly,            "sema_err_caller_location_default_only",             .Error,   "'#callerlocation' can only be used as the direct default value of a function parameter"},
+    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name"},
+    {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
+    {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
+    {.SemaErrLateWithInitializer,                  "sema_err_late_with_initializer",                    .Error,   "a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier"},
+    {.SemaErrLateBadType,                          "sema_err_late_bad_type",                            .Error,   "'late' needs a non-null nullable-capable type, not '{type}'; [help] use a pointer, slice, string, interface or function type without 'maybe'"},
+    {.SemaErrLateReadNeverSet,                     "sema_err_late_read_never_set",                      .Error,   "'late' field '{value}' of '{sym}' is read here, but no path assigns it first; [help] assign the field before this read, or compare it with null"}]

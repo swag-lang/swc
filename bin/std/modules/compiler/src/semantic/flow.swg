@@ -376,7 +376,7 @@ func hasValueAt(body: *Body, index: u32)->bool
                     ? body.program.names.intern(Format.toString("item%", i))
                     : body.program.types.fields[layout.firstField + i].name
         let known = findPath(body, path, field)
-        if known == 0 or not isAssigned(body, known)
+        if not body.program.types.fields[layout.firstField + i].isLate and (known == 0 or not isAssigned(body, known))
         {
             return false
         }

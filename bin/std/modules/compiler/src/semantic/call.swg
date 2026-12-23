@@ -88,6 +88,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         return target
     }
 
+    target = readLate(body, target, callee)
     if target.kind != .Functions and site.explicit != null
     {
         target = evaluateSpecialized(body, site.calleeNode)
@@ -349,7 +350,7 @@ func lender(body: *Body, subject: Operand, name: NameId)->Operand
         let field = deref ref program.types.fields[layout.firstField + i]
         if field.isUsing and hasCallee(body, field.type, name)
         {
-            return placeOfField(body, subject, ref field)
+            return readLate(body, placeOfField(body, subject, ref field), 0)
         }
     }
 
@@ -1169,7 +1170,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
         return Operand.value(type, body.pair(value).first)
     }
 
-    let callee  = program.symbols[program.function(function).symbol].name
+    let callee = program.symbols[program.function(function).symbol].name
     if record.kind != .Pointer or record.element != value.type
     {
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
@@ -1370,7 +1371,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         }
         else if order[i] == NoValue
         {
-            values[i] = defaultArgument(program, info, param)
+            values[i] = missingArgument(body, info, param, site.node)
             isWrong   = isWrong or values[i].isError()
         }
     }
@@ -1507,7 +1508,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             values[place] = argument.value.kind == .Code
                             ? typeCode(body, argument.value, ref param)
                             : captureCode(body, argument.node, ref param)
-            isWrong       = isWrong or values[place].isError()
+            isWrong = isWrong or values[place].isError()
             continue
         }
 
@@ -1548,7 +1549,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
         let param = deref ref program.params[info.firstParam + i]
         if order[i] == NoValue
         {
-            values[i] = defaultArgument(program, info, param)
+            values[i] = missingArgument(body, info, param, site.node)
             isWrong   = isWrong or values[i].isError()
         }
     }
@@ -1608,11 +1609,26 @@ private func noteParameter(body: *Body, param: Parameter, symbol: Symbol)
     body.program.reportToken(symbol.unit, .SemaNoteParameterDeclaredHere, param.token, {"param", name}, {"sym", function})
 }
 
+// Returns what a call gives to a parameter it leaves out.
+private func missingArgument(body: *Body, info: FunctionInfo, param: Parameter, node: NodeId)->Operand
+{
+    return isCallerLocation(body.program, info.unit, param.init) and param.type == locationType(body.program)
+           ? expressionLocation(body, node)
+           : defaultArgument(body.program, info, param)
+}
+
 // Evaluates the default value of a parameter where the function is declared.
 private func defaultArgument(program: *Program, info: FunctionInfo, param: Parameter)->Operand
 {
     var body = Body.forConstants(program, info.unit, info.container)
     body.receiver = info.receiver
+    if isCallerLocation(program, info.unit, param.init)
+    {
+        // Only the type matters here.
+        let place = expressionLocation(ref body, param.init)
+        return convert(ref body, place, param.type, param.init, {role: .Initial, name: param.name})
+    }
+
     return requireKnown(ref body, evaluateInitial(ref body, param.init, param.type, param.name), param.init)
 }
 

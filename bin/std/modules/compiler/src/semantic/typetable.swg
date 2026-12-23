@@ -31,6 +31,7 @@ enum TypeKind: u8
     Any                  // `any`, the address of a value and a word that tells its type
     Pointer              // `*T`
     BlockPointer         // `[*] T`
+    CString              // `cstring`, the address of bytes that a zero ends
     Slice                // `[..] T`, an address and a count
     Array                // `[N] T`
     Struct               // A declared struct
@@ -114,6 +115,7 @@ struct Field
     isPrivate:  bool        // Only its type can use it
     isPublic:   bool        // The other modules can use it
     isReadOnly: bool        // Only its type can write it
+    isLate:     bool        // Starts without a value, and is checked when it is read
     align:      u32         // Least alignment asked for, or zero
     shares:     u32         // Field of the struct whose place it takes plus one, or zero
 }
@@ -279,6 +281,9 @@ impl TypeTable
     {
         return .intern({kind: .BlockPointer, flags: flags, element: element, size: 8, align: 8})
     }
+
+    // Returns the type `cstring`.
+    mtd byteText()->TypeId => .intern({kind: .CString, element: Native.U8, size: 8, align: 8})
 
     // Returns the slice type over `element`.
     mtd sliceOf(element: TypeId, flags: TypeFlags = .Zero)->TypeId
@@ -560,7 +565,7 @@ impl TypeTable
         case .Any:
             return record.flags == .Zero ? Native.Any : .search(ref record)
 
-        case .Pointer, .BlockPointer, .Slice, .Array, .Record, .Function:
+        case .Pointer, .BlockPointer, .CString, .Slice, .Array, .Record, .Function:
 
             // It was made with the strict one.
             return .search(ref record)
@@ -628,7 +633,11 @@ impl TypeTable
         // Returns whether a kind is a single address.
         func isAddress(kind: TypeKind)->bool
         {
-            return kind == .Pointer or kind == .BlockPointer or kind == .Function or kind == .Null
+            return kind == .Pointer or
+                   kind == .BlockPointer or
+                   kind == .CString or
+                   kind == .Function or
+                   kind == .Null
         }
     }
 
@@ -652,7 +661,11 @@ impl TypeTable
     // Returns whether `maybe` applies to a kind.
     func acceptsMaybe(kind: TypeKind)->bool
     {
-        return kind == .Pointer or kind == .BlockPointer or kind == .Function or isPair(kind)
+        return kind == .Pointer or
+               kind == .BlockPointer or
+               kind == .CString or
+               kind == .Function or
+               isPair(kind)
     }
 
     // Adds the name of `type`, as the source would write it, to `text`.
@@ -742,6 +755,10 @@ impl TypeTable
 
         case .Any:
             text.append(record.flags & .Const ? "const any" : "any")
+            return
+
+        case .CString:
+            text.append(record.flags & .Const ? "const cstring" : "cstring")
             return
 
         default:

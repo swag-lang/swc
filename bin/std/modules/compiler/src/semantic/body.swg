@@ -15,6 +15,8 @@ struct Local
     isUnset:    bool        // Declared without a value that its type needs
     isOuter:    bool        // Belongs to the function around, which this one cannot reach
     isExpanded: bool        // Parameter of a macro or of a mixin
+    isFresh:    bool        // Nothing can have given a value to its `late` fields yet
+    jumpCount:  u32         // Number of statements that can be left around the declaration
     isOwner:    bool        // Its value ends with its block, and can leave with the function
     hasEnd:     IrValue = NoValue     // Whether it received a value, when only the execution tells
 }
@@ -103,6 +105,7 @@ struct Body
     subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}      // Places about which something was proven
     checked:        Array!{u32}             // Paths that are proven not to be null here
+    slotNode:       NodeId                  // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                    // The values built by the next condition live until the end of the statement
     lendsLets:      bool                    // The arrays declared with `let` need a place, since something can write in one
     returnedName:   NameId                  // Variable that every `return` names, or zero

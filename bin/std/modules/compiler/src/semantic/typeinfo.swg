@@ -170,6 +170,9 @@ namespace Swag
         case .Bool:   Swag.print(deref cast(*const bool, data))
         case .Rune:   Swag.print(deref cast(*const rune, data))
         case .String: Swag.print(deref cast(*const string, data))
+        case .CString:
+            let text = deref cast(*const maybe const cstring, data)
+            if text != null { Swag.print(cast(string, text)) }
         default:      Swag.print("?")
         }
     }
@@ -228,21 +231,22 @@ private func nativeKindOf(kind: TypeKind)->Swag.TypeInfoNativeKind
 {
     switch kind
     {
-    case .Bool:   return .Bool
-    case .Rune:   return .Rune
-    case .S8:     return .S8
-    case .S16:    return .S16
-    case .S32:    return .S32
-    case .S64:    return .S64
-    case .U8:     return .U8
-    case .U16:    return .U16
-    case .U32:    return .U32
-    case .U64:    return .U64
-    case .F32:    return .F32
-    case .F64:    return .F64
-    case .String: return .String
-    case .Any:    return .Any
-    default:      return .Void
+    case .Bool:    return .Bool
+    case .Rune:    return .Rune
+    case .S8:      return .S8
+    case .S16:     return .S16
+    case .S32:     return .S32
+    case .S64:     return .S64
+    case .U8:      return .U8
+    case .U16:     return .U16
+    case .U32:     return .U32
+    case .U64:     return .U64
+    case .F32:     return .F32
+    case .F64:     return .F64
+    case .String:  return .String
+    case .CString: return .CString
+    case .Any:     return .Any
+    default:       return .Void
     }
 }
 
@@ -698,6 +702,7 @@ private func writeField(program: *Program, offset: u64, field: *const Field, isB
     }
 
     var flags = field.isUsing ? Swag.TypeValueFlags.HasUsing : .Zero
+    flags |= field.isLate ? .LateInit : .Zero
     if not isBrief
     {
         flags |= field.isPrivate ? .Private : not field.isPublic and not isOpenField ? .Internal : .Zero

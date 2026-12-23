@@ -24,7 +24,16 @@ func lowerVariables(body: *Body, node: NodeId)
         return
     }
 
-    if tree.node(node).modifiers != 0
+    let storage = tree.node(node).modifiers
+    if storage & NodeModifier.StoreLate != 0
+    {
+        body.report(.SemaErrLateNotField, tree.slot(node, 1) != 0 ? tree.slot(node, 1) : node)
+        let isOne = kind == .SingleVarDecl
+        let one   = [tree.slot(node, 0)]
+        declareErrors(body, isOne ? cast([..] const u32, one) : tree.listOf(node, 0))
+        return
+    }
+    else if storage != 0
     {
         discard body.unsupported(node, "this storage")
     }
@@ -105,7 +114,7 @@ func lowerVariables(body: *Body, node: NodeId)
     }
 
     // Each variable gets a copy.
-    value = body.detach(settleMove(body, value, init))
+    value       = body.detach(settleMove(body, value, init))
     value.flags &= ~(OperandFlags.Owned | .Temporary)
     for token in tokens
     {
@@ -198,8 +207,10 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     }
 
     let local = body.declareLocal(name, token, place)
-    local.isUsed  = body.isAggregate(type)
-    local.isUnset = needsValue(body, type)
+    local.isUsed    = body.isAggregate(type)
+    local.isUnset   = needsValue(body, type)
+    local.isFresh   = true
+    local.jumpCount = cast(u32, body.jumps.count)
     if local.isUnset and flags & NodeFlag.VarLet != 0
     {
         discard requireDefault(body, type, token)
@@ -276,7 +287,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     var held: Operand
     if body.isAggregate(type)
     {
-        let isOwned = value.flags & .Owned or lifetime == .Zero
+        let isOwned  = value.flags & .Owned or lifetime == .Zero
         let isResult = name == body.returnedName and place.kind != .Place
         let isBuilt  = value.kind == .Place and value.flags & .Temporary and isOwned and not isResult
         held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
@@ -398,7 +409,7 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
         if isNamed
         {
             let name = program.nameOf(body.unit, names[i])
-            piece = fieldOf(body, value, name, child)
+            piece = readLate(body, fieldOf(body, value, name, child), child)
             if piece.kind == .Nothing
             {
                 let text = program.names.get(name)
@@ -409,7 +420,7 @@ private func unpack(body: *Body, pattern: NodeId, value: Operand, flags: u8)
         else if i < layout.fieldCount
         {
             let field = deref ref program.types.fields[layout.firstField + i]
-            piece = placeOfField(body, value, ref field)
+            piece = readLate(body, placeOfField(body, value, ref field), child)
         }
 
         if isSplit and lifetimeOf(program, piece.type) != .Zero
@@ -488,7 +499,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         for child in children
         {
             let isIgnored = tree.kindOf(child) == .AssignIgnore
-            targets.add(isIgnored ? Operand.nothing() : targetOf(body, child, isPlain))
+            targets.add(isIgnored ? Operand.nothing() : openSlot(body, targetOf(body, child, isPlain), child))
         }
 
         // A literal takes its type from the first place it is written in.
@@ -516,7 +527,8 @@ func lowerAssignment(body: *Body, node: NodeId)
 
     var target = Operand.nothing()
     let isPart = tree.kindOf(left) == .IndexListExpr or
-                 tree.kindOf(left) == .IndexExpr and tree.kindOf(tree.slot(left, 1)) != .RangeExpr
+                 tree.kindOf(left) == .IndexExpr and
+                 tree.kindOf(tree.slot(left, 1)) != .RangeExpr
     if isPart
     {
         let value = evaluateIndexed(body, left)
@@ -542,7 +554,7 @@ func lowerAssignment(body: *Body, node: NodeId)
     }
     else
     {
-        target = targetOf(body, left, isPlain)
+        target = openSlot(body, targetOf(body, left, isPlain), left, tree.kindOf(right) == .NullLiteral)
     }
 
     if target.isError()
@@ -608,7 +620,7 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
 // Stores a value in the place an expression names.
 private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId)
 {
-    let target = targetOf(body, node)
+    let target = openSlot(body, targetOf(body, node), node)
     if not target.isError()
     {
         write(body, target, value, node, valueNode)
@@ -629,7 +641,9 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
         markAssigned(body, pathOf(body, node))
     }
 
-    if not value.isError() and isPresent(body, value) and body.program.types.allowsNull(target.type)
+    if not value.isError() and
+       isPresent(body, value) and
+       (target.flags & .Late or body.program.types.allowsNull(target.type))
     {
         addFact(body, node)
     }
@@ -638,7 +652,9 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
 func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
     let result = convert(body, value, target.type, valueNode)
-    if target.kind == .Place and not result.isError() and lifetimeOf(body.program, target.type) != .Zero
+    if target.kind == .Place and
+       not result.isError() and
+       lifetimeOf(body.program, target.type) != .Zero
     {
         assignOwned(body, target, result, node, valueNode, isDropped)
         return
@@ -663,7 +679,7 @@ func evaluateTarget(body: *Body, node: NodeId)->Operand
     let local = tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0_u32
     if local == 0 or not body.locals[local - 1].isUnset
     {
-        return evaluatePlace(body, node)
+        return evaluateSlot(body, node)
     }
 
     let value = useLocal(body, local)

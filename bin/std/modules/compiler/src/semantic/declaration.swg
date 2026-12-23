@@ -479,7 +479,7 @@ private func collectVariable(program: *Program, item: Symbol, token: TokenId)
 {
     let node  = program.treeOf(item.unit).node(item.node)
     var added = item
-    if node.modifiers & (NodeModifier.StoreLate | NodeModifier.StoreTls) != 0
+    if node.modifiers & NodeModifier.StoreTls != 0
     {
         program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this storage"})
     }
@@ -951,6 +951,30 @@ private func reportCycle(program: *Program, id: SymbolId)
     program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
 }
 
+// Returns whether a declaration can be `late`: its type needs a null address to tell that it has no value.
+private func acceptsLate(body: *Body, type: TypeId, typeNode, init: NodeId)->bool
+{
+    if init != 0
+    {
+        body.report(.SemaErrLateWithInitializer, init)
+        return false
+    }
+
+    if type == Native.Invalid
+    {
+        return false
+    }
+
+    let record = body.typeOf(type)
+    if record.flags & .Maybe or not TypeTable.acceptsMaybe(record.kind)
+    {
+        body.report(.SemaErrLateBadType, typeNode, {"type", body.program.typeName(type)})
+        return false
+    }
+
+    return true
+}
+
 private func resolveVariable(program: *Program, id: SymbolId)
 {
     let symbol   = deref ref program.symbols[id]
@@ -1002,6 +1026,14 @@ private func resolveVariable(program: *Program, id: SymbolId)
     completeType(program, type)
     let record = deref program.types.get(type)
     let offset = program.addData(record.size, record.align)
+    let isLate = tree.node(symbol.node).modifiers & NodeModifier.StoreLate != 0 and acceptsLate(ref body, type, typeNode, init)
+    if isLate
+    {
+        program.symbols[id].type  = type
+        program.symbols[id].value = {kind: .Place, flags: .Mutable | .Late, type: program.types.withFlags(type, .Maybe), bits: offset}
+        return
+    }
+
     if not value.isError()
     {
         body.storeData(offset, value)
@@ -1155,9 +1187,10 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             field.init    = tree.slot(child, 2)
             body.openNode = field.init != 0 ? typeNode : 0
             field.type    = typeNode != 0 ? resolveType(body, typeNode) : Native.Invalid
-            if tree.node(child).modifiers != 0
+            field.isLate  = tree.node(child).modifiers & NodeModifier.StoreLate != 0
+            if tree.node(child).modifiers & NodeModifier.StoreTls != 0
             {
-                discard body.unsupported(child, "a 'late' field")
+                discard body.unsupported(child, "this storage")
             }
 
             if field.type != Native.Invalid and program.types.get(field.type).count == OpenCount
@@ -1178,6 +1211,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             }
 
             completeType(program, field.type)
+            field.isLate = field.isLate and acceptsLate(body, field.type, typeNode, field.init)
             if isSingle
             {
                 field.token = tree.slot(child, 0)
@@ -1366,6 +1400,7 @@ private func resolveEnum(program: *Program, index: u32)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)
     var underlying = layout.isFlags ? Native.U32 : Native.S32
+    var isRefused  = false
     if typeNode != 0
     {
         underlying = resolveType(ref body, typeNode)
@@ -1386,6 +1421,7 @@ private func resolveEnum(program: *Program, index: u32)
                            typeNode,
                            {"type", program.typeName(underlying)},
                            {"what", "an enum of strings"})
+            isRefused  = true
             underlying = Native.S32
         }
     }
@@ -1405,7 +1441,7 @@ private func resolveEnum(program: *Program, index: u32)
     let children = tree.childList(tree.child(symbol.node, Slot.EnumDecl.Body), Slot.EnumBody.Children)
     var members: Array!{EnumMember}
     var next     = Operand.constant(underlying, layout.isFlags ? 1 : 0)
-    if children.count == 0
+    if children.count == 0 and not isRefused
     {
         program.reportToken(symbol.unit, .SemaErrEmptyEnum, symbol.token)
     }
@@ -1598,6 +1634,11 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
 
         case .SingleVarDecl, .MultiVarDecl:
             var typeNode = tree.slot(child, 1)
+            if tree.node(child).modifiers & NodeModifier.StoreLate != 0
+            {
+                body.report(.SemaErrLateNotField, typeNode != 0 ? typeNode : child)
+            }
+
             if tree.kindOf(typeNode) == .MoveRefType
             {
                 param.isMove = true
@@ -1614,6 +1655,10 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             else if typeNode != 0
             {
                 param.type = resolveType(body, typeNode)
+            }
+            else if isCallerLocation(program, body.unit, param.init)
+            {
+                param.type = locationType(program)
             }
             else if param.init != 0
             {

@@ -25,19 +25,20 @@ enum OperandKind: u8
 enum OperandFlags: u16
 {
     Zero      = 0x00
-    Mutable   = 0x01     // Can be assigned
-    Variable  = 0x02     // `first` belongs to a variable, which can change later
-    Suffixed  = 0x04     // Integer constant typed by a suffix, which never adapts
-    Let       = 0x08     // Read-only because it was declared with `let`
-    Constant  = 0x10     // Read-only because it was declared with `const`
-    Parameter = 0x20     // Read-only because it is a parameter
-    Temporary = 0x40     // Lives in storage that nothing else refers to
-    Checked   = 0x80     // `maybe` value proven not to be null here
-    Owned     = 0x100    // Built by the current statement, which ends it unless something takes it
-    Moved     = 0x200    // Named by `#move`: what uses it takes its content
-    Relocated = 0x400    // Named by `#relocate`, whose place is then forgotten
-    Loose     = 0x800    // Destination that a call which fails can leave unfinished
-    Guarded   = 0x2000   // Field that only the code of its type can write
+    Mutable   = 0x01       // Can be assigned
+    Variable  = 0x02       // `first` belongs to a variable, which can change later
+    Suffixed  = 0x04       // Integer constant typed by a suffix, which never adapts
+    Let       = 0x08       // Read-only because it was declared with `let`
+    Constant  = 0x10       // Read-only because it was declared with `const`
+    Parameter = 0x20       // Read-only because it is a parameter
+    Temporary = 0x40       // Lives in storage that nothing else refers to
+    Checked   = 0x80       // `maybe` value proven not to be null here
+    Owned     = 0x100      // Built by the current statement, which ends it unless something takes it
+    Moved     = 0x200      // Named by `#move`: what uses it takes its content
+    Relocated = 0x400      // Named by `#relocate`, whose place is then forgotten
+    Loose     = 0x800      // Destination that a call which fails can leave unfinished
+    Late      = 0x1000     // Place of a `late` value, typed as `maybe` until something reads it
+    Guarded   = 0x2000     // Field that only the code of its type can write
 }
 
 // Holds the result of an expression.

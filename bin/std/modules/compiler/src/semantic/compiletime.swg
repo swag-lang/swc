@@ -592,7 +592,7 @@ impl ResultReader
         case .Interface:
             return .readAddress(.word(source), target) and .readAddress(.word(source + 8), target + 8)
 
-        case .Function, .Pointer, .BlockPointer:
+        case .Function, .Pointer, .BlockPointer, .CString:
             return .readAddress(.word(source), target)
 
         default:

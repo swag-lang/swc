@@ -130,7 +130,16 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .ErrorManagementStmt:
         lowerGuarded(body, node)
 
-    case .CompilerFunc, .CompilerRunBlock, .UnionDecl,
+    case .CompilerFunc:
+        if body.operatorOf(node) != .CompilerRun
+        {
+            discard body.unsupported(node, "this statement")
+            return
+        }
+
+        collectRun(body, node)
+
+    case .UnionDecl,
          .ParallelForStmt, .CompilerSwitch, .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
@@ -394,6 +403,39 @@ func blockSymbol(body: *Body)->SymbolId
     }
 
     return body.parent
+}
+
+// Declares a `#run` statement, which runs once, before the program and not where it is written.
+private func collectRun(body: *Body, node: NodeId)
+{
+    let program = body.program
+    for ref info in program.functions
+    {
+        if info.kind == .Run and
+           info.node == node and
+           info.unit == body.unit and
+           body.function != NoValue
+        {
+            let owner = program.symbols[info.container]
+            if owner.kind == .Block and owner.value.count == body.function
+            {
+                // The code around is written more than once, such as the body of a `defer`.
+                return
+            }
+        }
+    }
+
+    let parent = blockSymbol(body)
+    captureNames(body, node, parent)
+    discard addFunction(program, {
+        kind: .Run,
+        signatureState: .Done,
+        container: parent,
+        unit: body.unit,
+        node: node,
+        before: node,
+        returnType: Native.Void,
+        attributes: {checks: body.checks, warnings: body.warnings}})
 }
 
 private func lowerStaticIf(body: *Body, node: NodeId)

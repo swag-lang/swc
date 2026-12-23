@@ -63,7 +63,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
 {
     let program = body.program
     let types   = ref program.types
-    let value   = evaluatePlace(body, operand)
+    let value   = openSlot(body, evaluateSlot(body, operand), operand)
     if value.isError()
     {
         return value
@@ -932,13 +932,16 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
         return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
     }
 
-    let left = evaluate(body, leftNode)
+    // Whether a `late` value was given can be asked without reading it.
+    let left = tree.kindOf(rightNode) == .NullLiteral ? evaluateSlot(body, leftNode, false) : evaluate(body, leftNode)
     if left.isError() and tree.kindOf(rightNode) == .AutoMemberAccessExpr
     {
         return left
     }
 
-    let right = evaluate(body, rightNode, left.isValue() ? left.type : 0)
+    let right = tree.kindOf(leftNode) == .NullLiteral
+                ? evaluateSlot(body, rightNode, false)
+                : evaluate(body, rightNode, left.isValue() ? left.type : 0)
     return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
 }
 
@@ -1131,6 +1134,12 @@ private func canCompareContent(body: *Body, left, right: TypeId)->bool
     if isFirst and isSecond
     {
         return hasSameFields(body, left, right)
+    }
+
+    // A string has the content of a slice of bytes.
+    if a.kind == .String and b.kind == .Slice or a.kind == .Slice and b.kind == .String
+    {
+        return (a.kind == .String ? b : a).element == Native.U8
     }
 
     return a.kind == b.kind and
@@ -1579,6 +1588,11 @@ func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
     let isPointer = TypeTable.isAddress(kind)
     if (isPointer or TypeTable.isPair(kind)) and not program.types.allowsNull(value.type)
     {
+        if isLateSlot(body, node)
+        {
+            return body.reject(.SemaErrBoolTestLateSlot, node, {"type", name})
+        }
+
         if isPointer
         {
             return body.reject(.SemaErrBoolTestNotNullable, node, {"type", name})

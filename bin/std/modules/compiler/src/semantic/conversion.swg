@@ -43,6 +43,7 @@ enum CastStep: u8
     ArrayToSlice       // Array to a view of its elements
     ArrayToPointer     // Array to the address of its first element
     PairToPointer      // String or slice to the address of its data
+    CStringToPair      // Address of bytes that a zero ends to a string or a slice
     ToAddress          // Struct to its address
     FromAddress        // Address of a struct or of an array to what it holds
     ToBase             // Address of a struct to the address of what it lends with `using`
@@ -183,6 +184,9 @@ func planCast(program: *const Program, value: Operand, target: TypeId, context: 
 
     case .Pointer, .BlockPointer:
         return planToPointer(program, value, target, context)
+
+    case .CString:
+        return planToCString(program, value, target, context)
 
     case .Function:
         let isOpaque = (source.kind == .Pointer or source.kind == .BlockPointer) and source.element == Native.Void
@@ -412,6 +416,11 @@ private func planToString(program: *const Program, source: TypeId, explicit: boo
         return plan(.Retype)
     }
 
+    if record.kind == .CString
+    {
+        return explicit ? plan(.CStringToPair) : refuse()
+    }
+
     if record.element == Native.U8
     {
         if record.kind == .Slice and explicit
@@ -463,6 +472,39 @@ private func planToSlice(program: *const Program, value: Operand, target: TypeId
 
         let size = program.types.sizeOf(result.element)
         return size != 0 and source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
+
+    case .CString:
+        if not explicit or result.element != Native.U8
+        {
+            return refuse()
+        }
+
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.CStringToPair)
+
+    default:
+        return refuse()
+    }
+}
+
+// A pointer to bytes and an array of bytes become a `cstring`, which their content is trusted to be.
+private func planToCString(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let source     = program.types.get(value.type)
+    let result     = program.types.get(target)
+    let isWritable = not (result.flags & .Const) and not context.unconst
+    if source.element != Native.U8
+    {
+        return refuse()
+    }
+
+    switch source.kind
+    {
+    case .Pointer, .BlockPointer, .CString:
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+
+    case .Array:
+        let isReadOnly = source.flags & .Const or not value.lendsElements()
+        return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
 
     default:
         return refuse()
@@ -1102,6 +1144,10 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
                ? Operand.data(target, value.bits)
                : Operand.value(target, body.pair(value).first)
 
+    case .CStringToPair:
+        let view = viewCString(body, value, 0)
+        return {kind: view.kind, type: target, first: view.first, second: view.second, bits: view.bits, count: view.count}
+
     case .ToAddress:
         return value.kind == .Data
                ? Operand.data(target, value.bits)
@@ -1221,7 +1267,7 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
         }
 
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
-        var item    = placeOfField(body, value, ref other)
+        var item    = readLate(body, placeOfField(body, value, ref other), 0)
         item.flags |= isSplit and lifetimeOf(program, item.type) != .Zero ? .Owned : .Zero
         let piece = convert(body, item, field.type, node, context)
         if piece.isError()

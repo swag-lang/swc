@@ -143,6 +143,12 @@ func lowerFor(body: *Body, node: NodeId)
     }
 
     let kind = body.kindOf(value.type)
+    if kind == .CString
+    {
+        lowerElements(body, node, names, viewCString(body, value, what))
+        return
+    }
+
     if kind == .Array or kind == .Slice or kind == .String or kind == .Variadic
     {
         // A value that is null has no element.

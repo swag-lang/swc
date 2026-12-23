@@ -330,7 +330,7 @@ func implementationOf(body: *Body, subject: Operand, name: NameId)->Operand
         let field = deref ref program.types.fields[layout.firstField + i]
         if field.isUsing and program.types.kindOf(field.type) == .Struct
         {
-            let inner = subject.kind == .Type ? Operand.typeName(field.type) : placeOfField(body, subject, ref field)
+            let inner = subject.kind == .Type ? Operand.typeName(field.type) : readLate(body, placeOfField(body, subject, ref field), 0)
             let found = implementationOf(body, inner, name)
             if found.kind != .Nothing
             {

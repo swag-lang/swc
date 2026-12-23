@@ -44,6 +44,11 @@ func resolveType(body: *Body, node: NodeId)->TypeId
             return infoPointer(body.program)
         }
 
+        if word == cast(u32, cast(u8, TokenKind.TypeCString))
+        {
+            return types.byteText()
+        }
+
         for ref known in BuiltinNames
         {
             if cast(u32, cast(u8, known.kind)) == word
@@ -175,7 +180,11 @@ private func resolveQualified(body: *Body, node: NodeId)->TypeId
         return inner
     }
 
-    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice or TypeTable.isDynamic(kind)
+    let isView = kind == .Pointer or
+                 kind == .BlockPointer or
+                 kind == .CString or
+                 kind == .Slice or
+                 TypeTable.isDynamic(kind)
     if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
     {
         return types.withFlags(inner, isConst ? .Const : .Maybe)

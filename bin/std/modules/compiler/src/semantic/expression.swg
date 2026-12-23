@@ -44,20 +44,14 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 
         return evaluate(body, tree.slot(node, 0), expected)
 
-    case .Identifier:
-        return evaluateName(body, node)
-
-    case .MemberAccessExpr:
-        return evaluateMember(body, node)
+    case .Identifier, .MemberAccessExpr, .AutoMemberAccessExpr:
+        return evaluateNamed(body, node, expected)
 
     case .OptionalChainExpr:
         return evaluateChain(body, node, 0, expected)
 
     case .GenericArgListExpr:
         return evaluateSpecialized(body, node)
-
-    case .AutoMemberAccessExpr:
-        return evaluateAutoMember(body, node, expected)
 
     case .BoolLiteral:
         return Operand.boolean(body.operatorOf(node) == .KwdTrue)
@@ -99,8 +93,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
         return evaluateIndex(body, node)
 
     case .CountOfExpr:
-        let value = evaluate(body, tree.child(node, Slot.CountOfExpr.Value))
-        return value.isError() ? value : countOf(body, value, node)
+        return evaluateCount(body, node)
 
     case .CallExpr:
         return evaluateCall(body, node, expected)
@@ -137,12 +130,40 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 
     case .BuiltinType, .NamedType, .QualifiedType, .ValuePointerType, .BlockPointerType,
          .SliceType, .ArrayType, .TupleType, .LambdaType, .CompilerTypeExpr, .AnonymousStructDecl:
-        let type = resolveType(body, node)
-        return type == Native.Invalid ? Operand.error() : Operand.typeName(type)
+        return evaluateTypeName(body, node)
 
     default:
         return body.unsupported(node, "this expression")
     }
+}
+
+// What follows is apart from [[Compiler.Semantic.evaluate]], whose frame has to stay small because it
+// calls itself at each level of an expression.
+
+private func evaluateNamed(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let kind  = body.tree().kindOf(node)
+    var value = Operand.nothing()
+    switch kind
+    {
+    case .Identifier:       value = evaluateName(body, node)
+    case .MemberAccessExpr: value = evaluateMember(body, node)
+    default: value = evaluateAutoMember(body, node, expected)
+    }
+
+    return readLate(body, value, node)
+}
+
+private func evaluateCount(body: *Body, node: NodeId)->Operand
+{
+    let value = evaluate(body, body.tree().child(node, Slot.CountOfExpr.Value))
+    return value.isError() ? value : countOf(body, value, node)
+}
+
+private func evaluateTypeName(body: *Body, node: NodeId)->Operand
+{
+    let type = resolveType(body, node)
+    return type == Native.Invalid ? Operand.error() : Operand.typeName(type)
 }
 
 // Checks an expression whose place matters more than its value, as before a dot.
@@ -305,7 +326,8 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
 func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
 {
     let local = ref body.locals[index - 1]
-    local.isUsed = true
+    local.isUsed  = true
+    local.isFresh = false
     if local.isOuter and node != 0
     {
         return rejectOuter(body, index, node)
@@ -386,7 +408,7 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
 
         body.locate(node)
         let address = body.builder.compute(.GlobalAddress, .I64, imm: symbol.value.bits)
-        return Operand.place(symbol.type, address, flags: symbol.value.flags)
+        return Operand.place(symbol.value.type, address, flags: symbol.value.flags)
 
     default:
         return Operand.error()
@@ -416,10 +438,11 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
        TypeTable.isAggregate(body.kindOf(body.locals[local - 1].value.type))
     {
         let value = memberOf(body, useLocal(body, local), name, node)
-        return requireAssigned(body, local, body.nameOf(name), node) ? value : Operand.error()
+        return value.flags & .Late or requireAssigned(body, local, body.nameOf(name), node) ? value : Operand.error()
     }
 
-    let left = evaluatePlace(body, subject)
+    let isFresh = local != 0 and body.locals[local - 1].isFresh
+    let left    = evaluatePlace(body, subject)
     if left.isError()
     {
         return left
@@ -430,7 +453,24 @@ private func evaluateMember(body: *Body, node: NodeId)->Operand
         return body.unsupported(name, "this member access")
     }
 
-    return memberOf(body, left, name, node)
+    let value = memberOf(body, left, name, node)
+    if not isFresh or not value.isValue()
+    {
+        return value
+    }
+
+    let known = ref body.locals[local - 1]
+    known.isFresh = true
+    if value.flags & .Late and
+       body.slotNode != node and
+       not body.isLooking and
+       known.jumpCount == body.jumps.count
+    {
+        let field = body.program.names.get(body.nameOf(name))
+        return body.reject(.SemaErrLateReadNeverSet, node, {"value", field}, {"sym", body.program.names.get(known.name)})
+    }
+
+    return value
 }
 
 // Evaluates the value before `?.`: the code that follows only runs when it is not null.
@@ -595,7 +635,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
     if text == "count"
     {
         let kind = body.kindOf(left.type)
-        if kind == .Array or TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
+        if kind == .Array or kind == .CString or TypeTable.isPair(kind) and not TypeTable.isDynamic(kind)
         {
             return countOf(body, left, node)
         }
@@ -614,7 +654,9 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
 
     if text == "buffer" and
        body.kindOf(left.type) != .Variadic and
-       (body.kindOf(left.type) == .Array or body.isPair(left.type))
+       (body.kindOf(left.type) == .Array or
+        body.kindOf(left.type) == .CString or
+        body.isPair(left.type))
     {
         return bufferOf(body, left, node)
     }
@@ -729,7 +771,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
                 continue
             }
 
-            let inner = followPointer(body, placeOfField(body, subject, ref field), node)
+            let inner = followPointer(body, readLate(body, placeOfField(body, subject, ref field), 0), node)
             let kind  = inner.isError() ? TypeKind.Invalid : body.kindOf(inner.type)
             if kind == .Struct or kind == .Record
             {
@@ -788,13 +830,17 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
         return Operand.error()
     }
 
+    let type = field.isLate ? body.program.types.withFlags(field.type, .Maybe) : field.type
+    let mark = field.isLate ? OperandFlags.Late : .Zero
     if subject.kind == .Data
     {
-        return partOf(subject, body.loadData(field.type, subject.bits + field.offset))
+        var part = partOf(subject, body.loadData(type, subject.bits + field.offset))
+        part.flags |= mark
+        return part
     }
 
     let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded)
-    return Operand.place(field.type, subject.first, subject.bits + field.offset, flags)
+    return Operand.place(type, subject.first, subject.bits + field.offset, flags | mark)
 }
 
 // Returns the member a type gives by name: an enum value, a constant or a function.
@@ -976,6 +1022,11 @@ func countOf(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let record = deref body.typeOf(value.type)
     let kind   = record.kind
+    if kind == .CString and value.isValue()
+    {
+        return countOf(body, viewCString(body, value, node), node)
+    }
+
     if value.kind == .Type
     {
         if kind == .Enum
@@ -1043,16 +1094,17 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
         return place.kind == .Data ? Operand.data(type, place.bits) : Operand.value(type, body.addressOf(place))
     }
 
+    let isText   = record.kind == .CString
     let isString = record.kind == .String
-    let element  = isString ? Native.U8 : TypeTable.isDynamic(record.kind) ? Native.Void : record.element
-    let isConst  = isString or record.flags & .Const
+    let element  = isString or isText ? Native.U8 : TypeTable.isDynamic(record.kind) ? Native.Void : record.element
+    let isConst  = isString or isText or record.flags & .Const
     let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (record.flags & .Maybe))
     if value.kind == .Data
     {
         return Operand.data(type, value.bits)
     }
 
-    return Operand.value(type, body.pair(value).first)
+    return Operand.value(type, isText ? body.scalar(value) : body.pair(value).first)
 }
 
 private func evaluateIndex(body: *Body, node: NodeId)->Operand
@@ -1155,10 +1207,34 @@ func strideOf(body: *Body, type: TypeId, node: NodeId)->u64
     return body.sizeOf(type)
 }
 
-// Returns one element of an array, a slice, a string or a block pointer.
-private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Operand
+// Returns the bytes of a `cstring`, whose number is counted. One that is null has none.
+func viewCString(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let program = body.program
+    let flags   = program.types.get(value.type).flags & .Const
+    let type    = program.types.sliceOf(Native.U8, flags)
+    if value.kind == .Data and flags != .Zero
+    {
+        let data  = ref program.module.data
+        var count = 0_u64
+        while value.bits + count < data.count and data[value.bits + count] != 0
+        {
+            count += 1
+        }
+
+        return Operand.data(type, value.bits, count)
+    }
+
+    let address = body.scalar(value)
+    let view    = Operand.value(program.types.blockPointerTo(Native.U8, .Const | .Maybe), address)
+    return Operand.value(type, address, body.scalar(callLibrary(body, "lengthOf", [view], node)))
+}
+
+// Returns one element of an array, a slice, a string or a block pointer.
+private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Operand
+{
+    let program = body.program
+    let value   = openCString(body, whole, node)
     let record  = deref body.typeOf(value.type)
     let index   = evaluateValue(body, indexNode, record.kind == .Array ? record.index : 0)
     if index.isError()
@@ -1168,11 +1244,15 @@ private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Op
 
     switch record.kind
     {
-    case .Array, .Slice, .String, .BlockPointer, .Variadic: break
+    case .Array, .Slice, .String, .BlockPointer, .CString, .Variadic:
+        break
+
     case .Pointer where record.flags & .Maybe and body.kindOf(record.element) == .Struct and not (value.flags & .Checked):
         break
 
-    case .Pointer: return body.reject(.SemaErrPointerArithmeticValuePtr, node, {"type", program.typeName(value.type)})
+    case .Pointer:
+        return body.reject(.SemaErrPointerArithmeticValuePtr, node, {"type", program.typeName(value.type)})
+
     default:
         let place = record.kind == .Struct ? body.tree().slot(node, 0) : node
         return body.reject(.SemaErrTypeNotIndexable, place, {"type", program.typeName(value.type)})
@@ -1299,14 +1379,22 @@ func indexValue(body: *Body, value: Operand, node: NodeId)->Operand
     return Operand.value(Native.U64, resize(body, body.scalar(value), kind, .I64))
 }
 
+// Returns the bytes of a `cstring` that is not null, and any other value as it is.
+private func openCString(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let record = body.typeOf(value.type)
+    let isOpen = not (record.flags & .Maybe) or value.flags & .Checked
+    return record.kind == .CString and isOpen ? viewCString(body, value, node) : value
+}
+
 private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 {
-    var value   = whole
+    var value   = openCString(body, whole, node)
     let program = body.program
     let types   = ref program.types
     let tree    = body.tree()
     let record  = deref types.get(value.type)
-    let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or record.kind == .BlockPointer
+    let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or record.kind == .BlockPointer or record.kind == .CString
     if not isValid
     {
         return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
@@ -1948,6 +2036,9 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     case .CompilerOffsetOf:
         return offsetOf(body, argument)
 
+    case .CompilerLocation:
+        return declarationLocation(body, argument)
+
     default:
         return body.unsupported(node, "this compiler instruction")
     }
@@ -2238,6 +2329,12 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
 
     case .CompilerFile:
         return program.stringOperand(program.units[body.unit].source.path.toString())
+
+    case .CompilerCurLocation:
+        return expressionLocation(body, node)
+
+    case .CompilerCallerLocation:
+        return body.reject(.SemaErrCallerLocationDefaultOnly, node)
 
     default:
         return body.unsupported(node, "this compiler word")

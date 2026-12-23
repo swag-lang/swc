@@ -335,7 +335,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     for i in layout.fieldCount
     {
         let field = deref ref program.types.fields[layout.firstField + i]
-        if not isGiven[i] and field.init == 0 and needsValue(body, field.type)
+        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
             let name = program.names.get(field.name)
             body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", typeName}, {"value", name})
@@ -357,7 +357,7 @@ func needsValue(body: *Body, type: TypeId)->bool
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = deref ref body.program.types.fields[i]
-            if field.init == 0 and needsValue(body, field.type)
+            if field.init == 0 and not field.isLate and needsValue(body, field.type)
             {
                 return true
             }

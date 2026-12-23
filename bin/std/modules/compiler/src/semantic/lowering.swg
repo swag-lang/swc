@@ -121,6 +121,11 @@ namespace Swag
         using base: BaseError
         errorID:    u64
     }
+    struct SourceCodeLocation
+    {
+        fileName, funcName: maybe string
+        lineStart, colStart, lineEnd, colEnd: u32
+    }
     struct Error
     {
         kind: u64
@@ -147,6 +152,12 @@ namespace Swag
             else { keepError(me, error) }
         }
         mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
+    }
+    func lengthOf(text: maybe [*] const u8)->u64
+    {
+        var count = 0_u64
+        if text != null { while text[count] != 0 { count += 1 } }
+        return count
     }
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
@@ -296,7 +307,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
-        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset, .View, .Hook, .Globals, .Compute, .Prototype: break
+
+        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset,
+             .View, .Hook, .Globals, .Compute, .Prototype:
+            break
         }
     }
 

@@ -308,3 +308,73 @@
         """1:26 sema_err_unknown_symbol: unknown name 'nope'"""
     expectMessages(source, expected)
 }
+
+// `#callerlocation` is the place of the call, whose function has a name even in a macro or a `#run`.
+#test
+{
+    let source =
+        """func at(loc = #callerlocation) { Swag.print(loc.funcName, " ", loc.lineStart, ":", loc.colStart, "-", loc.colEnd, " ") }
+           func pass(a, b: s32, loc = #callerlocation) { discard a; discard b; at(loc) }
+           namespace N { struct S { x: s32 }
+           impl S { mtd g() { at() } } }
+           #[Swag.Macro] func mac() { at() }
+           func outer() { func inner() { at() }
+             inner()
+             mac()
+           }
+           #main {
+             pass(1,
+                  2)
+             var s: N.S
+             s.g()
+             outer()
+             var own: Swag.SourceCodeLocation
+             own.funcName = "own"
+             at(own)
+           }"""
+    let expected = "#main 11:3-8 N.S.g 4:20-23 inner 6:31-34 mac 5:28-31 own 0:0-0 "
+    expectOutput(source, expected)
+}
+
+#test
+{
+    let source =
+        """const A = #curlocation
+           enum E { X
+            Y }
+           func f() {}
+           #assert(#curlocation.funcName == null or #curlocation.funcName == "")
+           #main { var v = 1
+            v += 1
+            const Here = #curlocation
+            let words = [#location(v).lineStart, #location(A).lineStart, #location(f).lineStart, #location(E).lineStart, #location(E.Y).lineStart, Here.lineStart]
+            for word in words { Swag.print(word, " ") }
+            Swag.print(A.colStart, " ", A.fileName, " ", #location(f).funcName) }"""
+    expectOutput(source, "6 1 4 2 3 8 11 test.swg f")
+}
+
+#test
+{
+    let source =
+        """const A = #callerlocation
+           func f(x: s32 = #callerlocation) { discard x }
+           const B = #location(1 + 2)"""
+    let expected =
+        """1:11 sema_err_caller_location_default_only: '#callerlocation' can only be used as the direct default value of a function parameter
+           3:21 sema_err_invalid_location: '#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name
+           2:17 sema_err_cannot_cast: cannot cast from 'SourceCodeLocation' to 's32'"""
+    expectMessages(source, expected)
+}
+
+// A `#run` inside a function only sees what is known.
+#test
+{
+    let source =
+        """#main { var v = 1
+            v += 1
+            #run { Swag.assert(v == 2) } }"""
+    let expected =
+        """3:21 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'v'; [help] use a closure expression if you need to capture outer locals
+           1:13 sema_note_capture_source_declared_here: outer-scope variable 'v' is declared here"""
+    expectMessages(source, expected)
+}

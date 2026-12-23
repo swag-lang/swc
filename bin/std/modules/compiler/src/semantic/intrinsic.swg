@@ -80,13 +80,13 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         return lowerAtomic(body, kind, node, list, ref values)
 
     case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, ref values)
-    case .KindOf:  return lowerKindOf(body, values[0], list[0])
-    case .MakeAny: return lowerMakeAny(body, values[0], values[1], list[0], list[1])
-    case .MakeInterface:            return lowerMakeInterface(body, values[0], values[1], values[2], list)
-    case .TableOf:                  return lowerTableOf(body, node, list, ref values)
-    case .TypeCmp: return lowerTypeCmp(body, node, list, ref values)
-    case .MulWide: return lowerMulWide(body, node, list, ref values)
-    default:       return body.unsupported(node, "this intrinsic")
+    case .KindOf:        return lowerKindOf(body, values[0], list[0])
+    case .MakeAny:       return lowerMakeAny(body, values[0], values[1], list[0], list[1])
+    case .MakeInterface: return lowerMakeInterface(body, values[0], values[1], values[2], list)
+    case .TableOf:       return lowerTableOf(body, node, list, ref values)
+    case .TypeCmp:       return lowerTypeCmp(body, node, list, ref values)
+    case .MulWide:       return lowerMulWide(body, node, list, ref values)
+    default:             return body.unsupported(node, "this intrinsic")
     }
 }
 
@@ -767,6 +767,6 @@ private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return count
     }
 
-    let type = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.flags & .Const)
+    let type = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.kind == .CString ? .Const : record.flags & .Const)
     return Operand.value(type, body.scalar(values[0]), body.scalar(count))
 }

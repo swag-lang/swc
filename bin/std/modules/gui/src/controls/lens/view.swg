@@ -1690,7 +1690,7 @@ private impl View
                 y += height
                 if not entry.about.isEmpty() and not entry.paint and not .isConsoleRow(entry)
                 {
-                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureString(entry.title, .entryTitleFont(entry)).width)
+                    .aboutTitleWidth = Math.max(.aboutTitleWidth, Painter.measureStringSnapped(entry.title, .entryTitleFont(entry), deviceScale: .deviceScale()))
                 }
             }
 
@@ -2321,6 +2321,7 @@ private impl View
     {
         let metrics = .themeMetrics()
         let font    = .argumentFont()
+        let scale   = .deviceScale()
         let width   = .body().width - 2 * metrics.lens_TextInset
         var names:  f32
         var values: f32
@@ -2328,12 +2329,12 @@ private impl View
         {
             if entry.argument == .Value
             {
-                values = Math.max(values, Painter.measureString(entry.title, font).width)
+                values = Math.max(values, Painter.measureStringSnapped(entry.title, font, deviceScale: scale))
                 continue
             }
 
-            names  = Math.max(names, Painter.measureString(entry.title, font).width)
-            values = Math.max(values, Painter.measureString(entry.detail, font).width)
+            names  = Math.max(names, Painter.measureStringSnapped(entry.title, font, deviceScale: scale))
+            values = Math.max(values, Painter.measureStringSnapped(entry.detail, font, deviceScale: scale))
         }
 
         let value = Math.min(Math.ceil(names), width * 0.35) + metrics.hintLine_GroupGap
@@ -2375,13 +2376,13 @@ private impl View
         let room    = columns.about - columns.value - metrics.hintLine_GroupGap
         if entry.argument == .Value
         {
-            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room)
+            discard paintTextLine(painter, left + columns.value, centerY, entry.title, mono, colors.text, room, .deviceScale())
             return
         }
 
         let given = entry.argument == .Given
-        discard paintTextLine(painter, left, centerY, entry.title, mono, colors.arc, columns.value - metrics.hintLine_GroupGap)
-        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room)
+        discard paintTextLine(painter, left, centerY, entry.title, mono, colors.arc, columns.value - metrics.hintLine_GroupGap, .deviceScale())
+        discard paintTextLine(painter, left + columns.value, centerY, entry.detail, mono, given ? colors.text : colors.faintText, room, .deviceScale())
         for line, index in .argumentAbout(section, entry)
         {
             discard paintTextLine(painter, left + columns.about, centerY + cast(f32, index) * note.lineHeight, line, note.font, colors.softText)
@@ -2494,19 +2495,19 @@ private impl View
 
         painter.drawString(left, top, family, quiet, colors.faintText)
         painter.drawString(ownX, top, own, strong, ink)
-        painter.drawString(givenX, top, fitText(given, quiet, Math.max(trailing - givenX, 0)), quiet, ink)
+        painter.drawString(givenX, top, Painter.elideString(given, quiet, Math.max(trailing - givenX, 0), .deviceScale()), quiet, ink)
         painter.popClippingRect()
         if not entry.signature.isEmpty()
         {
             let start = givenX + Painter.measureString(given, quiet).width + metrics.hintLine_KeyGap
             if start < trailing
             {
-                let signature = fitText(entry.signature, quiet, trailing - start)
+                let signature = Painter.elideString(entry.signature, quiet, trailing - start, .deviceScale())
                 painter.drawString(start, top, signature, quiet, entry.disabled and (entry.declined or not section.page) ? colors.faintText : colors.arc)
             }
         }
 
-        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, reason.isEmpty() ? colors.softText : colors.caution, right - left)
+        discard paintTextLine(painter, left, rect.vertCenter() + half, about, small, reason.isEmpty() ? colors.softText : colors.caution, right - left, .deviceScale())
     }
 
     mtd paintSectionRow(painter: *Painter, rect: Math.Rectangle, section: *Section)
@@ -2531,7 +2532,7 @@ private impl View
         {
             // The console sets its groups apart by color: its rows are all text of the same kind.
             let font = .theme().createDefaultFont(metrics.sectionLabel_FontSize + 1, .SemiBold)
-            discard paintTextLine(painter, band.x, band.vertCenter(), label, font, .themeColors().arc, band.width)
+            discard paintTextLine(painter, band.x, band.vertCenter(), label, font, .themeColors().arc, band.width, .deviceScale())
             return
         }
 
@@ -2614,7 +2615,7 @@ private impl View
 
             let font   = .theme().createDefaultFont(metrics.defaultFontSize - 1)
             let x      = combo.position.right() + metrics.iconText_Margin
-            let fitted = fitText(entry.title, font, rect.right() - metrics.lens_TextInset - x)
+            let fitted = Painter.elideString(entry.title, font, rect.right() - metrics.lens_TextInset - x, .deviceScale())
             discard paintTextLine(painter, x, rect.vertCenter(), fitted, font, .themeColors().softText)
             return
         }
@@ -2845,12 +2846,12 @@ private impl View
                 painter.pushClippingRect(Math.Rectangle{column, rect.y, width, rect.height})
                 if entry.pathDetail
                 {
-                    let path = Painter.elideStringMiddle(entry.detail, font, width)
+                    let path = Painter.elideStringMiddle(entry.detail, font, width, .deviceScale())
                     discard paintTextLine(painter, column, centerY, path, font, colors.faintText)
                 }
                 else
                 {
-                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width)
+                    discard paintTextLine(painter, column, centerY, entry.detail, font, colors.faintText, width, .deviceScale())
                 }
 
                 painter.popClippingRect()
@@ -2883,18 +2884,21 @@ private impl View
             var spanTextBytes = original.count
             var fitted:  String
             var matches: Match
-            if entry.pathDetail and Painter.measureString(original, font).width > titleRoom
+
+            // Measured as the words are drawn, each letter snapped to the pixels of the screen.
+            let scale = .deviceScale()
+            if entry.pathDetail and Painter.measureStringSnapped(original, font, deviceScale: scale) > titleRoom
             {
-                fitted        = Painter.elideStringMiddle(original, font, titleRoom)
+                fitted        = Painter.elideStringMiddle(original, font, titleRoom, scale)
                 title         = fitted
                 matches       = match(.results.folded, title)
                 spans         = matches.spans.toSlice()
                 matchedBytes  = title.count
                 spanTextBytes = title.count
             }
-            else if showAbout and .aboutTitleWidth > titleRoom
+            else
             {
-                fitted = fitText(original, font, titleRoom)
+                fitted = Painter.elideString(original, font, titleRoom, scale)
                 title  = fitted.toString()
                 if title != original
                 {
@@ -2904,8 +2908,6 @@ private impl View
 
             for span in spans where span.start < matchedBytes and span.count <= spanTextBytes - span.start
             {
-                // Measured as the words are drawn, each letter snapped to the pixels of the screen.
-                let scale  = .deviceScale()
                 let before = Painter.measureStringSnapped(title[until span.start], font, deviceScale: scale)
                 let after  = Painter.measureStringSnapped(title[until Math.min(span.start + span.count, matchedBytes)], font, deviceScale: scale)
                 painter.fillRect(Math.Rectangle{titleLeft + before, top, after - before, font.height}, mark)
@@ -2918,7 +2920,7 @@ private impl View
 
         if showAbout
         {
-            let fitted = fitText(entry.about, small, aboutRoom)
+            let fitted = Painter.elideString(entry.about, small, aboutRoom, .deviceScale())
             discard paintTextLine(painter, aboutLeft, centerY, fitted, small, colors.faintText)
         }
     }
@@ -3106,37 +3108,6 @@ private func wrapText(text: string, font: *Font, width: f32)->Array!{string}
     }
 
     return result
-}
-
-// Returns `text` cut short, and ended by an ellipsis, so that it fits in `width` set in `font`.
-private func fitText(text: string, font: *Font, width: f32)->String
-{
-    var result = String.from(text)
-    if Painter.measureString(text, font).width <= width
-    {
-        return result
-    }
-
-    var count = text.count
-    while count > 0
-    {
-        count -= 1
-
-        // Cut between whole characters.
-        if (text[count] & 0xC0) == 0x80
-        {
-            continue
-        }
-
-        var candidate = String.from(Swag.makeString(text.buffer, count))
-        candidate.append("…")
-        if Painter.measureString(candidate.toString(), font).width <= width
-        {
-            return candidate
-        }
-    }
-
-    return String{}
 }
 
 private const LensCloseKey = "Esc"

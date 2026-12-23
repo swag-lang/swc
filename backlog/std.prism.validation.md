@@ -325,3 +325,14 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   `#[Swag.StrictFloat]`, `swc` may join a product and a sum in one build and not in the other.
 - Next: build the simplification of `graph.lod.swg` with strict floats on both systems and compare the numbers.
 - Done when: the Windows build passes the shared goldens and `viewer.font.glyph.paper.windows.png` is gone.
+
+### std.prism.validation.013 — Make Windows and Linux agree on the last four CPU goldens
+
+- Evidence: 77adeab167 removed the Windows references of the CPU goldens. On 2026-12-23, four cases still
+  gave, byte for byte, the Windows reference that was removed: `graph/lod.clusters`,
+  `cpu/materials/msaa4`, `cpu/temporal/upscale-30` and `cpu/lights/sky-noon`. They have it again.
+- Evidence: the images differ by one level on one pixel. `graph/lod.clusters` compiles no shader and draws
+  5 clusters where Linux draws 4 at distance 0.12, so the cause is not only in the shader compiler.
+- Next: compare the clusters that `lodHierarchy` builds on each host, and find the first operation whose
+  bits differ.
+- Done when: the four cases share one reference and `windowsGoldenName` is gone.

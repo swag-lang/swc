@@ -548,7 +548,7 @@ internal impl Renderer
             return false
         }
 
-        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware)
+        try .tracedReflections.prepare(.device, .settings.tracedReflections, .settings.screenSpace, width, height, hardware, .deferredPipelines != null)
         return true
     }
 

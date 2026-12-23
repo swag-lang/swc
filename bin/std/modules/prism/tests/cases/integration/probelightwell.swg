@@ -3,7 +3,7 @@
 using Core, Core.Math
 
 // Probes above the roof must not light the ceiling. Opening the well still lights the room.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

@@ -105,16 +105,10 @@ struct Optimizer
     targets:  Array!{u32}
 }
 
-// Optimizes `module` in place. The result does not depend on the number of threads.
-func optimize(module: *ShaderModule, level: OptimizationLevel)
-{
-    var optimizer: Optimizer
-    optimizer.run(module, level)
-}
-
 impl Optimizer
 {
-    // Optimizes `module` in place, reusing the storage of the previous call.
+    // Optimizes `module` in place, reusing the storage of the previous call. The result does not
+    // depend on the number of threads.
     mtd run(module: *ShaderModule, level: OptimizationLevel)
     {
         if level == .None or not module.functionCount

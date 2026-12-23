@@ -77,7 +77,7 @@ func budgetedCube()->Prism.Scene
 #test
 {
     const Budget = 128 * MiB
-    let device = expect Prism.VulkanDevice.open({validation: true, memoryBudget: Budget})
+    let device = openTestDevice({validation: true, memoryBudget: Budget})
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     let target = expect gpu.createTarget({width: 64, height: 64})

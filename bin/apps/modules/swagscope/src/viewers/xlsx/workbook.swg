@@ -701,8 +701,9 @@ private impl WorksheetReader
 
         // The other readers look only at what surrounds the rows, which can be most of the part.
         let range  = try appendSheet(ref sheet, content, ref .shared, ref .formats, .budget, ref defaults, ref book.richText)
-        var source = String.from(content[0 until range.first])
-        source += content[range.end to]
+        let text   = content.toString()
+        var source = String.from(text[0 until range.first])
+        source += text[range.end until text.count]
         reference.drawingId = range.drawingId
         if not sheet.chartSheet
         {

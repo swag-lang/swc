@@ -46,7 +46,7 @@ private const Bc1MaxChannelError = 32_u8
 impl TextureCook
 {
     // Raw packs keep each upload range contiguous so a cache hit can read straight into its upload buffer.
-    const LayoutVersion = 4_u32
+    const LayoutVersion = 5_u32
 
     // Name of the resource of a cooked texture in its pack.
     const Resource = "texture"
@@ -143,8 +143,11 @@ impl TextureCook
 
     // Cooks the levels of `image`: halved down to one texel, then encoded.
     //
-    // A cook whose `context` is cancelled stops before its next level and returns none.
-    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null)->CookedLevels fail
+    // `blocks` holds level zero as the file of `image` stores it, for a file of GPU blocks: a cook
+    // to their format keeps them, which adds no error, and filters the smaller levels from the
+    // decoded texels. A cook whose `context` is cancelled stops before its next level and returns
+    // none.
+    mtd const cook(image: Pixel.Image, encoder: maybe *VulkanBc7Encoder = null, context: maybe *const Streaming.DecodeContext = null, blocks: maybe *const Pixel.CompressedTextureSource = null)->CookedLevels fail
     {
         if context and context.isCancelled()
         {
@@ -159,9 +162,11 @@ impl TextureCook
             level     = ref converted
         }
 
-        if .candidate == .Bc1 and opaqueRgba(level) and (try previewBc1(level))
+        if .candidate == .Bc1 and
+           opaqueRgba(level) and
+           (storedLevel(blocks, .Bc1) or (try previewBc1(level)))
         {
-            var bc1 = try .cookLevels(level, .Bc1, null, context)
+            var bc1 = try .cookLevels(level, .Bc1, null, context, blocks)
             if bc1.levels.count
             {
                 return #move bc1
@@ -169,13 +174,13 @@ impl TextureCook
         }
 
         let format = .candidate == .Bc5 ? TextureFormat.Bc5 : .format
-        return try .cookLevels(level, format, encoder, context)
+        return try .cookLevels(level, format, encoder, context, blocks)
     }
 
     // Cooks one format for the entire chain. A BC1 attempt that exceeds the error limit
     // returns no levels, so even the coarsest level uses the fallback. A cancelled cook returns none
     // either.
-    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext)->CookedLevels fail
+    private mtd const cookLevels(source: *const Pixel.Image, format: TextureFormat, encoder: maybe *VulkanBc7Encoder, context: maybe *const Streaming.DecodeContext, blocks: maybe *const Pixel.CompressedTextureSource)->CookedLevels fail
     {
         var result: #returntype
         result.format = format
@@ -216,15 +221,23 @@ impl TextureCook
             }
 
             var bytes: Array!{u8}
+            if index == 0
+            {
+                bytes = storedPlanes(blocks, format)
+            }
 
             // The fast encoder shares endpoint parity across RGBA and can cross a mask cutoff.
-            if encoder and format == .Bc7 and index == 0 and opaqueRgba(level)
+            if encoder and format == .Bc7 and index == 0 and bytes.isEmpty() and opaqueRgba(level)
             {
                 bytes = encoder.tryEncode(deref level)
                 result.vulkanBc7 = not bytes.isEmpty()
             }
 
-            if format == .Bc5
+            if not bytes.isEmpty()
+            {
+                // Stored by the file, or encoded on the GPU.
+            }
+            else if format == .Bc5
             {
                 bytes = try Pixel.CompressedTextureSource.encodeNormalPlanes(deref level)
             }
@@ -241,10 +254,10 @@ impl TextureCook
 
                 bytes.add(encoded.texture.data())
             }
-            else if bytes.isEmpty()
+            else
             {
-                let blocks = try encodeCookedBlocks(level, format)
-                bytes.add(blocks.data())
+                let encoded = try encodeCookedBlocks(level, format)
+                bytes.add(encoded.data())
             }
 
             result.levels.add(#move bytes)
@@ -291,6 +304,42 @@ impl TextureCook
         writer.addRaw(cast(u32, CookedSection.Texture), Resource, parts.toSlice(), Swag.makeSlice(cast([*] const u8, ref descriptor), #sizeof(CookedTextureDescriptor)), prefixParts: tailCount)
         return #move writer
     }
+}
+
+// Returns whether `blocks` holds a level in `format`, its top row of blocks first.
+private func storedLevel(blocks: maybe *const Pixel.CompressedTextureSource, format: TextureFormat)->bool
+    => blocks != null and blockFormatOf(blocks.format) == format and blocks.isTopDown()
+
+// Returns the planes of a cooked level that `blocks` holds as its file stores them, or none.
+//
+// A BC5 file has no Z and decodes to zero blue. Its Z plane is made of the zero blocks an encode
+// of that blue gives.
+private func storedPlanes(blocks: maybe *const Pixel.CompressedTextureSource, format: TextureFormat)->Array!{u8}
+{
+    var result: #returntype
+    if not storedLevel(blocks, format)
+    {
+        return result
+    }
+
+    let data = blocks!.data()
+    result.reserve(format == .Bc5 ? data.count / 2 * 3 : data.count)
+    result.add(data)
+    if format == .Bc5
+    {
+        result.resize(data.count / 2 * 3)
+    }
+
+    return result
+}
+
+// Returns the blocks of level zero of an image file that stores GPU blocks.
+func readStoredBlocks(file: [..] const u8)->Pixel.CompressedTextureSource fail
+{
+    let reader = try Pixel.ImageReader.decode("", file, {decodePixels: false, decodeMetadata: false})
+    var result = try reader.readCompressedTexture(0)
+    discard result.turnTopDown()
+    return #move result
 }
 
 private const CookRgbMask = cast(Simd.U8x16, [255_u8, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0, 255, 255, 255, 0])
@@ -561,8 +610,20 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
 func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->TextureFormat fail
 {
-    let image  = try Pixel.Image.decode(context.input)
-    let cooked = try cook.cook(image, encoder, context)
+    let image = try Pixel.Image.decode(context.input)
+    var stored: Pixel.CompressedTextureSource
+    var blocks: maybe *const Pixel.CompressedTextureSource
+    if Utf8.startsWith(context.input, "DDS ")
+    {
+        // A file of plain texels, or of a block format Pixel does not expose, is encoded from its image.
+        catch
+        {
+            stored = try readStoredBlocks(context.input)
+            blocks = ref stored
+        }
+    }
+
+    let cooked = try cook.cook(image, encoder, context, blocks)
     if context.isCancelled()
     {
         return cooked.format
@@ -653,7 +714,7 @@ internal impl ImageStreaming
 {
     // Requests what an image without levels reads first: the lookup of its cooked pack when it may
     // have one, its whole file otherwise.
-    mtd beginCooked(image: *StreamedImage)
+    mtd beginCooked(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
     {
         if not image.cook.enabled
         {
@@ -661,17 +722,17 @@ internal impl ImageStreaming
             return
         }
 
-        .requestCookLookup(image, false)
+        .requestCookLookup(image, false, stamps)
     }
 
     // Hashes the file unless the source index knows it, then looks for the selected pack.
-    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool)
+    mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool, stamps: maybe *Cook.SourceStamps = null)
     {
         image.stage   = .Header
         image.looking = true
         .loader.release(image.head)
         let recipe = image.cook.recipe(image.path, image.size, image.offset, vulkanBc7)
-        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture)
+        image.head = (unwrap .cache).requestLookup(ref .loader, .source, recipe, .headPriority(image), image.profileName, .Texture, stamps: stamps)
     }
 
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base

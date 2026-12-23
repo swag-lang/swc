@@ -554,6 +554,7 @@ internal impl MeshStreaming
             .byPrimitive[primitive] = NotStreamed
         }
 
+        var stamps: Cook.SourceStamps
         for index in firstStream until .meshes.count
         {
             let streamed = ref .meshes[index]
@@ -566,12 +567,12 @@ internal impl MeshStreaming
             }
 
             .active.add(cast(u32, index))
-            .begin(cast(u32, index))
+            .begin(cast(u32, index), ref stamps)
         }
     }
 
-    // Requests what a primitive reads first.
-    mtd begin(index: u32)
+    // Requests what a primitive reads first. `stamps` are those of a burst of such calls.
+    mtd begin(index: u32, stamps: maybe *Cook.SourceStamps = null)
     {
         let streamed = ref .meshes[index]
         if streamed.pack and not streamed.reopen and not streamed.packless
@@ -592,7 +593,7 @@ internal impl MeshStreaming
         streamed.looking   = true
         streamed.requested = .coarsePriority(streamed)
         .forget(streamed.head)
-        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName, .Mesh, includeDigests: true)
+        streamed.head = (unwrap .cache).requestLookup(ref .loader, .source, MeshCook.recipe(unwrap streamed.file, streamed.cook.paged), streamed.requested, streamed.profileName, .Mesh, includeDigests: true, stamps: stamps)
         .owners.add(streamed.head.id(), index)
     }
 

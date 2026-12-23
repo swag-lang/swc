@@ -66,6 +66,8 @@ struct PartitionedMacroblock
     quant: u32
 }
 
+alias Mpeg4Stream = ReorderedStream!{Decoder}
+
 // Decodes one MPEG-4 Part 2 elementary stream, one plane at a time.
 #[Swag.NoCopy]
 struct Decoder
@@ -105,11 +107,21 @@ impl Decoder
     // Reads the setup headers a container carries beside the stream.
     mtd configure(config: [..] const u8) fail
     {
+        if not config.count
+        {
+            fail InvalidFormatError{"MPEG-4 track has no decoder configuration"}
+        }
+
         discard try .readStartCodes(config, null)
         if not .layer.configured
         {
             fail InvalidFormatError{"MPEG-4 decoder configuration holds no video object layer"}
         }
+    }
+
+    mtd const layout()->PictureLayout
+    {
+        return {{cast(s32, .layer.width), cast(s32, .layer.height), .layer.sampleAspectWidth, .layer.sampleAspectHeight}, .layer.lowDelay}
     }
 
     // Walks the start codes of one byte run from `from`, reading what each introduces.

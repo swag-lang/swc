@@ -668,3 +668,290 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   Check whether the bootstrapped compiler carries the same rewrite.
 - Done when: the case checks every lane, fails without the fix and passes with it, and the SIMD
   tests still pass.
+
+### compiler.codegen.049 — Accept an integer literal cast to a pointer as a field default
+
+- Evidence: the program below ends with "internal compiler error: job 'CodeGen' returned an error
+  without a diagnostic".
+
+  ```swag
+  struct S { at: [*] u8 = cast([*] u8, 1_u64) }
+  #main { var s: S; Swag.assert(s.at == cast([*] u8, 1_u64)) }
+  ```
+
+- Next: find how the default value of the struct is materialized, and emit the address as plain data
+  without a relocation.
+- Done when: the program runs, and a native case covers it beside a null default.
+
+### compiler.codegen.050 — Copy a five-byte struct chosen by a conditional without writing past it
+
+- Evidence: this program prints `bad` with `-bc release` and `ok` with `-bc devmode`. `known` takes five
+  bytes, the release code copies eight, and the write reaches the saved return address.
+
+  ```swag
+  struct Five { a, b, c, d, e: bool }
+  struct Holder { mask: u16, isPlain: bool, isOn: bool }
+  #[Swag.NoInline]
+  func make(on, last: bool)->Five => {on, on, on, on, on or last}
+  impl Holder
+  {
+      #[Swag.NoInline]
+      mtd const get(last: bool)->Five
+      {
+          let known = .isPlain ? Five{false, false, false, false, last} : make(.isOn, last)
+          return {
+              a: known.a or .mask & 1,
+              b: known.b or .mask & 2,
+              c: known.c or .mask & 4,
+              d: known.d or .mask & 8,
+              e: known.e or .mask & 16}
+      }
+  }
+  #main
+  {
+      var h: Holder
+      h.isOn = true
+      let r = h.get(false)
+      Swag.print(r.a and r.e ? "ok\n" : "bad\n")
+  }
+  ```
+
+- Next: find the pass that widens the copy, and check the sizes 3, 5, 6 and 7 for both arms of a
+  conditional and for a returned struct.
+- Done when: the program prints `ok` in both configurations, and a native case covers each size.
+- Related: compiler.optimization.181
+
+### compiler.codegen.051 — Keep the width of an atomic addition whose result is converted
+
+- Evidence: `func f(p: *u8, v: u8)->u64 { return Swag.atomicAdd(p, v) }` also changes the byte after `p`.
+  With the bytes 250 and 1 and `v` equal to 10, the memory becomes 4 and 2 in place of 4 and 1, in devmode
+  and in release. The same function with a `u8` result is right.
+- Next: take the width of the memory access from the pointed type, not from the type that the result is
+  converted to. Check the other atomic intrinsics and the widths 16 and 32.
+- Done when: a native case checks the bytes around the target for every atomic intrinsic and width.
+
+### compiler.codegen.052 — Keep the length of a string that a closure captures by value
+
+- Evidence: this program prints `[] 0 [0]` in place of `[abc] 3 [4]`, in devmode and in release.
+
+  ```swag
+  #main
+  {
+      let q = "abc"
+      let f = func|q|()->string => q
+      let g = func|y = "abcd"|()->string => y
+      Swag.print("[", f(), "] ", f().count, " [", g().count, "]\n")
+  }
+  ```
+
+- Next: check the size that the capture copies for a value of two words that is a constant, then the other
+  types of two words: slice, `any` and interface.
+- Done when: a native case captures a value of each of these types, constant and not constant, by value and
+  by `name = expression`.
+
+### compiler.codegen.053 — Call an operator through a `using` field that is not the only field
+
+- Evidence: the executable of this program stops on an access violation (exit code 139). With a single field
+  in `D`, it prints `true`.
+
+  ```swag
+  struct B { x: s32 }
+  impl B { mtd const opEquals(k: s32)->bool => .x == k }
+  struct D
+  {
+      using b: B
+      z: s32
+  }
+  #main
+  {
+      let d = D{{7}, 1}
+      Swag.print(d == 7, "\n")
+  }
+  ```
+
+- Next: compare how the receiver is passed for `d == 7` and for `d.b == 7`; the second form gives the address
+  of the field.
+- Done when: the program prints `true`, and a native case covers a comparison, an arithmetic operator and an
+  assignment through a `using` field at an offset other than zero.
+
+### compiler.codegen.054 — Negate the lanes of a vector as a float is negated
+
+- Evidence: the unary minus on a float lane that holds +0 gives +0, while the same operator on a scalar
+  gives -0. This program prints `0 2147483648`.
+
+  ```swag
+  #main
+  {
+      var a: #simd [4] f32
+      a = -a
+      var b: f32
+      b = -b
+      Swag.print(cast #bit (u32, a[0]), " ", cast #bit (u32, b), "\n")
+  }
+  ```
+
+- Next: flip the sign bit of each lane in place of a subtraction from zero, for `f32` and `f64`.
+- Done when: both numbers are equal, and a native case covers zero, infinity and a NaN in each lane type.
+
+### compiler.codegen.055 — Give a field of a struct literal its value through `opSet`
+
+- Evidence: this program stops the compiler with an internal error (`CodeGen.Constant.cpp:895`, `hasLayout`).
+  With `var b: A = [1, 2]` the same conversion works.
+
+  ```swag
+  struct A { v: [2] s32 }
+  impl A { mtd opSet(s: [..] const s32) { .v[0] = s[0]; .v[1] = s[1] } }
+  struct C { b: A }
+  #main
+  {
+      let c = C{b: [1, 2]}
+      Swag.print(c.b.v[0], c.b.v[1], "\n")
+  }
+  ```
+
+- Next: build the slice of the array literal before the call, as the initialization of a variable does.
+- Done when: the program prints `12`, and a native case covers an `opSet` for a slice, an array and a string
+  in a struct literal.
+
+### compiler.codegen.056 — Choose between a proven `maybe` pointer and a pointer
+
+- Evidence: this program ends with "internal compiler error: job 'CodeGen' returned an error without a
+  diagnostic", in both configurations. The conditional is accepted by the semantic pass.
+
+  ```swag
+  struct B { d: s32 }
+  func go(b: maybe *B, c: *B)
+  {
+      if not b { return; }
+      let a = c.d == 0 ? b : c
+      Swag.print(a.d, #stringof(#typeof(a)), "\n")
+  }
+  #main { var b: B
+   go(ref b, ref b) }
+  ```
+
+- Next: give both branches the type without `maybe` once the first one is proven, before the code is generated.
+- Done when: the program prints `0*B`, and a native case covers the proven value in each branch.
+
+### compiler.codegen.057 — Keep a constant moved out of a loop
+
+- Evidence: this program prints a wrong second number with `-bc release`, on x64 Linux. It is right in
+  `devmode`. The loop loads the constant once, then writes each product in the register that holds it, so
+  only the first turn reads the constant. A constant of 32 bits fits in the instruction and hides the fault.
+
+  ```swag
+  var g_W: [35] u64
+
+  func scale()
+  {
+      for i in 32
+      {
+          g_W[i] *= #wrap 7691682945321957653_u64
+      }
+  }
+
+  #main
+  {
+      for i in 2
+      {
+          g_W[i] = cast #wrap(u64, (i + 1) * #wrap 7_u32)
+      }
+
+      scale()
+      Swag.print(g_W[0], " ", g_W[1], "\n")
+  }
+  ```
+
+- Next: find which pass gives the product the register of the constant, although the next turn reads it.
+- Done when: the program prints `16948292469834600339 15449840865959649062` in both configurations, and a
+  native case covers a constant of 64 bits that a loop multiplies by.
+
+### compiler.codegen.058 — Index an array chosen by a conditional
+
+- Evidence: this program stops with a segmentation fault in both configurations: the value of the first
+  element is used as the address of the array.
+
+  ```swag
+  #[Swag.NoInline]
+  func pick(c: bool, i: u64)->s32
+  {
+      let row = c ? [1_s32, 2, 0] : [77_s32, 150, 29]
+      return row[i]
+  }
+
+  #main { Swag.print(pick(false, 1), " ", pick(true, 1), "\n") }
+  ```
+
+- Next: give the conditional the address of the array literal of each branch, as for a struct.
+- Done when: the program prints `150 2`, and a native case covers array literals in both branches.
+
+### compiler.codegen.059 — Keep the definition of a value that folds to zero
+
+- Evidence: this program prints `falsetrue 0.0 0.0` with `-bc release`, on x64 Linux, and `truetrue 0.0 0.0` in
+  `devmode`, which is right. `#main` begins with `test ecx, 8; sete cl; test eax, 8; sete al`: both products
+  `v11 * 5` were removed, and the tests that read them were not. The results depend on what the registers
+  hold, so a change elsewhere in the program can hide the fault. `pick` alone, without parameters, is right.
+
+  ```swag
+  var g_V: [64] u64
+
+  func pick(a1: u16, a3: f32, a4: u64)->bool
+  {
+      discard a1
+      discard a3
+      discard a4
+      var v7  = 0_u8
+      var v11 = 4_u8 != v7 ? 0_s64 : 1_s64
+      return ((v11 * #wrap 5_s64) & 8) == 0
+  }
+
+  func second(a20: s32, a21: s64 = 9_s64)->f64
+  {
+      discard a20
+      discard a21
+      return 0
+  }
+
+  func third()->f64
+  {
+      return 0
+  }
+
+  #main
+  {
+      let r59 = pick(0_u16, 0.0_f32, g_V[45])
+      let r60 = pick(0_u16, cast(f32, 0_s32 & 127), g_V[11])
+      let r34 = second(0)
+      let r35 = third()
+      Swag.print(r59, r60, " ", r34, " ", r35, "\n")
+  }
+  ```
+
+- Next: find which pass removes the product, or its zero, while the test still reads its register.
+- Done when: the program prints `truetrue 0.0 0.0` in both configurations, and a native case covers it.
+
+### compiler.codegen.060 — Round the values next to a half and above 2^52
+
+- Evidence: `Swag.round` of an `f64` gives a wrong result for three kinds of values, in devmode and in release
+  on x64 Linux: 1 for 0.49999999999999994, 4503599627370498 for 4503599627370497, and +0 for -0. This program
+  prints `4607182418800017408 4841369599423283202 0`.
+
+  ```swag
+  #[Swag.NoInline]
+  func bits(x: f64)->u64 => cast #bit(u64, Swag.round(x))
+
+  #main
+  {
+      Swag.print(bits(0.49999999999999994_f64), " ", bits(4503599627370497.0_f64), " ", bits(-0.0_f64), "\n")
+  }
+  ```
+
+- Evidence: the same three wrong results on x64 Windows, in devmode and in release, and with values that are read
+  when the program runs.
+- Evidence: such results come from adding a half before the truncation, which was not checked in the compiler.
+  The compiler written in Swag gives the right bits when it is built by itself. Built by swc, it folds the calls
+  with the code of swc and gives the wrong ones.
+- Next: round the magnitude down, add one when what is left is at least a half, then put the sign back. Check
+  `f32` too.
+- Done when: the program prints `0 4841369599423283201 9223372036854775808`, and a native case covers these
+  values and their opposites for `f32` and `f64`.

@@ -1,0 +1,100 @@
+#global if #os == Swag.TargetOs.Linux
+#global private
+
+using Core
+
+// The program that `build` writes runs alone, and its panic ends it as the one of `swc`.
+#test
+{
+    var work: DriverWorkspace
+    work.add("ok.swg", "#main { Swag.print(\"built\\n\") }\n")
+    work.add("stop.swg", "#test\n{\n    Swag.require(false)\n}\n")
+    let built = work.run("build -f ok.swg -od out")
+    Swag.require(Utf8.contains(cast([..] const u8, built), "command ok: build ok.swg, devmode\nexit 0\n"), built.toString())
+    let process = expect Env.runProcess(Path.combine(work.directory, "out/ok"))
+    Swag.require(process.exitCode() == 0 and process.standardOutput() == "built\n")
+
+    // A second build replaces the file.
+    work.require("run -f ok.swg -od out -e native -s", "built\nexit 0\n")
+
+    let stopped = work.run("test -f stop.swg -od out -e native")
+    Swag.require(Utf8.contains(cast([..] const u8, stopped), "exited with code 102 (0x00000066)"), stopped.toString())
+}
+
+// A source without `#main` makes a library and an object, but no executable.
+#test
+{
+    var work: DriverWorkspace
+    work.add("lib.swg", "#global public\nfunc add(a, b: s32)->s32 => a + b\n")
+    let refused = work.run("build -f lib.swg -od out")
+    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[cmd_err_native_main_missing]: "), refused.toString())
+    for kind in ["shared-library", "object"]
+    {
+        let actual = work.run(Format.toString("build -f lib.swg -ak % -od out", kind))
+        Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())
+    }
+
+    Swag.require(File.exists(Path.combine(work.directory, "out/lib.so")))
+    Swag.require(File.exists(Path.combine(work.directory, "out/lib.o")))
+}
+
+// An executable of `release` rounds a product and a sum once, except under `Swag.StrictFloat`, which the
+// declarations inside a function or a file inherit. The other configurations, and `run`, round twice.
+#test
+{
+    const Functions = """
+        #[Swag.NoInline]
+        func free(a, b, c: f64)->f64 => a * b + c
+
+        #[Swag.StrictFloat, Swag.NoInline]
+        func strict(a, b, c: f64)->f64 => a * b + c
+
+        #[Swag.StrictFloat]
+        func small(a, b, c: f64)->f64 => a * b + c
+
+        #[Swag.NoInline]
+        func inside(a, b, c: f64)->f64
+        {
+            #[Swag.StrictFloat]
+            {
+                #[Swag.NoInline]
+                func inner(a, b, c: f64)->f64 => a * b + c
+                return a * b + c + inner(a, b, c)
+            }
+        }
+
+        #[Swag.StrictFloat, Swag.NoInline]
+        func outer(a, b, c: f64)->f64
+        {
+            #[Swag.NoInline]
+            func inner(a, b, c: f64)->f64 => a * b + c
+            return inner(a, b, c)
+        }
+
+        var g_X = 1.0_f64 + 1.0 / 134217728.0
+        var g_Y = -1.0_f64 - 1.0 / 67108864.0
+
+        #main
+        {
+            Swag.print(free(g_X, g_X, g_Y) != 0.0, " ", strict(g_X, g_X, g_Y) != 0.0, " ")
+            Swag.print(inside(g_X, g_X, g_Y) != 0.0, " ", outer(g_X, g_X, g_Y) != 0.0, " ", small(g_X, g_X, g_Y) != 0.0, "\\n")
+        }
+        """
+
+    var work: DriverWorkspace
+    work.add("free.swg", Functions)
+    work.add("file.swg", String.join("\n", "#global #[Swag.StrictFloat]", Functions))
+    for configuration in ["devmode", "release-safe", "release"]
+    {
+        for name in ["free", "file"]
+        {
+            let isOnce = configuration == "release" and name == "free"
+            work.require(Format.toString("run -f %.swg -s -bc %", name, configuration), "false false false false false\nexit 0\n")
+            let built = work.run(Format.toString("build -f %.swg -bc % -od out", name, configuration))
+            Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
+            let process = expect Env.runProcess(Path.combine(work.directory, "out", name))
+            Swag.require(process.exitCode() == 0)
+            Swag.require(process.standardOutput() == (isOnce ? "true false false false false\n" : "false false false false false\n"), process.standardOutput())
+        }
+    }
+}

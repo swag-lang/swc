@@ -1984,7 +1984,7 @@ impl View
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
         result.sourceDone       = true
-        let parsed = parseBlocks(source)
+        var parsed = parseBlocks(source)
         for ref block in parsed
         {
             result.appendBlock(#move deref block)

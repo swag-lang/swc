@@ -196,3 +196,166 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: compare the lowering of the returned conditional with that of the initialized local, which is
   correct.
 - Done when: a native test counts the owners of every form above, in both configurations.
+
+### compiler.frontend.032 — The help on number suffixes shows a retired spelling
+
+- Evidence: `let a = 12abc` reports `lex_err_invalid_number_suffix` with the help "use an apostrophe for
+  a literal suffix as in '10'u32'". This spelling is gone: the suffix is written `10_u32`.
+- Next: correct the message in `src/Support/Report/Msg/Errors.Lex.msg`, and check the other messages
+  for the retired marks of suffixes and of generic arguments.
+- Done when: every help of a lexer or parser message shows source that compiles.
+- Related: language.design.076.
+
+### compiler.frontend.033 — A `let` array converts to a mutable slice
+
+- Evidence: a function that takes `[..] u8` accepts `a` from `let a = make(n)` without a message, and its
+  writes change `a`. When the compiler knows the value, as for `let a: [4] u8 = [1, 2, 3, 4]`, the array is
+  in constant storage: the write is lost in a JIT test, and the executable stops on an access violation.
+- Evidence: about 20 calls of `Crypto.secureClear` under `bin/std/modules/core/src/crypto` depend on the
+  first behaviour to clear secrets that are declared with `let`. A conversion that copies the array
+  would leave these secrets in memory without a message.
+- Next: declare these secrets with `var`, then reject the conversion of an immutable array to a slice of
+  mutable elements, with a note that names the declaration.
+- Done when: both forms above are errors, and `core` compiles without them.
+- Related: language.design.073.
+
+### compiler.frontend.034 — Refuse a function value that reads a variable it does not capture
+
+- Evidence: `swc` accepts the program below. In devmode the executable stops on an access violation (exit
+  code 139). In release the build ends with `cmd_err_native_constant_storage_unsupported`, which names a
+  generated function and no source line. `sema_err_local_function_outer_scope_variable` covers a named
+  local function, but not this form.
+
+  ```swag
+  #[Swag.NoInline]
+  func call(f: func(s32)->s32, x: s32)->s32 => f(x)
+  #main
+  {
+      var n = cast(s32, Swag.args().count) + 2
+      n += 1
+      let r = call(func(x) => x + n, 10)
+      Swag.print("n ", n, " r ", r, "\n")
+  }
+  ```
+
+- Next: report the same error for a function expression without a capture list, with its help about
+  closures.
+- Done when: the program is an error at `n`, for a `var`, a `let` and a parameter, and a constant of the
+  outer function is still accepted.
+
+### compiler.frontend.035 — Refuse to write a field in a `const` method
+
+- Evidence: `struct S { x: s32 }` with `mtd const set() { .x = 5 }` compiles. A call on `let s = S{1}` writes in
+  constant storage, and the executable stops on an access violation (exit code 139). The reference
+  (`006_002_impl.swg`) says that `mtd const` has a read-only receiver.
+- Evidence: `native/specops/operator_cast.swg` counts its calls in a field from a `const` method, so it
+  depends on the defect.
+- Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
+  methods that are not `const`, then correct the sources that this rejects.
+- Done when: the method above is an error at the assignment, and `core` and the unit tests compile.
+
+### compiler.frontend.036 — Keep the attributes of a struct off its fields
+
+- Evidence: the assertion of this program fails, as the field shows `OnlyStruct`. The compiler refuses the
+  same attribute when the source writes it on the field, with `sema_err_attribute_usage`.
+
+  ```swag
+  #[Swag.AttrUsage(Swag.AttributeUsage.Struct)]
+  attr OnlyStruct()
+
+  #[OnlyStruct]
+  struct Point { x: s32 }
+
+  #main { Swag.assert(#typeof(Point).fields![0].attributes() == null) }
+  ```
+
+- Next: give a field only the attributes that are written on it, then check enum values and function
+  parameters, where the same was observed without a reduced program.
+- Done when: the assertion holds, and a test covers fields, enum values and parameters.
+
+### compiler.frontend.037 — Evaluate `#defined` on a member of an unknown name
+
+- Evidence: `#main { Swag.print(#defined(Zork.a.b), "\n") }` ends with "internal compiler error: job 'Sema'
+  returned an error without a diagnostic".
+- Next: treat a failure on any part of the path as "not defined", as for a single name.
+- Done when: the program prints `false`, and a test covers an unknown first, middle and last part.
+
+### compiler.frontend.038 — Keep the tag of a generic tagged union
+
+- Evidence: a specialization of `union Maybe!{T}(Kind)` is refused with `sema_err_tagged_case_outside_tagged_union`
+  on its own `case`, while the same union without a parameter is accepted.
+
+  ```swag
+  enum Kind { None, Number }
+  union Maybe!{T}(Kind) { case .Number: value: T }
+  func get(v: Maybe!{f64})->f64
+  {
+      Swag.assert(v is .Number)
+      return v.value
+  }
+  #main { Swag.print(get(.Number{1.5}), "\n") }
+  ```
+
+- Next: see whether the copy of the declaration for a specialization keeps the type between parentheses.
+- Done when: the program prints `1.50000000`, and a test covers a generic tagged union with one and with
+  two specializations.
+
+### compiler.frontend.039 — End the proof of `unwrap` with its block in a function literal
+
+- Evidence: in a function literal, `unwrap` inside an `if` still proves its path after the `if`. The same code
+  in a named function is refused with `sema_err_cannot_cast`.
+
+  ```swag
+  struct Item { value: s32 }
+  struct Holder { item: maybe *Item }
+  func show(item: *Item) { Swag.print(item.value) }
+
+  #main
+  {
+      let test = func(holder: *Holder, flag: bool)
+      {
+          if flag { show(unwrap holder.item) }
+          show(holder.item)     // Accepted, though nothing proves it when `flag` is false
+      }
+
+      var holder: Holder
+      test(ref holder, false)
+  }
+  ```
+
+- Next: compare how the frames that hold the narrowing facts are opened for the body of a function literal and
+  of a named function.
+- Done when: the second call is refused in both, and a test covers a function literal and a closure.
+
+### compiler.frontend.040 — Refuse a method that writes a literal whatever the literal holds
+
+- Evidence: read on Linux, 2026-12-23, `swc sema`. A method without `const` is refused on a literal of constants
+  and on the result of a function, and accepted on a literal that holds a run-time value. What it writes is lost
+  in the three cases.
+
+  ```swag
+  struct S { x: s32 }
+  impl S { mtd put()->s32 { .x = 1; return .x } }
+
+  func constant()->s32 { return S{3}.put() }          // Refused: 'put' needs a receiver of type '*S'
+  func given(k: s32)->s32 { return S{k}.put() }       // Accepted
+  ```
+
+- Next: give a literal the same rule in both cases. The proposal is to refuse both, as the compiler written in
+  Swag does: the receiver must then be a variable, which shows that it changes.
+- Done when: both functions get the same answer, and a test covers a literal and the result of a function.
+
+### compiler.frontend.041 — Assigning a moved String copies its bytes
+
+- Evidence: `target = #move source` between two `String` values keeps the buffer of `source` when it
+  declares `target`, but calls `String.opSet(value: maybe string)` through the implicit `opCast` when
+  `target` already exists, for locals and fields alike. The bytes are copied and `source` keeps its text.
+  A `String` field of an aggregate literal copies too. `Array`, which no `opSet` accepts, moves.
+  The ODT reader copied its whole projection twice for each note that way, and spent most of the load
+  of a long text there. It now exchanges the strings with `Core.swap`.
+- Next: resolve an assignment marked `#move` whose value has the exact type of its target as a move, as the
+  storage modifiers `#nodrop` and `#relocate` already do (`bin/unittests/native/operators/lifecycle_move.swg`).
+  Then search `bin/` for `= #move` on strings.
+- Done when: the four forms (local or field on each side) and the aggregate literal keep the buffer and empty the
+  source, in JIT and native execution.
+- Related: language.design.057, language.design.058.

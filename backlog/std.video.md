@@ -403,52 +403,15 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too: AAC,
-  ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS Core and MPEG layers. PCM, G.711, WAVE ADPCM and QuickTime IMA
-  ADPCM tracks are refused, although the module decodes these formats and `SoundFile.openPcmPacketStream` takes the
-  fixed-width ones. PCM tables have one entry per sample frame, and the 1,048,576-entry limit refuses them; it also
-  refuses AAC of more than about 6.7 hours at 44.1 kHz, as in long audiobooks. The gapless values of `iTunSMPB` tags
-  are not read. Vorbis named `vorb` or `msVo` in a QuickTime entry has no known configuration.
-- Next: index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`, `alaw`, `ipcm`, `fpcm`, with
-  `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when the only `stts` duration is one. Cut PCM
-  chunks at the edit list. Raise the limit for tables that a chunk index does not need.
-- Decision: a PCM channel layout outside WAVE order needs a channel remap that the PCM stream lacks.
-- Done when: classic and fragmented PCM and ADPCM files match FFmpeg exactly, including tracks of more than
-  1,048,576 frames and the sound files of the FATE `mov` folder; fixtures and refusals of truncated entries are
-  committed.
+- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too. Vorbis
+  named `vorb` or `msVo` in a QuickTime entry has no known configuration and is refused, as are MACE and the other
+  old QuickTime codecs. The `iTunSMPB` priming applies to sound files, not to films, and only without an edit list.
+- Decision: uncompressed and ADPCM channels whose stated layout (`chan`, `chnl`, Core Audio `chan`) is outside WAVE
+  order are put in WAVE order on every read (`src/file/reorderedframes.swg`). A layout that WAVE positions cannot
+  express keeps its stored order, and `SoundFile.hasUnmappedLayout` reports it. An edit list is followed to the
+  sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
+- Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
 - Related: std.video.047, app.scope.video.020
-
-### std.video.064 — Read the VC-1 pictures of ASF files
-
-- Evidence: `Reader` refuses ASF files (`.wmv`, `.asf`), whose common video is VC-1. FLV, MXF and bare AV1
-  streams have readers.
-- Decision: the other containers stay out. `Reader` refuses Ogg, RealMedia and NUT files by name.
-- Next: read ASF after std.video.065, with its VC-1 and Windows Media Video 9 pictures and the sound tracks the
-  audio module decodes. Leave out and name a Windows Media Audio track, which has no decoder, and refuse a
-  protected file by name.
-- Done when: the ASF files of FATE play, or are refused with the reason.
-- Related: std.video.047, std.video.065
-
-### std.video.065 — Decode VC-1
-
-- Evidence: VC-1 streams (SMPTE ST 421), on many Blu-ray discs and in Windows Media files, are refused.
-- Decision: VC-1, with the Windows Media Video 9 profiles it covers, and DNxHD were the two codecs to add, and
-  DNxHD has its decoder. The others stay out and are refused by name: CineForm, DV and DVCPRO HD, HAP, Ut Video,
-  `v210` and `r210`, Matroska `V_UNCOMPRESSED`, APV, MS-MPEG-4, Windows Media Video 7 and 8, Theora and VP3, VP6,
-  VVC, EVC, Cinepak, Animation, RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE, 8BPS and Fraps.
-- Next: decode the simple and main profiles, then the advanced one with interlaced frames and fields, in
-  Matroska, transport streams, AVI and MP4.
-- Done when: the VC-1 streams of FATE decode to the pictures of FFmpeg, and seek.
-- Related: std.video.050, std.video.064
-
-### std.video.066 — Order the FLV pictures whose offsets are all zero
-
-- Evidence: FATE `Enigma_Principles_of_Lust-part.flv` holds H.264 pictures in decoding order, some of which are
-  predicted from later ones, and states a composition offset of zero for all of them. The reader shows
-  them in the order it finds them, which goes back and forth. FFmpeg reorders them by picture order count.
-- Next: when a track states no offset at all and a slice header needs reordering, order the pictures of each
-  sequence by picture order count and give them the stated times in that order, as `mpegts/avc.swg` does.
-- Done when: the file shows its pictures in the order FFmpeg does, and still seeks.
 
 ### std.video.067 — Open long FLV and MXF files without reading every packet header
 
@@ -468,3 +431,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
 - Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
 - Related: std.video.047, std.video.059
+
+### std.video.070 — Play VC-1 pictures of MXF files and of reduced size
+
+- Evidence: `mxf/mxf.swg` refuses the VC-1 essence of SMPTE ST 2037 by name, as no sample was at hand. `vc1/decoder.swg`
+  refuses pictures coded at half the width or height (`RESPIC`, section 7.1.1.10), which the `rcv` encoders of 2003 could
+  write at low rates.
+- Next: find or write an MXF file with VC-1 and map its container label to the track. Then predict from reference
+  pictures scaled as annex B states.
+- Done when: such an MXF file and a stream with each value of `RESPIC` show their pictures.
+- Related: std.video.047

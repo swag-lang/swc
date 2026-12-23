@@ -1015,7 +1015,7 @@ impl Decoder
     }
 
     // Returns the first stored sequence parameter set, which carries the stream geometry.
-    mtd const firstSps()->maybe *Sps
+    mtd firstSps()->maybe *Sps
     {
         for ref stored in .spsSet where stored.valid
         {

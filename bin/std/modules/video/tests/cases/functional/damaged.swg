@@ -301,7 +301,7 @@ func requireOriginals(name: string, bytes: [..] const u8, whole: Array!{PlanarFr
     }
 }
 
-// RealVideo and MPEG-4 Part 2 read one picture ahead to know the display order. A damaged one behind
+// RealVideo, MPEG-4 Part 2 and VC-1 read one picture ahead to know the display order. A damaged one behind
 // the picture asked for takes nothing from it. AVI has no times, so the header tells the order there,
 // and a key picture is stored before the bidirectional ones shown ahead of it.
 #test
@@ -309,7 +309,10 @@ func requireOriginals(name: string, bytes: [..] const u8, whole: Array!{PlanarFr
     for entry in [{name: "rv40-ipb.mkv", at: 4470_u64, first: 5_u64, end: 8_u64},
                   {name: "rv40-ipb.mkv", at: 4471, first: 5, end: 8},
                   {name: "ffmpeg-mpeg4-bvop.mkv", at: 4850, first: 4, end: 30},
-                  {name: "ffmpeg-mpeg4-packed.avi", at: 10700, first: 4, end: 30}]
+                  {name: "ffmpeg-mpeg4-packed.avi", at: 10700, first: 4, end: 30},
+                  {name: "generated-vc1-groups.mkv", at: 1319, first: 5, end: 8},
+                  {name: "generated-wmv9-groups.mkv", at: 774, first: 5, end: 8},
+                  {name: "generated-wmv9-groups.avi", at: 6327, first: 5, end: 8}]
     {
         let whole = readPictures(entry.name)
         var bytes = expect File.readAllBytes(videoFixturePath(entry.name))

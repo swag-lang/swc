@@ -356,22 +356,6 @@ ships; history lives in Git, not here.
   the configured fallback usable.
 - Related: std.pixel.image.077, std.truetype.002
 
-### std.pixel.image.081 — Preserve SVG gradient opacity across compound contours
-
-- Evidence: Firefox’s published About logo has a bright wedge in Scope along its upper
-  right edge. At the matched viewport, 960 of 1,816 opaque pixels in that part of the
-  original differ from Chromium by at least 16 levels in one channel. Removing only
-  the tiny second contour of the final translucent gradient path leaves one such pixel.
-  An isolated gradient reproduces the wedge over black. A solid fill at the same opacity
-  keeps its two contours and matches the browser there.
-  [Original Firefox branding SVG](https://raw.githubusercontent.com/mozilla-firefox/firefox/83b2c00a829bad5584e0dc9ce412ce6a18215c93/browser/branding/official/content/about-logo.svg)
-- Next: trace gradient fill coverage across SVG contour partitioning and paths sent to
-  the painter. Apply the brush over the coverage defined by the complete path and its
-  authored fill rule, including small secondary contours and holes.
-- Done when: the original logo agrees with the browser in the wedge region and independent
-  transparent-gradient cases with holes and small secondary contours retain their winding,
-  visible coverage and opacity in CPU and OpenGL rendering.
-
 ### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image
 
 - Evidence: decoding the images of three glTF scenes one after another (Release Linux, one
@@ -421,16 +405,6 @@ ships; history lives in Git, not here.
 - Decision: which ones to read. Metafiles are the pictures Office documents embed.
 - Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
 
-### std.pixel.image.093 — Apply the style of SVG definitions to their shapes
-
-- Evidence: `Parser.parseContent` starts the children of `defs`, `symbol`, `clipPath` and `marker`
-  from a blank state. The Tauri architecture SVG of std.pixel.image.078 gives its markers a fill of
-  `#333333` through `.marker`, and Pixel draws the arrowheads black. Chromium draws them `#333333`.
-- Next: let the shapes of a marker inherit the paint of the marker and its ancestors, without their
-  transform, clip, filter and visibility. Then settle what a `use` element gives to a definition.
-- Done when: a fixture matches Chromium for inherited paint in each of the four definitions, and
-  one definition used by two differently painted `use` elements takes the paint of each.
-
 ### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
 
 - Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
@@ -438,3 +412,25 @@ ships; history lives in Git, not here.
   `:first-child` matches nothing, and `!important` and `@media` blocks are not interpreted.
 - Next: read `[attribute]`, `[attribute=value]`, `:root` and `!important`, which need no new state.
 - Done when: each of them matches Chromium on a fixture, including specificity and lists.
+
+### std.pixel.image.095 — Draw every element an SVG `use` can name
+
+- Evidence: `use` only finds the vector shapes of definitions read before it. On minimal documents
+  Chromium draws a `use` of an element outside `defs`, one that precedes its `defs`, and one whose
+  target holds an image, and Pixel draws none of them. Text inside a definition is also lost.
+- Evidence: an empty `clipPath` hides its element in Chromium and leaves it whole in Pixel.
+- Next: record the source position of each identifier and read the target again under the state of
+  the `use`, with bounded depth and work, in place of copying stored shapes.
+- Done when: fixtures match Chromium for targets outside `defs`, forward and nested references,
+  images and text, while cycles and exponential expansion stay bounded.
+
+### std.pixel.image.096 — Place SVG patterns in the space of the element they paint
+
+- Evidence: `paintPattern` places tiles in the coordinates of the document. A `userSpaceOnUse`
+  pattern on an element under `translate` or `rotate`, or in a `use` with an offset, keeps the
+  phase and direction it has at the root. Chromium moves and turns the tiles with the element.
+- Evidence: `patternTransform`, `viewBox`, `href` inheritance and strokes painted with a pattern
+  are not read.
+- Next: keep the transform of the painted element with its shape, and sample the tile through it.
+- Done when: fixtures match Chromium for transformed elements, `use` offsets, `patternTransform`,
+  both unit systems, inherited patterns and pattern strokes.

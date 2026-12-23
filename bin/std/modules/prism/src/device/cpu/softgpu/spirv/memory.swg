@@ -26,7 +26,11 @@ func isExplicit(storage: SpvStorage)->bool
 }
 
 // Packs the matrix layout of a pointer in the operand that `loadExplicit` and `storeExplicit` take.
-func layoutContext(ptr: *const IdInfo)->u32 => ptr.mStride | (ptr.mRow ? 0x8000_0000_u32 : 0)
+func layoutContext(ptr: *const IdInfo)->u32 => layoutContext(ptr.mStride, ptr.mRow)
+
+func layoutContext(member: *const MemberInfo)->u32 => layoutContext(member.matrixStride, member.rowMajor)
+
+func layoutContext(stride: u32, rowMajor: bool)->u32 => stride | (rowMajor ? 0x8000_0000_u32 : 0)
 
 impl Decoder
 {
@@ -301,13 +305,7 @@ impl Decoder
         }
         else
         {
-            // A store to memory that only this invocation sees is not a side effect for the others.
-            let effects = .mod.sideEffects
             .emitIns(.StoreW, [ptr.slot, src, words])
-            if isLocalStorage(ptrType.storage)
-            {
-                .mod.sideEffects = effects
-            }
         }
     }
 
@@ -344,16 +342,11 @@ impl Decoder
             try .requireLayout(ref srcPtr, pointee)
         }
 
-        let effects = .mod.sideEffects
         .mod.scratchWords = Math.max(.mod.scratchWords, .typeOf(pointee).words)
         .emitIns(.CopyMem, [dstPtr.slot, srcPtr.slot, pointee, layoutContext(ref dstPtr),
                             layoutContext(ref srcPtr),
                             isExplicit(.typeOf(dstPtr.type).storage) ? 1 : 0,
                             isExplicit(.typeOf(srcPtr.type).storage) ? 1 : 0])
-        if isLocalStorage(.typeOf(dstPtr.type).storage)
-        {
-            .mod.sideEffects = effects
-        }
     }
 
     // Emits an atomic operation.

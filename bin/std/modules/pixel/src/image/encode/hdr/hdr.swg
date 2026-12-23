@@ -200,6 +200,14 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"Radiance HDR encoding accepts GrayF32 and RGBF32; alpha is unsupported"}
         }
 
+        if image.colorEncoding == .Srgb
+        {
+            var light = image
+            light.convertColorEncoding(.Linear)
+            try .encode(result, light, options)
+            return
+        }
+
         let width  = cast(u64, image.width)
         let height = cast(u64, image.height)
         if width > 32767 or height > cast(u64, Swag.U32.Max)

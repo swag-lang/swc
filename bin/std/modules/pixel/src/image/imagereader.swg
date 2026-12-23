@@ -399,7 +399,7 @@ impl ImageReader
             return
         }
 
-        let value = colorPixelValue(color)
+        let value = .canvas.sampleValue(color)
         for y in frame.height
         {
             let row = target + cast(u64, y) * cast(u64, stride)
@@ -607,6 +607,13 @@ impl ImageReader
     mtd composite(frame: ImageFrameInfo, image: Image, transparentBackground = false) fail
     {
         try .validateDecodedFrame(frame, image)
+        let linear  = image.colorEncoding == .Linear
+        let encodes = linear and not .canvas.pixelFormat.isFloat()
+        if linear and not encodes
+        {
+            .canvas.setColorEncoding(.Linear)
+        }
+
         let bottom       = .canvas.height - frame.y - frame.height
         let stride       = .canvas.rowStride
         let start        = .canvas.pixels.storage() + cast(u64, bottom) * cast(u64, stride) + cast(u64, frame.x) * .canvas.bytesPerPixel
@@ -645,6 +652,11 @@ impl ImageReader
                 let input  = source + cast(u64, x) * image.bytesPerPixel
                 let output = target + cast(u64, x) * .canvas.bytesPerPixel
                 var value  = readLogicalPixelValue(input, image.pixelFormat, image.alphaMode)
+                if encodes
+                {
+                    value = encodeLight(value, .canvas.pixelFormat)
+                }
+
                 if frame.blend == .Over and value.a < 1
                 {
                     value = blendOver(value, readPixelValue(output, .canvas.pixelFormat))

@@ -435,7 +435,7 @@ impl MapImages
 
         let limits = .decodeLimits()
         let bytes  = .readFile(path)
-        var image  = catch Pixel.Image.decode(path, bytes.toSlice(), limits) { return NoImage }
+        var image  = catch decodeTexels(path, bytes.toSlice(), limits) { return NoImage }
         scene.images.add(#move image)
         if .options.textureCompression != .None
         {
@@ -556,7 +556,7 @@ impl MapImages
     {
         let limits = .decodeLimits()
         let bytes  = .readFile(path)
-        return catch Pixel.Image.decode(path, bytes.toSlice(), limits) orelse {}
+        return catch decodeTexels(path, bytes.toSlice(), limits) orelse {}
     }
 
     // Returns the bytes of a file, or none when it cannot be read within the input budget.

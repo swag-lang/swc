@@ -35,6 +35,8 @@ struct TimedSound
     priming:     u32     // Sample frames at the start that the encoder added and that are not heard.
     language:    String
 
+    layout: maybe IByteLayout     // Maps the packets onto the file when their offsets address something else.
+
     packets:  Array!{SoundPacket}
     anchors:  Array!{SoundAnchor}
     expected: f64     // Time in seconds at which the last packet ends.
@@ -113,7 +115,8 @@ impl TimedSound
         var options = PacketStreamOptions{
             speakerMask: .speakerMask,
             timelineStartSeconds: Math.max(start - origin + cast(f64, unheard) / cast(f64, .sampleRate), 0),
-            language: .language.toString()}
+            language: .language.toString(),
+            layout: .layout}
         let sampleBits = Audio.pcmSampleBits(.encoding)
         if sampleBits
         {

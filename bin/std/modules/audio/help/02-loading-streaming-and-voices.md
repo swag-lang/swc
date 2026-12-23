@@ -8,10 +8,14 @@ indexed and streamed.
 
 AIFF supports signed PCM of up to 32 bits. A width that is not a whole number of bytes fills the
 high bits of the next one. AIFF-C adds little-endian PCM, unsigned bytes, Float32, Float64, and G.711.
-An MP4 sound file (`.m4a`, `.m4b`) plays its first enabled track of AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG
-layers. A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
+An MP4 sound file (`.m4a`, `.m4b`) plays its first enabled track of PCM, G.711, ADPCM, AAC, ALAC, FLAC, Opus, Vorbis,
+AC-3, E-AC-3, DTS or MPEG layers. A Core Audio file (`.caf`) holds the same samples, or packets of AAC, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 or MPEG layers.
 [[Audio.SoundFile.readPayload]] returns the source byte order. [[Audio.SoundFile.decodePcm16]]
 converts the source samples to interleaved PCM16.
+
+An MP4, QuickTime or Core Audio file can state where its channels are. Uncompressed channels stored in another order
+than that of WAVE are put in WAVE order on every read, payload included. A layout that WAVE positions cannot
+express keeps its order: [[Audio.SoundFile.hasUnmappedLayout]] reports it, and the speaker mask is zero.
 
 Converting a Float64 WAVE sample to PCM16 scales it by 32,768, truncates toward zero,
 and saturates to the signed 16-bit range. NaN samples produce silence.

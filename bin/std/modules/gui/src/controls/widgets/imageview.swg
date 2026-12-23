@@ -257,6 +257,26 @@ private impl ImageView
         }
     }
 
+    // Uploads the pixels of the still image again.
+    mtd refreshUploadedImage()
+    {
+        let renderer = .app().renderer
+        if .uploadedTexture.pixelFormat == .image.pixelFormat
+        {
+            if not renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
+            {
+                renderer.removeTexture(ref .uploadedTexture)
+            }
+
+            return
+        }
+
+        // The texture of a linear image holds encoded colors in another format, so it is made anew.
+        let uploaded = renderer.addImage(.image)
+        renderer.removeTexture(ref .uploadedTexture)
+        .uploadedTexture = uploaded
+    }
+
     mtd updateUploadedFrame()
     {
         var filtered: Image
@@ -633,7 +653,7 @@ impl ImageView
     // Returns a bitmap of the displayed vector drawing with its longer side at most `maxSide`.
     //
     // The caller owns the pixels. Returns an empty image when no drawing is displayed.
-    mtd const rasterizeDrawing(maxSide: s32)->Image
+    mtd rasterizeDrawing(maxSide: s32)->Image
     {
         if not .hasDrawing() or maxSide <= 0
         {
@@ -641,7 +661,7 @@ impl ImageView
         }
 
         // A visible-region job may be updating the drawing's geometry caches.
-        cast #unconst (*ImageView, me).tileRender.task.wait()
+        .tileRender.task.wait()
         let scale  = Math.min(1, cast(f32, maxSide) / Math.max(.drawing.width, .drawing.height))
         let width  = Math.max(1, cast(s32, Math.round(.drawing.width * scale)))
         let height = Math.max(1, cast(s32, Math.round(.drawing.height * scale)))
@@ -888,11 +908,8 @@ impl ImageView
 
         .resetFittedPreview()
         Memory.copy(.image.pixels.storage(), image.pixels.storage(), .image.byteCount)
-        if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
-        {
-            .app().renderer.removeTexture(ref .uploadedTexture)
-        }
-
+        .image.setColorEncoding(image.colorEncoding)
+        .refreshUploadedImage()
         .invalidate()
     }
 
@@ -1029,11 +1046,7 @@ impl ImageView
 
         .resetFittedPreview()
         swap(ref .image, image)
-        if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
-        {
-            .app().renderer.removeTexture(ref .uploadedTexture)
-        }
-
+        .refreshUploadedImage()
         .invalidate()
     }
 

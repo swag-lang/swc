@@ -1,0 +1,219 @@
+#global public
+
+using Core
+
+// Tells how [[Compiler.buildNative]] uses what [[Compiler.addNativeRuntime]] added to a module.
+struct NativeRuntime
+{
+    public trap:    u32     // Value of [[Compiler.NativeOptions.trap]]
+    public imports: Array!{NativeImport}     // Origin of each host function, for [[Compiler.NativeOptions.imports]]
+}
+
+// Gives a lowered program native functions in place of the host functions of [[Compiler.RuntimeCall]].
+//
+// The printing ones write on the standard output what `Swag.print` writes. They become functions of the
+// module. They need no library on Linux, and `kernel32.dll` on Windows. The host functions of the caller keep an empty import, for the caller to fill.
+//
+// The trap function writes the place and the reason on the error output, as
+// `source.swg:12:5: error: integer overflow`, then ends the process with code 102. The places come from
+// `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written.
+//
+// Call it before [[Compiler.optimizeModule]]. The functions of the module and their data keep their
+// index and their place, and the new ones follow. A host that supplies its own functions sets
+// [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
+func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux)->NativeRuntime
+{
+    let runtime = lowerRuntime(system)
+    var result: #returntype
+    var linker  = Linker{module: module, runtime: ref runtime.module}
+    linker.functions.resize(runtime.module.functions.count)
+    linker.functions.fill(NoValue)
+
+    // A program that calls none of them gets the trap function only.
+    let hostCount = module.hosts.count
+    result.imports.resize(hostCount)
+    var places: Array!{u32}
+    places.resize(hostCount)
+    places.fill(NoValue)
+    for i in hostCount
+    {
+        const Prefix = "Swag."
+        let name = module.hosts[i].name.toString()
+        if not Utf8.startsWith(cast([..] const u8, name), Prefix)
+        {
+            continue
+        }
+
+        let call     = name[Prefix.count until name.count]
+        let function = linker.findFunction(Format.toString("Host.%", call).toString())
+        if function != NoValue
+        {
+            places[i] = linker.require(function)
+        }
+    }
+
+    let report = linker.require(linker.findFunction("Stop.report"))
+    linker.copyFunctions()
+    for ref function in module.functions
+    {
+        for ref inst in function.code where inst.op == .CallHost or inst.op == .HostAddress
+        {
+            if inst.a < hostCount and places[inst.a] != NoValue
+            {
+                inst.op = inst.op == .CallHost ? .Call : .FuncAddress
+                inst.a  = places[inst.a]
+            }
+        }
+    }
+
+    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap` and `munmap`, in the order of the hosts.
+    for number in [1_u32, 231, 2, 0, 3, 9, 11] where system == .Linux
+    {
+        result.imports.add(NativeImport{systemCall: number})
+    }
+
+    for i in hostCount until module.hosts.count where system == .Windows
+    {
+        // The names of the hosts can still move, and these last as long as the program.
+        const Prefix = "Kernel."
+        for symbol in KernelNames where module.hosts[i].name.toString()[Prefix.count until module.hosts[i].name.length] == symbol
+        {
+            result.imports.add(NativeImport{symbol: symbol, library: "kernel32.dll"})
+        }
+    }
+
+    Swag.assert(result.imports.count == module.hosts.count)
+    result.trap = addTrapFunction(module, report, sources)
+    return result
+}
+
+// The functions of [[Runtime.WindowsSystemText]].
+private const KernelNames = ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "VirtualAlloc", "VirtualFree"]
+
+private func lowerRuntime(target: Swag.TargetOs)->LoweredProgram
+{
+    let isWindows = target == .Windows
+    let system    = SourceFile.fromText("system", isWindows ? Runtime.WindowsSystemText : Runtime.LinuxSystemText)
+    let native    = SourceFile.fromText("native", String.join(Runtime.NativeText, isWindows ? Runtime.WindowsText : Runtime.LinuxText))
+    var systemSyntax, nativeSyntax: SyntaxUnit
+    systemSyntax.parse(ref system)
+    nativeSyntax.parse(ref native, {allowReserved: true})
+
+    Swag.assert(not systemSyntax.diagnostics.hasErrors() and not nativeSyntax.diagnostics.hasErrors())
+
+    // Nothing in them can stop: a check would only report a place that is not in the program.
+    let options = LoweringOptions{system: target, safety: {overflow: false, bounds: false, math: false, nullness: false, asserts: false, cases: false}}
+    let sources = [LoweringSource{ref system, ref systemSyntax, true}, LoweringSource{ref native, ref nativeSyntax}]
+    var program = lowerSources(sources, options)
+    Swag.assert(program.errorCount == 0)
+    return program
+}
+
+// Copies functions of one module in another.
+private struct Linker
+{
+    module:    *IrModule
+    runtime:   *const IrModule
+    functions: Array!{u32}     // Place in `module` of each function of `runtime`, once it is needed
+    needed:    Array!{u32}     // Functions of `runtime` to copy, in the order of their places
+}
+
+private impl Linker
+{
+    mtd const findFunction(name: string)->u32
+    {
+        for ref function, i in .runtime.functions where function.name == name
+        {
+            return cast(u32, i)
+        }
+
+        return NoValue
+    }
+
+    // Returns the place in the module of a function of the runtime.
+    mtd require(function: u32)->u32
+    {
+        if .functions[function] == NoValue
+        {
+            .functions[function] = cast(u32, .module.functions.count + .needed.count)
+            .needed.add(function)
+        }
+
+        return .functions[function]
+    }
+
+    // Copies the needed functions, the ones that they call, the host functions and the constants.
+    mtd copyFunctions()
+    {
+        let module     = .module
+        let firstHost  = cast(u32, module.hosts.count)
+        let firstPlace = cast(u32, module.functions.count)
+        module.hosts.add(.runtime.hosts.toSlice())
+        module.data.resize((module.data.count + 15) & ~15_u64)
+        let data = module.data.count
+        module.data.add(.runtime.data.toSlice())
+
+        var copies: Array!{IrFunction}
+        for var i = 0_u32; i < .needed.count; i += 1
+        {
+            var copy = .runtime.functions[.needed[i]]
+            for ref inst in copy.code
+            {
+                // What it does has no place in the program.
+                inst.position = NoValue
+                switch inst.op
+                {
+                case .Call, .FuncAddress:     inst.a = .require(inst.a)
+                case .CallHost, .HostAddress: inst.a += firstHost
+                case .GlobalAddress:          inst.imm += data
+                default: break
+                }
+            }
+
+            copies.add(#move copy)
+        }
+
+        for ref relocation in .runtime.relocations
+        {
+            Swag.assert(not relocation.isFunction)
+            module.relocations.add(IrRelocation{data + relocation.offset, false, data + relocation.target})
+        }
+
+        for ref copy in copies
+        {
+            module.functions.add(#move deref copy)
+        }
+
+        Swag.assert(module.functions.count == firstPlace + .needed.count)
+    }
+}
+
+// Writes what `Stop.report` reads about the sources, and the function that calls it.
+private func addTrapFunction(module: *IrModule, report: u32, sources: [..] const LoweringSource)->u32
+{
+    var table = module.sources
+    if table == 0
+    {
+        module.data.resize((module.data.count + 15) & ~15_u64)
+        table = module.data.count + 1
+        module.data.add(Semantic.packSources(sources).toSlice())
+    }
+
+    var function: IrFunction
+    function.name       = "Stop.trap"
+    function.paramCount = 3
+    let trap     = function.addValue(.I32)
+    let position = function.addValue(.I32)
+    discard function.addValue(.I32)
+    let address = function.addValue(.I64)
+    let count   = function.addValue(.I32)
+    let block   = function.addBlock()
+    function.arguments.add([address, count, trap, position])
+    function.beginBlock(block)
+    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: table - 1})
+    function.emit(block, IrInst{op: .Const, type: .I32, dst: count, a: NoValue, b: NoValue, position: NoValue, imm: sources.count})
+    function.emit(block, IrInst{op: .Call, type: .Void, dst: NoValue, a: report, b: 0, position: NoValue, imm: 4})
+    function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
+    module.functions.add(#move function)
+    return cast(u32, module.functions.count - 1)
+}

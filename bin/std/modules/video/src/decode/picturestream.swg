@@ -1,6 +1,6 @@
 //! Format: Format-neutral coded picture track.
-//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8, VP9, AV1, ProRes and DNxHD picture tracks through one surface.
-//! Not supported: This file does not decode or encode a concrete picture format.
+//! Supported: Opening, extending, replacing, seeking, and decoding indexed H.264, H.265, MPEG-1, MPEG-2, MPEG-4 Part 2, RealVideo 4, VP8, VP9, AV1, ProRes, DNxHD and VC-1 picture tracks through one surface.
+//! Not supported: This file does not decode or encode a concrete picture format. CineForm, DV and DVCPRO HD, HAP, Ut Video, `v210` and `r210`, Matroska `V_UNCOMPRESSED`, APV, MS-MPEG-4, Windows Media Video 7 and 8, Theora and VP3, VP6, VVC, EVC, Cinepak, Animation, RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE, 8BPS and Fraps stay out by choice, and readers name them.
 //! Role: This file owns which coded picture format a container opened, so no reader has to ask.
 //
 #global internal
@@ -20,6 +20,7 @@ enum PictureKind
     ProRes
     Av1
     Dnxhd
+    Vc1
 }
 
 // The size of the decoded pictures, after the stream's own cropping, and the shape of their pixels.
@@ -176,6 +177,7 @@ struct PictureStream
     mpeg2:     Mpeg2.Mpeg2Stream
     prores:    ProRes.Stream
     dnxhd:     Dnxhd.Stream
+    vc1:       Vc1.Vc1Stream
     kind:      PictureKind
 }
 
@@ -185,6 +187,7 @@ impl PictureStream
     // access units of the track. `kind` selects the codec and its configuration format.
     // `prefix` is what the container took off the front of every stored frame, if it did.
     // H.264 crops its last macroblocks to the dimensions from the container.
+    // WMV9 pictures have no other size than the one from the container.
     // VP8, VP9 and AV1 check the dimensions from the container against the raw pictures, and VP9, AV1
     // ProRes and DNxHD use the container's `matrixCoefficients` for pictures that declare none.
     mtd open(kind: PictureKind, config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8, width = 0_s32, height = 0_s32, undisplayed: [..] const SampleEntry = [], matrixCoefficients = UnspecifiedMatrix) fail
@@ -244,6 +247,13 @@ impl PictureStream
             .mpeg4.prefix.add(prefix)
             try .mpeg4.open(config, #move owned)
 
+        case .Vc1:
+            .vc1.decoder.containerWidth  = width
+            .vc1.decoder.containerHeight = height
+            .vc1.prefix.clear()
+            .vc1.prefix.add(prefix)
+            try .vc1.open(config, #move owned)
+
         case .Mpeg2:
             .mpeg2.prefix.clear()
             .mpeg2.prefix.add(prefix)
@@ -300,6 +310,7 @@ impl PictureStream
         case .Av1:       return ref stream.av1.packets
         case .ProRes:    return ref stream.prores.packets
         case .Dnxhd:     return ref stream.dnxhd.packets
+        case .Vc1:       return ref stream.vc1
         }
     }
 
@@ -319,6 +330,7 @@ impl PictureStream
         case .Av1:       return ref stream.av1
         case .ProRes:    return ref stream.prores
         case .Dnxhd:     return ref stream.dnxhd
+        case .Vc1:       return ref stream.vc1
         }
     }
 

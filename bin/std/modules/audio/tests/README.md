@@ -45,6 +45,12 @@ The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian P
 - `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
 - License: same as this repository.
 
+`aac-lc-stereo-48000-noise.aac` has bands that hold noise in place of coded lines. FFmpeg 6.1.1 encoded it
+(`-c:a aac -aac_coder twoloop -b:a 64k -aac_pns 1 -bitexact`) from half a second of seeded white noise with a tone of 400 Hz
+on the left and 600 Hz on the right.
+
+- `aac-lc-stereo-48000-noise.aac` (4,224 bytes) SHA-256: `a0eb07e992222040a65a97322a0f9ece078eba158780e84255916f45eee438cb`; same license as this repository.
+
 `ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
 configuration comes once every eight. FFmpeg 6.1.1 generated it with
 `-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"
@@ -149,6 +155,25 @@ The `.mka` and `.m4a` files of the same names were written with `ffmpeg -f dts -
 - `dts-hd-stereo-96000.mka` SHA-256: `b064161a3e701661fc825f125337dca1681f53604644a89f16cb083fc89c8c7b`
 - `dts-hd-stereo-96000.m4a` SHA-256: `5e61c68b5b1d06b86077cd76ec5bc70a3f5c990b92e0f4faca0ab0a20a79cb94`
 - `dts-hd-stereo-192000.mka` SHA-256: `d91be612001e0eb60ca70ac2164a36bb54121f26011fbcac92652a5d7a505b0f`
+- License: same as this repository.
+
+The lossy extensions of DTS-HD have three files of the same kind, of three access units each:
+
+- `dts-hd-hra-7.1-48000.dts` has finer samples for a 5.1 core (XBR), and the back pair (XXCh), which is mixed into
+  the core and has joint bands.
+- `dts-hd-hra-stereo-96000.dts` has the bands above 24 kHz (X96) in the extension substream, with prediction and joint
+  bands.
+- `dts-96-24-stereo-96000.dts` has them in the core frame.
+
+Their `.pcm` files hold what FFmpeg 6.1.1 decodes, in 16 bits. The tests permit two steps of difference, because
+the format does not define the last bits.
+
+- `dts-hd-hra-7.1-48000.dts` SHA-256: `11877c7b1d0a02743de98c8af693de586da6b8f73ca9f220839286e0bce9f91f`
+- `dts-hd-hra-7.1-48000.pcm` SHA-256: `7f67d9e15b009ba8b6acb2050324b960ad7c61f4a04838d9c7b40e344364f0c9`
+- `dts-hd-hra-stereo-96000.dts` SHA-256: `4e0cd118ab2d8a022293b338392a5ada6ccc07528aee21b9f18c677fa08d5e24`
+- `dts-hd-hra-stereo-96000.pcm` SHA-256: `75c8c7eef2a7a9333bd169e7b6bc4304c2113810bc1069eb5f75e17e8f62037e`
+- `dts-96-24-stereo-96000.dts` SHA-256: `4ddbc93661833e76779699290b205593e25ec58b68f11369a21aaf864e06e3f0`
+- `dts-96-24-stereo-96000.pcm` SHA-256: `4bc14029b87473f89046e73f114c7067ef97fdc96fb93cced6f128c7e3946dae`
 - License: same as this repository.
 
 `dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
@@ -644,6 +669,8 @@ Matroska files without a picture track.
 | `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
 | `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+| `eac3-7.1-short-frames-48000.mka` | `eac3-7.1-48000.eac3`, with three frames of two blocks in each Matroska block | `fba273f0e6b575caa9714099c0385bc0af4b1162d9087ffaae0129d34c5f706d` |
+| `eac3-7.1-zlib-48000.mka` | the same, compressed with zlib by a script | `beb39ce9fec4a033c93a4c101279fb5e983e24cc79334474e7df2dfa0f60d5a9` |
 | `wavpack-quad.mka` | `fate-hybrid-4.0-32bit.wv` | `5c900babf5566e607c26c493e4339c2b432d1eb24c8ee0c73594e818cf7d612b` |
 
 - License: that of the copied fixtures.
@@ -732,3 +759,33 @@ place: the size of each in two bytes, then the packet.
 - `aac-7.1-48000.aac` SHA-256: `e3447e706acc6e0c79d161af92784f0ebb9dc7a3578d684e910fcdaa1b231227`
 - `opus-4.0-48000.caf` SHA-256: `1cfcf27c6037ecc08dd6589ce0240b88ccff4642c04c70178b8644701478ee6c`
 - License: same as this repository.
+
+## Sound indexed by chunk
+
+FFmpeg 6.1.1 wrote these files (`-bitexact`) from computed samples at 8,000 Hz; same license as this repository. Those of
+six channels hold `(channel + 1) * 4000 + 5 * frame` in 600 sample frames, and the test changes the layout that they state.
+The stereo PCM ones hold a rising and a falling line in 300 sample frames, and the ADPCM ones a tone of 300 Hz and one of
+500 Hz in 5,000. The `faststart` one is mono, with 10,000 bytes that count from 0 to 250. Names that start with `quicktime` are of the `mov` muxer, and the fragments have 20 ms
+(`-movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 20000`).
+
+| File | SHA-256 |
+| --- | --- |
+| `pcm-f32le-5.1-fragments.m4a` | `ef5e76dea803632fabb1b8e882e81fcd2c64068eeaafc1cd293bc2992c7a7ee1` |
+| `pcm-s16le-5.1.m4a` | `d91498eb5d384b7382e9bd98052f8702fd7b12e9c8632491576328bec6791277` |
+| `quicktime-adpcm-ima-qt.m4a` | `a0713978d98616a7cf2702273936b75339bdcd9173059be656b508727989cc32` |
+| `quicktime-adpcm-ima-wav.m4a` | `ed72d8e672d2dbf5d119d0e53370298679c7077aac5b7f57028e77a6731152b7` |
+| `quicktime-adpcm-ms.m4a` | `85eef9218cd26a8a6c8973dfe628238cac86249804ad8a972291173e0c94a8d1` |
+| `quicktime-pcm-alaw.m4a` | `e02fcfe472f5f39feadfbea5d6e127af610a4555e9c26ea27072d6d69bc70521` |
+| `quicktime-pcm-f32be.m4a` | `61e7e155a18ebcffe36caf2fe960c951b635b0d3382e74e7d241329f430f0415` |
+| `quicktime-pcm-f64le.m4a` | `8b7b89b774837a599b43c1f70014a45443ca4e0c5bee0c8b5332083a0d2d7da3` |
+| `quicktime-pcm-mulaw.m4a` | `7c73c80cc056ab642c3b5473f02e754943b2c4011584bb85683acbf8ab0e402b` |
+| `quicktime-pcm-s16be.m4a` | `bb6b89901e4491341439515501ee5402420c3f8d1d8e95048d734b9208d6234c` |
+| `quicktime-pcm-s16le.m4a` | `bd696921073f2f991a803225270d2a6fc39bf6bb6d5adf6961170424ec5be0a7` |
+| `quicktime-pcm-s24be-5.1.m4a` | `df065b09612d66f833a8bed1a693e42b20d20ecdb38a5929211548f2bed206f4` |
+| `quicktime-pcm-s24be.m4a` | `cbfc65402135b5ee7489b56a41a0db84b33f3c1b640e19957f98146695820575` |
+| `quicktime-pcm-s24le.m4a` | `b70683781c0cd886af0532764e8c0ca476c08a4d67ab3cdecd762382c1ad3756` |
+| `quicktime-pcm-s32be.m4a` | `6fcaff6ba765f915d8c262d43b2fc4d49417f74d74f8ac77e5e64d88da659018` |
+| `quicktime-pcm-s8.m4a` | `495bf385831b2a635fd1077162c516b60dca0ebdc1c30b37cc05644758b6d1e2` |
+| `quicktime-pcm-u8-faststart.m4a` | `3bb019f81d573414b860426e1c4037c2f68c5fd9a2bbba3f41347b6d0aa02948` |
+| `quicktime-pcm-u8.m4a` | `37c03ae1c85b5e365b09c9be007d2a411effbbb6d44ded6274c818bde922789c` |
+| `caf/pcm-s16be-5.1.caf` | `24ed6e334cf52abc79c7ddfe682626ba83a3fbeaf3be8bc7d2582d0cfa06ba6b` |

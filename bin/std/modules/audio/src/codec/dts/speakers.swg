@@ -11,6 +11,9 @@ const SpeakerRearCenter    = 0x040_u32
 const SpeakerRearPair      = 0x180_u32
 const SpeakerSidePair      = 0x600_u32
 
+// Bits from the surround pair to the side one.
+const SideToSurround = 6_u32
+
 // The most channels one sound has.
 const MaxSpeakers = 8_u32
 

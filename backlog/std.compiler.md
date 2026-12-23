@@ -1,0 +1,316 @@
+# Compiler Module Backlog
+
+This file owns `std/compiler`, the Swag compiler written in Swag, until it replaces the C++ compiler
+in `src/`. Its design, its contracts and the stages of the replacement are in
+[docs/design/compiler/README.md](../docs/design/compiler/README.md). Defects of the C++ compiler stay
+in the `compiler.*` files.
+
+### std.compiler.001 — Make the comparison with the C++ front end a repository command
+
+- Evidence: the tokens, the trees and the diagnostics of this module were compared with those of the
+  C++ compiler on the 8367 Swag sources of the repository, with throwaway programs and a patched C++
+  parser. Tokens were identical, and so were the trees of the 8344 sources that the C++ compiler
+  parses. Nothing repeats that comparison when either front end changes.
+- Next: add a dump of tokens and nodes to `swc syntax`, then a tool under `tools/compiler/` that
+  prints the first difference in each file.
+- Done when: the command passes on `bin/` on both hosts, and the known differences are listed in it.
+- Related: std.compiler.002
+
+### std.compiler.002 — Match the last parser diagnostics of the C++ compiler
+
+- Evidence: the errors differ in 3 of the 8367 sources, by the length of the marked range only:
+  `lex_err_string_eol`, `parser_err_empty_case` and `parser_err_unexpected_token` on a string of
+  several lines. In 18 other sources of the error suites, this module also parses after a lexical
+  error, where the C++ compiler stops.
+- Evidence: every source of `bin/unittests/errors/{lexer,parser}` reports its expected identifiers on
+  their lines.
+- Next: decide which range is better in each case and align the other compiler.
+- Done when: the ranges are the same, or the design document lists the ones that differ.
+- Related: std.compiler.001, std.compiler.003
+
+### std.compiler.003 — Report where a syntax error came from
+
+- Evidence: the C++ messages carry what this module drops. `parser_err_expected_token` and its family
+  have a `{because}` part that states what was being parsed, and `lex_err_string_eol` has a note at
+  the opening quote.
+- Next: list the messages whose C++ form holds more facts, and restore the note of
+  `lex_err_string_eol` first.
+- Done when: each syntax error gives at least the facts of its C++ form, and a test compares the
+  templates of `src/diagnostics/diagnosticid.swg` with `src/Support/Report/Msg/`.
+- Related: std.compiler.002
+
+### std.compiler.004 — Measure semantic coverage against the language suite
+
+- Evidence: a throwaway program lowered each source of `bin/unittests/sema`, `jit` and `native` that
+  expects no diagnostic alone, then ran it in the interpreter and as optimized machine code. Of 1976
+  sources, 776 passed with the 1599 tests they hold, none gave a wrong result, and 1200 were refused.
+  The first causes are generics, compile-time execution, type information, interfaces, ownership hooks
+  and macros. The sources of `bin/unittests/errors` were not measured.
+- Next: write the tool that runs the pass on each of these sources and prints one line per file:
+  passed, refused with the first unsupported construct, or wrong. Commit no list of exceptions; the
+  output is the measure.
+- Done when: the tool reports every source as passed, with the expected diagnostics of the error
+  sources.
+- Related: std.compiler.005, std.compiler.006, std.compiler.007, std.compiler.008
+
+### std.compiler.005 — Instantiate generic functions and types
+
+- Next: choose the identity of an instance (declaration and canonical arguments), then check the body
+  of a generic function once per instance, with constraints evaluated before the body.
+- Done when: `bin/unittests/sema/generics` passes, two uses with the same arguments share one
+  instance, and an endless instantiation ends with a diagnostic.
+- Evidence: the standard library cannot be compiled without them: `Array`, `HashTable` and `String`
+  formatting are generic.
+- Related: std.compiler.004, std.compiler.008
+
+### std.compiler.006 — Expand macros, mixins and `#code` blocks
+
+- Next: decide how an expanded node names both its definition and its call site, since a tree node
+  holds one token. Then bind `#code` parameters, `#inject` and its `break` and `continue`
+  replacements.
+- Done when: the macro and mixin sources of `bin/unittests/sema` and `bin/unittests/native` pass, and
+  an error inside an expansion shows both places.
+- Related: std.compiler.004, language.design.060, language.design.061
+
+### std.compiler.007 — Lay out interfaces and type information
+
+- Next: write the layout of the interface tables and of the `Swag.TypeInfo` records as the runtime
+  declares them, and emit them as module data with relocations.
+- Done when: `bin/unittests/sema/interfaces` and `bin/unittests/sema/reflection` pass, and the records
+  of a type are byte-identical to those of the C++ compiler, addresses aside.
+- Related: std.compiler.004, compiler.codegen.017, compiler.build.061
+
+### std.compiler.008 — Run code at compile time
+
+- Evidence: `#run`, `#static if`, `#assert` and the setup block of `module.swg` execute code of the
+  program while it is compiled. The module itself uses `#run` for its keyword table.
+- Next: evaluate a constant expression by lowering it to an IR function and running that function in
+  the interpreter, with a limit on steps and on memory.
+- Done when: `bin/unittests/jit` passes with compile-time code run by the interpreter, and an endless
+  `#run` ends with a diagnostic at its call.
+- Related: std.compiler.004, std.compiler.009
+
+### std.compiler.009 — Compile the runtime and link modules
+
+- Evidence: a program needs `bin/runtime`, and a real one imports modules. The driver compiles a
+  module with those behind its imports, from their sources and in one program, under the visibility rules
+  of the reference. It reads literal settings from the `#run` of `module.swg` and refuses any other setup
+  code. 7 of the 40 modules of `bin/unittests/workspace` pass their tests.
+- Evidence: foreign functions with the C convention of Linux run in the interpreter, in the JIT and in an
+  executable, with structures and variable arguments. The sources of `linux` have no error left; its
+  tests lack the synchronization types of the runtime.
+- Evidence: a function of the program that follows the C convention cannot take or return a structure,
+  nor be called by C from the interpreter. The Swag and Windows conventions, the vectors, the foreign
+  functions at compile time and the static libraries (`link` and `#foreignlib` name nothing) are missing.
+- Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union can have one field
+  with a `opDrop`, `opPostCopy` or `opPostMove`, which it always applies; several are refused, and so is a constant
+  of a union that replaces only a part of an address (`bin/unittests/native/types/union_constant_relocations.swg`).
+- Evidence: a read of a `late` value is checked each time a path has not proven it, and ends with the message
+  of any null address instead of one that names the `late` value. A variable declared `tls` is refused.
+- Evidence: the attributes `Swag.Deprecated`, `Swag.Signal`, `Swag.DynCast`, `Swag.PrintMicro` and
+  `Swag.PrintAst` are refused in a program. The copy of a `DynCast` value must take the identity of its new
+  type first (`bin/unittests/jit/types/dynamic_storage.swg`).
+- Next: compile the sources of `bin/runtime` as part of a program, and take the errors of `core` in order.
+- Done when: `bin/std/modules/core` compiles from its sources, and `bin/unittests/workspace` passes.
+- Related: std.compiler.008, compiler.build.120, platform.portability.003
+
+### std.compiler.010 — Emit native objects and executables
+
+- Evidence: `compileProgram` and `buildNative` write ELF objects, executables, position-independent
+  executables and shared libraries, with unwind tables, and no linker. The 365 sources of
+  `bin/unittests` that the semantic pass accepted at that time all ran as executables. The constants of a compiled source stay writable, because `lowerSources` does not place them
+  first in the module data.
+- Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
+  print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
+  Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
+  with (`.lib`).
+- Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
+  difference caused by Windows is a call of a foreign function at compile time.
+- Next: run the same suites on a real Windows.
+  Let `lowerSources` return the size of its constants.
+- Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
+  Windows.
+- Related: std.compiler.009, std.compiler.011
+
+### std.compiler.011 — Describe programs to a debugger
+
+- Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
+  It shows no variable, because the IR keeps neither their names nor their types.
+- Next: carry the variables of a function and their types from the semantic pass to `debug.swg`, then
+  write the CodeView equivalent.
+- Done when: a debugger shows the variables of every type of the language on both hosts.
+- Related: std.compiler.010
+
+### std.compiler.012 — Reach the generated code of the C++ backend
+
+- Evidence: with `-bc release`, on a shared machine, the geometric mean of the run times against `swc` is
+  0.57 over 346 cases taken from `bin/unittests/native`, and about 0.8 over 30 programs written like real ones
+  (codecs, hashes, parsers, containers, images). On those 30, clang 18 `-O2` stays 1.12 times faster, mostly where it
+  vectorizes and this module does not: a color conversion, an image resize and ChaCha20.
+- Evidence: short loops over a few elements are still slower than with `swc`, up to 1.5, for the tests
+  made before the vector loop. A `switch` over a short sequence that repeats is at 1.5, as `swc` compares
+  where this module jumps through a table, which wins on other data.
+- Next: measure all of it again on a quiet machine, with the runs of the compilers interleaved: one
+  measure on a loaded machine is wrong by up to 40%. Then take the largest gap first, and port the transformation
+  that closes it, not the pass that contains it. Measure `core` as soon as this compiler builds it.
+- Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the C++
+  Release build, or the entry of `compiler.optimization.md` that explains the gap is linked here.
+- Related: std.compiler.010
+
+### std.compiler.013 — Compile the sources of a module in parallel
+
+- Evidence: the driver reads, lexes and parses the sources of a module on `Core` jobs, with the same
+  output for any number of workers. Its scaling was only measured on a loaded machine. The semantic
+  pass runs on one thread.
+- Next: measure the scaling of the parsing on a quiet machine, then design the
+  semantic tables so that their content does not depend on the order of the jobs.
+- Done when: the build of `bin/std/modules/core` scales with the workers at least as the C++ compiler
+  does, and builds with 1 and 8 workers give identical files.
+- Related: compiler.build.007, compiler.build.124
+
+### std.compiler.015 — Move the documentation to the new tree
+
+- Evidence: `swcs doc` writes the 23 files of `swc doc` for `bin/std` and `bin/reference`. They were the
+  same, one link aside, before the defects listed in `docs/design/compiler/README.md` were corrected.
+  `bin/help` still comes from `swc doc`. Nothing implements `ISemantics`, so a type that only a
+  compilation knows gives no link.
+- Next: implement `ISemantics` over the semantic layer, then run `python tools/tool.py docs` with `swcs`.
+- Done when: `bin/help` is written by this module.
+- Related: std.compiler.004, compiler.command.doc.010
+
+### std.compiler.016 — Bound the recursion that a source can ask for
+
+- Evidence: `swc syntax` of the C++ compiler crashes on a constant inside 20000 nested parentheses.
+  The parser of this module stops at `ParseOptions.maxNesting` with `parser_err_nesting_too_deep`,
+  and its default fits a 512 KiB stack. A chain such as `a + a + a` is read by a loop but still makes a
+  tree as deep as it is long, which a later pass walks. A declaration with a `#fwd` parameter is
+  parsed twice, so nesting them doubles the work at each level.
+- Next: bound the depth of the passes that walk the tree, and parse a nested `#fwd` declaration a
+  bounded number of times.
+- Done when: sources with a million nested or chained constructs of each kind end with a diagnostic
+  in every layer, on a thread with a 512 KiB stack.
+- Related: std.compiler.004
+
+### std.compiler.017 — Validate the x64 JIT on Windows
+
+- Evidence: under Wine 9, `swcs.exe` runs programs with the JIT, which call C with structures, extra arguments and
+  callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
+  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
+  compiler itself, on both systems.
+- Evidence: on 2026-12-23, on Windows 11, the 2398 tests of the module pass in Release and in `devmode`. They
+  had never linked there. One fault was in the module: the text of the Windows runtime had an unused parameter,
+  which the analysis refuses. `lowerRuntime` only asserts that its text has no error, so `swcs` in Release hid it.
+- Evidence: on 2026-12-23, on almost the same sources, `swcs suite` passes 401 sources of `bin/unittests/jit` on
+  Windows 11 and 405 on Linux.
+- Evidence: on 2026-12-23, Windows 11 and Ubuntu 24.04 compared on the same sources. Four sources pass on Linux
+  only, and none on Windows only. All four hold `#global if #os == Swag.TargetOs.Windows`, so Linux passes them
+  without reading them. No source that both systems compile gives two results.
+- Evidence: `functions/call_constexpr_foreign.swg:10:15`, `callback_windows.swg:60:27` and `foreign_link.swg:9:20`
+  give `sema_err_compiler_error`, `it calls a function that only the running program has`: each calls a foreign
+  function at compile time. `foreign.swg:34:20` is refused with `the call of a foreign function that does not follow
+  the C convention is not supported yet by this compiler`: the default convention of `Swag.Foreign`, at compile time.
+- Next: turn a fault inside JIT code into a stop of the program. The Linux form is being written; it leaves a
+  file for the vectored handler and `RtlAddFunctionTable` of Windows.
+- Next: load the library of a foreign function when the compile-time evaluation calls it, on both systems. Then
+  let the suite count apart a source that its `#global if` leaves out.
+- Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
+  systems, and a trap in JIT code returns to the host.
+- Related: std.compiler.010
+
+### std.compiler.019 — Build the compiler with itself
+
+- Evidence: `swcs` builds itself for Linux and, from either system, for Windows, in about 1.6 s. Under Wine, the
+  Windows program builds a second generation, which builds an identical third one.
+- Evidence: on 2026-12-23, on Windows 11, the `swcs` that `swc` builds makes a first generation, and the first,
+  the second and the third generations are identical files. Each build takes 0.5 s.
+- Evidence: the `swcs` that swc builds is not equal to its next generations. Its evaluation at compile time uses the
+  code that swc generates, so it repeats the defect of compiler.codegen.060, and its first generation does not.
+- Next: add this check to the repository health campaign, and run the suites with the first generation too.
+- Done when: the second and the third generation are identical files on each host, and that check is
+  part of the repository health campaign.
+- Evidence: the module uses only what `core` and the language offer, so it is its own first large
+  program.
+- Related: std.compiler.009, std.compiler.010, std.compiler.013, compiler.build.083
+
+### std.compiler.020 — Ship this compiler and retire the C++ sources
+
+- Next: run every suite, every application and `bench/` with both compilers, and record the build
+  time, the peak memory and the speed of the programs of each.
+- Done when: `bin/published/` holds this compiler for one release without a return to the previous
+  one, and `src/` is removed with its tools and its rules in `.agents/skills/`.
+- Related: std.compiler.012, std.compiler.015, std.compiler.017, std.compiler.019
+
+### std.compiler.022 — Report the errors that need the values of a program
+
+- Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
+  loop visits it. This module has the eight that need the values of one function (null, division, bounds,
+  domains and moved values), and 19 of the 64 sources of `bin/unittests/sanity` pass.
+- Next: write the summaries of the called functions, which the escape, release and invalidation messages
+  need. `docs/design/compiler/README.md` states where the analysis runs.
+- Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
+- Related: std.compiler.004, std.compiler.020
+
+### std.compiler.023 — Offer the commands that only the C++ compiler has
+
+- Evidence: `swcs` has no `new`, `clean`, `fix`, `info` and `smoke`, and does not run a script from its path
+  (`swc hello.swgs`).
+- Next: write the script form first, with its imports, as the tools of the repository use it. Then
+  compare the options of the shared commands with `swc help <command>`.
+- Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
+- Related: std.compiler.009, std.compiler.015, std.compiler.020
+
+### std.compiler.024 — Run long compile-time evaluations as machine code
+
+- Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
+  millions. The P-256 table alone charges 38 million, after the fusion of instructions. The interpreter
+  spends about 3 ns on each, and a third of that finds the next one, so fusing more brings little.
+- Next: compile an evaluation that passes the first limit with the JIT, where the optimizer already runs. The
+  code must keep what the interpreter guarantees: a budget charged by each loop and each call, and accesses
+  that stay in the memory of the evaluation. Both can be instructions added to the IR. The interpreter
+  stays for the short evaluations, and for the targets without a JIT.
+- Done when: an endless `#run` and an access out of the program are still reported at their place, and the
+  semantic pass of `core` spends less than 20 ms in its evaluations.
+- Related: std.compiler.012
+
+### std.compiler.025 — Keep the semantic pass linear on large bodies and large overload sets
+
+- Evidence: 4000 functions of one name take 5 to 7 s, because each call tests every candidate. A chain such as
+  `p != null and q != null` copies the array of proven facts at each step: 1500 pointers took 0.67 s. The other
+  shapes tried, up to 4000 items in one body, take about 100 ms or less in this pass.
+- Next: index the candidates by the type of their first parameter, without losing the ones that a conversion
+  accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
+- Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
+- Related: std.compiler.022
+
+### std.compiler.026 — Export the public API of a module from its shared library
+
+- Evidence: `swcs build -mf bin/std/modules/core -ak shared-library -bc release` writes a library that
+  exports 2 symbols and has 550 KB of code. The one that swc writes exports 8499 symbols and has 2.4 MB
+  of code. Only `#[Swag.Exported]` functions leave the library of swcs, so no program can link with it.
+  A program that swcs builds takes in the sources of the modules it imports, and does not need this.
+- Next: decide whether a module still needs a library of its own, now that a program with all of core is
+  built in two to four seconds. If it does, export the public functions, and the descriptions that an
+  importer reads in place of the sources.
+- Done when: a program built against the shared library of core, without its sources, runs its tests.
+- Related: std.compiler.021.
+
+### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
+
+- Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, as in swc, because the result of a
+  function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
+- Next: find the type through the whole path of names when the receiver of a call is checked.
+- Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.
+
+### std.compiler.028 — Account for the two wrong sources of `bin/unittests/native`
+
+- Evidence: `swcs suite -d bin/unittests/native` reports two sources whose assertion does not hold, on Linux and on
+  Windows alike, so neither comes from the system.
+- Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
+  difference is intended and described in `docs/design/compiler/README.md`.
+- Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
+  move where `swc` makes none, for locals of separate scopes and for a local that a closure captures by `ref`.
+  In one other case it makes none and `swc` makes one. The values are right.
+- Next: build the returned local in the storage of the caller in these cases. Then let the suite know an intended
+  difference, so that it reports no wrong source.
+- Done when: the suite reports no wrong source on both systems, without an assertion removed.
+- Related: std.compiler.017

@@ -1,0 +1,356 @@
+#global internal
+
+using Core
+
+// Goes straight to the block that a test leads to, from the paths that already know its result.
+//
+// ```text
+// if c { x = load p } else { x = 0 }
+// if x == 0 { a } else { b }
+// ```
+//
+// The path where `c` is false always reaches `a`, so it goes there without the second test, after a
+// copy of what it would have computed on its way. The other path is then alone in the join, and what
+// it knows holds in everything that follows: reading `c` and `p` again costs nothing more.
+struct JumpThreader
+{
+    private
+    {
+        definitions: Definitions
+        known:       Array!{PathValue}     // What the path wrote, the last one winning
+        isHeader:    Array!{bool}
+        copied:      Array!{u32}           // Blocks of the path to copy
+        code:        Array!{IrInst}        // The new code, after the one of the function
+        blocks:      Array!{IrBlock}
+        budget:      u32
+    }
+}
+
+// Holds a value that the path wrote, and its bits when they are known.
+private struct PathValue
+{
+    value: u32
+    bits:  Folded
+}
+
+private const MaxPathBlocks  = 8_u64
+private const MaxPathSize    = 16_u32      // Instructions copied for one path
+private const MaxGrowth      = 256_u32     // The same, for a function
+private const MaxPredecessor = 16_u64      // Edges tried for one join
+private const MaxDominators  = 12_u32      // Blocks visited to find a test that dominates the path
+
+impl JumpThreader
+{
+    // Threads the jumps of `function`, and tells whether there were some. `graph` must be built.
+    // The blocks that nothing reaches any more stay.
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        if not hasDecidedJoin(function, graph)
+        {
+            return false
+        }
+
+        graph.describeValues(function, ref .definitions)
+        .code.clear()
+        .blocks.clear()
+        .budget = Swag.min(MaxGrowth, cast(u32, function.code.count))
+        reset(ref .isHeader, function.blocks.count, false)
+        for block in graph.order
+        {
+            for before in graph.predecessorsOf(block) where graph.dominates(block, before)
+            {
+                .isHeader[block] = true
+                break
+            }
+        }
+
+        var found = false
+        for block in graph.order where isJoin(function, graph, block) and not .isHeader[block]
+        {
+            let predecessors = graph.predecessorsOf(block)
+            for i in predecessors.count
+            {
+                let before = predecessors[i]
+                if .threadEdge(function, graph, before, block)
+                {
+                    found = true
+                }
+            }
+        }
+
+        if found
+        {
+            function.code.add(.code.toSlice())
+            function.blocks.add(.blocks.toSlice())
+        }
+
+        return found
+    }
+}
+
+private func isJoin(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
+{
+    let count = graph.predecessorsOf(block).count
+    return count > 1 and count <= MaxPredecessor and function.blocks[block].count <= MaxPathSize
+}
+
+// Tells whether a join of `function` tests something.
+private func hasDecidedJoin(function: *IrFunction, graph: *const FlowGraph)->bool
+{
+    for block in graph.order where function.terminatorOf(block).op == .Branch and isJoin(function, graph, block)
+    {
+        return true
+    }
+
+    return false
+}
+
+private impl JumpThreader
+{
+    // Makes the edge from `before` to `join` go where the tests lead, if they are decided.
+    mtd threadEdge(function: *IrFunction, graph: *const FlowGraph, before, join: u32)->bool
+    {
+        let last = function.terminatorOf(before)
+        if last.op == .Branch and last.a == last.b
+        {
+            return false
+        }
+
+        .known.clear()
+        .copied.clear()
+        var block  = join
+        var size   = 0_u32
+        var used   = 0_u64     // Blocks up to the last test decided
+        var target = join
+        while .copied.count < MaxPathBlocks and block < function.blocks.count and not .isHeader[block]
+        {
+            let it = function.blocks[block]
+            size += it.count - 1
+            if size > Swag.min(MaxPathSize, .budget) or not .follow(function, graph, before, block)
+            {
+                break
+            }
+
+            .copied.add(block)
+            let end = function.terminatorOf(block)
+            if end.op == .Jump
+            {
+                block = end.a
+                continue
+            }
+
+            let test = end.op == .Branch ? .bitsOf(function, graph, before, end.dst) : Folded{}
+            if not test.isKnown
+            {
+                break
+            }
+
+            block  = test.bits & 1 ? end.a : end.b
+            target = block
+            used   = .copied.count
+        }
+
+        if not used
+        {
+            return false
+        }
+
+        .copyPath(function, used, target)
+        let entry = cast(u32, function.blocks.count + .blocks.count - 1)
+        if last.a == join
+        {
+            last.a = entry
+        }
+        else
+        {
+            last.b = entry
+        }
+
+        return true
+    }
+
+    // Computes what is known after `block`, and tells whether its code can be copied.
+    mtd follow(function: *IrFunction, graph: *const FlowGraph, before, block: u32)->bool
+    {
+        let it = function.blocks[block]
+        for at in it.first until it.first + it.count - 1
+        {
+            let inst = ref function.code[at]
+            if inst.op == .Nop
+            {
+                continue
+            }
+
+            if not writesValue(inst) or traitsOf(inst.op) & (.Effect | .Divides)
+            {
+                return false
+            }
+
+            .known.add({inst.dst, .resultOf(function, graph, before, inst)})
+        }
+
+        return true
+    }
+
+    mtd resultOf(function: *IrFunction, graph: *const FlowGraph, before: u32, inst: *const IrInst)->Folded
+    {
+        let traits = traitsOf(inst.op)
+        if inst.op == .Const
+        {
+            return {true, inst.imm}
+        }
+
+        if traits & .LoadsMemory or not (traits & .ReadsA)
+        {
+            return {}
+        }
+
+        if inst.op == .Select
+        {
+            let condition = .bitsOf(function, graph, before, cast(u32, inst.imm))
+            return condition.isKnown ? .bitsOf(function, graph, before, condition.bits & 1 ? inst.a : inst.b) : {}
+        }
+
+        let from = function.values[inst.a]
+        if not isInteger(from) or not isInteger(inst.type) or traits & .ReadsImm
+        {
+            return {}
+        }
+
+        let a = .bitsOf(function, graph, before, inst.a)
+        if inst.op == .Copy or not a.isKnown
+        {
+            return a
+        }
+
+        if not (traits & .ReadsB)
+        {
+            return foldUnary(inst.op, inst.type, from, a.bits)
+        }
+
+        let b = .bitsOf(function, graph, before, inst.b)
+        return b.isKnown ? foldBinary(inst.op, inst.type, a.bits, b.bits) : {}
+    }
+
+    // Returns the bits of `value` where the path is, when they are known.
+    mtd bitsOf(function: *IrFunction, graph: *const FlowGraph, before, value: u32)->Folded
+    {
+        var i = .known.count
+        while i
+        {
+            i -= 1
+            if .known[i].value == value
+            {
+                return .known[i].bits
+            }
+        }
+
+        if not .definitions.isVariable[value]
+        {
+            let constant = .constantOf(function, value)
+            return constant.isKnown ? constant : .testedBefore(function, graph, before, value)
+        }
+
+        // The last blocks of the path, before the join, are the only ones that lead to it.
+        const MaxSteps = 4
+        var block = before
+        for MaxSteps
+        {
+            let it = function.blocks[block]
+            var at = it.first + it.count
+            while at != it.first
+            {
+                at -= 1
+                let inst = ref function.code[at]
+                if writesValue(inst) and inst.dst == value
+                {
+                    let isMove = inst.op == .Copy and not .definitions.isVariable[inst.a]
+                    return isMove ? .constantOf(function, inst.a) : inst.op == .Const ? Folded{true, inst.imm} : {}
+                }
+            }
+
+            let predecessors = graph.predecessorsOf(block)
+            if predecessors.count != 1
+            {
+                break
+            }
+
+            block = predecessors[0]
+        }
+
+        return {}
+    }
+
+    // Returns the bits of `value`, written once, when its definition is a constant.
+    mtd const constantOf(function: *IrFunction, value: u32)->Folded
+    {
+        let at = .definitions.at[value]
+        return at != NoValue and function.code[at].op == .Const ? Folded{true, function.code[at].imm} : {}
+    }
+
+    // Finds the result of `value`, written once, in the last test of it before the join.
+    mtd testedBefore(function: *IrFunction, graph: *const FlowGraph, before, value: u32)->Folded
+    {
+        if function.values[value] != .I8
+        {
+            return {}
+        }
+
+        // The edge itself can be one of the ways of the test.
+        let first = function.terminatorOf(before)
+        let join  = .copied.count ? .copied[0] : NoValue
+        if first.op == .Branch and first.dst == value and join != NoValue and first.a != first.b
+        {
+            return {true, first.a == join ? 1_u64 : 0}
+        }
+
+        var block = before
+        for MaxDominators
+        {
+            let above = graph.dominator[block]
+            if above == block
+            {
+                break
+            }
+
+            let last = function.terminatorOf(above)
+            if last.op == .Branch and last.dst == value and last.a != last.b
+            {
+                // A way that was threaded already leads to a new block, which dominates none of the old ones.
+                for side, i in [last.a, last.b] where side < function.blocks.count
+                {
+                    if graph.predecessorsOf(side).count == 1 and graph.dominates(side, before)
+                    {
+                        return {true, i ? 0_u64 : 1}
+                    }
+                }
+
+                break
+            }
+
+            block = above
+        }
+
+        return {}
+    }
+
+    // Writes a block with the code of the first `count` blocks of the path, that goes to `target`.
+    mtd copyPath(function: *IrFunction, count: u64, target: u32)
+    {
+        let first = cast(u32, function.code.count + .code.count)
+        for i in count
+        {
+            let it = function.blocks[.copied[i]]
+            for at in it.first until it.first + it.count - 1 where function.code[at].op != .Nop
+            {
+                .code.add(function.code[at])
+            }
+        }
+
+        let position = function.terminatorOf(.copied[count - 1]).position
+        .code.add(IrInst{op: .Jump, dst: NoValue, a: target, position: position})
+        let size = cast(u32, function.code.count + .code.count) - first
+        .blocks.add(IrBlock{first, size})
+        .budget -= Swag.min(size, .budget)
+    }
+}

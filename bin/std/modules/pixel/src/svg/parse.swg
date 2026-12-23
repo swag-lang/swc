@@ -440,6 +440,18 @@ internal struct Pattern
 
 // Attribute state inherited through `svg` and `g` elements.
 // References borrow the SVG source. Shapes copy the references they keep after parsing.
+// Element depth that last set each inherited paint property, or zero for its initial value.
+//
+// A definition keeps these depths so a `use` element can supply the properties that the
+// referenced element and its descendants leave unset.
+private struct PaintDepths
+{
+    fill, fillOpacity, fillRule, clipRule:         u32
+    stroke, strokeOpacity, strokeWidth:            u32
+    strokePattern, strokeOffset, strokeMiter:      u32
+    capStyle, joinStyle, currentColor, visibility: u32
+}
+
 private struct GroupState
 {
     // User space to drawing space, composed down the element tree.
@@ -455,6 +467,7 @@ private struct GroupState
     fillOpacity: f32    = 1        // Inherited fill-only opacity.
     hasFill:     bool   = true     // Whether fill is enabled.
     evenOdd:     bool              // Inherited fill rule.
+    clipEvenOdd: bool              // Inherited clip rule.
     fillUsesCurrentColor: bool
 
     strokeColor:   Color                 // Inherited stroke color.
@@ -463,11 +476,11 @@ private struct GroupState
     strokeWidth:   f32          = 1      // Inherited stroke width, in user units.
     strokePattern: string       = ""     // Inherited authored dash and gap lengths.
     strokeOffset:  SvgLength             // Inherited offset into the dash sequence.
-    strokeMiter:   f32          = 3      // Inherited miter limit.
+    strokeMiter:   f32          = 4      // Inherited miter limit.
     hasStroke:     bool                  // Whether stroke is enabled.
     strokeUsesCurrentColor: bool
-    capStyle:      LineCapStyle = None      // Inherited stroke cap.
-    joinStyle:     JoinStyle    = Miter     // Inherited stroke join.
+    capStyle:      LineCapStyle = None           // Inherited stroke cap.
+    joinStyle:     JoinStyle    = MiterBevel     // Inherited stroke join.
 
     markerStartId: string = ""     // Inherited `marker-start` reference.
     markerMidId:   string = ""     // Inherited `marker-mid` reference.
@@ -475,6 +488,7 @@ private struct GroupState
 
     clipPathId:    string = ""     // Inherited `clip-path` reference.
     clipTransform: Math.Transform2 = Math.Transform2.Identity     // Transform of the element that named the clip.
+    hasOverflow:   bool            // Whether this element shows what its viewport does not hold.
     hasClip:       bool            // Whether this element or an ancestor names a clip.
 
     currentColor: Color = Color.fromArgb(Argb.Black)     // Inherited `currentColor` value.
@@ -483,7 +497,12 @@ private struct GroupState
     isVisible:   bool = true     // Inherited visibility state.
 
     opacity: f32 = 1     // Accumulated group opacity.
-    inDefs:  bool        // Whether the element sits inside a `defs` scope.
+    inDefs:  bool        // Whether the element sits inside a definition.
+    inClip:  bool        // Whether the element is geometry of a `clipPath`.
+    isOpen:  bool        // Whether the element is a line, which has no interior.
+
+    depth:       u32             // Element depth, counted from the root element at one.
+    paintDepths: PaintDepths     // Origin of each inherited paint property.
 
     fontSize:      f32    = 16
     fontFamily:    FontFamilyKind
@@ -498,9 +517,10 @@ private struct GroupState
 
 private impl GroupState
 {
+    // The element that references a definition can still paint a shape that has no paint here.
     #[Swag.Inline]
     mtd const drawsShape(strokeOnly = false)->bool =>
-        .isDisplayed and .isVisible and (.hasStroke or (not strokeOnly and .hasFill))
+        .isDisplayed and (.inDefs or (.isVisible and (.hasStroke or (not strokeOnly and .hasFill))))
 
     #[Swag.Inline]
     mtd const canDeferPrimitive(allowPaintServer = false)->bool =>
@@ -513,6 +533,215 @@ private impl GroupState
     #[Swag.Inline]
     mtd const hasMarkers()->bool =>
         not .inDefs and (.markerStartId.count or .markerMidId.count or .markerEndId.count)
+}
+
+// Returns the state in which a definition's children are read. They inherit the paint of
+// their ancestors in the document, but not the effects those ancestors apply to their own
+// drawing.
+private func definitionState(state: *const GroupState)->GroupState
+{
+    var result = deref state
+    result.transform   = Math.Transform2.Identity
+    result.clipPathId  = ""
+    result.hasClip     = false
+    result.filterId    = ""
+    result.ownsFilter  = false
+    result.opacity     = 1
+    result.isDisplayed = true
+    result.inDefs      = true
+    result.inClip      = false
+    return result
+}
+
+// Reports whether a reference changes the paint a definition recorded for one of its shapes.
+//
+// A property set from `rootDepth` inward belongs to the referenced subtree. The others come
+// from the reference, and they only differ when either side has set them.
+private func inheritsPaint(state, outside: *const GroupState, rootDepth: u32)->bool
+{
+    #[Swag.Inline]
+    func differs(authored, outer, rootDepth: u32)->bool => authored < rootDepth and (authored != 0 or outer != 0)
+
+    let authored = ref state.paintDepths
+    let outer    = ref outside.paintDepths
+    return outside.opacity != 1 or
+           differs(authored.fill, outer.fill, rootDepth) or
+           differs(authored.fillOpacity, outer.fillOpacity, rootDepth) or
+           differs(authored.fillRule, outer.fillRule, rootDepth) or
+           differs(authored.clipRule, outer.clipRule, rootDepth) or
+           differs(authored.stroke, outer.stroke, rootDepth) or
+           differs(authored.strokeOpacity, outer.strokeOpacity, rootDepth) or
+           differs(authored.strokeWidth, outer.strokeWidth, rootDepth) or
+           differs(authored.strokePattern, outer.strokePattern, rootDepth) or
+           differs(authored.strokeOffset, outer.strokeOffset, rootDepth) or
+           differs(authored.strokeMiter, outer.strokeMiter, rootDepth) or
+           differs(authored.capStyle, outer.capStyle, rootDepth) or
+           differs(authored.joinStyle, outer.joinStyle, rootDepth) or
+           differs(authored.currentColor, outer.currentColor, rootDepth) or
+           differs(authored.visibility, outer.visibility, rootDepth)
+}
+
+// Places a definition's recorded state under the reference `outside`, whose transform and
+// opacity apply to it, and takes from it the properties set outside the referenced element.
+private func inheritPaint(state: *GroupState, outside: *const GroupState, rootDepth: u32)
+{
+    state.transform.multiply(outside.transform)
+    state.opacity *= outside.opacity
+
+    let depths = ref state.paintDepths
+    let outer  = ref outside.paintDepths
+    if depths.fill < rootDepth
+    {
+        depths.fill       = outer.fill
+        state.fillColor   = outside.fillColor
+        state.fillPaintId = outside.fillPaintId
+        state.hasFill     = outside.hasFill and not state.isOpen
+        state.fillUsesCurrentColor = outside.fillUsesCurrentColor
+    }
+    else
+    {
+        depths.fill = outside.depth
+    }
+
+    if depths.fillOpacity < rootDepth
+    {
+        depths.fillOpacity = outer.fillOpacity
+        state.fillOpacity  = outside.fillOpacity
+    }
+    else
+    {
+        depths.fillOpacity = outside.depth
+    }
+
+    if depths.fillRule < rootDepth
+    {
+        depths.fillRule = outer.fillRule
+        state.evenOdd   = outside.evenOdd
+    }
+    else
+    {
+        depths.fillRule = outside.depth
+    }
+
+    if depths.clipRule < rootDepth
+    {
+        depths.clipRule   = outer.clipRule
+        state.clipEvenOdd = outside.clipEvenOdd
+    }
+    else
+    {
+        depths.clipRule = outside.depth
+    }
+
+    if depths.stroke < rootDepth
+    {
+        depths.stroke       = outer.stroke
+        state.strokeColor   = outside.strokeColor
+        state.strokePaintId = outside.strokePaintId
+        state.hasStroke     = outside.hasStroke
+        state.strokeUsesCurrentColor = outside.strokeUsesCurrentColor
+    }
+    else
+    {
+        depths.stroke = outside.depth
+    }
+
+    if depths.strokeOpacity < rootDepth
+    {
+        depths.strokeOpacity = outer.strokeOpacity
+        state.strokeOpacity  = outside.strokeOpacity
+    }
+    else
+    {
+        depths.strokeOpacity = outside.depth
+    }
+
+    if depths.strokeWidth < rootDepth
+    {
+        depths.strokeWidth = outer.strokeWidth
+        state.strokeWidth  = outside.strokeWidth
+    }
+    else
+    {
+        depths.strokeWidth = outside.depth
+    }
+
+    if depths.strokePattern < rootDepth
+    {
+        depths.strokePattern = outer.strokePattern
+        state.strokePattern  = outside.strokePattern
+    }
+    else
+    {
+        depths.strokePattern = outside.depth
+    }
+
+    if depths.strokeOffset < rootDepth
+    {
+        depths.strokeOffset = outer.strokeOffset
+        state.strokeOffset  = outside.strokeOffset
+    }
+    else
+    {
+        depths.strokeOffset = outside.depth
+    }
+
+    if depths.strokeMiter < rootDepth
+    {
+        depths.strokeMiter = outer.strokeMiter
+        state.strokeMiter  = outside.strokeMiter
+    }
+    else
+    {
+        depths.strokeMiter = outside.depth
+    }
+
+    if depths.capStyle < rootDepth
+    {
+        depths.capStyle = outer.capStyle
+        state.capStyle  = outside.capStyle
+    }
+    else
+    {
+        depths.capStyle = outside.depth
+    }
+
+    if depths.joinStyle < rootDepth
+    {
+        depths.joinStyle = outer.joinStyle
+        state.joinStyle  = outside.joinStyle
+    }
+    else
+    {
+        depths.joinStyle = outside.depth
+    }
+
+    if depths.currentColor < rootDepth
+    {
+        depths.currentColor = outer.currentColor
+        state.currentColor  = outside.currentColor
+    }
+    else
+    {
+        depths.currentColor = outside.depth
+    }
+
+    if depths.visibility < rootDepth
+    {
+        depths.visibility = outer.visibility
+        state.isVisible   = outside.isVisible
+    }
+    else
+    {
+        depths.visibility = outside.depth
+    }
+}
+
+// Range of hidden shapes that a reference instantiates.
+private struct ShapeDefinition
+{
+    first, count: u64
+    depth:        u32     // Depth of the referenced element.
 }
 
 private struct ElementScope
@@ -542,6 +771,13 @@ private struct ParsedDashPattern
     viewportDiagonal: u32
 }
 
+// Paint of a definition's shape before a reference completes it.
+private struct DefinitionStyle
+{
+    state:     GroupState     // State of the shape's element, in the definition's coordinates.
+    dashScale: f32 = 1        // Calibration of the dash lengths by `pathLength`.
+}
+
 private struct ClipPlacement
 {
     definition: ClipRange
@@ -566,7 +802,8 @@ private struct Parser
     // Shapes defined inside `defs`, by id, instantiated by `use` elements. The
     // ranges index the drawing's shape array: defs shapes are parsed in place and
     // withheld from painting. These lookup tables borrow identifiers from the source.
-    defs:              HashTable!{string, { first: u64, count: u64 }}
+    defs:              HashTable!{string, ShapeDefinition}
+    definitionStyles:  HashTable!{u64, DefinitionStyle}     // Authored paint of each hidden shape.
     clipPaths:         HashTable!{string, { first: u64, count: u64 }}
     lastClip:          ClipPlacement
     symbols:           HashTable!{string, SymbolViewport}
@@ -983,17 +1220,39 @@ private struct MarkerDefinition
 
     hasViewBox: bool
     viewX, viewY, viewWidth, viewHeight: f32
+    isClipped:  bool     // Whether the content reaches outside the viewport, which hides it there.
 
     orientAuto:         bool     // `orient="auto"` or `auto-start-reverse`.
     orientStartReverse: bool     // `orient="auto-start-reverse"`.
     angle:              f32      // Fixed rotation, in radians, when the orientation is not automatic.
 }
 
+private impl MarkerDefinition
+{
+    // The rectangle that shows the content, in the coordinates of the content.
+    mtd const viewport()->Rectangle
+    {
+        if not .hasViewBox or .viewWidth <= 0 or .viewHeight <= 0 or .width <= 0 or .height <= 0
+        {
+            return Rectangle{0, 0, .width, .height}
+        }
+
+        // The view box meets the marker viewport, which can show more on one of its axes.
+        let fit    = Math.min(.width / .viewWidth, .height / .viewHeight)
+        let width  = .width / fit
+        let height = .height / fit
+        return Rectangle{.viewX - (width - .viewWidth) * 0.5, .viewY - (height - .viewHeight) * 0.5, width, height}
+    }
+}
+
 // The viewport a `symbol` establishes for the elements that instantiate it.
 private struct SymbolViewport
 {
-    hasViewBox: bool
+    hasViewBox:    bool
+    isClipped:     bool     // Whether the viewport hides the content outside it.
     viewX, viewY, viewWidth, viewHeight: f32
+    width, height: SvgLength     // Size that a reference takes when it states none.
+    aspect:        ViewBoxAspect
 }
 
 private struct SvgLength
@@ -1702,20 +1961,23 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     {
     case "fill":
         let paint = readStylePaint(value, state.fillColor)
-        state.fillPaintId = paint.id
-        state.fillColor   = paint.color
-        state.hasFill     = paint.enabled
+        state.fillPaintId          = paint.id
+        state.fillColor            = paint.color
+        state.hasFill              = paint.enabled
         state.fillUsesCurrentColor = paint.usesCurrentColor
+        state.paintDepths.fill     = state.depth
 
     case "stroke":
         let paint = readStylePaint(value, state.strokeColor)
-        state.strokePaintId = paint.id
-        state.strokeColor   = paint.color
-        state.hasStroke     = paint.enabled
+        state.strokePaintId          = paint.id
+        state.strokeColor            = paint.color
+        state.hasStroke              = paint.enabled
         state.strokeUsesCurrentColor = paint.usesCurrentColor
+        state.paintDepths.stroke     = state.depth
 
     case "color":
         state.currentColor = parseColor(value).color
+        state.paintDepths.currentColor = state.depth
 
     case "display":
         if not Latin1.compare(Latin1.trim(value), "none", ignoreCase: true)
@@ -1727,12 +1989,15 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         let visibility = Latin1.trim(value)
         state.isVisible = Latin1.compare(visibility, "hidden", ignoreCase: true) != 0 and
                           Latin1.compare(visibility, "collapse", ignoreCase: true) != 0
+        state.paintDepths.visibility = state.depth
 
     case "fill-opacity":
         state.fillOpacity = Math.saturate(parseLength(value).value)
+        state.paintDepths.fillOpacity = state.depth
 
     case "stroke-opacity":
         state.strokeOpacity = Math.saturate(parseLength(value).value)
+        state.paintDepths.strokeOpacity = state.depth
 
     case "opacity":
         state.opacity = Math.saturate(parseLength(value).value)
@@ -1743,6 +2008,10 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
 
     case "clip-path":
         state.clipPathId = parsePaintId(value)
+
+    case "overflow":
+        let overflow = Latin1.trim(value)
+        state.hasOverflow = overflow == "visible" or overflow == "auto"
 
     // The shorthand sets all three positions, and a specific property overrides it.
     case "marker":
@@ -1797,19 +2066,28 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
     case "stroke-width":
         var pos = 0_u64
         state.strokeWidth = scanNumber(value, ref pos)
+        state.paintDepths.strokeWidth = state.depth
 
     case "stroke-dasharray":
         state.strokePattern = value
+        state.paintDepths.strokePattern = state.depth
 
     case "stroke-dashoffset":
         state.strokeOffset = parseLength(value)
+        state.paintDepths.strokeOffset = state.depth
 
     case "stroke-miterlimit":
         var pos = 0_u64
         state.strokeMiter = Math.max(scanNumber(value, ref pos), 1)
+        state.paintDepths.strokeMiter = state.depth
 
     case "fill-rule":
-        state.evenOdd = value == "evenodd"
+        state.evenOdd = Latin1.trim(value) == "evenodd"
+        state.paintDepths.fillRule = state.depth
+
+    case "clip-rule":
+        state.clipEvenOdd = Latin1.trim(value) == "evenodd"
+        state.paintDepths.clipRule = state.depth
 
     case "stroke-linecap":
         switch value
@@ -1819,13 +2097,17 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         default:       state.capStyle = .None
         }
 
+        state.paintDepths.capStyle = state.depth
+
     case "stroke-linejoin":
         switch value
         {
         case "round": state.joinStyle = .Round
         case "bevel": state.joinStyle = .Bevel
-        default:      state.joinStyle = .Miter
+        default:      state.joinStyle = .MiterBevel
         }
+
+        state.paintDepths.joinStyle = state.depth
 
     case "transform":
         state.transform = composeTransformList(value, state.transform)
@@ -2021,7 +2303,7 @@ private func prependTranslation(transform: Math.Transform2, x, y: f32)->Math.Tra
 
 // Maps path coordinates with each multiply rounded before the translation.
 #[Swag.Inline]
-private func mapPoint(state: *GroupState, x, y: f32)->Vector2
+private func mapPoint(state: *const GroupState, x, y: f32)->Vector2
 {
     let transform = ref state.transform
     return {Math.mulAdd(y, transform.m21, x * transform.m11) + transform.tx,
@@ -3056,8 +3338,14 @@ private impl Parser
 
         // A triangulated fill needs one outer contour followed by its holes. Split separate islands
         // by containment depth, keeping the source order of both islands and holes.
+        // A referenced paint stays on the whole path, whose bounds place it.
         let scanFill = usesScanFill(ref list, state, linearSegments, .options.preferScanFills)
-        if state.hasFill and list.paths.count > 1 and not scanFill
+        if state.hasFill and
+           list.paths.count > 1 and
+           not scanFill and
+           not state.inDefs and
+           not state.fillPaintId.count and
+           not state.strokePaintId.count
         {
             var work  = #move list
             let count = work.paths.count
@@ -3094,13 +3382,17 @@ private impl Parser
                 }
             }
 
-            var roots = 0
+            var roots  = 0
+            var nested = false
             for i in count where depth[i] % 2 == 0
             {
-                roots += 1
+                roots  += 1
+                nested = nested or depth[i] != 0
             }
 
-            if roots <= 1
+            // Only the even-odd rule makes every second level a separate island. Under the
+            // nonzero rule an inner contour can repeat the area of the one around it.
+            if roots <= 1 or (nested and not state.evenOdd)
             {
                 .emitShapeOne(#move work, state)
                 return
@@ -3130,7 +3422,7 @@ private impl Parser
         .emitShapeOne(#move list, state, scanFill)
     }
 
-    mtd storeStroke(state: *const GroupState)->u64
+    mtd storeStroke(state: *const GroupState, dashScale = 1.0_f32)->u64
     {
         var stroke: ShapeStroke
         stroke.color   = state.strokeUsesCurrentColor ? state.currentColor : state.strokeColor
@@ -3147,6 +3439,11 @@ private impl Parser
         .resolveStrokePattern(ref stroke, state.strokePattern, geometryScale, diagonal)
         stroke.capStyle  = state.capStyle
         stroke.joinStyle = state.joinStyle
+        if dashScale != 1
+        {
+            .scaleDashValues(ref stroke, dashScale)
+            stroke.offset *= dashScale
+        }
 
         if not stroke.paintId
         {
@@ -3198,8 +3495,21 @@ private impl Parser
             .drawing.storeContours(shape, #move list)
         }
 
-        shape.hasFill = state.hasFill
-        if state.hasFill
+        if state.inDefs
+        {
+            .definitionStyles.add(shapeIndex, {state: deref state})
+        }
+
+        if state.inClip
+        {
+            shape.hasFill   = state.isVisible
+            shape.evenOdd   = state.clipEvenOdd
+            shape.fillColor = Color.fromArgb(Argb.White)
+            return
+        }
+
+        shape.hasFill = state.hasFill and state.isVisible
+        if shape.hasFill
         {
             shape.fillPaintId = .internReference(state.fillPaintId)
             shape.evenOdd     = state.evenOdd
@@ -3215,7 +3525,7 @@ private impl Parser
             }
         }
 
-        if state.hasStroke
+        if state.hasStroke and state.isVisible
         {
             shape.stroke = .storeStroke(state)
         }
@@ -3320,7 +3630,7 @@ private impl Parser
 
     mtd emitPoly(state: *GroupState, points: string, closeIt: bool)
     {
-        let drawsPath  = state.drawsShape(strokeOnly: not closeIt)
+        let drawsPath  = state.drawsShape()
         let hasMarkers = state.hasMarkers()
         if not drawsPath and not hasMarkers
         {
@@ -3405,15 +3715,9 @@ private impl Parser
                 {
                     path.close()
                 }
+            }
 
-                .emitShape(#move list, state, linearSegments)
-            }
-            else
-            {
-                var strokeOnly = deref state
-                strokeOnly.hasFill = false
-                .emitShape(#move list, ref strokeOnly)
-            }
+            .emitShape(#move list, state, linearSegments)
         }
 
         if hasMarkers
@@ -4554,7 +4858,7 @@ private impl Parser
         for i in count
         {
             let stroke = .drawing.strokeFor(ref .drawing.shapes[first + i])
-            if stroke and (stroke.pattern.count or stroke.offset != 0)
+            if .definitionStyles.contains(first + i) or (stroke and (stroke.pattern.count or stroke.offset != 0))
             {
                 calibrateStroke = true
                 break
@@ -4602,6 +4906,11 @@ private impl Parser
             {
                 .scaleDashValues(stroke, scale)
                 stroke.offset *= scale
+            }
+
+            if let style = .definitionStyles.tryFind(first + i)
+            {
+                style.value.dashScale *= scale
             }
         }
     }
@@ -4935,7 +5244,7 @@ private impl Parser
             let cached = .externalImages.tryFind(key)
             if (cached or .externalImages.count < MaxCachedRasterFiles) and Image.canLoad(fullPath.toString())
             {
-                let file     = try File.MappedFile.open(fullPath.toString())
+                var file     = try File.MappedFile.open(fullPath.toString())
                 let fileSize = try file.size()
                 if fileSize <= MaxCachedRasterBytes
                 {
@@ -5086,7 +5395,7 @@ private impl Parser
         return face
     }
 
-    mtd addTextRun(text: #move String, state: *GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
+    mtd addTextRun(text: #move String, state: *const GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
     {
         if text.isEmpty()
         {
@@ -5670,9 +5979,11 @@ private impl Parser
 
             // The property is not inherited. Ancestor clips are applied to the completed
             // subtree below, after any clip that a descendant declares for itself.
-            state.clipPathId = ""
-            state.ownsFilter = false
-            state.opacity    = 1
+            state.clipPathId  = ""
+            state.hasOverflow = false
+            state.ownsFilter  = false
+            state.opacity     = 1
+            state.depth       = cast(u32, .ancestors.count) + 1
             let {selfClosed} = .scanAttributes(ref state, ref geo)
             .applyStyles(name, ref geo, ref state)
             state.opacity *= inherited.opacity
@@ -5860,6 +6171,7 @@ private impl Parser
                         let target     = mapPoint(ref state, x2, y2)
                         var strokeOnly = state
                         strokeOnly.hasFill = false
+                        strokeOnly.isOpen  = true
                         if strokeOnly.canDeferPrimitive() and
                            from.isFinite() and
                            target.isFinite() and
@@ -5890,11 +6202,9 @@ private impl Parser
 
                 // Definitions are parsed in local coordinates and withheld from
                 // painting; `use` elements instantiate them.
-                var defState: GroupState
-                defState.inDefs = true
                 if not selfClosed
                 {
-                    try .parseContent(defState)
+                    try .parseContent(definitionState(ref state))
                 }
 
             case "clipPath":
@@ -5903,8 +6213,8 @@ private impl Parser
                 // A clip is geometry, not paint: its children are parsed in their own
                 // coordinates and kept out of the paint order, and every element that names the
                 // clip instantiates a copy under its own transform.
-                var clipState: GroupState
-                clipState.inDefs = true
+                var clipState = definitionState(ref state)
+                clipState.inClip = true
                 let clipFirst = .drawing.shapes.count
                 if not selfClosed
                 {
@@ -5923,21 +6233,27 @@ private impl Parser
                 // A symbol is a definition with a viewport. Its children are parsed like any
                 // other definition, and the view box it declares is what a `use` fits into the
                 // size it asks for.
-                var symbolState: GroupState
-                symbolState.inDefs = true
                 let symbolFirst = .drawing.shapes.count
                 if not selfClosed
                 {
-                    try .parseContent(symbolState)
+                    try .parseContent(definitionState(ref state))
                 }
 
                 let symbolId = geo.tryFind(.Id)
                 if symbolId and .drawing.shapes.count > symbolFirst
                 {
                     let id = .sourceView(symbolId.value)
-                    .defs.add(id, {first: symbolFirst, count: .drawing.shapes.count - symbolFirst})
+                    .defs.add(id, {symbolFirst, .drawing.shapes.count - symbolFirst, state.depth})
 
                     var viewport: SymbolViewport
+                    viewport.isClipped = not state.hasOverflow
+                    viewport.width     = .geoLength(ref geo, .Width, {1, true})
+                    viewport.height    = .geoLength(ref geo, .Height, {1, true})
+                    if let aspect = geo.tryFind(.PreserveAspectRatio)
+                    {
+                        viewport.aspect = parseViewBoxAspect(aspect.value)
+                    }
+
                     let box = geo.tryFind(.ViewBox)
                     if box
                     {
@@ -5958,18 +6274,16 @@ private impl Parser
                 // A marker is a definition with its own viewport and its own orientation rule.
                 // Its children are parsed in that viewport's coordinates and kept out of the
                 // paint order; the elements that reference it place copies on their vertices.
-                var markerState: GroupState
-                markerState.inDefs = true
                 let markerFirst = .drawing.shapes.count
                 if not selfClosed
                 {
-                    try .parseContent(markerState)
+                    try .parseContent(definitionState(ref state))
                 }
 
                 let markerId = geo.tryFind(.Id)
                 if markerId and .drawing.shapes.count > markerFirst
                 {
-                    .markers.add(.sourceView(markerId.value), .readMarkerDefinition(ref geo, markerFirst, .drawing.shapes.count - markerFirst))
+                    .markers.add(.sourceView(markerId.value), .readMarkerDefinition(ref geo, markerFirst, .drawing.shapes.count - markerFirst, not state.hasOverflow))
                 }
 
             case "linearGradient":
@@ -6018,7 +6332,7 @@ private impl Parser
                     }
 
                     let here = .defs.tryFind(target)
-                    if here
+                    if here and state.isDisplayed
                     {
                         var useState = state
                         useState.transform = prependTranslation(state.transform, .geoNumber(ref geo, .X), .geoNumber(ref geo, .Y))
@@ -6026,24 +6340,35 @@ private impl Parser
                         // A referenced `symbol` brings its own viewport: its view box is fitted
                         // into the width and height the instance states, which is what makes one
                         // symbol usable at several sizes.
-                        let symbol = .symbols.tryFind(target)
-                        if symbol and symbol.value.hasViewBox
+                        let symbol    = .symbols.tryFind(target)
+                        let placement = useState.transform
+                        var viewport: Rectangle
+                        if symbol
                         {
-                            let width  = .geoNumber(ref geo, .Width, symbol.value.viewWidth)
-                            let height = .geoNumber(ref geo, .Height, symbol.value.viewHeight)
-                            if symbol.value.viewWidth > 0 and
+                            let width  = .geoLength(ref geo, .Width, symbol.value.width)
+                            let height = .geoLength(ref geo, .Height, symbol.value.height)
+                            viewport.width  = width.isPercent ? width.value * .drawing.width : width.value
+                            viewport.height = height.isPercent ? height.value * .drawing.height : height.value
+                            if symbol.value.hasViewBox and
+                               symbol.value.viewWidth > 0 and
                                symbol.value.viewHeight > 0 and
-                               width > 0 and
-                               height > 0
+                               viewport.width > 0 and
+                               viewport.height > 0
                             {
+                                let box = fitViewBox(viewport, symbol.value.viewWidth, symbol.value.viewHeight, symbol.value.aspect)
                                 var fit = Math.Transform2.createTranslation(-symbol.value.viewX, -symbol.value.viewY)
-                                fit.multiply(Math.Transform2.createScale(width / symbol.value.viewWidth, height / symbol.value.viewHeight, 0, 0))
+                                fit.multiply(Math.Transform2{box.scaleX, 0, 0, box.scaleY, box.rect.x, box.rect.y})
                                 fit.multiply(useState.transform)
                                 useState.transform = fit
                             }
                         }
 
-                        discard .instantiate(here.value.first, here.value.count, ref useState, deferGeometry: true)
+                        let first = .drawing.items.count
+                        discard .instantiate(here.value.first, here.value.count, ref useState, deferGeometry: true, rootDepth: here.value.depth)
+                        if symbol and symbol.value.isClipped
+                        {
+                            .clipUnlessHeld(viewport, ref placement, first)
+                        }
                     }
                 }
 
@@ -6142,7 +6467,7 @@ private impl Parser
             // Register the shapes a defs child emitted under its id.
             if definitionId != null
             {
-                .defs.add(.sourceView(definitionId), {first: firstShape, count: count})
+                .defs.add(.sourceView(definitionId), {firstShape, count, state.depth})
             }
         }
 
@@ -6165,7 +6490,7 @@ private impl Parser
     }
 
     // Reads a `marker` element's viewport, reference point and orientation rule.
-    mtd readMarkerDefinition(geo: *AttributeMap, first, count: u64)->MarkerDefinition
+    mtd readMarkerDefinition(geo: *AttributeMap, first, count: u64, isClipped: bool)->MarkerDefinition
     {
         var result: #returntype
         result.first  = first
@@ -6191,6 +6516,8 @@ private impl Parser
             result.viewHeight = scanNumber(box.value, ref boxPos)
             result.hasViewBox = true
         }
+
+        result.isClipped = isClipped and .reachesOutside(first, count, result.viewport())
 
         let orient = geo.tryFind(.Orient)
         if orient
@@ -6330,7 +6657,67 @@ private impl Parser
 
         var markerState: GroupState
         markerState.transform = placement
+        markerState.opacity   = state.opacity
+        let firstItem = .drawing.items.count
         discard .instantiate(definition.first, definition.count, ref markerState, deferGeometry: true)
+        if definition.isClipped
+        {
+            .clipToViewport(definition.viewport(), ref placement, firstItem)
+        }
+    }
+
+    // Reports whether the ink of a definition can leave a rectangle of its own coordinates.
+    mtd reachesOutside(first, count: u64, viewport: Rectangle)->bool
+    {
+        for i in count
+        {
+            let ink = .drawing.shapeInkBounds(ref .drawing.shapes[first + i])
+            if ink.x < viewport.x - 0.01 or
+               ink.y < viewport.y - 0.01 or
+               ink.right() > viewport.right() + 0.01 or
+               ink.bottom() > viewport.bottom() + 0.01
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Hides the items from `firstItem` on outside a rectangle, unless it holds all their ink.
+    mtd clipUnlessHeld(viewport: Rectangle, transform: *const Math.Transform2, firstItem: u64)
+    {
+        let toViewport = transform.inverse()
+        var limits     = viewport
+        limits.inflate(0.01)
+        for i in firstItem until .drawing.items.count
+        {
+            let item = ref .drawing.items[i]
+            if item.kind != .Shape or
+               not limits.contains(toViewport.transformBounds(.drawing.shapeInkBounds(ref .drawing.shapes[item.index])))
+            {
+                .clipToViewport(viewport, transform, firstItem)
+                return
+            }
+        }
+    }
+
+    // Restricts the items from `firstItem` on to a rectangle placed by `transform`.
+    mtd clipToViewport(viewport: Rectangle, transform: *const Math.Transform2, firstItem: u64)
+    {
+        if .drawing.items.count == firstItem
+        {
+            return
+        }
+
+        var state = GroupState{transform: deref transform}
+        var paths: LinePathList
+        var shape: Shape
+        appendRectContour(paths.newPath(), ref state, viewport.x, viewport.y, viewport.width, viewport.height, 0, 0)
+        .drawing.storeContours(shape, #move paths)
+        shape.hidden = true
+        .drawing.shapes.add(#move shape)
+        .clipItems(ClipRange{.drawing.shapes.count - 1, 1}, firstItem)
     }
 
     func clipHasCurves(paths: *const LinePathList)->bool
@@ -6417,6 +6804,12 @@ private impl Parser
             return
         }
 
+        .clipItems(clip, firstItem)
+    }
+
+    // Restricts the items from `firstItem` on to a clip, within any clip they already have.
+    mtd clipItems(clip: ClipRange, firstItem: u64)
+    {
         let outer      = .drawing.storeClip(clip.first, clip.count)
         var intersections: HashTable!{s64, s64}
         var outside:       LinePathList
@@ -6938,7 +7331,11 @@ private impl Parser
         return .drawing.instances.count
     }
 
-    mtd instantiate(first, count: u64, state: *GroupState, hidden = false, deferGeometry = false)->{ first: u64, count: u64 }
+    //
+    // `rootDepth` is the depth of the element a `use` references. The copies inherit from that
+    // `use` every property set further out than the referenced element, or not set at all.
+    // Zero keeps the paint the definition inherited where it was written.
+    mtd instantiate(first, count: u64, state: *GroupState, hidden = false, deferGeometry = false, rootDepth: u32 = 0)->{ first: u64, count: u64 }
     {
         var result: #returntype
         result.first = .drawing.shapes.count
@@ -6955,25 +7352,76 @@ private impl Parser
             var hasFill, evenOdd: bool
             var paintTransform:   u64
             var instance:         u64
+            var style:            DefinitionStyle
+            let authored = .definitionStyles.tryFind(first + i)
+            let restyled = authored != null and inheritsPaint(ref authored.value.state, state, rootDepth)
+            if authored and (restyled or state.inDefs)
+            {
+                style = authored.value
+                inheritPaint(ref style.state, state, rootDepth)
+            }
+
+            if authored and not state.inDefs
+            {
+                let paint = restyled ? ref style.state : ref authored.value.state
+                if not paint.isVisible or (not paint.inClip and not paint.hasFill and not paint.hasStroke)
+                {
+                    continue
+                }
+            }
 
             scope
             {
                 let src = ref .drawing.shapes[first + i]
-                fillPaintId = src.fillPaintId
-                filterId    = src.filterId
-                if fillPaintId
+                filterId = src.filterId
+                var hasPaintReference = false
+                if state.inClip
                 {
-                    fillOpacity = src.fillOpacity
+                    hasFill   = true
+                    evenOdd   = style.state.clipEvenOdd
+                    fillColor = Color.fromArgb(Argb.White)
+                }
+                else if restyled
+                {
+                    let paint = ref style.state
+                    hasFill = paint.hasFill
+                    evenOdd = paint.evenOdd
+                    if hasFill
+                    {
+                        fillPaintId = .internReference(paint.fillPaintId)
+                        fillOpacity = paint.fillOpacity * paint.opacity
+                        fillColor   = applyPaintOpacity(paint.fillUsesCurrentColor ? paint.currentColor : paint.fillColor, fillOpacity)
+                    }
+
+                    if paint.hasStroke
+                    {
+                        strokeIndex = .storeStroke(paint, style.dashScale)
+                    }
+
+                    hasPaintReference = fillPaintId != 0 or (paint.hasStroke and paint.strokePaintId.count != 0)
+                    if hasPaintReference
+                    {
+                        paintTransform = .storePaintTransform(ref paint.transform)
+                    }
                 }
                 else
                 {
-                    fillColor = src.fillColor
+                    fillPaintId = src.fillPaintId
+                    if fillPaintId
+                    {
+                        fillOpacity = src.fillOpacity
+                    }
+                    else
+                    {
+                        fillColor = src.fillColor
+                    }
+
+                    hasFill = src.hasFill
+                    evenOdd = src.evenOdd
+                    hasPaintReference = fillPaintId != 0
                 }
 
-                hasFill = src.hasFill
-                evenOdd = src.evenOdd
-                var hasPaintReference = fillPaintId != 0
-                if let original = .drawing.strokeFor(src)
+                if let original = (restyled or state.inClip) ? null : .drawing.strokeFor(src)
                 {
                     let scale = transformScale(state.transform)
                     hasPaintReference = hasPaintReference or original.paintId != 0
@@ -7001,7 +7449,7 @@ private impl Parser
                     }
                 }
 
-                if hasPaintReference
+                if hasPaintReference and not restyled
                 {
                     // Compose the definition's paint space with the instance's, including its offset.
                     var transform = .paintTransformAt(src.paintTransform)
@@ -7052,6 +7500,12 @@ private impl Parser
                 {
                     me.drawing.storeContours(shape, #move list)
                 }
+            }
+
+            if authored and state.inDefs
+            {
+                style.state.inClip = state.inClip
+                .definitionStyles.add(shapeIndex, style)
             }
 
             if not shape.hidden
@@ -7116,7 +7570,13 @@ private const InkFringeMargin = 2.0_f32
 
 private impl Drawing
 {
-    mtd const pathsFor(shape: *const Shape)->*LinePathList
+    mtd const pathsFor(shape: *const Shape)->*const LinePathList
+    {
+        let index = shape.geometry - 1
+        return ref .contours[index / ContourChunkSize][index % ContourChunkSize]
+    }
+
+    mtd pathsFor(shape: *const Shape)->*LinePathList
     {
         let index = shape.geometry - 1
         return ref .contours[index / ContourChunkSize][index % ContourChunkSize]
@@ -7134,7 +7594,7 @@ private impl Drawing
         shape.geometry = .contourCount
     }
 
-    mtd const materializeShape(shape: *const Shape)->*LinePathList
+    mtd materializeShape(shape: *const Shape)->*LinePathList
     {
         if shape.deferred == .None
         {
@@ -7182,14 +7642,19 @@ private impl Drawing
         return primitive.contours.paths
     }
 
-    mtd const strokeFor(shape: *const Shape)->maybe *ShapeStroke
+    mtd const strokeFor(shape: *const Shape)->maybe *const ShapeStroke
+    {
+        return shape.stroke ? ref .strokes[shape.stroke - 1] : null
+    }
+
+    mtd strokeFor(shape: *const Shape)->maybe *ShapeStroke
     {
         return shape.stroke ? ref .strokes[shape.stroke - 1] : null
     }
 
     // Returns the rectangle this shape can ink, its contours plus whatever a stroke adds
     // around them.
-    mtd const shapeInkBounds(shape: *const Shape, materialized = false)->Rectangle
+    mtd shapeInkBounds(shape: *const Shape, materialized = false)->Rectangle
     {
         var result: #returntype
         if materialized
@@ -7715,7 +8180,7 @@ impl Drawing
     //
     // Fills follow the fill rule of each shape, normalized when the document is parsed, and
     // strokes honor width, caps, and joins scaled by `scale`.
-    mtd const paint(painter: *Painter, x, y: f32, scale = 1.0_f32)
+    mtd paint(painter: *Painter, x, y: f32, scale = 1.0_f32)
     {
         // Contours are flattened in drawing units, so a magnified drawing needs the scale to
         // reach the tolerance or its curves show their segments. Shown smaller than its own
@@ -7736,7 +8201,7 @@ impl Drawing
     }
 
     // Materializes the shared stops when this placement first reaches the painter.
-    private mtd const gradientBrushAt(index: u64)->*Brush
+    private mtd gradientBrushAt(index: u64)->*Brush
     {
         let entry = ref .gradientBrushes[index - 1]
         if entry.stops and entry.brush.gradientStops.isEmpty()
@@ -7747,7 +8212,7 @@ impl Drawing
         return ref entry.brush
     }
 
-    private mtd const paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true, cancellable = false)
+    private mtd paintShapeCore(painter: *Painter, shape: *Shape, paintFill = true, cancellable = false)
     {
         let paths = .materializeShape(shape)
         if paintFill and shape.hasFill
@@ -7758,7 +8223,7 @@ impl Drawing
             }
             else if shape.fillGradient
             {
-                painter.fillPath(paths, deref .gradientBrushAt(shape.fillGradient))
+                painter.fillPath(paths, deref .gradientBrushAt(shape.fillGradient), shape.evenOdd ? .EvenOdd : .NonZero)
             }
             else
             {
@@ -7807,7 +8272,7 @@ impl Drawing
         }
     }
 
-    private mtd const rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
+    private mtd rasterizePatternTile(pattern: *const Pattern, key: *const PatternTileKey, pixelWidth, pixelHeight: s32)->Image
     {
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
@@ -7844,13 +8309,13 @@ impl Drawing
         return result
     }
 
-    private mtd const paintPattern(painter: *Painter, shape: *Shape, pattern: *const Pattern, cache: maybe *PatternRaster = null)
+    private mtd paintPattern(painter: *Painter, shape: *Shape, pattern: *const Pattern, cache: maybe *PatternRaster = null)
     {
-        let paths = .materializeShape(shape)
-        paths.flatten(.Normal)
+        let outline = .materializeShape(shape)
+        outline.flatten(.Normal)
         var min = Vector2.Max
         var max = Vector2.Min
-        for path in paths.paths
+        for path in outline.paths
         {
             min = Vector2.min(min, path.minBounds)
             max = Vector2.max(max, path.maxBounds)
@@ -7899,7 +8364,8 @@ impl Drawing
         let texture = painter.renderer().addImage(deref tile)
         var brush   = Brush.createTiled(texture)
 
-        painter.fillPath(paths, brush)
+        // Painting the tile can have materialized other shapes.
+        painter.fillPath(.materializeShape(shape), brush, shape.evenOdd ? .EvenOdd : .NonZero)
         painter.releaseTexture(texture)
     }
 
@@ -8122,7 +8588,7 @@ impl Drawing
         painter.releaseTexture(texture)
     }
 
-    private mtd const paintFilteredShape(painter: *Painter, shape: *Shape, filter: *const SvgFilter, x, y, scale: f32, outerTransform, drawingTransform: Transform2)
+    private mtd paintFilteredShape(painter: *Painter, shape: *Shape, filter: *const SvgFilter, x, y, scale: f32, outerTransform, drawingTransform: Transform2)
     {
         var layer: Layer
         var begin: LayerBeginInfo
@@ -8179,7 +8645,7 @@ impl Drawing
         painter.setTransform(drawingTransform)
     }
 
-    internal mtd const paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false, filterScope: u64 = 0)
+    internal mtd paintImpl(painter: *Painter, x, y: f32, scale: f32, cancellable = false, filterScope: u64 = 0)
     {
         #[Swag.Inline]
         func transformAxisAlignedBounds(transform: Transform2, rect: Rectangle)->Rectangle
@@ -8389,7 +8855,7 @@ impl Drawing
     }
 
     // Starting a region clears the previous mask. Resetting disables it.
-    private mtd const setPaintClip(painter: *Painter, incoming: s64)
+    private mtd setPaintClip(painter: *Painter, incoming: s64)
     {
         if not incoming
         {
@@ -8404,10 +8870,7 @@ impl Drawing
         {
             let shape = ref .shapes[range.first + i]
             let paths = .pathsFor(shape)
-            if not painter.recordScanFill(paths, white.color, shape.evenOdd ? .EvenOdd : .NonZero)
-            {
-                painter.fillPath(paths, white)
-            }
+            painter.fillPath(paths, white, shape.evenOdd ? .EvenOdd : .NonZero)
         }
 
         painter.endClippingRegion()
@@ -8426,7 +8889,7 @@ impl Drawing
     // An application that already owns a renderer should pass it to the overload
     // below instead: filling the supersampled buffer is the whole cost here, and a
     // GPU backend does it in a fraction of the time.
-    mtd const rasterize(width, height: s32, supersample: u8 = 2)->Image
+    mtd rasterize(width, height: s32, supersample: u8 = 2)->Image
     {
         Swag.assert(width > 0 and height > 0)
 
@@ -8448,7 +8911,7 @@ impl Drawing
     // The renderer must be ready to draw — its context selected and [[Pixel.IRenderer.init]]
     // called — because this records a complete painter submission and executes it.
     // Returns an invalid image when the backend cannot allocate, draw, or read a tile.
-    mtd const rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
+    mtd rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
     {
         Swag.assert(width > 0 and height > 0)
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
@@ -8461,7 +8924,7 @@ impl Drawing
     // Adjacent regions at the same scale share a pixel grid when their offsets differ
     // by whole pixels. Returns an invalid image for invalid dimensions, allocation failure,
     // or when it observes task cancellation through [[Swag.isCancelled]].
-    mtd const rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
+    mtd rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
     {
         return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
     }
@@ -8471,7 +8934,7 @@ impl Drawing
     //
     // `x` and `y` locate the region within the full image. Returns an invalid image for invalid
     // dimensions, allocation failure, or when it observes task cancellation.
-    mtd const rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
+    mtd rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
     {
         if viewport.x <= 0 or
            viewport.y <= 0 or
@@ -8487,7 +8950,7 @@ impl Drawing
         return .rasterizeRegionTransformed(width, height, transform)
     }
 
-    private mtd const rasterizeRegionTransformed(width, height: s32, transform: Transform2)->Image
+    private mtd rasterizeRegionTransformed(width, height: s32, transform: Transform2)->Image
     {
         if width <= 0 or
            height <= 0 or
@@ -8516,7 +8979,7 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true)
     }
 
-    internal mtd const rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
+    internal mtd rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
     {
         var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
@@ -8539,7 +9002,7 @@ impl Drawing
     }
 
     // Rasterizes with an explicit sampled-tile bound for module tests.
-    internal mtd const rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *RenderCpu = null)->Image
+    internal mtd rasterizeWithSampleTileSide(renderer: IRenderer, width, height: s32, supersample: u8, sampleTileSide: s32, cpu: maybe *RenderCpu = null)->Image
     {
         Swag.assert(width > 0 and height > 0)
         Swag.assert(sampleTileSide > 0)
@@ -8549,7 +9012,7 @@ impl Drawing
         return .rasterizeTransformed(renderer, width, height, ss, sampleTileSide, cpu, transform)
     }
 
-    private mtd const rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
+    private mtd rasterizeTransformed(renderer: IRenderer, width, height, ss, sampleTileSide: s32, cpu: maybe *RenderCpu, transform: Transform2, viewport = false, filterScope: u64 = 0)->Image
     {
         if cpu and
            .filterStarts.isEmpty() and
@@ -8964,7 +9427,7 @@ impl Drawing
         evenOdd: bool
     }
 
-    private mtd const blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: [..] const DrawingItem)->bool
+    private mtd blendScanShapesInRows(result: *Image, transform: Transform2, tileSide: s32, items: [..] const DrawingItem)->bool
     {
         let workers = Math.min(cast(u64, Swag.workerCount()), 8_u64)
         if workers < 2 or
@@ -9110,7 +9573,7 @@ impl Drawing
         return true
     }
 
-    private mtd const rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2, cancellable = false)->Image
+    private mtd rasterizeScanFills(width, height, sampleTileSide: s32, transform: Transform2, cancellable = false)->Image
     {
         var result = Image.create(width, height, .BGRA8)
         if not result.isValid()
@@ -9194,7 +9657,7 @@ impl Drawing
         return cancellable and Swag.isCancelled() ? Image{} : #move result
     }
 
-    private mtd const blendScanShape(result: *Image, scratch: *ScanScratch, transform: Transform2, tileSide: s32, index: u64)
+    private mtd blendScanShape(result: *Image, scratch: *ScanScratch, transform: Transform2, tileSide: s32, index: u64)
     {
         let shape = ref .shapes[index]
         .scanFills[shape.scanFill - 1].blend(.pathsFor(shape), transform, result, scratch, tileSide, shape.fillColor, shape.evenOdd)

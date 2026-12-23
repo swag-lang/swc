@@ -1,6 +1,6 @@
 //! Format: Tracks of ISO Base Media files, MP4 and QuickTime.
 //! Supported: Media headers, classic sample tables, 32- and 64-bit chunk offsets, composition offsets, single edits, and samples that come from movie fragments.
-//! Not supported: Tracks with more than 1,048,576 samples in classic tables, and encrypted samples.
+//! Not supported: Tracks with more than 33,554,432 samples in classic tables, and encrypted samples.
 //! Role: This file reads the boxes of any track, and places its samples. The video module extends the track with pictures and text, so the type is public and left out of the documentation.
 //
 #global namespace Mp4
@@ -8,9 +8,14 @@
 
 using Core, Core.Errors
 
-// The most samples that the classic tables of one track can have, which bounds what a small file can make a reader keep.
+// The most samples that the classic tables of one track can have, which bounds the memory of its index. It is more
+// than 200 hours of AAC.
 #[Swag.NoDoc]
-const MaxClassicSampleCount = 1_048_576_u32
+const MaxClassicSampleCount = 32 * 1_048_576_u32
+
+// A table of samples that all have one size takes no room in the file. Up to this many, a file that was
+// cut short can state more than it holds.
+private const MaxUnprovenSampleCount = 1_048_576_u32
 
 // Media time of a sample that only serves as a reference and is not shown.
 #[Swag.NoDoc]
@@ -98,6 +103,8 @@ struct Track
         times:              Array!{TimeEntry}
         chunks:             Array!{ChunkEntry}
         sizes:              Array!{u32}
+        fixedSize:          u32     // Bytes of every sample when the table states one size, until the samples are placed.
+        fixedCount:         u32     // Number of those samples.
         offsets:            Array!{u64}
         syncSamples:        Array!{u32}                // Zero-based sync sample indices; empty means every sample.
         ctsEntries:         Array!{CtsEntry}           // Composition offset runs, empty for decode-order streams.
@@ -118,11 +125,15 @@ struct Track
         encoding:     SoundFileEncoding     // What the samples of a sound track hold, or `Unknown`.
         soundConfig:  Array!{u8}            // Configuration that the decoder of the sound needs.
         channelCount: u32
+        packetBytes:  u32     // Bytes that decode together, for sound indexed by chunk, or zero for any other.
+        packetFrames: u32     // Sample frames that they decode to.
         sampleRate:   u32
         sampleBits:   u32
-        speakerMask:  u32      // Positions that the first packet states, or zero.
-        isHeAac:      bool     // AAC that rebuilds its upper bands.
-        preSkip:      u32      // Frames that an Opus stream starts with and does not play.
+        speakerMask:  u32            // Positions that the layout or the first packet states, or zero.
+        channelOrder: Array!{u8}     // The stored channel for each one in WAVE order, or empty.
+        isUnmapped:   bool           // The layout has no equivalent in WAVE.
+        isHeAac:      bool           // AAC that rebuilds its upper bands.
+        preSkip:      u32            // Frames that an Opus stream starts with and does not play.
     }
 }
 
@@ -184,7 +195,7 @@ impl Track
             case SampleDescriptionId: try .parseSoundDescription(source, box.end)
             case TimeToSampleId:      try .parseTimeToSample(source, box.end)
             case SampleToChunkId:     try .parseSampleToChunk(source, box.end)
-            case SampleSizeId:        try .parseTrackSizes(source, box.end)
+            case SampleSizeId:        try .parseSampleSizes(source, box.end)
             case ChunkOffsetId:       try .parseChunkOffsets(source, box.end, false)
             case ChunkOffset64Id:     try .parseChunkOffsets(source, box.end, true)
             case SyncSampleId:        try .parseSyncSamples(source, box.end)
@@ -334,11 +345,6 @@ impl Track
             fail InvalidFormatError{"MP4 sync-sample table is truncated"}
         }
 
-        if count > MaxClassicSampleCount
-        {
-            fail InvalidFormatError{"MP4 sync-sample table exceeds the supported sample count"}
-        }
-
         .hasSyncSampleTable = true
         .syncSamples.reserve(count)
         var previous = 0_u32
@@ -459,19 +465,7 @@ impl Track
         }
     }
 
-    // Reads the sizes, and leaves out a sound table with too many of them. Uncompressed sound has one
-    // sample for each instant, which only matters when the track is played.
-    #[Swag.Propagate]
-    mtd parseTrackSizes(source: *ByteSource, end: u64) fail
-    {
-        var error: Swag.Error
-        catch .parseSampleSizes(source, end) into error
-        if not .hasTooManySamples or .handler != AudioHandlerId
-        {
-            error.raise()
-        }
-    }
-
+    // Reads the sizes. [[completeTables]] gives samples that all have one size theirs.
     #[Swag.Propagate]
     mtd parseSampleSizes(source: *ByteSource, end: u64) fail
     {
@@ -484,21 +478,70 @@ impl Track
         let fixedSize = source.readBigEndian!{u32}()
         let count     = source.readBigEndian!{u32}()
 
+        if fixedSize
+        {
+            .fixedSize  = fixedSize
+            .fixedCount = count
+            return
+        }
+
+        if cast(u64, count) * 4 > end - source.position()
+        {
+            fail InvalidFormatError{"MP4 sample-size table is truncated"}
+        }
+
         if count > MaxClassicSampleCount
         {
             .hasTooManySamples = true
-            fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
-        }
-
-        if not fixedSize and cast(u64, count) * 4 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sample-size table is truncated"}
+            return
         }
 
         .sizes.resize(count)
         for ref size in .sizes
         {
-            deref size = fixedSize ? fixedSize : source.readBigEndian!{u32}()
+            deref size = source.readBigEndian!{u32}()
+        }
+    }
+
+    // Finishes the tables once every box of the track is read.
+    //
+    // A sound track with too many samples is marked and stays empty, since that only matters when it is played.
+    mtd completeTables(sourceSize: u64) fail
+    {
+        .foldNegativeOffsets()
+        if .fixedCount
+        {
+            try .expandFixedSizes(sourceSize)
+        }
+
+        if .hasTooManySamples and .handler != AudioHandlerId
+        {
+            fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
+        }
+    }
+
+    // Gives samples that all have one size theirs, or cuts them in pieces of chunks when they are indexed that way.
+    private mtd expandFixedSizes(sourceSize: u64) fail
+    {
+        let count = .fixedCount
+        .fixedCount = 0
+        if .packetBytes
+        {
+            try .cutChunks(count, sourceSize)
+            return
+        }
+
+        if count > MaxClassicSampleCount or
+           (count > MaxUnprovenSampleCount and count > sourceSize / .fixedSize)
+        {
+            .hasTooManySamples = true
+            return
+        }
+
+        .sizes.reserve(count)
+        for count
+        {
+            .sizes.add(.fixedSize)
         }
     }
 
@@ -684,6 +727,7 @@ impl Track
     {
         var kept       = 0_u64
         var tableIndex = 0_u64
+        var isPast     = false
         for start, chunkIndex in .offsets
         {
             while tableIndex + 1 < .chunks.count and cast(u64, .chunks[tableIndex + 1].firstChunk) <= chunkIndex + 1
@@ -698,7 +742,7 @@ impl Track
                 let size = cast(u64, .sizes[kept])
                 if offset > sourceSize or size > sourceSize - offset
                 {
-                    .isCut = true
+                    isPast = true
                     break
                 }
 
@@ -706,16 +750,18 @@ impl Track
                 kept   += 1
             }
 
-            if .isCut
+            if isPast
             {
                 break
             }
         }
 
-        if not .isCut
+        if not isPast
         {
             return
         }
+
+        .isCut = true
 
         .sizes.resize(kept)
         while .syncSamples.count and .syncSamples.back() >= kept

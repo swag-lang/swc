@@ -2804,6 +2804,7 @@ private func paintPackedLayerPair(bytes: [..] const u8, layout: *const Layout, t
 internal func render(bytes: [..] const u8, layout: *const Layout, layers: [..] const Layer, options: DecodeOptions)->Image fail
 {
     var result = Image.create(layout.width, layout.height, layout.outputFormat())
+    result.setColorEncoding(layout.outputEncoding())
     var canvas:       Canvas = {packed: result.pixels.storage(), width: cast(u64, layout.width), height: cast(u64, layout.height)}
     var visibleCount: u32
     var groups = false

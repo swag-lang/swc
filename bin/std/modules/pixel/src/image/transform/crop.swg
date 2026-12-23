@@ -58,7 +58,7 @@ impl Image
         let ch = Math.min(h, .height - cy)
         Swag.assert(cw > 0 and ch > 0)
 
-        var result: #returntype = create(cw, ch, .pixelFormat, alphaMode: me.alphaMode)
+        var result: #returntype = .createSimilar(cw, ch)
         .doCrop(ref result, cx, cy)
         result.metadata = .metadata
         return result

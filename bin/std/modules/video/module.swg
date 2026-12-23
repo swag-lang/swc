@@ -1,6 +1,6 @@
 /*
 Video reads and writes timed sequences of [[Pixel.Image]] frames. File-backed AVI, ISO-BMFF,
-Matroska, FLV, MXF, and MPEG program and transport stream readers also expose streamed sound tracks through
+Matroska, FLV, ASF, MXF, and MPEG program and transport stream readers also expose streamed sound tracks through
 [[Audio.SoundFile]], and Matroska and ISO-BMFF readers expose timed text through [[Video.Subtitle.Track]].
 Standalone subtitle documents use the same track and cue model. Subtitles stored as pictures come
 from Matroska, ISO-BMFF, program stream and transport stream readers through [[Video.Subtitle.PictureTrack]].
@@ -65,7 +65,7 @@ The built-in formats cover these streams.
   It covers the rectangular 8-bit tools of the Simple, Advanced Simple and Core profiles: quarter-sample
   and global motion, fields, data partitions and reversible codes.
 - ISO-BMFF (`.mp4`, `.m4v`, and `.mov`) reads Motion JPEG, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, and DNxHD pictures, writes
+  MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, DNxHD, and VC-1 pictures, writes
   Motion JPEG, and exposes AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III
   audio. Pictures play without a sound track that cannot be indexed. Classic sample
   tables and movie fragments, with any number of tracks in each fragment, carry the same codecs.
@@ -143,12 +143,15 @@ The built-in formats cover these streams.
 - Flash Video (`.flv`) reads H.264, and the H.265, VP8, VP9, and AV1 pictures of Enhanced RTMP, with their AAC,
   MP3, PCM, G.711, AC-3, E-AC-3, Opus, and FLAC sound tracks. A damaged tag costs what it holds, and joined
   recordings continue on one timeline. An encrypted file is refused.
+- Windows Media files (`.wmv` and `.asf`) read VC-1 and Windows Media Video 9 pictures, with their AAC, MP3, PCM,
+  and AC-3 sound tracks. A Windows Media Audio track is described ([[Video.TrackInfo]]) and does not play. Older
+  Windows Media Video pictures are refused, and so is a file protected by Windows Media DRM.
 - Material Exchange Format (`.mxf`) reads the first picture track of an OP1a or OP-Atom file that holds MPEG-1,
   MPEG-2, H.264, ProRes, or DNxHD, wrapped by frame, by field, or by clip, and exposes every PCM and A-law sound track. Pictures before
   the start of the track are decoded for the ones that need them, and not shown. A file without its footer
-  plays as far as it goes. The first opening of these two containers reads the headers of all their packets.
+  plays as far as it goes. The first opening of these three containers reads the headers of all their packets.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
-  MPEG-4 Part 2, RealVideo 4, ProRes, VP9, AV1, and
+  MPEG-4 Part 2, RealVideo 4, ProRes, VC-1, VP9, AV1, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0
   samples. A Matroska file with sound and no picture track (`.mka`) opens with its sound tracks
   and no pictures. VP8 supports undisplayed key and prediction pictures. VP8 seeks rebuild prediction
@@ -209,9 +212,12 @@ The built-in formats cover these streams.
 - Avid DNxHD and DNxHR (VC-3) video decodes every compression identifier of SMPTE ST 2019-1, progressive or
   interlaced, in 4:2:0, 4:2:2, 4:4:4, and RGB of 8, 10, or 12 bits. Every picture is a seek point. Planes are
   reduced to 8 bits. Alpha is left out.
+- VC-1 (SMPTE ST 421) video decodes the simple, main, and advanced profiles, and so Windows Media Video 9, in
+  progressive pictures, interlaced frames, and pairs of fields. Matroska, MP4, AVI, ASF, and transport stream readers
+  give its pictures. A picture coded at half the size of its sequence fails.
 
 - MPEG transport streams (`.ts`, `.m2ts`, `.mts`, and `.m2t`) read one program with H.264, H.265,
-  MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
+  VC-1, MPEG-1, or MPEG-2 pictures and expose its ADTS and LATM AAC-LC, AC-3, E-AC-3, DTS Core, and MPEG Layer II and III sound tracks.
   DVB subtitles, one track for each service, and Blu-ray PGS subtitles are exposed as pictures. The
   CEA-608 and CEA-708 captions stored in the pictures, and the subtitle pages of teletext, are exposed as text.
   Packets of 188, 192, and 204 bytes are recognized from their content.

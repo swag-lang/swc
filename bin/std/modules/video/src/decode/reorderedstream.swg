@@ -1,28 +1,34 @@
-//! Format: MPEG-4 Part 2 (Simple and Advanced Simple Profile) decoder component.
-//! Supported: Rectangular 8-bit 4:2:0 video object layers: I, P, B and GMC planes, half- and quarter-sample motion, four motion vectors a macroblock, unrestricted vectors, interlaced pictures, intra AC/DC prediction, data partitioning with reversible codes, and both the H.263 and MPEG quantisers.
-//! Not supported: Static sprites, sprite brightness, scalability, reduced resolution, new prediction, complexity estimation, and arbitrary object shapes.
-//! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
+//! Format: Format-neutral track of pictures of which one at most waits for others to be shown.
+//! Supported: Display order, seeking, and decoding on demand, for pictures with container times or in the slots of an AVI file.
+//! Not supported: This file does not decode a picture format.
+//! Role: This file owns an indexed track of MPEG-4 Part 2 or VC-1 pictures.
 //
-#global namespace Mpeg4
 #global internal
 
 using Core, Core.Errors, Pixel
 
 // How many pictures can be held back while their order is settled.
 //
-// A stream refers forward once and no further: every bidirectional plane follows the plane it
+// A stream refers forward once and no further: every bidirectional picture follows the one it
 // refers to, so one picture held back is enough to know which comes first. One sample can carry
 // two of them, and the answer is emitted after the fill, so four slots cover the widest moment.
 private const HeldPictures = 4_u64
 
-// Drives an indexed MPEG-4 Part 2 track independently of its container.
+// What the pictures of a [[ReorderedStream]] have in common.
+struct PictureLayout
+{
+    using geometry: PictureGeometry
+    lowDelay:       bool     // Pictures are shown in the order they are decoded.
+}
+
+// Drives an indexed track independently of its container. `T` decodes the pictures.
 //
 // Low-delay pictures are ready in decode order. When a stream can reference future pictures,
-// its VOP clock gives their display order even if the container only supplies slot numbers.
+// `T` gives their display order even if the container only supplies slot numbers.
 #[Swag.NoCopy]
-struct Mpeg4Stream
+struct ReorderedStream!{T}
 {
-    decoder:        Decoder
+    decoder:        T
     frames:         Array!{SampleEntry}     // Samples in decoding order.
     sampleAtRank:   Array!{u32}             // Sample of each display rank, by container time.
     payload:        Array!{u8}
@@ -43,20 +49,16 @@ struct Mpeg4Stream
     height:         s32
 }
 
-impl Mpeg4Stream
+impl ReorderedStream
 {
     // Configures the decoder from a container's setup headers and installs the samples.
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, slotTimestamps = false) fail
     {
-        if not config.count
-        {
-            fail InvalidFormatError{"MPEG-4 track has no decoder configuration"}
-        }
-
         try .decoder.configure(config)
-        .width          = cast(s32, .decoder.layer.width)
-        .height         = cast(s32, .decoder.layer.height)
-        .lowDelay       = .decoder.layer.lowDelay
+        let layout = .decoder.layout()
+        .width          = layout.width
+        .height         = layout.height
+        .lowDelay       = layout.lowDelay
         .slotTimestamps = slotTimestamps
         .installFrames(#move frames)
     }
@@ -310,7 +312,7 @@ impl Mpeg4Stream
     {
         if .crossesSync and .damage.value() is InvalidFormatError
         {
-            fail LostPictureError{"MPEG-4 picture predicts from a damaged one"}
+            fail LostPictureError{"Video picture predicts from a damaged one"}
         }
 
         try .damage.raise()
@@ -321,7 +323,7 @@ impl Mpeg4Stream
     {
         if .nextRank >= .frames.count
         {
-            fail InvalidFormatError{"MPEG-4 stream has no picture at the requested position"}
+            fail InvalidFormatError{"Video stream has no picture at the requested position"}
         }
 
         // A picture that is not a clean decode point needs everything back to the last one.
@@ -338,7 +340,7 @@ impl Mpeg4Stream
             if not .queue.count
             {
                 try .raiseDamage()
-                fail InvalidFormatError{"MPEG-4 stream ends before the picture asked for"}
+                fail InvalidFormatError{"Video stream ends before the picture asked for"}
             }
 
             .started = .damage.isEmpty()
@@ -381,7 +383,7 @@ impl Mpeg4Stream
     }
 }
 
-internal impl IPictureTrack for Mpeg4Stream
+internal impl IPictureTrack for ReorderedStream
 {
     mtd impl replace(frames, _: [..] const SampleEntry) fail
     {
@@ -438,9 +440,9 @@ internal impl IPictureTrack for Mpeg4Stream
     }
 }
 
-internal impl IPictureDecoder for Mpeg4Stream
+internal impl IPictureDecoder for ReorderedStream
 {
-    mtd const impl geometry()->PictureGeometry => {.width, .height, .decoder.layer.sampleAspectWidth, .decoder.layer.sampleAspectHeight}
+    mtd const impl geometry()->PictureGeometry => .decoder.layout().geometry
 
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {

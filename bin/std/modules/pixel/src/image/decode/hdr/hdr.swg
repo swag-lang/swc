@@ -515,6 +515,7 @@ impl IImageDecoder for Decoder
         try options.checkImage(width, height, .RGBF32)
         var result: Image
         result.init(width, height, .RGBF32)
+        result.setColorEncoding(.Linear)
         result.metadata = #move metadata
 
         if not options.decodePixels

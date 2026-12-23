@@ -1,5 +1,5 @@
 //! Format: DTS-HD access units, a core frame with the extension substreams after it.
-//! Supported: The lossless extension with and without a core, its peaks spread over several access units, the speakers of up to eight channels, and the return to the core where a lossless frame is missing.
+//! Supported: The lossy extensions of a core, the lossless one with and without a core, its peaks spread over several access units, the speakers of up to eight channels, and the return to the core where a lossless frame is missing.
 //! Not supported: Sound above 96 kHz, which is given at the rate of its first band.
 //! Role: This file finds what an access unit decodes to, and joins the core, the lossless sound, and the speakers.
 //
@@ -14,7 +14,7 @@ private const PcmShift         = 8_u32     // From 24 to 16 bits.
 // Sound of the access units of a stream, where it is more than its core.
 struct ExtendedFormat
 {
-    sampleRate: u32     // Zero for a stream without a supported extension.
+    sampleRate: u32     // Zero for a stream that is its core.
     speakers:   u32     // DTS speaker mask.
     frames:     u32     // Sample frames of one access unit.
 }
@@ -90,6 +90,7 @@ func extendedFormat(source: *ByteSource, packets: [..] const SoundPacket)->Exten
 {
     var bytes:  Array!{u8}
     var probed: u32
+    var found:  ExtendedFormat     // Without the lossless sound.
     for packet in packets where packet.byteSize
     {
         probed += 1
@@ -99,11 +100,21 @@ func extendedFormat(source: *ByteSource, packets: [..] const SoundPacket)->Exten
         }
 
         bytes.resize(packet.byteSize)
-        try source.seek(packet.sourceOffset)
-        try source.readExact(bytes.toSlice())
+        catch source.seek(packet.sourceOffset) { break }
+        catch source.readExact(bytes.toSlice()) { break }
         let unit = splitAccessUnit(bytes.toSlice())
+        if not found.sampleRate and unit.core.count
+        {
+            found = catch coreFormat(unit) orelse {}
+        }
+
         if not unit.hasAsset or not unit.asset.lossless.count
         {
+            if not unit.core.count and unit.hasAsset and unit.asset.lowRate.count
+            {
+                fail UnsupportedFormatError{"DTS low bit-rate sound is not supported"}
+            }
+
             break
         }
 
@@ -124,7 +135,7 @@ func extendedFormat(source: *ByteSource, packets: [..] const SoundPacket)->Exten
 
         if unit.core.count
         {
-            let core = try frameInfo(unit.core)
+            let core = catch frameInfo(unit.core) { break }
             if (rate != core.sampleRate and rate != 2 * core.sampleRate) or frame.samples != core.frames * (rate / core.sampleRate)
             {
                 break
@@ -134,7 +145,50 @@ func extendedFormat(source: *ByteSource, packets: [..] const SoundPacket)->Exten
         return {rate, choice.speakers, frame.samples}
     }
 
-    return {}
+    return found
+}
+
+// Returns the X96 extension of an access unit, and whether it is inside the core frame.
+private func rateExtension(unit: *const AccessUnit, header: *const FrameHeader, isSwapped: bool, isEmbedded: *bool)->[..] const u8
+{
+    deref isEmbedded = false
+    if unit.hasAsset and isKnownRate(unit.asset.rate, false, false)
+    {
+        return unit.asset.rate
+    }
+
+    let inside = embeddedRate(unit.core, header, isSwapped)
+    deref isEmbedded = isKnownRate(inside, true, isSwapped)
+    return deref isEmbedded ? inside : []
+}
+
+// Finds what the lossy extensions of an access unit make of its core. Returns no rate without them.
+private func coreFormat(unit: AccessUnit)->ExtendedFormat fail
+{
+    var reader    = try BitReader.create(unit.core)
+    let header    = try parseFrameHeader(ref reader)
+    var isEmbedded: bool
+    let isDoubled = rateExtension(ref unit, ref header, reader.littleEndianWords, ref isEmbedded).count != 0
+    if not isDoubled and (not unit.hasAsset or not (unit.asset.bitRate.count + unit.asset.moreChannels.count))
+    {
+        return {}
+    }
+
+    var speakers = header.centerSurround ? SpeakerRearCenter : 0
+    for speaker in CoreSpeakers[header.mode]
+    {
+        speakers |= speaker
+    }
+
+    speakers |= header.lfe ? SpeakerLowFrequency : 0
+    if unit.hasAsset and unit.asset.moreChannels.count
+    {
+        let more = addedSpeakers(unit.asset.moreChannels, speakers)
+        speakers = more ? more : speakers
+    }
+
+    let factor = isDoubled ? 2_u32 : 1
+    return {header.sampleRate * factor, speakers, header.frames * factor}
 }
 
 // Returns the decoder configuration of `format`.
@@ -205,7 +259,6 @@ impl ExtendedSound
         }
 
         // A core has one surround pair, which the lossless sound can place at the sides.
-        const SideToSurround = 6
         return speaker & SpeakerSidePair ? .coreChannel(speaker >> SideToSurround) : null
     }
 
@@ -335,6 +388,18 @@ private func speakerAt(set: ChannelSet, channel: u32, isFirst: bool)->u32
     return rest & (~rest + 1)
 }
 
+private const CoreSpeakers: [10, 5] u32 = [
+    [SpeakerCenter, 0, 0, 0, 0],
+    [SpeakerLeft, SpeakerRight, 0, 0, 0],
+    [SpeakerLeft, SpeakerRight, 0, 0, 0],
+    [SpeakerLeft, SpeakerRight, 0, 0, 0],
+    [SpeakerLeft, SpeakerRight, 0, 0, 0],
+    [SpeakerCenter, SpeakerLeft, SpeakerRight, 0, 0],
+    [SpeakerLeft, SpeakerRight, SpeakerRearCenter, 0, 0],
+    [SpeakerCenter, SpeakerLeft, SpeakerRight, SpeakerRearCenter, 0],
+    [SpeakerLeft, SpeakerRight, SpeakerSurroundLeft, SpeakerSurroundRight, 0],
+    [SpeakerCenter, SpeakerLeft, SpeakerRight, SpeakerSurroundLeft, SpeakerSurroundRight]]
+
 impl Codec
 {
     mtd decodeExtended(output: [*] s16, outputBytes: u64, packet: [..] const u8)->u64 fail
@@ -346,6 +411,11 @@ impl Codec
         if unit.core.count
         {
             let info = try frameInfo(unit.core)
+            if info.frameBytes > packet.count
+            {
+                fail InvalidFormatError{"DTS packet is truncated"}
+            }
+
             if .sampleRate % info.sampleRate or .sampleRate / info.sampleRate > 2
             {
                 fail InvalidFormatError{"DTS packet shape differs from its container track"}
@@ -378,7 +448,7 @@ impl Codec
             isLossless = catch sound.decodeLossless(ref unit.asset, frames) into error orelse false
             if unit.core.count
             {
-                try .decodeCoreSamples(unit.core, isLossless)
+                try .decodeCoreSamples(ref unit, isLossless)
             }
 
             if isLossless
@@ -394,28 +464,19 @@ impl Codec
         }
         else if unit.core.count
         {
-            try .decodeCoreSamples(unit.core)
+            try .decodeCoreSamples(ref unit)
         }
 
         sound.write(output, choice, isLossless, frames)
         return required
     }
 
-    // Decodes a core frame into the integer samples that the lossless extension completes. That one
-    // takes the center surround channel out of the side pair itself.
-    mtd decodeCoreSamples(packet: [..] const u8, isCompleted = false) fail
+    // Decodes a core frame into integer samples, with its lossy extensions unless the lossless one
+    // completes it: that is the difference to the core alone, and takes the center surround channel
+    // out of the side pair itself. A damaged extension leaves the sound without it.
+    mtd decodeCoreSamples(unit: *const AccessUnit, isCompleted = false) fail
     {
-        const CoreSpeakers: [10, 5] u32 = [
-            [SpeakerCenter, 0, 0, 0, 0],
-            [SpeakerLeft, SpeakerRight, 0, 0, 0],
-            [SpeakerLeft, SpeakerRight, 0, 0, 0],
-            [SpeakerLeft, SpeakerRight, 0, 0, 0],
-            [SpeakerLeft, SpeakerRight, 0, 0, 0],
-            [SpeakerCenter, SpeakerLeft, SpeakerRight, 0, 0],
-            [SpeakerLeft, SpeakerRight, SpeakerRearCenter, 0, 0],
-            [SpeakerCenter, SpeakerLeft, SpeakerRight, SpeakerRearCenter, 0],
-            [SpeakerLeft, SpeakerRight, SpeakerSurroundLeft, SpeakerSurroundRight, 0],
-            [SpeakerCenter, SpeakerLeft, SpeakerRight, SpeakerSurroundLeft, SpeakerSurroundRight]]
+        let packet = unit.core
         var reader = try BitReader.create(packet)
         var header = try parseFrameHeader(ref reader)
         if reader.bytePosition > packet.count
@@ -427,16 +488,56 @@ impl Codec
         let sound    = ref .extended
         let factor   = .sampleRate / header.sampleRate
         let frames   = header.frames * factor
-        let channels = header.primaryChannels + (header.centerSurround ? 1 : 0)
+        var channels = header.primaryChannels + (header.centerSurround ? 1 : 0)
         try .decodeSubbands(packet, ref reader, ref header, header.centerSurround)
+        var added:      AddedChannels
+        var isEmbedded: bool
+        var isDoubled:  bool
+        if not isCompleted
+        {
+            if unit.hasAsset and unit.asset.moreChannels.count
+            {
+                added = catch .decodeAddedChannels(unit.asset.moreChannels, ref header, channels) orelse {}
+                for set in added.sets[until added.count]
+                {
+                    channels += set.channels
+                }
+            }
+
+            if unit.hasAsset and unit.asset.bitRate.count
+            {
+                discard catch .refineBands(unit.asset.bitRate, ref header, channels)
+            }
+
+            let rate = rateExtension(unit, ref header, reader.littleEndianWords, ref isEmbedded)
+            if factor == 2 and rate.count
+            {
+                isDoubled = true
+                catch .decodeDoubledRate(rate, ref header, channels, isEmbedded, reader.littleEndianWords) { isDoubled = false }
+            }
+        }
+
+        if not isDoubled
+        {
+            Memory.clear(ref .refinement.history, #sizeof(.refinement.history))
+        }
+
         sound.coreCount = channels + (header.lfe ? 1 : 0)
         sound.core.resize(cast(u64, sound.coreCount) * frames)
         for channel in channels
         {
-            let blocks   = header.frames / 32
+            let blocks  = header.frames / 32
+            let samples = sound.core.storage() + cast(u64, channel) * frames
+            let speaker = channel < header.primaryChannels ? CoreSpeakers[header.mode, channel] : channel == header.primaryChannels and header.centerSurround ? SpeakerRearCenter : 0
+            sound.coreSpeakers[channel] = placeCore(speaker, added.coreSpeakers)
+            if isDoubled
+            {
+                let bands = .refinement.bands.storage() + cast(u64, channel) * RateSubbands * blocks
+                sound.filters[channel].run!{64}(bands, blocks, RateSubbands, blocks, true, samples)
+                continue
+            }
+
             let subbands = .subbands.storage() + cast(u64, channel) * header.frames
-            let samples  = sound.core.storage() + cast(u64, channel) * frames
-            sound.coreSpeakers[channel] = channel < header.primaryChannels ? CoreSpeakers[header.mode, channel] : SpeakerRearCenter
             if factor == 2
             {
                 sound.filters[channel].run!{64}(subbands, blocks, MaxSubbands, blocks, header.perfectFilter, samples)
@@ -451,6 +552,24 @@ impl Codec
         {
             sound.coreSpeakers[channels] = SpeakerLowFrequency
             .synthesizeLowFrequency(sound.core.storage() + cast(u64, channels) * frames, ref header, factor)
+        }
+
+        var addedMask: u32
+        for ref set in added.sets[until added.count]
+        {
+            addedMask |= set.speakers
+            var rest = set.speakers
+            for channel in set.channels
+            {
+                sound.coreSpeakers[set.first + channel] = rest & (~rest + 1)
+                rest &= rest - 1
+            }
+        }
+
+        // The samples of the added channels are in the ones of the core, unless the output lacks them.
+        if not (addedMask & ~sound.speakers)
+        {
+            separateChannels(ref added, sound.core.storage(), frames, sound.coreSpeakers[until sound.coreCount])
         }
     }
 

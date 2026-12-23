@@ -234,6 +234,16 @@ struct PacketStreamOptions
         //
         // Restored packets exclude a `layout`, and a prefix excludes deflated packets.
         inflatedSizes: [..] const u32 = []
+
+        // The stored channel for each one in WAVE order, for a container that stores them in another order.
+        //
+        // The sound then plays, seeks and decodes in WAVE order. Only fixed-width samples and
+        // [[Audio.SoundFileEncoding.AdpcmImaQt]] take it, and it excludes `layout`, a prefix and deflated packets.
+        channelOrder: [..] const u8 = []
+
+        // The container states a channel layout that WAVE positions cannot express, and the channels
+        // stay in their stored order. See [[Audio.SoundFile.hasUnmappedLayout]].
+        hasUnmappedLayout: bool
     }
 }
 
@@ -359,6 +369,7 @@ struct SoundFile
         sampleSource:        maybe ISampleSource     // Computes the samples of a sound that stores none.
         layout:              maybe IByteLayout       // Mapping of the payload offsets onto the file, when they differ.
         restored:            RestoredPackets         // The same for packets their container changed, empty for any other.
+        reordered:           ReorderedFrames         // The same for channels stored in another order than that of WAVE.
         mediaName:           Array!{u8}              // Human-readable track name copied from the container.
         mediaLanguage:       Array!{u8}              // Media language code copied from the container.
         leadingTrim:         u64                     // Decoded priming frames before audible frame zero.
@@ -379,6 +390,7 @@ struct SoundFile
         bitsPerSample:      u32      // Storage width of one channel sample, in bits.
         durationSeconds:    f32      // Playback duration in seconds.
         validBitsPerSample: u16      // Significant bits per sample, at most `bitsPerSample`.
+        unmappedLayout:     bool     // The channels are in an order that no speaker mask describes.
         incomplete:         bool     // The source declares or holds more sound than this value plays.
     }
 }
@@ -723,6 +735,12 @@ impl SoundFile
     // Returns the speaker-position mask, or zero when the source omits it.
     mtd const speakerChannelMask()->u32 => .waveSpeakerMask
 
+    // Returns whether the source states a channel layout that WAVE positions cannot express.
+    //
+    // The channels are then in the order of the source, and [[Audio.SoundFile.speakerChannelMask]] is
+    // zero. Uncompressed sound in a layout that WAVE can express plays in the order of WAVE instead.
+    mtd const hasUnmappedLayout()->bool => .unmappedLayout
+
     // Returns the storage width of one channel sample, in bits.
     mtd const sampleStorageBits()->u32 => .bitsPerSample
 
@@ -884,7 +902,10 @@ impl SoundFile
 
     // Opens the stream that the payload offsets of this sound address.
     internal mtd const openSource(share: File.FileShare)->ByteSource fail
-        => try ByteSource.openFile(.path.toString(), share, .restored.count ? .restored : .layout)
+    {
+        let layout: maybe IByteLayout = .reordered.count ? .reordered : .restored.count ? .restored : .layout
+        return try ByteSource.openFile(.path.toString(), share, layout)
+    }
 
     internal mtd const resolvePacketCodec()->PacketCodecDesc fail
     {
@@ -953,6 +974,19 @@ impl SoundFile
             source          = try source.openLayout(restored, .ReadWrite)
         }
 
+        var reordered: ReorderedFrames
+        if options.channelOrder.count
+        {
+            if encoding != .AdpcmImaQt or options.layout or restoredPackets.count
+            {
+                fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
+            }
+
+            restoredPackets = try reordered.index(storedPackets, options.channelOrder, cast(u32, Adpcm.ImaQtBlockBytes), channels, source.size())
+            packets         = restoredPackets.toSlice()
+            source          = try source.openLayout(reordered, .ReadWrite)
+        }
+
         let sourceSize = source.size()
 
         // A codec that takes the same encoding in place of the built-in one sees what the container states.
@@ -1005,7 +1039,7 @@ impl SoundFile
         // A container can describe the core alone, while the access units have more channels or a higher rate.
         else if encoding == .Dts
         {
-            let format = catch Dts.extendedFormat(ref source, packets) orelse {}
+            let format = try Dts.extendedFormat(ref source, packets)
             var stated: u64
             for packet in packets where packet.byteSize
             {
@@ -1055,7 +1089,7 @@ impl SoundFile
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
-        if not result.waveSpeakerMask
+        if not result.waveSpeakerMask and not options.hasUnmappedLayout
         {
             switch channels
             {
@@ -1070,9 +1104,11 @@ impl SoundFile
             }
         }
 
-        result.restored     = #move restored
-        result.leadingTrim  = Math.min(options.leadingTrimFrames, frameCount) * frameScale
-        result.trailingTrim = Math.min(options.trailingTrimFrames, frameCount) * frameScale
+        result.restored       = #move restored
+        result.reordered      = #move reordered
+        result.unmappedLayout = options.hasUnmappedLayout
+        result.leadingTrim    = Math.min(options.leadingTrimFrames, frameCount) * frameScale
+        result.trailingTrim   = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
         result.decoderConfig.add(layeredConfig.isEmpty() ? decoderConfig : layeredConfig.toSlice())
@@ -1139,12 +1175,16 @@ impl SoundFile
         result.availableFields = .Format |
                                  .SampleRate |
                                  .ChannelCount |
-                                 .SpeakerMask |
                                  .BitsPerSample |
                                  .ValidBitsPerSample |
                                  .Duration |
                                  .FrameCount |
                                  .Data
+        if not options.hasUnmappedLayout
+        {
+            result.availableFields |= .SpeakerMask
+        }
+
         return result
     }
 
@@ -1190,11 +1230,27 @@ impl SoundFile
         try checkTimelineStart(options.timelineStartSeconds)
 
         let bytesPerFrame = cast(u64, channels) * cast(u64, (bitsPerSample / 8))
-        let source        = try ByteSource.openFile(path, .ReadWrite, options.layout)
-        let sourceSize    = source.size()
+        var source        = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        var reordered:    ReorderedFrames
+        var movedPackets: Array!{SoundPacket}
+        var presented     = packets
+        if options.channelOrder.count
+        {
+            if options.layout
+            {
+                fail BadParameterError{"channel order applies to uncompressed sound that its container does not transform"}
+            }
+
+            movedPackets = try reordered.index(packets, options.channelOrder, bitsPerSample / 8, channels, source.size())
+            presented    = movedPackets.toSlice()
+            source       = try source.openLayout(reordered, .ReadWrite)
+        }
+
+        let sourceSize = source.size()
 
         with var result: #returntype
         {
+            .unmappedLayout     = options.hasUnmappedLayout
             .layout             = options.layout
             .path               = path
             .encoding           = encoding
@@ -1203,7 +1259,7 @@ impl SoundFile
             .bitsPerSample      = bitsPerSample
             .validBitsPerSample = cast(u16, bitsPerSample)
             .timelineStart      = options.timelineStartSeconds
-            .waveSpeakerMask    = options.speakerMask ? options.speakerMask : channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
+            .waveSpeakerMask    = options.speakerMask or options.hasUnmappedLayout ? options.speakerMask : channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
             .mediaName.add(cast([..] const u8, options.displayName))
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
@@ -1211,7 +1267,7 @@ impl SoundFile
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
 
-        for packet in packets
+        for packet in presented
         {
             if not packet.sampleFrameCount or packet.isTrimmed()
             {
@@ -1241,6 +1297,7 @@ impl SoundFile
             result.dataSize   += storedBytes
         }
 
+        result.reordered       = #move reordered
         result.durationSeconds = frameSeconds(result.frameCount, sampleRateHz)
         result.availableFields = .Format |
                                  .SampleRate |

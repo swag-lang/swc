@@ -22,7 +22,15 @@ private func familyOf(value: string)->StyleFamily
     }
 }
 
-private func styleKey(name: string, family: StyleFamily)->String => Format.toString("%:%", cast(u32, family), name)
+private func styleKey(name: string, family: StyleFamily)->String
+{
+    var result: #returntype
+    result.reserve(name.count + 2)
+    result += cast(u8, '0'_u8 + cast(u8, family))
+    result += ':'_u8
+    result += name
+    return result
+}
 
 private struct NamedStyle
 {
@@ -31,6 +39,22 @@ private struct NamedStyle
     family:     StyleFamily
     properties: Properties
     resolved:   Properties
+}
+
+// Returns the part of a content member before its body, which holds the automatic styles.
+func contentHead(source: string)->string
+{
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("body")
+        {
+            return source[0 until token.nameStart - 1]
+        }
+    }
+
+    return source
 }
 
 // The first authored page geometry supplies a bounded reading measure and inset.
@@ -190,6 +214,7 @@ struct StyleCatalog
     styles:    Array!{NamedStyle}
     index:     HashTable!{String, u64}
     defaults:  [StyleFamily.count] Properties
+    unknown:   [StyleFamily.count] Properties     // What a name that no style declares gives, once the catalog is finished.
     lists:     HashTable!{String, bool}
     labels:    Array!{ListStyle}     // How the lists number and place their items.
     outline:   ListStyle             // How the headings do.
@@ -593,12 +618,12 @@ impl StyleCatalog
                         let key = styleKey(current.name, current.family)
                         if let item = .index.tryFind(key)
                         {
-                            .styles[item.value] = current
+                            .styles[item.value] = #move current
                         }
                         else
                         {
                             .index.add(key, .styles.count)
-                            .styles.add(current)
+                            .styles.add(#move current)
                         }
                     }
 
@@ -671,12 +696,22 @@ impl StyleCatalog
         }
     }
 
+    // Resolves what every style inherits, once all the parts are read and before the first `lookup`.
     mtd finish()
     {
-        for index in .styles.count
+        // The identities run over the defaults, the unknown names and then the styles.
+        for ref style, index in .styles
         {
-            let resolved = .resolve(index)
-            .styles[index].resolved = resolved
+            style.resolved    = .resolve(index)
+            style.resolved.id = cast(u32, 2 * StyleFamily.count + index)
+        }
+
+        for ref properties, family in .defaults
+        {
+            properties.id            = cast(u32, family)
+            .unknown[family]         = deref properties
+            .unknown[family].id      = cast(u32, StyleFamily.count + family)
+            .unknown[family].limited = true
         }
     }
 
@@ -725,21 +760,15 @@ impl StyleCatalog
         return result
     }
 
-    mtd const lookup(name: string, family: StyleFamily)->Properties
+    // The properties of a style, which stay in the catalog.
+    mtd const lookup(name: string, family: StyleFamily)->*const Properties
     {
         if not name.count
         {
-            return .defaults[cast(u32, family)]
+            return ref .defaults[cast(u32, family)]
         }
 
         let item = .index.tryFind(styleKey(name, family))
-        if item
-        {
-            return .styles[item.value].resolved
-        }
-
-        var result = .defaults[cast(u32, family)]
-        result.limited = true
-        return result
+        return item ? ref .styles[item.value].resolved : ref .unknown[cast(u32, family)]
     }
 }

@@ -194,19 +194,18 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the FATE streams of each added profile decode at the correct output rate and channel
   count, within a declared tolerance of the reference.
 
-### std.audio.024 — Finish the DTS-HD extensions
+### std.audio.024 — Finish the lossless DTS-HD sound
 
 - Evidence: XLL decodes with and without a Core, bit-exact where the Core has no vector band (std.audio.001) and
-  no low frequency channel. Three parts remain:
-  - The lossy extensions XBR, XXCh, X96 and LBR are not decoded. The Core of the first three plays.
-  - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. ETSI TS 102 114 describes the
-    filter that joins the bands, clause 8.1, but does not print its coefficients.
+  no low frequency channel. Two filters are missing from ETSI TS 102 114:
+  - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. Clause 8.1 describes the
+    filter that joins the bands, but the document does not print its coefficients.
   - The low frequency channel is a difference to what the filter of the encoder makes of the Core, which is
-    wider than the ones in clause D.8. The error is below the level of the Core: the channel is right, and not exact.
-- Next: decode the lossy extensions, of which clauses 6 and 9 have the tables.
+    wider than the ones in clause D.8. The channel is right, and not exact.
 - Decision: whether the two filters can come from another source than the document.
+- Next: add the filters to `src/codec/dts/lossless.swg` and `src/codec/dts/extended.swg`.
 - Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit depth intact at every
-  rate, and streams with a lossy extension play all their channels and bands.
+  rate.
 - Related: std.audio.001
 
 ### std.audio.026 — Compare the markers of Core Audio files and write markers
@@ -253,11 +252,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the decision changes.
 - Related: std.video.048
 
-### std.audio.037 — Matroska blocks with several short E-AC-3 frames
+### std.audio.038 — Decode DTS Express (LBR) sound
 
-- Evidence: FFmpeg puts three frames of two blocks of `tests/fixtures/eac3/eac3-7.1-48000.eac3` in one Matroska
-  block (`ffmpeg -i eac3-7.1-48000.eac3 -c copy eac3.mka`). The Matroska reader
-  (`src/file/matroska/track.swg`) counts the duration of the first frame alone, so decoding fails with
-  "E-AC-3 destination buffer is too small". The MP4 reader divides such samples (`addEnhancedPackets`).
-- Next: divide the blocks of an E-AC-3 track in the same way, compressed ones too.
-- Done when: that file decodes to the 4,608 sample frames of its source.
+- Evidence: a DTS-HD substream with the LBR coder and no Core fails when it opens, with "DTS low bit-rate sound is not
+  supported". Clause 9 of ETSI TS 102 114 V1.6.1 describes the coder, but its pseudo-code contradicts itself: the
+  second scale-factor grid covers subbands 4 to 9, 10 to 17 and 18 to 31 in clause 9.6.3.3.3, and 4 to 7, 8 to 15 and
+  16 to 31 in clause 9.6.3.3.5, the third one has 26 and 28 bands, and the eight-level samples of table 9-32 are never
+  read. No reference stream or encoder was at hand to settle these: the FATE suite has none.
+- Next: obtain a stream of DTS Express with its decoded sound, then implement clause 9 against it.
+- Done when: such a stream decodes within a declared tolerance of its reference.
+- Related: std.audio.024

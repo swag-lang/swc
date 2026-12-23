@@ -17,6 +17,8 @@ There are no fixture files.
 - `cases/functional/ir*.swg`, `interpreter.swg`: verifier, printer, optimizer and interpreter.
   `irpipeline.swg` runs random programs through the optimizer and the JIT, and compares them with the
   reference interpreter on their original form.
+- `cases/functional/irstability.swg`: the optimizer answers the same whatever it did before, and long
+  chains of blocks end.
 - `cases/functional/sourcefile.swg`, `diagnostics.swg`: text ownership, locations, message templates.
 
 `helpers/lexer/helpers.swg` holds the shared checks. `requireDiagnostic` compares the identifier, the

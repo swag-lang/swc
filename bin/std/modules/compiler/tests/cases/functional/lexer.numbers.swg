@@ -62,6 +62,7 @@ using Core
     requireToken("0x1234_F320", .NumberHex)
     requireToken("0x1_f64a", .NumberHex)
     requireToken("0x1_F32_0000", .NumberHex)
+    requireToken("0x1_F32", .NumberHex)
     requireToken("0x1_f3", .NumberHex)
     requireToken("0x1_f33", .NumberHex)
 }

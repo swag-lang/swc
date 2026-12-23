@@ -115,6 +115,33 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 - `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
   comment or run of whitespace only.
 
+## Defects not to repeat
+
+The [frontend](../../../backlog/compiler.frontend.md) and
+[code generation](../../../backlog/compiler.codegen.md) backlogs of the C++ compiler, and the fixes that
+closed their entries, show the same few causes again and again. This module is designed against the
+cause, and does not wait for the symptom. The C++ sources stay as they are.
+
+| Rule | What the C++ compiler did without it |
+| --- | --- |
+| A step that fails has reported one located error, or depends on a declaration that did. | Jobs ended on "returned an error without a diagnostic". |
+| A probe that fails leaves nothing behind. A rejected `where` rejects a candidate, whether the generic arguments are written or deduced. | Written arguments stopped at the first overload. |
+| `=> expr`, `return`, a function literal, an argument and an initializer convert through one path. | An expression body returned garbage in its upper bits, or lost its return storage. |
+| A written cast is never merged with the conversion around it. | A bit cast passed to an inlined function became a numeric conversion. |
+| The type of a literal does not depend on its value, and the arms of `?:` join as the operands of an operator. | `[0.5_f32, 0.35]` was `f64` beside `[0.5_f32, 0.25]` in `f32`. |
+| A name resolves where it is written. Inlining is a pass of the IR, and never clones a tree. | Expanded bodies saw the names of their caller, and arguments were analyzed twice. |
+| Arguments run once, from left to right, before the body. | An inlined body ran before some of its arguments. |
+| Each lowered value states whether it is owned or borrowed. A copy runs its hook, a move does not, and an owned value that nothing takes is dropped at the end of its statement, on every path. | Each kind of expression decided for itself: leaks and second drops in conditionals, `catch`, record literals and narrow results. |
+| A hook or a type that is not supported yet is refused with an error, never ignored. | Narrow results skipped `opPostCopy` in silence. |
+| An address written as an integer is plain data, and only the address of a constant is a relocation. | The default value of a struct field stopped the compiler. |
+| Collections are equal when their elements are. | Slices compared bytes, and disagreed with their elements. |
+| Attributes belong to one declaration, not to the types written inside it. | An anonymous record inherited `NoCopy`. |
+| Results follow the order of the source, never the order of jobs, hashes or addresses. | Failures that no rerun reproduced. |
+| An optimization ends by construction. A budget only limits its cost, and counts real progress. | Budgets ran out on long chains of tests. |
+
+The last two rows hold today for the lexer, the parser and the optimizer, with tests. The rows about
+types, names and ownership bind the semantic layer: a case enters its tests with the feature it needs.
+
 ## Embedding
 
 - The caller owns the source, the unit and the results. A result refers to the source by offset, so
@@ -139,7 +166,7 @@ trusting the previous one: the corpus is `bin/`, and the C++ compiler is the ora
 | 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
 | 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
 | 3. Formatter | `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. |
-| 4. Semantic | `bin/unittests/sema` passes, errors included. |
+| 4. Semantic | `bin/unittests/sema` passes, errors included. The public API pages of `bin/help` come out identical. |
 | 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
 | 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
 | 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |

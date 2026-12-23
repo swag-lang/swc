@@ -754,7 +754,8 @@ private impl Lexer
     // Steps over digits and their `_` separators, and counts the digits.
     //
     // A `_` that starts a literal suffix ends the run. The suffixes `f32` and `f64` are also
-    // hexadecimal digits: they win as a whole word, so `0x1_F320` stays one number.
+    // hexadecimal digits: they win as a whole word in lowercase, so `0x1_f320` and `0x1_F32` stay
+    // one number.
     mtd skipDigits(from: [*] const u8, base: NumberBase, separated: *bool, count: *u32)->[*] const u8
     {
         var at        = from
@@ -778,7 +779,7 @@ private impl Lexer
             }
 
             let next    = at[1]
-            let isFloat = (next | 0x20) == 'f' and
+            let isFloat = next == 'f' and
                           ((at[2] == '3' and at[3] == '2') or (at[2] == '6' and at[3] == '4')) and
                           not isIdentifierPart(at[4])
             let startsNamed = next != '_' and (isLetter(next) or next == '#') and not isDigitOf(next, base)

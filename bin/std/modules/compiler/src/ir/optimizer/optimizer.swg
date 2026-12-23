@@ -63,6 +63,7 @@ internal struct Optimizer
     ranges:     RangeSplitter
     threader:   JumpThreader
     divisions:  DivisionMerger
+    reducer:    StrengthReducer
 
     arguments: Array!{IrValue}
 }
@@ -328,6 +329,14 @@ internal impl Optimizer
         .graph.build(function)
         .graph.findLoops()
         if .carrier.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .reducer.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

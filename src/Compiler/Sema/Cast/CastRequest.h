@@ -6,8 +6,11 @@
 
 SWC_BEGIN_NAMESPACE();
 
+class ConstantValue;
+class Sema;
 class SymbolFunction;
 class SymbolImpl;
+class TypeInfo;
 
 enum class CastKind
 {
@@ -93,6 +96,12 @@ struct CastRequest
 
     Result fail(DiagnosticId d, TypeRef srcRef, TypeRef dstRef, std::string_view value = "", DiagnosticId note = DiagnosticId::None);
 
+    // Refuses a cast that would lose the const of its source, unless it removes it explicitly.
+    Result checkConstKept(bool sourceIsConst, const TypeInfo& dstType, TypeRef srcRef, TypeRef dstRef);
+
+    // True when the storage of the source value itself is read-only, by its type or by its binding.
+    bool readsConstStorage(const TypeInfo& srcType) const;
+
     bool isConstantFolding() const { return srcConstRef.isValid(); }
 
     // Probing inspects constants without materializing their folded results.
@@ -102,6 +111,7 @@ struct CastRequest
     ConstantRef constantFoldingResult() const { return outConstRef; }
     void        setConstantFoldingSrc(ConstantRef v);
     void        setConstantFoldingResult(ConstantRef v);
+    void        setConstantFoldingResult(Sema& sema, const ConstantValue& value);
 };
 
 SWC_END_NAMESPACE();

@@ -180,7 +180,7 @@ namespace
                 // A union's bytes do not identify its pointer-bearing alternative.
                 // Preserve the relocation inventory established by its actual writes.
                 const DataSegmentRef             sourceRef = initializer.dataSegmentRef();
-                const std::span<const std::byte> source    = initializer.isStruct() ? initializer.getStruct() : initializer.getArray();
+                const std::span<const std::byte> source    = initializer.getStructOrArray();
                 SWC_ASSERT(source.size() == size);
                 std::memcpy(loweredBytes.span().data(), source.data(), size);
                 sema.cstMgr().shardDataSegment(sourceRef.shardIndex).copyRelocations(initializerRelocations, sourceRef.offset, size);

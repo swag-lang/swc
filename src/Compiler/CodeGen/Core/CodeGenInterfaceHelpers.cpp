@@ -2,6 +2,7 @@
 #include "Compiler/CodeGen/Core/CodeGenInterfaceHelpers.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
+#include "Compiler/CodeGen/Core/CodeGenConstantHelpers.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
@@ -94,11 +95,9 @@ Result CodeGenInterfaceHelpers::prepareInterfaceMethodTable(ConstantRef& outRef,
 void CodeGenInterfaceHelpers::emitLoadInterfaceMethodTableAddress(MicroReg& outReg, CodeGen& codeGen, const ConstantRef tableCstRef)
 {
     SWC_ASSERT(tableCstRef.isValid());
-    const ConstantValue& tableCst = codeGen.cstMgr().get(tableCstRef);
-    SWC_ASSERT(tableCst.isArray());
 
     outReg = codeGen.nextVirtualIntRegister();
-    codeGen.builder().emitLoadRegPtrReloc(outReg, reinterpret_cast<uint64_t>(tableCst.getArray().data()), tableCstRef);
+    CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, outReg, tableCstRef);
 }
 
 SWC_END_NAMESPACE();

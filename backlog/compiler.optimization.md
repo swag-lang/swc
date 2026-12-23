@@ -898,6 +898,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   halfway through each run, have median times of 560.42, 566.71, and 588.97 ms for
   four million drops of the whole array. These measurements exercise a small synthetic
   hook. They establish the size trade-off and do not establish parity for the DOCX viewer.
+- Tail-merge evidence. A pass over the final operations merged the identical runs in front of a
+  common label, return or trap, limited to runs that call out. It removed 290,928 bytes from
+  Linux Release Swag Capture and 208,984 from Swag Vault without executing more instructions
+  in the video, PDF and compression workloads. Merged calls then reported the source line of the
+  retained copy. Requiring one source location for each merged call left 53,376 and 49,248 bytes,
+  so the pass was dropped.
 - Next: share cleanup between sites only when the live actions match and every triggering source
   location remains visible in runtime stack traces. Check the cleanup and source-location records
   together. The runtime can report source locations even when full debug information is disabled.

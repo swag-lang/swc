@@ -1082,10 +1082,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
         var state  = 0x8F01943C_u32
         for cast(u64, source.width) * cast(u64, source.height)
         {
-            state ^= state << 13
-            state ^= state >> 17
-            state ^= state << 5
-            let index = cast #wrap(u8, state) & (colorCount - 1)
+            let index = cast #wrap(u8, nextRandom(ref state)) & (colorCount - 1)
             pixels[0] = index * #wrap 23_u8
             pixels[1] = index * #wrap 39_u8
             pixels[2] = index * #wrap 97_u8
@@ -1109,10 +1106,7 @@ func paddedGifPaletteFixture(paletteSize: u32, lastIndex: u16, withTransparency:
     var state  = 0x985842A1_u32
     for cast(u64, source.width) * cast(u64, source.height)
     {
-        state ^= state << 13
-        state ^= state >> 17
-        state ^= state << 5
-        let color = cast #wrap(u8, state)
+        let color = cast #wrap(u8, nextRandom(ref state))
         pixels[0] = color
         pixels[1] = color * #wrap 37_u8
         pixels[2] = color * #wrap 73_u8

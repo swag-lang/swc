@@ -38,12 +38,6 @@ private func buildRuleContours(paths: *LinePathList)
     inner.close()
 }
 
-private func requireSamePoint(actual, expected: Math.Vector2)
-{
-    Swag.require(cast #bit (u32, actual.x) == cast #bit (u32, expected.x))
-    Swag.require(cast #bit (u32, actual.y) == cast #bit (u32, expected.y))
-}
-
 #test
 {
     var path: LinePath

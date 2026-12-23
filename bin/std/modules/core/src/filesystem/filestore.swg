@@ -143,7 +143,7 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
     }
 
     var bytes: Array!{u8}
-    appendLittleEndian!{u64}(ref bytes, sequence)
+    bytes.addLittleEndian!{u64}(sequence)
     bytes.add(state)
     for 7
     {
@@ -152,9 +152,9 @@ private func encodeReferenceSlot(reference: *const Reference, sequence: u64, sta
 
     bytes.add(cast([..] const u8, reference.targetId.bytes))
     bytes.add(cast([..] const u8, reference.chunkId.bytes))
-    appendLittleEndian!{u64}(ref bytes, reference.byteOffset)
-    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
-    appendLittleEndian!{u32}(ref bytes, 0)
+    bytes.addLittleEndian!{u64}(reference.byteOffset)
+    bytes.addLittleEndian!{u32}(Hash.Crc32.compute(bytes.toSlice()))
+    bytes.addLittleEndian!{u32}(0)
     Swag.assert(bytes.count == ReferenceSlotSize)
     return bytes
 }
@@ -240,9 +240,9 @@ private func encodeReferenceStore(references: [..] const Reference,
 
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, ReferenceStoreMagic))
-    appendLittleEndian!{u32}(ref bytes, ReferenceStoreVersion)
-    appendLittleEndian!{u32}(ref bytes, cast(u32, capacity))
-    appendLittleEndian!{u32}(ref bytes, Hash.Crc32.compute(bytes.toSlice()))
+    bytes.addLittleEndian!{u32}(ReferenceStoreVersion)
+    bytes.addLittleEndian!{u32}(cast(u32, capacity))
+    bytes.addLittleEndian!{u32}(Hash.Crc32.compute(bytes.toSlice()))
     bytes.resize(ReferenceStoreHeaderSize + capacity * ReferencePairSize)
     for reference in references
     {

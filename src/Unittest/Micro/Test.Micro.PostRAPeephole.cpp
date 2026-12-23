@@ -3159,8 +3159,15 @@ SWC_TEST_BEGIN(MicroPassHelpers_PhysicalLivenessReuseReplacesInstructionEffectsA
         if (reused.liveOut.back() != exitRoots || reused.liveIn.back() != exitRoots)
             return Result::Error;
 
-        // A failed request must not expose the previously valid result.
-        MicroPassHelpers::computePhysicalLiveness(reused, MicroPassContext{});
+        // A jump to an unknown address defeats the analysis. The failed request must not expose
+        // the previously valid result.
+        MicroBuilder opaqueBuilder(ctx);
+        opaqueBuilder.emitJumpReg(conv.intReturn);
+        MicroPassContext opaqueCtx = passCtx;
+        opaqueCtx.builder          = &opaqueBuilder;
+        opaqueCtx.instructions     = &opaqueBuilder.instructions();
+        opaqueCtx.operands         = &opaqueBuilder.operands();
+        MicroPassHelpers::computePhysicalLiveness(reused, opaqueCtx);
         if (reused.valid || !reused.isLiveOut(0, conv.intReturn))
             return Result::Error;
     }

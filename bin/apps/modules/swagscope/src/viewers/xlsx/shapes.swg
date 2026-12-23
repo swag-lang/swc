@@ -30,8 +30,11 @@ struct WorksheetShape
     horizontal:  StringHorzAlignment
     vertical:    StringVertAlignment
     link:        String
+    outline:     Pptx.ShapeGeometry     // The paths of any other preset or custom outline, in pixels of `outlineSize`.
+    outlineSize: Math.Vector2
 
     present:  bool
+    limited:  bool     // Part of the drawing is left out or approximated.
     textRuns: u32
 }
 
@@ -140,19 +143,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         return result
     }
 
-    if shape.diamond or
-       shape.triangle or
-       shape.octagon or
-       shape.lineShape or
-       shape.geometryKind == "rightBrace" or
-       shape.star4 or
-       shape.star5 or
-       shape.wedgeRectCallout or
-       not shape.clipPolygon.isEmpty()
-    {
-        return result
-    }
-
+    result.readOutline(ref shape)
     result.round     = shape.round
     result.ellipse   = shape.ellipse
     result.fill      = shapeHexColor(shape.fill)
@@ -346,11 +337,91 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                      result.line != 0 or
                      not result.text.isEmpty() or
                      not result.equation.isEmpty()
+    result.mirror(shape.flipHorizontal, shape.flipVertical)
     return result
 }
 
 impl WorksheetShape
 {
+    // Keeps the paths of an outline that a rectangle, a rounded rectangle or an ellipse does not draw.
+    private mtd readOutline(shape: *const Pptx.SlideShape)
+    {
+        // A stroke keeps its color when its pattern is left out, and a picture fill leaves the shape empty.
+        .limited = shape.lineStyle != "solid" or
+                   not shape.blipId.isEmpty() or
+                   (shape.omissions & Pptx.SlideOmission.Paint) != 0
+        .outlineSize = {shape.bounds.width, shape.bounds.height}
+        if shape.connector or shape.lineShape
+        {
+            // The transform of the drawing applies to these points like to those of any other outline.
+            var plain = deref shape
+            plain.rotation       = 0
+            plain.flipHorizontal = false
+            plain.flipVertical   = false
+            var path: Pptx.GeometryPath
+            path.fill = .None
+            for point, index in plain.connectorPath()
+            {
+                let at = Math.Vector2{point.x - plain.bounds.x, point.y - plain.bounds.y}
+                path.commands.add(Pptx.GeometryCommand{index ? .Line : .Move, at, at, at})
+            }
+
+            .outline.paths.add(#move path)
+            let head = Math.max(shape.lineWidth * 3, 6)
+            .arrows  = [shape.lineHead ? head : 0, shape.lineTail ? head : 0]
+            .limited = .limited or
+                       (shape.connector and
+                        not shape.connectorLine and
+                        not shape.bentConnector and
+                        not shape.isCurvedConnector())
+            return
+        }
+
+        let boxed = shape.geometryKind == "rect" or
+                    shape.geometryKind == "ellipse" or
+                    shape.geometryKind == "roundRect"
+        if boxed or (shape.geometryKind.isEmpty() and shape.customOutline.isEmpty())
+        {
+            return
+        }
+
+        // A shape without a saved size takes the proportions of its anchor.
+        var sized = deref shape
+        if .outlineSize.x <= 0 and .outlineSize.y <= 0
+        {
+            .outlineSize        = {100, 100}
+            sized.bounds.width  = 100
+            sized.bounds.height = 100
+        }
+
+        .outline = sized.geometry()
+        .limited = .limited or .outline.approximate or .outline.paths.isEmpty()
+        if .outline.hasTextArea and .outlineSize.x > 0 and .outlineSize.y > 0
+        {
+            .textArea = {.outline.textArea.x / .outlineSize.x,
+                         .outline.textArea.y / .outlineSize.y,
+                         .outline.textArea.width / .outlineSize.x,
+                         .outline.textArea.height / .outlineSize.y}
+        }
+    }
+
+    // Reflects the drawing inside its box, before its rotation. Text keeps its reading direction.
+    mtd mirror(horizontal, vertical: bool)
+    {
+        for direction in 2 where direction ? vertical : horizontal
+        {
+            .outline.flip(.outlineSize.x, .outlineSize.y, horizontal: not direction)
+            if direction
+            {
+                .textArea.y = 1 - .textArea.bottom()
+            }
+            else
+            {
+                .textArea.x = 1 - .textArea.right()
+            }
+        }
+    }
+
     mtd textPalette(color: u32)->u32
     {
         if color == .color
@@ -373,29 +444,64 @@ impl WorksheetShape
     mtd const readingBytes()->u64
     {
         return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) + .corners.count * #sizeof(Math.Vector2) +
-               .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes()
+               .outlineBytes() + .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes()
+    }
+
+    private mtd const outlineBytes()->u64
+    {
+        var bytes = 0_u64
+        for ref path in .outline.paths
+        {
+            bytes += #sizeof(Pptx.GeometryPath) + path.commands.count * #sizeof(Pptx.GeometryCommand)
+        }
+
+        return bytes
+    }
+
+    // The scale from the saved outline to its painted box. A flat outline has nothing to scale on one axis.
+    private mtd const outlineScale(rect: Math.Rectangle)->Math.Vector2
+    {
+        return {.outlineSize.x > 0 ? rect.width / .outlineSize.x : 1, .outlineSize.y > 0 ? rect.height / .outlineSize.y : 1}
     }
 
     mtd const visualBounds(rect: Math.Rectangle)->Math.Rectangle
     {
-        if .segment
+        var box = rect
+        if .segment or not .outline.paths.isEmpty()
         {
             // A line needs room for its stroke and heads beyond a box that can have no height.
             let reach = Math.max(.lineWidth, .arrows[0], .arrows[1])
-            return {rect.x - reach, rect.y - reach, rect.width + 2 * reach, rect.height + 2 * reach}
+            if not .segment
+            {
+                let scale  = .outlineScale(rect)
+                let extent = .outline.extent()
+                let left   = Math.min(rect.x, rect.x + extent.x * scale.x)
+                let top    = Math.min(rect.y, rect.y + extent.y * scale.y)
+                let right  = Math.max(rect.right(), rect.x + extent.right() * scale.x)
+                let bottom = Math.max(rect.bottom(), rect.y + extent.bottom() * scale.y)
+                box = {left, top, right - left, bottom - top}
+            }
+
+            box = {box.x - reach, box.y - reach, box.width + 2 * reach, box.height + 2 * reach}
         }
 
         if not .rotation
         {
-            return rect
+            return box
         }
 
+        // The box turns about the center of the anchor, which an outline can leave on one side.
         let radians = Math.Angle.fromDegrees(.rotation).radians
-        let sin     = Math.abs(Math.sin(radians))
-        let cos     = Math.abs(Math.cos(radians))
-        let width   = rect.width * cos + rect.height * sin
-        let height  = rect.width * sin + rect.height * cos
-        return {rect.horzCenter() - width * 0.5, rect.vertCenter() - height * 0.5, width, height}
+        let sin     = Math.sin(radians)
+        let cos     = Math.cos(radians)
+        let offsetX = box.horzCenter() - rect.horzCenter()
+        let offsetY = box.vertCenter() - rect.vertCenter()
+        let width   = box.width * Math.abs(cos) + box.height * Math.abs(sin)
+        let height  = box.width * Math.abs(sin) + box.height * Math.abs(cos)
+        return {rect.horzCenter() + offsetX * cos - offsetY * sin - width * 0.5,
+                rect.vertCenter() + offsetX * sin + offsetY * cos - height * 0.5,
+                width,
+                height}
     }
 
     mtd const contains(rect: Math.Rectangle, point: Math.Point)->bool
@@ -450,6 +556,93 @@ impl WorksheetShape
         painter.drawLine(stroke[0].x, stroke[0].y, stroke[1].x, stroke[1].y, ink, Math.max(.lineWidth, 0.5))
     }
 
+    private mtd const paintOutline(painter: *Painter, rect: Math.Rectangle, zoom: f32)
+    {
+        let scale = .outlineScale(rect)
+        for ref path in .outline.paths
+        {
+            var contours: LinePathList
+            var contour:  maybe *LinePath
+            for ref command in path.commands
+            {
+                let x = rect.x + command.target.x * scale.x
+                let y = rect.y + command.target.y * scale.y
+                if command.kind == .Move
+                {
+                    contour = contours.newPath()
+                    contour.start(x, y)
+                    continue
+                }
+
+                if not contour
+                {
+                    continue
+                }
+
+                switch command.kind
+                {
+                case .Line:  contour.lineTo(x, y)
+                case .Close: contour.close()
+
+                case .Cubic: contour.bezierTo(x,
+                                              y,
+                                              rect.x + command.first.x * scale.x,
+                                              rect.y + command.first.y * scale.y,
+                                              rect.x + command.second.x * scale.x,
+                                              rect.y + command.second.y * scale.y)
+
+                default: break
+                }
+            }
+
+            if path.fill != .None and (.fill or not .gradient.stops.isEmpty())
+            {
+                let ink = .gradient.stops.isEmpty() ? Brush.createSolid(Color.fromArgb(.fill)) : .gradient.brush(rect)
+                painter.fillPath(ref contours, ink, .EvenOdd)
+                if path.fill != .Normal
+                {
+                    // A shaded face of a solid preset mixes black or white into the same fill.
+                    let base   = path.fill == .Darken or path.fill == .DarkenLess ? 0_u32 : 0xFFFFFF
+                    let weight = path.fill == .Darken or path.fill == .Lighten ? 0x66000000_u32 : 0x33000000
+                    painter.fillPath(ref contours, Color.fromArgb(weight | base), .EvenOdd)
+                }
+            }
+
+            if not path.stroked or not .line or .lineWidth <= 0
+            {
+                continue
+            }
+
+            let ink = Color.fromArgb(.line)
+            painter.drawPath(ref contours, Pen.createSolid(ink, .lineWidth))
+            for width, index in .arrows where width > 0
+            {
+                let end = path.strokeEnd(index != 0)
+                if not end.open
+                {
+                    continue
+                }
+
+                let tip    = Math.Vector2{rect.x + end.at.x * scale.x, rect.y + end.at.y * scale.y}
+                let deltaX = tip.x - rect.x - end.from.x * scale.x
+                let deltaY = tip.y - rect.y - end.from.y * scale.y
+                let length = Math.sqrt(deltaX * deltaX + deltaY * deltaY)
+                if length <= 0
+                {
+                    continue
+                }
+
+                let along = Math.Vector2{deltaX / length, deltaY / length}
+                let depth = width * zoom
+                let foot  = Math.Vector2{tip.x - along.x * depth, tip.y - along.y * depth}
+                var head  = [tip,
+                             Math.Vector2{foot.x - along.y * depth / 2, foot.y + along.x * depth / 2},
+                             Math.Vector2{foot.x + along.y * depth / 2, foot.y - along.x * depth / 2}]
+                painter.fillPolygon(head[until head.count], Brush.createSolid(ink))
+            }
+        }
+    }
+
     // The box of the text before its insets.
     private mtd const textBounds(rect: Math.Rectangle)->Math.Rectangle
     {
@@ -461,7 +654,7 @@ impl WorksheetShape
 
     mtd paint(painter: *Painter, bounds: Math.Rectangle, theme: *Theme, zoom = 1.0_f32)
     {
-        var rect = bounds
+        let rect = bounds
         if .rotation
         {
             let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
@@ -482,6 +675,13 @@ impl WorksheetShape
         if .segment
         {
             .paintSegment(painter, rect, zoom)
+            return
+        }
+
+        if not .outline.paths.isEmpty()
+        {
+            .paintOutline(painter, rect, zoom)
+            .paintText(painter, rect, theme, zoom)
             return
         }
 
@@ -547,7 +747,12 @@ impl WorksheetShape
             }
         }
 
-        rect = .textBounds(rect)
+        .paintText(painter, rect, theme, zoom)
+    }
+
+    private mtd paintText(painter: *Painter, bounds: Math.Rectangle, theme: *Theme, zoom: f32)
+    {
+        let rect = .textBounds(bounds)
         if .text.isEmpty()
         {
             if not .equation.isEmpty()

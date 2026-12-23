@@ -330,10 +330,7 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
             if (injectCloneDependsOnContext(sema, childRef, bindings, replacements))
                 return true;
@@ -491,17 +488,9 @@ namespace
 
         // Macro-inject lookup overrides are bounded to the cloned subtree. Materialize
         // that node set once so later lookups do not need to rescan parent chains.
-        SmallVector<AstNodeRef> pending;
-        pending.push_back(rootRef);
-        while (!pending.empty())
-        {
-            const AstNodeRef nodeRef = pending.back();
-            pending.pop_back();
-            if (nodeRef.isInvalid() || !payload->nodeRefs.insert(nodeRef).second)
-                continue;
-
-            sema.node(nodeRef).collectChildrenFromAst(pending, sema.ast());
-        }
+        Ast::visit(sema.ast(), rootRef, [&](AstNodeRef nodeRef, const AstNode&) {
+            return payload->nodeRefs.insert(nodeRef).second ? Ast::VisitResult::Continue : Ast::VisitResult::Skip;
+        });
 
         return payload;
     }
@@ -744,14 +733,8 @@ namespace
     {
         const AstNode& node = sema.node(nodeRef);
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
-        {
-            if (childRef.isValid())
-                SWC_RESULT(tryFoldCompilerTagConstExpr(sema, childRef));
-        }
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
+            SWC_RESULT(tryFoldCompilerTagConstExpr(sema, childRef));
 
         if (!node.is(AstNodeId::CallExpr) &&
             !node.is(AstNodeId::IntrinsicCallExpr))
@@ -786,12 +769,9 @@ namespace
             }
         }
 
-        SmallVector<AstNodeRef> children;
-        node.collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(node))
         {
-            if (childRef.isValid() && hasNonConstExprCall(sema, childRef, outBadRef))
+            if (hasNonConstExprCall(sema, childRef, outBadRef))
                 return true;
         }
 

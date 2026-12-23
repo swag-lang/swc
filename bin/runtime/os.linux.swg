@@ -150,9 +150,15 @@ func __hostThreadSleep(milliseconds: u32)
     }
 }
 
-// The common lock has one pointer-sized word, initialized to zero. Its low 32 bits hold
-// a reader count or the writer bit; futex waits need neither a heap object nor destruction.
-private const LinuxWriter = 0x8000_0000_u32
+// The common lock has one pointer-sized word, initialized to zero. Its low 32 bits hold a reader
+// count or the writer bit, plus a bit that a thread sets before it sleeps, so that only the release
+// of a lock somebody waits for calls the system. Futex waits need neither a heap object nor
+// destruction, and a release never touches the word after the exchange that frees it: the next
+// owner may already have destroyed the lock.
+private const LinuxWriter     = 0x8000_0000_u32
+private const LinuxWaiting    = 0x4000_0000_u32
+private const LinuxReaders    = LinuxWaiting - 1     // The bits of the reader count.
+private const LinuxSpinRounds = 64
 
 #[Swag.Safety(.ValueBorrow, false)]
 private func __linuxWake(address: *u32, count: u32)
@@ -189,6 +195,26 @@ func __linuxUnlockProcessWide(lock: *maybe *void)
 #[Swag.Safety(.ValueBorrow, false)]
 func __hostTryLockExclusive(lock: *maybe *void)->bool => Swag.atomicCompareExchange(cast(*u32, lock), 0, LinuxWriter) == 0
 
+// Returns once the lock word may have left the 'observed' state, in which another thread holds it.
+#[Swag.Safety(.ValueBorrow, false)]
+private func __linuxWaitForLock(state: *u32, observed: u32)
+{
+    // Most critical sections end sooner than a thread goes to sleep.
+    for LinuxSpinRounds
+    {
+        if Swag.atomicLoad(state) != observed
+        {
+            return
+        }
+    }
+
+    let waiting = observed | LinuxWaiting
+    if observed == waiting or Swag.atomicCompareExchange(state, observed, waiting) == observed
+    {
+        discard __LinuxRT.futex(state, __LinuxRT.FutexWaitPrivate, waiting)
+    }
+}
+
 #[Swag.Safety(.ValueBorrow, false)]
 func __hostLockExclusive(lock: *maybe *void)
 {
@@ -198,7 +224,7 @@ func __hostLockExclusive(lock: *maybe *void)
         let observed = Swag.atomicLoad(state)
         if observed
         {
-            discard __LinuxRT.futex(state, __LinuxRT.FutexWaitPrivate, observed)
+            __linuxWaitForLock(state, observed)
         }
     }
 }
@@ -207,9 +233,15 @@ func __hostLockExclusive(lock: *maybe *void)
 func __hostUnlockExclusive(lock: *maybe *void)
 {
     let state = cast(*u32, lock)
-    Swag.atomicStore(state, 0)
-    __linuxWake(state, 0x7FFF_FFFF)
+    if Swag.atomicExchange(state, 0) & LinuxWaiting
+    {
+        __linuxWake(state, 0x7FFF_FFFF)
+    }
 }
+
+// Whether a lock in this state refuses one more reader.
+#[Swag.Inline]
+private func __linuxRefusesReader(state: u32)->bool => (state & LinuxWriter) != 0 or (state & LinuxReaders) == LinuxReaders
 
 #[Swag.Safety(.ValueBorrow, false)]
 func __hostTryLockShared(lock: *maybe *void)->bool
@@ -218,7 +250,7 @@ func __hostTryLockShared(lock: *maybe *void)->bool
     var observed = Swag.atomicLoad(state)
     for
     {
-        if observed >= LinuxWriter - 1
+        if __linuxRefusesReader(observed)
         {
             return false
         }
@@ -240,9 +272,9 @@ func __hostLockShared(lock: *maybe *void)
     while not __hostTryLockShared(lock)
     {
         let observed = Swag.atomicLoad(state)
-        if observed >= LinuxWriter - 1
+        if __linuxRefusesReader(observed)
         {
-            discard __LinuxRT.futex(state, __LinuxRT.FutexWaitPrivate, observed)
+            __linuxWaitForLock(state, observed)
         }
     }
 }
@@ -251,10 +283,25 @@ func __hostLockShared(lock: *maybe *void)
 func __hostUnlockShared(lock: *maybe *void)
 {
     let state    = cast(*u32, lock)
-    let previous = Swag.atomicAdd(state, Swag.U32.Max)
-    if previous == 1 or previous == LinuxWriter - 1
+    var observed = Swag.atomicLoad(state)
+    for
     {
-        __linuxWake(state, 0x7FFF_FFFF)
+        // The last reader lets a writer in, and one that leaves a full count lets a reader in.
+        let readers  = observed & LinuxReaders
+        let wakes    = (observed & LinuxWaiting) != 0 and (readers == 1 or readers == LinuxReaders)
+        let next     = wakes ? readers - 1 : observed - 1
+        let previous = Swag.atomicCompareExchange(state, observed, next)
+        if previous == observed
+        {
+            if wakes
+            {
+                __linuxWake(state, 0x7FFF_FFFF)
+            }
+
+            return
+        }
+
+        observed = previous
     }
 }
 

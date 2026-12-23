@@ -32,6 +32,7 @@ struct MicroPassContext
 {
     MicroPassContext() = default;
 
+    // `builder`, `instructions` and `operands` are never null while a pass runs.
     // Selected call convention drives register classes, stack alignment, and saved regs.
     Encoder*              encoder                 = nullptr;
     TaskContext*          taskContext             = nullptr;
@@ -132,6 +133,12 @@ struct MicroPassContext
 
     // Null unless optimizer profiling was requested. Never shared with another worker.
     MicroOptimizerFunctionStats* optimizerStats = nullptr;
+
+    // Records how much of a bounded search one function used. A stopped search names the function.
+    void observeBudget(std::string_view name, uint64_t work, uint64_t limit, bool stopped) const;
+
+    // Unit tests run passes without a compiler instance, hence without constants to read.
+    bool hasCompiler() const;
 
     const Runtime::BuildCfgBackendOptimizer& optimizer() const;
 

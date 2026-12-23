@@ -20,6 +20,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Main/Command/CommandLine.h"
 #include "Support/Core/DataSegment.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -32,13 +33,6 @@ namespace
         TypeRef    typeRef  = TypeRef::invalid();
         uint32_t   offset   = 0;
     };
-
-    uint64_t alignUpTo(uint64_t value, uint32_t alignment)
-    {
-        SWC_ASSERT(alignment != 0);
-        const uint64_t align = alignment;
-        return ((value + align - 1) / align) * align;
-    }
 
     AstNodeRef codeGenErrorNodeRef(CodeGen& codeGen)
     {
@@ -159,12 +153,12 @@ namespace
         if (staticCstRef.isValid())
         {
             const ConstantValue&             staticCst   = codeGen.cstMgr().get(staticCstRef);
-            const std::span<const std::byte> staticBytes = staticCst.isArray() ? staticCst.getArray() : staticCst.getStruct();
+            const std::span<const std::byte> staticBytes = staticCst.getStructOrArray();
             SWC_ASSERT(staticBytes.size() == storageSize);
             if (!staticBytes.empty())
             {
                 const MicroReg staticReg = codeGen.nextVirtualIntRegister();
-                codeGen.builder().emitLoadRegPtrReloc(staticReg, reinterpret_cast<uint64_t>(staticBytes.data()), staticCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, staticReg, staticCstRef);
                 CodeGenMemoryHelpers::emitMemCopy(codeGen, storageReg, staticReg, static_cast<uint32_t>(storageSize));
             }
 
@@ -204,33 +198,17 @@ namespace
 
             outLayout.reserve(elementRefs.size());
 
-            uint32_t maxAlignment = 1;
-            uint64_t offset       = 0;
+            AggregateLayout aggregateLayout;
             for (size_t i = 0; i < elementRefs.size(); ++i)
             {
-                const TypeRef   elementTypeRef = elementTypes[i];
-                const TypeInfo& elementType    = codeGen.typeMgr().get(elementTypeRef);
-                uint32_t        alignment      = elementType.alignOf(codeGen.ctx());
-                if (!alignment)
-                    alignment = 1;
-
-                const uint64_t elementSize = elementType.sizeOf(codeGen.ctx());
-                if (!elementSize)
-                    continue;
-
-                SWC_ASSERT(elementSize <= std::numeric_limits<uint32_t>::max());
-                offset        = alignUpTo(offset, alignment);
-                auto& elem    = outLayout.emplace_back();
-                elem.valueRef = elementRefs[i];
-                elem.typeRef  = elementTypeRef;
-                elem.offset   = static_cast<uint32_t>(offset);
-                offset += elementSize;
-                maxAlignment = std::max(maxAlignment, alignment);
+                const auto field = aggregateLayout.place(codeGen.ctx(), codeGen.typeMgr().get(elementTypes[i]));
+                if (field.size)
+                    outLayout.push_back({.valueRef = elementRefs[i], .typeRef = elementTypes[i], .offset = static_cast<uint32_t>(field.offset)});
             }
 
-            offset = alignUpTo(offset, maxAlignment);
-            SWC_ASSERT(offset <= std::numeric_limits<uint32_t>::max());
-            outTotalSize = static_cast<uint32_t>(offset);
+            const uint64_t totalSize = Math::alignUpU64(aggregateLayout.size, aggregateLayout.align);
+            SWC_ASSERT(totalSize <= std::numeric_limits<uint32_t>::max());
+            outTotalSize = static_cast<uint32_t>(totalSize);
             return true;
         }
 
@@ -587,8 +565,7 @@ namespace
                 const ConstantRef      runtimeStringCstRef = CodeGenConstantHelpers::materializeRuntimeStringConstant(codeGen, codeGen.typeMgr().typeString(), value);
                 SWC_ASSERT(runtimeStringCstRef.isValid());
 
-                const ConstantValue& runtimeStringCst = codeGen.cstMgr().get(runtimeStringCstRef);
-                builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(runtimeStringCst.getStruct().data()), runtimeStringCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, runtimeStringCstRef);
                 payload.setIsValue();
                 return Result::Continue;
             }
@@ -619,14 +596,9 @@ namespace
                     const uint64_t  sizeOfType = targetType.sizeOf(codeGen.ctx());
                     if (sizeOfType > sizeof(uint64_t))
                     {
-                        SWC_ASSERT(sizeOfType <= std::numeric_limits<uint32_t>::max());
-                        SmallVector<std::byte> typedNullBytes;
-                        typedNullBytes.resize(sizeOfType);
-                        SWC_RESULT(ConstantLower::lowerToBytes(codeGen.sema(), std::span{typedNullBytes.data(), typedNullBytes.size()}, cstRef, targetType));
-
-                        const ConstantRef    typedNullCstRef = CodeGenConstantHelpers::materializeStaticPayloadConstant(codeGen, targetTypeRef, std::span{typedNullBytes.data(), typedNullBytes.size()});
-                        const ConstantValue& typedNullCst    = codeGen.cstMgr().get(typedNullCstRef);
-                        builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(typedNullCst.getStruct().data()), typedNullCstRef);
+                        ConstantRef typedNullCstRef;
+                        SWC_RESULT(CodeGenConstantHelpers::materializeTypedNullConstant(typedNullCstRef, codeGen, cstRef, targetTypeRef));
+                        CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, typedNullCstRef);
                         payload.setIsValue();
                         return Result::Continue;
                     }
@@ -643,10 +615,7 @@ namespace
                 SWC_RESULT(codeGen.cstMgr().makeTypeInfo(codeGen.sema(), typeInfoCstRef, cst.getTypeValue(), codeGen.curNodeRef()));
                 SWC_ASSERT(typeInfoCstRef.isValid());
 
-                const ConstantValue& typeInfoCst = codeGen.cstMgr().get(typeInfoCstRef);
-                SWC_ASSERT(typeInfoCst.isValuePointer());
-
-                builder.emitLoadRegPtrReloc(payload.reg, typeInfoCst.getValuePointer(), typeInfoCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, typeInfoCstRef);
                 payload.typeRef = codeGen.typeMgr().typeTypeInfo();
                 payload.setIsValue();
                 return Result::Continue;
@@ -674,22 +643,19 @@ namespace
                 if (safeCstRef.isInvalid())
                     return SemaError::raise(codeGen.sema(), DiagnosticId::sema_err_constant_storage_not_static, codeGenErrorNodeRef(codeGen));
 
-                const ConstantValue&             safeCst     = codeGen.cstMgr().get(safeCstRef);
-                const std::span<const std::byte> structBytes = safeCst.getStruct();
                 if (targetTypeRef.isValid())
                 {
                     const TypeInfo& targetType = codeGen.typeMgr().get(targetTypeRef);
                     if (targetType.isReference())
                     {
-                        builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(structBytes.data()), safeCstRef);
+                        CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, safeCstRef);
                         payload.setIsValue();
                         return Result::Continue;
                     }
                 }
 
-                const uint64_t storageSize = cst.type(codeGen.ctx()).sizeOf(codeGen.ctx());
-                SWC_ASSERT(structBytes.size() == storageSize);
-                builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(structBytes.data()), safeCstRef);
+                SWC_ASSERT(codeGen.cstMgr().get(safeCstRef).getStruct().size() == cst.type(codeGen.ctx()).sizeOf(codeGen.ctx()));
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, safeCstRef);
                 payload.setIsAddress();
                 return Result::Continue;
             }
@@ -710,8 +676,7 @@ namespace
                         const ConstantRef runtimeStringCstRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, targetTypeRef, arrayBytes.data(), arrayBytes.size());
                         SWC_ASSERT(runtimeStringCstRef.isValid());
 
-                        const ConstantValue& runtimeStringCst = codeGen.cstMgr().get(runtimeStringCstRef);
-                        builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(runtimeStringCst.getStruct().data()), runtimeStringCstRef);
+                        CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, runtimeStringCstRef);
                         payload.setIsValue();
                         return Result::Continue;
                     }
@@ -728,8 +693,7 @@ namespace
                         const ConstantRef    runtimeSliceCstRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, targetTypeRef, safeArrayCst.getArray().data(), sourceArrayType.sliceCountFromArrayCast(codeGen.ctx(), elementType));
                         SWC_ASSERT(runtimeSliceCstRef.isValid());
 
-                        const ConstantValue& runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceCstRef);
-                        builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceCstRef);
+                        CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, runtimeSliceCstRef);
                         payload.setIsValue();
                         return Result::Continue;
                     }
@@ -745,7 +709,7 @@ namespace
 
                 const uint64_t storageSize = cst.type(codeGen.ctx()).sizeOf(codeGen.ctx());
                 SWC_ASSERT(safeCst.getArray().size() == storageSize);
-                builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(safeCst.getArray().data()), safeCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, safeCstRef);
                 payload.setIsAddress();
                 return Result::Continue;
             }
@@ -773,8 +737,7 @@ namespace
                 const ConstantRef runtimeSliceCstRef = CodeGenConstantHelpers::materializeRuntimeBufferConstant(codeGen, cst.typeRef(), targetPtr, elementCount);
                 SWC_ASSERT(runtimeSliceCstRef.isValid());
 
-                const ConstantValue& runtimeSliceCst = codeGen.cstMgr().get(runtimeSliceCstRef);
-                builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(runtimeSliceCst.getStruct().data()), runtimeSliceCstRef);
+                CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, runtimeSliceCstRef);
                 payload.setIsValue();
                 return Result::Continue;
             }
@@ -793,23 +756,11 @@ namespace
 
                 const ConstantValue& storageCst = codeGen.cstMgr().get(storageCstRef);
 
-                if (storageCst.isArray())
-                {
-                    const std::span<const std::byte> storageBytes = storageCst.getArray();
-                    if (storageBytes.empty())
-                        builder.emitLoadRegImm(payload.reg, ApInt(0, 64), MicroOpBits::B64);
-                    else
-                        builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(storageBytes.data()), storageCstRef);
-                    payload.setIsAddress();
-                    return Result::Continue;
-                }
-
-                SWC_ASSERT(storageCst.isStruct());
-                const std::span<const std::byte> storageBytes = storageCst.getStruct();
-                if (storageBytes.empty())
+                SWC_ASSERT(storageCst.isStructOrArray());
+                if (storageCst.getStructOrArray().empty())
                     builder.emitLoadRegImm(payload.reg, ApInt(0, 64), MicroOpBits::B64);
                 else
-                    builder.emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(storageBytes.data()), storageCstRef);
+                    CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, storageCstRef);
                 payload.setIsAddress();
                 return Result::Continue;
             }
@@ -1048,17 +999,12 @@ Result AstNullLiteral::codeGenPostNode(CodeGen& codeGen)
         const uint64_t  sizeOfType = targetType.sizeOf(codeGen.ctx());
         if (sizeOfType > sizeof(uint64_t))
         {
-            SWC_ASSERT(sizeOfType <= std::numeric_limits<uint32_t>::max());
-
             // ABI-direct address-backed values still need a typed zero storage, not a raw null pointer.
-            SmallVector<std::byte> typedNullBytes;
-            typedNullBytes.resize(sizeOfType);
-            SWC_RESULT(ConstantLower::lowerToBytes(codeGen.sema(), std::span{typedNullBytes.data(), typedNullBytes.size()}, codeGen.cstMgr().cstNull(), targetType));
+            ConstantRef typedNullCstRef;
+            SWC_RESULT(CodeGenConstantHelpers::materializeTypedNullConstant(typedNullCstRef, codeGen, codeGen.cstMgr().cstNull(), targetTypeRef));
 
-            const ConstantRef         typedNullCstRef = CodeGenConstantHelpers::materializeStaticPayloadConstant(codeGen, targetTypeRef, std::span{typedNullBytes.data(), typedNullBytes.size()});
-            const ConstantValue&      typedNullCst    = codeGen.cstMgr().get(typedNullCstRef);
-            const CodeGenNodePayload& payload         = codeGen.setPayloadValue(codeGen.curNodeRef(), targetTypeRef);
-            codeGen.builder().emitLoadRegPtrReloc(payload.reg, reinterpret_cast<uint64_t>(typedNullCst.getStruct().data()), typedNullCstRef);
+            const CodeGenNodePayload& payload = codeGen.setPayloadValue(codeGen.curNodeRef(), targetTypeRef);
+            CodeGenConstantHelpers::emitLoadConstantAddress(codeGen, payload.reg, typedNullCstRef);
             return Result::Continue;
         }
     }

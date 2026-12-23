@@ -84,15 +84,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 ### std.audio.010 — Engine creation cost on the startup path
 
 - Evidence: `XAudio2DriverNative.createXAudio2` (`src/driver/xaudio2.swg`) does COM
-  initialization, `XAudio2Create`, mastering-voice creation, channel-mask query and
-  `X3DAudioInitialize` on the calling thread. The Flappy, Invaders and Pacman scripts exercise
-  that startup path. The X3DAudio
-  handle it initializes is unused (platform.portability.063).
+  initialization, `XAudio2Create`, and mastering-voice creation on the calling thread.
+  The Flappy, Invaders and Pacman scripts exercise that startup path.
 - Next: measure engine creation in one of those scripts, then move device bring-up off the
   calling thread so the first frame can draw while the engine comes up; this is backend-neutral.
 - Done when: engine creation no longer delays the first frame of those scripts, with the
   measured cost recorded in the commit.
-- Related: platform.portability.063, platform.portability.065
+- Related: platform.portability.065
 
 ### std.audio.011 — Audio capture input needs device lifecycle validation
 
@@ -225,6 +223,8 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Evidence: `Audio.Aac` and the indexed packet source handle AAC-LC. FFmpeg resolves explicit
   and implicit spectral band replication and parametric stereo to the actual output rate and layout.
   [FFmpeg AAC decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/aac/aacdec.c)
+  The `aac` folder of the FATE suite holds reference streams for both, and for the low-delay (ELD)
+  and xHE-AAC (USAC) profiles, which are not decoded either.
 - Next: preserve the MPEG-4 audio configuration through packet opening and add an HE-AAC v1
   reference fixture before implementing extension reconstruction and HE-AAC v2 stereo.
 - Done when: ADTS and MP4 fixtures decode at the correct output rate and channel count, native
@@ -245,6 +245,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Evidence: DTS-HD packets expose their backward-compatible Core but omit the XLL substream.
   FFmpeg reconstructs XLL channel sets and sample precision.
   [FFmpeg DTS-HD XLL decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/dca_xll.c)
+  The XCh extension is dropped too: FATE's `dts_es.dts` gives six channels where FFmpeg gives seven.
+  `SoundFile` does not claim `.dtshd`, the extension of every file of the FATE `dcadec-suite`, and
+  refuses `.dts` packets without a Core, such as `master_audio_7.1_24bit.dts`.
 - Next: identify whether an access unit carries a supported XLL asset and expose Core fallback
   separately from lossless capability. Add one independent XLL fixture and compare native output.
 - Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit
@@ -291,12 +294,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   [Published CAF](https://raw.githubusercontent.com/signalapp/Signal-iOS/6303e7f2a1b82e98584639bcdddbf238344f0b73/Signal/Sounds/end_call_tone_cept.caf)
   · [Signal playback resource mapping](https://github.com/signalapp/Signal-iOS/blob/6303e7f2a1b82e98584639bcdddbf238344f0b73/SignalServiceKit/Util/Sounds.swift#L189-L193)
   · [FFmpeg CAF demuxer](https://github.com/FFmpeg/FFmpeg/blob/n7.1.5/libavformat/cafdec.c)
+  The CAF files of the FATE suite also carry compressed packets, several of them in codecs the
+  module already decodes, such as AAC-LC, IMA ADPCM and Opus.
 - Next: recognize CAF version 1, parse bounded 64-bit chunk extents, and map fixed-width
   interleaved `lpcm` descriptions and data to the existing PCM read and seek path. Start with
   signed PCM16 and report unsupported payloads as CAF with the codec identified.
 - Done when: the published tone opens with the correct rate, channel count and frames; preloaded
   and streamed reads match a reference decoder at the start, arbitrary seeks and the last frame;
   malformed chunk extents and unsupported encodings receive explicit diagnostics.
+- Related: std.audio.025
 
 ### std.audio.028 — Open GarageBand AIFF takes with unpadded odd-length sound chunks
 
@@ -322,3 +328,68 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   those packets to the decoder without playing them.
 - Done when: playback after random seeks in MP3 files with a full reservoir matches uninterrupted
   decoding sample for sample.
+
+### std.audio.030 — Decode the E-AC-3 coding tools that broadcast streams use
+
+- Evidence: six of the FATE `eac3` streams are refused. `coupling_aht.ec3`,
+  `csi_miami_5.1_256_spx_small.eac3`, `csi_miami_stereo_128_spx_small.eac3` and
+  `serenity_english_5.1_1536_small.eac3` open, announce their duration, then fail on their first packet
+  with "E-AC-3 mixing metadata is not supported". `csi_miami_stereo_128_spx.eac3` and
+  `the_great_wall_7.1.eac3` stop at the index with "E-AC-3 packet has no sync word", although FFmpeg plays
+  them. The decoder also states that the adaptive hybrid transform, spectral extension, enhanced
+  coupling and transient processing are missing.
+- Next: skip the mixing metadata in `parseEac3Bsi` (`src/codec/eac3/eac3.swg`), since it does not change a
+  plain decode, and see which tool each stream needs next. Report at open what cannot be decoded.
+- Done when: the independent streams of that folder match FFmpeg within tolerance, and a stream that
+  needs a missing tool is refused by `SoundFile.load` with the name of the tool.
+- Related: std.audio.023
+
+### std.audio.031 — Play sound files that are cut short or slightly wrong
+
+- Evidence: FFmpeg plays each of these files and `SoundFile` refuses the whole file.
+  - Cut in the last page or frame: Ogg ("Ogg page runs past the end of the file", 19 files of the FATE
+    `vorbis` folder), AC-3 (`monsters_inc_*_small.ac3`), MP3 (`compl.bit`) and WAV
+    (`FLCL_Ending_My-short.wav`). Interrupted downloads and recordings look like this.
+  - ID3 tags around ADTS: `id3v1.aac`, `id3v2.aac` and `id3v2_two_tags.aac` have "no sync word".
+  - WAV headers: `divertimenti_2ch_96kHz_s24.wav` declares a RIFF size twelve bytes short, because its
+    writer did not count the `fact` chunk, and is an "invalid wav". `wrong-avg-byterate.wav` is refused
+    for a byte rate that PCM playback does not need.
+- Decision: state once, for every format, that the complete packets before a cut are played and that the
+  caller can learn the file is incomplete. Video containers already play up to the cut.
+- Next: apply the rule to Ogg and WAV, whose readers know the last complete packet or frame.
+- Done when: the files above play all their complete frames, and a file without one is still refused.
+- Related: std.audio.028
+
+### std.audio.032 — Play every link of a chained Ogg file
+
+- Evidence: `ogg-vorbis/chained-meta.ogg`, `ogg-opus/chained-meta.ogg` and `ogg-flac/chained-meta.ogg` of the
+  FATE suite hold two logical streams in sequence. `SoundFile` plays the first and reports its length
+  as the whole file, without an error: 1,323 samples for 2,518, 4,800 for 9,600 and 8,820 for 17,640.
+  Recorded internet radio is stored this way.
+- Next: continue the index over the pages that follow the last page of a stream, starting with links
+  of the same codec, rate and channel count. Expose the tags of each link.
+- Done when: the three files give FFmpeg's sample counts, seeks work in both links, and a link that
+  changes rate or channel count is reported to the caller.
+
+### std.audio.033 — Open MP3 files whose LAME padding covers a whole frame
+
+- Evidence: FATE's `gapless.mp3`, a complete file written by LAME, is refused with "sound padding consumes the
+  final packet". Its tag declares 1,984 padding samples. The reader keeps 1,455 of them after the
+  decoder delay, more than the 1,152 samples of the last frame, and `openPacketStream` rejects a
+  trailing trim longer than the last packet.
+- Next: in `src/file/mp3/mp3.swg`, drop the frames that the padding covers entirely and trim the rest from
+  the frame before.
+- Done when: `gapless.mp3` opens with FFmpeg's sample count, and a fixture covers a padding of more than one
+  frame.
+
+### std.audio.034 — Choose which remaining audio formats to read
+
+- Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,
+  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA, Matroska audio
+  (`.mka`) and Wave64 (`.w64`). TrueHD also occurs in the transport streams of std.video.048.
+- Decision: which of them the module reads. WavPack and Monkey's Audio are the lossless formats found
+  in music collections, `.mka` needs only an entry point to the Matroska reader, and Wave64 is a WAVE
+  file with 64-bit sizes, close to the RF64 work of std.audio.020.
+- Next: decide the list, then give each chosen format its own entry with a FATE fixture.
+- Done when: every format above has an entry, a reader, or a refusal that names it.
+- Related: std.audio.020, std.audio.025, std.video.048

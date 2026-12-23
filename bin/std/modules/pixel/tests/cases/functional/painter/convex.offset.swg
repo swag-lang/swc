@@ -46,7 +46,7 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
     {
         for i in points
         {
-            assertSameInsetVertex(painter.vertexBuffer[i].pos, polygon.offsetPointAt(i, inset))
+            requireSamePoint(painter.vertexBuffer[i].pos, polygon.offsetPointAt(i, inset))
         }
     }
     else if points == 4
@@ -54,7 +54,7 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
         const Indices = [0_u64, 1, 2, 0, 2, 3]
         for index in Indices.count
         {
-            assertSameInsetVertex(painter.vertexBuffer[index].pos, polygon.offsetPointAt(Indices[index], inset))
+            requireSamePoint(painter.vertexBuffer[index].pos, polygon.offsetPointAt(Indices[index], inset))
         }
     }
     else
@@ -64,17 +64,11 @@ private func assertConvexFillInset(count: u64, clockwise, antialiased: bool)
             polygon.minBounds.y + (polygon.maxBounds.y - polygon.minBounds.y) * 0.5}
         for i in points
         {
-            assertSameInsetVertex(painter.vertexBuffer[i * 3].pos, center)
-            assertSameInsetVertex(painter.vertexBuffer[i * 3 + 1].pos, polygon.offsetPointAt(i, inset))
-            assertSameInsetVertex(painter.vertexBuffer[i * 3 + 2].pos, polygon.offsetPointAt((i + 1) % points, inset))
+            requireSamePoint(painter.vertexBuffer[i * 3].pos, center)
+            requireSamePoint(painter.vertexBuffer[i * 3 + 1].pos, polygon.offsetPointAt(i, inset))
+            requireSamePoint(painter.vertexBuffer[i * 3 + 2].pos, polygon.offsetPointAt((i + 1) % points, inset))
         }
     }
-}
-
-private func assertSameInsetVertex(actual, expected: Math.Vector2)
-{
-    Swag.require(cast #bit (u32, actual.x) == cast #bit (u32, expected.x))
-    Swag.require(cast #bit (u32, actual.y) == cast #bit (u32, expected.y))
 }
 
 #test

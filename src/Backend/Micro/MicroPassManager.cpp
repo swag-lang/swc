@@ -134,7 +134,7 @@ namespace
 
     void printPassInstructions(const MicroPassContext& context, const MicroPass& pass, bool before)
     {
-        if (!context.taskContext || !context.builder)
+        if (!context.taskContext)
             return;
 
         const TaskContext&       ctx     = *context.taskContext;
@@ -207,9 +207,7 @@ namespace
 
     Result runPass(MicroPassContext& context, MicroPass& pass, [[maybe_unused]] VerifyStateCache& verifyCache)
     {
-        uint64_t storageRevisionBefore = 0;
-        if (context.instructions)
-            storageRevisionBefore = context.instructions->revision();
+        const uint64_t storageRevisionBefore = context.instructions->revision();
 
 #if SWC_HAS_VALIDATE_MICRO
         const bool verifyMicro = MicroVerify::isEnabled(context);
@@ -238,8 +236,8 @@ namespace
             stats                              = &context.optimizerStats->pass(pass.name());
             context.optimizerStats->activePass = stats;
             ++stats->calls;
-            stats->inputInstructions += context.instructions ? context.instructions->count() : 0;
-            cfgBuildId = context.builder ? context.builder->controlFlowGraphBuildId() : 0;
+            stats->inputInstructions += context.instructions->count();
+            cfgBuildId = context.builder->controlFlowGraphBuildId();
             started    = std::chrono::steady_clock::now();
         }
         const Result passResult = pass.run(context);
@@ -248,26 +246,23 @@ namespace
             stats->elapsedNs += static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - started).count());
             stats->changed += context.passChanged ? 1 : 0;
             stats->errors += passResult == Result::Error ? 1 : 0;
-            stats->outputInstructions += context.instructions ? context.instructions->count() : 0;
-            stats->cfgBuilds += context.builder ? context.builder->controlFlowGraphBuildId() - cfgBuildId : 0;
+            stats->outputInstructions += context.instructions->count();
+            stats->cfgBuilds += context.builder->controlFlowGraphBuildId() - cfgBuildId;
             context.optimizerStats->activePass = nullptr;
         }
         SWC_RESULT(passResult);
 
         uint64_t storageRevisionAfter = storageRevisionBefore;
-        if (context.instructions && (context.passChanged || verifyMicro))
+        if ((context.passChanged || verifyMicro))
             storageRevisionAfter = context.instructions->revision();
 
         // passChanged is the invalidation contract between transforms and shared
         // analyses. A storage revision change means block layout changed. Passes
         // that rewrite control-flow operands in place invalidate the CFG directly.
-        if (context.passChanged && context.builder)
-        {
-            if (storageRevisionAfter != storageRevisionBefore)
-                context.builder->invalidateControlFlowGraph();
-        }
+        if (context.passChanged && storageRevisionAfter != storageRevisionBefore)
+            context.builder->invalidateControlFlowGraph();
 
-        if (context.passChanged && context.builder &&
+        if (context.passChanged &&
             (storageRevisionAfter != storageRevisionBefore || context.builder->hasRelocationsToPrune()))
             context.builder->pruneDeadRelocations();
 
@@ -314,7 +309,7 @@ namespace
         if (!context.taskContext)
             return Result::Error;
 
-        Utf8 functionName = context.builder ? context.builder->printSymbolName() : Utf8{};
+        Utf8 functionName = context.builder->printSymbolName();
         if (functionName.empty())
             functionName = "<compiler-generated>";
 
@@ -381,8 +376,7 @@ namespace
         }
 
         context.isFirstOptimizationSweep = true;
-        if (context.optimizerStats)
-            context.optimizerStats->observeBudget("post-ra-sweeps", sweeps, maxIterations, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+        context.observeBudget("post-ra-sweeps", sweeps, maxIterations, stopped);
 
         return Result::Continue;
     }
@@ -402,7 +396,7 @@ namespace
         }
 #endif
 
-        const bool useSharedSsa = settings.buildSsa && context.builder && context.instructions && context.operands;
+        const bool useSharedSsa = settings.buildSsa;
         // Pre-RA optimization passes can share one lazily-built SSA state across
         // a sweep; runPass invalidates it as soon as any transform mutates IR.
         if (useSharedSsa)
@@ -421,7 +415,7 @@ namespace
         // A long chain of tests can fold one link per sweep. A sweep that makes the function smaller
         // than it has ever been is progress, and its size bounds how often that can happen, so the
         // budget only counts the sweeps since the last one.
-        uint32_t smallestCount = context.instructions ? context.instructions->count() : 0;
+        uint32_t smallestCount = context.instructions->count();
         uint32_t sweepLimit    = settings.maxIterations;
         for (uint32_t iteration = 0; iteration < sweepLimit; ++iteration)
         {
@@ -469,7 +463,7 @@ namespace
                 break;
             }
 
-            if (context.instructions && context.instructions->count() < smallestCount)
+            if (context.instructions->count() < smallestCount)
             {
                 smallestCount = context.instructions->count();
                 sweepLimit    = iteration + 1 + settings.maxIterations;
@@ -500,8 +494,7 @@ namespace
 #endif
         }
 
-        if (context.optimizerStats)
-            context.optimizerStats->observeBudget(settings.name, sweeps, sweepLimit, !reachedFixedPoint, !reachedFixedPoint && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+        context.observeBudget(settings.name, sweeps, sweepLimit, !reachedFixedPoint);
         if (!reachedFixedPoint)
         {
             context.ssaState = nullptr;
@@ -819,8 +812,7 @@ Result MicroPassManager::run(MicroPassContext& context) const
             if (!changed)
                 break;
         }
-        if (context.optimizerStats)
-            context.optimizerStats->observeBudget("pre-prologue-sweeps", sweeps, prePrologueSweeps, stopped);
+        context.observeBudget("pre-prologue-sweeps", sweeps, prePrologueSweeps, stopped);
     }
 
     SWC_RESULT(runLinearPasses(context, postRaSetupPasses_, verifyCache));

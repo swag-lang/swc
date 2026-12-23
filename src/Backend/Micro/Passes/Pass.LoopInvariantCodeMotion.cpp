@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -550,7 +551,7 @@ namespace
                 {
                     const MicroInstr*        copy    = storage.ptr(instrRefs[lastSlot - 1]);
                     const MicroInstrOperand* copyOps = copy ? copy->ops(operands) : nullptr;
-                    if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || !copyOps ||
+                    if (!MicroMatch::isInstruction(copy, copyOps, MicroInstrOpcode::LoadRegReg) ||
                         copyOps[0].reg != nestedReg || copyOps[1].reg == nestedReg || copyOps[2].opBits != MicroOpBits::B64)
                         continue;
                     innerBase     = copyOps[1].reg;
@@ -1310,8 +1311,6 @@ Result MicroLoopInvariantCodeMotionPass::run(MicroPassContext& context)
 {
     SWC_ASSERT(context.instructions != nullptr);
     SWC_ASSERT(context.operands != nullptr);
-    if (!context.builder)
-        return Result::Continue;
     if (!context.builder->hasLabelReferences())
         return Result::Continue;
 
@@ -1334,8 +1333,7 @@ Result MicroLoopInvariantCodeMotionPass::run(MicroPassContext& context)
             break;
         changedAny = true;
     }
-    if (context.optimizerStats)
-        context.optimizerStats->observeBudget("loop-invariant-rounds", rounds, K_MAX_ROUNDS, stopped);
+    context.observeBudget("loop-invariant-rounds", rounds, K_MAX_ROUNDS, stopped);
 
     if (changedAny)
         context.passChanged = true;

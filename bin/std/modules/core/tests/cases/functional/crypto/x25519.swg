@@ -1,36 +1,12 @@
 #global private
 
-func x25519HexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func x25519HexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, (x25519HexDigit(text[index]) << 4) | x25519HexDigit(text[index + 1])))
-        index += 2
-    }
-
-    return result
-}
-
 #test
 {
     // RFC 7748 Section 6.1 public-key examples for Alice and Bob.
-    let alicePrivate = x25519HexBytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
-    let bobPrivate   = x25519HexBytes("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
-    let alicePublic  = x25519HexBytes("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
-    let bobPublic    = x25519HexBytes("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+    let alicePrivate = hexBytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+    let bobPrivate   = hexBytes("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+    let alicePublic  = hexBytes("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+    let bobPublic    = hexBytes("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
     var actualAlice: [32] u8
     var actualBob:   [32] u8
     expect Crypto.x25519PublicKey(alicePrivate.toSlice(), actualAlice)
@@ -53,11 +29,11 @@ func x25519HexBytes(text: string)->Array!{u8}
 #test
 {
     // Both peers derive the same RFC 7748 shared secret.
-    let alicePrivate = x25519HexBytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
-    let bobPrivate   = x25519HexBytes("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
-    let alicePublic  = x25519HexBytes("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
-    let bobPublic    = x25519HexBytes("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
-    let expected     = x25519HexBytes("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
+    let alicePrivate = hexBytes("77076d0a7318a57d3c16c17251b26645df4c2f87ebc0992ab177fba51db92c2a")
+    let bobPrivate   = hexBytes("5dab087e624a8a4b79e17f8b83800ee66f3bb1292618b6fd1c2f8b27ff88e0eb")
+    let alicePublic  = hexBytes("8520f0098930a754748b7ddcb43ef75a0dbf3a0d26381af4eba4a98eaa9b4e6a")
+    let bobPublic    = hexBytes("de9edb7d7b7dc1b4d35b61c2ece435373f8343c85b78674dadfc7e146f882b4f")
+    let expected     = hexBytes("4a5d9d5ba4ce2de1728e3bf480350f25e07e21c947d19e3376f09b3c1e161742")
     var aliceSecret: [32] u8
     var bobSecret:   [32] u8
     expect Crypto.x25519SharedSecret(alicePrivate.toSlice(), bobPublic.toSlice(), aliceSecret)
@@ -83,7 +59,7 @@ func x25519HexBytes(text: string)->Array!{u8}
     requireError(try Crypto.x25519SharedSecret(privateKey, lowOrder, result), Errors.BadParameterError)
 
     // The encodings p - 1, p and p + 1 reach the same low-order points after reduction.
-    var boundary = x25519HexBytes("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+    var boundary = hexBytes("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
     for increment in 3
     {
         boundary[0] = cast(u8, (0xEC + increment))
@@ -97,8 +73,8 @@ func x25519HexBytes(text: string)->Array!{u8}
 // RFC 7748 section 5.2 iterates X25519 on each previous result.
 #test
 {
-    let first      = x25519HexBytes("422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079")
-    let thousandth = x25519HexBytes("684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51")
+    let first      = hexBytes("422c8e7a6227d7bca1350b3e2bb7279f7897b87bb6854b783c60e80311ae3079")
+    let thousandth = hexBytes("684cf59ba83309552800ef566f2f4d3c1c3887c49360e3875f2eb94d99532c51")
     var key: [32] u8
     key[0] = 9
     var coordinate = key
@@ -121,7 +97,7 @@ func x25519HexBytes(text: string)->Array!{u8}
 #test
 {
     var scalar:   [32] u8
-    let noncanonical = x25519HexBytes("f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+    let noncanonical = hexBytes("f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
     var expected: [32] u8
     var actual:   [32] u8
     expect Crypto.x25519PublicKey(scalar, expected)

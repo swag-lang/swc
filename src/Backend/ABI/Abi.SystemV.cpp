@@ -4,6 +4,7 @@
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/TaskContext.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -114,18 +115,13 @@ namespace SystemVAbi
             }
             if (type.isAggregate())
             {
-                uint32_t cursor = 0;
+                AggregateLayout layout;
                 for (const TypeRef fieldRef : type.payloadAggregate().types)
                 {
-                    const TypeInfo& field     = ctx.typeMgr().get(fieldRef);
-                    const uint64_t  fieldSize = field.sizeOf(ctx);
-                    if (!fieldSize)
-                        continue;
-                    const uint32_t align = std::max(field.alignOf(ctx), 1u);
-                    cursor               = (cursor + align - 1) / align * align;
-                    if (!classifyField(ctx, into, field, offset + cursor))
+                    const TypeInfo& fieldType = ctx.typeMgr().get(fieldRef);
+                    const auto      field     = layout.place(ctx, fieldType);
+                    if (field.size && !classifyField(ctx, into, fieldType, offset + static_cast<uint32_t>(field.offset)))
                         return false;
-                    cursor += static_cast<uint32_t>(fieldSize);
                 }
                 return true;
             }
@@ -178,7 +174,7 @@ namespace SystemVAbi
         {
             const uint32_t alignment = std::max(type.alignment, 8u);
             stackAlignment_          = std::max(stackAlignment_, alignment);
-            stackSize_               = (stackSize_ + alignment - 1) / alignment * alignment;
+            stackSize_               = Math::alignUpU32(stackSize_, alignment);
             result.onStack           = true;
             result.stackOffset       = stackSize_;
             stackSize_ += (static_cast<uint64_t>(type.size) + 7) / 8 * 8;

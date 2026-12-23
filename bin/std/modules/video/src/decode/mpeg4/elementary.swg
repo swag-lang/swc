@@ -152,10 +152,10 @@ impl ElementaryReader
     // Gives the stream the average rate of its pictures.
     private mtd readRate() fail
     {
-        let count      = .video.frameCount()
+        let count      = .video.IPictureTrack.frameCount()
         let resolution = cast(u64, .clock.layer.timeResolution)
-        .start = .video.presentationTimeAtRank(0)
-        let span = .video.presentationTimeAtRank(count - 1) - .start
+        .start = .video.IPictureTrack.presentationTimeAtRank(0)
+        let span = .video.IPictureTrack.presentationTimeAtRank(count - 1) - .start
         if count < 2 or span <= 0
         {
             .end  = .start + 1
@@ -200,21 +200,21 @@ impl IDecoder for ElementaryReader
             sampleAspectHeight: layer.sampleAspectHeight,
             codecName: "MPEG-4 Part 2",
             frameRate: .rate,
-            frameCount: .video.frameCount()}
+            frameCount: .video.IPictureTrack.frameCount()}
     }
 
     mtd impl seekFrame(_: *ByteSource, index: u64) fail
     {
-        if index >= .video.frameCount()
+        if index >= .video.IPictureTrack.frameCount()
         {
             fail BadParameterError{"MPEG-4 frame index exceeds the frame count"}
         }
 
-        .video.seekTo(index)
+        .video.IPictureTrack.seekTo(index)
     }
 
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .video.decodeNext(source, target)
-    mtd impl syncFrameAt(index: u64)->u64 => .video.syncRankAt(index)
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .video.IPictureDecoder.decodeNext(source, target)
+    mtd impl syncFrameAt(index: u64)->u64 => .video.IPictureTrack.syncRankAt(index)
 }
 
 impl IVideoSignatureProbe for ElementaryReader
@@ -260,21 +260,21 @@ impl IVideoSignatureProbe for ElementaryReader
 impl IPlanarDecoder for ElementaryReader
 {
     mtd impl hasPlanarFrames()->bool => true
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .video.decodeNextPlanes(source, target)
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .video.IPictureDecoder.decodeNextPlanes(source, target)
 }
 
 impl ITimedDecoder for ElementaryReader
 {
     mtd impl frameTimestamp(index: u64)->f64
     {
-        let ticks = index < .video.frameCount() ? .video.presentationTimeAtRank(index) : .end
+        let ticks = index < .video.IPictureTrack.frameCount() ? .video.IPictureTrack.presentationTimeAtRank(index) : .end
         return cast(f64, ticks - .start) / cast(f64, .clock.layer.timeResolution)
     }
 
     mtd impl frameAtTime(seconds: f64)->u64
     {
         var low  = 0_u64
-        var high = .video.frameCount()
+        var high = .video.IPictureTrack.frameCount()
         if seconds >= .ITimedDecoder.frameTimestamp(high)
         {
             return high

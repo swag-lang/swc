@@ -1204,18 +1204,18 @@ impl Index
         {
             var stream = try File.openWrite(temporary)
             var bytes: Array!{u8}
-            appendLittleEndian(ref bytes, SnapshotMagic)
-            appendLittleEndian(ref bytes, SnapshotRevision)
-            appendLittleEndian(ref bytes, cast(u32, .snapshotFlags()))
-            appendLittleEndian(ref bytes, .errors)
-            appendLittleEndian(ref bytes, .entries.count)
-            appendLittleEndian(ref bytes, .names.count)
-            appendLittleEndian(ref bytes, .folded.count)
-            appendLittleEndian(ref bytes, .journal.id)
-            appendLittleEndian(ref bytes, .journal.next)
+            bytes.addLittleEndian(SnapshotMagic)
+            bytes.addLittleEndian(SnapshotRevision)
+            bytes.addLittleEndian(cast(u32, .snapshotFlags()))
+            bytes.addLittleEndian(.errors)
+            bytes.addLittleEndian(.entries.count)
+            bytes.addLittleEndian(.names.count)
+            bytes.addLittleEndian(.folded.count)
+            bytes.addLittleEndian(.journal.id)
+            bytes.addLittleEndian(.journal.next)
             if .active
             {
-                appendLittleEndian(ref bytes, .nextDir)
+                bytes.addLittleEndian(.nextDir)
             }
 
             let totalsOffset = bytes.count
@@ -1225,7 +1225,7 @@ impl Index
             {
                 for 4
                 {
-                    appendLittleEndian(ref bytes, 0_u64)
+                    bytes.addLittleEndian(0_u64)
                 }
             }
 
@@ -1242,24 +1242,24 @@ impl Index
                     bytes.clear()
                 }
 
-                appendLittleEndian(ref bytes, item.nameOffset)
-                appendLittleEndian(ref bytes, item.nameLength)
-                appendLittleEndian(ref bytes, item.foldedOffset)
-                appendLittleEndian(ref bytes, item.foldedLength)
-                appendLittleEndian(ref bytes, item.parent)
-                appendLittleEndian(ref bytes, item.size)
-                appendLittleEndian(ref bytes, cast(u32, item.attributes))
+                bytes.addLittleEndian(item.nameOffset)
+                bytes.addLittleEndian(item.nameLength)
+                bytes.addLittleEndian(item.foldedOffset)
+                bytes.addLittleEndian(item.foldedLength)
+                bytes.addLittleEndian(item.parent)
+                bytes.addLittleEndian(item.size)
+                bytes.addLittleEndian(cast(u32, item.attributes))
                 let date: [7] u16 = [item.modified.year, item.modified.month, item.modified.day,
                                      item.modified.hour, item.modified.minute, item.modified.second, item.modified.millisecond]
                 for value in date
                 {
-                    appendLittleEndian(ref bytes, value)
+                    bytes.addLittleEndian(value)
                 }
 
-                appendLittleEndian(ref bytes, item.identity)
-                appendLittleEndian(ref bytes, item.allocated)
+                bytes.addLittleEndian(item.identity)
+                bytes.addLittleEndian(item.allocated)
                 bytes.add(item.allocationKnown ? 1_u8 : 0_u8)
-                appendLittleEndian(ref bytes, cast(u32, item.linkKey.count))
+                bytes.addLittleEndian(cast(u32, item.linkKey.count))
                 bytes.add(cast([..] const u8, item.linkKey.toString()))
 
                 if not .namesOnly and not item.attributes.has(.Directory)
@@ -1285,10 +1285,10 @@ impl Index
             if not .namesOnly
             {
                 bytes.clear()
-                appendLittleEndian(ref bytes, totals.files)
-                appendLittleEndian(ref bytes, totals.logicalBytes)
-                appendLittleEndian(ref bytes, totals.allocatedBytes)
-                appendLittleEndian(ref bytes, totals.filesWithoutAllocation)
+                bytes.addLittleEndian(totals.files)
+                bytes.addLittleEndian(totals.logicalBytes)
+                bytes.addLittleEndian(totals.allocatedBytes)
+                bytes.addLittleEndian(totals.filesWithoutAllocation)
                 try stream.writeAllAt(totalsOffset, bytes.toSlice())
             }
 

@@ -178,7 +178,7 @@ namespace InstructionCombine
             thread_local std::vector<std::pair<uint64_t, uint64_t>> extents;
             bool                                                    extentsReady = false;
             const auto                                              reachesSlot  = [&](const uint64_t offset) {
-                if (!ctx.passContext || ctx.passContext->debugStackBaseVirtualReg != base)
+                if (ctx.passContext->debugStackBaseVirtualReg != base)
                     return true;
                 if (!extentsReady)
                 {
@@ -644,10 +644,8 @@ namespace InstructionCombine
     // behind separate field stores without rebuilding an intermediate vector.
     bool tryScalarizeVectorLoad(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
         const auto* load = loadInst.ops(*ctx.operands);
-        if (!load || load[2].opBits != MicroOpBits::B128 || !load[0].reg.isVirtualFloat() || !load[1].reg.isAnyInt())
+        if (load[2].opBits != MicroOpBits::B128 || !load[0].reg.isVirtualFloat() || !load[1].reg.isAnyInt())
             return false;
         uint32_t valueId = MicroSsaState::K_INVALID_VALUE;
         if (!ctx.ssa->defValue(load[0].reg, loadRef, valueId))
@@ -732,17 +730,14 @@ namespace InstructionCombine
             if (!needed[lane])
                 continue;
             fields[lane]                = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
-            MicroInstrOperand scalar[4] = {load[0], load[1], load[2], load[3]};
-            scalar[0].reg               = fields[lane];
-            scalar[2].opBits            = MicroOpBits::B64;
+            auto scalar                 = MicroOperands::with<4>(load, 0, fields[lane], 2, MicroOpBits::B64);
             scalar[3].valueU64 += lane * 8;
             ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegMem, scalar);
         }
         for (const auto& projection : projections)
         {
             const auto*       ops     = ctx.storage->ptr(projection.ref)->ops(*ctx.operands);
-            MicroInstrOperand copy[3] = {ops[0], ops[1], ops[2]};
-            copy[1].reg               = fields[projection.lane];
+            const auto        copy    = MicroOperands::with<3>(ops, 1, fields[projection.lane]);
             ctx.emitRewrite(projection.ref, MicroInstrOpcode::LoadRegReg, copy);
         }
         for (const auto ref : shuffles)
@@ -756,11 +751,8 @@ namespace InstructionCombine
     // this frame object, or when another instruction can read the stored bytes.
     bool tryExtractIndexedVectorLane(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa || !ctx.passContext)
-            return false;
-
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps || loadOps[3].opBits != MicroOpBits::B32 || loadOps[4].opBits != MicroOpBits::B64 ||
+        if (loadOps[3].opBits != MicroOpBits::B32 || loadOps[4].opBits != MicroOpBits::B64 ||
             loadOps[5].valueU64 != 4 || !loadOps[0].reg.isVirtualInt() || !loadOps[2].reg.isVirtualInt())
             return false;
 
@@ -816,8 +808,6 @@ namespace InstructionCombine
     // and branch stay in place, including the out-of-bounds path.
     bool laneIndexBoundedByBranch(Context& ctx, const MicroInstrRef updateRef, const uint32_t indexValue, const uint32_t laneCount)
     {
-        if (!ctx.builder)
-            return false;
         const auto* value = ctx.ssa->valueInfo(indexValue);
         if (!value)
             return false;
@@ -879,7 +869,7 @@ namespace InstructionCombine
         const uint32_t laneBytes   = getNumBytes(MicroOpBits::B32);
         const MicroReg base        = load[1].reg;
         const uint64_t offset      = load[3].valueU64;
-        if (!ctx.passContext || !base.isVirtualInt() || !load[0].reg.isVirtualFloat() ||
+        if (!base.isVirtualInt() || !load[0].reg.isVirtualFloat() ||
             base != ctx.passContext->debugStackBaseVirtualReg)
             return false;
 
@@ -977,13 +967,8 @@ namespace InstructionCombine
 
     bool tryBuildVectorFromStores(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
-
         // ops: [0] dst, [1] base, [2] opBits, [3] offset
         const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
         if (loadInst.op == MicroInstrOpcode::LoadVecRegMem && loadOps[2].opBits == MicroOpBits::B256)
             return tryUpdateIndexedDword(ctx, loadRef, loadOps);
         if (loadOps[2].opBits != MicroOpBits::B128)
@@ -1003,7 +988,7 @@ namespace InstructionCombine
         // Two qword stores can also fill an aggregate field. Restrict a fresh
         // pair to one complete frame object and keep the reader proof below.
         if (laneBytes == 8 && !whole.isValid() &&
-            (!ctx.passContext || ctx.passContext->debugStackBaseVirtualReg != base ||
+            (ctx.passContext->debugStackBaseVirtualReg != base ||
              !hasExactFrameObject(*ctx.passContext, slotOffset, 16)))
             return false;
         for (const MicroInstrRef ref : storeRefs)
@@ -1178,13 +1163,8 @@ namespace InstructionCombine
     // since the stores go with the load.
     bool tryBuildScalarFromStores(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
-        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
-            return false;
-
-        const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
-        if (!loadOps)
-            return false;
-        const MicroOpBits loadBits = loadOps[2].opBits;
+        const MicroInstrOperand* loadOps  = loadInst.ops(*ctx.operands);
+        const MicroOpBits        loadBits = loadOps[2].opBits;
         if (loadBits != MicroOpBits::B16 && loadBits != MicroOpBits::B32 && loadBits != MicroOpBits::B64)
             return false;
         const MicroReg dst        = loadOps[0].reg;
@@ -1389,10 +1369,10 @@ namespace InstructionCombine
     // instructions as the new shuffles cost; a value read twice is interleaved once.
     bool tryPackLaneTrees(Context& ctx, const MicroInstrRef unpackRef, const MicroInstr& unpackInst)
     {
-        if (ctx.isClaimed(unpackRef) || !ctx.ssa || !ctx.builder || !ctx.passContext || !ctx.passContext->encoder)
+        if (!ctx.passContext->encoder)
             return false;
         const MicroInstrOperand* ops = unpackInst.ops(*ctx.operands);
-        if (!ops || ops[3].opBits != MicroOpBits::B128 || ops[4].microOp != MicroOp::VecUnpackLo64 || !ops[0].reg.isVirtualFloat())
+        if (ops[3].opBits != MicroOpBits::B128 || ops[4].microOp != MicroOp::VecUnpackLo64 || !ops[0].reg.isVirtualFloat())
             return false;
         const auto& cfg = ctx.builder->backendBuildCfg();
         if (!cfg.optimizes() || !cfg.vectorize || !ctx.passContext->encoder->supportsNonDestructiveFloatBinary())

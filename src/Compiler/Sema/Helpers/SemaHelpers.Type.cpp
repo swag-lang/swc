@@ -867,8 +867,7 @@ Result SemaHelpers::tryMaterializeAggregateLiteralConstant(Sema& sema, const Ast
     if (!typeInfo.isAggregateArray() && !typeInfo.isAggregateStruct())
         return Result::Continue;
 
-    SmallVector<AstNodeRef> children;
-    sema.node(exprRef).collectChildrenFromAst(children, sema.ast());
+    const SmallVector<AstNodeRef> children = sema.ast().childrenOf(exprRef);
     if (children.empty())
         return Result::Continue;
 
@@ -877,9 +876,6 @@ Result SemaHelpers::tryMaterializeAggregateLiteralConstant(Sema& sema, const Ast
 
     for (const AstNodeRef childRef : children)
     {
-        if (childRef.isInvalid())
-            return Result::Continue;
-
         const SemaNodeView childView = sema.viewTypeConstant(childRef);
         if (childView.cstRef().isInvalid())
             return Result::Continue;
@@ -1265,16 +1261,13 @@ namespace
 
         SmallVector<DestructuringSource> fields;
         fields.reserve(count);
-        uint64_t offset = 0;
+        AggregateLayout layout;
         for (size_t i = 0; i < count; ++i)
         {
             const TypeRef   fieldTypeRef = type.isStruct() ? type.payloadSymStruct().fields()[i]->typeRef() : type.payloadAggregate().types[i];
             const TypeInfo& fieldType    = sema.typeMgr().get(fieldTypeRef);
-            if (type.isStruct())
-                offset = type.payloadSymStruct().fields()[i]->offset();
-            else if (fieldType.sizeOf(sema.ctx()))
-                offset = Math::alignUpU64(offset, std::max<uint32_t>(fieldType.alignOf(sema.ctx()), 1));
-            ConstantRef constantRef = ConstantRef::invalid();
+            const uint64_t  offset       = type.isStruct() ? type.payloadSymStruct().fields()[i]->offset() : layout.place(sema.ctx(), fieldType).offset;
+            ConstantRef     constantRef  = ConstantRef::invalid();
             if (source.constantRef.isValid())
             {
                 const ConstantValue& constant = sema.cstMgr().get(source.constantRef);
@@ -1289,7 +1282,6 @@ namespace
                 }
             }
             fields.push_back({fieldTypeRef, constantRef, source.offset + offset});
-            offset += fieldType.sizeOf(sema.ctx());
         }
 
         SmallVector<bool> selected;
@@ -1335,14 +1327,9 @@ bool SemaHelpers::collectRecordOrTupleFields(TaskContext& ctx, SmallVector<Recor
 
     const auto& aggregate = type.payloadAggregate();
     out.reserve(out.size() + aggregate.types.size());
-    uint64_t offset = 0;
+    AggregateLayout layout;
     for (size_t i = 0; i < aggregate.types.size(); ++i)
-    {
-        const TypeInfo& field = ctx.typeMgr().get(aggregate.types[i]);
-        offset                = Math::alignUpU64(offset, std::max<uint32_t>(field.alignOf(ctx), 1));
-        out.push_back({aggregate.names[i], aggregate.types[i], offset});
-        offset += field.sizeOf(ctx);
-    }
+        out.push_back({aggregate.names[i], aggregate.types[i], layout.place(ctx, ctx.typeMgr().get(aggregate.types[i])).offset});
     return true;
 }
 

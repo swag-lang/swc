@@ -2,56 +2,23 @@
 
 using Swag, Core, Core.Errors, Pixel
 
-private func quantizedScrolledFrame(width, height, shiftX, shiftY: s32)->Nv12Frame fail
-{
-    var rgb: Array!{u8}
-    rgb.resize(cast(u64, width) * cast(u64, height) * 3)
-    for y in cast(u64, height)
-    {
-        for x in cast(u64, width)
-        {
-            let sampleX = (x + cast(u64, shiftX)) % cast(u64, width)
-            let sampleY = (y + cast(u64, shiftY)) % cast(u64, height)
-            let at      = (y * cast(u64, width) + x) * 3
-            rgb[at]     = cast(u8, (sampleX * 7 + sampleY * 3) & 255)
-            rgb[at + 1] = cast(u8, (sampleX * 5 + sampleY * 11) & 255)
-            rgb[at + 2] = cast(u8, (sampleX * 13 + sampleY * 2) & 255)
-        }
-    }
-
-    let image = Image.create(width, height, .RGB8, rgb.toSlice())
-    var result: Nv12Frame
-    try result.convertFrom(ref image)
-    return result
-}
-
 private impl Nv12Frame
 {
-    // Reuses the reader's decoded planes as the next encoder input, without an RGB roundtrip.
-    mtd encoderSetDecoded(frame: *const PlanarFrame)
+    // Replaces the chroma plane with the Cb and Cr samples `sampleAt` gives for each column and row.
+    mtd setChroma(sampleAt: func||(u64, u64)->(u8, u8))
     {
-        .width  = frame.width
-        .height = frame.height
-        let lumaSize = cast(u64, .width) * cast(u64, .height)
-        .bytes.resize(lumaSize + lumaSize / 2)
-        Memory.copy(.bytes.storage(), frame.luma.storage(), lumaSize)
-        for pixel in lumaSize / 4
+        let width = cast(u64, .width)
+        var at    = width * cast(u64, .height)
+        for y in cast(u64, .height) / 2
         {
-            .bytes[lumaSize + pixel * 2]     = frame.chromaB[pixel]
-            .bytes[lumaSize + pixel * 2 + 1] = frame.chromaR[pixel]
+            for x in width / 2
+            {
+                let (cb, cr) = sampleAt(x, y)
+                .bytes[at]     = cb
+                .bytes[at + 1] = cr
+                at             += 2
+            }
         }
-    }
-}
-
-private func requireQuantizedFrame(expected: *const Nv12Frame, actual: *const PlanarFrame)
-{
-    Swag.require(expected.width == actual.width and expected.height == actual.height)
-    Swag.require(Memory.compare(expected.luma().buffer, actual.luma.storage(), actual.luma.count) == 0)
-    let uv = expected.chroma()
-    for pixel in actual.chromaB.count
-    {
-        Swag.require(actual.chromaB[pixel] == uv[pixel * 2])
-        Swag.require(actual.chromaR[pixel] == uv[pixel * 2 + 1])
     }
 }
 
@@ -73,8 +40,8 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
 {
     let path = videoTempPath("h264-encoder-quantized-reference", "mp4")
     defer discard catch File.delete(path)
-    let first   = expect quantizedScrolledFrame(64, 64, 0, 0)
-    let changed = expect quantizedScrolledFrame(64, 64, 1, 1)
+    let first   = expect h264ScrolledFrame(64, 64, 0, 0)
+    let changed = expect h264ScrolledFrame(64, 64, 1, 1)
     var encoder = expect H264.Encoder.create(64, 64, quantizationQp: 28)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
     let key     = expect encoder.encode(ref first, 0, 3_000)
@@ -92,7 +59,7 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
         expect prefix.decodeFramePlanesInto(ref decoded, 0)
         Swag.require(decoded.width == first.width and decoded.height == first.height)
         expect prefix.decodeFramePlanesInto(ref decoded, 1)
-        repeated.encoderSetDecoded(ref decoded)
+        repeated.setDecoded(ref decoded)
         Swag.require(Memory.compare(repeated.bytes.storage(), changed.bytes.storage(), changed.bytes.count) != 0)
     }
 
@@ -127,9 +94,9 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
     Swag.require(reader.frameCount() == 4)
     var decoded: PlanarFrame
     expect reader.decodeFramePlanesInto(ref decoded, 1)
-    requireQuantizedFrame(ref repeated, ref decoded)
+    requireEncodedSamples(ref repeated, ref decoded)
     expect reader.decodeFramePlanesInto(ref decoded, 2)
-    requireQuantizedFrame(ref repeated, ref decoded)
+    requireEncodedSamples(ref repeated, ref decoded)
     expect reader.decodeFramePlanesInto(ref decoded, 3)
     requireQuantizedFrameNear(ref moved, ref decoded, 12)
 }
@@ -140,8 +107,8 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
 {
     let path = videoTempPath("h264-encoder-quantized-static-source", "mp4")
     defer discard catch File.delete(path)
-    let first   = expect quantizedScrolledFrame(64, 64, 0, 0)
-    let changed = expect quantizedScrolledFrame(64, 64, 1, 1)
+    let first   = expect h264ScrolledFrame(64, 64, 0, 0)
+    let changed = expect h264ScrolledFrame(64, 64, 1, 1)
     var encoder = expect H264.Encoder.create(64, 64, quantizationQp: 28)
     var writer  = expect Mp4.FragmentedWriter.create(path, 64, 64, 90_000, encoder.decoderConfig())
     expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
@@ -158,12 +125,12 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
     var decoded: PlanarFrame
     expect reader.decodeFramePlanesInto(ref decoded, 1)
     var held: Nv12Frame
-    held.encoderSetDecoded(ref decoded)
+    held.setDecoded(ref decoded)
     Swag.require(Memory.compare(held.bytes.storage(), changed.bytes.storage(), changed.bytes.count) != 0)
     for frame in 2_u64 until 5
     {
         expect reader.decodeFramePlanesInto(ref decoded, frame)
-        requireQuantizedFrame(ref held, ref decoded)
+        requireEncodedSamples(ref held, ref decoded)
     }
 }
 
@@ -173,8 +140,8 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
 {
     let path = videoTempPath("h264-encoder-quantized-edge", "mp4")
     defer discard catch File.delete(path)
-    let first   = expect quantizedScrolledFrame(34, 18, 0, 0)
-    let changed = expect quantizedScrolledFrame(34, 18, 1, 1)
+    let first   = expect h264ScrolledFrame(34, 18, 0, 0)
+    let changed = expect h264ScrolledFrame(34, 18, 1, 1)
     var encoder = expect H264.Encoder.create(34, 18, quantizationQp: 36)
     var writer  = expect Mp4.FragmentedWriter.create(path, 34, 18, 90_000, encoder.decoderConfig())
     expect writer.addPacket(expect encoder.encode(ref first, 0, 3_000))
@@ -186,7 +153,7 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
         var prefix = expect Reader.open(path)
         var decoded: PlanarFrame
         expect prefix.decodeFramePlanesInto(ref decoded, 1)
-        repeated.encoderSetDecoded(ref decoded)
+        repeated.setDecoded(ref decoded)
     }
 
     expect writer.addPacket(expect encoder.encode(ref repeated, 6_000, 3_000))
@@ -194,7 +161,7 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
     var reader = expect Reader.open(path)
     var decoded: PlanarFrame
     expect reader.decodeFramePlanesInto(ref decoded, 2)
-    requireQuantizedFrame(ref repeated, ref decoded)
+    requireEncodedSamples(ref repeated, ref decoded)
 }
 
 // Strong 4x4 chroma AC at the smallest and largest lossy QPs stays decodable through
@@ -206,27 +173,12 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
     {
         let path = videoTempPath("h264-encoder-quantized-chroma", "mp4")
         defer discard catch File.delete(path)
-        var base    = expect quantizedScrolledFrame(32, 32, 0, 0)
-        let uvStart = 32_u64 * 32
-        for sample in 32_u64 * 16
-        {
-            base.bytes[uvStart + sample] = 128
-        }
-
+        var base   = expect h264ScrolledFrame(32, 32)
         var phaseA = base
         var phaseB = base
-        for row in 16_u64
-        {
-            for column in 16_u64
-            {
-                let at   = uvStart + row * 32 + column * 2
-                let high = (row + column) % 2 == 0
-                phaseA.bytes[at]     = high ? 255 : 0
-                phaseA.bytes[at + 1] = high ? 0 : 255
-                phaseB.bytes[at]     = high ? 0 : 255
-                phaseB.bytes[at + 1] = high ? 255 : 0
-            }
-        }
+        base.setChroma(func(_, _)->(u8, u8) => (128, 128))
+        phaseA.setChroma(func(x, y)->(u8, u8) => (x + y) % 2 == 0 ? (255, 0) : (0, 255))
+        phaseB.setChroma(func(x, y)->(u8, u8) => (x + y) % 2 == 0 ? (0, 255) : (255, 0))
 
         var encoder = expect H264.Encoder.create(32, 32, quantizationQp: qp)
         var writer  = expect Mp4.FragmentedWriter.create(path, 32, 32, 90_000, encoder.decoderConfig())
@@ -256,8 +208,8 @@ private func requireQuantizedFrameNear(expected: *const Nv12Frame, actual: *cons
 // Explicit QP zero retains the byte-exact legacy mode and rejects out-of-range QP.
 #test
 {
-    let first       = expect quantizedScrolledFrame(32, 32, 0, 0)
-    let changed     = expect quantizedScrolledFrame(32, 32, 1, 1)
+    let first       = expect h264ScrolledFrame(32, 32, 0, 0)
+    let changed     = expect h264ScrolledFrame(32, 32, 1, 1)
     var exact       = expect H264.Encoder.create(32, 32, quantizationQp: 0)
     var defaultMode = expect H264.Encoder.create(32, 32)
     let exactKey    = expect exact.encode(ref first, 0, 3_000)

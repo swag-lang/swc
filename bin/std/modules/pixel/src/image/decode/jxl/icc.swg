@@ -67,12 +67,6 @@ impl ProfileCursor
     }
 }
 
-func appendIccWord(output: *Array!{u8}, value: u32)
-{
-    let word = Math.nativeToBigEndian(value)
-    output.add(Swag.makeSlice(cast([*] const u8, ref word), 4))
-}
-
 func appendIccTag(output: *Array!{u8}, tag: u32, position, size: u64) fail
 {
     if position > Swag.U32.Max or size > Swag.U32.Max
@@ -80,9 +74,9 @@ func appendIccTag(output: *Array!{u8}, tag: u32, position, size: u64) fail
         fail InvalidFormatError{"JPEG XL ICC tag extent exceeds thirty-two bits"}
     }
 
-    appendIccWord(output, tag)
-    appendIccWord(output, cast(u32, position))
-    appendIccWord(output, cast(u32, size))
+    output.addBigEndian(tag)
+    output.addBigEndian(cast(u32, position))
+    output.addBigEndian(cast(u32, size))
 }
 
 func expandIccDirectory(output: *Array!{u8}, commands, data: *ProfileCursor, expected: u64) fail
@@ -100,7 +94,7 @@ func expandIccDirectory(output: *Array!{u8}, commands, data: *ProfileCursor, exp
         fail InvalidFormatError{"JPEG XL ICC tag directory exceeds the profile"}
     }
 
-    appendIccWord(output, names)
+    output.addBigEndian(names)
     var lastOffset = 128 + size
     var lastSize: u64
     var written:  u32
@@ -308,8 +302,8 @@ func expandIcc(source: [..] const u8)->Array!{u8} fail
                 fail InvalidFormatError{"JPEG XL ICC tag content command is invalid"}
             }
 
-            appendIccWord(ref result, code == 10 ? IccTypeNames[0] : IccTypeNames[code - 16])
-            appendIccWord(ref result, 0)
+            result.addBigEndian(code == 10 ? IccTypeNames[0] : IccTypeNames[code - 16])
+            result.addBigEndian(0_u32)
             count = code == 10 ? 12 : 0
         }
 

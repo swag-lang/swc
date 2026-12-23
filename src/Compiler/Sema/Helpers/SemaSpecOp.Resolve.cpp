@@ -164,18 +164,13 @@ namespace
     {
         outNodeRef = AstNodeRef::invalid();
 
-        TypeRef typeRef = TypeRef::invalid();
-        SWC_RESULT(sema.waitPredefined(IdentifierManager::PredefinedName::Operator, typeRef, codeRef));
+        ConstantRef enumValueRef = ConstantRef::invalid();
+        SWC_RESULT(SemaHelpers::makePredefinedEnumConstant(sema, enumValueRef, IdentifierManager::PredefinedName::Operator, static_cast<int32_t>(op), codeRef));
 
         const auto [nodeRef, nodePtr] = sema.ast().makeNode<AstNodeId::IntegerLiteral>(codeRef.tokRef);
         nodePtr->setCodeRef(codeRef);
 
-        const TaskContext&  ctx          = sema.ctx();
-        const ConstantRef   valueCstRef  = sema.cstMgr().addS32(ctx, static_cast<int32_t>(op));
-        const ConstantValue enumValue    = ConstantValue::makeEnumValue(ctx, valueCstRef, typeRef);
-        const ConstantRef   enumValueRef = sema.cstMgr().addConstant(ctx, enumValue);
-
-        sema.setType(nodeRef, typeRef);
+        sema.setType(nodeRef, sema.cstMgr().get(enumValueRef).typeRef());
         sema.setConstant(nodeRef, enumValueRef);
         sema.setIsValue(*nodePtr);
 

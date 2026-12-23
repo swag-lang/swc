@@ -234,6 +234,17 @@ void SemaHelpers::pushConstExprRequirement(Sema& sema, AstNodeRef childRef)
     sema.pushFramePopOnPostChild(std::move(frame), childRef);
 }
 
+Result SemaHelpers::makePredefinedEnumConstant(Sema& sema, ConstantRef& outCstRef, IdentifierManager::PredefinedName enumName, int32_t value, const SourceCodeRef& codeRef)
+{
+    TypeRef typeRef = TypeRef::invalid();
+    SWC_RESULT(sema.waitPredefined(enumName, typeRef, codeRef));
+
+    const TaskContext& ctx      = sema.ctx();
+    const ConstantRef  valueCst = sema.cstMgr().addS32(ctx, value);
+    outCstRef                   = sema.cstMgr().addConstant(ctx, ConstantValue::makeEnumValue(ctx, valueCst, typeRef));
+    return Result::Continue;
+}
+
 Result SemaHelpers::appendConstantText(Sema& sema, std::span<const AstNodeRef> parts, Utf8& outText)
 {
     for (const AstNodeRef partRef : parts)

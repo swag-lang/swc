@@ -178,11 +178,9 @@ namespace PostRaPeephole
         // post-RA IR. Restrict to the first sweep of the optimization loop.
         if (!ctx.allowForwarding)
             return false;
-        if (ctx.isClaimed(defRef))
-            return false;
 
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
-        if (!defOps || defOps[2].hasWideImmediateValue())
+        if (defOps[2].hasWideImmediateValue())
             return false;
 
         const MicroReg immReg = defOps[0].reg;
@@ -304,11 +302,8 @@ namespace PostRaPeephole
     // pure code-size win with no instruction-count regression.
     bool tryCanonicalizeZeroToClear(Context& ctx, MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (ctx.isClaimed(defRef))
-            return false;
-
         const MicroInstrOperand* ops = defInst.ops(*ctx.operands);
-        if (!ops || ops[2].hasWideImmediateValue() || ops[2].valueU64 != 0)
+        if (ops[2].hasWideImmediateValue() || ops[2].valueU64 != 0)
             return false;
 
         const MicroReg    dst  = ops[0].reg;
@@ -343,14 +338,12 @@ namespace PostRaPeephole
     // once register allocation has given the merged value its own register.
     bool tryFoldClearIntoResultCopy(Context& ctx, const MicroInstrRef copyRef, const MicroInstr& copyInst)
     {
-        if (ctx.isClaimed(copyRef) || copyInst.numOperands < 3)
+        if (copyInst.numOperands < 3)
             return false;
 
         const MicroInstrOperand* copyOps = ctx.operandsFor(copyRef);
-        if (!copyOps)
-            return false;
-        const MicroReg    dst  = copyOps[0].reg;
-        const MicroReg    src  = copyOps[1].reg;
+        const MicroReg           dst     = copyOps[0].reg;
+        const MicroReg           src     = copyOps[1].reg;
         const MicroOpBits bits = copyOps[2].opBits;
         if (dst == src || dst.isFloat() != src.isFloat() || ctx.isPrivateFrameBase(dst))
             return false;
@@ -391,11 +384,11 @@ namespace PostRaPeephole
     // register, so the earlier value is the one still there.
     bool tryEraseRepeatedImmediate(Context& ctx, const MicroInstrRef defRef, const MicroInstr& defInst)
     {
-        if (ctx.isClaimed(defRef) || defInst.numOperands < 3)
+        if (defInst.numOperands < 3)
             return false;
 
         const MicroInstrOperand* defOps = defInst.ops(*ctx.operands);
-        if (!defOps || defOps[2].hasWideImmediateValue())
+        if (defOps[2].hasWideImmediateValue())
             return false;
 
         const MicroReg    reg   = defOps[0].reg;

@@ -17,34 +17,6 @@ const HelmetTextures: [5] HelmetTexture = [
     {"metalparts",   24},
     {"rubberwood",   30}]
 
-// Peak signal-to-noise ratio of `actual` against `expected`, over RGB or RGBA.
-func psnr(actual, expected: Image, withAlpha: bool)->f64
-{
-    Swag.require(actual.width == expected.width and actual.height == expected.height)
-    var squared: f64
-    for y in actual.height
-    {
-        for x in actual.width
-        {
-            let a = actual.pixelColor(x, y)
-            let e = expected.pixelColor(x, y)
-            let channels: [4] f64 = [cast(f64, a.r) - e.r, cast(f64, a.g) - e.g, cast(f64, a.b) - e.b, withAlpha ? cast(f64, a.a) - e.a : 0]
-            for c in channels
-            {
-                squared += c * c
-            }
-        }
-    }
-
-    let samples = cast(f64, actual.width) * actual.height * (withAlpha ? 4.0 : 3.0)
-    return squared ? 10.0 * Math.log10(255.0 * 255.0 * samples / squared) : 100.0
-}
-
-func loadFixtureBytes(fileName: string)->Array!{u8}
-{
-    return expect File.readAllBytes(getTestFixturePath(fileName))
-}
-
 // Every ETC1S texture of FlightHelmet decodes close to its source image.
 #test
 {
@@ -122,14 +94,6 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
 {
     var state = 0x9E3779B9_u32
 
-    func next(state: *u32)->u32
-    {
-        deref state ^= deref state << 13
-        deref state ^= deref state >> 17
-        deref state ^= deref state << 5
-        return deref state
-    }
-
     // Small limits keep a corrupted size from allocating a large image.
     const Limits: DecodeOptions = {maxPixels: 1 << 16, maxFrames: 64}
     var decoded, rejected: u32
@@ -142,13 +106,13 @@ func loadFixtureBytes(fileName: string)->Array!{u8}
             var count = bytes.count
             if trial % 8 == 7
             {
-                count = 80 + next(ref state) % cast(u32, bytes.count - 80)
+                count = 80 + nextRandom(ref state) % cast(u32, bytes.count - 80)
             }
             else
             {
-                for 1 + next(ref state) % 4
+                for 1 + nextRandom(ref state) % 4
                 {
-                    bytes[next(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + next(ref state) % 255)
+                    bytes[nextRandom(ref state) % cast(u32, bytes.count)] ^= cast(u8, 1 + nextRandom(ref state) % 255)
                 }
             }
 

@@ -1060,6 +1060,74 @@ public func scan(optional: maybe *const s32, value: *const s32, count: u32)->s32
 }
 SWC_TEST_END()
 
+// The proof that a function always resets a global walks its body within a budget. An early
+// return beyond that budget was never seen, so nothing is proven.
+SWC_TEST_BEGIN(Compiler_LongBodyNeverProvesAGlobalReset)
+{
+    const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", "LongBodyNeverProvesAGlobalReset");
+
+    CommandLine cmdLine;
+    cmdLine.command  = CommandKind::Sema;
+    cmdLine.targetOs = hostTargetOs();
+    cmdLine.name     = "compiler_long_body_never_proves_a_global_reset";
+    cmdLine.silent   = true;
+    cmdLine.numCores = Unittest::compilerWorkerCount(ctx);
+    cmdLine.files.insert(sourcePath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    std::string filler = "0";
+    for (uint32_t i = 1; i < 9000; ++i)
+        filler += ", 0";
+    const std::string source = std::format(R"(#global private
+var owned: maybe *s32
+
+func resetAlways()->u64
+{{
+    let filler = [0, 0]
+    owned = null
+    return filler.count
+}}
+
+func resetUnlessStopped(stop: bool)->u64
+{{
+    if stop {{
+        return 0
+    }}
+    let filler = [{}]
+    owned = null
+    return filler.count
+}}
+)",
+                                           filler);
+
+    const uint64_t                    errorsBefore = Stats::getNumErrors();
+    Unittest::ScopedErrorCountRestore restoreErrors{errorsBefore};
+    CompilerInstance                  compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, sourcePath, source);
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    TaskContext compilerCtx(compiler);
+    for (SourceFile* file : compiler.files())
+    {
+        if (!FileSystem::pathEquals(file->path(), sourcePath))
+            continue;
+
+        Sema       sema(compilerCtx, file->nodePayloadContext(), false);
+        const auto provesReset = [&](std::string_view name) {
+            const AstFunctionDecl* decl = findFunctionDecl(file->ast(), name);
+            SWC_ASSERT(decl);
+            const auto* function = sema.viewSymbol(decl->nodeRef(file->ast())).sym()->safeCast<SymbolFunction>();
+            return function && !function->resetGlobalCandidates().empty();
+        };
+        return provesReset("resetAlways") && !provesReset("resetUnlessStopped") ? Result::Continue : Result::Error;
+    }
+
+    return Result::Error;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(Compiler_AutoInlineCompileTimeCallsKeepTheirExecutionContext)
 {
     static constexpr std::string_view SOURCE     = R"(#global private
@@ -1970,10 +2038,9 @@ SWC_TEST_BEGIN(Compiler_StaticSwitchVisitsAllValuesBeforeBodiesAndCaseLabels)
         ast.node<AstNodeId::CompilerSwitchCase>(cases[i])->nodeBodyRef = values[4 + i];
 
     const auto [switchRef, node] = ast.makeNode<AstNodeId::CompilerSwitch>(TokenRef::invalid());
-    node->nodeExprRef            = values[0];
-    node->spanCasesRef           = ast.pushSpan(std::span<const AstNodeRef>(cases));
-    SmallVector<AstNodeRef> children;
-    ast.node(switchRef).collectChildrenFromAst(children, ast);
+    node->nodeExprRef                      = values[0];
+    node->spanCasesRef                     = ast.pushSpan(std::span<const AstNodeRef>(cases));
+    const SmallVector<AstNodeRef> children = ast.childrenOf(switchRef);
     const std::array expected = {values[0], values[1], values[2], values[3], values[4], values[5], values[6], cases[0], cases[1], cases[2]};
     if (!std::ranges::equal(children, expected))
         return Result::Error;

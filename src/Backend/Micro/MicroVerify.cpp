@@ -60,9 +60,6 @@ namespace
 
     std::string formatVerifyContext(const MicroPassContext& context)
     {
-        if (!context.builder)
-            return {};
-
         const Utf8             symbolStorage = context.builder->printSymbolName();
         const Utf8             fileStorage   = context.builder->printFilePath();
         const std::string_view symbolName    = symbolStorage.empty() ? std::string_view{"<unknown-symbol>"} : std::string_view{symbolStorage};
@@ -589,9 +586,6 @@ namespace
 
     Result verifyForbiddenRegisterMap(const MicroPassContext& context, std::string_view phase)
     {
-        if (!context.builder)
-            return Result::Continue;
-
         const auto entries = sortedForbiddenRegisterEntries(context.builder->virtualRegForbiddenPhysRegs());
 
         for (const auto* entry : entries)
@@ -643,9 +637,6 @@ Result MicroVerify::verifyAllRegistersVirtual(const MicroPassContext& context, s
     if (!isEnabled(context))
         return Result::Continue;
 
-    if (!context.instructions || !context.operands)
-        return Result::Continue;
-
     uint32_t instructionIdx = 0;
     for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it, ++instructionIdx)
     {
@@ -677,9 +668,6 @@ Result MicroVerify::verifyAllRegistersVirtual(const MicroPassContext& context, s
 uint64_t MicroVerify::computeStructuralHash(const MicroPassContext& context)
 {
     if (!isEnabled(context))
-        return 0;
-
-    if (!context.instructions || !context.operands)
         return 0;
 
     uint64_t hash = K_HASH_OFFSET_BASIS;
@@ -720,45 +708,42 @@ uint64_t MicroVerify::computeStructuralHash(const MicroPassContext& context)
         }
     }
 
-    if (context.builder)
+    const auto& relocations = context.builder->codeRelocations();
+    mixHash(hash, relocations.size());
+
+    for (const auto& relocation : relocations)
     {
-        const auto& relocations = context.builder->codeRelocations();
-        mixHash(hash, relocations.size());
+        mixHash(hash, static_cast<uint8_t>(relocation.kind));
+        mixHash(hash, relocation.targetAddress);
+        mixHash(hash, relocation.constantRef.isValid() ? relocation.constantRef.get() : K_HASH_INVALID);
+        mixHash(hash, relocation.constantShard);
+        mixHash(hash, relocation.constantOffset);
+        mixHash(hash, relocation.constantCopySize);
+        mixHash(hash, relocation.targetSymbol ? reinterpret_cast<uintptr_t>(relocation.targetSymbol) : 0);
 
-        for (const auto& relocation : relocations)
+        if (relocation.instructionRef.isInvalid())
         {
-            mixHash(hash, static_cast<uint8_t>(relocation.kind));
-            mixHash(hash, relocation.targetAddress);
-            mixHash(hash, relocation.constantRef.isValid() ? relocation.constantRef.get() : K_HASH_INVALID);
-            mixHash(hash, relocation.constantShard);
-            mixHash(hash, relocation.constantOffset);
-            mixHash(hash, relocation.constantCopySize);
-            mixHash(hash, relocation.targetSymbol ? reinterpret_cast<uintptr_t>(relocation.targetSymbol) : 0);
-
-            if (relocation.instructionRef.isInvalid())
-            {
-                mixHash(hash, K_HASH_INVALID);
-            }
-            else
-            {
-                const uint32_t refValue = relocation.instructionRef.get();
-                const uint32_t ordinal  = refValue < instructionOrdinalByRef.size() ? instructionOrdinalByRef[refValue] : K_ORDINAL_INVALID;
-                mixHash(hash, ordinal == K_ORDINAL_INVALID ? K_HASH_INVALID : ordinal);
-            }
+            mixHash(hash, K_HASH_INVALID);
         }
-
-        const auto entries = sortedForbiddenRegisterEntries(context.builder->virtualRegForbiddenPhysRegs());
-        mixHash(hash, entries.size());
-
-        for (const auto* entry : entries)
+        else
         {
-            mixHash(hash, entry->first.packed);
-
-            const auto regs = sortedRegisterPacks(entry->second);
-            mixHash(hash, regs.size());
-            for (const uint32_t regPacked : regs)
-                mixHash(hash, regPacked);
+            const uint32_t refValue = relocation.instructionRef.get();
+            const uint32_t ordinal  = refValue < instructionOrdinalByRef.size() ? instructionOrdinalByRef[refValue] : K_ORDINAL_INVALID;
+            mixHash(hash, ordinal == K_ORDINAL_INVALID ? K_HASH_INVALID : ordinal);
         }
+    }
+
+    const auto entries = sortedForbiddenRegisterEntries(context.builder->virtualRegForbiddenPhysRegs());
+    mixHash(hash, entries.size());
+
+    for (const auto* entry : entries)
+    {
+        mixHash(hash, entry->first.packed);
+
+        const auto regs = sortedRegisterPacks(entry->second);
+        mixHash(hash, regs.size());
+        for (const uint32_t regPacked : regs)
+            mixHash(hash, regPacked);
     }
 
     return hash;
@@ -768,12 +753,6 @@ Result MicroVerify::verify(const MicroPassContext& context, std::string_view pha
 {
     if (!isEnabled(context))
         return Result::Continue;
-
-    if (!context.instructions)
-        return reportError(context, phase, "missing instruction storage");
-
-    if (!context.operands)
-        return reportError(context, phase, "missing operand storage");
 
     if (outStructuralHash)
         *outStructuralHash = K_HASH_OFFSET_BASIS;
@@ -792,11 +771,8 @@ Result MicroVerify::verify(const MicroPassContext& context, std::string_view pha
         instructionOrdinalByRef.assign(instructionSlotCount, K_ORDINAL_INVALID);
 
     jumpTargets.reserve(context.instructions->count() / 2 + 1);
-    if (context.builder)
-    {
-        relocationExpectedRefs.reserve(context.instructions->count() / 8 + 1);
-        relocationCountByRef.resize(instructionSlotCount);
-    }
+    relocationExpectedRefs.reserve(context.instructions->count() / 8 + 1);
+    relocationCountByRef.resize(instructionSlotCount);
 
     for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt; ++it)
     {
@@ -876,7 +852,7 @@ Result MicroVerify::verify(const MicroPassContext& context, std::string_view pha
             jumpTargets.push_back(static_cast<uint32_t>(ops[2].valueU64));
         }
 
-        if (context.builder && expectsRelocation(inst.op))
+        if (expectsRelocation(inst.op))
             relocationExpectedRefs.push_back(instructionRef.get());
     }
 
@@ -891,69 +867,66 @@ Result MicroVerify::verify(const MicroPassContext& context, std::string_view pha
             return reportError(context, phase, std::format("jump targets undefined label {}", label));
     }
 
-    if (context.builder)
+    const auto& relocations = context.builder->codeRelocations();
+    if (outStructuralHash)
+        mixHash(*outStructuralHash, relocations.size());
+
+    for (size_t relocationIdx = 0; relocationIdx < relocations.size(); ++relocationIdx)
     {
-        const auto& relocations = context.builder->codeRelocations();
-        if (outStructuralHash)
-            mixHash(*outStructuralHash, relocations.size());
-
-        for (size_t relocationIdx = 0; relocationIdx < relocations.size(); ++relocationIdx)
+        const MicroRelocation& relocation = relocations[relocationIdx];
+        if (relocation.instructionRef.isInvalid())
         {
-            const MicroRelocation& relocation = relocations[relocationIdx];
-            if (relocation.instructionRef.isInvalid())
-            {
-                return reportError(context, phase, std::format("relocation #{} has an instruction ref that does not resolve", relocationIdx));
-            }
-
-            const MicroInstr* inst = context.instructions->ptr(relocation.instructionRef);
-            if (!inst)
-            {
-                return reportError(context, phase, std::format("relocation #{} points to dead or missing instruction ref {}", relocationIdx, relocation.instructionRef.get()));
-            }
-
-            SWC_RESULT(verifyRelocation(context, phase, static_cast<uint32_t>(relocationIdx), relocation, *inst));
-            relocationCountByRef[relocation.instructionRef.get()]++;
-
-            if (outStructuralHash)
-            {
-                mixHash(*outStructuralHash, static_cast<uint8_t>(relocation.kind));
-                mixHash(*outStructuralHash, relocation.targetAddress);
-                mixHash(*outStructuralHash, relocation.constantRef.isValid() ? relocation.constantRef.get() : K_HASH_INVALID);
-                mixHash(*outStructuralHash, relocation.constantShard);
-                mixHash(*outStructuralHash, relocation.constantOffset);
-                mixHash(*outStructuralHash, relocation.constantCopySize);
-                mixHash(*outStructuralHash, relocation.targetSymbol ? reinterpret_cast<uintptr_t>(relocation.targetSymbol) : 0);
-
-                const uint32_t refValue = relocation.instructionRef.get();
-                const uint32_t ordinal  = refValue < instructionOrdinalByRef.size() ? instructionOrdinalByRef[refValue] : K_ORDINAL_INVALID;
-                mixHash(*outStructuralHash, ordinal == K_ORDINAL_INVALID ? K_HASH_INVALID : ordinal);
-            }
+            return reportError(context, phase, std::format("relocation #{} has an instruction ref that does not resolve", relocationIdx));
         }
 
-        for (const uint32_t instructionRefValue : relocationExpectedRefs)
+        const MicroInstr* inst = context.instructions->ptr(relocation.instructionRef);
+        if (!inst)
         {
-            const auto count = instructionRefValue < relocationCountByRef.size() ? relocationCountByRef[instructionRefValue] : 0u;
-            if (count != 1)
-            {
-                return reportError(context, phase, std::format("instruction ref {} needs exactly one relocation, found {}", instructionRefValue, count));
-            }
+            return reportError(context, phase, std::format("relocation #{} points to dead or missing instruction ref {}", relocationIdx, relocation.instructionRef.get()));
         }
 
-        SWC_RESULT(verifyForbiddenRegisterMap(context, phase));
+        SWC_RESULT(verifyRelocation(context, phase, static_cast<uint32_t>(relocationIdx), relocation, *inst));
+        relocationCountByRef[relocation.instructionRef.get()]++;
 
         if (outStructuralHash)
         {
-            const auto entries = sortedForbiddenRegisterEntries(context.builder->virtualRegForbiddenPhysRegs());
-            mixHash(*outStructuralHash, entries.size());
-            for (const auto* entry : entries)
-            {
-                mixHash(*outStructuralHash, entry->first.packed);
+            mixHash(*outStructuralHash, static_cast<uint8_t>(relocation.kind));
+            mixHash(*outStructuralHash, relocation.targetAddress);
+            mixHash(*outStructuralHash, relocation.constantRef.isValid() ? relocation.constantRef.get() : K_HASH_INVALID);
+            mixHash(*outStructuralHash, relocation.constantShard);
+            mixHash(*outStructuralHash, relocation.constantOffset);
+            mixHash(*outStructuralHash, relocation.constantCopySize);
+            mixHash(*outStructuralHash, relocation.targetSymbol ? reinterpret_cast<uintptr_t>(relocation.targetSymbol) : 0);
 
-                const auto regs = sortedRegisterPacks(entry->second);
-                mixHash(*outStructuralHash, regs.size());
-                for (const uint32_t regPacked : regs)
-                    mixHash(*outStructuralHash, regPacked);
-            }
+            const uint32_t refValue = relocation.instructionRef.get();
+            const uint32_t ordinal  = refValue < instructionOrdinalByRef.size() ? instructionOrdinalByRef[refValue] : K_ORDINAL_INVALID;
+            mixHash(*outStructuralHash, ordinal == K_ORDINAL_INVALID ? K_HASH_INVALID : ordinal);
+        }
+    }
+
+    for (const uint32_t instructionRefValue : relocationExpectedRefs)
+    {
+        const auto count = instructionRefValue < relocationCountByRef.size() ? relocationCountByRef[instructionRefValue] : 0u;
+        if (count != 1)
+        {
+            return reportError(context, phase, std::format("instruction ref {} needs exactly one relocation, found {}", instructionRefValue, count));
+        }
+    }
+
+    SWC_RESULT(verifyForbiddenRegisterMap(context, phase));
+
+    if (outStructuralHash)
+    {
+        const auto entries = sortedForbiddenRegisterEntries(context.builder->virtualRegForbiddenPhysRegs());
+        mixHash(*outStructuralHash, entries.size());
+        for (const auto* entry : entries)
+        {
+            mixHash(*outStructuralHash, entry->first.packed);
+
+            const auto regs = sortedRegisterPacks(entry->second);
+            mixHash(*outStructuralHash, regs.size());
+            for (const uint32_t regPacked : regs)
+                mixHash(*outStructuralHash, regPacked);
         }
     }
 

@@ -406,10 +406,7 @@ namespace
         if (rootRef == needleRef)
             return true;
 
-        SmallVector<AstNodeRef> children;
-        sema.node(rootRef).collectChildrenFromAst(children, sema.ast());
-
-        for (const AstNodeRef childRef : children)
+        for (const AstNodeRef childRef : sema.ast().childrenOf(rootRef))
         {
             if (subtreeContains(sema, childRef, needleRef))
                 return true;
@@ -898,16 +895,12 @@ Result AstIdentifier::semaPostNode(Sema& sema) const
 
             if (localFnBoundary->decl())
             {
-                diag.addNote(DiagnosticId::sema_note_function_declared_here);
-                diag.last().addArgument(Diagnostic::ARG_SYM, localFnBoundary->name(sema.ctx()));
-                diag.last().addSpan(localFnBoundary->codeRange(sema.ctx()));
+                SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_function_declared_here, *localFnBoundary);
             }
 
             if (symVar.decl())
             {
-                diag.addNote(DiagnosticId::sema_note_capture_source_declared_here);
-                diag.last().addArgument(Diagnostic::ARG_SYM, symVar.name(sema.ctx()));
-                diag.last().addSpan(symVar.codeRange(sema.ctx()));
+                SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_capture_source_declared_here, symVar);
             }
 
             diag.report(sema.ctx());
@@ -927,9 +920,7 @@ Result AstIdentifier::semaPostNode(Sema& sema) const
         diag.addArgument(Diagnostic::ARG_SYM, sym->name(sema.ctx()));
         if (sym->decl())
         {
-            diag.addNote(DiagnosticId::sema_note_capture_source_declared_here);
-            diag.last().addArgument(Diagnostic::ARG_SYM, sym->name(sema.ctx()));
-            diag.last().addSpan(sym->codeRange(sema.ctx()));
+            SemaError::addSymbolNote(sema.ctx(), diag, DiagnosticId::sema_note_capture_source_declared_here, *sym);
         }
         diag.report(sema.ctx());
 

@@ -286,12 +286,12 @@ func isSamePicture(a, b: PlanarFrame)->bool
     let whole = reader.stream.frames[0]
     let split = unit.start - whole.offset
     var expected, actual: PlanarFrame
-    expect reader.stream.decodeNextPlanes(ref source, ref expected)
+    expect reader.stream.IPictureDecoder.decodeNextPlanes(ref source, ref expected)
 
     var joined: Array!{SampleEntry}
     joined.add({offset: whole.offset, size: split, isSync: true, fieldOffset: unit.start, fieldSize: whole.size - split})
     expect reader.stream.replaceFrames(#move joined)
-    expect reader.stream.decodeNextPlanes(ref source, ref actual)
+    expect reader.stream.IPictureDecoder.decodeNextPlanes(ref source, ref actual)
     Swag.require(isSamePicture(expected, actual))
 
     var apart: Array!{SampleEntry}
@@ -301,7 +301,7 @@ func isSamePicture(a, b: PlanarFrame)->bool
     var rejected: Swag.Error
     for 2
     {
-        discard catch reader.stream.decodeNextPlanes(ref source, ref actual) into rejected
+        discard catch reader.stream.IPictureDecoder.decodeNextPlanes(ref source, ref actual) into rejected
         if rejected.value() != null
         {
             break

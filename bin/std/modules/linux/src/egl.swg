@@ -44,25 +44,41 @@ alias eglGetPlatformDisplayEXT_fn = func(EGLenum, maybe *void, maybe *const EGLi
 #[Swag.CallingConvention(.C)]
 alias eglCreatePlatformWindowSurfaceEXT_fn = func(EGLDisplay, EGLConfig, maybe *void, maybe *const EGLint)->EGLSurface
 
-#[Swag.Foreign(module: "libEGL.so.1", link: "libEGL.so.1", callconv: .C)]
-{
-    func eglGetError()->EGLint
-    func eglQueryString(display: EGLDisplay, name: EGLint)->maybe [*] const u8
-    func eglGetProcAddress(name: [*] const u8)->maybe *const void
-    func eglInitialize(display: EGLDisplay, major: maybe *EGLint, minor: maybe *EGLint)->EGLBoolean
-    func eglTerminate(display: EGLDisplay)->EGLBoolean
-    func eglBindAPI(api: EGLenum)->EGLBoolean
-    func eglQueryAPI()->EGLenum
-    func eglChooseConfig(display: EGLDisplay, attributes: maybe *const EGLint, configs: maybe *EGLConfig, size: EGLint, count: *EGLint)->EGLBoolean
-    func eglGetConfigAttrib(display: EGLDisplay, config: EGLConfig, attribute: EGLint, value: *EGLint)->EGLBoolean
-    func eglCreatePbufferSurface(display: EGLDisplay, config: EGLConfig, attributes: maybe *const EGLint)->EGLSurface
-    func eglCreateContext(display: EGLDisplay, config: EGLConfig, shared: EGLContext, attributes: maybe *const EGLint)->EGLContext
-    func eglDestroyContext(display: EGLDisplay, context: EGLContext)->EGLBoolean
-    func eglDestroySurface(display: EGLDisplay, surface: EGLSurface)->EGLBoolean
-    func eglMakeCurrent(display: EGLDisplay, draw: EGLSurface, read: EGLSurface, context: EGLContext)->EGLBoolean
-    func eglGetCurrentContext()->EGLContext
-    func eglGetCurrentDisplay()->EGLDisplay
-    func eglGetCurrentSurface(which: EGLint)->EGLSurface
-    func eglSwapBuffers(display: EGLDisplay, surface: EGLSurface)->EGLBoolean
-    func eglSwapInterval(display: EGLDisplay, interval: EGLint)->EGLBoolean
-}
+#[Swag.CallingConvention(.C)]
+alias eglGetError_fn              = func()->EGLint
+#[Swag.CallingConvention(.C)]
+alias eglQueryString_fn           = func(display: EGLDisplay, name: EGLint)->maybe [*] const u8
+#[Swag.CallingConvention(.C)]
+alias eglGetProcAddress_fn        = func(name: [*] const u8)->maybe *const void
+#[Swag.CallingConvention(.C)]
+alias eglInitialize_fn            = func(display: EGLDisplay, major: maybe *EGLint, minor: maybe *EGLint)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglTerminate_fn             = func(display: EGLDisplay)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglBindAPI_fn               = func(api: EGLenum)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglQueryAPI_fn              = func()->EGLenum
+#[Swag.CallingConvention(.C)]
+alias eglChooseConfig_fn          = func(display: EGLDisplay, attributes: maybe *const EGLint, configs: maybe *EGLConfig, size: EGLint, count: *EGLint)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglGetConfigAttrib_fn       = func(display: EGLDisplay, config: EGLConfig, attribute: EGLint, value: *EGLint)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglCreatePbufferSurface_fn  = func(display: EGLDisplay, config: EGLConfig, attributes: maybe *const EGLint)->EGLSurface
+#[Swag.CallingConvention(.C)]
+alias eglCreateContext_fn         = func(display: EGLDisplay, config: EGLConfig, shared: EGLContext, attributes: maybe *const EGLint)->EGLContext
+#[Swag.CallingConvention(.C)]
+alias eglDestroyContext_fn        = func(display: EGLDisplay, context: EGLContext)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglDestroySurface_fn        = func(display: EGLDisplay, surface: EGLSurface)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglMakeCurrent_fn           = func(display: EGLDisplay, draw: EGLSurface, read: EGLSurface, context: EGLContext)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglGetCurrentContext_fn     = func()->EGLContext
+#[Swag.CallingConvention(.C)]
+alias eglGetCurrentDisplay_fn     = func()->EGLDisplay
+#[Swag.CallingConvention(.C)]
+alias eglGetCurrentSurface_fn     = func(which: EGLint)->EGLSurface
+#[Swag.CallingConvention(.C)]
+alias eglSwapBuffers_fn           = func(display: EGLDisplay, surface: EGLSurface)->EGLBoolean
+#[Swag.CallingConvention(.C)]
+alias eglSwapInterval_fn          = func(display: EGLDisplay, interval: EGLint)->EGLBoolean

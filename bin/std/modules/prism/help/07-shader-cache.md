@@ -4,7 +4,7 @@
 SPIR-V of a [[Prism.Vulkan.Shader.Source]] by its content, its included files, its definitions, its
 target and its compiler in any tier, a local one, a baked set shipped read-only with a program, or
 a shared one, and compiles it with a [[Prism.Vulkan.Shader.Compiler]] only when no tier holds it. A
-program without shaderc finds what its build cooked.
+cache opened with `compile` off finds what a build cooked and compiles nothing.
 
 ```swag
 const ComputeText = """
@@ -20,5 +20,5 @@ let source = Vulkan.Shader.Source{text: ComputeText, stage: .Compute, defines: [
 let words  = try cache.load(source)
 ```
 
-Compilation reports malformed input and missing libraries through `fail`. A
+Compilation reports malformed input through `fail`. A
 [[Prism.ShaderCache]] can be shared between threads.

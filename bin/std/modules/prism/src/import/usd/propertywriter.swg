@@ -321,11 +321,12 @@ func checkLosses(scene: Scene, index: u32, tree: NodeTree) fail
 
         case .Material:
 
-            // The networks hold every number, but not the texture of the opacity.
+            // Only an OpenPBR surface multiplies two textures, and an unlit material has none.
             let material = ref scene.materials[channel.target]
             if not channel.path.isTextureTransform() or
                channel.slot != .Opacity or
-               not material.texture(.Opacity).isPresent()
+               not material.unlit or
+               not multipliesOpacity(scene, deref material)
             {
                 continue
             }

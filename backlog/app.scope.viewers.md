@@ -604,7 +604,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Raw YUV4MPEG2 video | `.y4m` | full, silent, streamed by frame | the format carries no sound | — |
 | Motion JPEG video | `.avi` `.mp4` `.m4v` `.mov` | full with supported container audio and generic chroma sampling | professional transport/inspection | [app.scope.video.001](app.scope.video.md) |
 | Compressed audio | `.mp3` `.mp2` `.flac` `.aac` `.latm` `.loas` `.ac3` `.eac3` `.ec3` `.dts` `.dtshd` `.ogg` `.oga` `.opus` `.mka` `.wv` `.ape` | full, streamed | professional transport, low-delay AAC and xHE-AAC, DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.030](std.audio.md), [std.audio.024](std.audio.md) |
-| Core Audio | `.caf` | full, streamed | FLAC, iLBC, USAC and low-delay AAC packets, markers and loops | [std.audio.026](std.audio.md), [std.audio.027](std.audio.md) |
+| Core Audio | `.caf` | full, streamed | iLBC, USAC and low-delay AAC packets, surround Opus, markers and loops | [std.audio.026](std.audio.md), [std.audio.027](std.audio.md) |
 | AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | full, streamed | block compression, markers and loops | [std.audio.026](std.audio.md) |
 | MP4 and Matroska audio | `.m4a` `.m4b` `.mkv` `.webm` | Standalone AAC `.m4a` / `.m4b`, and playable Matroska audio when the picture is absent or unavailable | MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |

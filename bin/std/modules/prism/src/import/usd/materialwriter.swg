@@ -38,7 +38,9 @@ impl SceneWriter
             let look = MaterialLook{
                 isColored: .colored[index],
                 isTinted: .tinted[index],
-                isLayered: needsOpenPbr(material, .tinted[index] and not .colored[index]) or .animatesLayers(material)}
+                isLayered: needsOpenPbr(material, .tinted[index] and not .colored[index]) or
+                           .animatesLayers(material) or
+                           (.masksAlpha(material) and not material.unlit)}
             try .writeNetworks(prim, material, look)
             try .animateMaterial(prim, material, look)
         }
@@ -133,7 +135,7 @@ impl SceneWriter
             .writeInput(shader, "inputs:diffuseColor", {color.x, color.y, color.z}, base, "rgb")
         }
 
-        .writeOpacity(shader, source, base)
+        try .writeOpacity(material, shader, source, base)
 
         // Metalness, roughness, occlusion and normals.
         let surface = try .writeTexture(material, source, .MetallicRoughness, scale: {1, source.roughness, source.metallic, 1})
@@ -192,23 +194,40 @@ impl SceneWriter
             .writeInput(shader, "inputs:emissiveColor", {color.x, color.y, color.z}, base, "rgb")
         }
 
-        .writeOpacity(shader, source, base)
+        try .writeOpacity(material, shader, source, base)
     }
 
-    // Writes how the alpha of the base color, from the texture prim `base` if there is one, and
-    // the transmission cover the background.
-    private mtd writeOpacity(shader: u32, source: Material, base: string)
+    // Reports whether the opacity of `source` is the product of two textures, the alpha of the base
+    // color and the opacity, which a preview surface cannot multiply.
+    mtd const masksAlpha(source: Material)->bool
     {
-        if source.alphaMode == .Mask and (source.alphaCutoff > 0 or .animates(.AlphaCutoff))
-        {
-            .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
-            .writeInput(shader, "inputs:opacityThreshold", .cutoffOf(source), "", "")
-            return
-        }
+        return multipliesOpacity(deref .scene, source) and
+               .hasImage(source.texture(.BaseColor)) and
+               .hasImage(source.texture(.Opacity))
+    }
 
-        if source.alphaMode == .Blend
+    // Writes how the alpha of the base color, from the texture prim `base` if there is one, the
+    // opacity texture and the transmission cover the background.
+    private mtd writeOpacity(material, shader: u32, source: Material, base: string) fail
+    {
+        if source.alphaMode != .Opaque
         {
-            .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
+            // The alpha of the base color hides the opacity texture when both have texels.
+            let mask = .masksAlpha(source) ? String{} : try .writeTexture(material, source, .Opacity, scale: {source.baseColor.w, 1, 1, 1})
+            if mask.isEmpty()
+            {
+                .writeInput(shader, "inputs:opacity", source.baseColor.w, base, "a")
+            }
+            else
+            {
+                .writeInput(shader, "inputs:opacity", source.baseColor.w, mask, "r")
+            }
+
+            if source.alphaMode == .Mask and (source.alphaCutoff > 0 or .animates(.AlphaCutoff))
+            {
+                .writeInput(shader, "inputs:opacityThreshold", .cutoffOf(source), "", "")
+            }
+
             return
         }
 
@@ -388,6 +407,19 @@ impl SceneWriter
         let image = .scene.imageOf(reference)
         return image != NoImage and (.scene.images[image].isValid() or .isStored(image))
     }
+}
+
+// Reports whether `material` shows both the alpha of its base color texture and an opacity texture.
+func multipliesOpacity(scene: Scene, material: Material)->bool
+{
+    if material.alphaMode == .Opaque or not material.texture(.Opacity).isPresent()
+    {
+        return false
+    }
+
+    let image = scene.imageOf(material.texture(.BaseColor))
+    return image != NoImage and
+           (not scene.images[image].isValid() or scene.images[image].pixelFormat.hasAlpha())
 }
 
 // Reports whether the texels of `slot` are colors, which images store in sRGB.

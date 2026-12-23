@@ -26,6 +26,7 @@ struct Stream
     maxEmittedTime: s64      // Latest presentation time already returned to the caller.
     hasEmittedTime: bool     // A later append must not move an already returned rank.
     started:        bool
+    damage:         Swag.Error     // What stopped the reading. A restart clears it.
     width:          s32
     height:         s32
 }
@@ -130,8 +131,30 @@ impl Stream
         return scan
     }
 
+    // Fills the queue, and records in `damage` a sample that does not decode.
+    //
+    // The reference held then is still right when it is shown before the damaged picture.
+    mtd fill(source: *ByteSource)
+    {
+        if .damage.isEmpty()
+        {
+            catch .readAhead(source) into .damage
+        }
+
+        if .damage.isEmpty() or not .queue.count or .queue.firstRank >= .sampleAtRank.count
+        {
+            return
+        }
+
+        let failed = .frames[.nextDecode - 1].presentationTime
+        if failed <= .IPictureTrack.presentationTimeAtRank(.queue.firstRank)
+        {
+            .queue.count = 0
+        }
+    }
+
     // Reads samples until enough pictures are held to know which of them comes first.
-    mtd fill(source: *ByteSource) fail
+    private mtd readAhead(source: *ByteSource) fail
     {
         while .queue.count < 2 and .nextDecode < .frames.count
         {
@@ -230,6 +253,7 @@ internal impl IPictureDecoder for Stream
         if not .started or .queue.firstRank > .nextRank
         {
             .decoder.reset()
+            .damage.reset()
             .queue.restart(.decodeStartRank(.nextRank))
             .nextDecode = cast(u64, .sampleAtRank[.queue.firstRank])
             .startTime  = .frames[.nextDecode].presentationTime
@@ -240,14 +264,14 @@ internal impl IPictureDecoder for Stream
             // A sample that fails may have changed the reference pictures first, and has no
             // picture to keep the display ranks of the ones after it.
             .started = false
-            try .fill(source)
+            .fill(source)
             if not .queue.count
             {
+                try .damage.raise()
                 fail InvalidFormatError{"RealVideo stream ends before the picture asked for"}
             }
 
-            .started = true
-
+            .started = .damage.isEmpty()
             let at = .queue.earliest()
             if .queue.firstRank == .nextRank
             {
@@ -270,6 +294,7 @@ internal impl IPictureDecoder for Stream
             // A picture shown before the one asked for is decoded for what it anchors, not for
             // itself.
             .queue.remove(at)
+            try .damage.raise()
         }
     }
 

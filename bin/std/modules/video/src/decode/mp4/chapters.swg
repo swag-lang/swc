@@ -95,7 +95,7 @@ impl Layout
             {
             case VideoHandlerId, PictureHandlerId: .kind = .Picture
             case AudioHandlerId: .kind = .Sound
-            case SubtitleHandlerId, TextHandlerId: .kind = .Subtitle
+            case SubtitleHandlerId, TextHandlerId, SubpictureHandlerId: .kind = .Subtitle
             }
         }
     }
@@ -131,6 +131,7 @@ impl Decoder
         let movieOrigin = .movieOrigin(source, layout, videoOrigin)
         var budget      = MaxTextBytes
         .openSubtitles(source, layout, movieOrigin, ref budget)
+        .openPictureSubtitles(source, layout, movieOrigin)
         .openChapters(source, layout, movieOrigin, ref budget)
 
         layout.markChapterTracks()

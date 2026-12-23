@@ -1,13 +1,13 @@
 //! Format: Apple Core Audio Format, version 1.
-//! Supported: Integer and floating-point PCM in both byte orders, G.711, and packets of AAC, ALAC, QuickTime IMA ADPCM, mono and stereo Opus, AC-3, E-AC-3, and MPEG Layers II and III, with their priming and padding.
-//! Not supported: Other codecs, which are refused by name, padded PCM samples, nonintegral rates, markers, regions, and writing.
+//! Supported: Integer and floating-point PCM in both byte orders, G.711, and packets of AAC, ALAC, FLAC, QuickTime IMA ADPCM, Opus, AC-3, E-AC-3, and MPEG Layers II and III, with their priming and padding.
+//! Not supported: Other codecs, which are refused by name, Opus packets that code channels of a surround sound together, padded PCM samples, nonintegral rates, and writing.
 //! Role: Validates the chunks of the file, and exposes the PCM payload or builds the packet index.
 //
 #global namespace Caf
 
 using Core, Core.Errors
 
-private const ChunkHeaderSize   = 12_u64
+internal const ChunkHeaderSize  = 12_u64
 private const DescriptionSize   = 32_u64
 private const PacketHeaderSize  = 24_u64
 private const DataVersionSize   = 4_u64
@@ -365,6 +365,14 @@ private func opusHeader(channels: u32)->Array!{u8}
     return result
 }
 
+// Returns the metadata blocks of a FLAC configuration, which come in a box as MP4 has them.
+private func flacBlocks(cookie: [..] const u8)->[..] const u8
+{
+    const BoxHeaderSize = 12_u64
+    let isBoxed = cookie.count > BoxHeaderSize and cast(string, cookie[4 until 8]) == "dfLa"
+    return isBoxed ? cookie[BoxHeaderSize until] : cookie
+}
+
 // Returns the encoding of the packets, and puts what its decoder needs in `config`.
 private func packetEncoding(chunks: *const Chunks, config: *Array!{u8})->SoundFileEncoding fail
 {
@@ -401,13 +409,12 @@ private func packetEncoding(chunks: *const Chunks, config: *Array!{u8})->SoundFi
         return .Alac
 
     case "opus":
-        if chunks.description.channels > 2
-        {
-            fail UnsupportedFormatError{"Core Audio Opus sound with more than two channels is not supported"}
-        }
-
-        deref config = opusHeader(chunks.description.channels)
+        deref config = chunks.description.channels > 2 ? Opus.sizedStreamsConfig(chunks.description.channels) : opusHeader(chunks.description.channels)
         return .Opus
+
+    case "flac":
+        config.add(flacBlocks(cookie))
+        return .Flac
 
     default:
         for byte in chunks.description.format where byte < 0x20 or byte > 0x7E
@@ -528,6 +535,31 @@ private func openPackets(source: *ByteSource, path: string, chunks: *const Chunk
     else
     {
         fail InvalidFormatError{"Core Audio file has no packet table"}
+    }
+
+    if packets.count and encoding == .Opus and description.channels > 2
+    {
+        let first = packets[0]
+        try source.seek(first.sourceOffset)
+        var bytes: Array!{u8}
+        bytes.resize(first.byteSize)
+        try source.readExact(bytes.toSlice())
+        if not Opus.isSizedStreams(bytes.toSlice(), description.channels)
+        {
+            fail UnsupportedFormatError{"Core Audio Opus channel layout is not supported"}
+        }
+    }
+
+    // The description states one duration, and the last packet of a lossless sound can have less.
+    if packets.count and (encoding == .Flac or encoding == .Alac)
+    {
+        const HeaderSize = 32_u64
+        var probe: PacketDurationProbe
+        try probe.initialize(encoding, config.toSlice())
+        let last = packets.backPtr()
+        try source.seek(last.sourceOffset)
+        let size = Math.min(cast(u64, last.byteSize), HeaderSize)
+        last.sampleFrameCount = Math.min(last.sampleFrameCount, try probe.frames((try source.peek(size))[until size]))
     }
 
     var frameCount = 0_u64

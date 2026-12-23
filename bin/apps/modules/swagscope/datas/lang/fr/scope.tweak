@@ -703,6 +703,7 @@ arg_SelectEventTrack  Index de la piste, à partir de 0.
 arg_SelectEventEvent  Index de l'événement dans sa piste, à partir de 0.
 arg_SelectEventReveal  Amener l'événement à l'écran.
 arg_SelectEventFrame  Ajuster la vue à l'événement.
+arg_PlayLoopLoop  Numéro de la boucle, à partir de 1. Sans lui, la boucle à la position de lecture démarre ou s’arrête.
 arg_ChapterChapter  Numéro du chapitre, à partir de 1.
 arg_EditionEdition  Numéro de l'édition, à partir de 1.
 arg_AudioTrack  Numéro de la piste audio, à partir de 1.
@@ -935,6 +936,8 @@ help_SoundSlower  Lire plus lentement.
 help_SoundCopyTime  Copier l’instant courant dans le presse-papiers.
 help_SoundLoopStart  Commencer une boucle à l’instant courant.
 help_SoundLoopEnd  Terminer la boucle à l’instant courant.
+help_SoundLoopClear  Cesser de répéter et lire jusqu’à la fin.
+help_SoundPlayLoop  Répéter une boucle enregistrée dans le fichier son.
 help_SubtitleGoToTime  Aller au sous-titre affiché à un instant donné.
 help_SubtitleGoToCue  Aller à un sous-titre par son numéro.
 help_SubtitleCopyCue  Copier le sous-titre sélectionné dans le presse-papiers.

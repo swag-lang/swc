@@ -332,7 +332,7 @@ private func aacTestSound51()->SoundFile fail
     defer destroyEngine()
     let voice = expect Voice.create(ref sound)
     discard expect voice.play()
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() == sound.sampleFrameCount())
     Swag.require(not cast(*NoSoundVoice, unwrap voice.handle).isPlaying)
     voice.destroy()
@@ -359,7 +359,7 @@ private func aacTestSound51()->SoundFile fail
 
     discard expect voice.play()
     Swag.require(voice.hasState(.PlayedOnce))
-    discard expect voice.updateNoSound()
+    discard expect voice.updateNative()
     Swag.require(voice.playbackSampleFrame() > 2 * 1024)
 }
 

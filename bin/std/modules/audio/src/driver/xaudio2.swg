@@ -1,8 +1,14 @@
 #global if #os == Swag.TargetOs.Windows
 
-using Swag, Core, Core.Errors, Win32, XAudio2
+using Core, Core.Errors, Win32, XAudio2
 
-func hresultErrorId(result: HRESULT)->u64 => cast(u64, cast #bit (u32, result))
+private func checkXAudio2(result: HRESULT, operation: string) fail
+{
+    if result != S_OK
+    {
+        fail Swag.SystemError{operation, errorID: cast(u64, cast #bit(u32, result))}
+    }
+}
 
 // Reports whether a `CoInitializeEx` result leaves the calling thread inside an apartment the
 // engine can work in.
@@ -33,67 +39,34 @@ internal func makeXAudio2Buffer(data: *const BYTE, size: u32, context: maybe *vo
         pContext: context}
 }
 
-struct XAudio2DriverNative
+struct XAudio2Backend
 {
-    xAudio2:        maybe *IXAudio2
-    masteringVoice: maybe *IXAudio2MasteringVoice
-    hasInitCOM:     bool
-    speakerMask:    u32
-    x3DInstance:    X3DAUDIO_HANDLE
+    engine:     maybe *IXAudio2
+    master:     maybe *IXAudio2MasteringVoice
+    hasInitCOM: bool     // This backend owns a reference on the apartment of the creating thread.
 }
 
-impl XAudio2DriverNative
+internal impl IBackend for XAudio2Backend
 {
-    // Create the xaudio2 engine
-    mtd createXAudio2(initCOM: bool = true) fail
+    mtd impl create() fail
     {
-        Swag.assert(not .xAudio2)
+        Swag.assert(not .engine)
+        defer #fail .destroy()
 
-        var result: HRESULT
-        defer #fail .destroyXAudio2()
-
-        if initCOM
+        let apartment = CoInitializeEx(null, COINIT_MULTITHREADED)
+        if not comApartmentIsUsable(apartment)
         {
-            result = CoInitializeEx(null, COINIT_MULTITHREADED)
-            if not comApartmentIsUsable(result)
-            {
-                fail SystemError{"failed to initialize COM", errorID: hresultErrorId(result)}
-            }
-
-            .hasInitCOM = comOwnsInitialization(result)
+            try checkXAudio2(apartment, "cannot initialize COM")
         }
 
-        result = XAudio2Create(ref .xAudio2, 0)
-        if result != S_OK
-        {
-            fail SystemError{"cannot create xaudio2 device", errorID: hresultErrorId(result)}
-        }
-
-        let safeXAudio2 = unwrap .xAudio2
-
-        let createMasteringVoice = safeXAudio2.vtbl.createMasteringVoice
-        result = createMasteringVoice(safeXAudio2, ref .masteringVoice)
-        if result != S_OK
-        {
-            fail SystemError{"cannot create xaudio2 mastering voice", errorID: hresultErrorId(result)}
-        }
-
-        let safeMasteringVoice = unwrap .masteringVoice
+        .hasInitCOM = comOwnsInitialization(apartment)
+        try checkXAudio2(XAudio2Create(ref .engine, 0), "cannot create XAudio2 engine")
+        let engine = unwrap .engine
+        try checkXAudio2(engine.vtbl.createMasteringVoice(engine, ref .master), "cannot open XAudio2 output device")
 
         var debug: XAUDIO2_DEBUG_CONFIGURATION
         debug.traceMask = XAUDIO2_LOG_ERRORS | XAUDIO2_LOG_WARNINGS
-
-        // debug.breakMask = XAUDIO2_LOG_ERRORS | XAUDIO2_LOG_WARNINGS
-        safeXAudio2.vtbl.setDebugConfiguration(safeXAudio2, ref debug, null)
-
-        let getChannelMask = safeMasteringVoice.vtbl.getChannelMask
-        result = getChannelMask(safeMasteringVoice, ref .speakerMask)
-        if result != S_OK
-        {
-            fail SystemError{"cannot get xaudio2 channel mask", errorID: hresultErrorId(result)}
-        }
-
-        X3DAudioInitialize(.speakerMask, X3DAUDIO_SPEED_OF_SOUND, .x3DInstance)
+        engine.vtbl.setDebugConfiguration(engine, ref debug, null)
 
         // Context for xaudio2 threads: the application's settings, with scratch and error
         // storage of its own instead of the creating thread's.
@@ -111,34 +84,19 @@ impl XAudio2DriverNative
         }
     }
 
-    // Destroys the xaudio2 engine
-    // Synchronously stops the xaudio2 processing thread: after this returns, no
-    // mixer pass runs and no voice callback can fire.
-    mtd stopEngineXAudio2()
+    mtd impl destroy()
     {
-        if .xAudio2
+        if .master
         {
-            let stopEngine  = .xAudio2.vtbl.stopEngine
-            let safeXAudio2 = .xAudio2
-            stopEngine(safeXAudio2)
-        }
-    }
-
-    mtd destroyXAudio2()
-    {
-        if .masteringVoice
-        {
-            let safeMasteringVoice = .masteringVoice
-            safeMasteringVoice.vtbl.destroyVoice(cast(*IXAudio2Voice, cast(*void, safeMasteringVoice)))
-            .masteringVoice = null
+            let master = .masterVoice()
+            master.vtbl.destroyVoice(master)
+            .master = null
         }
 
-        if .xAudio2
+        if .engine
         {
-            let safeXAudio2 = .xAudio2
-            let release     = safeXAudio2.vtbl.release
-            discard release(safeXAudio2)
-            .xAudio2 = null
+            discard .engine.vtbl.release(.engine)
+            .engine = null
 
             // No callback can run any more.
             g_ThreadCxt.tempAllocator.release()
@@ -151,36 +109,222 @@ impl XAudio2DriverNative
             .hasInitCOM = false
         }
     }
-}
 
-impl XAudio2DriverNative
-{
-    mtd setOutputVolumeXAudio2(volume: f32) fail
+    mtd impl stopEngine()
     {
-        if not .masteringVoice
+        if .engine
         {
-            return
-        }
-
-        let safeMasteringVoice = .masteringVoice
-        let setVolume = safeMasteringVoice.vtbl.setVolume
-        let hr        = setVolume(cast(*IXAudio2Voice, cast(*void, safeMasteringVoice)), volume, 0)
-        if hr != S_OK
-        {
-            fail SystemError{"setOutputVolume", errorID: hresultErrorId(hr)}
+            .engine.vtbl.stopEngine(.engine)
         }
     }
 
-    mtd outputVolumeXAudio2()->f32
+    // Every XAudio2 voice starts with the table of IXAudio2Voice.
+    private mtd masterVoice()->*IXAudio2Voice => cast(*IXAudio2Voice, cast(*void, unwrap .master))
+
+    mtd impl setOutputVolume(volume: f32) fail
     {
-        if not .masteringVoice
+        let master = .masterVoice()
+        try checkXAudio2(master.vtbl.setVolume(master, volume, 0), "cannot set XAudio2 output volume")
+    }
+
+    mtd impl outputVolume()->f32 => .volume(cast(*void, unwrap .master))
+
+    mtd impl outputChannels()->u32
+    {
+        let master = .masterVoice()
+        var details: XAUDIO2_VOICE_DETAILS
+        master.vtbl.getVoiceDetails(master, ref details)
+        return details.inputChannels
+    }
+
+    mtd impl createVoice(voice: *Voice) fail
+    {
+        let file = unwrap voice.file
+
+        var wfx: XAudio2.WAVEFORMATEXTENSIBLE
+        wfx.format.nChannels      = cast(u16, file.channelCount)
+        wfx.format.nSamplesPerSec = file.sampleRate
+        wfx.format.wBitsPerSample = cast(u16, file.bitsPerSample)
+        wfx.format.wFormatTag     = FORMAT_EXTENSIBLE
+        wfx.format.cbSize         = #sizeof(XAudio2.WAVEFORMATEXTENSIBLE) - #sizeof(XAudio2.WAVEFORMATEX)
+        wfx.dwChannelMask         = file.waveSpeakerMask
+
+        switch file.encoding
         {
-            return 0
+        case .Pcm8, .Pcm16, .Pcm24, .Pcm32:
+            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatPcm)
+            voice.requestedEncoding = file.encoding
+
+        case .Float32:
+            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatIeeeFloat)
+            voice.requestedEncoding = file.encoding
+
+        default:
+            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatPcm)
+            wfx.format.wBitsPerSample = 16
+            voice.requestedEncoding   = .Pcm16
         }
 
+        wfx.format.nBlockAlign          = cast(u16, (wfx.format.nChannels * (wfx.format.wBitsPerSample / 8)))
+        wfx.format.nAvgBytesPerSec      = wfx.format.nBlockAlign * wfx.format.nSamplesPerSec
+        wfx.samples.wValidBitsPerSample = wfx.format.wBitsPerSample
+
+        let flags  = voice.createFlags.has(.PitchControl) ? 0_u32 : XAUDIO2_VOICE_NOPITCH
+        let engine = unwrap .engine
+        var handle: maybe *IXAudio2SourceVoice
+        try checkXAudio2(engine.vtbl.createSourceVoice(engine,
+                                                       ref handle,
+                                                       cast(*const XAudio2.WAVEFORMATEX, ref wfx.format),
+                                                       flags,
+                                                       XAUDIO2_DEFAULT_FREQ_RATIO,
+                                                       ref g_Cb,
+                                                       null,
+                                                       null),
+                         "cannot create XAudio2 source voice")
+        voice.handle = cast(maybe *void, handle)
+    }
+
+    mtd impl destroyVoice(voice: *Voice) { destroyHandle(unwrap voice.handle) }
+
+    mtd impl feedVoice(voice: *Voice)->bool fail
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        var state: XAUDIO2_VOICE_STATE
+        handle.vtbl.getState(handle, ref state, 0)
+        while state.buffersQueued < Voice.NumDecodedBuffers - 1
+        {
+            let {buffer: data, size} = try voice.readBuffer()
+            if not size
+            {
+                break
+            }
+
+            let buffer = makeXAudio2Buffer(cast(*const BYTE, unwrap data), cast(u32, size), voice)
+            try checkXAudio2(handle.vtbl.submitSourceBuffer(handle, ref buffer, null), "cannot submit XAudio2 source buffer")
+            handle.vtbl.getState(handle, ref state, 0)
+        }
+
+        return state.buffersQueued != 0
+    }
+
+    mtd impl startVoice(voice: *Voice, batchId: u32) fail
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        try checkXAudio2(handle.vtbl.start(handle, 0, batchId), "cannot start XAudio2 voice")
+    }
+
+    mtd impl stopVoice(voice: *Voice, batchId: u32) fail
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        try checkXAudio2(handle.vtbl.stop(handle, 0, batchId), "cannot pause XAudio2 voice")
+    }
+
+    mtd impl flushVoice(voice: *Voice) fail
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        try checkXAudio2(handle.vtbl.flushSourceBuffers(handle), "cannot flush XAudio2 voice")
+    }
+
+    mtd impl playedFrames(voice: *Voice)->u64
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        var state: XAUDIO2_VOICE_STATE
+        handle.vtbl.getState(handle, ref state, 0)
+        return state.samplesPlayed
+    }
+
+    mtd impl setFrequencyRatio(voice: *Voice, ratio: f32, batchId: u32) fail
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        try checkXAudio2(handle.vtbl.setFrequencyRatio(handle, ratio, batchId), "cannot set XAudio2 voice frequency ratio")
+    }
+
+    mtd impl frequencyRatio(voice: *Voice)->f32
+    {
+        let handle = cast(*IXAudio2SourceVoice, unwrap voice.handle)
+        var ratio: f32
+        handle.vtbl.getFrequencyRatio(handle, ref ratio)
+        return ratio
+    }
+
+    mtd impl setRouting(voice: *Voice, buses: [..] const (*Bus)) fail
+    {
+        var descriptors: [16] XAUDIO2_SEND_DESCRIPTOR
+        for i in buses.count
+        {
+            descriptors[i].pOutputVoice = cast(*IXAudio2Voice, unwrap buses[i].handle)
+        }
+
+        var sends: XAUDIO2_VOICE_SENDS
+        sends.sendCount = cast(UINT32, buses.count)
+        sends.pSends    = ref descriptors
+        let handle = cast(*IXAudio2Voice, unwrap voice.handle)
+        try checkXAudio2(handle.vtbl.setOutputVoices(handle, buses.count ? ref sends : null), "cannot route XAudio2 voice")
+    }
+
+    mtd impl setPan(voice: *Voice, pan: f32, batchId: u32) fail
+    {
+        let channels = voice.file!.numChannels()
+        let matrix   = try voicePanMatrix(channels, pan)
+        let handle   = cast(*IXAudio2Voice, unwrap voice.handle)
+        for bus in voice.route()
+        {
+            let destination = cast(*IXAudio2Voice, unwrap bus.handle)
+            try checkXAudio2(handle.vtbl.setOutputMatrix(handle, destination, channels, bus.channelCount, ref matrix[0], batchId), "cannot set XAudio2 voice pan")
+        }
+
+        if not voice.routingBusCount
+        {
+            try checkXAudio2(handle.vtbl.setOutputMatrix(handle, .masterVoice(), channels, .outputChannels(), ref matrix[0], batchId), "cannot set XAudio2 voice pan")
+        }
+    }
+
+    mtd impl createBus(bus: *Bus, channelCount: u32, parent: maybe *Bus) fail
+    {
+        var descriptor: XAUDIO2_SEND_DESCRIPTOR
+        var sends:      XAUDIO2_VOICE_SENDS
+        var route:      maybe *XAUDIO2_VOICE_SENDS
+        if parent
+        {
+            descriptor.pOutputVoice = cast(*IXAudio2Voice, unwrap parent.handle)
+            sends.sendCount         = 1
+            sends.pSends            = ref descriptor
+            route                   = ref sends
+        }
+
+        let engine = unwrap .engine
+        var handle: maybe *IXAudio2SubmixVoice
+        try checkXAudio2(engine.vtbl.createSubmixVoice(engine,
+                                                       ref handle,
+                                                       channelCount,
+                                                       44100,
+                                                       XAUDIO2_VOICE_USEFILTER,
+                                                       audioBusProcessingStage(parent),
+                                                       route,
+                                                       null),
+                         "cannot create XAudio2 submix")
+        bus.handle = cast(maybe *void, handle)
+    }
+
+    mtd impl destroyBus(bus: *Bus) { destroyHandle(unwrap bus.handle) }
+
+    private func destroyHandle(handle: *void)
+    {
+        let voice = cast(*IXAudio2Voice, handle)
+        voice.vtbl.destroyVoice(voice)
+    }
+
+    mtd impl setVolume(handle: *void, volume: f32, batchId: u32) fail
+    {
+        let voice = cast(*IXAudio2Voice, handle)
+        try checkXAudio2(voice.vtbl.setVolume(voice, volume, batchId), "cannot set XAudio2 volume")
+    }
+
+    mtd impl volume(handle: *void)->f32
+    {
+        let voice = cast(*IXAudio2Voice, handle)
         var volume: f32
-        let safeMasteringVoice = .masteringVoice
-        safeMasteringVoice.vtbl.getVolume(cast(*IXAudio2Voice, cast(*void, safeMasteringVoice)), ref volume)
+        voice.vtbl.getVolume(voice, ref volume)
         return volume
     }
 }
@@ -214,20 +358,14 @@ internal
         func onBufferEnd(_: *IXAudio2VoiceCallback, pBufferContext: maybe *void)
         {
             let voice = cast(maybe *Voice, pBufferContext)
-            if not voice
-            {
-                return
-            }
-
-            let safeVoice = voice
-            if safeVoice.hasState(.PendingDestroy)
+            if not voice or voice.hasState(.PendingDestroy)
             {
                 return
             }
 
             enterXAudio2CallbackContext()
 
-            g_Driver.updateVoice(safeVoice, .UpdateBuffers)
+            g_Driver.updateVoice(voice, .UpdateBuffers)
         }
     }
 }
@@ -242,444 +380,4 @@ internal
     g_Cbi.onBufferEnd                = ref onBufferEnd
     g_Cbi.onLoopEnd                  = ref onLoopEnd
     g_Cbi.onVoiceError               = ref onVoiceError
-}
-
-impl Voice
-{
-    func createXAudio2(voice: *Voice, createFlags = VoiceCreateFlags.Default) fail
-    {
-        Swag.assert(g_Driver.xAudio2.xAudio2 != null, "driver should be created first")
-
-        let file = unwrap voice.file
-
-        var wfx: XAudio2.WAVEFORMATEXTENSIBLE
-        wfx.format.nChannels      = cast(u16, file.channelCount)
-        wfx.format.nSamplesPerSec = file.sampleRate
-        wfx.format.wBitsPerSample = cast(u16, file.bitsPerSample)
-        wfx.format.wFormatTag     = FORMAT_EXTENSIBLE
-        wfx.format.cbSize         = #sizeof(XAudio2.WAVEFORMATEXTENSIBLE) - #sizeof(XAudio2.WAVEFORMATEX)
-        wfx.dwChannelMask         = file.waveSpeakerMask
-
-        switch file.encoding
-        {
-        case .Pcm8, .Pcm16, .Pcm24, .Pcm32:
-            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatPcm)
-            voice.requestedEncoding = file.encoding
-
-        case .Float32:
-            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatIeeeFloat)
-            voice.requestedEncoding = file.encoding
-
-        default:
-            Wav.copySubformat(ref wfx.subFormat, Wav.SubformatPcm)
-            wfx.format.wBitsPerSample = 16
-            voice.requestedEncoding   = .Pcm16
-        }
-
-        wfx.format.nBlockAlign          = cast(u16, (wfx.format.nChannels * (wfx.format.wBitsPerSample / 8)))
-        wfx.format.nAvgBytesPerSec      = wfx.format.nBlockAlign * wfx.format.nSamplesPerSec
-        wfx.samples.wValidBitsPerSample = wfx.format.wBitsPerSample
-
-        var flags: DWORD
-        if not createFlags.has(.PitchControl)
-        {
-            flags |= XAUDIO2_VOICE_NOPITCH
-        }
-
-        var handle: maybe *IXAudio2SourceVoice
-        let safeXAudio2       = unwrap g_Driver.xAudio2.xAudio2
-        let createSourceVoice = safeXAudio2.vtbl.createSourceVoice
-        let hr = createSourceVoice(safeXAudio2,
-                                   ref handle,
-                                   cast(*const XAudio2.WAVEFORMATEX, ref wfx.format),
-                                   flags,
-                                   XAUDIO2_DEFAULT_FREQ_RATIO,
-                                   ref g_Cb,
-                                   null,
-                                   null)
-        if hr != S_OK
-        {
-            fail SystemError{"createSourceVoice", errorID: hresultErrorId(hr)}
-        }
-
-        voice.handle = cast(maybe *void, handle)
-    }
-
-    mtd destroyXAudio2()
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SourceVoice, safeHandle)
-        handle.vtbl.destroyVoice(cast(*IXAudio2Voice, cast(*void, handle)))
-        .handle = null
-    }
-
-    mtd updateXAudio2()->bool fail
-    {
-        if not .handle
-        {
-            return false
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SourceVoice, safeHandle)
-        var voiceState: XAUDIO2_VOICE_STATE
-        let getState   = handle.vtbl.getState
-        getState(handle, ref voiceState, 0)
-        while voiceState.buffersQueued < NumDecodedBuffers - 1
-        {
-            let {buffer: ptrBuffer, size: sizeBuffer} = try .readBuffer()
-            if not sizeBuffer
-            {
-                break
-            }
-
-            let safePtrBuffer      = unwrap ptrBuffer
-            let buffer             = makeXAudio2Buffer(cast(*const BYTE, safePtrBuffer), cast(u32, sizeBuffer), me)
-            let submitSourceBuffer = handle.vtbl.submitSourceBuffer
-            let hr                 = submitSourceBuffer(handle, ref buffer, null)
-            if hr != S_OK
-            {
-                fail SystemError{"submitSourceBuffer", errorID: hresultErrorId(hr)}
-            }
-
-            getState(handle, ref voiceState, 0)
-        }
-
-        return voiceState.buffersQueued != 0
-    }
-
-    mtd playXAudio2(batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SourceVoice, safeHandle)
-        let start      = handle.vtbl.start
-        let hr         = start(handle, 0, batchId)
-        if hr != S_OK
-        {
-            fail SystemError{"start", errorID: hresultErrorId(hr)}
-        }
-    }
-
-    mtd stopXAudio2(batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SourceVoice, safeHandle)
-        let stop       = handle.vtbl.stop
-        let hr         = stop(handle, 0, batchId)
-        if hr != S_OK
-        {
-            fail SystemError{"stop", errorID: hresultErrorId(hr)}
-        }
-    }
-
-    mtd resetXAudio2() fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let handle = cast(*IXAudio2SourceVoice, .handle)
-        let hr     = handle.vtbl.flushSourceBuffers(handle)
-        if hr != S_OK
-        {
-            fail SystemError{"cannot flush XAudio2 source buffers", errorID: hresultErrorId(hr)}
-        }
-    }
-
-    mtd playedFramesXAudio2()->u64
-    {
-        if not .handle
-        {
-            return 0
-        }
-
-        let handle = cast(*IXAudio2SourceVoice, .handle)
-        var voiceState: XAUDIO2_VOICE_STATE
-        handle.vtbl.getState(handle, ref voiceState, 0)
-        return voiceState.samplesPlayed
-    }
-}
-
-internal impl Voice
-{
-    mtd validatePanMasterXAudio2() fail
-    {
-        let destination = cast(*IXAudio2Voice, cast(*void, unwrap g_Driver.xAudio2.masteringVoice))
-        var details: XAUDIO2_VOICE_DETAILS
-        destination.vtbl.getVoiceDetails(destination, ref details)
-        if details.inputChannels != 2
-        {
-            fail BadParameterError{"stereo pan requires a stereo output route"}
-        }
-    }
-
-    mtd setPanXAudio2(pan: f32, batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        if pan == 0 and .panValue == 0
-        {
-            return
-        }
-
-        let file = unwrap .file
-        let sourceChannels = file.numChannels()
-        if sourceChannels == 0 or sourceChannels > 2
-        {
-            fail BadParameterError{"stereo pan supports mono and stereo sources"}
-        }
-
-        let matrix = try voicePanMatrix(sourceChannels, pan)
-
-        let source = cast(*IXAudio2SourceVoice, .handle)
-        if .routingBusCount
-        {
-            for i in .routingBusCount
-            {
-                let bus         = unwrap .routingBuses[i]
-                let destination = cast(*IXAudio2Voice, unwrap bus.handle)
-                let setMatrix   = source.vtbl.setOutputMatrix
-                let hr          = setMatrix(cast(*IXAudio2Voice, cast(*void, source)), destination, sourceChannels, bus.channelCount, ref matrix[0], batchId)
-                if hr != S_OK
-                {
-                    fail SystemError{"setOutputMatrix", errorID: hresultErrorId(hr)}
-                }
-            }
-        }
-        else
-        {
-            let destination = cast(*IXAudio2Voice, cast(*void, unwrap g_Driver.xAudio2.masteringVoice))
-            var details: XAUDIO2_VOICE_DETAILS
-            destination.vtbl.getVoiceDetails(destination, ref details)
-            let setMatrix = source.vtbl.setOutputMatrix
-            let hr        = setMatrix(cast(*IXAudio2Voice, cast(*void, source)), destination, sourceChannels, details.inputChannels, ref matrix[0], batchId)
-            if hr != S_OK
-            {
-                fail SystemError{"setOutputMatrix", errorID: hresultErrorId(hr)}
-            }
-        }
-    }
-
-    // Sets this voice's XAudio2 gain as a linear value from `0` through `1`.
-    mtd setVolumeXAudio2(volume: f32, batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SourceVoice, safeHandle)
-        let v          = Math.clamp(volume, 0, 1)
-        let setVolume  = handle.vtbl.setVolume
-        let hr         = setVolume(cast(*IXAudio2Voice, cast(*void, handle)), v, batchId)
-        if hr != S_OK
-        {
-            fail SystemError{"setVolume", errorID: hresultErrorId(hr)}
-        }
-    }
-
-    // Returns this voice's current XAudio2 linear gain.
-    mtd volumeXAudio2()->f32 fail
-    {
-        if not .handle
-        {
-            return 0
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SourceVoice, safeHandle)
-        var volume: f32
-        handle.vtbl.getVolume(cast(*IXAudio2Voice, cast(*void, handle)), ref volume)
-        return volume
-    }
-
-    // Sets this voice's XAudio2 playback frequency ratio.
-    //
-    // The voice must have been created with
-    // [[Audio.VoiceCreateFlags.PitchControl]]. Prefer
-    // [[Audio.Voice.setFrequencyRatio]] in backend-independent code.
-    mtd setFrequencyRatioXAudio2(ratio: f32, batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle        = .handle
-        let handle            = cast(*IXAudio2SourceVoice, safeHandle)
-        let setFrequencyRatio = handle.vtbl.setFrequencyRatio
-        let hr                = setFrequencyRatio(handle, ratio, batchId)
-        if hr != S_OK
-        {
-            fail SystemError{"setFrequencyRatio", errorID: hresultErrorId(hr)}
-        }
-    }
-
-    // Returns this voice's XAudio2 playback frequency ratio.
-    mtd frequencyRatioXAudio2()->f32 fail
-    {
-        if not .handle
-        {
-            return 0
-        }
-
-        let handle = cast(*IXAudio2SourceVoice, .handle)
-        var ratio: f32
-        handle.vtbl.getFrequencyRatio(handle, ref ratio)
-        return ratio
-    }
-
-    // Replaces this voice's XAudio2 output buses.
-    //
-    // An empty slice routes to the mastering voice. Prefer
-    // [[Audio.Voice.setRouting]] in backend-independent code.
-    mtd setRoutingXAudio2(buses: [..] const (*Bus)) fail
-    {
-        const MaxBus = 16
-        var sfxSend:      [MaxBus] XAUDIO2_SEND_DESCRIPTOR
-        var sfxSendList:  XAUDIO2_VOICE_SENDS
-        var pSFXSEndList: maybe *XAUDIO2_VOICE_SENDS
-
-        let count = buses.count
-        if count > MaxBus
-        {
-            fail SystemError{"too many buses", errorID: count}
-        }
-
-        if count
-        {
-            for i in count
-            {
-                let bus = buses[i]
-                let safeBusHandle = unwrap bus.handle
-                sfxSend[i].pOutputVoice = cast(*IXAudio2Voice, cast(*void, safeBusHandle))
-            }
-
-            sfxSendList.sendCount = cast(UINT32, count)
-            sfxSendList.pSends    = ref sfxSend
-            pSFXSEndList          = ref sfxSendList
-        }
-
-        let safeHandle      = unwrap .handle
-        let handle          = cast(*IXAudio2SourceVoice, safeHandle)
-        let setOutputVoices = handle.vtbl.setOutputVoices
-        let hr              = setOutputVoices(cast(*IXAudio2Voice, cast(*void, handle)), pSFXSEndList)
-        if hr != S_OK
-        {
-            fail SystemError{"setOutputVoices", errorID: hresultErrorId(hr)}
-        }
-    }
-}
-
-impl Bus
-{
-    func createXAudio2(bus: *Bus, numChannels: u32, parent: maybe *Bus = null) fail
-    {
-        var sfxSend:      XAUDIO2_SEND_DESCRIPTOR
-        var sfxSendList:  XAUDIO2_VOICE_SENDS
-        var pSFXSEndList: maybe *XAUDIO2_VOICE_SENDS
-
-        if parent
-        {
-            if not parent.handle
-            {
-                fail BadParameterError{"parent bus invalid"}
-            }
-
-            let safeParentHandle = parent.handle
-            sfxSend.pOutputVoice  = cast(*IXAudio2Voice, cast(*void, safeParentHandle))
-            sfxSendList.sendCount = 1
-            sfxSendList.pSends    = ref sfxSend
-            pSFXSEndList          = ref sfxSendList
-        }
-
-        var handle: maybe *IXAudio2SubmixVoice
-        let safeXAudio2       = unwrap g_Driver.xAudio2.xAudio2
-        let createSubmixVoice = safeXAudio2.vtbl.createSubmixVoice
-        let stage             = audioBusProcessingStage(parent)
-        let hr                = createSubmixVoice(safeXAudio2,
-                                                  ref handle,
-                                                  numChannels,
-                                                  44100,
-                                                  XAUDIO2_VOICE_USEFILTER,
-                                                  stage,
-                                                  pSFXSEndList,
-                                                  null)
-        if hr != S_OK
-        {
-            fail SystemError{"createSubmixVoice", errorID: hresultErrorId(hr)}
-        }
-
-        bus.handle = cast(maybe *void, handle)
-    }
-
-    mtd destroyXAudio2()
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SubmixVoice, safeHandle)
-        handle.vtbl.destroyVoice(cast(*IXAudio2Voice, cast(*void, handle)))
-        .handle = null
-    }
-}
-
-internal impl Bus
-{
-    // Sets this XAudio2 submix gain as a linear value from `0` through `1`.
-    mtd setVolumeXAudio2(volume: f32, batchId: u32 = 0) fail
-    {
-        if not .handle
-        {
-            return
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SubmixVoice, safeHandle)
-        let v          = Math.clamp(volume, 0, 1)
-        let setVolume  = handle.vtbl.setVolume
-        let hr         = setVolume(cast(*IXAudio2Voice, cast(*void, handle)), v, batchId)
-        if hr != S_OK
-        {
-            fail SystemError{"setVolume", errorID: hresultErrorId(hr)}
-        }
-    }
-
-    // Returns this XAudio2 submix's current linear gain.
-    mtd volumeXAudio2()->f32 fail
-    {
-        if not .handle
-        {
-            return 0
-        }
-
-        let safeHandle = .handle
-        let handle     = cast(*IXAudio2SubmixVoice, safeHandle)
-        var volume: f32
-        handle.vtbl.getVolume(cast(*IXAudio2Voice, cast(*void, handle)), ref volume)
-        return volume
-    }
 }

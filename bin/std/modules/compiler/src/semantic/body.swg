@@ -7,6 +7,7 @@ using Core
 struct UnusedName
 {
     id:    DiagnosticId     // What it is
+    unit:  u32              // Source of its declaration
     token: TokenId          // Its declaration
     name:  NameId           // Itself
 }
@@ -15,8 +16,8 @@ struct UnusedName
 struct Local
 {
     name:       NameId                       // Name
-    token:      TokenId                      // Name in the source
-    source:     u32                          // This source, as an index in [[Program.units]]
+    source:     u32                          // Source that writes the name
+    token:      TokenId                      // Name in that source
     value:      Operand                      // Where it is, or its value when it is constant
     known:      Operand                      // Value for the code that the compiler runs, when it is known but also has a place
     isParam:    bool                         // Declared by the parameter list
@@ -357,6 +358,12 @@ impl Body
     // Declares a name in the current block, unless it hides another one.
     mtd declareLocal(name: NameId, token: TokenId, value: Operand)->*Local
     {
+        return .declareLocalOf(.unit, name, token, value)
+    }
+
+    // Declares a name that the source `unit` writes, which a macro can take from its caller.
+    mtd declareLocalOf(unit: u32, name: NameId, token: TokenId, value: Operand)->*Local
+    {
         if name != 0
         {
             // Selected code can declare again a name of the block around, which cannot be used after it.
@@ -370,19 +377,19 @@ impl Body
 
                 if known.isParam
                 {
-                    .program.reportToken(.unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
+                    .program.reportToken(unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
                     known.isUsed = true
                     break
                 }
 
-                .program.reportToken(.unit, .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
+                .program.reportToken(unit, .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
                 .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                 known.isUsed = true
                 break
             }
         }
 
-        .locals.add(Local{name: name, token: token, source: .unit, value: value, isMixed: .expansion != 0})
+        .locals.add(Local{name: name, source: unit, token: token, value: value, isMixed: .expansion != 0})
         let local = .locals.backPtr()
         local.value.local = cast(u32, .locals.count)
         .placeLocal(local)
@@ -462,7 +469,7 @@ impl Body
             if .isFunction
             {
                 // An error that comes later can still hide a use.
-                .unused.add({id, local.token, local.name})
+                .unused.add({id, local.source, local.token, local.name})
                 continue
             }
 
@@ -489,7 +496,7 @@ impl Body
 
         for item in .unused
         {
-            .program.reportToken(.unit, item.id, item.token, {"sym", .program.names.get(item.name)})
+            .program.reportToken(item.unit, item.id, item.token, {"sym", .program.names.get(item.name)})
         }
     }
 

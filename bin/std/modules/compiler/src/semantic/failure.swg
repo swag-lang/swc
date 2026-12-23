@@ -995,8 +995,8 @@ private func checkNewName(body: *Body, token: TokenId)
     }
 
     program.reportToken(body.unit, .SemaErrCatchAsNamesVariable, token, {"tok", program.names.get(name)})
-    let unit = local != 0 ? body.unit : program.symbols[symbol].unit
-    if unit == body.unit
+    let unit = local != 0 ? body.locals[local - 1].source : program.symbols[symbol].unit
+    if local != 0 or unit == body.unit
     {
         let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
         program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})

@@ -700,6 +700,7 @@ func describeCallee(body: *Body, target: Operand, node: NodeId)->u32
     // The messages name the variable that holds the value.
     let isName = tree.kindOf(named) == .Identifier
     let local  = isName and named == node ? body.findLocal(body.nameOf(named)) : 0_u32
+    let isNear = local != 0 and body.locals[local - 1].source == body.unit
     var info   = FunctionInfo{
         kind: .Prototype,
         signatureState: .Done,
@@ -717,7 +718,7 @@ func describeCallee(body: *Body, target: Operand, node: NodeId)->u32
         kind: .Function,
         state: .Done,
         name: isName ? body.nameOf(named) : program.names.intern("func"),
-        token: local != 0 ? body.locals[local - 1].token : tree.node(named).token,
+        token: isNear ? body.locals[local - 1].token : tree.node(named).token,
         unit: body.unit,
         node: node,
         parent: body.parent})

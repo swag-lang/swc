@@ -17,6 +17,8 @@ func inner(k: s32, loc = #callerlocation) { Swag.require(k == 2, "text of it", l
 }
 #test { Swag.print("other\\n") }
 #test { inner(1) }
+func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
+#test { bare(2); bare(1) }
 """
 
 // A check that does not hold leaves its test running, which fails at its end. An assertion ends it. Both say the
@@ -36,7 +38,8 @@ func inner(k: s32, loc = #callerlocation) { Swag.require(k == 2, "text of it", l
             "event=fail executed=1 failed=1 name=t.swg:4\n",
             "other\n[swag.test] event=pass executed=2 failed=1 name=t.swg:13\n",
             "\nt.swg:14:9-14: error[sema_err_assert_failed]: assertion does not hold: text of it\n",
-            "1 passed, 2 did not pass"]
+            "\nt.swg:16:18-22: error[sema_err_assert_failed]: assertion does not hold\n",
+            "1 passed, 3 did not pass"]
         {
             // An interpreter cannot come back to a `catchPanic`, and leaves this test to the other engine.
             Swag.require(engine == "interpreter" and Utf8.contains(cast([..] const u8, expected), "caught") or Utf8.contains(bytes, expected), actual.toString())

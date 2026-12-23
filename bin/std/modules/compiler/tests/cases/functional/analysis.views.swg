@@ -610,3 +610,42 @@ private func expectReleases(body: string, ids: [..] const DiagnosticId, caller =
                         give(p)
                     }""", [])
 }
+
+// The note about a name that the caller of a macro writes is in the source of the caller, not of the macro.
+#test
+{
+    let bag  = SourceFile.fromText("bag.swg", """struct Item { a, b, c: s64 }
+                                                struct Bag { items: [2] Item }
+                                                impl Bag
+                                                {
+                                                    #[Swag.Macro]
+                                                    mtd const opVisit!{ptr: bool}(stmt: #code(var item: Item))
+                                                    {
+                                                        discard ptr
+                                                        for i in 2 { #inject(stmt, item = .items[i]) }
+                                                    }
+                                                }""")
+    let user = SourceFile.fromText("user.swg", """func get(bag: *const Bag)->s64
+                                                  {
+                                                      var kept: maybe *const s64
+                                                      for element in bag { kept = ref element.b }
+                                                      return kept ? deref kept : 0
+                                                  }
+                                                  #main { var bag: Bag; discard get(ref bag) }""")
+    var one, two: SyntaxUnit
+    one.parse(ref bag)
+    two.parse(ref user)
+    let program = lowerSources([LoweringSource{ref bag, ref one}, LoweringSource{ref user, ref two}])
+    Swag.require(program.errorCount == 1)
+    Swag.require(one.diagnostics.items.count == 0)
+    Swag.require(two.diagnostics.items[0].id == .SanityErrBorrowScopeEscape)
+    let text  = user.text()
+    var shown = 0
+    for ref item in two.diagnostics.items where item.id == .SemaNoteBorrowSourceDeclaredHere
+    {
+        Swag.require(text[item.start to item.start + 6] == "element")
+        shown += 1
+    }
+
+    Swag.require(shown == 1)
+}

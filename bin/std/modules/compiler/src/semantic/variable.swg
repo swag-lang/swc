@@ -353,21 +353,19 @@ func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, pla
 {
     if token != NoToken
     {
-        declareNamed(body, body.program.nameOf(body.unit, token), token, value, flags, place, node)
+        declareNamed(body, body.unit, body.program.nameOf(body.unit, token), token, value, flags, place, node)
     }
 }
 
-// Declares the variable `name`, whose token can belong to another source, `unit`.
-func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0, unit: u32 = NoValue)
+// Declares the variable `name`, which the source `unit` writes.
+func declareNamed(body: *Body, unit: u32, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
 {
     let program = body.program
     let type    = value.type
     let isLet   = flags & NodeFlag.VarLet != 0
     if value.isError()
     {
-        let local = body.declareLocal(name, token, value)
-        local.source = unit == NoValue ? body.unit : unit
-        local.isUsed = true
+        body.declareLocalOf(unit, name, token, value).isUsed = true
         return
     }
 
@@ -388,7 +386,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
        not (body.lendsLets and holdsArray(program, type))
     {
         var held = known
-        body.declareLocal(name, token, held).source = unit == NoValue ? body.unit : unit
+        discard body.declareLocalOf(unit, name, token, held)
         return
     }
 
@@ -432,8 +430,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
                  ? body.findLocal(body.nameOf(node))
                  : 0
     let isOfConstant = source != 0 and body.locals[source - 1].known.isKnown()
-    let local        = body.declareLocal(name, token, held)
-    local.source     = unit == NoValue ? body.unit : unit
+    let local        = body.declareLocalOf(unit, name, token, held)
     local.known      = known
     local.isConstant = isOfConstant
     if isLet and body.referred.isKnown() and value.kind == .Value and value.first == body.referredFrom
@@ -1077,12 +1074,13 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     let name  = program.names.get(id)
     let local = id != 0 ? body.findLocal(id) : 0_u32
     var token = local != 0 ? body.locals[local - 1].token : NoToken
+    let unit  = local != 0 ? body.locals[local - 1].source : body.unit
     if target.flags & .Let and not (target.flags & .Temporary)
     {
         body.report(.SemaErrAssignToLet, node, {"sym", name})
         if token != NoToken
         {
-            program.reportToken(body.unit, .SemaNoteLetVariableDeclaredHere, token, {"sym", name})
+            program.reportToken(unit, .SemaNoteLetVariableDeclaredHere, token, {"sym", name})
         }
 
         return Operand.error()
@@ -1102,7 +1100,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
                 : token
         if token != NoToken
         {
-            program.reportToken(body.unit, .SemaNoteConstantDeclaredHere, token, {"sym", name})
+            program.reportToken(unit, .SemaNoteConstantDeclaredHere, token, {"sym", name})
         }
 
         return Operand.error()

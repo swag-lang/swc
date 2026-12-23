@@ -388,7 +388,8 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
             continue
         }
 
-        declareNamed(body, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i], binder != 0 ? body.expansions[code.site.expansion].unit : body.unit)
+        let unit = binder != 0 ? body.expansions[code.site.expansion].unit : body.unit
+        declareNamed(body, unit, name, binder != 0 ? binder : names[i], given[i], flags, Operand.nothing(), values[i])
         if binder == 0 and body.locals.count > count
         {
             body.locals.backPtr().isUsed = true
@@ -1221,6 +1222,7 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
     let isMacro = id == .SemaErrLocalFunctionExpansionParameter
     let info    = deref body.program.function(body.function)
     let token   = local.token
+    let unit    = local.source
     body.report((info.canCapture or local.isCapture) and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
     if not isMacro and token != NoToken
     {
@@ -1229,7 +1231,7 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
             noteFunction(body, info)
         }
 
-        body.program.reportToken(body.unit, .SemaNoteCaptureSourceDeclaredHere, token, {"sym", name})
+        body.program.reportToken(unit, .SemaNoteCaptureSourceDeclaredHere, token, {"sym", name})
     }
 
     return Operand.error()

@@ -334,7 +334,7 @@ func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, kind: Message
     let mark    = body.defers.count
     let type    = program.types.withFlags(Native.String, .Maybe)
     let isCheck = kind == .Check
-    var message = Operand.constant(Native.Null, 0)
+    var message = convert(body, Operand.constant(Native.Null, 0), type, node)
     if given.text != 0
     {
         message = convert(body, evaluateValue(body, given.text, Native.String), type, given.text)

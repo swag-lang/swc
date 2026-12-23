@@ -181,7 +181,6 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let type = value.type
     let kind = program.types.storageKind(type)
-    let name = program.typeName(type)
     let word = program.tokenText(body.unit, body.tree().node(node).token)
     switch operator
     {
@@ -189,12 +188,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         let record = body.typeOf(type)
         if record.kind != .Pointer and record.kind != .BlockPointer or record.element == Native.Void
         {
-            return body.reject(.SemaErrDerefOperandType, node, {"type", name})
+            return body.reject(.SemaErrDerefOperandType, node, {"type", program.typeName(type)})
         }
 
         if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
         {
-            return body.reject(.SemaErrNullableDeref, operand, {"type", name})
+            return body.reject(.SemaErrNullableDeref, operand, {"type", program.typeName(type)})
         }
 
         completeType(program, record.element)
@@ -203,12 +202,12 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .SymPlus:
         return TypeTable.isNumeric(kind)
                ? value
-               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
 
     case .SymMinus:
         if program.types.kindOf(type) == .Enum or not TypeTable.isNumeric(kind) or kind == .Rune
         {
-            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
         if TypeTable.isFloat(kind) or kind == .FloatLiteral
@@ -228,7 +227,7 @@ func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
         let isFlags = body.kindOf(type) == .Enum and program.types.enumOf(type).isFlags
         if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral and kind != .Rune
         {
-            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", program.typeName(type)})
         }
 
         if value.kind == .Constant
@@ -1578,8 +1577,8 @@ func lowerEquality(program: *Program, index: u32)
     body.builder.target.paramCount = 2
     body.builder.leave(equalValues(ref body, Operand.place(info.receiver, left), Operand.place(info.receiver, right)))
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Compares two constants kept in the module data, or gives an error when one holds an address.

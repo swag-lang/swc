@@ -568,17 +568,14 @@ impl Program
         let entry = .lookup.tryFind(key)
         if entry == null
         {
+            .symbols[id].last = id
             .lookup.add(key, id)
             return id
         }
 
-        var last = entry.value
-        while .symbols[last].next != 0
-        {
-            last = .symbols[last].next
-        }
-
-        .symbols[last].next = id
+        let first = ref .symbols[entry.value]
+        .symbols[first.last].next = id
+        first.last = id
         return id
     }
 
@@ -604,15 +601,21 @@ impl Program
     // Returns the full name of a symbol, such as `Shapes.Circle.area`.
     mtd const fullName(symbol: SymbolId)->String
     {
-        let item   = ref .symbols[symbol]
-        let parent = ref .symbols[item.parent]
-        let name   = .names.get(item.name)
-        if parent.name == 0
+        var result: String
+        .appendFullName(ref result, symbol)
+        return result
+    }
+
+    private mtd const appendFullName(result: *String, symbol: SymbolId)
+    {
+        let item = ref .symbols[symbol]
+        if .symbols[item.parent].name != 0
         {
-            return name
+            .appendFullName(result, item.parent)
+            result.append(".")
         }
 
-        return Format.toString("%.%", .fullName(item.parent).toString(), name)
+        result.append(.names.get(item.name))
     }
 
     // --------------------------------------------------------------------------------------------

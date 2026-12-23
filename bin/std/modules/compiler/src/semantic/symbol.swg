@@ -36,6 +36,7 @@ struct Symbol
     name:       NameId           // Name
     parent:     SymbolId         // Scope that holds it
     next:       SymbolId         // Next declaration of the same name in the same scope
+    last:       SymbolId         // Last one of these, for the first one alone
     unit:       u32              // Source that declares it
     node:       NodeId           // Declaration, or zero
     token:      TokenId          // Name in the source

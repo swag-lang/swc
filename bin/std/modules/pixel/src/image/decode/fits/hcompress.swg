@@ -304,7 +304,7 @@ private func interpolateHSlope(previous, center, next, detail, limit: s64)->s64
     let rising  = next - center
     let falling = center - previous
     let lower   = Math.min(Math.max(rising, falling), 0) * 4
-    let upper   = Math.max(Math.min(rising, falling), 0) * 4
+    let upper   = Math.clamp(rising, 0, falling) * 4
     if lower >= upper
     {
         return detail

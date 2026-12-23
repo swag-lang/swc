@@ -1404,8 +1404,8 @@ impl Decoder
         }
 
         var result: #returntype
-        result.x = median(candidates[0].x, candidates[1].x, candidates[2].x)
-        result.y = median(candidates[0].y, candidates[1].y, candidates[2].y)
+        result.x = Math.median(candidates[0].x, candidates[1].x, candidates[2].x)
+        result.y = Math.median(candidates[0].y, candidates[1].y, candidates[2].y)
         return result
     }
 

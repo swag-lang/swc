@@ -344,44 +344,6 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   needs a missing tool is refused by `SoundFile.load` with the name of the tool.
 - Related: std.audio.023
 
-### std.audio.031 — Play sound files that are cut short or slightly wrong
-
-- Evidence: FFmpeg plays each of these files and `SoundFile` refuses the whole file.
-  - Cut in the last page or frame: Ogg ("Ogg page runs past the end of the file", 19 files of the FATE
-    `vorbis` folder), AC-3 (`monsters_inc_*_small.ac3`), MP3 (`compl.bit`) and WAV
-    (`FLCL_Ending_My-short.wav`). Interrupted downloads and recordings look like this.
-  - ID3 tags around ADTS: `id3v1.aac`, `id3v2.aac` and `id3v2_two_tags.aac` have "no sync word".
-  - WAV headers: `divertimenti_2ch_96kHz_s24.wav` declares a RIFF size twelve bytes short, because its
-    writer did not count the `fact` chunk, and is an "invalid wav". `wrong-avg-byterate.wav` is refused
-    for a byte rate that PCM playback does not need.
-- Decision: state once, for every format, that the complete packets before a cut are played and that the
-  caller can learn the file is incomplete. Video containers already play up to the cut.
-- Next: apply the rule to Ogg and WAV, whose readers know the last complete packet or frame.
-- Done when: the files above play all their complete frames, and a file without one is still refused.
-- Related: std.audio.028
-
-### std.audio.032 — Play every link of a chained Ogg file
-
-- Evidence: `ogg-vorbis/chained-meta.ogg`, `ogg-opus/chained-meta.ogg` and `ogg-flac/chained-meta.ogg` of the
-  FATE suite hold two logical streams in sequence. `SoundFile` plays the first and reports its length
-  as the whole file, without an error: 1,323 samples for 2,518, 4,800 for 9,600 and 8,820 for 17,640.
-  Recorded internet radio is stored this way.
-- Next: continue the index over the pages that follow the last page of a stream, starting with links
-  of the same codec, rate and channel count. Expose the tags of each link.
-- Done when: the three files give FFmpeg's sample counts, seeks work in both links, and a link that
-  changes rate or channel count is reported to the caller.
-
-### std.audio.033 — Open MP3 files whose LAME padding covers a whole frame
-
-- Evidence: FATE's `gapless.mp3`, a complete file written by LAME, is refused with "sound padding consumes the
-  final packet". Its tag declares 1,984 padding samples. The reader keeps 1,455 of them after the
-  decoder delay, more than the 1,152 samples of the last frame, and `openPacketStream` rejects a
-  trailing trim longer than the last packet.
-- Next: in `src/file/mp3/mp3.swg`, drop the frames that the padding covers entirely and trim the rest from
-  the frame before.
-- Done when: `gapless.mp3` opens with FFmpeg's sample count, and a fixture covers a padding of more than one
-  frame.
-
 ### std.audio.034 — Choose which remaining audio formats to read
 
 - Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,
@@ -393,3 +355,14 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Next: decide the list, then give each chosen format its own entry with a FATE fixture.
 - Done when: every format above has an entry, a reader, or a refusal that names it.
 - Related: std.audio.020, std.audio.025, std.video.048
+
+### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file
+
+- Evidence: FATE's `diatonis_invisible_order_anfos_ac3-small.wav` states 16-bit stereo PCM, but its samples
+  are IEC 61937 bursts (sync words F872 and 4E1F) that hold AC-3 frames. `SoundFile` plays them as PCM,
+  which is loud noise; FFmpeg finds the bursts and decodes them. DTS music discs are stored the same way.
+- Next: look for two consecutive burst headers at the start of a PCM16 `data` chunk, and index their
+  payloads as AC-3 or DTS packets.
+- Done when: that file gives FFmpeg's sound, and a PCM file that holds the sync words by chance still
+  plays as PCM.
+- Related: std.audio.030

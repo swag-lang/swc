@@ -18,21 +18,46 @@ const DecoderDelay = 529_u64
 // Bytes a frame header spans, which is what the walk peeks at each frame.
 private const HeaderBytes = 4_u64
 
-// Returns where the audio starts, past any ID3v2 prologue.
-func skipMetadata(source: *ByteSource)->u64 fail
+// Returns where the audio starts, past any ID3v2 prologue at `start`. Some writers leave several.
+func skipMetadata(source: *ByteSource, start = 0_u64)->u64 fail
 {
     let fileBytes = source.size()
-    if fileBytes < 10
+    var offset    = start
+    while fileBytes - offset >= 10
     {
-        return 0
+        try source.seek(offset)
+        let tagBytes = tagSize(try source.peek(10))
+        if not tagBytes
+        {
+            break
+        }
+
+        offset += Math.min(tagBytes, fileBytes - offset)
     }
 
-    try source.seek(0)
-    let header = try source.peek(10)
-    return Math.min(audioStart(header), fileBytes)
+    return offset
 }
 
-func audioStart(header: [..] const u8)->u64
+// Returns where the audio starts in the first bytes of a file, which can be past them.
+func audioStart(bytes: [..] const u8)->u64
+{
+    var offset = 0_u64
+    while offset < bytes.count
+    {
+        let tagBytes = tagSize(bytes[offset until])
+        if not tagBytes
+        {
+            break
+        }
+
+        offset += tagBytes
+    }
+
+    return offset
+}
+
+// Returns the size of the ID3v2 tag that starts with `header`, or zero when there is none.
+private func tagSize(header: [..] const u8)->u64
 {
     if header.count < 10 or header[0] != 'I' or header[1] != 'D' or header[2] != '3'
     {
@@ -80,6 +105,7 @@ private struct EncoderInfo
     isHeaderFrame: bool     // The first frame carries the tag and decodes to silence.
     delayFrames:   u64      // Priming the encoder added and a player drops.
     paddingFrames: u64      // LAME's padding field, including the decoder synthesis delay.
+    packetCount:   u64      // Audio frames the tag declares, or zero when it does not count them.
 }
 
 // Reads the Xing or Info tag a first frame may carry, clause-free and encoder-specific.
@@ -108,6 +134,11 @@ private func readEncoderInfo(frame: [..] const u8, header: *const FrameHeader)->
     }
 
     result.isHeaderFrame = true
+    if tagOffset + 12 <= frame.count and (frame[tagOffset + 7] & 1) != 0
+    {
+        let count = frame[tagOffset + 8 until]
+        result.packetCount = Math.make32(count[0], count[1], count[2], count[3])
+    }
 
     // The LAME extension follows the tag at a fixed distance and states the priming.
     let extensionOffset = tagOffset + 120
@@ -133,12 +164,13 @@ private func readEncoderInfo(frame: [..] const u8, header: *const FrameHeader)->
 // Walks the frames of a file and records where each one starts and how long it plays.
 //
 // Only the read window of the source is held at a time, so indexing a long recording costs its
-// index and not its audio.
+// index and not its audio. `cut` tells whether the file ends inside a frame, which is left out.
 private func readFrameIndex(source: *ByteSource,
                             audioOffset: u64,
                             packets: *Array!{SoundPacket},
                             encoderInfo: *EncoderInfo,
-                            firstHeader: *FrameHeader)->u64 fail
+                            firstHeader: *FrameHeader,
+                            cut: *bool)->u64 fail
 {
     let fileBytes     = source.size()
     var byteOffset    = audioOffset
@@ -208,11 +240,8 @@ private func readFrameIndex(source: *ByteSource,
 
         if header.frameBytes > fileBytes - byteOffset
         {
-            if not skippedJunk
-            {
-                fail InvalidFormatError{"MP3 frame is truncated"}
-            }
-
+            // Bytes found while looking for a frame again can pass for a header.
+            deref cut = not skippedJunk
             break
         }
 
@@ -279,7 +308,8 @@ internal func openFile(path: string)->SoundFile fail
     var packets:     Array!{SoundPacket}
     var encoderInfo: EncoderInfo
     var firstHeader: FrameHeader
-    let totalFrames = try readFrameIndex(ref source, audioOffset, ref packets, ref encoderInfo, ref firstHeader)
+    var cut:         bool
+    let totalFrames = try readFrameIndex(ref source, audioOffset, ref packets, ref encoderInfo, ref firstHeader, ref cut)
     if not packets.count
     {
         fail InvalidFormatError{"MP3 file carries no audio frame"}
@@ -297,9 +327,13 @@ internal func openFile(path: string)->SoundFile fail
         trimFrames = 0
     }
 
+    // Some encoders count the information frame itself, so one missing frame proves nothing.
+    let incomplete = cut or encoderInfo.packetCount > packets.count + 1
+
     // LAME's end padding includes the decoder's 529-sample synthesis delay. Remove that
-    // baseline before exposing the padding that belongs to the audio stream.
-    var paddingFrames = encoderInfo.paddingFrames
+    // baseline before exposing the padding that belongs to the audio stream. A file that is cut
+    // lost its end, and the padding with it.
+    var paddingFrames = incomplete ? 0 : encoderInfo.paddingFrames
     if paddingFrames > DecoderDelay
     {
         paddingFrames -= DecoderDelay
@@ -314,16 +348,27 @@ internal func openFile(path: string)->SoundFile fail
         paddingFrames = 0
     }
 
+    // The padding can cover whole frames, which then hold nothing to play.
+    var audibleEnd = totalFrames
+    while paddingFrames >= packets.back().sampleFrameCount
+    {
+        let frameCount = cast(u64, packets.popBack().sampleFrameCount)
+        paddingFrames -= frameCount
+        audibleEnd    -= frameCount
+    }
+
     let options = PacketStreamOptions{leadingTrimFrames: trimFrames,
                                       trailingTrimFrames: paddingFrames}
     source.close()
     var config: Array!{u8}
-    return try SoundFile.openPacketStream(path,
-                                          .Mp3,
-                                          firstHeader.sampleRate,
-                                          firstHeader.channels,
-                                          totalFrames,
-                                          packets.toSlice(),
-                                          config.toSlice(),
-                                          options)
+    var result = try SoundFile.openPacketStream(path,
+                                                .Mp3,
+                                                firstHeader.sampleRate,
+                                                firstHeader.channels,
+                                                audibleEnd,
+                                                packets.toSlice(),
+                                                config.toSlice(),
+                                                options)
+    result.incomplete = incomplete
+    return result
 }

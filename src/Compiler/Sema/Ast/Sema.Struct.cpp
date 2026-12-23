@@ -127,6 +127,10 @@ namespace
             sym.setTypeRef(structTypeRef);
             sym.setTyped(ctx);
 
+            SemaFrame frame = sema.frame();
+            SemaHelpers::keepStructAttributesOutOfBody(frame.currentAttributes());
+            sema.pushFramePopOnPostChild(std::move(frame), childRef);
+
             sema.pushScopePopOnPostNode(SemaScopeFlagsE::Type);
             sema.curScope().setSymMap(&sym);
         }

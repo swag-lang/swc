@@ -15,17 +15,6 @@ func assertConstStringByteBorrows(value: *const String)->u64
     return count
 }
 
-func assertString(value: String, expected: string)->bool
-{
-    let text  = value.toString()
-    let slice = value.toSlice()
-    return value == expected and
-           value.count == expected.count and
-           text.count == expected.count and
-           slice.count == expected.count and
-           Memory.compare(text.buffer, expected.buffer, expected.count) == 0
-}
-
 func makePatternString(count: u64)->String
 {
     var result: #returntype
@@ -104,47 +93,47 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     Swag.require(value.isEmpty())
     Swag.require(value.isNullOrEmpty())
     Swag.require(value.back() == 0)
-    Swag.require(assertString(value, ""))
+    Swag.require(isExactString(value, ""))
 
     value.ensureNotNull()
     Swag.require(not value.isNull())
     Swag.require(value.isEmpty())
     Swag.require(value.isNullOrEmpty())
-    Swag.require(assertString(value, ""))
+    Swag.require(isExactString(value, ""))
 
     value = " core "
     Swag.require(not value.isNull())
     Swag.require(not value.isEmpty())
     Swag.require(not value.isNullOrEmpty())
-    Swag.require(assertString(value, " core "))
+    Swag.require(isExactString(value, " core "))
 
     value.trim()
-    Swag.require(assertString(value, "core"))
+    Swag.require(isExactString(value, "core"))
 
     value.insert(0, "[")
     value.append("]")
-    Swag.require(assertString(value, "[core]"))
+    Swag.require(isExactString(value, "[core]"))
 
     value.remove(0)
     value.removeBack()
-    Swag.require(assertString(value, "core"))
+    Swag.require(isExactString(value, "core"))
 
     value.clear()
     Swag.require(value.isEmpty())
     Swag.require(value.isNullOrEmpty())
-    Swag.require(assertString(value, ""))
+    Swag.require(isExactString(value, ""))
     let emptyCstr = cast(maybe cstring, value)
     Swag.require(emptyCstr.count == 0)
 
     value = "abc"
-    Swag.require(assertString(value, "abc"))
+    Swag.require(isExactString(value, "abc"))
     let cstr = cast(maybe cstring, value)
     Swag.require(cstr.count == 3)
 
     let nullText: maybe string = null
     value = nullText
     Swag.require(value.isEmpty())
-    Swag.require(assertString(value, ""))
+    Swag.require(isExactString(value, ""))
     let nullCstr = cast(maybe cstring, value)
     Swag.require(nullCstr.count == 0)
 }
@@ -152,7 +141,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 #test
 {
     var value: String = "abcdef"
-    Swag.require(assertString(value, "abcdef"))
+    Swag.require(isExactString(value, "abcdef"))
 
     Swag.require(value[0] == 'a'_u8)
     Swag.require(value.back() == 'f'_u8)
@@ -167,7 +156,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     value[2] += 1_u8
     value[2] -= 1_u8
     let expectedText: string = "aZcdef"
-    Swag.require(assertString(value, expectedText))
+    Swag.require(isExactString(value, expectedText))
 
     var visitedCount = 0_u64
     for byte, index in value
@@ -185,7 +174,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
         deref byte += 1_u8
     }
 
-    Swag.require(assertString(value, "b[defg"))
+    Swag.require(isExactString(value, "b[defg"))
 
     Swag.require(reverseIndexOfByteAtLeast(value, 'd'_u8) == 5)
 }
@@ -196,27 +185,27 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     value.append('A'_u8)
     value.append('B'_rune)
     value.append("\u00E9")
-    Swag.require(assertString(value, "AB\u00E9"))
+    Swag.require(isExactString(value, "AB\u00E9"))
 
     value += "!"
     value += '?'_rune
     value += '#'_u8
-    Swag.require(assertString(value, "AB\u00E9!?#"))
+    Swag.require(isExactString(value, "AB\u00E9!?#"))
 
     let strings: [3] string = ["-", "xy", "-"]
     value += strings
-    Swag.require(assertString(value, "AB\u00E9!?#-xy-"))
+    Swag.require(isExactString(value, "AB\u00E9!?#-xy-"))
 
     let runes: [2] rune = ['\u00E9'_rune, '!'_rune]
     value += runes
-    Swag.require(assertString(value, "AB\u00E9!?#-xy-\u00E9!"))
+    Swag.require(isExactString(value, "AB\u00E9!?#-xy-\u00E9!"))
 
     let bytes: [3] u8 = ['1'_u8, '2'_u8, '3'_u8]
     value += bytes
-    Swag.require(assertString(value, "AB\u00E9!?#-xy-\u00E9!123"))
+    Swag.require(isExactString(value, "AB\u00E9!?#-xy-\u00E9!123"))
 
     value.appendFormat(":%/%/%%", "left", "right")
-    Swag.require(assertString(value, "AB\u00E9!?#-xy-\u00E9!123:left/right/%"))
+    Swag.require(isExactString(value, "AB\u00E9!?#-xy-\u00E9!123:left/right/%"))
 }
 
 // Appending a byte at an odd offset must keep the text and its terminator valid.
@@ -239,23 +228,23 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     value.insert(1, "std:")
     value.insert(value.count, ']'_u8)
     value.insert(value.count, "")
-    Swag.require(assertString(value, "[std:core]"))
+    Swag.require(isExactString(value, "[std:core]"))
 
     value.insert(5, 0_u8)
     Swag.require(value.length == 11 and value[5] == 0 and value.storage()[value.length] == 0)
     value.remove(5)
-    Swag.require(assertString(value, "[std:core]"))
+    Swag.require(isExactString(value, "[std:core]"))
 
     value.remove(1, 4)
-    Swag.require(assertString(value, "[core]"))
+    Swag.require(isExactString(value, "[core]"))
 
     value.removeBack(1)
     value.remove(0, 1)
-    Swag.require(assertString(value, "core"))
+    Swag.require(isExactString(value, "core"))
 
     value.remove(2, 0)
     value.removeBack(0)
-    Swag.require(assertString(value, "core"))
+    Swag.require(isExactString(value, "core"))
 }
 
 #test
@@ -263,65 +252,65 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     var value: String = "1234"
     let tail = value[1 to 3]
     value = tail
-    Swag.require(assertString(value, "234"))
+    Swag.require(isExactString(value, "234"))
 
     value = "1234"
     let middle = value[1 to 2]
     value.insert(0, middle)
-    Swag.require(assertString(value, "231234"))
+    Swag.require(isExactString(value, "231234"))
 
     value = "1234"
     let repl = value[1 to 2]
     value.replace("1", repl)
-    Swag.require(assertString(value, "23234"))
+    Swag.require(isExactString(value, "23234"))
 }
 
 #test
 {
     var value: String = "  \tcore\r\n"
     value.trimStart()
-    Swag.require(assertString(value, "core\r\n"))
+    Swag.require(isExactString(value, "core\r\n"))
 
     value = "  \tcore\r\n"
     value.trimEnd()
-    Swag.require(assertString(value, "  \tcore"))
+    Swag.require(isExactString(value, "  \tcore"))
 
     value.trim()
-    Swag.require(assertString(value, "core"))
+    Swag.require(isExactString(value, "core"))
 
     value = "                \u00A0core\u00A0                "
     value.trimStart()
-    Swag.require(assertString(value, "core\u00A0                "))
+    Swag.require(isExactString(value, "core\u00A0                "))
     value.trimEnd()
-    Swag.require(assertString(value, "core"))
+    Swag.require(isExactString(value, "core"))
 
     value = "one fish, two fish, red fish"
     value.replace("fish", "cat")
-    Swag.require(assertString(value, "one cat, two cat, red cat"))
+    Swag.require(isExactString(value, "one cat, two cat, red cat"))
 
     value.replace("cat", "bird")
-    Swag.require(assertString(value, "one bird, two bird, red bird"))
+    Swag.require(isExactString(value, "one bird, two bird, red bird"))
 
     value.replace("bird", "")
-    Swag.require(assertString(value, "one , two , red "))
+    Swag.require(isExactString(value, "one , two , red "))
 
     value.replace("", "ignored")
-    Swag.require(assertString(value, "one , two , red "))
+    Swag.require(isExactString(value, "one , two , red "))
 
     var unicodeReplace = String.from("k K \u212A")
     unicodeReplace.replace("\u212A", "x", Utf8.ComparisonType.UnicodeNoCase)
-    Swag.require(assertString(unicodeReplace, "x x x"))
+    Swag.require(isExactString(unicodeReplace, "x x x"))
 
     value = "AaA"
     value.replace("a", "x", Utf8.ComparisonType.Latin1NoCase)
-    Swag.require(assertString(value, "xxx"))
+    Swag.require(isExactString(value, "xxx"))
 
     value = "a,b,,c"
     value.replace(','_rune, "|")
-    Swag.require(assertString(value, "a|b||c"))
+    Swag.require(isExactString(value, "a|b||c"))
 
     value.replace('|'_rune, "")
-    Swag.require(assertString(value, "abc"))
+    Swag.require(isExactString(value, "abc"))
 }
 
 // A null replacement removes all matching text, as documented by String.replace.
@@ -330,7 +319,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     var value: String = "one fish, two fish"
     let nullReplacement: maybe string = null
     value.replace("fish", nullReplacement)
-    Swag.require(assertString(value, "one , two "))
+    Swag.require(isExactString(value, "one , two "))
 }
 
 #test
@@ -417,30 +406,30 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 {
     var value: String = "az\u00E9"
     value.makeUpper()
-    Swag.require(assertString(value, "AZ\u00C9"))
+    Swag.require(isExactString(value, "AZ\u00C9"))
 
     value.makeLower()
-    Swag.require(assertString(value, "az\u00E9"))
+    Swag.require(isExactString(value, "az\u00E9"))
 
     value = "az\u00E9"
     value.makeUpper(CharacterSet.Unicode)
-    Swag.require(assertString(value, "AZ\u00C9"))
+    Swag.require(isExactString(value, "AZ\u00C9"))
 
     value.makeLower(CharacterSet.Unicode)
-    Swag.require(assertString(value, "az\u00E9"))
+    Swag.require(isExactString(value, "az\u00E9"))
 
-    Swag.require(assertString(value.toUpper(), "AZ\u00C9"))
-    Swag.require(assertString(value.toLower(), "az\u00E9"))
-    Swag.require(assertString(String.toUpper("az\u00E9"), "AZ\u00C9"))
-    Swag.require(assertString(String.toLower("AZ\u00C9"), "az\u00E9"))
-    Swag.require(assertString(String.toUpper(null), ""))
-    Swag.require(assertString(String.toLower(null), ""))
+    Swag.require(isExactString(value.toUpper(), "AZ\u00C9"))
+    Swag.require(isExactString(value.toLower(), "az\u00E9"))
+    Swag.require(isExactString(String.toUpper("az\u00E9"), "AZ\u00C9"))
+    Swag.require(isExactString(String.toLower("AZ\u00C9"), "az\u00E9"))
+    Swag.require(isExactString(String.toUpper(null), ""))
+    Swag.require(isExactString(String.toLower(null), ""))
 
     var reserved: String = "az\u00E9"
     reserved.reserve(128)
     let capacity = reserved.capacity
     reserved.makeUpper(CharacterSet.Unicode)
-    Swag.require(assertString(reserved, "AZ\u00C9"))
+    Swag.require(isExactString(reserved, "AZ\u00C9"))
     Swag.require(reserved.capacity >= capacity)
 }
 
@@ -450,12 +439,12 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     var smallCopy: String
     smallCopy = small
     small[0]  = 'S'_u8
-    Swag.require(assertString(small, "Small"))
-    Swag.require(assertString(smallCopy, "small"))
+    Swag.require(isExactString(small, "Small"))
+    Swag.require(isExactString(smallCopy, "small"))
 
     var movedSmall: String
     movedSmall = #move smallCopy
-    Swag.require(assertString(movedSmall, "small"))
+    Swag.require(isExactString(movedSmall, "small"))
 
     var big = makePatternString(80)
     var expectedBig: String = big
@@ -466,24 +455,24 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
     big[0]  = 'Z'_u8
     Swag.require(big[0] == 'Z'_u8)
     Swag.require(expectedBig[0] == 'a'_u8)
-    Swag.require(assertString(bigCopy, expectedBig.toString()))
+    Swag.require(isExactString(bigCopy, expectedBig.toString()))
 
     var movedBig: String
     movedBig = #move bigCopy
-    Swag.require(assertString(movedBig, expectedBig.toString()))
+    Swag.require(isExactString(movedBig, expectedBig.toString()))
 
     var reserved: String = "reserve"
     reserved.reserve(64)
     Swag.require(reserved.capacity >= 64)
-    Swag.require(assertString(reserved, "reserve"))
+    Swag.require(isExactString(reserved, "reserve"))
 
     reserved.grow(128)
     Swag.require(reserved.capacity >= 128)
-    Swag.require(assertString(reserved, "reserve"))
+    Swag.require(isExactString(reserved, "reserve"))
 
     var truncated: String = "reserve"
     truncated.reserve(4)
-    Swag.require(assertString(truncated, "res"))
+    Swag.require(isExactString(truncated, "res"))
     Swag.require(truncated.capacity == StringSmallSize)
     Swag.require(truncated.storage()[truncated.length] == 0)
 
@@ -494,7 +483,7 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 
     var heapTruncated = makePatternString(80)
     heapTruncated.reserve(4)
-    Swag.require(assertString(heapTruncated, "abc"))
+    Swag.require(isExactString(heapTruncated, "abc"))
     Swag.require(heapTruncated.storage()[3] == 0)
 
     var heapShrunk = makePatternString(80)
@@ -513,21 +502,21 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 #test
 {
     let fromValue = String.from("from")
-    Swag.require(assertString(fromValue, "from"))
+    Swag.require(isExactString(fromValue, "from"))
 
     let fromNull = String.from(null)
-    Swag.require(assertString(fromNull, ""))
+    Swag.require(isExactString(fromNull, ""))
 
     let joined = String.join("a", "b", "c")
     Swag.require(joined == "abc")
     Swag.require(joined.count == 3)
-    Swag.require(assertString(joined, "abc"))
+    Swag.require(isExactString(joined, "abc"))
 
     let joinedWithSeparator = String.joinWith(",", "a", "b", "c")
-    Swag.require(assertString(joinedWithSeparator, "a,b,c"))
+    Swag.require(isExactString(joinedWithSeparator, "a,b,c"))
 
     let joinedWithoutSeparator = String.joinWith("", "a", "b", "c")
-    Swag.require(assertString(joinedWithoutSeparator, "abc"))
+    Swag.require(isExactString(joinedWithoutSeparator, "abc"))
 
     var value: String = "123456789"
     Swag.require(Hash.hash32(value) == Hash.hashBytes32(value.toSlice()))
@@ -610,12 +599,12 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
         var appended: String = original
         let appendSource     = appended[until 3]
         appended.append(appendSource)
-        Swag.require(assertString(appended, Format.toString("%abc", original)))
+        Swag.require(isExactString(appended, Format.toString("%abc", original)))
 
         var inserted: String = original
         let insertSource     = inserted[until 3]
         inserted.insert(0, insertSource)
-        Swag.require(assertString(inserted, Format.toString("abc%", original)))
+        Swag.require(isExactString(inserted, Format.toString("abc%", original)))
     }
 }
 
@@ -638,12 +627,12 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
         var search: String = sample.source
         let what = search[until 3]
         search.replace(what, "X")
-        Swag.require(assertString(search, sample.searchReplaced))
+        Swag.require(isExactString(search, sample.searchReplaced))
 
         var replacement: String = sample.source
         let by = replacement[until 3]
         replacement.replace('1'_rune, by)
-        Swag.require(assertString(replacement, sample.valueReplaced))
+        Swag.require(isExactString(replacement, sample.valueReplaced))
     }
 }
 
@@ -705,15 +694,15 @@ func reverseIndexOfByteAtLeast(value: String, minByte: u8)->u64
 {
     var lines = String.from("\r\n\r\ntext\r\r\nend\r\n")
     lines.replace("\r\n", "\n")
-    Swag.require(assertString(lines, "\n\ntext\r\nend\n") and lines.storage()[lines.count] == 0)
+    Swag.require(isExactString(lines, "\n\ntext\r\nend\n") and lines.storage()[lines.count] == 0)
 
     var pairs = String.from("AaAaa!")
     pairs.replace("aa", "a", .Latin1NoCase)
-    Swag.require(assertString(pairs, "aaa!"))
+    Swag.require(isExactString(pairs, "aaa!"))
     pairs.replace("a", "a")
-    Swag.require(assertString(pairs, "aaa!"))
+    Swag.require(isExactString(pairs, "aaa!"))
     pairs.replace("a", "")
-    Swag.require(assertString(pairs, "!") and pairs.storage()[1] == 0)
+    Swag.require(isExactString(pairs, "!") and pairs.storage()[1] == 0)
 }
 
 #test

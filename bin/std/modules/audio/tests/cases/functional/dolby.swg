@@ -286,7 +286,22 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
                                   "Dolby delta allocation segment exceeds the channel bands")
 }
 
-// Elementary stream indexing rejects trailing bytes and midstream shape changes for both codecs.
+// Loads `whole` followed by the start of another frame, which is left out of the sound.
+private func dolbyRequireCutTail(path: String, whole, tail: [..] const u8)
+{
+    expect File.writeAllBytes(path, whole)
+    let reference = expect SoundFile.load(path)
+
+    var bytes: Array!{u8}
+    bytes.add(whole)
+    bytes.add(tail)
+    expect File.writeAllBytes(path, bytes.toSlice())
+    let sound = expect SoundFile.load(path)
+    Swag.require(sound.isIncomplete() and not reference.isIncomplete())
+    Swag.require(sound.packetCount() == reference.packetCount())
+}
+
+// Elementary stream indexing leaves a cut frame out and rejects midstream shape changes for both codecs.
 #test
 {
     let sourcePath = audioGetTestFixturePath("ac3-5.1-48000.ac3")
@@ -294,14 +309,9 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     defer discard catch File.delete(testPath)
     let fixture = expect File.readAllBytes(sourcePath)
 
-    var partialHeader = fixture
-    partialHeader.add([0x0B_u8, 0x77, 0])
-    dolbyRequireInvalidFile(testPath, partialHeader.toSlice())
-
-    var truncatedFrame = fixture
     let frame = ac3TestFrameWithBandwidth(0, 1, false)
-    truncatedFrame.add(Swag.makeSlice(ref frame[0], 8))
-    dolbyRequireInvalidFile(testPath, truncatedFrame.toSlice())
+    dolbyRequireCutTail(testPath, fixture.toSlice(), [0x0B_u8, 0x77, 0])
+    dolbyRequireCutTail(testPath, fixture.toSlice(), Swag.makeSlice(ref frame[0], 8))
 
     var changedShape = fixture
     let packets      = expect ac3TestPackets(sourcePath)
@@ -316,14 +326,9 @@ private func eac3TestChannelBandwidthFrame(bandwidth: u32, invalidDelta: bool)->
     defer discard catch File.delete(testPath)
     let fixture = expect File.readAllBytes(sourcePath)
 
-    var partialHeader = fixture
-    partialHeader.add([0x0B_u8, 0x77, 0])
-    dolbyRequireInvalidFile(testPath, partialHeader.toSlice())
-
-    var truncatedFrame = fixture
     let frame = eac3TestChannelBandwidthFrame(0, false)
-    truncatedFrame.add(Swag.makeSlice(ref frame[0], 8))
-    dolbyRequireInvalidFile(testPath, truncatedFrame.toSlice())
+    dolbyRequireCutTail(testPath, fixture.toSlice(), [0x0B_u8, 0x77, 0])
+    dolbyRequireCutTail(testPath, fixture.toSlice(), Swag.makeSlice(ref frame[0], 8))
 
     var changedShape = fixture
     let packets      = expect eac3TestPackets(sourcePath)

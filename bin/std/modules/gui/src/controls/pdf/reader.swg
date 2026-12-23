@@ -73,49 +73,16 @@ internal func checkDecodeCancellation(enabled = true) fail
     }
 }
 
-private struct ReaderSnapshotStorage
-{
-    allocator:  maybe Swag.IAllocator
-    references: s64 = 1
-    region:     File.MappedRegion
-}
-
 internal struct ReaderSnapshot
 {
-    private storage: maybe *ReaderSnapshotStorage
+    private region: Shared!{File.MappedRegion}
 }
 
 internal impl ReaderSnapshot
 {
-    func create(region: #move File.MappedRegion)->ReaderSnapshot
-    {
-        let allocator = Swag.getContext().allocator
-        let storage   = Memory.new!{ReaderSnapshotStorage}(allocator)
-        storage.allocator = allocator
-        storage.region    = #move region
-        return {storage}
-    }
+    func create(region: #move File.MappedRegion)->ReaderSnapshot => {Shared!{File.MappedRegion}.create(#move region)}
 
-    mtd opPostCopy()
-    {
-        if let storage = .storage
-        {
-            Atomic.add(ref storage.references, 1)
-        }
-    }
-
-    mtd opDrop()
-    {
-        if let storage = .storage where Atomic.add(ref storage.references, -1) == 1
-        {
-            let allocator = storage.allocator
-            Memory.delete(storage, allocator)
-        }
-
-        .storage = null
-    }
-
-    mtd const bytes()->[..] const u8 => .storage!.region.bytes()
+    mtd const bytes()->[..] const u8 => .region.get()!.bytes()
 }
 
 // Owns the authentication needed to reopen the same snapshot independently.

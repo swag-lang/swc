@@ -1,6 +1,6 @@
 //! Format: Descriptive tags of sound files.
-//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, and optional Broadcast Wave fields.
-//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC and MP4 comments, linked pictures, and writing tags.
+//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, Ogg FLAC comments, and optional Broadcast Wave fields.
+//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC pictures, MP4 comments, linked pictures, and writing tags.
 //! Role: This file reads descriptive tags, embedded pictures, and optional source fields.
 //
 #global public
@@ -15,7 +15,7 @@ enum SoundTagReadFlags
     Picture           // Reads embedded picture data.
     OggComments       // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
     BroadcastWave     // Reads the fixed descriptive broadcast extension fields of a RIFF WAVE file.
-    FlacComments      // Keeps the original text comments of a native FLAC stream.
+    FlacComments      // Keeps the original text comments of a FLAC stream, native or in Ogg.
 }
 
 // One original key and value from a Vorbis comment block or packet.
@@ -49,7 +49,7 @@ struct SoundTags
         oggComments:        Array!{SoundTagComment}
         skippedOggComments: u32     // Ogg comments omitted for invalid text or size limits.
 
-        // Native FLAC text comments in block order, including repeated field names. Requested
+        // FLAC text comments in block order, including repeated field names. Requested
         // with [[Audio.SoundTagReadFlags.FlacComments]]. The array owns its names and values.
         flacComments:        Array!{SoundTagComment}
         skippedFlacComments: u32     // FLAC comments omitted for invalid text or size limits.
@@ -95,7 +95,10 @@ impl SoundTags
                                  .disc.isEmpty() and
                                  .genre.isEmpty()
 
-    // Reads descriptive tags from MP3 ID3v2, native FLAC, Ogg Vorbis or Ogg Opus.
+    // Reads descriptive tags from MP3 ID3v2, native FLAC, Ogg Vorbis, Ogg Opus or Ogg FLAC.
+    //
+    // A chained Ogg file gives the tags of its first recording. [[Audio.SoundLink.readTags]] reads
+    // those of the others.
     //
     // With `withPicture`, reads the embedded picture too, favoring a declared front cover.
     // The returned value owns all of its text and picture data.
@@ -304,7 +307,7 @@ internal impl SoundTags
                 return false
             }
 
-            let extended = version == 4 ? syncSafe(extendedBytes) : bigEndian(extendedBytes) + 4
+            let extended = version == 4 ? syncSafe(extendedBytes) : cast(u64, Math.readBigEndian!{u32}(extendedBytes, 0)) + 4
             if extended > tagEnd - offset
             {
                 return false
@@ -348,7 +351,7 @@ internal impl SoundTags
                        cast(u64, tag[offset + 5])
 
             case 3:
-                size = bigEndian(tag[offset + 4 until offset + 8])
+                size = Math.readBigEndian!{u32}(tag, offset + 4)
 
             default:
                 let sizeBytes = tag[offset + 4 until offset + 8]
@@ -542,7 +545,7 @@ internal impl SoundTags
             return false
         }
 
-        let kind = bigEndian(block[0 until 4])
+        let kind = Math.readBigEndian!{u32}(block, 0)
         var at   = 4_u64
         for 2
         {
@@ -551,7 +554,7 @@ internal impl SoundTags
                 return false
             }
 
-            let length = bigEndian(block[at until at + 4])
+            let length = Math.readBigEndian!{u32}(block, at)
             at += 4
             if length > block.count - at
             {
@@ -567,7 +570,7 @@ internal impl SoundTags
         }
 
         at += 16
-        let length = bigEndian(block[at until at + 4])
+        let length = Math.readBigEndian!{u32}(block, at)
         at += 4
         if length > block.count - at
         {
@@ -611,7 +614,7 @@ internal impl SoundTags
             return false
         }
 
-        let vendor = littleEndian(block[offset until offset + 4])
+        let vendor = Math.readLittleEndian!{u32}(block, offset)
         offset += 4
         if vendor > block.count - offset
         {
@@ -625,7 +628,7 @@ internal impl SoundTags
             return false
         }
 
-        let count = littleEndian(block[offset until offset + 4])
+        let count = Math.readLittleEndian!{u32}(block, offset)
         offset += 4
 
         for count
@@ -635,7 +638,7 @@ internal impl SoundTags
                 return false
             }
 
-            let length = littleEndian(block[offset until offset + 4])
+            let length = Math.readLittleEndian!{u32}(block, offset)
             offset += 4
             if length > block.count - offset
             {
@@ -941,11 +944,3 @@ private func syncSafe(bytes: [..] const u8)->u64 => (cast(u64, bytes[0]) << 21) 
                                                     (cast(u64, bytes[1]) << 14) |
                                                     (cast(u64, bytes[2]) << 7) |
                                                     cast(u64, bytes[3])
-private func bigEndian(bytes: [..] const u8)->u64 => (cast(u64, bytes[0]) << 24) |
-                                                     (cast(u64, bytes[1]) << 16) |
-                                                     (cast(u64, bytes[2]) << 8) |
-                                                     cast(u64, bytes[3])
-private func littleEndian(bytes: [..] const u8)->u64 => (cast(u64, bytes[3]) << 24) |
-                                                        (cast(u64, bytes[2]) << 16) |
-                                                        (cast(u64, bytes[1]) << 8) |
-                                                        cast(u64, bytes[0])

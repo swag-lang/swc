@@ -683,6 +683,21 @@ namespace
                 }
             }
 
+            // A generic function, or an overload set, has no type before a call selects an instance.
+            // Asserting its presence is an error of its own: 'apply!(4)' is not a call of 'apply'.
+            const SemaNodeView symbolView = sema.viewNodeSymbolList(managedChildRef);
+            for (const Symbol* symbol : symbolView.symbols())
+            {
+                if (!symbol || !symbol->isFunction())
+                    continue;
+
+                auto diag = SemaError::report(sema, DiagnosticId::sema_err_notnull_operand_function, managedChildRef);
+                diag.addArgument(Diagnostic::ARG_TOK, Token::toName(tokenId));
+                diag.addArgument(Diagnostic::ARG_VALUE, symbol->name(sema.ctx()));
+                diag.report(sema.ctx());
+                return Result::Error;
+            }
+
             // An invalid or untyped child already emitted its own diagnostic. Avoid
             // adding a secondary "notnull operand" error that hides the root cause.
             return Result::Error;
@@ -1843,6 +1858,9 @@ Result AstErrorManagementExpr::semaPreNodeChild(Sema& sema, const AstNodeRef& ch
 
     if (childRef == nodeFallbackRef)
     {
+        // The error is captured before the fallback runs, so a view the fallback takes is valid.
+        SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
+
         auto frame = sema.frame();
         frame.clearBindingScoped();
         // The fallback runs only on failure. Facts proved inside it cannot narrow
@@ -1905,7 +1923,8 @@ Result AstErrorManagementExpr::semaPostNode(Sema& sema) const
     }
 
     sema.copyResolvedCallArguments(sema.curNodeRef(), resolvedExprRef);
-    SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
+    if (nodeFallbackRef.isInvalid())
+        SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
 
     const bool    isNotNullUnwrap = codeGenPayload && codeGenPayload->notNullUnwrap;
     const TokenId tokenId         = sema.token(codeRef()).id;
@@ -1925,7 +1944,13 @@ Result AstErrorManagementExpr::semaPostNode(Sema& sema) const
             SemaNodeView fallbackView = sema.viewNodeTypeConstant(nodeFallbackRef);
             SWC_RESULT(SemaCheck::isValue(sema, fallbackView.nodeRef()));
             SWC_RESULT(Cast::cast(sema, fallbackView, resultTypeRef, CastKind::Implicit));
-            SWC_RESULT(SemaSpecOp::addValueTransferCallDependencies(sema, nodeFallbackRef, resultTypeRef, AstModifierFlagsE::Zero, false));
+
+            // A value with hooks ends in a slot that 'catch' owns, whichever side gave it. A side
+            // that names a place is therefore copied.
+            SWC_RESULT(SemaCheck::noCopyOfNonCopyable(sema, resolvedExprRef, resultTypeRef, resultTypeRef, AstModifierFlagsE::Zero, false));
+            SWC_RESULT(SemaCheck::noCopyOfNonCopyable(sema, nodeFallbackRef, resultTypeRef, resultTypeRef, AstModifierFlagsE::Zero, false));
+            if (SemaHelpers::typeHasLifecycle(sema.ctx(), resultTypeRef))
+                sema.unsetIsLValue(sema.curNodeRef());
         }
     }
     else if (!isNotNullUnwrap && hasResult && tokenId == TokenId::KwdCatch && !isErrorManagementResultDiscarded(sema))
@@ -1953,6 +1978,10 @@ Result AstErrorManagementStmt::semaPreNodeChild(Sema& sema, const AstNodeRef& ch
         SWC_RESULT(registerCatchErrCapture(sema, *this, errNameTokRef));
     }
 
+    // The error is captured before the handler runs, so a view the handler takes is valid.
+    if (childRef == nodeHandlerRef)
+        SWC_RESULT(notePersistentCatchMutation(sema, nodeCaptureRef));
+
     if (childRef == nodeBodyRef)
     {
         if (errNameTokRef.isValid())
@@ -1973,7 +2002,7 @@ Result AstErrorManagementStmt::semaPostNode(Sema& sema) const
     }
 
     SWC_RESULT(semaErrorManagementPostNodeCommon(sema, nodeBodyRef));
-    return notePersistentCatchMutation(sema, nodeCaptureRef);
+    return nodeHandlerRef.isValid() ? Result::Continue : notePersistentCatchMutation(sema, nodeCaptureRef);
 }
 
 Result AstFailExpr::semaPostNode(Sema& sema) const
@@ -1983,6 +2012,8 @@ Result AstFailExpr::semaPostNode(Sema& sema) const
 
     if (!canPropagateFallibleResult(sema))
         return reportOutsideFallibleContext(sema, sema.curNodeRef(), DiagnosticId::sema_err_fail_outside_fallible_context);
+
+    SWC_RESULT(SemaEscape::checkRaisedError(sema, sema.curNodeRef(), nodeExprRef));
 
     // A failed value needs concrete storage and runtime type information, just
     // like a constant boxed into 'any'; unsized literals have no runtime size.

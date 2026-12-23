@@ -33,6 +33,13 @@ private const Rev8Arr: [256] u8 = [
     func leadingZeros(x: u32)->u32 => Swag.leadingZeros(x)
     func leadingZeros(x: u64)->u64 => Swag.leadingZeros(x)
 
+    // Returns the number of bits needed to write `x`, which is one more than the position of its
+    // highest set bit.
+    //
+    // A zero `x` answers 0.
+    func bitWidth(x: u32)->u32 => 32 - Swag.leadingZeros(x)
+    func bitWidth(x: u64)->u64 => 64 - Swag.leadingZeros(x)
+
     // Returns the number of zero bits below the lowest set bit of `x`.
     //
     // A zero `x` answers the bit width of its type.

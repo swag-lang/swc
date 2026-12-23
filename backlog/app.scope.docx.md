@@ -293,24 +293,14 @@ lives in `app.scope.viewers.003`.
 - Done when: each lead is either refuted, or fixed and held by a focused test.
 - Related: app.scope.docx.003, app.scope.docx.004, app.scope.docx.010
 
-### app.scope.docx.013 — Open macro-enabled documents and Word templates
+### app.scope.docx.014 — Match the finer layout of Word equations
 
-- Evidence: the Word reader claims `.docx` only, so `.docm`, `.dotx` and `.dotm` files, which share its
-  package structure, do not open as a document. The presentation reader already opens `.pptm` with
-  its VBA part inert.
-- Next: claim the three suffixes, and add a macro-enabled fixture whose `vbaProject.bin` stays unread.
-- Done when: each form opens in the Word reader and in Explorer previews as an equivalent `.docx`
-  does, and no macro, link or template action runs.
-- Related: app.scope.xlsx.032
-
-### app.scope.docx.014 — Lay out Word equations
-
-- Evidence: the body reader has no case for `m:oMath`. Its `m:r` and `m:t` elements are read as ordinary
-  runs, so a fraction, an exponent or a root loses its structure (x² reads as `x2`) and no notice names
-  the loss. The worksheet drawing reader already lays out fractions and paired scripts, and the ODT
-  reader projects roots and matrices to HTML.
-- Next: project fractions, scripts, radicals and matrices of `m:oMath` and `m:oMathPara` to the ODT
-  reader's HTML forms, and disclose the other structures.
-- Done when: a fixture shows inline and display equations with their structure, and each unsupported
-  structure keeps readable text with a visible notice.
+- Evidence: every Office Math object keeps its structure, and the structures of a 12-formula LibreOffice
+  export match its PDF. No formula has been compared with Word itself. Equation arrays align left
+  rather than on each `&` mark, wide accents do not stretch, horizontal braces are drawn as square
+  brackets, and tall delimiters and radical signs are enlarged glyphs, all without a notice. Script
+  and Fraktur letters and the strikes of a bordered box are not drawn and raise the notice.
+- Next: compare a document saved by Word with its own rendering, then align arrays on their marks and
+  stretch accents, braces and delimiters.
+- Done when: the compared formulas keep Word's alignment and spans, and what is approximated is named.
 - Related: app.scope.xlsx.021, app.scope.odt.003

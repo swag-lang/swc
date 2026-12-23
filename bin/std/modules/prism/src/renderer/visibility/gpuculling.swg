@@ -797,7 +797,7 @@ impl GpuCullBuffer
     func grownWords(device: IDevice, words: u64)->u64
     {
         let largest = device.features().maxStorageBufferBytes / #sizeof(u32)
-        return Math.max(Math.min(Math.max(words + words / 2, 1024), largest), words)
+        return Math.clamp(Math.max(words + words / 2, 1024), words, largest)
     }
 
     // Makes the readback buffer of the slot hold at least `words` words.

@@ -8,6 +8,7 @@
 #include "Compiler/Sema/Helpers/SemaCheck.h"
 #include "Compiler/Sema/Helpers/SemaError.h"
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
+#include "Compiler/Sema/Helpers/SemaInline.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -19,6 +20,11 @@ namespace
         operandRef = sema.resolvedNodeRef(operandRef);
         while (operandRef.isValid())
         {
+            // An expanded call leaves its result in the slot of the expansion.
+            const auto* inlinePayload = sema.inlinePayload(operandRef);
+            if (inlinePayload && inlinePayload->inlineRootRef == operandRef)
+                return inlinePayload->resultVar && !inlinePayload->returnsToCallerSite() && !sema.typeMgr().get(inlinePayload->returnTypeRef).isReference();
+
             const auto& operand = sema.node(operandRef);
             if (operand.is(AstNodeId::CallExpr))
             {
@@ -33,8 +39,12 @@ namespace
                 continue;
             }
 
-            if (const auto* error = operand.safeCast<AstErrorManagementExpr>(); error && error->nodeFallbackRef.isInvalid())
+            if (const auto* error = operand.safeCast<AstErrorManagementExpr>())
             {
+                // 'catch' owns the slot where it joins its operand and its fallback.
+                if (error->nodeFallbackRef.isValid() && sema.node(error->nodeFallbackRef).isNot(AstNodeId::EmbeddedBlock))
+                    return true;
+
                 operandRef = sema.resolvedNodeRef(error->nodeExprRef);
                 continue;
             }

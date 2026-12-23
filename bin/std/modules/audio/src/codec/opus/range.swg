@@ -70,9 +70,6 @@ private const TellBoundaries: [8] u32 = #run
 // Bit counts the allocation logic works in are scaled by this many fractional bits.
 internal const BitRes = 3_u32
 
-// Returns the number of bits needed to hold `value`.
-internal func ilog(value: u32)->u32 => value ? 32 - cast(u32, Swag.leadingZeros(value)) : 0
-
 // Pulls symbols out of one frame, both from its front through the range coder and from its
 // back as raw bits.
 internal struct RangeDecoder
@@ -237,7 +234,7 @@ internal impl RangeDecoder
     mtd decodeUint(total: u32)->u32
     {
         let limit = total - 1
-        let bits  = ilog(limit)
+        let bits  = Math.bitWidth(limit)
         if bits > UintBits
         {
             let shift  = bits - UintBits
@@ -301,13 +298,13 @@ internal impl RangeDecoder
     }
 
     // Returns the number of bits consumed so far, rounded up.
-    mtd const tell()->s32 => .bitsTotal - cast(s32, ilog(.range))
+    mtd const tell()->s32 => .bitsTotal - cast(s32, Math.bitWidth(.range))
 
     // Returns the number of bits consumed so far in eighths of a bit, rounded up.
     mtd const tellFrac()->u32
     {
         let totalFractionalBits = cast(u32, .bitsTotal) << BitRes
-        let logRange   = ilog(.range)
+        let logRange   = Math.bitWidth(.range)
         let normalized = .range >> (logRange - 16)
         let region     = (normalized >> 12) - 8
         let fraction   = region + cast(u32, normalized > TellBoundaries[region])

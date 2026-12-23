@@ -317,7 +317,7 @@ func loadViewerContent(fileName: string, snapshot = false)->ViewerContent fail
     }
     else
     {
-        result.cacheKey = Format.toString("%|scope-font|%{X08}", fileName, Hash.Crc32.compute(bytes))
+        result.cacheKey = Format.toString("%|scope-font|%{X08}", fileName, Hash.Crc32.compute(result.source.bytes()))
     }
 
     if not snapshot
@@ -488,17 +488,15 @@ private impl Panel
 
     mtd handleHistoryKey(key: *KeyEvent)->bool
     {
+        // Without a place of its own left, the key returns to the document a link came from.
         let direction = Viewer.historyKeyDirection(key)
-        if direction < 0
+        if not direction or not .history.canGo(direction)
         {
-            .sendCommandEvent("scope.font.back")
-        }
-        else if direction > 0
-        {
-            .sendCommandEvent("scope.font.forward")
+            return false
         }
 
-        return direction != 0
+        .sendCommandEvent(direction < 0 ? "scope.font.back" : "scope.font.forward")
+        return true
     }
 
     internal mtd currentMapPosition()->FontMapPosition
@@ -849,8 +847,8 @@ private impl Panel
                     bindId: "scope.font.editSample")
         .steps.addPageTurn(entries, -1, strings.ui_PreviousPage, {.Control, .PageUp})
         .steps.addPageTurn(entries, 1, strings.ui_NextPage, {.Control, .PageDown})
-        entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.font.back")
-        entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.font.forward")
+        entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.font.back", listed: false)
+        entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.font.forward", listed: false)
 
         // The character marked in the map, to paste elsewhere.
         if .document != null and .document.shown

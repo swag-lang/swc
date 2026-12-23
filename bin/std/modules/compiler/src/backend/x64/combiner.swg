@@ -7,6 +7,9 @@ using Core
 //
 // This comes after everything that puts operations in vectors, which knows them one by one:
 //
+// - `a ? (b ? x : y) : y` chooses once;
+// - `c ? x + 1 : x` adds a truth value, or a carry;
+// - `x & 0xFFFFFFFF` needs no constant;
 // - `x << n | x >> (width - n)` is a rotation, whether `n` is known or not;
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
@@ -50,6 +53,14 @@ impl Combiner
             {
                 i -= 1
                 let inst = ref body.insts[i]
+                if inst.op == .Select and inst.form == .None and (inst.type == .I32 or inst.type == .I64) and body.values[inst.dst].uses
+                {
+                    .at = i
+                    .joinChoices(inst)
+                    .count(inst)
+                    continue
+                }
+
                 if (inst.type != .I32 and inst.type != .I64) or
                    inst.form != .None or
                    inst.flags != .Zero or
@@ -73,7 +84,10 @@ impl Combiner
                     discard .rotate(inst)
 
                 case .And:
-                    .invertOperand(inst)
+                    if not .keepLowHalf(inst)
+                    {
+                        .invertOperand(inst)
+                    }
 
                 default:
                     break
@@ -262,6 +276,193 @@ private impl Combiner
         }
 
         return result
+    }
+
+    // Returns whether `value` is 0 or 1.
+    mtd isBit(value: u32, depth = 0_u32)->bool
+    {
+        const MaxDepth = 3
+
+        let def = .body().onlyDef(value)
+        if not def
+        {
+            return false
+        }
+
+        if traits(def.op) & .Compare
+        {
+            return true
+        }
+
+        return def.type == .I8 and
+               (def.op == .And or def.op == .Or) and
+               def.flags == .Zero and
+               def.form == .None and
+               depth < MaxDepth and
+               .isBit(def.a, depth + 1) and
+               .isBit(def.b, depth + 1)
+    }
+
+    // Makes one choice out of a choice inside another one, when they share a value.
+    mtd joinChoices(inst: *Inst)
+    {
+        const MaxChoices = 8
+        for MaxChoices
+        {
+            var wasJoined = false
+            for isSecond in [false, true]
+            {
+                wasJoined = wasJoined or .joinChoice(inst, isSecond)
+            }
+
+            if not wasJoined
+            {
+                return
+            }
+        }
+    }
+
+    // Tries with the second value of `inst` when `isSecond` is set, or else with the first one.
+    mtd joinChoice(inst: *Inst, isSecond: bool)->bool
+    {
+        let inner = .innerDef(isSecond ? inst.b : inst.a)
+        let base  = isSecond ? inst.a : inst.b
+        if not inner or
+           inst.a == inst.b or
+           inner.op != .Select or
+           inner.type != inst.type or
+           inner.form != .None or
+           ((inner.flags | inst.flags) & ~.Invert) != .Zero or
+           inner.a == inner.b or
+           (inner.a != base and inner.b != base)
+        {
+            return false
+        }
+
+        // Both conditions must be known where the first choice is made.
+        let body   = .body()
+        let at     = .indexOf(inner)
+        let first  = inner.c
+        let second = inst.c
+        let value  = inner.a == base ? inner.b : inner.a
+        if not .isBit(first) or
+           not .isBit(second) or
+           body.values[second].lastDef > at or
+           not .isSame(base, at) or
+           not .isSame(value, at)
+        {
+            return false
+        }
+
+        // `value` is the result when each condition, or its opposite, holds.
+        let isFirst  = (inner.a == value) != ((inner.flags & .Invert) == .Invert)
+        let isOther  = isSecond == ((inst.flags & .Invert) == .Invert)
+        let truth    = inner.dst
+        let isEither = not isFirst and not isOther
+        inner.op     = isEither ? .Or : .And
+        inner.type   = .I8
+        inner.flags  = .Zero
+        inner.a      = isFirst ? second : first
+        inner.b      = isFirst ? first : second
+        inner.c      = NoValue
+        if isFirst != isOther
+        {
+            inner.form = .AndNot
+        }
+
+        body.values[truth].type = .I8
+        body.values[base].uses  -= 1
+        inst.a     = value
+        inst.b     = base
+        inst.c     = truth
+        inst.flags = isEither ? .Invert : .Zero
+        return true
+    }
+
+    // Finds an integer that a condition increases by one.
+    mtd count(inst: *Inst)
+    {
+        let body = .body()
+        for isSecond in [false, true]
+        {
+            let sum  = .innerDef(isSecond ? inst.b : inst.a)
+            let base = isSecond ? inst.a : inst.b
+            if not sum or
+               inst.a == inst.b or
+               sum.op != .Add or
+               sum.type != inst.type or
+               sum.form != .None or
+               sum.flags != .ImmB or
+               sum.imm != 1 or
+               sum.a != base or
+               not .isSame(base, .indexOf(sum))
+            {
+                continue
+            }
+
+            let isInverted = isSecond != ((inst.flags & .Invert) == .Invert)
+            if inst.flags & .Fused
+            {
+                if not .isCarry(ref body.insts[inst.c])
+                {
+                    return
+                }
+            }
+            else if not .isBit(inst.c)
+            {
+                return
+            }
+
+            .erase(sum)
+            body.values[base].uses -= 1
+            inst.form  = .Count
+            inst.flags &= ~.Invert
+            inst.flags |= isInverted ? .Invert : .Zero
+            inst.a     = NoValue
+            inst.b     = base
+            return
+        }
+    }
+
+    // Returns whether the carry can tell the result of a comparison.
+    mtd isCarry(compare: *Inst)->bool
+    {
+        if compare.form != .None or isFloat(compare.type)
+        {
+            return false
+        }
+
+        if compare.op == .LeU and (compare.flags & .ImmB) and not (compare.flags & .Swapped)
+        {
+            // `x <= 9` is `x < 10`. The constant is signed.
+            let limit = compare.type == .I8 ? 0x7F_u64 : compare.type == .I16 ? 0x7FFF : 0x7FFF_FFFF
+            if compare.imm >= limit
+            {
+                return false
+            }
+
+            compare.op  = .LtU
+            compare.imm += 1
+        }
+
+        return compare.op == ((compare.flags & .Swapped) ? .LeU : .LtU)
+    }
+
+    // A mask of the low 32 bits is a move between two registers, without the constant.
+    mtd keepLowHalf(inst: *Inst)->bool
+    {
+        let body = .body()
+        var bits = 0_u64
+        if inst.type != .I64 or not body.constantOf(inst.b, ref bits) or bits != 0xFFFF_FFFF
+        {
+            return false
+        }
+
+        body.release(inst.b)
+        inst.b    = NoValue
+        inst.c    = NoValue
+        inst.form = .LowHalf
+        return true
     }
 
     mtd invertOperand(inst: *Inst)

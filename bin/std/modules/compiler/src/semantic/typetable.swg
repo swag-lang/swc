@@ -89,6 +89,7 @@ enum TypeFlags: u16
     Union     = 0x400      // Struct or record whose fields all start at the same place
     Fail      = 0x800      // Function type whose calls can fail
     Default   = 0x1000     // Function type with the default values of its parameters
+    Windows   = 0x4000     // Function type that follows the convention of Windows, for a program of another system
     Attribute = 0x2000     // Function type that stands for an attribute, which is also its strict declaration
 }
 
@@ -142,31 +143,33 @@ enum ResolveState: u8
 // Holds the layout of a struct.
 struct StructLayout
 {
-    name:         NameId            // Name, or zero for a record
-    symbol:       u32               // Declaration, or zero for a record
-    type:         TypeId            // Its type
-    firstField:   u32               // First field in [[Compiler.Semantic.TypeTable.fields]]
-    fieldCount:   u32               // Number of fields
-    align:        u32               // Least alignment asked for, or zero
-    pack:         u32               // Largest alignment of the fields, or zero
-    defaultValue: u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
-    state:        ResolveState      // Whether the fields are known
-    isUnset:      bool              // Its default value is being computed
-    isDynamic:    bool              // Its values tell the type of the whole they are in
-    identity:     u32               // Offset of the word that tells it
-    tag:          TypeId            // Enum that tells which field a tagged union holds, or `Invalid`
-    firstCase:    u32               // First of its cases in [[Compiler.Semantic.TypeTable.cases]], one for each value of the tag
+    name:          NameId            // Name, or zero for a record
+    symbol:        u32               // Declaration, or zero for a record
+    type:          TypeId            // Its type
+    firstField:    u32               // First field in [[Compiler.Semantic.TypeTable.fields]]
+    fieldCount:    u32               // Number of fields
+    align:         u32               // Least alignment asked for, or zero
+    pack:          u32               // Largest alignment of the fields, or zero
+    defaultValue:  u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
+    state:         ResolveState      // Whether the fields are known
+    isUnset:       bool              // Its default value is being computed
+    isDynamic:     bool              // Its values tell the type of the whole they are in
+    ownsIdentity:  bool              // It holds the word that tells it, and not one of its parts
+    holdsIdentity: bool              // A value inside it tells such a type, or itself
+    identity:      u32               // Offset of the first word that tells it
+    tag:           TypeId            // Enum that tells which field a tagged union holds, or `Invalid`
+    firstCase:     u32               // First of its cases in [[Compiler.Semantic.TypeTable.cases]], one for each value of the tag
 }
 
 // Holds one value of an enum.
 struct EnumMember
 {
-    name:  NameId      // Name
-    token: TokenId     // Name in the source
-    bits:  u64         // Value, or offset of a string in the module data
-    count: u64         // Byte count of a string value
-    isData: bool       // Its value is in the data of the module
-    uses:  u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
+    name:   NameId      // Name
+    token:  TokenId     // Name in the source
+    bits:   u64         // Value, or offset of a string in the module data
+    count:  u64         // Byte count of a string value
+    isData: bool        // Its value is in the data of the module
+    uses:   u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
 }
 
 // Holds the values of an enum.
@@ -511,6 +514,7 @@ impl TypeTable
             // What a struct lends brings the word that tells the whole.
             let field = ref .fields[i]
             let isIt  = field.isUsing and .kindOf(field.type) == .Struct
+            .structs[index].holdsIdentity = .structs[index].holdsIdentity or holdsIdentity(me, field.type)
             if isIt and not hasIdentity and .structOf(field.type).isDynamic
             {
                 hasIdentity = true
@@ -521,11 +525,15 @@ impl TypeTable
 
         if layout.isDynamic and not hasIdentity
         {
-            size  = Memory.align(size, 8)
-            .structs[index].identity = cast(u32, size)
-            size  += 8
-            align = Math.max(align, 8)
+            let least = layout.pack != 0 ? Math.min(layout.pack, 8) : 8_u32
+            size                         = Memory.align(size, least)
+            .structs[index].identity     = cast(u32, size)
+            .structs[index].ownsIdentity = true
+            size                         += 8
+            align                        = Math.max(align, least)
         }
+
+        .structs[index].holdsIdentity = .structs[index].holdsIdentity or .structs[index].isDynamic
 
         with .records[layout.type]
         {

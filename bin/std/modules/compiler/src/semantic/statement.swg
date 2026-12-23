@@ -539,27 +539,14 @@ private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, fac
     builder.isDead = true
 }
 
-private func lowerIfVariable(body: *Body, node: NodeId)
+// Declares the variable of a condition, and goes to `no` when its value is null. Returns the variable
+// with the type it is declared with.
+func declareBinding(body: *Body, decl: NodeId, isGuarded: bool, no: u32)->Operand
 {
-    let tree       = body.tree()
-    let builder    = ref body.builder
-    let decl       = tree.child(node, Slot.IfVarDecl.Var)
-    let constraint = tree.child(node, Slot.IfVarDecl.Where)
-    let mark       = openScope(body)
-    let yes        = builder.addBlock()
-    let no         = builder.addBlock()
-    let init       = tree.child(decl, Slot.SingleVarDecl.Init)
-    if tree.kindOf(decl) != .SingleVarDecl or init == 0
-    {
-        discard body.unsupported(decl, "this conditional binding")
-        builder.jump(no)
-        builder.begin(yes)
-        builder.begin(no)
-        closeScope(body, mark)
-        return
-    }
-
-    let first = body.locals.count
+    let tree    = body.tree()
+    let builder = ref body.builder
+    let init    = tree.child(decl, Slot.SingleVarDecl.Init)
+    let first   = body.locals.count
     if tree.kindOf(init) == .IsTypeExpr
     {
         let found = lowerTypeTest(body, init, true)
@@ -585,7 +572,6 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         body.locals.backPtr().isUsed = true
     }
 
-    let facts = saveFacts(body)
     let local = body.locals.count > first ? body.locals.back().value : Operand.error()
     if local.isValue() and body.program.types.allowsNull(local.type)
     {
@@ -595,11 +581,37 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         builder.begin(present)
         body.locals.backPtr().value.type = body.program.types.withoutFlags(local.type, .Maybe)
     }
-    else if local.isValue() and constraint == 0
+    else if local.isValue() and not isGuarded
     {
         body.report(.SemaErrConditionalBindingRequiresWhere, decl, {"type", body.program.typeName(local.type)})
     }
 
+    return local
+}
+
+private func lowerIfVariable(body: *Body, node: NodeId)
+{
+    let tree       = body.tree()
+    let builder    = ref body.builder
+    let decl       = tree.child(node, Slot.IfVarDecl.Var)
+    let constraint = tree.child(node, Slot.IfVarDecl.Where)
+    let mark       = openScope(body)
+    let yes        = builder.addBlock()
+    let no         = builder.addBlock()
+    let init       = tree.child(decl, Slot.SingleVarDecl.Init)
+    if tree.kindOf(decl) != .SingleVarDecl or init == 0
+    {
+        discard body.unsupported(decl, "this conditional binding")
+        builder.jump(no)
+        builder.begin(yes)
+        builder.begin(no)
+        closeScope(body, mark)
+        return
+    }
+
+    let first = body.locals.count
+    let local = declareBinding(body, decl, constraint != 0, no)
+    let facts = saveFacts(body)
     if constraint != 0
     {
         discard lowerCondition(body, constraint, yes, no)
@@ -624,6 +636,11 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     {
         // The value can be null in the other branch, which sees the name too.
         body.locals[first].value.type = local.type
+        if tree.kindOf(init) == .IsTypeExpr
+        {
+            // The name of a pattern only exists where it matches.
+            body.locals[first].name = 0
+        }
     }
 
     restoreFacts(body, ref facts)
@@ -1117,10 +1134,26 @@ private func lowerScope(body: *Body, node: NodeId)
     beginAfter(ref body.builder, after)
 }
 
+// Gives the subject of a `with`, which the block uses as one that is there. It is checked once, before.
+private func expectSubject(body: *Body, subject: Operand, node: NodeId)->Operand
+{
+    var held = body.detach(subject)
+    if not (subject.flags & .Checked) and body.has(.Null)
+    {
+        body.locate(node)
+        body.builder.trapWhen(body.scalar(invert(body, testNonZero(body, held))), .NullAddress)
+    }
+
+    held.path  = subject.path
+    held.local = subject.local
+    held.type  = body.program.types.withoutFlags(subject.type, .Maybe)
+    return held
+}
+
 private func lowerWith(body: *Body, node: NodeId)
 {
     let tree       = body.tree()
-    let what       = tree.slot(node, 0)
+    var what       = tree.slot(node, 0)
     let inner      = tree.slot(node, 1)
     let isDeclared = tree.kindOf(node) == .WithVarDecl
     var subject: Operand
@@ -1150,6 +1183,13 @@ private func lowerWith(body: *Body, node: NodeId)
     let mark = openScope(body)
     if not isDeclared
     {
+        if tree.kindOf(what) == .AssignStmt
+        {
+            // The subject is the place it has just written.
+            lowerAssignment(body, what)
+            what = tree.child(what, Slot.AssignStmt.Left)
+        }
+
         subject = evaluate(body, what)
         if subject.kind == .Scope
         {
@@ -1162,9 +1202,11 @@ private func lowerWith(body: *Body, node: NodeId)
         }
 
         let isAddress = subject.isValue() and TypeTable.isAddress(body.kindOf(subject.type))
+        let isMade    = tree.kindOf(insideParens(tree, what)) == .CallExpr
         if subject.isValue() and
-           not isAddress and
-           (subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
+           (isMade or not isAddress) and
+           body.kindOf(subject.type) != .Enum and
+           (isMade or subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
         {
             subject = body.reject(.SemaErrWithNeedsAPlace, what)
         }
@@ -1180,8 +1222,22 @@ private func lowerWith(body: *Body, node: NodeId)
 
     if not subject.isError()
     {
+        if body.typeOf(subject.type).flags & .Maybe and TypeTable.isAddress(body.kindOf(subject.type))
+        {
+            subject = expectSubject(body, subject, what)
+        }
+
+        // The members of an enum need no dot either.
+        let opened = body.openEnums.count
+        if body.kindOf(subject.type) == .Enum
+        {
+            completeType(body.program, subject.type)
+            body.openEnums.add(subject.type)
+        }
+
         body.subjects.add(subject)
         lowerStatement(body, inner)
+        body.openEnums.resize(opened)
     }
 
     closeScope(body, mark)

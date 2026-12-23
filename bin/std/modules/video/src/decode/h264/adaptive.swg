@@ -400,11 +400,14 @@ impl Slice
             return
         }
 
-        let target = (dec.mbInfo.count + slot) * 16
-        let source = index * 16 + cast(u64, location.y >> 2) * 4
+        // The neighbor was resolved again, in the pair where it was available.
+        let resolved = neighbor
+        let info     = unwrap resolved.info
+        let target   = (dec.mbInfo.count + slot) * 16
+        let source   = index * 16 + cast(u64, location.y >> 2) * 4
         for block in column until column + count
         {
-            .composeBlock(target + 12 + block, source + block, neighbor.info, isField ? .FieldToFrame : .FrameToField)
+            .composeBlock(target + 12 + block, source + block, info, isField ? .FieldToFrame : .FrameToField)
         }
 
         neighbor.blockBase = target

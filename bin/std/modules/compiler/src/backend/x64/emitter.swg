@@ -131,7 +131,16 @@ struct Emitter
         block:      u32      // Block being written
         longJumps:  bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:   bool
+        reach:      Array!{u32}     // Bytes that the code before each instruction should take
+        farJumps:   Array!{u32}     // Jumps that did not reach with a short displacement, in order
+        nextFar:    u32             // First of them that is not written yet
         isCopying:  bool     // The code of another block is being written
+
+        regionFirst: u32              // Blocks of the loop whose values are in registers for now
+        regionLast:  u32
+        regionLocal: u32              // First of these values
+        regionSlots: Array!{Place}     // Their places outside the loop
+
         isHalfStep: bool     // The step of a vector loop works on half registers
         isFewer:    bool     // That step rather works on half of the registers of each wide value
         hasCalls:   bool
@@ -190,13 +199,18 @@ impl Emitter
         let lines  = .map.lines.count
         .functions[index] = start
         .longJumps        = false
+        .farJumps.clear()
+        .guessSizes()
         .emitBody()
-        if not .jumpsFit
+
+        // Write the few jumps that go too far with a longer displacement, then all of them.
+        const MaxTries = 3
+        for i in MaxTries where not .jumpsFit
         {
             .asm.truncate(start, fixups)
             .map.truncate(frames, lines)
             .sites.count = sites
-            .longJumps   = true
+            .longJumps   = i == MaxTries - 1
             .emitBody()
         }
 
@@ -449,6 +463,7 @@ private impl Emitter
     mtd emitBody()
     {
         .jumpsFit = true
+        .nextFar  = 0
         .jumps.clear()
         .cold.clear()
         .tableUses.clear()
@@ -475,16 +490,104 @@ private impl Emitter
 
             .labels[i] = .asm.size()
             .zeroEnd   = 0
+            .enterRegion(cast(u32, i))
+            .moveLocals(cast(u32, i), false)
             for k in block.first until block.end
             {
                 .noteLine(.body.insts[k].position)
+                if k == block.end - 1
+                {
+                    .moveLocals(cast(u32, i), true)
+                }
+
                 .emitInst(ref .body.insts[k], k)
             }
         }
 
+        .enterRegion(NoValue)
         .emitCold()
         .emitTables()
         .bindJumps()
+    }
+
+    // Gives the values the places that they have in `block`.
+    mtd enterRegion(block: u32)
+    {
+        if .allocator.regions.isEmpty() or block >= .regionFirst and block <= .regionLast
+        {
+            return
+        }
+
+        // Go back to the places outside the loops.
+        for i in .regionSlots.count
+        {
+            .allocator.places[.allocator.locals[.regionLocal + i].value] = .regionSlots[i]
+        }
+
+        .regionSlots.clear()
+        .regionFirst = 1
+        .regionLast  = 0
+        var low  = 0_u64
+        var high = .allocator.regions.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .allocator.regions[middle].last < block
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        if low == .allocator.regions.count or block < .allocator.regions[low].first
+        {
+            return
+        }
+
+        let region = .allocator.regions[low]
+        .regionFirst = region.first
+        .regionLast  = region.last
+        .regionLocal = region.firstLocal
+        for i in region.localCount
+        {
+            let local = .allocator.locals[region.firstLocal + i]
+            .regionSlots.add(.allocator.places[local.value])
+            .allocator.places[local.value] = local.reg
+        }
+    }
+
+    // Moves the values that have a register in a loop, before the end of `block` or at its start.
+    mtd moveLocals(block: u32, isLoad: bool)
+    {
+        if .allocator.transfers.isEmpty()
+        {
+            return
+        }
+
+        var at = .allocator.transferOf[block]
+        while at != NoValue
+        {
+            let transfer = .allocator.transfers[at]
+            at = transfer.next
+            if transfer.isLoad != isLoad
+            {
+                continue
+            }
+
+            .asm.need(MaxInstruction)
+            if isLoad
+            {
+                let place = .allocator.places[transfer.value]
+                .loadOperand(transfer.reg, memOperand(.homeOf(place)), .typeOf(transfer.value))
+            }
+            else
+            {
+                .storePlace(transfer.value, transfer.reg)
+            }
+        }
     }
 
     // Chooses what the stack frame holds, from the stack pointer up: the stack arguments of the
@@ -498,15 +601,17 @@ private impl Emitter
         {
             var cursor: ArgumentCursor
             .hasCalls = true
-            for i in cast(u32, inst.imm)
+            let isWindows = .isWindowsCall(inst)
+            let abi       = isWindows ? abiOf(.Windows) : .abi
+            for i in cast(u32, inst.imm) - (isWindows ? 1 : 0)
             {
-                discard cursor.next(ref .abi, .typeOf(.body.arguments[inst.b + i]))
+                discard cursor.next(ref abi, .typeOf(.body.arguments[inst.b + i]))
             }
 
-            stack = Math.max(stack, cursor.stack)
+            stack = Math.max(stack, abi.shadow / 8 + cursor.stack)
         }
 
-        var size = .hasCalls ? cast(s32, .abi.shadow + stack * 8) : 0
+        var size = .hasCalls ? cast(s32, stack * 8) : 0
         .spillBase = size
         size       += cast(s32, .allocator.spillCount) * 8
 
@@ -889,7 +994,7 @@ private impl Emitter
 
     mtd bindJumps()
     {
-        for jump in .jumps
+        for jump, i in .jumps
         {
             let target = .labels[jump.block]
             if not jump.isShort
@@ -899,12 +1004,17 @@ private impl Emitter
             else if target - jump.end > 127
             {
                 .jumpsFit = false
-                return
+                .farJumps.add(cast(u32, i))
             }
             else
             {
                 .asm.code.storage()[jump.end - 1] = cast(u8, target - jump.end)
             }
+        }
+
+        if not .jumpsFit
+        {
+            .farJumps.sort()
         }
     }
 }
@@ -1090,8 +1200,9 @@ private impl Emitter
 
     // Returns the memory operand for an address of the body.
     //
-    // It may need r11, and r10 too when [[needsBothScratch]] says so.
-    mtd addressOf(index: u32)->Mem
+    // It may need r11, and r10 too when [[needsBothScratch]] says so. The result only holds r10 when `isLast`
+    // tells that nothing else needs it.
+    mtd addressOf(index: u32, isLast = false)->Mem
     {
         let address = ref .body.addresses[index]
         var mem: Mem
@@ -1148,6 +1259,11 @@ private impl Emitter
 
         .load(R10, address.index)
         mem.index = R10
+        if isLast
+        {
+            return mem
+        }
+
         .asm.lea(true, R11, mem)
         return Mem{base: R11}
     }
@@ -1271,6 +1387,12 @@ private impl Emitter
             if inst.form == .AndNot
             {
                 .emitAndNot(inst)
+            }
+            else if inst.form == .LowHalf
+            {
+                let target = .intTarget(inst.dst)
+                .asm.op(0, 0x8B, 0, target, .source(inst.a, target))
+                .storePlace(inst.dst, target)
             }
             else
             {
@@ -1420,6 +1542,16 @@ private impl Emitter
 
         case .Prefetch:
             .asm.rm(0, 0x118, 0, 1, Mem{base: .registerOf(inst.a, R11)})
+
+        case .Breakpoint:
+            if .isNative
+            {
+                .asm.byte(0xCC)
+                break
+            }
+
+            // The debugger of the program would be that of the compiler.
+            .emitStop(.addSite(.Trap, cast(u8, IrTrap.Breakpoint), inst.position))
 
         case .AtomicLoad:
             let target = .intTarget(inst.dst)
@@ -2282,8 +2414,78 @@ private impl Emitter
         return false
     }
 
+    // Adds a condition to an integer.
+    mtd emitCount(inst: *const Inst)
+    {
+        let wide       = inst.type == .I64
+        let target     = .intTarget(inst.dst)
+        let isInverted = (inst.flags & .Invert) == .Invert
+        if inst.flags & .Fused
+        {
+            let test = .emitCondition(inst)
+            if target != .regOf(inst.b)
+            {
+                .load(target, inst.b)
+            }
+
+            if test.cond == .Below
+            {
+                .asm.aluImm(.Adc, wide, regOperand(target), 0)
+            }
+            else if test.cond == .AboveEqual
+            {
+                .asm.aluImm(.Sbb, wide, regOperand(target), -1)
+            }
+            else
+            {
+                .asm.setcc(test.cond, R11)
+                .asm.extend(false, 0, false, R11, regOperand(R11))
+                .asm.alu(.Add, wide, target, regOperand(R11))
+            }
+
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        // The truth value fills its register, unless something else left bits there.
+        let truth = .registerOf(inst.c, R11)
+        if isInverted
+        {
+            // The carry tells that it is zero.
+            .asm.compareImm(0, regOperand(truth), 1)
+            .load(target, inst.b)
+            .asm.aluImm(.Adc, wide, regOperand(target), 0)
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        if .body.values[inst.c].dirty
+        {
+            .asm.extend(false, 0, false, R11, regOperand(truth))
+        }
+
+        let added = .body.values[inst.c].dirty ? R11 : truth
+        if added == target
+        {
+            .asm.alu(.Add, wide, target, .source(inst.b, R10))
+        }
+        else
+        {
+            .load(target, inst.b)
+            .asm.alu(.Add, wide, target, regOperand(added))
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
     mtd emitSelect(inst: *const Inst)
     {
+        if inst.form == .Count
+        {
+            .emitCount(inst)
+            return
+        }
+
         var test = .emitCondition(inst)
         if isFloat(inst.type)
         {
@@ -2371,14 +2573,22 @@ private impl Emitter
         let block = .body.blocks[target]
         let last  = .body.insts[block.end - 1].op
         let limit = last == .Branch and target <= .block and target ? 8_u32 : last == .Return ? 3 : 0
-        if block.end - block.first <= limit and not .isCopying
+        if limit and not .isCopying and .codeCount(ref block, limit) <= limit
         {
             .isCopying = true
+            .enterRegion(target)
+            .moveLocals(target, false)
             for i in block.first until block.end
             {
+                if i == block.end - 1
+                {
+                    .moveLocals(target, true)
+                }
+
                 .emitInst(ref .body.insts[i], at)
             }
 
+            .enterRegion(.block)
             .isCopying = false
             return
         }
@@ -2389,6 +2599,22 @@ private impl Emitter
         }
 
         .jumpTo(target, at)
+    }
+
+    // Counts the instructions of `block` that write code, up to a little more than `limit`.
+    mtd const codeCount(block: *const Block, limit: u32)->u32
+    {
+        var count = 0_u32
+        for i in block.first until block.end where .body.insts[i].op != .Nop or (.body.insts[i].flags & .Vector)
+        {
+            count += 1
+            if count > limit
+            {
+                break
+            }
+        }
+
+        return count
     }
 
     // Writes in place the few instructions that lead from `target` to a jump through a table in a loop,
@@ -2421,7 +2647,7 @@ private impl Emitter
             let info = .body.blocks[block]
             chain[count] = block
             count        += 1
-            insts        += info.end - info.first
+            insts        += .codeCount(ref info, MaxInsts)
             if insts > MaxInsts
             {
                 return false
@@ -2485,24 +2711,29 @@ private impl Emitter
         }
 
         // The register can hold anything above the type.
-        let index = table.first ? R10 : value
-        if size < 2
+        var index = table.first ? R10 : value
+        if table.first or .body.values[inst.c].dirty
         {
-            asm.extend(false, size, false, R10, regOperand(index))
-        }
-        else if index != R10
-        {
-            asm.mov(size == 3, R10, index)
+            if size < 2
+            {
+                asm.extend(false, size, false, R10, regOperand(index))
+            }
+            else if index != R10
+            {
+                asm.mov(size == 3, R10, index)
+            }
+
+            index = R10
         }
 
-        asm.aluImm(.Cmp, size == 3, regOperand(R10), cast(s32, table.entryCount))
+        asm.aluImm(.Cmp, size == 3, regOperand(index), cast(s32, table.entryCount))
         .jumpIf(.AboveEqual, inst.a, at)
 
         // The distance to the table is known at the end of the function.
         asm.lea(true, R11, Mem{fix: .Data})
         discard asm.fixups.popBack()
         .tableUses.add({asm.size(), inst.b})
-        asm.extendDword(R10, memOperand(Mem{base: R11, index: R10, scale: 2}))
+        asm.extendDword(R10, memOperand(Mem{base: R11, index: index, scale: 2}))
         asm.alu(.Add, true, R10, regOperand(R11))
         asm.rr(0, 0xFF, 0, 4, R10)
     }
@@ -2629,10 +2860,59 @@ private impl Emitter
     }
 
     // Guesses whether `block`, not written yet, is close enough for a short jump.
-    mtd const isNear(block, at: u32)->bool
+    mtd isNear(block, at: u32)->bool
     {
-        const NearInstructions = 10_u32
-        return not .longJumps and .body.blocks[block].first - at <= NearInstructions
+        const NearBytes = 112_u32
+        if .longJumps
+        {
+            return false
+        }
+
+        // The jumps keep their order when the function is written again.
+        if .nextFar < .farJumps.count and .farJumps[.nextFar] == .jumps.count
+        {
+            .nextFar += 1
+            return false
+        }
+
+        return .reach[.body.blocks[block].first] - .reach[at] <= NearBytes
+    }
+
+    // Guesses the size of the code, to know which jumps are short.
+    mtd guessSizes()
+    {
+        .reach.clear()
+        .reach.resize(.body.insts.count + 1)
+        var total = 0_u32
+        for ref inst, i in .body.insts
+        {
+            .reach[i] = total
+            total     += .guessSize(inst)
+        }
+
+        .reach[.body.insts.count] = total
+    }
+
+    mtd const guessSize(inst: *const Inst)->u32
+    {
+        switch inst.op
+        {
+        case .Nop:                                                    return (inst.flags & .Vector) ? 160 : 0
+        case .Select:                                                 return 12
+        case .Branch:                                                 return 7
+        case .Return:                                                 return 12
+        case .Store:                                                  return (inst.flags & .ImmB) ? 7 : 4
+        case .Call, .CallHost, .CallIndirect:                         return 5 + 3 * cast(u32, inst.imm)
+        case .MemCopy:                                                return inst.imm > MaxInlineBytes ? 24 : 6 + cast(u32, inst.imm)
+        case .MemZero:                                                return inst.imm > MaxInlineBytes ? 24 : 8 + cast(u32, inst.imm / 2)
+        case .MemEqual:                                               return 20
+        case .DivS, .DivU, .RemS, .RemU:                              return 16
+        case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:       return 20
+        case .Eq, .Ne, .LtS, .LeS, .LtU, .LeU, .EqF, .NeF, .LtF, .LeF: return (inst.flags & .Fused) ? 0 : 10
+        default:                                                      break
+        }
+
+        return (inst.flags & .Fused) ? 0 : 4
     }
 }
 
@@ -2826,7 +3106,7 @@ private impl Emitter
 {
     mtd emitLoad(inst: *const Inst)
     {
-        let mem = .addressOf(inst.c)
+        let mem = .addressOf(inst.c, isLast: true)
         if isFloat(inst.type)
         {
             let target = .floatTarget(inst.dst)
@@ -3300,7 +3580,20 @@ private impl Emitter
             .load(R11, inst.a)
         }
 
-        let floats = .passArguments(inst, count)
+        if .isWindowsCall(inst)
+        {
+            // The address of the function goes after the arguments. The call keeps the registers that this
+            // convention keeps, and more.
+            .load(R11, .body.arguments[inst.b + count - 1])
+            let abi = abiOf(.Windows)
+            discard .passArguments(inst, count - 1, ref abi)
+            asm.callOperand(regOperand(R11))
+            .checkPending()
+            .storeResult(inst)
+            return
+        }
+
+        let floats = .passArguments(inst, count, ref .abi)
         if inst.op != .Call and .abi.kind == .SystemV
         {
             // A C function with a variable number of arguments reads the number of float registers there.
@@ -3342,6 +3635,14 @@ private impl Emitter
             .checkPending()
         }
 
+        .storeResult(inst)
+    }
+
+    // Returns whether a call follows the convention of Windows in a program for another system.
+    mtd const isWindowsCall(inst: *const Inst)->bool => inst.op == .CallHost and .module.hosts[inst.a].isWindows
+
+    mtd storeResult(inst: *const Inst)
+    {
         if inst.dst != NoValue
         {
             .storePlace(inst.dst, isFloat(.typeOf(inst.dst)) ? Xmm0 : Rax)
@@ -3401,8 +3702,8 @@ private impl Emitter
         .asm.jumpTo(.NotEqual, .Label, cast(u8, Routine.Unwind))
     }
 
-    // Puts each argument in its place, and returns how many are in float registers.
-    mtd passArguments(inst: *const Inst, count: u32)->u32
+    // Puts each argument in the place that `abi` gives it, and returns how many are in float registers.
+    mtd passArguments(inst: *const Inst, count: u32, abi: *const Abi)->u32
     {
         // The arguments on the stack come first, while every register still holds its value.
         var cursor: ArgumentCursor
@@ -3411,7 +3712,7 @@ private impl Emitter
         {
             let value = .body.arguments[inst.b + i]
             let type  = .typeOf(value)
-            let reg   = cursor.next(ref .abi, type)
+            let reg   = cursor.next(abi, type)
             if reg != NoReg
             {
                 let source = .body.values[value].remat ? NoReg : .regOf(value)
@@ -3423,7 +3724,7 @@ private impl Emitter
                 continue
             }
 
-            let mem = Mem{base: Rsp, disp: cast(s32, .abi.shadow + (cursor.stack - 1) * 8)}
+            let mem = Mem{base: Rsp, disp: cast(s32, abi.shadow + (cursor.stack - 1) * 8)}
             if isFloat(type)
             {
                 .load(.abi.floatScratch, value)
@@ -3444,14 +3745,19 @@ private impl Emitter
         {
             let value   = .body.arguments[inst.b + i]
             let type    = .typeOf(value)
-            let reg     = cursor.next(ref .abi, type)
+            let reg     = cursor.next(abi, type)
             let isRemat = .body.values[value].remat
             if reg == NoReg
             {
                 continue
             }
 
-            if isRemat or .regOf(value) == NoReg
+            if isRemat and .body.definition(value).op == .Const and not isFloat(type)
+            {
+                // No call reads the flags.
+                .asm.movImm(reg, .body.definition(value).imm)
+            }
+            else if isRemat or .regOf(value) == NoReg
             {
                 .load(reg, value)
             }
@@ -3463,7 +3769,7 @@ private impl Emitter
             }
         }
 
-        return Math.min(cursor.floats, .abi.floatArgCount)
+        return Math.min(cursor.floats, abi.floatArgCount)
     }
 }
 

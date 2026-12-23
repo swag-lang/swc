@@ -43,10 +43,25 @@ private struct BlockEvent
     writes: bool
 }
 
+// Names a predecessor of a block.
+struct BlockEdge
+{
+    from: u32
+    next: u32     // Next one of the same block
+}
+
+// Names a spilled value that may still get a register.
+private struct Retry
+{
+    value:  u32
+    weight: f32
+}
+
 // Holds the allocation state of one value.
-private struct Interval
+struct Interval
 {
     range:     u32 = NoValue     // First range that matters to what is left to allocate
+    first:     u32 = NoValue     // First range of all
     end:       u32
     cost:      f32               // Reads and writes, weighted by the loops around them
     size:      u32               // Number of positions covered
@@ -60,6 +75,7 @@ private struct Interval
     merged:    u32 = NoValue     // Value whose place it shares
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
+    isShared:  bool     // Another value has the same place
 }
 
 // Gives every value of a function a register or a stack slot, by a linear scan over the live
@@ -69,6 +85,11 @@ struct Allocator
     places:     Array!{Place}     // Place of each value
     used:       u32     // Registers that hold a value at some point
     spillCount: u32     // Number of 8-byte spill slots
+
+    regions:    Array!{LoopRegion}     // Loops where some spilled values have a register, in order
+    locals:     Array!{LocalPlace}
+    transfers:  Array!{Transfer}
+    transferOf: Array!{u32}     // First transfer of each block, or `NoValue`, when there are transfers
 
     private
     {
@@ -84,6 +105,9 @@ struct Allocator
         slotEnds:  Array!{u32}
         previous:  Array!{u32}     // For each instruction, the one before that writes the same value, plus one
         spilled:   Array!{u32}
+        retries:   Array!{Retry}
+        edges:     Array!{BlockEdge}     // Predecessors of the blocks, as linked lists
+        edgeHead:  Array!{u32}
         heads:     [32] u32     // Values that hold each register
         words:     u32          // Size of a live set
     }
@@ -92,7 +116,7 @@ struct Allocator
 impl Allocator
 {
     // Finds a place for the values of `body`.
-    mtd run(body: *const Body, abi: *const Abi)
+    mtd run(body: *Body, abi: *const Abi)
     {
         .reset(body)
         .findCrossing(body, abi)
@@ -101,6 +125,9 @@ impl Allocator
         .hintParameters(body, abi)
         .mergeCopies(body)
         .scan(body, abi)
+        .retrySpilled(body, abi)
+        .splitAtLoops(body, abi)
+        .recomputeSpilled(body)
         .assignSlots(body, abi)
         .placeMerged()
     }
@@ -525,7 +552,7 @@ private impl Allocator
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
              .AddF, .SubF, .MulF, .DivF, .NegF, .Select:
-            .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select ? inst.a : inst.b
+            .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicCompare:
             if inst.dst != NoValue
@@ -561,6 +588,11 @@ private impl Allocator
             {
                 interval.hintReg = reg
                 interval.atEntry = true
+                if reg != NoReg
+                {
+                    // In memory, it would have to be stored first.
+                    interval.cost += 1
+                }
             }
         }
     }
@@ -697,7 +729,8 @@ private impl Allocator
     {
         let into = ref .intervals[owner]
         let from = ref .intervals[other]
-        from.merged = owner
+        from.merged   = owner
+        into.isShared = true
         into.cost   += from.cost
         into.end    = Math.max(into.end, from.end)
         if into.hintReg == NoReg
@@ -782,6 +815,7 @@ private impl Allocator
                 let start = ref .starts[.ranges[interval.range].from / 4]
                 interval.next = deref start
                 deref start   = cast(u32, i)
+                interval.first = interval.range
                 .measure(interval)
             }
         }
@@ -1050,6 +1084,108 @@ private impl Allocator
     {
         .places[value] = SpillBase
         .spilled.add(value)
+    }
+
+    // Gives a register to the spilled values that one can hold after all. The scan spills a value as soon
+    // as another one needs its register, without looking for another register.
+    mtd retrySpilled(body: *const Body, abi: *const Abi)
+    {
+        const MaxChecks = 20000
+
+        if .spilled.isEmpty()
+        {
+            return
+        }
+
+        for i in 32
+        {
+            .heads[i] = NoValue
+        }
+
+        for ref interval, i in .intervals where interval.first != NoValue
+        {
+            interval.range = interval.first
+            let place = .places[i]
+            if place < 32
+            {
+                interval.active = .heads[place]
+                .heads[place]   = cast(u32, i)
+            }
+        }
+
+        .retries.clear()
+        for value in .spilled
+        {
+            .retries.add(Retry{value, weightOf(ref .intervals[value])})
+        }
+
+        .retries.sort(func(left, right)->s32 => left.weight > right.weight ? -1 : left.weight < right.weight ? 1 : left.value < right.value ? -1 : 1)
+        var checks = 0_u32
+        for retry in .retries
+        {
+            let value     = retry.value
+            let interval  = ref .intervals[value]
+            let forbidden = .forbiddenOf(interval) | abi.reserved
+            let order: [..] const Reg = isFloat(body.values[value].type) ? abi.floatOrder : abi.intOrder
+            for reg in order where not (forbidden & (1_u32 << reg))
+            {
+                if not .isUsable(reg, interval, abi)
+                {
+                    continue
+                }
+
+                var other = .heads[reg]
+                while other != NoValue and not .overlaps(ref .intervals[other], interval)
+                {
+                    checks += 1
+                    other  = .intervals[other].active
+                }
+
+                if other == NoValue
+                {
+                    .assign(value, reg)
+                    break
+                }
+            }
+
+            if checks > MaxChecks
+            {
+                break
+            }
+        }
+    }
+
+    // Computes again, where they are used, the spilled addresses and constants.
+    mtd recomputeSpilled(body: *Body)
+    {
+        for value in .spilled
+        {
+            if .places[value] != SpillBase or .intervals[value].isShared
+            {
+                continue
+            }
+
+            let def = body.onlyDef(value)
+            if not def or not (traits(def.op) & .Address) or not body.isRecomputable(def)
+            {
+                continue
+            }
+
+            // The loops that have it in a register read it from the stack first.
+            var isLocal = false
+            for ref local in .locals where local.value == value
+            {
+                isLocal = true
+                break
+            }
+
+            if not isLocal
+            {
+                body.values[value].remat = true
+                .places[value]           = NoPlace
+                def.flags                |= .Fused
+            }
+        }
     }
 
     // Gives the spilled values their stack slots, shared by those that are never alive together.

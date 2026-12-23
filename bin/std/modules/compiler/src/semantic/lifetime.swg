@@ -158,7 +158,8 @@ func rejectCopy(body: *Body, type: TypeId, node: NodeId)->Operand
     let culprit = copyDenial(program, type)
     let owner   = program.types.structOf(culprit).symbol
     let isAsked = cast(bool, program.symbols[owner].attributes.flags & .NoCopy)
-    let id      = isAsked ? DiagnosticId.SemaErrCannotCopyNocopy : DiagnosticId.SemaErrCannotCopyOwning
+    let isLent  = cast(bool, program.symbols[owner].attributes.flags & .Signal)
+    let id      = isLent ? DiagnosticId.SemaErrCannotCopySignal : isAsked ? .SemaErrCannotCopyNocopy : .SemaErrCannotCopyOwning
     let name    = program.typeName(type)
     return culprit == type
            ? body.reject(id, node, {"type", name})
@@ -550,7 +551,7 @@ private func resetSource(body: *Body, source: Operand, node: NodeId)->bool
         return false
     }
 
-    initialize(body, source)
+    initialize(body, keepIdentity(body, source))
     return true
 }
 
@@ -847,7 +848,9 @@ func leavingLocal(body: *Body, value: Operand)->u32
 
     for ref item in body.defers
     {
-        if item.kind == .Statement and item.modifiers != NodeModifier.Fail and mentions(body, item.before + 1, item.body, local.name)
+        if item.kind == .Statement and
+           item.modifiers != NodeModifier.Fail and
+           mentions(body, item.before + 1, item.body, local.name)
         {
             return 0
         }
@@ -933,6 +936,11 @@ func leaveWith(body: *Body, place, value: Operand, index: u32)->u64
 //
 // The new value is complete before the old one ends, which can hold what it comes from.
 func replace(body: *Body, target, value: Operand, node: NodeId, isDropped: bool)->bool
+{
+    return replaceKept(body, keepIdentity(body, target), value, node, isDropped)
+}
+
+private func replaceKept(body: *Body, target, value: Operand, node: NodeId, isDropped: bool)->bool
 {
     let builder = ref body.builder
     let flags   = lifetimeOf(body.program, target.type)

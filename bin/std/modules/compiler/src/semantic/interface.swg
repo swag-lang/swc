@@ -132,7 +132,7 @@ func isInterfaceNamed(body: *Body, node: NodeId)->bool
 }
 
 // Returns whether the constraints of its methods let a struct have an interface, with a report otherwise.
-private func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
+func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
 {
     let program = body.program
     let place   = program.interfaces.items[implementationFor(program, type, goal) - 1].symbol
@@ -474,7 +474,7 @@ func implementerOf(program: *const Program, type, goal: TypeId, levels: u32)->Im
     return {}
 }
 
-private func implementationFor(program: *const Program, type, goal: TypeId)->u32
+func implementationFor(program: *const Program, type, goal: TypeId)->u32
 {
     let known = program.interfaces.pairs.tryFind(pairKey(program.types.structOf(type).symbol, goal))
     return known == null ? 0_u32 : known.value

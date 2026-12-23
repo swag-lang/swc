@@ -856,6 +856,41 @@ for i in 3 { list.items[i] = 1; deref list = other } }""",
     expectOutput(source, "7")
 }
 
+// The subject of a `with` can be what it assigns.
+#test
+{
+    let source =
+        """struct P { a, b: s32 }
+           struct H { p: maybe *P, q: P }
+           var G: P
+           func mk()->*P => ref G
+           #main { var h: H; with h.p = mk() { .a = 2; .b = 3 }
+           with h.q = P{1,2} { .b += 5 }
+           Swag.print(G.a, G.b, h.q.b) }"""
+    expectOutput(source, "237")
+}
+
+// A pointer that can be null is checked once, when it becomes the subject of a `with`.
+#test
+{
+    let source =
+        """struct P { a: s32, q: maybe *P }
+           impl P { mtd go() { .a += 1 }
+           mtd set(n: s32)->*P { .a = n; return me }
+           mtd s()->maybe *P => .q }
+           struct S { p: maybe *P, h: u64, k: s32 }
+           impl S
+           {
+               mtd nat()->s32 => .k
+               mtd one()->s32 { if not .h or not .p { return 0 }
+           let n = .nat(); let z = n >= 1 ? n - .k : 0; return Math2.min(.k + z, .p.a) }
+               mtd two() { with me.p { .go(); .go(); .a = 4; .a = 5 } }
+           }
+           namespace Math2 { func min(a, b: s32)->s32 => a < b ? a : b }
+           #main { var p = P{3}; var s = S{ref p, 1, 9}; Swag.print(s.one()); s.two(); Swag.print(p.a) }"""
+    expectOutput(source, "35")
+}
+
 // The last number of a loop is reached once, at the end of each type, below zero, and when the body moves
 // the counter past it.
 #test

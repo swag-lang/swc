@@ -58,6 +58,8 @@ enum Alu: u8
 {
     Add = 0
     Or  = 1
+    Adc = 2
+    Sbb = 3
     And = 4
     Sub = 5
     Xor = 6

@@ -347,6 +347,7 @@ enum DiagnosticId: u16
     SemaNoteGenericRequestedHere
     SemaNoteGenericWhereDeclaredHere
     SemaErrCannotCopyNocopy
+    SemaErrCannotCopySignal
     SemaErrCannotCopyOwning
     SemaErrDefiniteInitDrop
     SemaErrFwdNotCopyable
@@ -435,6 +436,9 @@ enum DiagnosticId: u16
     SemaErrStaticSwitchCaseDuplicate
     SemaErrStaticSwitchMultipleDefault
     SemaErrMissingEnumValue
+    SemaErrDowncastDynamic
+    SemaErrDynamicLayout
+    SemaErrSwitchBindingHasExpr
 }
 
 // Holds the English text of one message.
@@ -821,7 +825,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAttributeUsage,                       "sema_err_attribute_usage",                          .Error,   "'{sym}' does not accept {what}; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot be applied to '{sym}' because it is {a-sym-fam}, not a local variable, parameter, or struct field reference; [help] pass a variable or field name directly"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot compute an offset for this expression; [help] pass a local variable, parameter, or struct field reference directly"},
-    {.SemaErrUsingMemberType, "sema_err_using_member_type", .Error, "'using' needs a struct value or pointer-to-struct, found '{type}'; [help] use a struct member, or a pointer to a struct"},
+    {.SemaErrUsingMemberType,                      "sema_err_using_member_type",                        .Error,   "'using' needs a struct value or pointer-to-struct, found '{type}'; [help] use a struct member, or a pointer to a struct"},
     {.SemaErrUsingNotScope,                        "sema_err_using_not_scope",                          .Error,   "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"},
     {.SemaErrCatchAsNamesVariable,                 "sema_err_catch_as_names_variable",                  .Error,   "'as' gives the error a new name, but '{tok}' already names a variable; [help] write 'into {tok}' to retain the error in it, or choose another name"},
     {.SemaErrCatchFallbackWithoutResult,           "sema_err_catch_fallback_without_result",            .Error,   "the 'catch' operand has no result for 'orelse' to replace; [help] remove the 'orelse' value"},
@@ -871,6 +875,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteGenericWhereDeclaredHere,            "sema_note_generic_where_declared_here",             .Note,    "the constraint '{value}' is declared here"},
     {.SemaErrCannotCopyNocopy,                     "sema_err_cannot_copy_nocopy",                       .Error,   "cannot copy a value of type '{type}', because its member type '{requested-type}' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"},
     {.SemaErrCannotCopyNocopy,                     "sema_err_cannot_copy_nocopy",                       .Error,   "cannot copy a value of non-copyable type '{type}'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type"},
+    {.SemaErrCannotCopySignal,                     "sema_err_cannot_copy_signal",                       .Error,   "cannot copy a value of type '{type}', because its signal '{requested-type}' keeps its callbacks with this object; [help] transfer ownership with '#move', or connect the callbacks again on the new owner"},
+    {.SemaErrCannotCopySignal,                     "sema_err_cannot_copy_signal",                       .Error,   "cannot copy signal '{type}', because its callbacks belong to the object that owns it; [help] connect the callbacks again on the new owner"},
     {.SemaErrCannotCopyOwning,                     "sema_err_cannot_copy_owning",                       .Error,   "cannot copy a value of type '{type}', because its member type '{requested-type}' owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' on '{requested-type}' to state what a copy owns"},
     {.SemaErrCannotCopyOwning,                     "sema_err_cannot_copy_owning",                       .Error,   "cannot copy a value of type '{type}', because it owns what its 'opDrop' releases; [help] transfer ownership with '#move', or define 'opPostCopy' to state what a copy owns"},
     {.SemaErrDefiniteInitDrop,                     "sema_err_definite_init_drop",                       .Error,   "'{sym}' may be dropped before it is definitely initialized; [help] initialize it on every path before this assignment or exit"},
@@ -968,4 +974,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
     {.SemaErrStaticSwitchCaseDuplicate,            "sema_err_static_switch_case_duplicate",             .Error,   "duplicate static case value '{value}'; [help] remove the duplicate case value"},
     {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"},
-    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"}]
+    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"},
+    {.SemaErrDowncastDynamic,                      "sema_err_downcast_dynamic",                         .Error,   "cannot downcast a pointer to '{type}' because it has no dynamic identity; [help] mark that struct or a by-value 'using' parent with '#[Swag.DynCast]'"},
+    {.SemaErrDynamicLayout,                        "sema_err_dynamic_layout",                           .Error,   "cannot overlap storage containing a '#[Swag.DynCast]' struct; [help] keep those fields in separate storage"},
+    {.SemaErrSwitchBindingHasExpr,                 "sema_err_switch_binding_has_expr",                  .Error,   "a case binding needs a switch without an expression; [help] put the value in the case condition"}]

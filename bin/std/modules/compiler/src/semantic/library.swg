@@ -41,7 +41,8 @@ struct Library
     infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
     contextUnit: u32                  // First source of the rest of the runtime, or zero before it is read
-    spaceName:   NameId               // Name `Swag`, once something asks for its scope
+    space:       SymbolId             // Namespace `Swag`, once a source declares it and something asks for it
+    spaceName:   NameId               // Its name, once something asks for it
     names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
     count:       u32                  // Number of sources read
     isMerging:   bool                 // The source being read also declares types that are already known
@@ -270,13 +271,15 @@ private func loadCpu(program: *Program)->bool
 // Returns the namespace of the runtime, or zero.
 func runtimeScope(program: *Program)->SymbolId
 {
+    // It is asked for all the time, and stays the same once a source declares it.
     let library = ref program.library
-    if library.spaceName == 0
+    if library.space == 0
     {
         library.spaceName = program.names.intern("Swag")
+        library.space     = findVisible(program, 0, RootSymbol, library.spaceName)
     }
 
-    return findVisible(program, 0, RootSymbol, library.spaceName)
+    return library.space
 }
 
 // Returns whether a type is one of those that describe others.

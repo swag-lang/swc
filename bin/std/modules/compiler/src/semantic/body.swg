@@ -387,7 +387,7 @@ impl Body
     // A closure only uses the one it captures by its name.
     mtd const findReceiver()->u32
     {
-        let index = .findLocal(.program.names.intern("me"))
+        let index = .findLocal(ReceiverName)
         return index != 0 and (.locals[index - 1].isOuter or .locals[index - 1].isCapture) ? 0 : index
     }
 

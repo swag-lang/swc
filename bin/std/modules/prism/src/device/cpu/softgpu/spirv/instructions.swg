@@ -6,86 +6,28 @@ using Swag, Core
 
 // Returns whether an opcode in a function body defines a value, so that its result type and id
 // are the first two operands.
-func producesValue(opcode: u32)->bool
+func producesValue(opcode: SpvOp)->bool
 {
-    if opcode == 1 or
-       opcode == 12 or
-       opcode == 57 or
-       opcode == 60 or
-       opcode == 61 or
-       opcode == 245 or
-       opcode == 400 or
-       (opcode >= 401 and opcode <= 403)
+    switch opcode
     {
+    case SpvOp.Undef, SpvOp.ExtInst, SpvOp.FunctionCall, SpvOp.ImageTexelPointer,
+         SpvOp.Load, SpvOp.AccessChain to SpvOp.InBoundsPtrAccessChain,
+         SpvOp.VectorExtractDynamic to SpvOp.Transpose, SpvOp.SampledImage to SpvOp.ImageRead,
+         SpvOp.Image to SpvOp.ImageQuerySamples, SpvOp.ConvertFToU to SpvOp.Bitcast,
+         SpvOp.SNegate to SpvOp.SMulExtended, SpvOp.Any to SpvOp.FUnordGreaterThanEqual,
+         SpvOp.ShiftRightLogical to SpvOp.BitCount, SpvOp.DPdx to SpvOp.FwidthCoarse,
+         SpvOp.AtomicLoad, SpvOp.AtomicExchange to SpvOp.AtomicXor, SpvOp.Phi,
+         SpvOp.ImageSparseSampleImplicitLod to SpvOp.ImageSparseTexelsResident,
+         SpvOp.ImageSparseRead, SpvOp.GroupNonUniformElect to SpvOp.GroupNonUniformQuadSwap,
+         SpvOp.GroupNonUniformRotateKHR, SpvOp.CopyLogical to SpvOp.PtrDiff,
+         SpvOp.SDot to SpvOp.SUDot, SpvOp.IsHelperInvocationEXT,
+         SpvOp.ConvertUToAccelerationStructureKHR,
+         SpvOp.RayQueryProceedKHR, SpvOp.RayQueryGetIntersectionTypeKHR,
+         SpvOp.RayQueryGetRayTMinKHR to SpvOp.RayQueryGetIntersectionWorldToObjectKHR:
         return true
-    }
 
-    if opcode >= 65 and opcode <= 70
-    {
-        return true
+    default: return false
     }
-
-    if opcode >= 77 and opcode <= 84
-    {
-        return true
-    }
-
-    if opcode >= 86 and opcode <= 107 and opcode != 99
-    {
-        return true
-    }
-
-    if opcode >= 109 and opcode <= 124
-    {
-        return true
-    }
-
-    if opcode >= 126 and opcode <= 152
-    {
-        return true
-    }
-
-    if opcode >= 154 and opcode <= 191
-    {
-        return true
-    }
-
-    if opcode >= 194 and opcode <= 205
-    {
-        return true
-    }
-
-    if opcode >= 207 and opcode <= 215
-    {
-        return true
-    }
-
-    if opcode == 227 or (opcode >= 229 and opcode <= 242)
-    {
-        return true
-    }
-
-    if (opcode >= 305 and opcode <= 316) or opcode == 320
-    {
-        return true
-    }
-
-    if (opcode >= 333 and opcode <= 366) or opcode == 4431
-    {
-        return true
-    }
-
-    if opcode == 4447 or opcode == 4477 or opcode == 4479 or (opcode >= 6016 and opcode <= 6032)
-    {
-        return true
-    }
-
-    if opcode == 4450 or opcode == 4451 or opcode == 4452 or opcode == 5381
-    {
-        return true
-    }
-
-    return false
 }
 
 // Returns the binary operation that an opcode maps to, or `Ins.Nop`.
@@ -172,34 +114,55 @@ func unaryIns(opcode: SpvOp)->Ins
     }
 }
 
+// Returns the atomic operation that an opcode maps to, or `Ins.Nop`.
+func atomicIns(opcode: SpvOp)->Ins
+{
+    switch opcode
+    {
+    case SpvOp.AtomicLoad:            return .AtomicLoad
+    case SpvOp.AtomicStore:           return .AtomicStore
+    case SpvOp.AtomicExchange:        return .AtomicExch
+    case SpvOp.AtomicCompareExchange: return .AtomicCas
+    case SpvOp.AtomicIIncrement:      return .AtomicInc
+    case SpvOp.AtomicIDecrement:      return .AtomicDec
+    case SpvOp.AtomicIAdd:            return .AtomicAdd
+    case SpvOp.AtomicISub:            return .AtomicSub
+    case SpvOp.AtomicSMin:            return .AtomicSMin
+    case SpvOp.AtomicUMin:            return .AtomicUMin
+    case SpvOp.AtomicSMax:            return .AtomicSMax
+    case SpvOp.AtomicUMax:            return .AtomicUMax
+    case SpvOp.AtomicAnd:             return .AtomicAnd
+    case SpvOp.AtomicOr:              return .AtomicOr
+    case SpvOp.AtomicXor:             return .AtomicXor
+    default: return .Nop
+    }
+}
+
 impl Decoder
 {
-    // Walks literal indices of a composite and returns the word offset and the type reached.
-    mtd compositeOffset(type: u32, at, first, last: u32, offset: *u32)->u32
+    // Returns the word offset that the literal indices of an instruction, from `first` to `last`, reach in
+    // a composite of type `type`.
+    mtd compositeOffset(type: u32, at, first, last: u32)->u32
     {
-        var cur = type
-        deref offset = 0
+        var cur    = type
+        var offset = 0_u32
         for i in first until last
         {
-            let index = .word(at, i)
-            let info  = .typeOf(cur)
-            switch info.kind
+            let info = .typeOf(cur)
+            if info.kind == .Struct
             {
-            case .Struct:
-                let member = ref .mod.members[info.first + index]
-                deref offset += member.wordOffset
-                cur = member.type
-
-            case .Vector, .Matrix, .Array:
-                deref offset += index * .typeOf(info.elem).words
-                cur = info.elem
-
-            default:
-                break
+                let member = ref .mod.members[info.first + .word(at, i)]
+                offset += member.wordOffset
+                cur    = member.type
+            }
+            else
+            {
+                offset += .word(at, i) * .typeOf(info.elem).words
+                cur    = info.elem
             }
         }
 
-        return cur
+        return offset
     }
 
     // Emits one instruction of a function body.
@@ -226,28 +189,32 @@ impl Decoder
         let binary = binaryIns(opcode)
         if binary != Ins.Nop
         {
-            let res = .word(at, 2)
-            .op(binary)
-            .emit(.slotOf(res))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.wordsOfValue(.word(at, 3)))
+            .emitIns(binary, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 3)])
             return
         }
 
         let unary = unaryIns(opcode)
         if unary != Ins.Nop
         {
-            let res = .word(at, 2)
-            .op(unary)
-            .emit(.slotOf(res))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(unary == Ins.AnyOf or unary == Ins.AllOf ? .wordsOfValue(.word(at, 3)) : .wordsOfValue(res))
+            let reduces = unary == Ins.AnyOf or unary == Ins.AllOf
+            .emitIns(unary, [.operand(at, 2), .operand(at, 3), .operandWords(at, reduces ? 3 : 2)])
+            return
+        }
+
+        let atomic = atomicIns(opcode)
+        if atomic != Ins.Nop
+        {
+            .emitAtomic(at, len, atomic)
             return
         }
 
         switch opcode
         {
+        case SpvOp.Nop, SpvOp.Name, SpvOp.MemberName, SpvOp.Source,
+             SpvOp.LifetimeStart, SpvOp.LifetimeStop, SpvOp.MemoryBarrier,
+             SpvOp.Function, SpvOp.FunctionParameter, SpvOp.Phi:
+            break
+
         case SpvOp.Line:
             .curFile = .ids[.word(at, 1)].index
             .curLine = .word(at, 2)
@@ -256,50 +223,11 @@ impl Decoder
             .curLine = 0
 
         case SpvOp.Undef:
-            .markUnset(.slotOf(.word(at, 2)), .wordsOfValue(.word(at, 2)))
+            .markUnset(.operand(at, 2), .operandWords(at, 2))
 
-        case SpvOp.Nop, SpvOp.Name, SpvOp.MemberName, SpvOp.Source,
-             SpvOp.LifetimeStart, SpvOp.LifetimeStop, SpvOp.MemoryBarrier,
-             SpvOp.Function, SpvOp.FunctionParameter, SpvOp.Phi:
-            break
-
-        case SpvOp.Label:
-            let label = .word(at, 1)
-            .ids[label].index = cast(u32, .mod.code.count)
-            .curLabel         = label
-            .curLine          = 0     // A line covers the rest of its block.
-            while .mergeStack.count > 0 and .mergeStack.back() == label
-            {
-                .mergeStack.removeBack()
-            }
-
-            if .mod.tangled
-            {
-                .enterLoopBlock(at)
-            }
-
-        case SpvOp.SelectionMerge:
-            .mergeStack.add(.word(at, 1))
-
-        case SpvOp.LoopMerge:
-            .mergeStack.add(.word(at, 1))
-
+        // Memory, see memory.swg.
         case SpvOp.Variable:
-
-            // A variable with an initializer runs it every time its function is entered.
-            if len > 4
-            {
-                let id    = .word(at, 2)
-                let words = .typeOf(.typeOf(.ids[id].type).elem).words
-                .emitCopy(.ids[id].ptrW1, .slotOf(.word(at, 4)), words)
-            }
-            else if .mod.checked
-            {
-                let id = ref .ids[.word(at, 2)]
-                .emit(cast(u32, Ins.Unset))
-                .emit(id.ptrW1)
-                .emit(.typeOf(.typeOf(id.type).elem).words)
-            }
+            .emitInitialValue(at, len)
 
         case SpvOp.Load:
             try .emitLoad(at)
@@ -308,33 +236,7 @@ impl Decoder
             try .emitStore(.word(at, 1), .word(at, 2))
 
         case SpvOp.CopyMemory:
-            let dstPtr  = .ids[.word(at, 1)]
-            let srcPtr  = .ids[.word(at, 2)]
-            let pointee = .typeOf(dstPtr.type).elem
-            if isExplicit(.typeOf(dstPtr.type).storage)
-            {
-                try .requireLayout(ref dstPtr, pointee)
-            }
-
-            if isExplicit(.typeOf(srcPtr.type).storage)
-            {
-                try .requireLayout(ref srcPtr, pointee)
-            }
-
-            let effects = .mod.sideEffects
-            .mod.scratchWords = Math.max(.mod.scratchWords, .typeOf(pointee).words)
-            .op(.CopyMem)
-            .emit(dstPtr.slot)
-            .emit(srcPtr.slot)
-            .emit(pointee)
-            .emit(dstPtr.mStride | (dstPtr.mRow ? 0x8000_0000 : 0))
-            .emit(srcPtr.mStride | (srcPtr.mRow ? 0x8000_0000 : 0))
-            .emit(isExplicit(.typeOf(dstPtr.type).storage) ? 1 : 0)
-            .emit(isExplicit(.typeOf(srcPtr.type).storage) ? 1 : 0)
-            if isLocalStorage(.typeOf(dstPtr.type).storage)
-            {
-                .mod.sideEffects = effects
-            }
+            try .emitCopyMemory(at)
 
         case SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.PtrAccessChain:
             try .emitChain(at, len)
@@ -342,344 +244,115 @@ impl Decoder
         case SpvOp.PtrEqual, SpvOp.PtrNotEqual, SpvOp.PtrDiff:
             try .emitPointerCompare(at, opcode)
 
-        case SpvOp.CopyObject:
-            let res = .word(at, 2)
-            let src = .ids[.word(at, 3)]
-            if .typeOf(src.type).kind == .Pointer
-            {
-                let dst = ref .ids[res]
-                dst.slot      = src.slot
-                dst.ptrStatic = src.ptrStatic
-                dst.ptrW0     = src.ptrW0
-                dst.ptrW1     = src.ptrW1
-                dst.descVar   = src.descVar
-                dst.descArray = src.descArray
-                dst.mStride   = src.mStride
-                dst.mRow      = src.mRow
-            }
-            else if not .forwardValue(res, .word(at, 3), 0)
-            {
-                .emitCopy(.slotOf(res), src.slot, .wordsOfValue(res))
-            }
-
         case SpvOp.ArrayLength:
-            let ptr     = .ids[.word(at, 3)]
-            let structT = .typeOf(.typeOf(ptr.type).elem)
-            let member  = ref .mod.members[structT.first + .word(at, 4)]
-            .op(.ArrayLen)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(ptr.slot)
-            .emit(member.offset)
-            .emit(.typeOf(member.type).arrayStride)
+            let ptr    = ref .ids[.word(at, 3)]
+            let block  = .typeOf(.typeOf(ptr.type).elem)
+            let member = ref .mod.members[block.first + .word(at, 4)]
+            .emitIns(.ArrayLen, [.operand(at, 2), ptr.slot, member.offset, .typeOf(member.type).arrayStride])
+
+        // Composites.
+        case SpvOp.CopyObject:
+            .emitCopyObject(at)
 
         case SpvOp.CompositeConstruct:
-            let res    = .word(at, 2)
-            var offset = 0_u32
-            var all    = true
-            for i in len - 3
-            {
-                all = all and .ids[.word(at, 3 + i)].isConst
-            }
-
-            for i in len - 3
-            {
-                let part  = .word(at, 3 + i)
-                let count = .wordsOfValue(part)
-                if all
-                {
-                    // Every part is a constant: the result is one, and starts with its value.
-                    .copyTemplate(.slotOf(res) + offset, .slotOf(part), count)
-                }
-                else
-                {
-                    .emitCopy(.slotOf(res) + offset, .slotOf(part), count)
-                }
-
-                offset += count
-            }
-
-            .ids[res].isConst = all
+            .emitConstruct(at, len)
 
         case SpvOp.CompositeExtract:
-            let res    = .word(at, 2)
-            let src    = .word(at, 3)
-            var offset = 0_u32
-            discard .compositeOffset(.ids[src].type, at, 4, len, ref offset)
-            if not .forwardValue(res, src, offset)
+            let source = .word(at, 3)
+            let offset = .compositeOffset(.ids[source].type, at, 4, len)
+            if not .forwardValue(.word(at, 2), source, offset)
             {
-                .emitCopy(.slotOf(res), .slotOf(src) + offset, .wordsOfValue(res))
+                .emitCopy(.operand(at, 2), .slotOf(source) + offset, .operandWords(at, 2))
             }
 
         case SpvOp.CompositeInsert:
-            let res       = .word(at, 2)
-            let object    = .word(at, 3)
-            let composite = .word(at, 4)
-            var offset    = 0_u32
-            discard .compositeOffset(.ids[composite].type, at, 5, len, ref offset)
-            .emitCopy(.slotOf(res), .slotOf(composite), .wordsOfValue(res))
-            .emitCopy(.slotOf(res) + offset, .slotOf(object), .wordsOfValue(object))
+            let offset = .compositeOffset(.ids[.word(at, 4)].type, at, 5, len)
+            .emitCopy(.operand(at, 2), .operand(at, 4), .operandWords(at, 2))
+            .emitCopy(.operand(at, 2) + offset, .operand(at, 3), .operandWords(at, 3))
 
         case SpvOp.VectorShuffle:
-            let res    = .word(at, 2)
-            let first  = .word(at, 3)
-            let second = .word(at, 4)
-            let count1 = .wordsOfValue(first)
-            let total  = len - 5
-
-            // One run of one source is the source itself.
-            let sel0 = .word(at, 5)
-            if sel0 != NoValue
-            {
-                var whole = true
-                for k in total
-                {
-                    whole = whole and .word(at, 5 + k) == sel0 + k and (sel0 < count1) == (sel0 + k < count1)
-                }
-
-                if whole and (sel0 < count1 ? .forwardValue(res, first, sel0) : .forwardValue(res, second, sel0 - count1))
-                {
-                    return
-                }
-            }
-
-            var i = 0_u32
-            while i < total
-            {
-                let sel = .word(at, 5 + i)
-                if sel == NoValue
-                {
-                    i += 1
-                    continue
-                }
-
-                let src = sel < count1 ? .slotOf(first) + sel : .slotOf(second) + sel - count1
-
-                // Merge a run of consecutive components of the same source.
-                var run = 1_u32
-                while i + run < total
-                {
-                    let next = .word(at, 5 + i + run)
-                    if next != sel + run or (sel < count1 and next >= count1)
-                    {
-                        break
-                    }
-
-                    run += 1
-                }
-
-                .emitCopy(.slotOf(res) + i, src, run)
-                i += run
-            }
+            .emitShuffle(at, len)
 
         case SpvOp.VectorExtractDynamic:
-            .op(.ExtractDyn)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.wordsOfValue(.word(at, 3)))
+            .emitIns(.ExtractDyn, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 3)])
 
         case SpvOp.VectorInsertDynamic:
-            .op(.InsertDyn)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.slotOf(.word(at, 5)))
-            .emit(.wordsOfValue(.word(at, 3)))
+            .emitIns(.InsertDyn,
+                     [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operand(at, 5), .operandWords(at, 3)])
 
         case SpvOp.Select:
-            let res  = .word(at, 2)
-            let cond = .word(at, 3)
-            let n    = .wordsOfValue(res)
-            .op(.Select)
-            .emit(.slotOf(res))
-            .emit(.slotOf(cond))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.slotOf(.word(at, 5)))
-            .emit(n)
-            .emit(.wordsOfValue(cond) == 1 and n > 1 ? 0 : 1)
+            .emitSelect(at)
 
+        // Arithmetic.
         case SpvOp.BitFieldInsert:
-            .op(.BitInsert)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.slotOf(.word(at, 5)))
-            .emit(.slotOf(.word(at, 6)))
-            .emit(.wordsOfValue(.word(at, 2)))
+            .emitIns(.BitInsert, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operand(at, 5), .operand(at, 6),
+                                  .operandWords(at, 2)])
 
         case SpvOp.BitFieldSExtract, SpvOp.BitFieldUExtract:
-            .op(opcode == SpvOp.BitFieldSExtract ? Ins.BitExtractS : Ins.BitExtractU)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.slotOf(.word(at, 5)))
-            .emit(.wordsOfValue(.word(at, 2)))
+            .emitIns(opcode == SpvOp.BitFieldSExtract ? Ins.BitExtractS : Ins.BitExtractU,
+                     [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operand(at, 5), .operandWords(at, 2)])
 
         case SpvOp.VectorTimesScalar, SpvOp.MatrixTimesScalar:
-            .op(.VecScalar)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.wordsOfValue(.word(at, 2)))
+            .emitIns(.VecScalar, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 2)])
 
         case SpvOp.VectorTimesMatrix:
             let matrix = .typeOf(.ids[.word(at, 4)].type)
-            .op(.VecMat)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(matrix.count)
-            .emit(.typeOf(matrix.elem).count)
+            .emitIns(.VecMat,
+                     [.operand(at, 2), .operand(at, 3), .operand(at, 4), matrix.count, .typeOf(matrix.elem).count])
 
         case SpvOp.MatrixTimesVector:
             let matrix = .typeOf(.ids[.word(at, 3)].type)
-            .op(.MatVec)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(matrix.count)
-            .emit(.typeOf(matrix.elem).count)
+            .emitIns(.MatVec,
+                     [.operand(at, 2), .operand(at, 3), .operand(at, 4), matrix.count, .typeOf(matrix.elem).count])
 
         case SpvOp.MatrixTimesMatrix:
             let left  = .typeOf(.ids[.word(at, 3)].type)
             let right = .typeOf(.ids[.word(at, 4)].type)
-            .op(.MatMat)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(left.count)
-            .emit(.typeOf(left.elem).count)
-            .emit(right.count)
+            .emitIns(.MatMat, [.operand(at, 2), .operand(at, 3), .operand(at, 4), left.count, .typeOf(left.elem).count,
+                               right.count])
 
         case SpvOp.OuterProduct:
-            .op(.Outer)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.wordsOfValue(.word(at, 3)))
-            .emit(.wordsOfValue(.word(at, 4)))
+            .emitIns(.Outer,
+                     [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 3), .operandWords(at, 4)])
 
         case SpvOp.Transpose:
             let matrix = .typeOf(.ids[.word(at, 3)].type)
-            .op(.Transpose)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(matrix.count)
-            .emit(.typeOf(matrix.elem).count)
+            .emitIns(.Transpose, [.operand(at, 2), .operand(at, 3), matrix.count, .typeOf(matrix.elem).count])
 
         case SpvOp.Dot:
-            .op(.Dot)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 4)))
-            .emit(.wordsOfValue(.word(at, 3)))
+            .emitIns(.Dot, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operandWords(at, 3)])
 
-        case SpvOp.DPdx, SpvOp.DPdxFine, SpvOp.DPdy, SpvOp.DPdyFine, SpvOp.Fwidth,
-             SpvOp.FwidthFine, SpvOp.DPdxCoarse, SpvOp.DPdyCoarse, SpvOp.FwidthCoarse:
-            var kind = 0_u32
-            switch opcode
-            {
-            case SpvOp.DPdx, SpvOp.DPdxFine:     kind = 0
-            case SpvOp.DPdy, SpvOp.DPdyFine:     kind = 1
-            case SpvOp.Fwidth, SpvOp.FwidthFine: kind = 2
-            case SpvOp.DPdxCoarse:               kind = 3
-            case SpvOp.DPdyCoarse:               kind = 4
-            default: kind = 5
-            }
+        case SpvOp.DPdx, SpvOp.DPdxFine:
+            .emitDerivative(at, 0)
 
-            .shareValue(.slotOf(.word(at, 3)), .wordsOfValue(.word(at, 3)))
-            .op(.Deriv)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.wordsOfValue(.word(at, 3)))
-            .emit(kind)
+        case SpvOp.DPdy, SpvOp.DPdyFine:
+            .emitDerivative(at, 1)
 
-        case SpvOp.ControlBarrier:
-            .op(.Barrier)
+        case SpvOp.Fwidth, SpvOp.FwidthFine:
+            .emitDerivative(at, 2)
 
-        case SpvOp.AtomicIIncrement, SpvOp.AtomicIDecrement, SpvOp.AtomicLoad:
-            .op(opcode == SpvOp.AtomicIIncrement ? Ins.AtomicInc : opcode == SpvOp.AtomicIDecrement ? Ins.AtomicDec : Ins.AtomicLoad)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
+        case SpvOp.DPdxCoarse:
+            .emitDerivative(at, 3)
 
-        case SpvOp.AtomicStore:
-            .op(.AtomicStore)
-            .emit(.slotOf(.word(at, 1)))
-            .emit(.slotOf(.word(at, 4)))
+        case SpvOp.DPdyCoarse:
+            .emitDerivative(at, 4)
 
-        case SpvOp.AtomicCompareExchange:
-            .op(.AtomicCas)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 8)))
-            .emit(.slotOf(.word(at, 7)))
-
-        case SpvOp.AtomicExchange, SpvOp.AtomicIAdd, SpvOp.AtomicISub,
-             SpvOp.AtomicSMin, SpvOp.AtomicUMin, SpvOp.AtomicSMax,
-             SpvOp.AtomicUMax, SpvOp.AtomicAnd, SpvOp.AtomicOr, SpvOp.AtomicXor:
-            var ins = Ins.AtomicAdd
-            switch opcode
-            {
-            case SpvOp.AtomicExchange: ins = .AtomicExch
-            case SpvOp.AtomicIAdd:     ins = .AtomicAdd
-            case SpvOp.AtomicISub:     ins = .AtomicSub
-            case SpvOp.AtomicSMin:     ins = .AtomicSMin
-            case SpvOp.AtomicUMin:     ins = .AtomicUMin
-            case SpvOp.AtomicSMax:     ins = .AtomicSMax
-            case SpvOp.AtomicUMax:     ins = .AtomicUMax
-            case SpvOp.AtomicAnd:      ins = .AtomicAnd
-            case SpvOp.AtomicOr:       ins = .AtomicOr
-            default: ins = .AtomicXor
-            }
-
-            .op(ins)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(.slotOf(.word(at, 3)))
-            .emit(.slotOf(.word(at, 6)))
+        case SpvOp.FwidthCoarse:
+            .emitDerivative(at, 5)
 
         case SpvOp.ExtInst:
-            if .word(at, 3) != .glslSet
-            {
-                fail reject("unsupported extended instruction set")
-            }
+            try .emitExtInst(at, len)
 
-            let glslOp = .word(at, 4)
-            if glslOp >= cast(u32, GlslOp.InterpolateAtCentroid) and glslOp <= cast(u32, GlslOp.InterpolateAtOffset)
-            {
-                try .checkInterpolant(.word(at, 5), .word(at, 2))
-            }
-
-            .op(.ExtInst)
-            .emit(.slotOf(.word(at, 2)))
-            .emit(glslOp)
-            .emit(.wordsOfValue(.word(at, 2)))
-            .emit(len - 5)
-            for i in len - 5
-            {
-                let arg = .word(at, 5 + i)
-                .emit(.slotOf(arg))
-                .emit(.wordsOfValue(arg))
-            }
-
+        // Images, see imagedecode.swg.
         case SpvOp.Image:
-            .emitCopy(.slotOf(.word(at, 2)), .slotOf(.word(at, 3)), 2)
+            .emitCopy(.operand(at, 2), .operand(at, 3), 2)
 
         case SpvOp.SampledImage:
-            .emitCopy(.slotOf(.word(at, 2)), .slotOf(.word(at, 3)), 2)
-            .emitCopy(.slotOf(.word(at, 2)) + 2, .slotOf(.word(at, 4)), 2)
+            .emitCopy(.operand(at, 2), .operand(at, 3), 2)
+            .emitCopy(.operand(at, 2) + 2, .operand(at, 4), 2)
 
-        case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod,
-             SpvOp.ImageSampleDrefImplicitLod, SpvOp.ImageSampleDrefExplicitLod,
-             SpvOp.ImageSampleProjImplicitLod, SpvOp.ImageSampleProjExplicitLod,
-             SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod,
-             SpvOp.ImageFetch, SpvOp.ImageGather, SpvOp.ImageDrefGather, SpvOp.ImageRead,
-             SpvOp.ImageWrite, SpvOp.ImageQuerySizeLod, SpvOp.ImageQuerySize,
-             SpvOp.ImageQueryLod, SpvOp.ImageQueryLevels, SpvOp.ImageQuerySamples:
-            if opcode == SpvOp.ImageWrite
-            {
-                .mod.sideEffects = true
-            }
-
+        case SpvOp.ImageSampleImplicitLod to SpvOp.ImageWrite,
+             SpvOp.ImageQuerySizeLod to SpvOp.ImageQuerySamples:
             try .emitImage(at, len, opcode)
 
         case SpvOp.ImageTexelPointer:
@@ -694,105 +367,227 @@ impl Decoder
         case SpvOp.ImageSparseTexelsResident:
             .emitTexelsResident(at)
 
-        case SpvOp.FunctionCall:
-            let callee = .ids[.word(at, 3)].index
-            let info   = ref .mod.functions[callee]
-            let res    = .word(at, 2)
-            .op(.Call)
-            .callPatches.add({cast(u32, .mod.code.count), callee})
-            .emit(0)
-            .emit(.typeOf(info.returnType).kind == .Void ? NoValue : .slotOf(res))
-            .emit(len - 4)
-            for i in len - 4
-            {
-                .emit(info.params[i])
-                .emit(.slotOf(.word(at, 4 + i)))
-                .emit(info.paramWords[i])
-            }
+        // Control flow, see controlflow.swg.
+        case SpvOp.Label:
+            .enterBlock(at)
 
-        case SpvOp.Return:
-            .op(.Ret)
-
-        case SpvOp.ReturnValue:
-            .op(.RetVal)
-            .emit(.slotOf(.word(at, 1)))
-            .emit(.wordsOfValue(.word(at, 1)))
+        case SpvOp.SelectionMerge, SpvOp.LoopMerge:
+            .mergeStack.add(.word(at, 1))
 
         case SpvOp.Branch:
 
             // A branch to the block that follows only needs the moves of its edge.
             let target = .word(at, 1)
             let next   = at + len
-            if (.words[next] & 0xFFFF) == cast(u32, SpvOp.Label) and
-               .word(next, 1) == target and
-               .edge(target) == 0
+            if (.words[next] & 0xFFFF) != cast(u32, SpvOp.Label) or
+               .word(next, 1) != target or
+               .edge(target) != 0
             {
-                break
+                .op(.Br)
+                .emitTarget(target)
             }
-
-            .emitBranch(target)
 
         case SpvOp.BranchConditional:
-            .op(.BrCond)
-            .emit(.slotOf(.word(at, 1)))
-            .patches.add({cast(u32, .mod.code.count), .word(at, 2)})
-            .emit(0)
-            .emit(.edge(.word(at, 2)))
-            .patches.add({cast(u32, .mod.code.count), .word(at, 3)})
-            .emit(0)
-            .emit(.edge(.word(at, 3)))
+            .emitIns(.BrCond, [.operand(at, 1)])
+            .emitTarget(.word(at, 2))
+            .emitTarget(.word(at, 3))
 
         case SpvOp.Switch:
-            let cases = (len - 3) / 2
-            .op(.Switch)
-            .emit(.slotOf(.word(at, 1)))
-            .emit(cases)
-            .patches.add({cast(u32, .mod.code.count), .word(at, 2)})
-            .emit(0)
-            .emit(.edge(.word(at, 2)))
-            for i in cases
-            {
-                let target = .word(at, 4 + i * 2)
-                .emit(.registerWord(.ids[.word(at, 1)].type, .word(at, 3 + i * 2)))
-                .patches.add({cast(u32, .mod.code.count), target})
-                .emit(0)
-                .emit(.edge(target))
-            }
+            .emitSwitch(at, len)
+
+        case SpvOp.FunctionCall:
+            .emitCall(at, len)
+
+        case SpvOp.Return:
+            .op(.Ret)
+
+        case SpvOp.ReturnValue:
+            .emitIns(.RetVal, [.operand(at, 1), .operandWords(at, 1)])
 
         case SpvOp.Kill, SpvOp.TerminateInvocation:
-            .usesDiscard = true
-            if .mergeStack.count > 0
-            {
-                .op(.Demote)
-                .emitBranch(.mergeStack.back())
-            }
-            else
-            {
-                .op(.Terminate)
-            }
-
-        case SpvOp.DemoteToHelperInvocation:
-            .usesDiscard = true
-            .emitDemote()
-
-        case SpvOp.IsHelperInvocationEXT:
-            .op(.IsHelper)
-            .emit(.slotOf(.word(at, 2)))
+            .emitKill()
 
         case SpvOp.Unreachable:
             .op(.Terminate)
+
+        case SpvOp.ControlBarrier:
+            .op(.Barrier)
+
+        case SpvOp.DemoteToHelperInvocation:
+            .emitDemote()
+
+        case SpvOp.IsHelperInvocationEXT:
+            .emitIns(.IsHelper, [.operand(at, 2)])
 
         case SpvOp.EmitMeshTasksEXT, SpvOp.SetMeshOutputsEXT:
             .emitMeshInstruction(at, len, opcode)
 
         default:
-            if isRayOp(cast(u32, opcode))
+            if not isRayOp(opcode)
             {
-                .emitRay(at, len, opcode)
-                break
+                try .unsupportedOp(opcode)
             }
 
-            try .unsupportedOp(cast(u32, opcode))
+            .emitRay(at, len, opcode)
+        }
+    }
+
+    // Emits `OpCopyObject`. A copy of a pointer keeps what is known of it.
+    mtd emitCopyObject(at: u32)
+    {
+        let res = .word(at, 2)
+        let src = .ids[.word(at, 3)]
+        if .typeOf(src.type).kind == .Pointer
+        {
+            let dst = ref .ids[res]
+            dst.slot      = src.slot
+            dst.ptrStatic = src.ptrStatic
+            dst.ptrW0     = src.ptrW0
+            dst.ptrW1     = src.ptrW1
+            dst.descVar   = src.descVar
+            dst.descArray = src.descArray
+            dst.mStride   = src.mStride
+            dst.mRow      = src.mRow
+        }
+        else if not .forwardValue(res, .word(at, 3), 0)
+        {
+            .emitCopy(.slotOf(res), src.slot, .wordsOfValue(res))
+        }
+    }
+
+    // Emits `OpCompositeConstruct`.
+    mtd emitConstruct(at, len: u32)
+    {
+        let res    = .word(at, 2)
+        var offset = 0_u32
+        var all    = true
+        for i in len - 3
+        {
+            all = all and .ids[.word(at, 3 + i)].isConst
+        }
+
+        for i in len - 3
+        {
+            let part  = .word(at, 3 + i)
+            let count = .wordsOfValue(part)
+            if all
+            {
+                // Every part is a constant: the result is one, and starts with its value.
+                .copyTemplate(.slotOf(res) + offset, .slotOf(part), count)
+            }
+            else
+            {
+                .emitCopy(.slotOf(res) + offset, .slotOf(part), count)
+            }
+
+            offset += count
+        }
+
+        .ids[res].isConst = all
+    }
+
+    // Emits `OpVectorShuffle`.
+    mtd emitShuffle(at, len: u32)
+    {
+        let res    = .word(at, 2)
+        let first  = .word(at, 3)
+        let second = .word(at, 4)
+        let count1 = .wordsOfValue(first)
+        let total  = len - 5
+
+        // One run of one source is the source itself.
+        let sel0 = .word(at, 5)
+        if sel0 != NoValue
+        {
+            var whole = true
+            for k in total
+            {
+                whole = whole and .word(at, 5 + k) == sel0 + k and (sel0 < count1) == (sel0 + k < count1)
+            }
+
+            if whole and (sel0 < count1 ? .forwardValue(res, first, sel0) : .forwardValue(res, second, sel0 - count1))
+            {
+                return
+            }
+        }
+
+        var i = 0_u32
+        while i < total
+        {
+            let sel = .word(at, 5 + i)
+            if sel == NoValue
+            {
+                i += 1
+                continue
+            }
+
+            let src = sel < count1 ? .slotOf(first) + sel : .slotOf(second) + sel - count1
+
+            // Merge a run of consecutive components of the same source.
+            var run = 1_u32
+            while i + run < total
+            {
+                let next = .word(at, 5 + i + run)
+                if next != sel + run or (sel < count1 and next >= count1)
+                {
+                    break
+                }
+
+                run += 1
+            }
+
+            .emitCopy(.slotOf(res) + i, src, run)
+            i += run
+        }
+    }
+
+    // Emits a selection. A value of 64 bits moves both words of each component together.
+    mtd emitSelect(at: u32)
+    {
+        let cond   = .operand(at, 3)
+        let scalar = .operandWords(at, 3) == 1
+        let count  = .operandWords(at, 2)
+        if scalarWords(.valueKind(.word(at, 2))) != 2
+        {
+            .emitIns(.Select,
+                     [.operand(at, 2), cond, .operand(at, 4), .operand(at, 5), count, scalar and count > 1 ? 0 : 1])
+            return
+        }
+
+        for i in count / 2
+        {
+            .emitIns(.Select, [.operand(at, 2) + i * 2, cond + (scalar ? 0 : i), .operand(at, 4) + i * 2,
+                               .operand(at, 5) + i * 2, 2, 0])
+        }
+    }
+
+    // Emits a derivative of the kind `kind`, see [[Prism.SoftGpu.Spirv.Machine.derivative]].
+    mtd emitDerivative(at, kind: u32)
+    {
+        .shareValue(.operand(at, 3), .operandWords(at, 3))
+        .emitIns(.Deriv, [.operand(at, 2), .operand(at, 3), .operandWords(at, 3), kind])
+    }
+
+    // Emits an instruction of GLSL.std.450.
+    mtd emitExtInst(at, len: u32) fail
+    {
+        if .word(at, 3) != .glslSet
+        {
+            fail reject("unsupported extended instruction set")
+        }
+
+        let glslOp = .word(at, 4)
+        if glslOp >= cast(u32, GlslOp.InterpolateAtCentroid) and glslOp <= cast(u32, GlslOp.InterpolateAtOffset)
+        {
+            try .checkInterpolant(.word(at, 5), .word(at, 2))
+        }
+
+        .emitIns(.ExtInst, [.operand(at, 2), glslOp, .operandWords(at, 2), len - 5])
+        for i in len - 5
+        {
+            let arg = .word(at, 5 + i)
+            .emit(.slotOf(arg))
+            .emit(.wordsOfValue(arg))
         }
     }
 }

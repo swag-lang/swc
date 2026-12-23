@@ -25,7 +25,7 @@ impl Decoder
     {
         let res = .word(at, 2)
         let d   = .slotOf(res)
-        let a   = .slotOf(.word(at, 3))
+        let a   = .operand(at, 3)
         let typ = .typeOf(.ids[.word(at, 3)].type)
         let n   = .componentsOf(.word(at, 3))
         switch opcode
@@ -39,34 +39,34 @@ impl Decoder
              SpvOp.FOrdGreaterThan, SpvOp.FUnordGreaterThan, SpvOp.FOrdLessThanEqual,
              SpvOp.FUnordLessThanEqual, SpvOp.FOrdGreaterThanEqual,
              SpvOp.FUnordGreaterThanEqual, SpvOp.Ordered, SpvOp.Unordered:
-            .emitDoubleOp(cast(u32, opcode), d, a, .slotOf(.word(at, 4)), n, 2)
+            .emitDoubleOp(cast(u32, opcode), d, a, .operand(at, 4), n, 2)
 
         case SpvOp.VectorTimesScalar, SpvOp.MatrixTimesScalar:
-            .emitDoubleOp(cast(u32, SpvOp.FMul), d, a, .slotOf(.word(at, 4)), n, 0)
+            .emitDoubleOp(cast(u32, SpvOp.FMul), d, a, .operand(at, 4), n, 0)
 
         case SpvOp.Dot:
-            .emitTyped(.DoubleDot, [d, a, .slotOf(.word(at, 4)), n])
+            .emitTyped(.DoubleDot, [d, a, .operand(at, 4), n])
 
         case SpvOp.VectorTimesMatrix:
             for c in .typeOf(.ids[.word(at, 4)].type).count
             {
-                .emitTyped(.DoubleDot, [d + c * 2, a, .slotOf(.word(at, 4)) + c * n * 2, n])
+                .emitTyped(.DoubleDot, [d + c * 2, a, .operand(at, 4) + c * n * 2, n])
             }
 
         case SpvOp.MatrixTimesVector:
-            .emitDoubleColumns(d, a, .slotOf(.word(at, 4)), typ.count, n / typ.count)
+            .emitDoubleColumns(d, a, .operand(at, 4), typ.count, n / typ.count)
 
         case SpvOp.MatrixTimesMatrix:
             let rows = n / typ.count
             for c in .typeOf(.ids[.word(at, 4)].type).count
             {
-                .emitDoubleColumns(d + c * rows * 2, a, .slotOf(.word(at, 4)) + c * typ.count * 2, typ.count, rows)
+                .emitDoubleColumns(d + c * rows * 2, a, .operand(at, 4) + c * typ.count * 2, typ.count, rows)
             }
 
         case SpvOp.OuterProduct:
             for c in .componentsOf(.word(at, 4))
             {
-                .emitDoubleOp(cast(u32, SpvOp.FMul), d + c * n * 2, a, .slotOf(.word(at, 4)) + c * 2, n, 0)
+                .emitDoubleOp(cast(u32, SpvOp.FMul), d + c * n * 2, a, .operand(at, 4) + c * 2, n, 0)
             }
 
         case SpvOp.Transpose:
@@ -96,24 +96,6 @@ impl Decoder
         for c in columns
         {
             .emitDoubleOp(c == 0 ? cast(u32, SpvOp.FMul) : DoubleMulAdd, d, a + c * rows * 2, v + c * 2, rows, 0)
-        }
-    }
-
-    // Emits a selection between values of 64 bits.
-    mtd emitDoubleSelect(at: u32)
-    {
-        let cond  = .word(at, 3)
-        let lanes = .componentsOf(.word(at, 2))
-        let step  = .wordsOfValue(cond) == 1 ? 0_u32 : 1_u32
-        for i in lanes
-        {
-            .op(.Select)
-            .emit(.slotOf(.word(at, 2)) + i * 2)
-            .emit(.slotOf(cond) + i * step)
-            .emit(.slotOf(.word(at, 4)) + i * 2)
-            .emit(.slotOf(.word(at, 5)) + i * 2)
-            .emit(2)
-            .emit(0)
         }
     }
 
@@ -154,8 +136,8 @@ impl Decoder
         }
 
         let split = op == GlslOp.Modf or op == GlslOp.Frexp
-        var b     = len > 6 and not split ? .slotOf(.word(at, 6)) : 0
-        var c     = len > 7 ? .slotOf(.word(at, 7)) : 0
+        var b     = len > 6 and not split ? .operand(at, 6) : 0
+        var c     = len > 7 ? .operand(at, 7) : 0
         if op == GlslOp.Ldexp and scalarBits(.valueKind(.word(at, 6))) != 32
         {
             try .unsupportedWidth(.valueKind(.word(at, 6)), .ExtInst)
@@ -165,7 +147,7 @@ impl Decoder
         {
             // The ratio of indices has its own width.
             c = .alloc(2)
-            .emitConvert(.valueKind(.word(at, 7)), .F64, c, .slotOf(.word(at, 7)), 1)
+            .emitConvert(.valueKind(.word(at, 7)), .F64, c, .operand(at, 7), 1)
         }
 
         .emitTyped(.DoubleFunction, [cast(u32, op), d, second, lanes, .slotOf(first), inputs, b, c])

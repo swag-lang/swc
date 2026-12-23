@@ -156,7 +156,7 @@ impl Decoder
 
         if not .mod.tangled
         {
-            fail reject("a subgroup operation without its SPIR-V capability")
+            fail reject("invalid SPIR-V: a subgroup operation without its SPIR-V capability")
         }
 
         if .ids[.word(at, 3)].cv != 3
@@ -179,7 +179,7 @@ impl Decoder
              SpvOp.GroupNonUniformQuadBroadcast,
              SpvOp.GroupNonUniformQuadSwap, SpvOp.GroupNonUniformRotateKHR:
             value   = .word(at, 4)
-            operand = .slotOf(.word(at, 5))
+            operand = .operand(at, 5)
             if len > 6
             {
                 cluster = .ids[.word(at, 6)].cv
@@ -223,15 +223,8 @@ impl Decoder
             kind = integerKind(scalarBits(kind), opcode == SpvOp.GroupNonUniformSMin or opcode == SpvOp.GroupNonUniformSMax)
         }
 
-        .op(.Subgroup)
-        .emit(cast(u32, opcode))
-        .emit(.slotOf(.word(at, 2)))
-        .emit(value == NoValue ? 0 : .slotOf(value))
-        .emit(value == NoValue ? 0 : .wordsOfValue(value))
-        .emit(cast(u32, kind))
-        .emit(group)
-        .emit(operand)
-        .emit(cluster)
+        .emitIns(.Subgroup, [cast(u32, opcode), .operand(at, 2), value == NoValue ? 0 : .slotOf(value),
+                             value == NoValue ? 0 : .wordsOfValue(value), cast(u32, kind), group, operand, cluster])
         return true
     }
 }

@@ -28,6 +28,9 @@ const ImgTexel       = 19
 const ImgConstOffset = 20
 const ImgMinLod      = 21
 
+// Record words of the image operands, from the lowest bit of their mask.
+const ImageOperands: [?] u32 = [ImgBias, ImgLod, ImgGradX, ImgConstOffset, ImgOffset, ImgConstOffset, ImgSample, ImgMinLod]
+
 impl Decoder
 {
     // Emits the operations of one image instruction.
@@ -39,134 +42,91 @@ impl Decoder
             rec[i] = NoValue
         }
 
-        rec[ImgSpvOp] = cast(u32, opcode)
-        var hasResult = true
-        var operand   = 0_u32
-        var imageId   = .word(at, 3)
+        // Word of the image, of its coordinate and of the mask of the image operands, zero without them.
+        var image   = 3_u32
+        var coord   = 4_u32
+        var operand = 5_u32
         switch opcode
         {
-        case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod:
-            rec[ImgCoord]      = .slotOf(.word(at, 4))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 4))
-            operand            = 5
-
-        case SpvOp.ImageSampleProjImplicitLod, SpvOp.ImageSampleProjExplicitLod:
-            rec[ImgCoord]      = .slotOf(.word(at, 4))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 4))
-            operand            = 5
+        case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod,
+             SpvOp.ImageSampleProjImplicitLod, SpvOp.ImageSampleProjExplicitLod,
+             SpvOp.ImageFetch, SpvOp.ImageRead:
+            break
 
         case SpvOp.ImageSampleDrefImplicitLod, SpvOp.ImageSampleDrefExplicitLod,
              SpvOp.ImageSampleProjDrefImplicitLod,
              SpvOp.ImageSampleProjDrefExplicitLod, SpvOp.ImageDrefGather:
-            rec[ImgCoord]      = .slotOf(.word(at, 4))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 4))
-            rec[ImgDref]       = .slotOf(.word(at, 5))
-            operand            = 6
+            rec[ImgDref] = .operand(at, 5)
+            operand      = 6
 
         case SpvOp.ImageGather:
-            rec[ImgCoord]      = .slotOf(.word(at, 4))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 4))
-            rec[ImgComponent]  = .slotOf(.word(at, 5))
-            operand            = 6
-
-        case SpvOp.ImageFetch, SpvOp.ImageRead:
-            rec[ImgCoord]      = .slotOf(.word(at, 4))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 4))
-            operand            = 5
+            rec[ImgComponent] = .operand(at, 5)
+            operand = 6
 
         case SpvOp.ImageWrite:
-            hasResult          = false
-            imageId            = .word(at, 1)
-            rec[ImgCoord]      = .slotOf(.word(at, 2))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 2))
-            rec[ImgTexel]      = .slotOf(.word(at, 3))
-            rec[ImgDstWords]   = .wordsOfValue(.word(at, 3))
-            operand            = 4
-
-        case SpvOp.ImageQuerySizeLod:
-            rec[ImgLod] = .slotOf(.word(at, 4))
-
-        case SpvOp.ImageQuerySize, SpvOp.ImageQueryLevels, SpvOp.ImageQuerySamples:
-            break
+            image            = 1
+            coord            = 2
+            operand          = 4
+            rec[ImgTexel]    = .operand(at, 3)
+            .mod.sideEffects = true
 
         case SpvOp.ImageQueryLod:
-            rec[ImgCoord]      = .slotOf(.word(at, 4))
-            rec[ImgCoordWords] = .wordsOfValue(.word(at, 4))
+            operand = 0
+
+        case SpvOp.ImageQuerySizeLod:
+            rec[ImgLod] = .operand(at, 4)
+            coord       = 0
+            operand     = 0
+
+        case SpvOp.ImageQuerySize, SpvOp.ImageQueryLevels, SpvOp.ImageQuerySamples:
+            coord   = 0
+            operand = 0
 
         default:
-            try .unsupportedOp(cast(u32, opcode))
+            try .unsupportedOp(opcode)
         }
 
-        if hasResult
+        rec[ImgSpvOp] = cast(u32, opcode)
+        if opcode != SpvOp.ImageWrite
         {
-            rec[ImgDst]      = .slotOf(.word(at, 2))
-            rec[ImgDstWords] = .wordsOfValue(.word(at, 2))
+            rec[ImgDst] = .operand(at, 2)
         }
 
-        rec[ImgImage]     = .slotOf(imageId)
-        rec[ImgImageType] = .ids[imageId].type
-        rec[ImgMask]      = 0
-        if operand != 0 and operand < len
+        // The words of the texel, which a write reads and any other instruction gives.
+        rec[ImgDstWords]  = .operandWords(at, opcode == SpvOp.ImageWrite ? 3 : 2)
+        rec[ImgImage]     = .operand(at, image)
+        rec[ImgImageType] = .ids[.word(at, image)].type
+        if coord != 0
         {
-            let mask = .word(at, operand)
-            rec[ImgMask] = mask
-            if (mask & 0x20) != 0 and opcode != SpvOp.ImageGather and opcode != SpvOp.ImageDrefGather
-            {
-                fail reject("the image operand ConstOffsets belongs to a gather")
-            }
+            rec[ImgCoord]      = .operand(at, coord)
+            rec[ImgCoordWords] = .operandWords(at, coord)
+        }
 
-            var next = operand + 1
-            if (mask & 0x1) != 0
-            {
-                rec[ImgBias] = .slotOf(.word(at, next))
-                next         += 1
-            }
+        let mask = operand != 0 and operand < len ? .word(at, operand) : 0
+        rec[ImgMask] = mask
+        if (mask & 0x20) != 0 and opcode != SpvOp.ImageGather and opcode != SpvOp.ImageDrefGather
+        {
+            fail reject("invalid SPIR-V: the image operand ConstOffsets on an instruction that is not a gather")
+        }
 
-            if (mask & 0x2) != 0
+        var next = operand + 1
+        for word, bit in ImageOperands where (mask & (1_u32 << cast(u32, bit))) != 0
+        {
+            rec[word] = .operand(at, next)
+            switch word
             {
-                rec[ImgLod] = .slotOf(.word(at, next))
-                next        += 1
-            }
-
-            if (mask & 0x4) != 0
-            {
-                rec[ImgGradX] = .slotOf(.word(at, next))
-                rec[ImgGradY] = .slotOf(.word(at, next + 1))
-                next += 2
-            }
-
-            if (mask & 0x8) != 0
-            {
-                rec[ImgConstOffset] = .slotOf(.word(at, next))
-                rec[ImgOffsetWords] = .wordsOfValue(.word(at, next))
+            case ImgGradX:
                 next += 1
+                rec[ImgGradY] = .operand(at, next)
+
+            case ImgOffset, ImgConstOffset:
+                rec[ImgOffsetWords] = .operandWords(at, next)
+
+            default:
+                break
             }
 
-            if (mask & 0x10) != 0
-            {
-                rec[ImgOffset]      = .slotOf(.word(at, next))
-                rec[ImgOffsetWords] = .wordsOfValue(.word(at, next))
-                next += 1
-            }
-
-            if (mask & 0x20) != 0
-            {
-                rec[ImgConstOffset] = .slotOf(.word(at, next))
-                rec[ImgOffsetWords] = .wordsOfValue(.word(at, next))
-                next += 1
-            }
-
-            if (mask & 0x40) != 0
-            {
-                rec[ImgSample] = .slotOf(.word(at, next))
-                next += 1
-            }
-
-            if (mask & 0x80) != 0
-            {
-                rec[ImgMinLod] = .slotOf(.word(at, next))
-                next += 1
-            }
+            next += 1
         }
 
         let implicit = opcode == SpvOp.ImageSampleImplicitLod or
@@ -180,10 +140,6 @@ impl Decoder
             .shareValue(rec[ImgCoord], rec[ImgCoordWords])
         }
 
-        .op(.Img)
-        for i in 1 until ImgLen
-        {
-            .emit(rec[i])
-        }
+        .emitIns(.Img, rec[1 until ImgLen])
     }
 }

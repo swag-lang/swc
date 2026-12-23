@@ -10,14 +10,9 @@ impl Decoder
     // Returns the variable that holds the built-in `HelperInvocation`, or `NoValue`.
     mtd helperVariable()->u32
     {
-        for deco in .decos
+        for id in cast(u32, .ids.count) where .decoValue(id, .BuiltIn, NoValue) == cast(u32, SpvBuiltIn.HelperInvocation)
         {
-            if deco.member == WholeId and
-               deco.kind == cast(u32, SpvDeco.BuiltIn) and
-               deco.value == cast(u32, SpvBuiltIn.HelperInvocation)
-            {
-                return deco.target
-            }
+            return id
         }
 
         return NoValue
@@ -26,6 +21,7 @@ impl Decoder
     // Emits a demotion, after which a load of `HelperInvocation` reads true.
     mtd emitDemote()
     {
+        .usesDiscard = true
         .op(.Demote)
         let variable = .helperVariable()
         if variable != NoValue

@@ -21,16 +21,98 @@ struct EntryDecl
 
 impl Decoder
 {
+    // Declares an entry point.
+    mtd declareEntryPoint(at, len: u32) fail
+    {
+        var decl: EntryDecl
+        switch cast(SpvModel, .word(at, 1))
+        {
+        case SpvModel.Vertex:
+            decl.stage = .Vertex
+
+        case SpvModel.Fragment:
+            decl.stage = .Fragment
+
+        case SpvModel.GLCompute:
+            decl.stage = .Compute
+
+        case SpvModel.TaskEXT:
+            decl.stage = .Task
+
+        case SpvModel.MeshEXT:
+            decl.stage = .Mesh
+
+        case SpvModel.Geometry:
+
+            // Its capability is accepted: it is also the one of a fragment shader that reads
+            // `gl_PrimitiveID` or `gl_Layer`.
+            fail reject("unsupported execution model Geometry (geometry shaders are not executed)")
+
+        default:
+            fail rejection(Format.toString("unsupported execution model %", .word(at, 1)))
+        }
+
+        decl.function  = .word(at, 2)
+        decl.localSize = [1, 1, 1]
+        let used = .readString(at + 3, at + len, ref decl.name)
+        for i in at + 3 + used until at + len
+        {
+            decl.interfaceIds.add(.words[i])
+        }
+
+        .entries.add(#move decl)
+    }
+
+    // Records an execution mode of an entry point.
+    mtd declareMode(entry: *EntryDecl, at: u32) fail
+    {
+        switch cast(SpvMode, .word(at, 2))
+        {
+        case SpvMode.LocalSize:
+            entry.localSize = [.word(at, 3), .word(at, 4), .word(at, 5)]
+
+        case SpvMode.OriginUpperLeft:
+            entry.originUpperLeft = true
+
+        case SpvMode.EarlyFragmentTests:
+            entry.earlyFragmentTests = true
+
+        case SpvMode.OutputVertices:
+            entry.mesh.maxVertices = .word(at, 3)
+
+        case SpvMode.OutputPrimitivesEXT:
+            entry.mesh.maxPrimitives = .word(at, 3)
+
+        case SpvMode.OutputPoints:
+            entry.mesh.topology = .Points
+
+        case SpvMode.OutputLinesEXT:
+            entry.mesh.topology = .Lines
+
+        case SpvMode.OutputTrianglesEXT:
+            entry.mesh.topology = .Triangles
+
+        case SpvMode.DepthReplacing, SpvMode.DepthGreater, SpvMode.DepthLess:
+            entry.depthReplacing = true
+
+        case SpvMode.DenormFlushToZero, SpvMode.RoundingModeRTZ:
+            if .word(at, 3) != 32
+            {
+                fail reject("unsupported float control (16 and 64-bit floats keep subnormals and round to nearest even)")
+            }
+
+        default:
+            break
+        }
+    }
+
     // Returns the number of interface locations that a value of `type` occupies.
     mtd locationCount(type: u32)->u32
     {
         let info = .typeOf(type)
         switch info.kind
         {
-        case .Array:
-            return info.count * .locationCount(info.elem)
-
-        case .Matrix:
+        case .Array, .Matrix:
             return info.count * .locationCount(info.elem)
 
         case .Vector:
@@ -52,140 +134,119 @@ impl Decoder
         }
     }
 
-    // Adds the leaves of an interface variable, one per scalar or vector.
-    mtd addLeaves(entry: *EntryPoint, type, slot: u32, output: bool, location, component, builtIn: u32, flat, noPerspective, centroid, perSample: bool)
+    // Returns what the decorations of an interface variable, whose first word is `slot`, say of its leaves.
+    mtd interfaceLeaf(id, slot: u32, output: bool)->InterfaceLeaf
+    {
+        var leaf: InterfaceLeaf
+        leaf.output        = output
+        leaf.slot          = slot
+        leaf.location      = .decoValue(id, .Location)
+        leaf.component     = .decoValue(id, .Component)
+        leaf.builtIn       = .decoValue(id, .BuiltIn, NoValue)
+        leaf.flat          = .hasDeco(id, .Flat)
+        leaf.noPerspective = .hasDeco(id, .NoPerspective)
+        leaf.centroid      = .hasDeco(id, .Centroid)
+        leaf.perSample     = .hasDeco(id, .Sample)
+        return leaf
+    }
+
+    // Adds the leaves of a part of an interface variable, one per scalar or vector. `part` describes the first one.
+    mtd addLeaves(entry: *EntryPoint, type: u32, part: InterfaceLeaf)
     {
         let info = .typeOf(type)
-        if builtIn != NoValue or
-           info.kind == .Bool or
-           info.kind == .Int or
-           info.kind == .Float or
-           info.kind == .Vector
+        if part.builtIn != NoValue or info.kind == .Vector or isComponent(info.kind)
         {
-            var leaf: InterfaceLeaf
-            leaf.output        = output
-            leaf.slot          = slot
-            leaf.words         = info.words
-            leaf.location      = builtIn != NoValue ? NoValue : location
-            leaf.component     = component
-            leaf.builtIn       = builtIn
-            leaf.flat          = flat
-            leaf.noPerspective = noPerspective
-            leaf.centroid      = centroid
-            leaf.perSample     = perSample
-            var scalar = type
-            if info.kind == .Vector or info.kind == .Array
-            {
-                scalar = info.elem
-            }
-
-            if .typeOf(scalar).kind == .Vector
-            {
-                scalar = .typeOf(scalar).elem
-            }
-
-            leaf.kind = .componentKind(scalar)
-            if .typeOf(scalar).bits == 64 and leaf.kind == .Float
-            {
-                // The words of the components, two for each.
-                leaf.kind = .Uint
-            }
-
-            if builtIn == NoValue and info.words > 4
-            {
-                var rest = leaf
-                leaf.words    = 4
-                rest.words    = info.words - 4
-                rest.slot     += 4
-                rest.location += 1
-                entry.leaves.add(leaf)
-                entry.leaves.add(rest)
-            }
-            else
-            {
-                entry.leaves.add(leaf)
-            }
-
-            if builtIn == cast(u32, SpvBuiltIn.FragDepth)
-            {
-                entry.writesDepth = true
-            }
-
-            if builtIn == cast(u32, SpvBuiltIn.SampleMask) and output
-            {
-                entry.usesSampleMask = true
-            }
-
-            if not output
-            {
-                switch builtIn
-                {
-                case cast(u32, SpvBuiltIn.FragCoord):                                      entry.readsFragCoord = true
-                case cast(u32, SpvBuiltIn.FrontFacing):                                    entry.readsFrontFacing = true
-                case cast(u32, SpvBuiltIn.PointCoord):                                     entry.readsPointCoord = true
-                case cast(u32, SpvBuiltIn.PrimitiveId):                                    entry.readsPrimitiveId = true
-                case cast(u32, SpvBuiltIn.SampleId), cast(u32, SpvBuiltIn.SamplePosition): entry.readsSampleId = true
-                case cast(u32, SpvBuiltIn.Layer), cast(u32, SpvBuiltIn.ViewportIndex):     entry.readsLayer = true
-                default: break
-                }
-            }
-
+            .addLeaf(entry, type, part)
             return
         }
 
+        var leaf = part
         switch info.kind
         {
-        case .Array:
-            let elem = .typeOf(info.elem)
-            for i in info.count
+        case .Array, .Matrix:
+            for info.count
             {
-                .addLeaves(entry,
-                           info.elem,
-                           slot + i * elem.words,
-                           output,
-                           location + i * .locationCount(info.elem),
-                           component,
-                           NoValue,
-                           flat,
-                           noPerspective,
-                           centroid,
-                           perSample)
-            }
-
-        case .Matrix:
-            let column = .typeOf(info.elem)
-            for i in info.count
-            {
-                .addLeaves(entry,
-                           info.elem,
-                           slot + i * column.words,
-                           output,
-                           location + i * .locationCount(info.elem),
-                           component,
-                           NoValue,
-                           flat,
-                           noPerspective,
-                           centroid,
-                           perSample)
+                .addLeaves(entry, info.elem, leaf)
+                leaf.slot     += .typeOf(info.elem).words
+                leaf.location += .locationCount(info.elem)
             }
 
         case .Struct:
-            var next = location
+            var next = part.location
             for i in info.count
             {
                 let member = ref .mod.members[info.first + i]
-                var at     = next
-                if member.location != NoValue
-                {
-                    at = member.location
-                }
-
-                .addLeaves(entry, member.type, slot + member.wordOffset, output, at, member.component, member.builtIn, flat or member.flat, noPerspective or member.noPerspective, centroid, perSample)
-                next = at + .locationCount(member.type)
+                leaf.slot          = part.slot + member.wordOffset
+                leaf.location      = member.location != NoValue ? member.location : next
+                leaf.component     = member.component
+                leaf.builtIn       = member.builtIn
+                leaf.flat          = part.flat or member.flat
+                leaf.noPerspective = part.noPerspective or member.noPerspective
+                next               = leaf.location + .locationCount(member.type)
+                .addLeaves(entry, member.type, leaf)
             }
 
         default:
             break
+        }
+    }
+
+    // Adds the leaf of a scalar, of a vector or of a built-in, and records what the entry point uses.
+    mtd addLeaf(entry: *EntryPoint, type: u32, part: InterfaceLeaf)
+    {
+        let words  = .typeOf(type).words
+        var leaf   = part
+        var scalar = type
+        if .typeOf(scalar).kind == .Array
+        {
+            scalar = .typeOf(scalar).elem
+        }
+
+        if .typeOf(scalar).kind == .Vector
+        {
+            scalar = .typeOf(scalar).elem
+        }
+
+        // A component of 64 bits is seen as its two words.
+        leaf.kind  = .componentKind(scalar)
+        leaf.kind  = leaf.kind == .Float and .typeOf(scalar).bits == 64 ? .Uint : leaf.kind
+        leaf.words = words
+        if leaf.builtIn != NoValue
+        {
+            leaf.location = NoValue
+        }
+        else if words > 4
+        {
+            // Three or four components of 64 bits go on in the next location.
+            leaf.words = 4
+            entry.leaves.add(leaf)
+            leaf.words    = words - 4
+            leaf.slot     += 4
+            leaf.location += 1
+        }
+
+        entry.leaves.add(leaf)
+        switch cast(SpvBuiltIn, leaf.builtIn)
+        {
+        case SpvBuiltIn.FragDepth:  entry.writesDepth = true
+        case SpvBuiltIn.SampleMask: entry.usesSampleMask = entry.usesSampleMask or leaf.output
+        default: break
+        }
+
+        if leaf.output
+        {
+            return
+        }
+
+        switch cast(SpvBuiltIn, leaf.builtIn)
+        {
+        case SpvBuiltIn.FragCoord:                           entry.readsFragCoord = true
+        case SpvBuiltIn.FrontFacing:                         entry.readsFrontFacing = true
+        case SpvBuiltIn.PointCoord:                          entry.readsPointCoord = true
+        case SpvBuiltIn.PrimitiveId:                         entry.readsPrimitiveId = true
+        case SpvBuiltIn.SampleId, SpvBuiltIn.SamplePosition: entry.readsSampleId = true
+        case SpvBuiltIn.Layer, SpvBuiltIn.ViewportIndex:     entry.readsLayer = true
+        default: break
         }
     }
 
@@ -222,7 +283,7 @@ impl Decoder
         switch res.kind
         {
         case .Buffer:
-            result.kind = res.storage == cast(u32, SpvStorage.Uniform) ? DescriptorKind.UniformBuffer : DescriptorKind.StorageBuffer
+            result.kind = res.storage == .Uniform ? DescriptorKind.UniformBuffer : DescriptorKind.StorageBuffer
 
         case .Sampler:
             result.kind = .Sampler
@@ -280,7 +341,9 @@ impl Decoder
             entry.originUpperLeft    = decl.originUpperLeft
             entry.function           = .ids[decl.function].index
             entry.discards           = .usesDiscard
-            .applyMeshModes(ref entry, decl.mesh)
+            entry.meshTopology       = decl.mesh.topology
+            entry.maxVertices        = decl.mesh.maxVertices
+            entry.maxPrimitives      = decl.mesh.maxPrimitives
             var seenResources = false
             for id in decl.interfaceIds
             {
@@ -303,14 +366,13 @@ impl Decoder
                 }
 
                 let storage = .typeOf(variable.type).storage
-                let output  = storage == cast(u32, SpvStorage.Output)
-                if not output and storage != cast(u32, SpvStorage.Input)
+                if storage != .Output and storage != .Input
                 {
                     continue
                 }
 
                 let firstLeaf = entry.leaves.count
-                .addLeaves(ref entry, .typeOf(variable.type).elem, variable.ptrW1, output, .decoValue(id, .Location, 0), .decoValue(id, .Component), .decoValue(id, .BuiltIn, NoValue), .hasDeco(id, .Flat), .hasDeco(id, .NoPerspective), .hasDeco(id, .Centroid), .hasDeco(id, .Sample))
+                .addLeaves(ref entry, .typeOf(variable.type).elem, .interfaceLeaf(id, variable.ptrW1, storage == .Output))
                 .markPerPrimitive(ref entry, id, firstLeaf)
             }
 

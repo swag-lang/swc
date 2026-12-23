@@ -57,7 +57,7 @@ struct TypeInfo
     count:        u32               // Components, columns, array length or member count.
     elem:         u32 = NoValue     // Element type of a vector, matrix, array, or pointee type of a pointer.
     first:        u32               // First member in the member table for a struct.
-    storage:      u32               // Storage class of a pointer.
+    storage:      SpvStorage        // Storage class of a pointer.
     arrayStride:  u32               // Byte stride of an array element in the explicit layout.
     elemBytes:    u32 = 4           // Bytes of a component of a scalar, vector or matrix in the explicit layout.
     imageDim:     u32
@@ -89,7 +89,7 @@ struct ResourceVar
     type:     u32      // Pointee type of the variable.
     arrayed:  bool     // The variable is an array of descriptors.
     writable: bool
-    storage:  u32     // Storage class of the variable.
+    storage:  SpvStorage     // Storage class of the variable.
 }
 
 // Stage of an entry point.

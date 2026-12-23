@@ -8,9 +8,6 @@ using Swag, Core
 // converts it as one. An access chain adds to it. An instruction that reads or writes through it first turns the
 // address into a pointer to the bytes of its buffer, as those of a descriptor are, with `Ins.Resolve`.
 
-// The storage class of these pointers.
-const PhysicalStorage = 5349_u32
-
 // The addressing model of a module that has them.
 const PhysicalAddressing = 5348_u32
 
@@ -26,14 +23,14 @@ impl Decoder
     // Declares a pointer type that a structure mentions before its pointee is known.
     mtd declareForwardPointer(at: u32) fail
     {
-        if .word(at, 2) != PhysicalStorage
+        if cast(SpvStorage, .word(at, 2)) != SpvStorage.PhysicalStorageBuffer
         {
             fail reject("unsupported forward pointer that is not to a physical storage buffer")
         }
 
         var info: TypeInfo
         info.kind    = .Pointer
-        info.storage = PhysicalStorage
+        info.storage = .PhysicalStorageBuffer
         info.words   = 2
         .addType(.word(at, 1), info)
     }
@@ -59,7 +56,7 @@ impl Decoder
         }
 
         let type = .typeOf(.ids[id].type)
-        return type.kind == .Pointer and type.storage == PhysicalStorage
+        return type.kind == .Pointer and type.storage == .PhysicalStorageBuffer
     }
 
     // Emits an instruction of a module that has physical pointers: those it goes through are resolved first.
@@ -93,12 +90,12 @@ impl Decoder
             }
 
         case SpvOp.ConvertUToPtr, SpvOp.ConvertPtrToU:
-            if .wordsOfValue(.word(at, 2)) != 2 or .wordsOfValue(.word(at, 3)) != 2
+            if .operandWords(at, 2) != 2 or .operandWords(at, 3) != 2
             {
                 fail reject("unsupported conversion of a pointer that is not to or from a 64-bit integer")
             }
 
-            .emitCopy(.slotOf(.word(at, 2)), .slotOf(.word(at, 3)), 2)
+            .emitCopy(.operand(at, 2), .operand(at, 3), 2)
             return
 
         default:
@@ -124,10 +121,7 @@ impl Decoder
             }
 
             let resolved = .alloc(2)
-            .op(.Resolve)
-            .emit(resolved)
-            .emit(.slotOf(id))
-            .emit(alignment)
+            .emitIns(.Resolve, [resolved, .slotOf(id), alignment])
             slots[i]      = .ids[id].slot
             .ids[id].slot = resolved
         }

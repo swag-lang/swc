@@ -229,7 +229,7 @@ impl CpuDevice
 
             // Extended instructions, the atomics and the image pointers they use: nothing a stage may
             // rely on running once, or in a given order. A ray query only changes its own variable.
-            let ray = SoftGpu.Spirv.isRayOp(opcode) or
+            let ray = SoftGpu.Spirv.isRayOp(cast(SoftGpu.Spirv.SpvOp, opcode)) or
                       opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeRayQueryKHR) or
                       opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeAccelerationStructureKHR)
             if (opcode >= 4000 and not ray) or

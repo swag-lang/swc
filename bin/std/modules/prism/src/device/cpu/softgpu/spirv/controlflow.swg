@@ -94,15 +94,6 @@ impl Decoder
         return index
     }
 
-    // Emits a branch to a label, patching its position once the function is complete.
-    mtd emitBranch(target: u32)
-    {
-        .op(.Br)
-        .patches.add({cast(u32, .mod.code.count), target})
-        .emit(0)
-        .emit(.edge(target))
-    }
-
     // Emits the code of one function.
     mtd emitFunction(at, index: u32) fail
     {
@@ -137,7 +128,7 @@ impl Decoder
                 try .emitInstruction(pos, len, opcode)
             }
 
-            if producesValue(cast(u32, opcode)) and .mod.code.count > start
+            if producesValue(opcode) and .mod.code.count > start
             {
                 let first   = cast(Ins, .mod.code[start])
                 let defined = ref .ids[.word(pos, 2)]
@@ -170,5 +161,79 @@ impl Decoder
         }
 
         try .endLoops()
+    }
+
+    // Emits the position of a label, and the moves of the edge to it.
+    mtd emitTarget(label: u32)
+    {
+        .patches.add({cast(u32, .mod.code.count), label})
+        .emit(0)
+        .emit(.edge(label))
+    }
+
+    // Starts the block at `at`.
+    mtd enterBlock(at: u32)
+    {
+        let label = .word(at, 1)
+        .ids[label].index = cast(u32, .mod.code.count)
+        .curLabel         = label
+        .curLine          = 0     // A line covers the rest of its block.
+        while .mergeStack.count > 0 and .mergeStack.back() == label
+        {
+            .mergeStack.removeBack()
+        }
+
+        if .mod.tangled
+        {
+            .enterLoopBlock(at)
+        }
+    }
+
+    // Emits `OpSwitch`.
+    mtd emitSwitch(at, len: u32)
+    {
+        let cases = (len - 3) / 2
+        .emitIns(.Switch, [.operand(at, 1), cases])
+        .emitTarget(.word(at, 2))
+        for i in cases
+        {
+            .emit(.registerWord(.ids[.word(at, 1)].type, .word(at, 3 + i * 2)))
+            .emitTarget(.word(at, 4 + i * 2))
+        }
+    }
+
+    // Emits `OpFunctionCall`.
+    mtd emitCall(at, len: u32)
+    {
+        let callee = .ids[.word(at, 3)].index
+        let info   = ref .mod.functions[callee]
+        let res    = .word(at, 2)
+        .op(.Call)
+        .callPatches.add({cast(u32, .mod.code.count), callee})
+        .emit(0)
+        .emit(.typeOf(info.returnType).kind == .Void ? NoValue : .slotOf(res))
+        .emit(len - 4)
+        for i in len - 4
+        {
+            .emit(info.params[i])
+            .emit(.operand(at, 4 + i))
+            .emit(info.paramWords[i])
+        }
+    }
+
+    // Emits `OpKill` or `OpTerminateInvocation`. The lane goes on as a helper to the end of the
+    // construct around it, where the derivatives of the others still find it.
+    mtd emitKill()
+    {
+        .usesDiscard = true
+        if .mergeStack.count == 0
+        {
+            .op(.Terminate)
+            return
+        }
+
+        .op(.Demote)
+        .op(.Br)
+        .emitTarget(.mergeStack.back())
     }
 }

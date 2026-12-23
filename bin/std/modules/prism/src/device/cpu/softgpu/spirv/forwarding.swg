@@ -37,22 +37,13 @@ struct Span
 // not the result, so that its destination can be changed to another variable.
 func writesDestinationFirst(ins: Ins)->bool
 {
-    if ins >= Ins.IAdd and ins <= Ins.SignBit
-    {
-        return true
-    }
-
-    if ins >= Ins.AnyOf and ins <= Ins.AllOf
-    {
-        return true
-    }
-
-    if ins >= Ins.Select and ins <= Ins.InsertDyn
-    {
-        return true
-    }
-
-    return ins == Ins.LoadB or ins == Ins.LoadD or ins == Ins.LoadX or ins == Ins.ExtInst
+    return (ins >= Ins.IAdd and ins <= Ins.SignBit) or
+           (ins >= Ins.AnyOf and ins <= Ins.AllOf) or
+           (ins >= Ins.Select and ins <= Ins.InsertDyn) or
+           ins == Ins.LoadB or
+           ins == Ins.LoadD or
+           ins == Ins.LoadX or
+           ins == Ins.ExtInst
 }
 
 impl Decoder
@@ -65,24 +56,27 @@ impl Decoder
     // definition and its last mention.
     mtd analyzeFunction(at, index: u32)
     {
-        .hazards.clear()
-        .stores.clear()
-
         // Define the values first: a phi may mention a value that comes later.
+        .stampValues(at, index)
+        .collectMentions(at, index)
+        .findRetargets(index)
+    }
+
+    // Resets what is known of the values that a function defines.
+    mtd stampValues(at, index: u32)
+    {
         var pos   = at + (.words[at] >> 16)
         var block = 0_u32
         var ord   = 0_u32
         while true
         {
-            let first  = .words[pos]
-            let len    = first >> 16
-            let opcode = first & 0xFFFF
-            if opcode == cast(u32, SpvOp.FunctionEnd)
+            let opcode = cast(SpvOp, .words[pos] & 0xFFFF)
+            if opcode == SpvOp.FunctionEnd
             {
-                break
+                return
             }
 
-            if opcode == cast(u32, SpvOp.Label)
+            if opcode == SpvOp.Label
             {
                 block += 1
             }
@@ -97,7 +91,7 @@ impl Decoder
                     id.uses     = 0
                     id.retarget = false
                     id.defPos   = NoValue
-                    id.phi      = opcode == cast(u32, SpvOp.Phi) or opcode == cast(u32, SpvOp.FunctionParameter)
+                    id.phi      = opcode == SpvOp.Phi
                     id.escapes  = id.phi
                     id.aliasVar = NoValue
                     id.validOrd = ord
@@ -107,71 +101,75 @@ impl Decoder
                 ord += 1
             }
 
-            pos += len
+            pos += .words[pos] >> 16
         }
+    }
 
-        // Find the mentions, the pointers that reach each variable and the writes.
-        pos   = at + (.words[at] >> 16)
-        block = 0
-        ord   = 0
+    // Finds the mentions of the values of a function, the pointers that reach each variable, the reads and
+    // the writes.
+    mtd collectMentions(at, index: u32)
+    {
+        .hazards.clear()
+        .stores.clear()
+        var pos   = at + (.words[at] >> 16)
+        var block = 0_u32
+        var ord   = 0_u32
         while true
         {
-            let first  = .words[pos]
-            let len    = first >> 16
-            let opcode = first & 0xFFFF
-            if opcode == cast(u32, SpvOp.FunctionEnd)
+            let len    = .words[pos] >> 16
+            let opcode = cast(SpvOp, .words[pos] & 0xFFFF)
+            if opcode == SpvOp.FunctionEnd
             {
-                break
+                return
             }
 
-            if opcode == cast(u32, SpvOp.Label)
+            if opcode == SpvOp.Label
             {
                 block += 1
                 pos   += len
                 continue
             }
 
-            let firstOperand = producesValue(opcode) ? 3 : 1
-            for i in firstOperand until len
+            for i in (producesValue(opcode) ? 3_u32 : 1) until len
             {
-                let w = .words[pos + i]
-                if w < .ids.count and .ids[w].fnStamp == index
+                let w = .word(pos, i)
+                if w >= .ids.count or .ids[w].fnStamp != index
                 {
-                    let id = ref .ids[w]
-                    if id.defBlock != block or opcode == cast(u32, SpvOp.Phi)
-                    {
-                        id.escapes = true
-                    }
-                    else
-                    {
-                        id.uses += 1
-                        if ord > id.lastUse
-                        {
-                            id.lastUse = ord
-                        }
-                    }
+                    continue
+                }
+
+                let id = ref .ids[w]
+                if id.defBlock != block or opcode == SpvOp.Phi
+                {
+                    id.escapes = true
+                }
+                else
+                {
+                    id.uses    += 1
+                    id.lastUse = Math.max(id.lastUse, ord)
                 }
             }
 
-            switch cast(SpvOp, opcode)
+            switch opcode
             {
             case SpvOp.AccessChain, SpvOp.InBoundsAccessChain,
                  SpvOp.PtrAccessChain, SpvOp.CopyObject:
                 .ids[.word(pos, 2)].base = .ids[.word(pos, 3)].base
 
             case SpvOp.Load:
-                .hazards.add({ord, .ids[.word(pos, 3)].base, false, true, false, false})
+                .hazards.add({ord: ord, target: .ids[.word(pos, 3)].base, read: true})
 
             case SpvOp.Store:
-                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false, false})
-                .stores.add({.word(pos, 2), ord, .ids[.word(pos, 1)].base})
+                let variable = .ids[.word(pos, 1)].base
+                .hazards.add({ord: ord, target: variable, write: true})
+                .stores.add({.word(pos, 2), ord, variable})
 
             case SpvOp.CopyMemory:
-                .hazards.add({ord, .ids[.word(pos, 1)].base, true, false, false, false})
-                .hazards.add({ord, .ids[.word(pos, 2)].base, false, true, false, false})
+                .hazards.add({ord: ord, target: .ids[.word(pos, 1)].base, write: true})
+                .hazards.add({ord: ord, target: .ids[.word(pos, 2)].base, read: true})
 
             case SpvOp.FunctionCall:
-                .hazards.add({ord, NoValue, true, true, true, false})
+                .hazards.add({ord: ord, target: NoValue, write: true, read: true, call: true})
                 for i in 4 until len
                 {
                     let base = .ids[.word(pos, i)].base
@@ -185,57 +183,45 @@ impl Decoder
                 let variable = .helperVariable()
                 if variable != NoValue
                 {
-                    .hazards.add({ord, variable, true, false, false, false})
+                    .hazards.add({ord: ord, target: variable, write: true})
                 }
 
             case SpvOp.ExtInst:
                 let glslOp = .word(pos, 4)
                 if glslOp == cast(u32, GlslOp.Modf) or glslOp == cast(u32, GlslOp.Frexp)
                 {
-                    .hazards.add({ord, NoValue, true, true, false, false})
+                    .hazards.add({ord: ord, target: NoValue, write: true, read: true})
                 }
 
             default:
-                if opcode >= cast(u32, SpvOp.AtomicLoad) and opcode <= cast(u32, SpvOp.AtomicXor)
+                if atomicIns(opcode) != Ins.Nop
                 {
-                    .hazards.add({ord, NoValue, true, true, false, false})
+                    .hazards.add({ord: ord, target: NoValue, write: true, read: true})
                 }
             }
 
             ord += 1
             pos += len
         }
+    }
 
-        // A value that is only stored to a variable can compute into it, when nothing touches the
-        // variable between the two.
+    // Finds the values that can compute into the variable that they are stored to: they have no other
+    // mention, and nothing touches the variable between the two.
+    mtd findRetargets(index: u32)
+    {
         .spans.clear()
         for site in .stores
         {
-            let id = ref .ids[site.value]
-            if id.fnStamp != index or id.escapes or id.uses != 1
-            {
-                continue
-            }
-
+            let id       = ref .ids[site.value]
             let variable = site.variable
-            if variable == NoValue
+            if id.fnStamp != index or id.escapes or id.uses != 1 or variable == NoValue
             {
                 continue
             }
 
             var free = true
-            for h in .hazards
+            for h in .hazards where h.ord > id.validOrd and h.ord < site.ord
             {
-                if h.ord <= id.validOrd or h.ord >= site.ord
-                {
-                    continue
-                }
-
-                if not (h.read or h.write)
-                {
-                    continue
-                }
-
                 if h.call ? not .isPrivateTo(variable) : (h.target == NoValue or h.target == variable)
                 {
                     free = false
@@ -243,22 +229,16 @@ impl Decoder
                 }
             }
 
-            if free
+            for span in .spans where span.variable == variable
             {
-                for span in .spans
-                {
-                    if span.variable == variable and id.validOrd < span.last and span.first < site.ord
-                    {
-                        free = false
-                    }
-                }
+                free = free and (id.validOrd >= span.last or span.first >= site.ord)
             }
 
             if free
             {
                 id.retarget = true
                 .spans.add({id.validOrd, site.ord, variable})
-                .hazards.add({id.validOrd, variable, true, false, false, true})
+                .hazards.add({ord: id.validOrd, target: variable, write: true, direct: true})
             }
         }
     }
@@ -319,7 +299,7 @@ impl Decoder
     // Returns whether only the instructions of the function itself can reach a variable.
     mtd isPrivateTo(variable: u32)->bool
     {
-        return .typeOf(.ids[variable].type).storage == cast(u32, SpvStorage.Function) and not .ids[variable].varEscaped
+        return .typeOf(.ids[variable].type).storage == .Function and not .ids[variable].varEscaped
     }
 
     // Makes `value` read the words of a variable at `slot` instead of copying them, and returns whether it can.
@@ -368,6 +348,7 @@ impl Decoder
         return true
     }
 
+    // Makes `value` read the words at `slot`, which it could from position `from`.
     mtd applyForward(value, variable, from, slot: u32)
     {
         let id = ref .ids[value]

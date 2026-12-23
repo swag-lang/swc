@@ -30,45 +30,36 @@ impl Decoder
             info.bits  = 32
 
         case SpvOp.TypeInt:
-            if .word(at, 2) != 8 and .word(at, 2) != 16 and .word(at, 2) != 32 and .word(at, 2) != 64
+            info.bits = .word(at, 2)
+            if info.bits != 8 and info.bits != 16 and info.bits != 32 and info.bits != 64
             {
                 fail reject("unsupported SPIR-V integer width (only 8, 16, 32 and 64-bit integers are executed)")
             }
 
             info.kind      = .Int
-            info.bits      = .word(at, 2)
             info.signed    = .word(at, 3) != 0
             info.words     = Math.max(info.bits / 32, 1)
             info.elemBytes = info.bits / 8
             .typed         = .typed or info.bits != 32
 
         case SpvOp.TypeFloat:
-            if len > 3 or (.word(at, 2) != 16 and .word(at, 2) != 32 and .word(at, 2) != 64)
+            info.bits = .word(at, 2)
+            if len > 3 or (info.bits != 16 and info.bits != 32 and info.bits != 64)
             {
                 fail reject("unsupported SPIR-V float (only IEEE 754 floats of 16, 32 and 64 bits are executed)")
             }
 
             info.kind      = .Float
-            info.bits      = .word(at, 2)
             info.words     = Math.max(info.bits / 32, 1)
             info.elemBytes = info.bits / 8
             .typed         = .typed or info.bits != 32
 
-        case SpvOp.TypeVector:
-            let elem = .ids[.word(at, 2)].type
-            info.kind      = .Vector
-            info.elem      = elem
+        case SpvOp.TypeVector, SpvOp.TypeMatrix:
+            info.kind      = opcode == SpvOp.TypeVector ? .Vector : .Matrix
+            info.elem      = .ids[.word(at, 2)].type
             info.count     = .word(at, 3)
-            info.words     = info.count * .typeOf(elem).words
-            info.elemBytes = .typeOf(elem).elemBytes
-
-        case SpvOp.TypeMatrix:
-            let elem = .ids[.word(at, 2)].type
-            info.kind      = .Matrix
-            info.elem      = elem
-            info.count     = .word(at, 3)
-            info.words     = info.count * .typeOf(elem).words
-            info.elemBytes = .typeOf(elem).elemBytes
+            info.words     = info.count * .typeOf(info.elem).words
+            info.elemBytes = .typeOf(info.elem).elemBytes
 
         case SpvOp.TypeImage:
             info.kind         = .Image
@@ -80,7 +71,8 @@ impl Decoder
             info.imageMs      = .word(at, 6)
             info.imageSampled = .word(at, 7)
             info.imageFormat  = .word(at, 8)
-            if .isWide(info.sampledType)
+            let texel = .scalarKind(info.sampledType)
+            if texel == .U64 or texel == .S64
             {
                 fail reject("unsupported image of 64-bit integers")
             }
@@ -110,17 +102,16 @@ impl Decoder
             info.words = 1
 
         case SpvOp.TypeArray:
-            let elem   = .ids[.word(at, 2)].type
-            let length = .ids[.word(at, 3)]
+            let length = ref .ids[.word(at, 3)]
             if not length.constant
             {
                 fail reject("unsupported array length that is not a constant")
             }
 
             info.kind        = .Array
-            info.elem        = elem
+            info.elem        = .ids[.word(at, 2)].type
             info.count       = length.cv
-            info.words       = info.count * .typeOf(elem).words
+            info.words       = info.count * .typeOf(info.elem).words
             info.arrayStride = .decoValue(id, .ArrayStride)
 
         case SpvOp.TypeRuntimeArray:
@@ -137,16 +128,16 @@ impl Decoder
             {
                 var member: MemberInfo
                 member.type          = .ids[.word(at, 2 + i)].type
-                member.offset        = .memberDecoValue(id, i, .Offset)
+                member.offset        = .decoValue(id, .Offset, member: i)
                 member.wordOffset    = offset
-                member.matrixStride  = .memberDecoValue(id, i, .MatrixStride)
-                member.rowMajor      = .memberHasDeco(id, i, .RowMajor)
-                member.builtIn       = .memberDecoValue(id, i, .BuiltIn, NoValue)
-                member.location      = .memberDecoValue(id, i, .Location, NoValue)
-                member.component     = .memberDecoValue(id, i, .Component)
-                member.flat          = .memberHasDeco(id, i, .Flat)
-                member.noPerspective = .memberHasDeco(id, i, .NoPerspective)
-                member.perPrimitive  = .memberHasDeco(id, i, .PerPrimitiveEXT)
+                member.matrixStride  = .decoValue(id, .MatrixStride, member: i)
+                member.rowMajor      = .hasDeco(id, .RowMajor, i)
+                member.builtIn       = .decoValue(id, .BuiltIn, NoValue, i)
+                member.location      = .decoValue(id, .Location, NoValue, i)
+                member.component     = .decoValue(id, .Component, member: i)
+                member.flat          = .hasDeco(id, .Flat, i)
+                member.noPerspective = .hasDeco(id, .NoPerspective, i)
+                member.perPrimitive  = .hasDeco(id, .PerPrimitiveEXT, i)
                 offset               += .typeOf(member.type).words
                 .mod.members.add(member)
             }
@@ -155,7 +146,7 @@ impl Decoder
 
         case SpvOp.TypePointer:
             info.kind        = .Pointer
-            info.storage     = .word(at, 2)
+            info.storage     = cast(SpvStorage, .word(at, 2))
             info.elem        = .ids[.word(at, 3)].type
             info.words       = 2
             info.arrayStride = .decoValue(id, .ArrayStride)
@@ -164,38 +155,37 @@ impl Decoder
             info.kind = .Function
 
         default:
-            try .unsupportedOp(cast(u32, opcode))
+            try .unsupportedOp(opcode)
         }
 
-        if .completePointer(id, info)
+        if not .completePointer(id, info)
         {
-            return
+            .addType(id, info)
         }
-
-        .addType(id, info)
     }
 
     // Defines a constant of the module.
     mtd declareConstant(at, len: u32, opcode: SpvOp) fail
     {
-        let typeId = .word(at, 1)
-        let id     = .word(at, 2)
-        let type   = .ids[typeId].type
-        let words  = .typeOf(type).words
-        let slot   = .alloc(words)
-        .ids[id].kind    = .Value
-        .ids[id].type    = type
-        .ids[id].slot    = slot
-        .ids[id].isConst = true
+        let typeId   = .word(at, 1)
+        let id       = .word(at, 2)
+        let type     = .ids[typeId].type
+        let words    = .typeOf(type).words
+        let slot     = .alloc(words)
+        let constant = ref .ids[id]
+        constant.kind    = .Value
+        constant.type    = type
+        constant.slot    = slot
+        constant.isConst = true
         switch opcode
         {
         case SpvOp.ConstantTrue, SpvOp.SpecConstantTrue:
             .mod.template[slot] = 1
-            .ids[id].constant   = true
-            .ids[id].cv         = 1
+            constant.constant   = true
+            constant.cv         = 1
 
         case SpvOp.ConstantFalse, SpvOp.SpecConstantFalse:
-            .ids[id].constant = true
+            constant.constant = true
 
         case SpvOp.Constant, SpvOp.SpecConstant:
             if words != 1 and words != 2
@@ -209,8 +199,8 @@ impl Decoder
                 .mod.template[slot + 1] = .word(at, 4)
             }
 
-            .ids[id].constant = true
-            .ids[id].cv       = .mod.template[slot]
+            constant.constant = true
+            constant.cv       = .mod.template[slot]
 
         case SpvOp.ConstantComposite, SpvOp.SpecConstantComposite:
             var offset = 0_u32
@@ -231,7 +221,7 @@ impl Decoder
             break
 
         default:
-            try .unsupportedOp(cast(u32, opcode))
+            try .unsupportedOp(opcode)
         }
     }
 
@@ -243,7 +233,7 @@ impl Decoder
     {
         let typeId  = .word(at, 1)
         let id      = .word(at, 2)
-        let storage = .word(at, 3)
+        let storage = cast(SpvStorage, .word(at, 3))
         let ptrType = .ids[typeId].type
         let pointee = .typeOf(ptrType).elem
         let pslot   = .alloc(2)
@@ -263,7 +253,7 @@ impl Decoder
             w1 = .allocVariable(words)
             if len > 4 and not inFunction
             {
-                .copyTemplate(w1, .slotOf(.word(at, 4)), words)
+                .copyTemplate(w1, .operand(at, 4), words)
             }
             else if isLocalStorage(storage)
             {
@@ -313,19 +303,10 @@ impl Decoder
             .mod.resources.add(resource)
             .ids[id].descVar   = index
             .ids[id].descArray = resource.arrayed
-            if resource.kind == .Buffer and not resource.arrayed
-            {
-                w0 = SpaceBuffer | (index << 4)
-            }
-            else
-            {
-                w0 = SpaceDesc | (index << 4)
-            }
+            w0 = (index << 4) | (resource.kind == .Buffer and not resource.arrayed ? SpaceBuffer : SpaceDesc)
 
         default:
-            var message = String.from("unsupported storage class ")
-            message += Format.toString("%", storage)
-            fail rejection(message)
+            fail rejection(Format.toString("unsupported storage class %", .word(at, 3)))
         }
 
         .ids[id].ptrW0           = w0
@@ -346,7 +327,7 @@ impl Decoder
             let opcode = cast(SpvOp, first & 0xFFFF)
             if len == 0
             {
-                fail reject("invalid SPIR-V instruction length")
+                fail reject("invalid SPIR-V: an instruction has no length")
             }
 
             if opcode == SpvOp.Function
@@ -373,97 +354,35 @@ impl Decoder
         switch opcode
         {
         case SpvOp.Capability:
-            let cap = .word(at, 1)
-            switch cap
+            switch cast(SpvCapability, .word(at, 1))
             {
-            case 61, 62, 63, 64, 65, 66, 67, 68, 6026:
+            case SpvCapability.GroupNonUniform to SpvCapability.GroupNonUniformQuad,
+                 SpvCapability.GroupNonUniformRotateKHR:
                 .mod.tangled = true
 
-            case 3, 4, 5, 6, 4429, 4430, 4436, 5345:
-                var message = String.from("unsupported SPIR-V capability ")
-                message += Format.toString("%", cap)
-                fail rejection(message)
+            case SpvCapability.Tessellation, SpvCapability.Addresses,
+                 SpvCapability.Linkage, SpvCapability.Kernel,
+                 SpvCapability.WorkgroupLayout8Bit, SpvCapability.WorkgroupLayout16Bit,
+                 SpvCapability.StorageInputOutput16, SpvCapability.VulkanMemoryModel:
+                fail rejection(Format.toString("unsupported SPIR-V capability %", .word(at, 1)))
 
-            default:
-                break
+            default: break
             }
 
         case SpvOp.MemoryModel:
             .physical = .word(at, 1) == PhysicalAddressing
             if .word(at, 1) != 0 and not .physical
             {
-                fail reject("only the Logical and PhysicalStorageBuffer64 addressing models are supported")
+                fail reject("unsupported SPIR-V addressing model (only the Logical and PhysicalStorageBuffer64 addressing models are executed)")
             }
 
         case SpvOp.EntryPoint:
-            var decl: EntryDecl
-            let model = .word(at, 1)
-            switch model
-            {
-            case 0:
-                decl.stage = .Vertex
-
-            case 4:
-                decl.stage = .Fragment
-
-            case 5:
-                decl.stage = .Compute
-
-            case 5364:
-                decl.stage = .Task
-
-            case 5365:
-                decl.stage = .Mesh
-
-            case 3:
-
-                // Its capability is accepted: it is also the one of a fragment shader that reads
-                // `gl_PrimitiveID` or `gl_Layer`.
-                fail reject("unsupported SPIR-V execution model Geometry (geometry shaders are not executed)")
-
-            default:
-                var message = String.from("unsupported execution model ")
-                message += Format.toString("%", model)
-                fail rejection(message)
-            }
-
-            decl.function = .word(at, 2)
-            let used = .readString(at + 3, at + len, ref decl.name)
-            for i in at + 3 + used until at + len
-            {
-                decl.interfaceIds.add(.words[i])
-            }
-
-            decl.localSize = [1, 1, 1]
-            .entries.add(#move decl)
+            try .declareEntryPoint(at, len)
 
         case SpvOp.ExecutionMode:
-            let target = .word(at, 1)
-            for ref entry in .entries where entry.function == target
+            for ref entry in .entries where entry.function == .word(at, 1)
             {
-                switch .word(at, 2)
-                {
-                case 17:
-                    entry.localSize = [.word(at, 3), .word(at, 4), .word(at, 5)]
-
-                case 7:
-                    entry.originUpperLeft = true
-
-                case 9:
-                    entry.earlyFragmentTests = true
-
-                case 12, 14, 15:
-                    entry.depthReplacing = true
-
-                case 4460, 4463:
-                    if .word(at, 3) != 32
-                    {
-                        fail reject("unsupported float control (16 and 64-bit floats keep subnormals and round to nearest even)")
-                    }
-
-                default:
-                    .meshMode(ref entry.mesh, at)
-                }
+                try .declareMode(entry, at)
             }
 
         case SpvOp.ExecutionModeId:
@@ -496,7 +415,7 @@ impl Decoder
             break
 
         default:
-            try .unsupportedOp(cast(u32, opcode))
+            try .unsupportedOp(opcode)
         }
     }
 
@@ -515,18 +434,18 @@ impl Decoder
         {
             let first  = .words[pos]
             let len    = first >> 16
-            let opcode = first & 0xFFFF
-            if opcode == cast(u32, SpvOp.FunctionEnd)
+            let opcode = cast(SpvOp, first & 0xFFFF)
+            if opcode == SpvOp.FunctionEnd
             {
                 break
             }
 
             if len == 0
             {
-                fail reject("invalid SPIR-V instruction length")
+                fail reject("invalid SPIR-V: an instruction has no length")
             }
 
-            switch cast(SpvOp, opcode)
+            switch opcode
             {
             case SpvOp.FunctionParameter:
                 .defineValue(.word(pos, 1), .word(pos, 2))

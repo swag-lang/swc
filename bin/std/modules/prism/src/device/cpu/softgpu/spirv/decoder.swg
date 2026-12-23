@@ -58,9 +58,8 @@ struct IdInfo
 // A decoration of an id or of a member of a struct.
 struct Deco
 {
-    target: u32
-    member: u32
-    kind:   u32
+    member: u32     // Position of the member, or `WholeId`.
+    kind:   SpvDeco
     value:  u32     // First operand of the decoration, zero without one.
     next:   u32     // Next decoration of the same id, or `NoValue`.
 }
@@ -142,6 +141,13 @@ impl Decoder
     #[Swag.Inline]
     mtd const slotOf(valueId: u32)->u32 => .ids[valueId].slot
 
+    // Returns the first slot of the value that word `index` of the instruction at `at` names.
+    #[Swag.Inline]
+    mtd const operand(at, index: u32)->u32 => .slotOf(.word(at, index))
+
+    // Returns the number of words of the value that word `index` of the instruction at `at` names.
+    mtd const operandWords(at, index: u32)->u32 => .wordsOfValue(.word(at, index))
+
     // Reserves words in the invocation memory and returns the first one.
     mtd alloc(count: u32)->u32
     {
@@ -201,26 +207,27 @@ impl Decoder
         }
     }
 
+    // Appends an operation and its operands.
+    mtd emitIns(ins: Ins, operands: [..] const u32)
+    {
+        .op(ins)
+        for value in operands
+        {
+            .emit(value)
+        }
+    }
+
     // Emits a copy of words, in its short form for one word.
     mtd emitCopy(dst, src, words: u32)
     {
-        if words == 0
-        {
-            return
-        }
-
         if words == 1
         {
-            .op(.Copy1)
-            .emit(dst)
-            .emit(src)
-            return
+            .emitIns(.Copy1, [dst, src])
         }
-
-        .op(.Copy)
-        .emit(dst)
-        .emit(src)
-        .emit(words)
+        else if words != 0
+        {
+            .emitIns(.Copy, [dst, src, words])
+        }
     }
 
     // Marks words of the initial memory as holding no value, in a checked module.
@@ -259,76 +266,32 @@ impl Decoder
         .emit(count)
     }
 
-    // Returns the decoration `kind` of `id`, or `fallback`.
-    mtd decoValue(id: u32, kind: SpvDeco, fallback: u32 = 0)->u32
+    // Returns a decoration of `id`, or of a member of the struct `id`, or null.
+    mtd findDeco(id: u32, kind: SpvDeco, member: u32 = WholeId)->maybe *const Deco
     {
         var index = .decoHead[id]
         while index != NoValue
         {
             let deco = ref .decos[index]
-            if deco.member == WholeId and deco.kind == cast(u32, kind)
+            if deco.member == member and deco.kind == kind
             {
-                return deco.value
+                return deco
             }
 
             index = deco.next
         }
 
-        return fallback
+        return null
     }
 
-    // Returns whether `id` has the decoration `kind`.
-    mtd hasDeco(id: u32, kind: SpvDeco)->bool
+    // Returns whether `id`, or a member of the struct `id`, has the decoration `kind`.
+    mtd hasDeco(id: u32, kind: SpvDeco, member: u32 = WholeId)->bool => .findDeco(id, kind, member) != null
+
+    // Returns the first operand of a decoration of `id`, or of a member of the struct `id`, `fallback` without it.
+    mtd decoValue(id: u32, kind: SpvDeco, fallback: u32 = 0, member: u32 = WholeId)->u32
     {
-        var index = .decoHead[id]
-        while index != NoValue
-        {
-            let deco = ref .decos[index]
-            if deco.member == WholeId and deco.kind == cast(u32, kind)
-            {
-                return true
-            }
-
-            index = deco.next
-        }
-
-        return false
-    }
-
-    // Returns the decoration `kind` of a member of a struct, or `fallback`.
-    mtd memberDecoValue(id, member: u32, kind: SpvDeco, fallback: u32 = 0)->u32
-    {
-        var index = .decoHead[id]
-        while index != NoValue
-        {
-            let deco = ref .decos[index]
-            if deco.member == member and deco.kind == cast(u32, kind)
-            {
-                return deco.value
-            }
-
-            index = deco.next
-        }
-
-        return fallback
-    }
-
-    // Returns whether a member of a struct has a decoration.
-    mtd memberHasDeco(id, member: u32, kind: SpvDeco)->bool
-    {
-        var index = .decoHead[id]
-        while index != NoValue
-        {
-            let deco = ref .decos[index]
-            if deco.member == member and deco.kind == cast(u32, kind)
-            {
-                return true
-            }
-
-            index = deco.next
-        }
-
-        return false
+        let deco = .findDeco(id, kind, member)
+        return deco ? deco.value : fallback
     }
 
     // Reads a nul-terminated string of an instruction and returns its length in words.
@@ -357,12 +320,10 @@ impl Decoder
         return index - at
     }
 
-    // Builds the error of a module that uses an opcode the interpreter does not run.
-    mtd unsupportedOp(opcode: u32) fail
+    // Rejects an opcode that the interpreter does not run.
+    mtd unsupportedOp(opcode: SpvOp) fail
     {
-        var message = String.from("unsupported SPIR-V opcode ")
-        message += spvOpName(opcode)
-        fail rejection(message)
+        fail rejection(Format.toString("unsupported SPIR-V opcode %", spvOpName(cast(u32, opcode))))
     }
 
     // Decodes the whole module.
@@ -420,6 +381,15 @@ impl Decoder
         }
     }
 
+    // Records the decoration at word `first` of the instruction at `at`.
+    mtd addDeco(at, first, member: u32)
+    {
+        let target = .word(at, 1)
+        let value  = (.words[at] >> 16) > first + 1 ? .word(at, first + 1) : 0
+        .decos.add({member, cast(SpvDeco, .word(at, first)), value, .decoHead[target]})
+        .decoHead[target] = cast(u32, .decos.count) - 1
+    }
+
     // Collects the decorations, the sources and the instruction sets, which other declarations name.
     mtd scanDecorations(count: u32)
     {
@@ -431,24 +401,10 @@ impl Decoder
             switch cast(SpvOp, first & 0xFFFF)
             {
             case SpvOp.Decorate:
-                var deco: Deco
-                deco.target = .word(at, 1)
-                deco.member = WholeId
-                deco.kind   = .word(at, 2)
-                deco.value  = len > 3 ? .word(at, 3) : 0
-                deco.next   = .decoHead[deco.target]
-                .decoHead[deco.target] = cast(u32, .decos.count)
-                .decos.add(deco)
+                .addDeco(at, 2, WholeId)
 
             case SpvOp.MemberDecorate:
-                var deco: Deco
-                deco.target = .word(at, 1)
-                deco.member = .word(at, 2)
-                deco.kind   = .word(at, 3)
-                deco.value  = len > 4 ? .word(at, 4) : 0
-                deco.next   = .decoHead[deco.target]
-                .decoHead[deco.target] = cast(u32, .decos.count)
-                .decos.add(deco)
+                .addDeco(at, 3, .word(at, 2))
 
             case SpvOp.String:
                 if .mod.checked

@@ -33,7 +33,7 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
 
 // Arcade Glow's back wall overflowed the software winding test at 1308 x 770.
 // Switching scale in either direction must also keep the emissive sample count.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice({shaderFallbacks: false})

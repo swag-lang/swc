@@ -22,14 +22,13 @@ import tempfile
 import threading
 import time
 
+from tool import LONG_VULKAN_TAG, VULKAN_TAG, vulkan_environment
+
 WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
 MAXIMUM_BATCH = 12
 EVENT = re.compile(r'\[swag\.test\] event=(start|pass|fail) .*?name=(\S+)')
-VULKAN_TAG = 'integration.renderer.vulkan'
-LONG_VULKAN_TAG = VULKAN_TAG + '.long'
-LAVAPIPE = Path('/usr/share/vulkan/icd.d/lvp_icd.json')
 TALLY = re.compile(r'\[swag\.test\] executed=\d+ failed=\d+')
 MESSAGE = re.compile(r'^message: (.*)$', re.MULTILINE)
 
@@ -52,18 +51,6 @@ def free_memory():
     except OSError:
         pass
     return None
-
-
-def vulkan_environment(environment):
-    """Return `environment` set to run Vulkan tests under the validation layer, on Linux on lavapipe."""
-    result = dict(environment)
-    # Devices that Prism opens for itself, as a View does, run under the validation layer too, and
-    # stop the test on any message.
-    result.setdefault('SWAG_PRISM_VALIDATION', '1')
-    # Render on the Mesa CPU driver unless the caller chose drivers.
-    if LAVAPIPE.exists() and not result.get('VK_ICD_FILENAMES') and not result.get('VK_DRIVER_FILES'):
-        result['VK_DRIVER_FILES'] = str(LAVAPIPE)
-    return result
 
 
 def test_files(module, *, windows, tag=None):

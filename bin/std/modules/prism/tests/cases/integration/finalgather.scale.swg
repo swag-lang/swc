@@ -50,7 +50,7 @@ func arcadeGiDistance(a, b: *const ArcadeGiReading)->f32
 
 // The diffuse gather warms up from a cold probe volume and keeps its settled light across
 // consecutive scale changes, including two returns to the output resolution.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice({shaderFallbacks: false})

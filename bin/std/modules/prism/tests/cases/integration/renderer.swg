@@ -106,7 +106,7 @@ func distance(a, b: Pixel.Color)->s32
 
 // Each material map of the fixture visibly changes the shaded quad, and tangents generated from
 // the texture coordinates shade it like the tangents stored in the file.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()
@@ -141,7 +141,7 @@ func distance(a, b: Pixel.Color)->s32
 
 // Each quality tier must keep the authored hue through exposure, bloom and
 // reconstruction. Exercise a fresh history and its reuse at an odd target size.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

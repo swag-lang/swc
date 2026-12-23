@@ -9,7 +9,7 @@ func arcadeWallLuminance(color: Color)->f32
 
 // Pan and strafe to the authored view. The walls should keep their light while the
 // gather settles on the newly visible surfaces. Compare the same pixels after settling.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice({shaderFallbacks: false})

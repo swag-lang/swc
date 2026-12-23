@@ -916,7 +916,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
 // The sun moves from overhead to low in the west, while the ray budget updates each probe every
 // sixth frame, as the default volume does: the red light the wall bounces onto the ground reaches
 // nine tenths of its new value within 30 frames, and then stays steady from frame to frame.
-#[Swag.TestTag("integration.renderer.vulkan")]
+#[Swag.TestTag("integration.renderer.vulkan.long")]
 #test
 {
     let device = openTestDevice()

@@ -4,9 +4,11 @@ import importlib.util
 from contextlib import redirect_stdout
 import io
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 SPEC = importlib.util.spec_from_file_location('test_batches', Path(__file__).resolve().parents[1] / 'test-batches.py')
 test_batches = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(test_batches)

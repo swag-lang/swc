@@ -228,8 +228,8 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.006 — Take the CPU-versus-Vulkan oracle out of the default passes
 
-- Evidence: `cpuoracle.swg` and `cpugi.oracle.swg` carry `integration.renderer.vulkan`, which the
-  default integration selection runs, and `cpuexplore.swg` (`integration.renderer.cpu`) writes
+- Evidence: `cpuoracle.swg` and `cpugi.oracle.swg` carry `integration.renderer.vulkan.long`, which the
+  default integration selection of Windows runs, and `cpuexplore.swg` (`integration.renderer.cpu`) writes
   scratch PNGs into `tests/goldens/scratch` inside the module tree. A comparison tool should not
   leave files in the sources.
 - Next: assert the comparison with `Pixel.Testing.assertRenderersAgree`-style tolerance, or

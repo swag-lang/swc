@@ -954,7 +954,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
         step = size == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, size))
     }
 
-    return Operand.value(left.type, builder.compute(operator == .SymPlus ? .Add : .Sub, .I64, base, step))
+    return Operand.value(provenType(body, left), builder.compute(operator == .SymPlus ? .Add : .Sub, .I64, base, step))
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1393,9 +1393,10 @@ private func isComparable(body: *Body, type: TypeId, met: *Array!{TypeId})->bool
         return isComparable(body, record.element, met)
 
     case .Struct, .Record:
-        if record.flags & .Union
+        if record.flags & .Union and not isTagged(body.program, type)
         {
-            return false
+            // Nothing tells which field it holds, so its bytes are compared.
+            return true
         }
 
         // A struct can hold a slice of itself.
@@ -1409,7 +1410,8 @@ private func isComparable(body: *Body, type: TypeId, met: *Array!{TypeId})->bool
         let layout = deref body.program.types.structOf(type)
         for i in layout.fieldCount
         {
-            if not isComparable(body, body.program.types.fields[layout.firstField + i].type, met)
+            let field = deref ref body.program.types.fields[layout.firstField + i]
+            if isCompared(body.program, field) and not isComparable(body, field.type, met)
             {
                 return false
             }
@@ -1511,11 +1513,26 @@ private func compareData(body: *Body, left, right: Operand)->Operand
         }
 
         let layout = deref program.types.structOf(left.type)
+        if layout.tag != Native.Invalid
+        {
+            return compareCases(body, left, right)
+        }
+
+        if record.flags & .Union
+        {
+            return Operand.error()
+        }
+
         for i in layout.fieldCount
         {
             let field = deref ref program.types.fields[layout.firstField + i]
             let index = left.type == right.type ? layout.firstField + i : findField(ref program.types, program.types.structOf(right.type), field.name)
             let other = deref ref program.types.fields[index]
+            if not isCompared(program, field)
+            {
+                continue
+            }
+
             let equal = compareKnown(body, placeOfField(body, left, ref field), placeOfField(body, right, ref other))
             if equal.isError() or equal.bits == 0
             {
@@ -1530,7 +1547,7 @@ private func compareData(body: *Body, left, right: Operand)->Operand
     }
 }
 
-private func compareKnown(body: *Body, left, right: Operand)->Operand
+func compareKnown(body: *Body, left, right: Operand)->Operand
 {
     if left.kind == .Data and right.kind == .Data
     {
@@ -1547,7 +1564,7 @@ private func compareKnown(body: *Body, left, right: Operand)->Operand
 }
 
 // Returns a register that tells whether two values of the same comparable type are equal.
-private func equalValues(body: *Body, left, right: Operand)->IrValue
+func equalValues(body: *Body, left, right: Operand)->IrValue
 {
     let builder = ref body.builder
     let program = body.program
@@ -1582,12 +1599,27 @@ private func equalValues(body: *Body, left, right: Operand)->IrValue
         }
 
         let layout = deref program.types.structOf(left.type)
+        if layout.tag != Native.Invalid
+        {
+            return equalCases(body, a, b)
+        }
+
+        if record.flags & .Union
+        {
+            return equalElements(body, Native.U8, body.addressOf(a), body.addressOf(b), builder.constant(.I64, record.size))
+        }
+
         var result = builder.constant(.I8, 1)
         for i in layout.fieldCount
         {
             let field = deref ref program.types.fields[layout.firstField + i]
             let index = left.type == right.type ? layout.firstField + i : findField(ref program.types, program.types.structOf(right.type), field.name)
             let other = deref ref program.types.fields[index]
+            if not isCompared(program, field)
+            {
+                continue
+            }
+
             let equal = equalValues(body, placeOfField(body, a, ref field), placeOfField(body, b, ref other))
             result = builder.compute(.And, .I8, result, equal)
         }

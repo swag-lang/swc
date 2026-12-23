@@ -159,3 +159,37 @@ private func isVectorized(module: *const IrModule, contractFloats = false)->bool
         }
     }
 }
+
+// Two neighboring bytes, extended with their sign, chosen and stored again: packing must cut the
+// lanes, since a negative number does not fit a byte without a sign.
+#test
+{
+    const Count = 40
+
+    var module: IrModule
+    buildLoop(ref module, 2, func(b, offset)
+    {
+        for field in 2_u64
+        {
+            let from  = b.op(.Load, .I8, b.op(.Add, .I64, 1, offset), imm: field)
+            let value = b.op(.ExtendS, .I16, from)
+            let test  = b.op(.LeS, .I16, b.integer(.I16, 8), value)
+            let next  = b.op(.Select, .I16, value, value, test)
+            b.store(.I8, b.op(.Add, .I64, 0, offset), b.op(.Truncate, .I8, next), field)
+        }
+    })
+
+    Swag.require(isVectorized(ref module))
+    let program = expect JitProgram.compile(ref module)
+    var from, into: [Count * 2] u8
+    for i in from.count
+    {
+        from[i] = cast(u8, (i * 37) & 255)
+    }
+
+    cast(Loop, program.address(0))(ref into, ref from, ref from, Count)
+    for i in from.count
+    {
+        Swag.require(into[i] == from[i])
+    }
+}

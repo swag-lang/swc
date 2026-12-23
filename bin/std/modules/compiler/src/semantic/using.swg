@@ -76,7 +76,12 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
             completeType(program, type)
         }
 
-        let found    = findVisible(program, unit, item.from, name)
+        var found = findVisible(program, unit, item.from, name)
+        if found == 0 and isMissingContext(program, item.from, name) and loadContext(program)
+        {
+            found = findVisible(program, unit, item.from, name)
+        }
+
         let hasValue = isEnum and enumValue(program, type, name).kind != .Nothing
         if found == 0 and not hasValue
         {

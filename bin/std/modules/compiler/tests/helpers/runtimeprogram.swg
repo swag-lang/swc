@@ -9,6 +9,8 @@ struct RuntimeReport
     error:      String     // What it wrote on the error output
     exitCode:   s32
     writeCount: u32     // Number of writes that the interpreter received
+    readCount:  u32     // Number of reads of its arguments
+    memory:     Array!{[..] u8}     // What it asked the system for
 }
 
 // Parses sources and keeps them as long as a program needs them.
@@ -70,6 +72,57 @@ private func bindSystem(interpreter: *Interpreter, module: *const IrModule, repo
                 call.result = count
             })
 
+        case "System.map":
+            interpreter.bindHost(cast(u32, i), func|report|(call)
+            {
+                let size  = call.arguments[1]
+                let block = cast([*] u8, Memory.alloc(size, alignment: 16))
+                report.memory.add(Swag.makeSlice(block, size))
+                call.interpreter.allowMemory(block, size)
+                call.result = cast(u64, block)
+            })
+
+        case "System.unmap":
+            interpreter.bindHost(cast(u32, i), func|report|(call)
+            {
+                for i in report.memory.count where cast(u64, report.memory[i].buffer) == call.arguments[0]
+                {
+                    let block = cast([*] u8, call.arguments[0])
+                    report.memory.removeAt(i)
+                    call.interpreter.forbidMemory(block)
+                    Memory.free(block, call.arguments[1])
+                    return
+                }
+
+                Swag.require(false, "the program releases a memory that it does not own")
+            })
+
+        // The file of the arguments is read one byte at a time, then a signal stops a read.
+        case "System.open":
+            interpreter.bindHost(cast(u32, i), func|report|(call) { report.readCount = 0; call.result = 7 })
+
+        case "System.close":
+            interpreter.bindHost(cast(u32, i), func(call) { Swag.require(call.arguments[0] == 7) })
+
+        case "System.read":
+            interpreter.bindHost(cast(u32, i), func|report|(call)
+            {
+                const Arguments: [7] u8 = ['t', 'o', 'o', 'l', 0, 'x', 0]
+                report.readCount += 1
+                if report.readCount == 3
+                {
+                    call.result = cast #bit (u64, -4_s64)
+                    return
+                }
+
+                let at = report.readCount - (report.readCount > 3 ? 2 : 1)
+                if at < Arguments.count and call.arguments[2] != 0
+                {
+                    deref cast(*u8, call.arguments[1]) = Arguments[at]
+                    call.result = 1
+                }
+            })
+
         case "System.exit":
             interpreter.bindHost(cast(u32, i), func|report|(call)
             {
@@ -100,9 +153,15 @@ func runModule(module: *const IrModule, trap, function: u32, arguments: [..] con
     }
     else
     {
-        Swag.require(result.status == .Finished)
+        Swag.require(result.status == .Finished or result.status == .HostStopped, Format.toString("the interpreter stopped: % in %", result.status, module.functions[result.function].name).toString())
     }
 
+    for block in report.memory
+    {
+        Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
+    }
+
+    report.memory.clear()
     return report
 }
 

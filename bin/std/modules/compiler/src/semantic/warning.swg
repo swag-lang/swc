@@ -116,6 +116,75 @@ func warnUnreachable(body: *Body, last, next: NodeId)
     }
 }
 
+// Notes how the code can leave a block whose end must not be reached.
+func noteFallthrough(body: *Body, block: NodeId)
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(block)
+    switch kind
+    {
+    case .EmbeddedBlock:
+        let statements = tree.listOf(block, 0)
+        if statements.count != 0
+        {
+            noteFallthrough(body, statements[statements.count - 1])
+        }
+        else
+        {
+            body.report(.SemaNoteFunctionContinues, block)
+        }
+
+    case .AttributeList:
+        noteFallthrough(body, tree.child(block, Slot.AttributeList.Body))
+
+    case .ScopeStmt where tree.child(block, Slot.ScopeStmt.Name) == NoToken:
+        noteFallthrough(body, tree.child(block, Slot.ScopeStmt.Body))
+
+    case .ScopeStmt:
+        let name = body.program.nameOf(body.unit, tree.child(block, Slot.ScopeStmt.Name))
+        let exit = findBreak(body, tree.child(block, Slot.ScopeStmt.Body), name)
+        body.report(.SemaNoteFunctionContinues, exit != 0 ? exit : block)
+
+    case .IfStmt where tree.child(block, Slot.IfStmt.Else) == 0:
+        body.report(.SemaNoteConditionFalseContinues, tree.child(block, Slot.IfStmt.Condition))
+
+    case .InfiniteLoopStmt, .WhileStmt:
+        let exit = findBreak(body, tree.child(block, kind == .WhileStmt ? cast(u32, Slot.WhileStmt.Body) : cast(u32, Slot.InfiniteLoopStmt.Body)), 0)
+        body.report(exit != 0 ? .SemaNoteLoopBreakContinues : .SemaNoteFunctionContinues, exit != 0 ? exit : block)
+
+    default:
+        body.report(.SemaNoteFunctionContinues, block)
+    }
+}
+
+// Returns the first `break` that leaves the loop around `node`, or the scope `name`, or zero.
+private func findBreak(body: *Body, node: NodeId, name: NameId)->NodeId
+{
+    let tree = body.tree()
+    switch tree.kindOf(node)
+    {
+    case .BreakStmt:       return name == 0 ? node : 0
+    case .ScopedBreakStmt: return name != 0 and body.program.nameOf(body.unit, tree.child(node, Slot.ScopedBreakStmt.Name)) == name ? node : 0
+
+    // Theirs do not leave this one.
+    case .InfiniteLoopStmt, .WhileStmt, .ForStmt, .ForCStyleStmt, .ForeachStmt, .SwitchStmt where name == 0: return 0
+    default: break
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children
+    {
+        let found = findBreak(body, child, name)
+        if found != 0
+        {
+            return found
+        }
+    }
+
+    return 0
+}
+
 // Returns whether a statement after which nothing runs also looks so, whatever its conditions hold.
 private func stopsFlow(body: *Body, node: NodeId)->bool
 {
@@ -126,6 +195,8 @@ private func stopsFlow(body: *Body, node: NodeId)->bool
          .ReturnStmt, .UnreachableStmt, .FailExpr, .CallExpr:
         return true
 
+    // The other ones come back.
+    case .IntrinsicCall, .IntrinsicCallExpr: return IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token)) == .Panic
     case .IfStmt:        return tree.child(node, Slot.IfStmt.Else) != 0
     case .IfVarDecl:     return tree.child(node, Slot.IfVarDecl.Else) != 0
     case .AttributeList: return stopsFlow(body, tree.child(node, Slot.AttributeList.Body))

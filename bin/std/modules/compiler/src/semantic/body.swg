@@ -6,23 +6,23 @@ using Core
 // Holds one name declared inside a function body.
 struct Local
 {
-    name:       NameId      // Name
-    token:      TokenId     // Name in the source
-    value:      Operand     // Where it is, or its value when it is constant
-    known:      Operand     // Value for the code that the compiler runs, when it is known but also has a place
-    isParam:    bool        // Declared by the parameter list
-    isCapture:  bool        // Captured by the closure
-    isFixed:    bool        // Captured by value: its name cannot be written, although its fields can
-    isUsed:     bool        // Read somewhere
-    isUnset:    bool        // Declared without a value that its type needs
-    isOuter:    bool        // Belongs to the function around, which this one cannot reach
-    isExpanded: bool        // Parameter of a macro or of a mixin
-    isFresh:    bool        // Nothing can have given a value to its `late` fields yet
-    jumpCount:  u32         // Number of statements that can be left around the declaration
-    isOwner:    bool        // Its value ends with its block, and can leave with the function
-    unit:       u32         // Source of the statements of its block
-    siblings:   [..] const u32 = []     // Statements of its block
-    hasEnd:     IrValue = NoValue     // Whether it received a value, when only the execution tells
+    name:       NameId                       // Name
+    token:      TokenId                      // Name in the source
+    value:      Operand                      // Where it is, or its value when it is constant
+    known:      Operand                      // Value for the code that the compiler runs, when it is known but also has a place
+    isParam:    bool                         // Declared by the parameter list
+    isCapture:  bool                         // Captured by the closure
+    isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
+    isUsed:     bool                         // Read somewhere
+    isUnset:    bool                         // Declared without a value that its type needs
+    isOuter:    bool                         // Belongs to the function around, which this one cannot reach
+    isExpanded: bool                         // Parameter of a macro or of a mixin
+    isFresh:    bool                         // Nothing can have given a value to its `late` fields yet
+    jumpCount:  u32                          // Number of statements that can be left around the declaration
+    isOwner:    bool                         // Its value ends with its block, and can leave with the function
+    unit:       u32                          // Source of the statements of its block
+    siblings:   [..] const u32 = []          // Statements of its block
+    hasEnd:     IrValue        = NoValue     // Whether it received a value, when only the execution tells
 }
 
 // Names what `break` and `continue` can leave.
@@ -85,7 +85,11 @@ struct Body
     readsGlobals:   bool                    // The code runs at compile time, with the variables of the program
     outerCount:     u64                     // Names of the function around a constant expression, which come first
     owner:          TypeId                  // Enum whose values are being computed, or `Invalid`
+    bareEnum:       TypeId                  // Enum whose members can be written without a dot, or `Invalid`
     looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
+    reproven:       Array!{u32}             // Paths that the code of a macro or of a mixin proved
+    isRefused:      bool                    // Something that decides where the code goes was refused
+    startErrors:    u32                     // Errors of the program before this code
     isDiscardable:  bool                    // The last function called allows its result to be ignored
     checks:         SafetyChecks            // Mistakes the code detects
     isNative:       bool                    // The function types follow the C convention
@@ -111,6 +115,8 @@ struct Body
     qualified:      Operand                 // Value before the `.Interface` just read, or nothing
     subjects:       Array!{Operand}         // Values that a leading dot refers to, the innermost one last
     paths:          Array!{AccessPath}      // Places about which something was proven
+    caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
+    asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
     checked:        Array!{u32}             // Paths that are proven not to be null here
     slotNode:       NodeId                  // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                    // The values built by the next condition live until the end of the statement

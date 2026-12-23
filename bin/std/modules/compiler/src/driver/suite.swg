@@ -337,7 +337,9 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         return {.Wrong, placed(ref file, item.start, item.length, cause), cause, 0}
     }
 
-    if unit.diagnostics.hasErrors() or options.stage != .All or isOnlyChecked(options, paths[index].toString())
+    if unit.diagnostics.hasErrors() or
+       options.stage != .All or
+       isOnlyChecked(options, paths[index].toString())
     {
         return {}
     }
@@ -351,7 +353,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         }
     }
 
-    return runSource(options, sources.toSlice(), ref lowered, index, starting)
+    return runSource(options, sources.toSlice(), ref lowered, ref printed, index, starting)
 }
 
 // Returns whether a source is in a directory whose programs are checked, and never run.
@@ -406,7 +408,7 @@ private func isMissingId(text: string)->bool
     return true
 }
 
-private func runSource(options: *const Options, sources: [..] const LoweringSource, lowered: *LoweredProgram, index: u64, starting: *Swag.Mutex)->SuiteResult
+private func runSource(options: *const Options, sources: [..] const LoweringSource, lowered: *LoweredProgram, printed: *Printed, index: u64, starting: *Swag.Mutex)->SuiteResult
 {
     var result:    SuiteResult
     var functions: Array!{u32}
@@ -445,7 +447,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
         let name    = engine == .Jit ? "jit" : "interpreter"
         var runner: ProgramRunner
-        let refusal = runner.load(ref lowered.module, engine)
+        let refusal = runner.load(ref lowered.module, engine, printed)
         if refusal.length
         {
             return {.Wrong, Format.toString(": %: %", name, refusal), refusal, 0}
@@ -456,7 +458,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
             let stop = runner.call(function)
             if stop.message.length
             {
-                let place = placeOf(sources, stop.position)
+                let place = placeOfStop(sources, ref stop)
                 let cause = Format.toString("%: %", name, stop.message)
                 let file  = cast #unconst (*SourceFile, sources[0].file)
                 return {.Wrong, place.source ? placed(file, place.start, place.length, cause) : String.join(": ", cause), cause, 0}

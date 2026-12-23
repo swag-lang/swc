@@ -12,25 +12,34 @@ private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.sw
 
 private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
 
+private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
+
 // Number of sources a program can receive after its own.
-const LibrarySources = 8_u32
+const LibrarySources = 15_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
-    mathScope:   SymbolId           // Scope of the mathematical functions, once they are read
-    memoryScope: SymbolId           // Scope of what works on ranges of bytes, once it is read
-    vectorScope: SymbolId           // Scope of what works on ranges of vectors, once it is read
-    hasCpu:      bool               // The declarations about the processor are read
-    infoUnit:    u32                // Source of the records that describe types, or zero before it is read
-    infoType:    TypeId             // Struct `Swag.TypeInfo`, or `Invalid` before it is known
-    count:       u32                // Number of sources read
-    files:       [8] SourceFile     // Texts
-    syntaxes:    [8] SyntaxUnit     // Tokens and trees
+    mathScope:   SymbolId            // Scope of the mathematical functions, once they are read
+    memoryScope: SymbolId            // Scope of what works on ranges of bytes, once it is read
+    vectorScope: SymbolId            // Scope of what works on ranges of vectors, once it is read
+    rangeScope:  SymbolId            // Scope of what runs a `parallel for`, once it is read
+    threadScope: SymbolId            // Scope of what gives a thread its variables, once it is read
+    hasCpu:      bool                // The declarations about the processor are read
+    infoUnit:    u32                 // Source of the records that describe types, or zero before it is read
+    infoType:    TypeId              // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    contextUnit: u32                 // Source of the context, or zero before it is read
+    thread:      ThreadStart         // First thread that the program starts
+    count:       u32                 // Number of sources read
+    isMerging:   bool                // The source being read also declares types that are already known
+    files:       [15] SourceFile     // Texts
+    syntaxes:    [15] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
-private func addLibrary(program: *Program, name, text: string, space: SymbolId)->u32
+//
+// Without `isHost`, its functions have a body.
+func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost = false)->u32
 {
     let library = ref program.library
     let i       = library.count
@@ -44,7 +53,7 @@ private func addLibrary(program: *Program, name, text: string, space: SymbolId)-
     let base = Math.max(last.base, program.units[0].base)
     let from = base == last.base ? last.source.count() : program.units[0].source.count()
     let unit = cast(u32, program.units.count)
-    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, false, true, true})
+    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, isHost, true, true})
     collectUnit(program, unit, space)
     return unit
 }
@@ -84,6 +93,9 @@ func loadReflection(program: *Program)->bool
     let first = program.postponed.count
     library.infoUnit = addLibrary(program, "reflection", cast(string, ReflectionSource), RootSymbol)
     discard addLibrary(program, "types", InfoText, RootSymbol)
+    library.isMerging = true
+    discard addLibrary(program, "attributes", cast(string, AttributeSource), RootSymbol)
+    library.isMerging = false
     if program.isFlushing
     {
         // The statement that is being applied can need the methods of these types.
@@ -105,6 +117,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
     if symbol.parent != RootSymbol or program.names.get(symbol.name) != "Swag"
     {
         return false
+    }
+
+    if isContextName(name)
+    {
+        return loadContext(program)
     }
 
     return name == "hasCpuFeature" or name == "CpuFeature"
@@ -181,6 +198,13 @@ func callMemory(body: *Body, name: string, values: [..] const Operand, node: Nod
 func callText(body: *Body, space: *SymbolId, title, text, name: string, values: [..] const Operand, node: NodeId)->Operand
 {
     let program = body.program
+    let index   = textFunction(program, space, title, text, name)
+    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+}
+
+// Finds a function of a source of the compiler, which is read the first time in a scope of its own.
+func textFunction(program: *Program, space: *SymbolId, title, text, name: string)->u32
+{
     if deref space == 0
     {
         let label = Format.toString("Swag.%", title)
@@ -190,5 +214,21 @@ func callText(body: *Body, space: *SymbolId, title, text, name: string, values: 
 
     let index = program.symbols[program.find(deref space, program.names.intern(name))].index
     resolveSignature(program, index)
-    return emitCall(body, .Call, targetOf(program, index), values, program.function(index).returnType, {}, node)
+    return index
+}
+
+// Finds a function of the runtime. When the program does not have it, the one of the same name in a source
+// of the compiler takes its place.
+func runtimeOr(program: *Program, space: *SymbolId, title, text, name: string)->u32
+{
+    let runtime = runtimeScope(program)
+    let known   = runtime != 0 ? program.find(runtime, program.names.intern(name)) : 0_u32
+    if known != 0 and program.symbols[known].kind == .Function
+    {
+        let index = program.symbols[known].index
+        resolveSignature(program, index)
+        return index
+    }
+
+    return textFunction(program, space, title, text, name)
 }

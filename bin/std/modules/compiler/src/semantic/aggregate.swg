@@ -107,8 +107,14 @@ private impl AggregateWriter
             writeDefault(body, .type, offset, NoToken)
         }
 
+        let isUnion = record.flags & .Union
         for i in .values.count
         {
+            if isUnion and not body.program.forgetAddresses(offset + .offsets[i], body.sizeOf(.values[i].type))
+            {
+                return body.unsupported(.nodes[i], "a constant that replaces a part of an address")
+            }
+
             body.storeData(offset + .offsets[i], .values[i])
         }
 
@@ -153,7 +159,7 @@ func initialize(body: *Body, target: Operand)
     if record.kind == .Struct or record.kind == .Record
     {
         let source = program.types.structOf(target.type).defaultValue
-        if source != NoValue
+        if source != NoValue and holdsDefaults(body, target.type)
         {
             body.store(target, Operand.data(target.type, source))
             return
@@ -180,14 +186,29 @@ private func holdsDefaults(body: *Body, type: TypeId)->bool
         return holdsDefaults(body, record.element)
     }
 
-    return (record.kind == .Struct or record.kind == .Record) and
-           body.program.types.structOf(type).defaultValue != NoValue
+    if record.kind != .Struct and record.kind != .Record
+    {
+        return false
+    }
+
+    let source = body.program.types.structOf(type).defaultValue
+    return source != NoValue and not body.program.isZeroData(source, record.size)
 }
 
 func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
     let tree = body.tree()
     let kind = tree.kindOf(node)
+    if kind == .StructInitializerList and isCase(tree, node) and isTagged(body.program, expected)
+    {
+        let what = tree.child(node, Slot.StructInitializerList.What)
+        let name = body.nameOf(tree.child(what, Slot.AutoMemberAccessExpr.Name))
+        if namesCase(body.program, expected, name)
+        {
+            return buildCase(body, node, expected, name, node)
+        }
+    }
+
     if kind == .StructInitializerList
     {
         let type = resolveType(body, tree.child(node, Slot.StructInitializerList.What))
@@ -262,11 +283,12 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         return Operand.error()
     }
 
-    if body.typeOf(type).flags & .Union and children.count != 0
+    if layout.tag != Native.Invalid
     {
-        return body.unsupported(node, "the value of a union")
+        return body.reject(.SemaErrTaggedUnionLiteral, node)
     }
 
+    let isUnion = body.typeOf(type).flags & .Union
     if children.count > layout.fieldCount
     {
         let count = Format.toString("%", children.count)
@@ -275,7 +297,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     }
 
     // Everything that keeps its default value must be known before the first element is written.
-    writer.isPartial = children.count < layout.fieldCount or layout.fieldCount == 0 or layout.isDynamic
+    writer.isPartial = isUnion or children.count < layout.fieldCount or layout.fieldCount == 0 or layout.isDynamic
     for child in children
     {
         let isNamed     = tree.kindOf(child) == .NamedArgument
@@ -332,7 +354,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), valueNode, destination)
     }
 
-    for i in layout.fieldCount
+    for i in layout.fieldCount where not isUnion or children.count == 0
     {
         let field = deref ref program.types.fields[layout.firstField + i]
         if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
@@ -353,7 +375,13 @@ func needsValue(body: *Body, type: TypeId)->bool
     switch record.kind
     {
     case .Struct, .Record:
+        completeType(body.program, type)
         let layout = deref body.program.types.structOf(type)
+        if layout.tag != Native.Invalid
+        {
+            return true
+        }
+
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = deref ref body.program.types.fields[i]
@@ -535,6 +563,42 @@ func joinArrays(body: *Body, left, right: TypeId)->TypeId
     return element == Native.Invalid ? element : types.arrayOf(element, first.count, first.flags)
 }
 
+// Returns a value of the type that the elements of an array literal have together, or nothing when
+// they need a type from their context.
+func elementOfLiteral(body: *Body, node: NodeId)->Operand
+{
+    let list = body.tree().childList(node, Slot.ArrayLiteral.Children)
+    if list.count == 0
+    {
+        return Operand.nothing()
+    }
+
+    for child in list
+    {
+        switch body.tree().kindOf(insideParens(body.tree(), child))
+        {
+        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
+            return Operand.nothing()
+        default: break
+        }
+    }
+
+    let wasLooking = body.isLooking
+    let tried      = beginAttempt(body.program)
+    body.isLooking = true
+    var first: Operand
+    let type = commonElement(body, list, ref first)
+    body.isLooking = wasLooking
+    endAttempt(body.program, tried)
+    if type == Native.Invalid
+    {
+        return Operand.nothing()
+    }
+
+    // A literal still adapts, and what is constant can be converted by its value.
+    return list.count == 1 and first.isValue() ? first : Operand.value(type, 0)
+}
+
 // Finds the type of the elements of an array literal that has no type from its context.
 //
 // They join as the operands of an operator do. The elements are only looked at here, and written
@@ -583,7 +647,7 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
             continue
         }
 
-        type = type == Native.Invalid ? value.type : joinElements(body, type, value, child)
+        type = type == Native.Invalid ? provenType(body, value) : joinElements(body, type, value, child)
         if type == Native.Invalid
         {
             return type
@@ -636,4 +700,113 @@ private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeI
     }
 
     return type
+}
+
+// Builds a case of a tagged union, whose payload is between the braces of `literal`.
+//
+// Without a literal, the payload is the default value of the member.
+func buildCase(body: *Body, node: NodeId, type: TypeId, name: NameId, literal: NodeId)->Operand
+{
+    let program = body.program
+    completeType(program, type)
+    let destination = body.takeDestination(type)
+    let layout      = deref program.types.structOf(type)
+    let label       = enumValue(program, layout.tag, name)
+    let place       = caseOf(program, layout.tag, label.bits)
+    let text        = caseName(program, layout.tag, place)
+    let index       = place != NoValue ? program.types.cases[layout.firstCase + place] : 0_u32
+    var writer      = AggregateWriter{type: type, isPartial: true}
+    writer.add(body, 0, label, node, destination)
+    if index == 0
+    {
+        if literal != 0
+        {
+            return body.reject(.SemaErrTaggedCaseNoPayload, node, {"value", text})
+        }
+
+        noteCase(body, node, 0, type, place)
+        return writer.finish(body)
+    }
+
+    let field  = deref ref program.types.fields[layout.firstField + index - 1]
+    let member = program.names.get(field.name)
+    if literal != 0
+    {
+        let list    = body.tree().childList(literal, Slot.StructInitializerList.Arguments)
+        let payload = buildPayload(body, literal, list, ref writer, field, text.toString())
+        writer.add(body, field.offset, payload, literal, destination)
+    }
+    else if field.start != NoValue
+    {
+        writer.add(body, field.offset, body.loadData(field.type, field.start), node, destination)
+    }
+    else if needsValue(body, field.type)
+    {
+        return body.reject(.SemaErrTaggedCaseNeedsPayload, node, {"value", text}, {"sym", member})
+    }
+
+    noteCase(body, node, 0, type, place)
+    return writer.finish(body)
+}
+
+// Builds the payload of a case from what is between its braces.
+private func buildPayload(body: *Body, node: NodeId, children: [..] const u32, writer: *AggregateWriter, field: Field, text: string)->Operand
+{
+    let tree   = body.tree()
+    let kind   = body.kindOf(field.type)
+    let isList = (kind == .Struct or kind == .Record or kind == .Array) and not isTagged(body.program, field.type)
+    if isList and not isWhole(body, children, field.type)
+    {
+        return kind == .Array
+               ? buildArray(body, node, children, field.type)
+               : buildStruct(body, node, children, field.type)
+    }
+
+    if children.count != 1
+    {
+        return body.reject(.SemaErrTaggedCaseScalarPayload, node, {"value", text}, {"count", Format.toString("%", children.count)})
+    }
+
+    let isNamed = tree.kindOf(children[0]) == .NamedArgument
+    let child   = isNamed ? tree.child(children[0], Slot.NamedArgument.Value) : children[0]
+    let value   = evaluateElement(body, writer, child, field.type, field.offset)
+    return convert(body, value, field.type, child)
+}
+
+// Returns whether the braces of a case hold a value of the payload itself rather than its fields.
+private func isWhole(body: *Body, children: [..] const u32, type: TypeId)->bool
+{
+    let tree = body.tree()
+    if children.count != 1
+    {
+        return false
+    }
+
+    var node = children[0]
+    while tree.kindOf(node) == .ParenExpr or tree.kindOf(node) == .UnaryExpr and isMoveWord(body, node)
+    {
+        node = tree.slot(node, 0)
+    }
+
+    switch tree.kindOf(node)
+    {
+    case .Identifier, .MemberAccessExpr, .IndexExpr, .CallExpr,
+         .StructInitializerList, .UnaryExpr, .ConditionalExpr, .ErrorManagementExpr,
+         .CastExpr, .AsCastExpr, .NullCoalescingExpr, .GenericArgListExpr:
+        break
+
+    default: return false
+    }
+
+    // It is only looked at here, and written later.
+    let mark  = body.builder.mark()
+    let ends  = body.defers.count
+    let facts = saveFacts(body)
+    let tried = beginAttempt(body.program)
+    let value = evaluate(body, node)
+    endAttempt(body.program, tried)
+    restoreFacts(body, ref facts)
+    body.builder.rewind(mark)
+    body.defers.resize(ends)
+    return value.isValue() and body.program.types.plainOf(value.type) == body.program.types.plainOf(type)
 }

@@ -208,6 +208,7 @@ func lowerFail(body: *Body, node: NodeId)
     if lifetimeOf(program, value.type) != .Zero
     {
         discard body.unsupported(valueNode, "an error value with a lifetime function")
+        body.builder.isDead = true
         return
     }
 
@@ -223,12 +224,14 @@ func lowerFail(body: *Body, node: NodeId)
         if record.size > ErrorCapacity or record.align > ErrorContent
         {
             discard body.unsupported(valueNode, "an error value of this size")
+            body.builder.isDead = true
             return
         }
 
         if value.type == Native.Null
         {
             discard body.unsupported(valueNode, "this error value")
+            body.builder.isDead = true
             return
         }
 
@@ -436,7 +439,8 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     let hasFailure = body.failures != failures
     body.failures = failures
     var isWrong = value.isError()
-    if not isWrong and not hasFailure
+    let isAssumed = guard.word == .KwdAssume and tree.kindOf(insideParens(tree, guard.operand)) == .CastExpr
+    if not isWrong and not hasFailure and not isAssumed
     {
         body.report(.SemaErrErrorMgmtOperandNotFallible, node, {"tok", body.program.tokenText(body.unit, tree.node(node).token)})
         isWrong = true
@@ -941,7 +945,12 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     let tree    = body.tree()
     let left    = tree.child(node, Slot.IsTypeExpr.Value)
     let value   = evaluate(body, left)
-    let type    = resolveType(body, tree.child(node, Slot.IsTypeExpr.Type))
+    if tree.kindOf(tree.child(node, Slot.IsTypeExpr.Type)) == .AutoMemberAccessExpr
+    {
+        return testCase(body, node, value)
+    }
+
+    let type = resolveType(body, tree.child(node, Slot.IsTypeExpr.Type))
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()
@@ -1051,11 +1060,12 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
     {
         if not isView
         {
-            if source.flags & .Maybe
+            if value.isKnown() and value.kind == .Constant
             {
                 return reportCast(body, .SemaErrCannotCast, value, type, node, {role: .Explicit})
             }
 
+            // Nothing at all has no type, so it is no null of this one.
             failCast(body, isFound, node)
             return body.detach(Operand.place(type, address))
         }

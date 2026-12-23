@@ -8,12 +8,29 @@ using Core
 // Its address is the context of the program, so it must not move while the program can run.
 struct Printed
 {
-    text:  String     // Not written yet
-    write: maybe Output = null     // Where the text goes, a line at a time, or null to keep it in `text`
+    text:      String                  // Not written yet
+    write:     maybe Output = null     // Where the text goes, a line at a time, or null to keep it in `text`
+    arguments: String                  // Those of the program, each one followed by a zero
+    running:   u64                     // Address of the [[Compiler.JitProgram]] whose code runs, or zero
+    memory:    Array!{[..] u8}         // Given to the allocator of the program
+    panic:     ProgramStop             // Panic that stopped the program
 }
 
 impl Printed
 {
+    mtd opDrop() { .releaseMemory() }
+
+    // Gives back what the allocator of the program holds, which nothing can use afterwards.
+    mtd releaseMemory()
+    {
+        for block in .memory
+        {
+            Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
+        }
+
+        .memory.clear()
+    }
+
     mtd append(value: string)
     {
         .text.append(value)
@@ -62,6 +79,9 @@ struct ProgramStop
 {
     message:  String            // Nothing when it returned
     position: u32 = NoValue     // Position of the program, as in `IrInst.position`, or `NoValue`
+    file:     String            // Path of the source that a panic names
+    line:     u32               // Line and column in it
+    column:   u32
 }
 
 // Holds a shared library that a program calls.
@@ -83,14 +103,19 @@ struct ProgramRunner
         interpreter: Interpreter
         compiled:    JitProgram
         libraries:   Array!{LoadedLibrary}     // Those of the foreign functions
+        printed:     maybe *Printed            // Context of the program
     }
 }
 
 impl ProgramRunner
 {
     // Loads a module, whose host functions it chooses, and returns why it cannot.
-    mtd load(module: *IrModule, engine: Engine)->String
+    //
+    // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
+    mtd load(module: *IrModule, engine: Engine, printed: *Printed)->String
     {
+        .printed = printed
+        printed.releaseMemory()
         for ref host in module.hosts
         {
             if host.isIndirect
@@ -137,8 +162,49 @@ impl ProgramRunner
         {
             return "internal compiler error: the interpreter refuses the code"
         }
+        else
+        {
+            .bindInterpreter(module)
+        }
 
         return {}
+    }
+
+    // Gives the interpreter the functions that change what it can reach, or that stop it.
+    private mtd bindInterpreter(module: *const IrModule)
+    {
+        for ref host, i in module.hosts
+        {
+            let index = cast(u32, i)
+            switch host.name.toString()
+            {
+            case "Swag.__ReserveMemory": .interpreter.bindHost(index, func(call)
+            {
+                call.result = reserveMemory(cast(*Printed, call.arguments[0]), call.arguments[1])
+                if call.result != 0
+                {
+                    call.interpreter.allowMemory(cast([*] const void, call.result), call.arguments[1])
+                }
+            })
+
+            case "Swag.__ReleaseMemory": .interpreter.bindHost(index, func(call)
+            {
+                call.interpreter.forbidMemory(cast([*] const void, call.arguments[1]))
+                releaseMemory(cast(*Printed, call.arguments[0]), call.arguments[1], call.arguments[2])
+            })
+
+            case "Swag.__StopWithPanic": .interpreter.bindHost(index, func(call)
+            {
+                let values  = call.arguments
+                let message = call.interpreter.readable(values[1], values[2]) != null
+                let file    = call.interpreter.readable(values[3], values[4]) != null
+                stopWithPanic(cast(*Printed, values[0]), values[1], message ? values[2] : 0, values[3], file ? values[4] : 0, cast(u32, values[5]), cast(u32, values[6]))
+                call.stops = true
+            })
+
+            default: break
+            }
+        }
     }
 
     // Finds a foreign function in its library, and returns why it cannot.
@@ -174,7 +240,10 @@ impl ProgramRunner
     {
         if .isCompiled
         {
-            let entry = cast(func(), .compiled.address(function))
+            let entry   = cast(func(), .compiled.address(function))
+            let printed = unwrap .printed
+            printed.running = cast(u64, ref .compiled)
+            defer printed.running = 0
             entry()
             let trap = .compiled.trap()
             switch trap.reason
@@ -182,7 +251,7 @@ impl ProgramRunner
             case .None: return {}
             case .StackOverflow: return {"the program uses too much stack"}
             case .Trap: return {trapText(trap.code), trap.position}
-            case .Host: return {"the driver stopped the program"}
+            case .Host: return printed.panic
             }
         }
 
@@ -193,6 +262,7 @@ impl ProgramRunner
         case .Trapped:       return {trapText(result.trap), result.position}
         case .StackOverflow: return {"the program uses too much stack", result.position}
         case .BadAddress:    return {"the program uses memory that it does not own", result.position}
+        case .HostStopped:   return .printed!.panic
         case .OutOfBudget:   return {"the program does not end", result.position}
         default:             return {Format.toString("the interpreter stopped: %", result.status), result.position}
         }
@@ -212,6 +282,7 @@ func trapText(trap: IrTrap)->string
     case .NullAddress:  return "value is null"
     case .InvalidCast:  return "dynamic cast does not match the concrete type"
     case .Domain:       return "argument is outside the accepted domain"
+    case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     }
 }
 
@@ -220,21 +291,75 @@ private func hostFunction(name: string)->maybe *const void
 {
     switch name
     {
-    case "Swag.PrintText":   return cast(*const void, ref printText)
-    case "Swag.PrintSigned": return cast(*const void, ref printSigned)
+    case "Swag.PrintText":       return cast(*const void, ref printText)
+    case "Swag.PrintSigned":     return cast(*const void, ref printSigned)
     case "Swag.PrintUnsigned", "Swag.PrintAddress": return cast(*const void, ref printUnsigned)
-    case "Swag.PrintFloat":  return cast(*const void, ref printFloat)
-    case "Swag.PrintBool":   return cast(*const void, ref printBool)
-    case "Swag.Floor":       return cast(*const void, ref floor)
-    case "Swag.Ceil":        return cast(*const void, ref ceil)
-    case "Swag.Round":       return cast(*const void, ref round)
-    case "Swag.Trunc":       return cast(*const void, ref trunc)
+    case "Swag.PrintFloat":      return cast(*const void, ref printFloat)
+    case "Swag.PrintBool":       return cast(*const void, ref printBool)
+    case "Swag.Floor":           return cast(*const void, ref floor)
+    case "Swag.Ceil":            return cast(*const void, ref ceil)
+    case "Swag.Round":           return cast(*const void, ref round)
+    case "Swag.Trunc":           return cast(*const void, ref trunc)
+    case "Swag.__ReserveMemory": return cast(*const void, ref reserveMemory)
+    case "Swag.__ReleaseMemory": return cast(*const void, ref releaseMemory)
+    case "Swag.__ReadArguments": return cast(*const void, ref readArguments)
+    case "Swag.__StopWithPanic": return cast(*const void, ref stopWithPanic)
     default: return null
     }
 }
 
 #[Swag.CallingConvention(.C)]
 {
+    private func reserveMemory(printed: *Printed, size: u64)->u64
+    {
+        var request: Swag.AllocatorRequest
+        request.size      = size
+        request.alignment = 16
+        Swag.getContext().allocator!.alloc(ref request)
+        let address = cast(u64, request.address)
+        if address != 0
+        {
+            printed.memory.add(Swag.makeSlice(cast([*] u8, address), size))
+        }
+
+        return address
+    }
+
+    private func releaseMemory(printed: *Printed, address, size: u64)
+    {
+        for i in printed.memory.count where cast(u64, printed.memory[i].buffer) == address
+        {
+            printed.memory.removeAt(i)
+            Memory.free(cast([*] u8, address), size)
+            return
+        }
+    }
+
+    private func readArguments(printed: *Printed, buffer, capacity: u64)->u64
+    {
+        let count = Math.min(printed.arguments.length, capacity)
+        if count != 0
+        {
+            Memory.copy(cast([*] void, buffer), printed.arguments.storage(), count)
+        }
+
+        return printed.arguments.length
+    }
+
+    private func stopWithPanic(printed: *Printed, text, count, file, fileCount: u64, line, column: u32)
+    {
+        printed.panic = {}
+        printed.panic.message.append("panic: ")
+        printed.panic.message.append(count == 0 ? "" : Swag.makeString(cast([*] const u8, text), count))
+        printed.panic.file   = fileCount == 0 ? "" : Swag.makeString(cast([*] const u8, file), fileCount)
+        printed.panic.line   = line
+        printed.panic.column = column
+        if printed.running != 0
+        {
+            cast(*JitProgram, printed.running).stop(.Unreachable)
+        }
+    }
+
     private func printText(printed: *Printed, text: [*] const u8, count: u64, _: u8)
     {
         printed.append(Swag.makeString(text, count))

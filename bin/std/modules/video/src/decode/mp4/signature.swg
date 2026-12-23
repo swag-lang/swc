@@ -97,6 +97,7 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
            track.isMpeg2 or
            track.isMpeg4 or
            track.isProRes or
+           track.isDnxhd or
            (track.isAvc and
             track.videoConfig.count >= AvcConfigurationSize and
             track.videoConfig[0] == 1) or

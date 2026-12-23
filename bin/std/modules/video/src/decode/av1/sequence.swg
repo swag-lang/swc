@@ -21,6 +21,9 @@ struct SequenceHeader
     reducedStill:          bool
     hasDecoderModel:       bool
     equalPictureInterval:  bool
+    clockUnits:            u32     // Units of the clock in one tick, or zero without a clock.
+    clockRate:             u32     // Units of the clock in one second.
+    pictureTicks:          u64     // Ticks each picture lasts when all of them last as long.
     removalTimeBits:       u32
     presentationTimeBits:  u32
     operatingPointCount:   u32
@@ -82,12 +85,12 @@ impl SequenceHeader
 
     private mtd readTiming(bits: *BitReader)->u32 fail
     {
-        discard try bits.read(32)
-        discard try bits.read(32)
+        .clockUnits = try bits.read(32)
+        .clockRate  = try bits.read(32)
         .equalPictureInterval = try bits.flag()
         if .equalPictureInterval
         {
-            discard try bits.exponential()
+            .pictureTicks = cast(u64, try bits.exponential()) + 1
         }
 
         .hasDecoderModel = try bits.flag()

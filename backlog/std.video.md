@@ -419,12 +419,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `mp4.swg` offers AAC-LC, AC-3 and MPEG audio only. The audio module also decodes Opus, FLAC,
-  E-AC-3, DTS core, Vorbis, ALAC, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
+- Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
+  E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
   and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
-  sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
-- Next: replace the `isAac`, `isAc3` and `isMpegAudio` flags of `Track` by one encoding, and move sound
-  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `alac`, `.mp3`, `ms` tags and
+  sample frame, and the 1,048,576-entry limit refuses them.
+- Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
+  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
   esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
   `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
   the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
@@ -450,30 +450,54 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   distortion.
 - Related: std.video.038, std.video.048, std.video.049
 
-### std.video.064 — Choose which remaining video containers to read
+### std.video.064 — Read the VC-1 pictures of ASF files
 
-- Evidence: "no video decoder matches the stream" refuses FLV, Ogg video, ASF (`.wmv`, `.asf`), MXF, RealMedia
-  and NUT files, and raw AV1 streams in OBU or Annex B form. Many of these files hold streams the
-  module already decodes: H.264 with AAC in FLV, VP8 in Ogg, MPEG-2 and ProRes in MXF, RealVideo in
-  RealMedia, AV1 in OBU files.
-- Decision: which containers are worth a reader. FLV (stream recordings) and MXF (cameras and broadcast)
-  need no new decoder for their common content.
-- Next: read FLV with H.264 and AAC, then raw AV1 OBU streams through the demuxing of `ivf.swg`.
-- Done when: each container above has its own entry, a reader, or a refusal that names it.
+- Evidence: `Reader` refuses ASF files (`.wmv`, `.asf`), whose common video is VC-1. FLV, MXF and bare AV1
+  streams have readers.
+- Decision: the other containers stay out. `Reader` refuses Ogg, RealMedia and NUT files by name.
+- Next: read ASF after std.video.065, with its VC-1 and Windows Media Video 9 pictures and the sound tracks the
+  audio module decodes. Leave out and name a Windows Media Audio track, which has no decoder, and refuse a
+  protected file by name.
+- Done when: the ASF files of FATE play, or are refused with the reason.
 - Related: std.video.047, std.video.065
 
-### std.video.065 — Choose which remaining video codecs to decode
+### std.video.065 — Decode VC-1
 
-- Evidence: FATE streams in these codecs are refused, and none has a decoder in the module.
-  - Professional: DNxHD and DNxHR, CineForm, DV and DVCPRO HD, HAP, Ut Video, uncompressed `v210` and
-    `r210`, Matroska `V_UNCOMPRESSED`, APV.
-  - Internet and disc: VC-1 and Windows Media Video, MS-MPEG-4, Theora and VP3, VP6.
-  - Recent: H.266 (VVC) and EVC.
-  - Old QuickTime and AVI: Cinepak, Animation (`rle `), RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE,
-    8BPS, Fraps.
-- Decision: which ones to decode. DNxHD, DV and uncompressed `v210` are intra-only and still come out of
-  cameras and editing software. VC-1 is on many Blu-ray discs. The last group matters for
-  archives only.
-- Next: decide the list, then give each chosen codec its own entry with a FATE fixture.
-- Done when: every codec above has an entry, a decoder, or a refusal that names it.
+- Evidence: VC-1 streams (SMPTE ST 421), on many Blu-ray discs and in Windows Media files, are refused.
+- Decision: VC-1, with the Windows Media Video 9 profiles it covers, and DNxHD were the two codecs to add, and
+  DNxHD has its decoder. The others stay out and are refused by name: CineForm, DV and DVCPRO HD, HAP, Ut Video,
+  `v210` and `r210`, Matroska `V_UNCOMPRESSED`, APV, MS-MPEG-4, Windows Media Video 7 and 8, Theora and VP3, VP6,
+  VVC, EVC, Cinepak, Animation, RPZA, SMC, Sorenson Video 1 and 3, Microsoft RLE, 8BPS and Fraps.
+- Next: decode the simple and main profiles, then the advanced one with interlaced frames and fields, in
+  Matroska, transport streams, AVI and MP4.
+- Done when: the VC-1 streams of FATE decode to the pictures of FFmpeg, and seek.
 - Related: std.video.050, std.video.064
+
+### std.video.066 — Order the FLV pictures whose offsets are all zero
+
+- Evidence: FATE `Enigma_Principles_of_Lust-part.flv` holds H.264 pictures in decoding order, some of which are
+  predicted from later ones, and states a composition offset of zero for all of them. The reader shows
+  them in the order it finds them, which goes back and forth. FFmpeg reorders them by picture order count.
+- Next: when a track states no offset at all and a slice header needs reordering, order the pictures of each
+  sequence by picture order count and give them the stated times in that order, as `mpegts/avc.swg` does.
+- Done when: the file shows its pictures in the order FFmpeg does, and still seeks.
+- Related: std.video.038
+
+### std.video.067 — Open long FLV and MXF files without reading every packet header
+
+- Evidence: `flv/index.swg` and `mxf/index.swg` read the header of each tag or KLV packet when the file opens.
+  An hour of recording holds some 260,000 of them, each one a small read of the file.
+- Next: measure the opening of a one-hour file of each format from a cold cache. Then read the `keyframes`
+  table of FLV and the index table segments of MXF, and index the packets in between when a seek needs them.
+- Done when: the two files open in less than a second, and a file whose table lies still plays.
+- Related: std.video.047
+
+### std.video.068 — Play the remaining content of MXF files
+
+- Evidence: `mxf/mxf.swg` leaves out AES3 sound (SMPTE ST 331, in IMX files), and shows the vertical blanking lines
+  that the pictures of these files carry above the image. It exposes each mono track by itself, though a
+  camera writes the two sides of a stereo recording in two tracks. It shows the first picture track alone.
+- Next: give the audio module a packet layout for AES3 samples, and crop to the display rectangle of the
+  picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
+- Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
+- Related: std.video.047, std.video.059

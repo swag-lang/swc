@@ -1,8 +1,6 @@
-#global private
-
 using Swag, Core
 
-func requireSamples(sound: *const SoundFile, first: u64, expected: [..] const s16)
+private func requireSamples(sound: *const SoundFile, first: u64, expected: [..] const s16)
 {
     var samples: Array!{s16}
     samples.resize(expected.count)
@@ -10,7 +8,7 @@ func requireSamples(sound: *const SoundFile, first: u64, expected: [..] const s1
     Swag.require(Slice.equals(samples.toSlice(), expected))
 }
 
-func requireMarker(path: string, marker: string)
+private func requireMarker(path: string, marker: string)
 {
     var file = expect File.openReadLive(path)
     defer file.close()
@@ -19,15 +17,16 @@ func requireMarker(path: string, marker: string)
     Swag.require(cast(string, bytes[to]) == marker)
 }
 
-// A recording passes 4 GiB: the flush before leaves a classic file, and the next one an RF64 file. Both
-// play, seek to their end, and continue after a stop. The silence in front is a hole of the file.
-#[Swag.TestTag("stress")]
-#test
+// Requires a stereo recording that passes the 32-bit sizes to grow into an RF64 file: the flush before
+// leaves a classic file, and the next one a long file. Both play, seek to their end, and continue after
+// a stop.
+//
+// `silenceBytes` come first, as a hole of the file. `shortSizeLimit` is the largest 32-bit size.
+func requireRf64Growth(silenceBytes, shortSizeLimit: u64)
 {
     const HeaderBytes = 80_u64
-    const Hole        = 0xFFFF_FF00_u64
-    const HoleFrames  = Hole / 4
-    let path = audioTempPath("rf64-long", "wav")
+    let silenceFrames = silenceBytes / 4
+    let path = audioTempPath("rf64-growth", "wav")
     defer discard catch File.delete(path)
     scope
     {
@@ -38,10 +37,10 @@ func requireMarker(path: string, marker: string)
     scope
     {
         var file = expect File.open(path, .Open, .ReadWrite, .Zero)
-        expect file.resize(HeaderBytes + Hole)
+        expect file.resize(HeaderBytes + silenceBytes)
         for field in [4_u64, HeaderBytes - 4]
         {
-            var size = Math.nativeToLittleEndian(cast(u32, field == 4 ? HeaderBytes - 8 + Hole : Hole))
+            var size = Math.nativeToLittleEndian(cast(u32, field == 4 ? HeaderBytes - 8 + silenceBytes : silenceBytes))
             expect file.writeAllAt(field, Swag.makeSlice(cast([*] const u8, ref size), 4))
         }
 
@@ -51,7 +50,8 @@ func requireMarker(path: string, marker: string)
     scope
     {
         var writer = expect Wav.Writer.resume(path.toString())
-        Swag.require(writer.sampleFrameCount() == HoleFrames)
+        writer.shortSizeLimit = shortSizeLimit
+        Swag.require(writer.sampleFrameCount() == silenceFrames)
         expect writer.addFrames([1_s16, 2])
         expect writer.flush()
     }
@@ -62,6 +62,7 @@ func requireMarker(path: string, marker: string)
     scope
     {
         var writer = expect Wav.Writer.resume(path.toString())
+        writer.shortSizeLimit = shortSizeLimit
         expect writer.flush()
         for index in 100_s16
         {
@@ -73,14 +74,15 @@ func requireMarker(path: string, marker: string)
     }
 
     requireMarker(path, "RF64")
+
     var resumed = expect Wav.Writer.resume(path.toString())
-    Swag.require(resumed.sampleFrameCount() == HoleFrames + 101)
+    Swag.require(resumed.sampleFrameCount() == silenceFrames + 101)
     expect resumed.addFrames([-3_s16, 3])
     expect resumed.end()
 
     let sound = expect SoundFile.load(path, preloadData: false)
-    Swag.require(sound.sampleFrameCount() == HoleFrames + 102 and not sound.isIncomplete())
+    Swag.require(sound.sampleFrameCount() == silenceFrames + 102 and not sound.isIncomplete())
     requireSamples(ref sound, 0, [0_s16, 0, 0, 0])
-    requireSamples(ref sound, HoleFrames - 1, [0_s16, 0, 1, 2, 0, 0, 1, -1])
-    requireSamples(ref sound, HoleFrames + 100, [99_s16, -99, -3, 3])
+    requireSamples(ref sound, silenceFrames - 1, [0_s16, 0, 1, 2, 0, 0, 1, -1])
+    requireSamples(ref sound, silenceFrames + 100, [99_s16, -99, -3, 3])
 }

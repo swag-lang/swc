@@ -412,7 +412,7 @@ namespace MicroOptimizationLimits
         inline constexpr uint32_t K_MAX_NEST_TOTAL_INSTR = 2 * K_MAX_ORDINARY_TOTAL_INSTR;
 
         // [analysis-budget] Bound preheader searches for a loop counter initializer.
-        inline constexpr uint32_t K_MAX_INIT_LOOKBACK = 8;
+        inline constexpr uint32_t K_MAX_INIT_LOOKBACK = 32;
 
         // [analysis-budget] Bound preheader searches for an accumulator initializer before summation folding.
         inline constexpr uint32_t K_MAX_SUM_INIT_LOOKBACK = 16;

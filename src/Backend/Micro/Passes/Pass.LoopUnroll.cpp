@@ -243,7 +243,8 @@ namespace
     //
     // The header is entered from above and from the back edge alone, and the
     // exit only from the top test. With `allowNest`, the body may also hold
-    // conditional jumps and labels, which the caller must account for.
+    // conditional jumps and labels, which the caller must account for. With
+    // `allowRegisterBound`, the test may read a register the body leaves alone.
     struct TopTestedLoop
     {
         uint32_t bodyBegin = 0;
@@ -252,11 +253,12 @@ namespace
         MicroReg temporary = MicroReg::invalid(); // %t, when its address is part of the step
         uint64_t step      = 0;
         uint64_t bound     = 0;
+        MicroReg boundReg  = MicroReg::invalid(); // the bound, when it is not a constant
         bool     copyOnly  = false; // the step is the copy of a %t computed ahead of the body
         bool     nested    = false; // the body holds control flow
     };
 
-    bool matchTopTestedLoop(TopTestedLoop& out, const MicroStorage& storage, const MicroOperandStorage& operands, const Encoder* encoder, const std::vector<MicroInstrRef>& order, const LabelTable& labels, uint32_t h, uint32_t latch, const bool allowNest = false)
+    bool matchTopTestedLoop(TopTestedLoop& out, const MicroStorage& storage, const MicroOperandStorage& operands, const Encoder* encoder, const std::vector<MicroInstrRef>& order, const LabelTable& labels, uint32_t h, uint32_t latch, const bool allowNest = false, const bool allowRegisterBound = false)
     {
         if (h + 4 > latch || latch + 1 >= order.size())
             return false;
@@ -264,17 +266,22 @@ namespace
         const MicroInstr* exit = storage.ptr(order[h + 2]);
         const MicroInstr* jump = storage.ptr(order[latch]);
         const MicroInstr* tail = storage.ptr(order[latch + 1]);
-        if (!cmp || !exit || !jump || !tail || cmp->op != MicroInstrOpcode::CmpRegImm || exit->op != MicroInstrOpcode::JumpCond ||
+        if (!cmp || !exit || !jump || !tail || exit->op != MicroInstrOpcode::JumpCond ||
             jump->op != MicroInstrOpcode::JumpCond || tail->op != MicroInstrOpcode::Label)
             return false;
         const MicroInstrOperand* cmpOps  = cmp->ops(operands);
         const MicroInstrOperand* exitOps = exit->ops(operands);
         const MicroInstrOperand* jumpOps = jump->ops(operands);
         const MicroInstrOperand* tailOps = tail->ops(operands);
-        const MicroReg           counter = cmpOps[0].reg;
-        const MicroOpBits        bits    = cmpOps[1].opBits;
-        if (!counter.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64) || cmpOps[2].hasWideImmediateValue() ||
-            cmpOps[2].valueU64 > MicroOptimizationLimits::LoopUnroll::K_MAX_COUNTED_BOUND)
+        const bool               regBound = allowRegisterBound && cmp->op == MicroInstrOpcode::CmpRegReg;
+        if (!regBound && cmp->op != MicroInstrOpcode::CmpRegImm)
+            return false;
+        const MicroReg    counter  = cmpOps[0].reg;
+        const MicroReg    boundReg = regBound ? cmpOps[1].reg : MicroReg::invalid();
+        const MicroOpBits bits     = cmpOps[regBound ? 2 : 1].opBits;
+        if (!counter.isVirtualInt() || (bits != MicroOpBits::B32 && bits != MicroOpBits::B64))
+            return false;
+        if (regBound ? !boundReg.isVirtualInt() || boundReg == counter : cmpOps[2].hasWideImmediateValue() || cmpOps[2].valueU64 > MicroOptimizationLimits::LoopUnroll::K_MAX_COUNTED_BOUND)
             return false;
         if ((exitOps[0].cpuCond != MicroCond::AboveOrEqual && exitOps[0].cpuCond != MicroCond::GreaterOrEqual) ||
             exitOps[2].valueU64 != tailOps[0].valueU64 || jumpOps[0].cpuCond != MicroCond::Unconditional)
@@ -356,12 +363,12 @@ namespace
             nested |= control;
             if (control ? !allowNest : MicroPassHelpers::transfersControl(*body))
                 return false;
-            if (defsRegister(*body, operands, encoder, counter) ||
+            if (defsRegister(*body, operands, encoder, counter) || (regBound && defsRegister(*body, operands, encoder, boundReg)) ||
                 (temporary.isValid() && defsRegister(*body, operands, encoder, temporary)))
                 return false;
         }
 
-        out = TopTestedLoop{.bodyBegin = h + 3, .stepBegin = stepBegin, .counter = counter, .temporary = temporary, .step = step, .bound = cmpOps[2].valueU64, .copyOnly = copyOnly, .nested = nested};
+        out = TopTestedLoop{.bodyBegin = h + 3, .stepBegin = stepBegin, .counter = counter, .temporary = temporary, .step = step, .bound = regBound ? 0 : cmpOps[2].valueU64, .boundReg = boundReg, .copyOnly = copyOnly, .nested = nested};
         return true;
     }
 
@@ -1789,15 +1796,102 @@ namespace
             return false;
         const uint64_t scalarId = backEdge.ops[2].valueU64;
 
+        uint32_t nextInt   = 0;
+        uint32_t nextFloat = 0;
+        MicroPassHelpers::computeNextVirtualRegIndices(context, nextInt, nextFloat);
+
         // The body: every instruction is interpreted; anything unknown ends the attempt.
         std::vector<Copy> body;
         body.reserve(jump - header - 3);
+        // `[address] op= value` is read as the load, the operation on a fresh register, and the store.
+        const auto appendMemoryUpdate = [&](const Copy& update) {
+            const auto* ops       = update.ops;
+            const bool  amc       = update.op == MicroInstrOpcode::OpBinaryAmcMemReg || update.op == MicroInstrOpcode::OpBinaryAmcMemImm || update.op == MicroInstrOpcode::OpUnaryAmcMem;
+            const bool  immediate = update.op == MicroInstrOpcode::OpBinaryAmcMemImm || update.op == MicroInstrOpcode::OpBinaryMemImm;
+            const bool  unary     = update.op == MicroInstrOpcode::OpUnaryAmcMem || update.op == MicroInstrOpcode::OpUnaryMem;
+            if (nextInt >= MicroReg::K_MAX_INDEX - 1)
+                return false;
+
+            MicroInstrOperand value;
+            value.reg = MicroReg::virtualIntReg(nextInt++);
+            MicroInstrOperand width, address, scale, disp, operation, source;
+            if (amc && immediate)
+            {
+                width     = ops[2];
+                address   = ops[3];
+                scale     = ops[4];
+                disp      = ops[5];
+                source    = ops[6];
+                operation = ops[7];
+            }
+            else if (amc)
+            {
+                source    = ops[2];
+                address   = ops[3];
+                width     = ops[4];
+                scale     = ops[5];
+                disp      = ops[6];
+                operation = ops[7];
+            }
+            else if (immediate || unary)
+            {
+                width     = ops[1];
+                operation = ops[2];
+                disp      = ops[3];
+                source    = ops[4];
+            }
+            else
+            {
+                source    = ops[1];
+                width     = ops[2];
+                operation = ops[3];
+                disp      = ops[4];
+            }
+
+            const auto append = [&](MicroInstrOpcode op, std::initializer_list<MicroInstrOperand> list) {
+                Copy part;
+                part.ref   = update.ref;
+                part.op    = op;
+                part.count = static_cast<uint8_t>(list.size());
+                std::ranges::copy(list, part.ops);
+                body.push_back(part);
+            };
+            if (amc)
+                append(MicroInstrOpcode::LoadAmcRegMem, {value, ops[0], ops[1], width, address, scale, disp});
+            else
+                append(MicroInstrOpcode::LoadRegMem, {value, ops[0], width, disp});
+            if (unary)
+                append(MicroInstrOpcode::OpUnaryReg, {value, width, operation});
+            else if (immediate)
+                append(MicroInstrOpcode::OpBinaryRegImm, {value, width, operation, source});
+            else
+                append(MicroInstrOpcode::OpBinaryRegReg, {value, source, width, operation});
+            if (amc)
+                append(MicroInstrOpcode::LoadAmcMemReg, {ops[0], ops[1], value, address, width, scale, disp});
+            else
+                append(MicroInstrOpcode::LoadMemReg, {ops[0], value, width, disp});
+            return true;
+        };
         for (uint32_t ordinal = header + 1; ordinal + 2 < jump; ++ordinal)
         {
             Copy copy;
             if (!snapshot(ordinal, copy))
                 return false;
-            body.push_back(copy);
+            switch (copy.op)
+            {
+                case MicroInstrOpcode::OpBinaryAmcMemReg:
+                case MicroInstrOpcode::OpBinaryAmcMemImm:
+                case MicroInstrOpcode::OpBinaryMemReg:
+                case MicroInstrOpcode::OpBinaryMemImm:
+                case MicroInstrOpcode::OpUnaryAmcMem:
+                case MicroInstrOpcode::OpUnaryMem:
+                    if (!appendMemoryUpdate(copy))
+                        return false;
+                    break;
+                default:
+                    body.push_back(copy);
+                    break;
+            }
         }
 
         enum class IntKind : uint8_t
@@ -1912,9 +2006,6 @@ namespace
         std::vector<InvClone> invClones;
         std::vector<InvLoad>  invLoads;
         std::vector<int32_t>  relocOrdinals;
-        uint32_t              nextInt   = 0;
-        uint32_t              nextFloat = 0;
-        MicroPassHelpers::computeNextVirtualRegIndices(context, nextInt, nextFloat);
         std::map<uint32_t, IntInfo>   ints;
         std::map<uint32_t, FloatInfo> floats;
         std::vector<Base>             bases;
@@ -4610,10 +4701,9 @@ namespace
             return false;
         // The loop must not carry or export anything but the counter.
         {
-            const auto nBody = static_cast<uint32_t>(body.size());
             for (uint32_t i = 0; i < order.size(); ++i)
             {
-                if (i > header && i <= header + nBody)
+                if (i > header && i + 2 < jump)
                     continue;
                 const MicroInstr* inst = storage.ptr(order[i]);
                 if (!inst)
@@ -4632,10 +4722,12 @@ namespace
         constexpr uint64_t    vectorBytes = 32;
         const uint64_t        singleLanes = vectorBytes / elementSize;
 
-        // The counter starts at a small constant, as it does in a loop over the interior of a row.
-        // The vector passes count from there; the flattened position of a group counts from zero.
-        uint64_t start = 0;
-        if (!constantStart(context, order, header, counter, start) || start > 0x0FFFFFFF || (start && stride > 1))
+        // The counter starts at a small constant, as it does in a loop over the interior of a row, or
+        // at a value only the running program knows, as the inner loop of a triangular nest does. The
+        // vector passes count from there; the flattened position of a group counts from zero.
+        uint64_t   start        = 0;
+        const bool dynamicStart = !constantStart(context, order, header, counter, start);
+        if (start > 0x0FFFFFFF || ((start || dynamicStart) && stride > 1))
             return false;
 
         // Lane pressure picks the group size: registers live at once, plus the broadcasts.
@@ -4737,7 +4829,7 @@ namespace
                 return false;
         }
 
-        const uint64_t intNeeded   = 6 + bases.size() * 3 + accesses.size() + 8 * pairs.size() + 4 * invLoads.size() * accesses.size() + 3 * splats.size() + 2 * reductions.size() + 2;
+        const uint64_t intNeeded   = 7 + bases.size() * 3 + accesses.size() + 8 * pairs.size() + 4 * invLoads.size() * accesses.size() + 3 * splats.size() + 2 * reductions.size() + 2;
         const uint64_t floatNeeded = splats.size() * 3 + lanes.size() * groupRegs + reductions.size() * (groupRegs + 6) + reductionScratch + 2;
         if (nextInt + intNeeded >= MicroReg::K_MAX_INDEX || nextFloat + floatNeeded >= MicroReg::K_MAX_INDEX)
             return false;
@@ -4783,7 +4875,29 @@ namespace
         const MicroCond aboveCond = signedLoop ? MicroCond::Greater : MicroCond::Above;
         const MicroCond doneCond  = signedLoop ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual;
 
-        if (!immBound)
+        // The trips left when the counter starts at a runtime value. Both ends stay within 31 bits.
+        const MicroReg trips     = dynamicStart ? freshInt() : MicroReg::invalid();
+        const auto     emitTrips = [&](MicroReg dst) {
+            if (immBound)
+                emitLoadImm(dst, boundImm);
+            else
+                emitCopy(dst, boundReg);
+            emitBinaryReg(dst, counter, MicroOp::Subtract);
+        };
+        if (dynamicStart)
+        {
+            emitter.compareImm(counter, 0x7FFFFFFF);
+            emitter.jump(MicroCond::Above, scalarId);
+            if (!immBound)
+            {
+                emitter.compareImm(boundReg, 0x7FFFFFFF);
+                emitter.jump(MicroCond::Above, scalarId);
+            }
+            emitTrips(trips);
+            emitter.compareImm(trips, minimumVectorTrips);
+            emitter.jump(MicroCond::Less, scalarId);
+        }
+        else if (!immBound)
         {
             emitter.compareImm(boundReg, start + minimumVectorTrips);
             emitter.jump(belowCond, scalarId);
@@ -4996,7 +5110,13 @@ namespace
         const MicroReg groupEnd  = freshInt();
         const MicroReg singleEnd = freshInt();
         const auto     emitEnd   = [&](MicroReg end, uint64_t lanesPerPass) {
-            if (immBound)
+            if (dynamicStart)
+            {
+                emitTrips(end);
+                emitter.binaryImm(end, MicroOp::And, ~(lanesPerPass - 1));
+                emitBinaryReg(end, counter, MicroOp::Add);
+            }
+            else if (immBound)
                 emitLoadImm(end, start + ((boundImm - start) & ~(lanesPerPass - 1)));
             else
             {
@@ -5171,7 +5291,12 @@ namespace
             emitLoadImm(flat, 0);
         if (groupRegs > 1)
         {
-            if (!immBound && !usesReductionMask)
+            if (dynamicStart && !usesReductionMask)
+            {
+                emitter.compareImm(trips, passUnits);
+                emitter.jump(MicroCond::Less, singleTest);
+            }
+            else if (!immBound && !usesReductionMask)
             {
                 emitter.compareImm(boundReg, start + passUnits);
                 emitter.jump(belowCond, stride > 1 ? tailTest : singleTest);
@@ -5930,6 +6055,79 @@ namespace
         storage.erase(order[h + 1]);
         return true;
     }
+
+    // The same loop when neither its start nor its trip count is known, the shape of
+    // `while i < n { ...; i += 1 }`:
+    //
+    //   H:                                        cmp  %i, %n
+    //     cmp  %i, %n                             jae  X
+    //     jae  X                                H:
+    //     ...body...                    ->        ...body...
+    //     %i += 1                                 %i += 1
+    //     jmp  H                                  cmp  %i, %n
+    //   X:                                        jb   H
+    //                                           X:
+    //
+    // The first test keeps guarding the loop, and the loop itself takes the counted form the
+    // vectorizers and the unroller read. A body without a memory access has nothing to gain.
+    bool rotateTopTestedLoop(MicroPassContext& context, const std::vector<MicroInstrRef>& order, const LabelTable& labels, const uint32_t h, const uint32_t latch)
+    {
+        MicroStorage&        storage  = *context.instructions;
+        MicroOperandStorage& operands = *context.operands;
+        TopTestedLoop        loop;
+        if (!matchTopTestedLoop(loop, storage, operands, context.encoder, order, labels, h, latch, false, true) || loop.step != 1 || loop.copyOnly ||
+            loop.stepBegin - loop.bodyBegin > MicroOptimizationLimits::LoopUnroll::K_MAX_ORDINARY_BODY_INSTR)
+            return false;
+
+        bool usesMemory = false;
+        for (uint32_t o = 0; o < order.size(); ++o)
+        {
+            const MicroInstr* inst = storage.ptr(order[o]);
+            if (o >= loop.bodyBegin && o < loop.stepBegin)
+                usesMemory |= MicroPassHelpers::instructionReadsMemory(*inst) || MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::WritesMemory);
+            // The step writes the counter in place, so the stepped copy goes.
+            if (loop.temporary.isValid() && o != latch - 1 && std::ranges::contains(inst->collectUseDef(operands, context.encoder).uses, loop.temporary))
+                return false;
+        }
+        for (const MicroRelocation& relocation : context.builder->codeRelocations())
+        {
+            if (relocation.instructionRef == order[h])
+                return false;
+        }
+
+        // Neither side of the loop may read the flags of the test that moves.
+        if (!usesMemory || !MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*context.builder, order[h + 2]))
+            return false;
+
+        const MicroInstr*        test        = storage.ptr(order[h + 1]);
+        const MicroInstrOpcode   testOp      = test->op;
+        const MicroInstrOperand* testOps     = test->ops(operands);
+        const MicroOpBits        bits        = testOps[loop.boundReg.isValid() ? 2 : 1].opBits;
+        const MicroInstrOperand  again[3]    = {testOps[0], testOps[1], testOps[2]};
+        const MicroCond          stay        = storage.ptr(order[h + 2])->ops(operands)[0].cpuCond == MicroCond::GreaterOrEqual ? MicroCond::Less : MicroCond::Below;
+        const MicroInstrOperand* jumpOps     = storage.ptr(order[latch])->ops(operands);
+        const MicroOpBits        jumpBits    = jumpOps[1].opBits;
+        const uint64_t           headerLabel = jumpOps[2].valueU64;
+        if (loop.temporary.isValid())
+        {
+            const auto add = MicroOperands::regOpImm(loop.counter, bits, MicroOp::Add, ApInt(1, getNumBits(bits)));
+            storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::OpBinaryRegImm, add);
+        }
+        storage.insertDerivedBefore(operands, order[latch], testOp, again);
+        const auto jump = MicroOperands::jump(stay, jumpBits, headerLabel);
+        storage.insertDerivedBefore(operands, order[latch], MicroInstrOpcode::JumpCond, jump);
+        const auto header = MicroOperands::value(headerLabel);
+        storage.insertDerivedBefore(operands, order[h + 3], MicroInstrOpcode::Label, header);
+
+        storage.erase(order[latch]);
+        if (loop.temporary.isValid())
+        {
+            storage.erase(order[latch - 1]);
+            storage.erase(order[latch - 2]);
+        }
+        storage.erase(order[h]);
+        return true;
+    }
 }
 
 Result MicroLoopUnrollPass::run(MicroPassContext& context)
@@ -6041,7 +6239,8 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 continue;
             if (rotateConstantCountdown(context, order, labels, label.ordinal, jumpOrdinal) ||
                 rotateConstantCountUp(context, order, labels, label.ordinal, jumpOrdinal) ||
-                rotateRemainingCount(context, order, label.ordinal, jumpOrdinal))
+                rotateRemainingCount(context, order, label.ordinal, jumpOrdinal) ||
+                rotateTopTestedLoop(context, order, labels, label.ordinal, jumpOrdinal))
             {
                 rotated = true;
                 break;

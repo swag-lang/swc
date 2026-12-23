@@ -127,6 +127,19 @@ impl Light
         }
     }
 
+    // Returns the intensity that gives a rect or disk light one candela along its axis, zero without
+    // area, and one for the other kinds, whose intensity is in candela or lux.
+    internal mtd const luminancePerCandela()->f32
+    {
+        if .kind != .Rect and .kind != .Disk
+        {
+            return 1
+        }
+
+        let result = 1 / .area()
+        return Math.isFinite(result) ? result : 0
+    }
+
     // Returns the flux in lumens of one unit of intensity of the light's kind and shape.
     internal mtd const powerPerIntensity()->f32
     {

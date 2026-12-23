@@ -101,7 +101,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: specular-glossiness materials convert to a metallic-roughness material without metal, whose
   specular color is their reflectance (`gltf.images.swg`). The two bottles of SpecGlossVsMetalRough were not
   compared in a render.
-- Decision: whether scattering and retroreflection belong in the material model.
+- Evidence: scattering and retroreflection stay out of the material model for now, by choice, because
+  files rarely use them. `KHR_materials_scatter` and `KHR_materials_retroreflection` are listed as
+  ignored (`gltf.extensions.swg`).
 - Next: render SpecGlossVsMetalRough and compare its bottles.
 - Done when: every scene of the benchmark ladder whose extensions have decoders imports, and
   SpecGlossVsMetalRough shows two matching bottles.
@@ -464,9 +466,10 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Evidence: a view follows an animated camera without the render world holding it: the pose gives its
   node and its optics, and `OrbitCamera.lookThrough` looks from there, perspective or orthographic
   (`cpu.orthographic.swg`). `Renderer.setVariant` shows the material variants (`cpu.variants.swg`).
-- Lead: an off-center projection (`FilmOffsetX` of FBX, the aperture offsets of USD) needs a center in
-  the rays that about fifteen shaders rebuild from depth, in the light grid and in the shadow cascades,
-  which all assume one on the axis.
+- Lead: the shift of a lens (`Camera.xShift` and `yShift`, from the film offset of FBX and the aperture
+  offsets of USD) is in the projection of the camera, but a view that looks through it stays centered.
+  It needs a center in the rays that about fifteen shaders rebuild from depth, in the light grid and in
+  the shadow cascades, which all assume one on the axis.
 - Next: give Prism reflection probes placed by nodes, which no imported format describes, as a new
   `NodeItem` kind; measure the Animator on an idle machine and against the frame budget, then
   cut the CPU work the measurement shows (the hierarchy and the joint poses use full 4x4
@@ -1172,16 +1175,19 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.193 — Finish FBX import
 
-- Evidence: `Prism.Fbx.Importer` leaves out patches, area and volume lights,
-  shininess and reflection maps, and the 6.x texture layers after the first. A texture turned by
-  other than quarter turns and scaled unevenly loses its turn.
+- Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights, reflection maps and the texture
+  layers over the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a
+  volume, no reflection image of its own and one texture per slot.
+- Evidence: the face of an area light, or the diameter of its sphere, is one unit of the file times
+  the scale of its model, by choice, since no FBX file states a size. Its luminance is its intensity
+  over its area, so it lights a far surface like a point light (`fbx.lights.swg`).
 - Evidence: NURBS surfaces become polygons (`src/import/nurbssurface.swg`). Their trims, and the skins and
   blend shapes that move their control points, are left out.
 - Evidence: the curves of visibility, materials, lights and cameras animate the converted values
-  (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. The offset of the film
-  (`FilmOffsetX`, `FilmOffsetY`, see std.prism.025) and animated texture placements are not read.
-- Evidence: 6.x reading was checked on version 6100 samples only, and file tangents on built data only.
-- Decision: which size an area light gets, since no FBX file states one.
+  (`tests/cases/functional/fbx.animation.swg`), checked on built documents only. Animated texture
+  placements are not read, and a view does not show the offset of the film (std.prism.025).
+- Evidence: 6.x reading was checked on version 6100 samples only. File tangents, area lights,
+  shininess maps and texture layers were checked on built data only: no sample has them.
 - Next: render one textured and one animated character, and confirm the light
   intensity scale and the Stingray property names on real files.
 - Done when: those characters look as in an independent viewer.

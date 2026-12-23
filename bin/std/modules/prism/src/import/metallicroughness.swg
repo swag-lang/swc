@@ -7,16 +7,24 @@ using Core, Core.Math
 // file is divided by it.
 const DielectricReflectance = 0.04_f32
 
+// How a value from 0 to 1 becomes a factor of a material.
+struct ScalarCurve
+{
+    // The factor is `offset` plus `scale` times the value, clamped from 0 to 1. A glossiness, for
+    // example, gives a roughness with an offset of 1 and a scale of -1.
+    offset: f32
+    scale:  f32 = 1
+
+    // A positive number makes the value a share of this Phong exponent, and the factor its roughness.
+    exponent: f32
+}
+
 // One channel of an image, read as a factor of a material. An image that is not valid reads one.
 struct ScalarSource
 {
     image:   *const Pixel.Image
     channel: Obj.MapChannel
-
-    // The factor is `offset` plus `scale` times the channel, clamped from 0 to 1. A glossiness, for
-    // example, gives a roughness with an offset of 1 and a scale of -1.
-    offset: f32
-    scale:  f32 = 1
+    curve:   ScalarCurve
 }
 
 private impl ScalarSource
@@ -27,7 +35,10 @@ private impl ScalarSource
         var result: #returntype
         for ref level, value in result
         {
-            deref level = cast(u8, Math.round(Math.saturate(.offset + .scale * cast(f32, value) / 255) * 255))
+            let share  = cast(f32, value) / 255
+            let factor = .curve.exponent > 0 ? Obj.roughnessFromShininess(share * .curve.exponent) :
+                         .curve.offset + .curve.scale * share
+            deref level = cast(u8, Math.round(Math.saturate(factor) * 255))
         }
 
         return result

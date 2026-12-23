@@ -529,6 +529,10 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
                                    P: "FieldOfViewY", "FieldOfViewY", "", "A",60
                                    P: "NearPlane", "double", "Number", "",0.5
                                    P: "FarPlane", "double", "Number", "",50
+                                   P: "FilmWidth", "double", "Number", "",2
+                                   P: "FilmHeight", "double", "Number", "",1
+                                   P: "FilmOffsetX", "Number", "", "A",0.5
+                                   P: "FilmOffsetY", "Number", "", "A",-0.125
                                }
                            }
                            NodeAttribute: 31, "NodeAttribute::", "Light" {
@@ -554,6 +558,7 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
 
     Swag.require(scene.cameras.count == 1 and Math.abs(scene.cameras[0].verticalFov.toDegrees() - 60) < Epsilon)
     Swag.require(scene.cameras[0].nearPlane == 0.5 and scene.cameras[0].farPlane == 50)
+    Swag.require(scene.cameras[0].xShift == 0.5 and scene.cameras[0].yShift == -0.25)
     let light = ref scene.lights[0]
     Swag.require(light.kind == .Spot and light.intensity == 2 and light.color == Vector3{1, 0.5, 0})
     Swag.require(Math.abs(light.outerConeAngle.toDegrees() - 45) < Epsilon)
@@ -742,12 +747,15 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
     builder.addCurve(300, 200, "d|FocalLength", [25.4_f64, 50.8], Linear)
     builder.addNode(201, 101, 31, "OrthoZoom")
     builder.addCurve(301, 201, "d|OrthoZoom", [1_f64, 2], Linear)
+    builder.addNode(202, 101, 30, "FilmOffsetY")
+    builder.addCurve(302, 202, "d|FilmOffsetY", [0_f64, 0.25], Linear)
     let scene = expect builder.load()
     Swag.require(scene.cameras[0].kind == .Perspective and scene.cameras[1].kind == .Orthographic)
+    Swag.require(Math.abs(valueAt(samplerOf(ref scene, .YShift), 1).x - 0.5) < Epsilon)
     Swag.require(scene.cameras[1].xMagnify == 15 and scene.cameras[1].yMagnify == 7.5)
     Swag.require(scene.cameras[1].nearPlane == 1 and scene.cameras[1].farPlane == 100)
     Swag.require(Math.abs(valueAt(samplerOf(ref scene, .VerticalFov), 1).x - 2 * Math.atan(0.25_f32)) < Epsilon)
     Swag.require(Math.abs(valueAt(samplerOf(ref scene, .XMagnify), 1).x - 30) < Epsilon)
     Swag.require(Math.abs(valueAt(samplerOf(ref scene, .YMagnify), 1).x - 15) < Epsilon)
-    Swag.require(scene.animations[0].channels.count == 3)
+    Swag.require(scene.animations[0].channels.count == 4)
 }

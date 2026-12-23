@@ -610,6 +610,40 @@ func bindViewUnderExpect(ready: bool)->u64
     return bytes.count
 }
 
+#[Swag.NoInline]
+func afterFirst(text: string)->string => text[1 to]
+
+#[Swag.NoInline]
+func afterFirstIfAny(text: string)->maybe string => text.count ? text[1 to] : null
+
+// A part of a string views the same bytes as the string.
+func bindPartOfText()->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let part = afterFirst(makePart())     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return part.count
+}
+
+func bindUnwrappedPartOfText()->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let part = unwrap afterFirstIfAny(makePart())     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return part.count
+}
+
+func bindSliceOfView()->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let bytes = makePart().view()[1 to]     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return bytes.count
+}
+
+func copyElementOfView()->u8
+{
+    let byte = makePart().view()[1]
+    return byte
+}
+
 func readViewUnderTry(ready: bool)->u64 fail
 {
     let count = try tryMakePart(ready).view().count

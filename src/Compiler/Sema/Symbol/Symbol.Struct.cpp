@@ -553,12 +553,18 @@ namespace
         return true;
     }
 
+    // A field starts with the attributes of its struct, in order, except those that
+    // 'keepStructAttributesOutOfBody' withheld from the body.
     size_t inheritedAttributePrefixCount(const AttributeList& attributes, const AttributeList& inheritedAttributes)
     {
-        const size_t inheritedCount = std::min(attributes.attributes.size(), inheritedAttributes.attributes.size());
-        size_t       prefixCount    = 0;
-        while (prefixCount < inheritedCount && sameAttributeInstance(attributes.attributes[prefixCount], inheritedAttributes.attributes[prefixCount]))
-            prefixCount++;
+        size_t prefixCount = 0;
+        for (const AttributeInstance& inherited : inheritedAttributes.attributes)
+        {
+            if (prefixCount == attributes.attributes.size())
+                break;
+            if (sameAttributeInstance(attributes.attributes[prefixCount], inherited))
+                ++prefixCount;
+        }
 
         return prefixCount;
     }

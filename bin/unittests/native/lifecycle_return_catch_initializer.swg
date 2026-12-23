@@ -84,39 +84,49 @@ func openLast(live: *s32, count: s32)->Tracked
     return {}
 }
 
+func checkEmpty(ready: bool)
+{
+    var live: s32
+    defer Swag.require(live == 0)
+    discard fillStack(3)
+    let value = openOrEmpty(ref live, ready)
+    Swag.require(live == (ready ? 1 : 0) and (value.live != null) == ready)
+}
+
+func checkOther(ready: bool)
+{
+    var live, other: s32
+    defer Swag.require(live == 0 and other == 0)
+    discard fillStack(3)
+    let value = openOrOther(ref live, ref other, ready)
+    Swag.require(live == (ready ? 1 : 0) and other == (ready ? 0 : 1) and value.live != null)
+}
+
+func checkInline(ready: bool)
+{
+    var live: s32
+    defer Swag.require(live == 0)
+    discard fillStack(3)
+    let value = openInline(ref live, ready)
+    Swag.require(live == (ready ? 1 : 0) and (value.live != null) == ready)
+}
+
+func checkLoop(ready: bool)
+{
+    var live: s32
+    defer Swag.require(live == 0)
+    discard fillStack(3)
+    let value = openLast(ref live, ready ? 4 : 2)
+    Swag.require(live == (ready ? 1 : 0) and (value.live != null) == ready)
+}
+
 #test
 {
     for ready in [true, false]
     {
-        var live, other: s32
-        let expected: s32 = ready ? 1 : 0
-        discard fillStack(3)
-        {
-            let value = openOrEmpty(ref live, ready)
-            Swag.require(live == expected and (value.live != null) == ready)
-        }
-
-        Swag.require(live == 0)
-        discard fillStack(3)
-        {
-            let value = openOrOther(ref live, ref other, ready)
-            Swag.require(live == expected and other == 1 - expected and value.live != null)
-        }
-
-        Swag.require(live == 0 and other == 0)
-        discard fillStack(3)
-        {
-            let value = openInline(ref live, ready)
-            Swag.require(live == expected and (value.live != null) == ready)
-        }
-
-        Swag.require(live == 0)
-        discard fillStack(3)
-        {
-            let value = openLast(ref live, ready ? 4 : 2)
-            Swag.require(live == expected and (value.live != null) == ready)
-        }
-
-        Swag.require(live == 0)
+        checkEmpty(ready)
+        checkOther(ready)
+        checkInline(ready)
+        checkLoop(ready)
     }
 }

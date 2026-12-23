@@ -130,7 +130,8 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
         expect ThumbnailCache.write(fixedVideoPreviewKey, ref image, video)
     }
 
-    let datas = Path.directoryName(homeFixture(Names[0])) orelse ""
+    let first = homeFixture(Names[0])
+    let datas = Path.directoryName(first) orelse ""
     window.systemPlaces.clear()
     window.rememberExplored(Path.directoryName(datas) orelse "")
     window.rememberExplored(datas)

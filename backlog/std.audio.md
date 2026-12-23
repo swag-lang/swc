@@ -15,8 +15,8 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 - Evidence: the decoder accepts scalar-coded 14- and 16-bit Core streams, reconstructs four-tap
   ADPCM prediction across frame boundaries, and consumes VQ-bearing frames while omitting those
-  high-frequency bands. It still rejects joint intensity. DTS-HD packets are accepted through
-  their backward-compatible Core prefix;
+  high-frequency bands, whose vectors are in a table of ETSI TS 102 114. Joint intensity decodes.
+  DTS-HD packets are accepted through their backward-compatible Core prefix;
   extension substreams are not decoded. Prediction and VQ omission are validated against
   DTS-HD Core packets from a real-world Matroska stream; the reproducible `dcaenc` fixture
   exercises none of the remaining tools.
@@ -198,79 +198,50 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the FATE streams of each added profile decode at the correct output rate and channel
   count, within a declared tolerance of the reference.
 
-### std.audio.023 — Assemble dependent E-AC-3 substreams
+### std.audio.024 — Decode DTS-HD extensions beyond the Core and XCh
 
-- Evidence: `parseEac3Bsi` accepts only independent substreams, and the decoder supports up to 5.1. FFmpeg joins the
-  dependent substreams to the matching independent program and assigns their channels.
-  [FFmpeg E-AC-3 decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/eac3dec.c)
-- Next: group substreams into presentation units at the packet boundary, retaining program ID
-  and channel-map information. Implement dependent channels for one redistributable 7.1 fixture.
-- Done when: standalone and container playback produce the same declared channels and PCM as
-  the reference within tolerance, and corrupt or missing dependent data has explicit behavior.
-
-### std.audio.024 — Decode DTS-HD lossless extensions beyond the Core fallback
-
-- Evidence: DTS-HD packets expose their backward-compatible Core but omit the XLL substream.
-  FFmpeg reconstructs XLL channel sets and sample precision.
-  [FFmpeg DTS-HD XLL decoder](https://github.com/FFmpeg/FFmpeg/blob/master/libavcodec/dca_xll.c)
-  The XCh extension is dropped too: FATE's `dts_es.dts` gives six channels where FFmpeg gives seven.
-  `SoundFile` does not claim `.dtshd`, the extension of every file of the FATE `dcadec-suite`, and
-  refuses `.dts` packets without a Core, such as `master_audio_7.1_24bit.dts`.
-- Next: identify whether an access unit carries a supported XLL asset and expose Core fallback
-  separately from lossless capability. Add one independent XLL fixture and compare native output.
+- Evidence: `SoundFile` plays the Core of `.dts` and `.dtshd` files, with the XCh center surround channel, and skips
+  the extension substreams between the frames (`src/file/dts/dts.swg`). XXCh and X96 in a Core frame, and XBR and
+  XLL in a substream, are not decoded: `master_audio_7.1_24bit.dts` gives 5.1 where FFmpeg gives 7.1. A
+  stream without a Core, such as `xll_51_24_48_none.dtshd` of the FATE `dcadec-suite`, is refused.
+  The tables that XLL, X96 and high-frequency VQ need are in ETSI TS 102 114, which the machines that did
+  this work could not reach. FFmpeg and dcadec have them too, but under the LGPL.
+- Next: take the prediction and downmix tables from the ETSI text, parse the asset descriptors, and decode the XLL
+  channel sets. The Core has to give the 24-bit integers of the reference decoder for a lossless result.
 - Done when: a supported XLL stream reconstructs reference PCM with its channel order and bit
   depth intact, and Core-only or unsupported streams report the actual decoded capability.
 - Related: std.audio.001
 
-### std.audio.025 — Read ALAC in indexed audio-only MP4
+### std.audio.025 — Open audio-only MP4 files through `SoundFile`
 
-- Evidence: the audio module decodes ALAC packets, but `SoundFile` cannot load `.m4a` files directly and
-  the MP4 reader does not offer their tracks (std.video.059). The committed packets come from FFmpeg's
-  encoder and match its decoder exactly at 16 and 24 bits. Files written by Apple encoders
-  (`01snd09.mov`, `alac.mov` of the FATE suite) and the second-order predictor mode are untested.
-- Next: agree on a shared audio-only ISO BMFF opening path for the existing AAC-LC and ALAC decoders.
+- Evidence: the MP4 reader of `std/video` offers ALAC tracks beside AAC, AC-3 and MPEG layers, and Scope plays them
+  through it. `SoundFile.load` still refuses `.m4a` and `.m4b`, because the box and sample-table parser is in
+  `std/video`, which depends on this module.
+- Next: move the parser of ISO BMFF sound tracks here, as the Matroska one, and let `std/video` call it.
 - Done when: AAC-LC and ALAC `.m4a` files open through the sound entry point with bounded indexed
-  reads, Apple-encoded ALAC is sample-exact, and seek respects the container edits.
+  reads, and seek respects the container edits.
 - Related: app.scope.audio.008, std.video.059
 
-### std.audio.026 — Expose cue markers and authored loop ranges
+### std.audio.026 — Show and use the markers and loops of a sound
 
-- Evidence: `SoundTags.read` exposes selected tags, artwork and Broadcast Wave fields, and WAVE
-  `SoundFile` exposes the sample range. Neither publishes WAVE `cue ` points or `smpl` loops.
-  StudioRack's harmonica sample carries a forward loop after its audio payload. It stores frames
-  12,707 through 47,221 inclusive. libsndfile reports the half-open range [12,707, 47,222) and
-  a repeat count of zero for continuous looping.
-  [Published StudioRack WAV](https://raw.githubusercontent.com/studiorack/basic-harmonica/bf42d5bab7470cc201e3c4b6dee7925b19db6bff/samples/harmonica_1.wav)
-  · [libsndfile API](https://github.com/libsndfile/libsndfile/blob/1.2.2/include/sndfile.h)
-  In Takahiro Horikawa's published GarageBand take `Big Brute Blues#13.aif`, libsndfile reads
-  two named `MARK` records at source frame zero. Their IDs and labels are distinct
-  (`Tempo: 166.0` and `Timestamp: 9310578`). Scope opens the recording without exposing either.
-  [Published AIFF](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2313.aif)
-- Next: expose bounded WAVE sample-frame loops with source mode and repeat count. Convert
-  the stored inclusive endpoint once at the public boundary. Extend the contract to WAVE cues
-  and labels and to AIFF markers, preserving the source ID and label when positions coincide.
-- Done when: the published harmonica loop ends exactly at the sound's frame count, independent
-  cues and loop modes agree with reference readers, co-located markers remain addressable by
-  their IDs, invalid metadata is handled explicitly, and inspection skips the audio payload.
+- Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, and the `MARK` points
+  and `INST` loops of AIFF files (`src/file/markers.swg`). Nothing uses them: Scope does not show them, a
+  voice cannot loop over a range, and the writers do not keep them. CAF has its own `mark` and `regn`
+  chunks, which are not read.
+- Next: read the CAF chunks into the same types with a file that has them.
+- Decision: whether Scope shows the markers and plays the loops (app.scope.audio.004, app.scope.audio.008).
+- Done when: the markers of the three formats agree with reference readers, and the applications show them.
 - Related: std.audio.019, app.scope.audio.004, app.scope.audio.008
 
-### std.audio.027 — Read fixed-width PCM in Apple Core Audio Format
+### std.audio.027 — Read the remaining codecs of Apple Core Audio Format
 
-- Evidence: `SoundFile` dispatch has no CAF reader. Scope opens the original CAF used for Signal
-  iOS's end-of-call tone as unrecognized binary. Audacity opens it as mono audio. FFmpeg and
-  libsndfile agree on all 52,920 little-endian signed PCM16 frames at 44,100 Hz, for 1.2 seconds.
-  [Published CAF](https://raw.githubusercontent.com/signalapp/Signal-iOS/6303e7f2a1b82e98584639bcdddbf238344f0b73/Signal/Sounds/end_call_tone_cept.caf)
-  · [Signal playback resource mapping](https://github.com/signalapp/Signal-iOS/blob/6303e7f2a1b82e98584639bcdddbf238344f0b73/SignalServiceKit/Util/Sounds.swift#L189-L193)
-  · [FFmpeg CAF demuxer](https://github.com/FFmpeg/FFmpeg/blob/n7.1.5/libavformat/cafdec.c)
-  The CAF files of the FATE suite also carry compressed packets, several of them in codecs the
-  module already decodes, such as AAC-LC, IMA ADPCM and Opus.
-- Next: recognize CAF version 1, parse bounded 64-bit chunk extents, and map fixed-width
-  interleaved `lpcm` descriptions and data to the existing PCM read and seek path. Start with
-  signed PCM16 and report unsupported payloads as CAF with the codec identified.
-- Done when: the published tone opens with the correct rate, channel count and frames; preloaded
-  and streamed reads match a reference decoder at the start, arbitrary seeks and the last frame;
-  malformed chunk extents and unsupported encodings receive explicit diagnostics.
-- Related: std.audio.025
+- Evidence: `SoundFile` reads PCM, G.711, AAC, ALAC, IMA ADPCM, mono and stereo Opus, AC-3, E-AC-3 and MPEG
+  layers in CAF (`src/file/caf/caf.swg`), and refuses the rest by name. The FATE suite also has a
+  four-channel Opus file, whose packet layout Apple does not document, FLAC has a configuration that no
+  sample at hand shows, and iLBC, USAC, AAC-ELD and AAC 7.1 need a decoder.
+- Next: take FLAC with a file made by Apple's tools, and read its markers with std.audio.026.
+- Done when: every CAF file of the FATE suite plays, or is refused with a codec the module has not.
+- Related: std.audio.025, std.audio.026
 
 ### std.audio.028 — Open GarageBand AIFF takes with unpadded odd-length sound chunks
 
@@ -297,37 +268,23 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: playback after random seeks in MP3 files with a full reservoir matches uninterrupted
   decoding sample for sample.
 
-### std.audio.030 — Decode the last E-AC-3 tools: 7.1 substreams, enhanced coupling, pre-noise
+### std.audio.030 — Decode the last E-AC-3 tools: enhanced coupling, pre-noise, more than eight channels
 
-- Evidence: `the_great_wall_7.1.eac3` (FATE) plays its AC-3 5.1 core, because `openElementaryStream`
-  (`src/file/dolby/dolby.swg`) leaves the dependent substreams out of the index: `MaxChannels` is six and
-  a channel map (`chanmap`) is not read. FFmpeg plays 7.1. Enhanced coupling is refused by `SoundFile.load`
-  with its name. FFmpeg does not decode it either, and no public sample is known. Transient pre-noise data
-  is skipped, as FFmpeg does, which leaves the pre-echo it would hide.
-- Next: decode a dependent substream with its own state after its core, and replace or add the channels its
-  map names. Take the two other tools only with a stream that uses them.
-- Done when: the 7.1 sample matches FFmpeg within tolerance in all eight channels.
-- Related: std.audio.023
+- Evidence: enhanced coupling is refused by `SoundFile.load` with its name. FFmpeg does not decode it either,
+  and no public sample is known. Transient pre-noise data is skipped, as FFmpeg does, which leaves the
+  pre-echo it would hide. Dependent substreams play through eight channels. One that would add more, or
+  whose channel map names a position that WAVE lacks (wide, direct or top surround), is left out
+  (`src/codec/eac3/layered.swg`), and the sound of the others plays.
+- Next: take each tool only with a stream that uses it.
+- Done when: a public stream of each tool matches a reference decoder within tolerance.
 
 ### std.audio.034 — Choose which remaining audio formats to read
 
 - Evidence: `SoundFile` refuses these formats of the FATE suite by their extension: WavPack, Monkey's Audio,
-  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA, Matroska audio
-  (`.mka`) and Wave64 (`.w64`). TrueHD also occurs in the transport streams of std.video.048.
-- Decision: which of them the module reads. WavPack and Monkey's Audio are the lossless formats found
-  in music collections, `.mka` needs only an entry point to the Matroska reader, and Wave64 is a WAVE
-  file with 64-bit sizes, like RF64, which `Wav` reads.
-- Next: decide the list, then give each chosen format its own entry with a FATE fixture.
-- Done when: every format above has an entry, a reader, or a refusal that names it.
+  TTA, TAK, Shorten, MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`).
+  TrueHD also occurs in the transport streams of std.video.048.
+- Decision: the module reads WavPack, Monkey's Audio and Matroska audio (`.mka`), and leaves the other
+  formats out. `.mka` files are read.
+- Next: read WavPack, then Monkey's Audio.
+- Done when: WavPack and Monkey's Audio files play.
 - Related: std.audio.025, std.video.048
-
-### std.audio.035 — Recognize AC-3 and DTS carried in a PCM WAVE file
-
-- Evidence: FATE's `diatonis_invisible_order_anfos_ac3-small.wav` states 16-bit stereo PCM, but its samples
-  are IEC 61937 bursts (sync words F872 and 4E1F) that hold AC-3 frames. `SoundFile` plays them as PCM,
-  which is loud noise; FFmpeg finds the bursts and decodes them. DTS music discs are stored the same way.
-- Next: look for two consecutive burst headers at the start of a PCM16 `data` chunk, and index their
-  payloads as AC-3 or DTS packets.
-- Done when: that file gives FFmpeg's sound, and a PCM file that holds the sync words by chance still
-  plays as PCM.
-- Related: std.audio.030

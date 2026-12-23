@@ -99,8 +99,16 @@ func referenceImage(name: string)->Image
     var bytes    = expect File.readAllBytes(path)
     let aperture = Slice.findSubslice(bytes.toSlice(), "clap")
     Swag.require(aperture != U64.Max and aperture + 36 <= bytes.count)
-    bytes[aperture + 11] = 3     // Width denominator produces a fractional extent.
-    requireError(try Image.decode(path, bytes.toSlice()), UnsupportedFormatError)
+
+    // A width of 32/3 pixels rounds to 11, and its left edge moves from 8 to 8 + 32/3, which rounds down.
+    bytes[aperture + 11] = 3
+    let narrow = expect Image.decode(path, bytes.toSlice())
+    reference = referenceImage("ffmpeg-hevc-sao-boundary-main10.mp4")
+    reference.orient(8)
+    reference.crop(18, 24, 11, 24)
+    reference.orient(2)
+    Swag.require(narrow.width == 11 and narrow.height == 24)
+    Swag.require(Slice.equals(narrow.pixels.toSlice(), reference.pixels.toSlice()))
     bytes[aperture + 11] = 1
     bytes[aperture + 35] = 0     // The vertical offset denominator is invalid.
     requireError(try Image.decode(path, bytes.toSlice()), InvalidFormatError)

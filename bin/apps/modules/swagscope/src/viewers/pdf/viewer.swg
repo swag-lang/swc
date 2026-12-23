@@ -1701,12 +1701,12 @@ private impl Panel
         menu.addItem(texts().ui_Fit,
                      "scope.pdf.fit",
                      .theme().icon(.FitView, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.fit", "F"),
+                     shortcut: .keyShortcutName("scope.pdf.fit", "F"),
                      checked: .pdfView.zoomMode == .FitPage)
         menu.addItem(texts().ui_FitWidth,
                      "scope.pdf.fitWidth",
                      .theme().icon(.FitWidth, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.fitWidth", "W"),
+                     shortcut: .keyShortcutName("scope.pdf.fitWidth", "W"),
                      checked: .pdfView.zoomMode == .FitWidth)
         menu.addSeparator()
         menu.addItem(texts().ui_Continuous, "scope.pdf.layoutContinuous", .theme().icon(.Outline, themeRowIconSize(.themeMetrics())), checked: .pdfView.pageLayout == .Continuous)
@@ -1718,11 +1718,11 @@ private impl Panel
         menu.addItem(texts().ui_RotateClockwise,
                      "scope.pdf.rotateClockwise",
                      .theme().icon(.Redo, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.rotateClockwise", "R"))
+                     shortcut: .keyShortcutName("scope.pdf.rotateClockwise", "R"))
         menu.addItem(texts().ui_RotateCounterClockwise,
                      "scope.pdf.rotateCounterClockwise",
                      .theme().icon(.Undo, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.pdf.rotateCounterClockwise", "Shift+R"))
+                     shortcut: .keyShortcutName("scope.pdf.rotateCounterClockwise", "Shift R"))
         discard menu.doModal(.zoomLabel, autoDestroy: true)
     }
 

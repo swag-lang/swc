@@ -2961,9 +2961,9 @@ impl PdfView
             menu.addSeparator()
         }
 
-        menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
+        menu.addItem(strings().edit_Copy, CtxCopy, shortcut: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
-        menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(strings().edit_SelectAll, CtxSelectAll, shortcut: "Ctrl A")
         menu.addItem(strings().pdf_CopyRegionImage, CtxCopyRegion, disabled: .regionCopy.task.isPending() or .regionCopy.task.isDone())
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""

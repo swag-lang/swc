@@ -594,8 +594,8 @@ hint_CalloutTail       Glisser le point de la queue pour la diriger
 hint_NewLine           nouvelle ligne
 hint_Record            enregistrer
 hint_KeepText          garder le texte
-key_Arrows             ← ↑ → ↓
-hint_Nudge             décaler, Maj ×10
+hint_Nudge             décaler
+hint_NudgeFar          décaler ×10
 hint_Duplicate         dupliquer
 hint_Delete            supprimer
 hint_TypeWords         taper le texte

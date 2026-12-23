@@ -2487,6 +2487,28 @@ and `gray10le` / `main444-10`. The HEIF files store the first MP4 sample and its
 - `edited-hevc-alpha-grid.heic`: 5,187 bytes, SHA-256 `799d37a479871ef7918b631902a859025f687d66ae501e1374715dfbf5a484f3`. Two grids of 40x32 tiles produce a 77x29 raster. The second alpha tile uses the inverted ramp `255-3*X-4*Y`.
 - License: same as this repository.
 
+## HEIF grid of transformed tiles
+
+Two grids of two 64x64 tiles hold a synthetic color gradient and its opacity ramp. Every tile uses
+the same `clap` property, which keeps the whole tile, and the same `irot` property with angle zero.
+The tests change these properties to turn and crop the tiles. libheif 1.23.7 with x265 4.3 encoded
+the 8-bit HEVC pictures, in 4:4:4 for the color and monochrome for the opacity.
+
+- `generated-hevc-transformed-tiles.heic`: 1,784 bytes, SHA-256 `98efece2ff58f2ea1bf62d37f2a5c540bc57568d92cd33a054f382c7a54c8d3e`.
+- License: same as this repository.
+
+## HEIF stills cut from a video
+
+FFmpeg 7.1.5 and libx265 encoded four black 64x64 pictures followed by two of
+`testsrc2=s=64x64:r=1,format=yuv444p`, with `-force_key_frames 4` and
+`-x265-params bframes=0:min-keyint=20:keyint=250:open-gop=0:scenecut=0:rc-lookahead=5`.
+Each file stores one of the last two pictures, which both use the `TRAIL_R` NAL unit type. The first
+holds intra slices only, and the second predicts from the picture that its file omits.
+
+- `generated-hevc-trailing-intra.heic`: 2,353 bytes, SHA-256 `f28439c3d589233c53ceb250be26c4995687480e055d33c6270a66efcb181e2c`.
+- `generated-hevc-trailing-predicted.heic`: 1,737 bytes, SHA-256 `2788606897f8c4c55da999ab0468d10164ad31dc0eeb6041c454095474011e2a`.
+- License: same as this repository.
+
 ## HEIF 4:4:4 stills and grids
 
 These files remux the first 4:4:4 frames of the synthetic 8- and 10-bit HEVC videos documented above.
@@ -3925,3 +3947,26 @@ ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -frames:v 5 -pix_fmt yuv420p -c:v libvp
 - License: same as this repository.
 
 The digests in the test come from FFmpeg, with `-autoscale 0` for the first file.
+
+## Sound that a container carries alone
+
+Generated for this repository with FFmpeg 6.1.1. The ALAC files hold 9,000 stereo frames of sines at 440 Hz, and at
+660 and 5,000 Hz, whose samples are in the `.pcm` file. The transport stream holds `eac3-7.1-48000.eac3` of std/audio.
+
+```
+ffmpeg -f lavfi -i "aevalsrc=0.3*sin(2*PI*440*t)|0.2*sin(2*PI*660*t)+0.1*sin(2*PI*5000*t):s=48000" \
+  -af atrim=end_sample=9000 -c:a pcm_s16le -bitexact -f s16le audio-only-alac.pcm
+ffmpeg -f s16le -ar 48000 -ac 2 -i audio-only-alac.pcm -c:a alac -bitexact audio-only-alac.m4a
+ffmpeg -f s16le -ar 48000 -ac 2 -i audio-only-alac.pcm -c:a alac -bitexact audio-only-alac.mov
+ffmpeg -i eac3-7.1-48000.eac3 -c copy -bitexact -f mpegts ffmpeg-ts-eac3-7.1.ts
+```
+
+- `audio-only-alac.m4a`: 14,784 bytes, SHA-256
+  `09a7873e3fced4548e7f79e8483c9af8c980eaea74e4ae0e6d3b19aa6a07e4c5`.
+- `audio-only-alac.mov`: 14,827 bytes, SHA-256
+  `c0ea199608bb510daa960344a848c08d26c9c177ecffb35926201d01e46ff011`.
+- `audio-only-alac.pcm`: 36,000 bytes, SHA-256
+  `e8bd1fd0243f4c60e04233bb253f44bce1d297ba7ebbdcad7895b9f9c46814c5`.
+- `ffmpeg-ts-eac3-7.1.ts`: 7,896 bytes, SHA-256
+  `dc1347b1192f0a52d7b257fb8445e4f70098c0b8a002d06c5744a896adb87731`.
+- License: same as this repository.

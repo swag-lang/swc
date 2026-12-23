@@ -425,10 +425,15 @@ impl CpuDevice
         try desc.shaders.checkName()
         try checkPushConstants(desc.pushConstantBytes)
 
-        let text       = try .stageText(desc.shaders.glslCompute)
-        let words      = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
-        let stageWords = words.toSlice()
-        let stage      = try Vulkan.Shader.Reflection.parse(stageWords)
+        let text  = try .stageText(desc.shaders.glslCompute)
+        let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
+        return try .createComputeOf(desc, words.toSlice())
+    }
+
+    // Creates a compute pipeline that runs the SPIR-V `stageWords`.
+    mtd createComputeOf(desc: ComputePipelineDesc, stageWords: [..] const u32)->PipelineHandle fail
+    {
+        let stage = try Vulkan.Shader.Reflection.parse(stageWords)
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)
 

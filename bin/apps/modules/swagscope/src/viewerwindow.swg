@@ -1282,7 +1282,7 @@ impl ViewerWindow
 
         let toggle = .currentSidePanelButton
         .outlineCaptionButton.show(not .fullScreen and toggle and toggle.id == OutlineToggleId)
-        .outlineCaptionButton.toolTip = Format.toString("% (%)", .captionFileAction(outlineTitle()), Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
+        .outlineCaptionButton.setToolTip(.captionFileAction(outlineTitle()), Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
         .updateOutlineCaptionState()
     }
 
@@ -1347,9 +1347,7 @@ impl ViewerWindow
         let inContents = .exploredDocument().count != 0
         .contentsCaptionButton.show((inContents or .holdsContents()) and not .fullScreen)
         .contentsCaptionButton.setChecked(inContents)
-        .contentsCaptionButton.toolTip = Format.toString("% (%)",
-                                                         .captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents),
-                                                         Input.formatKeyShortcut(.Alt, .Down))
+        .contentsCaptionButton.setToolTip(.captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents), Input.formatKeyShortcut(.Alt, .Down))
         .refreshRecentCaption()
         let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
         .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
@@ -1367,7 +1365,7 @@ impl ViewerWindow
         .viewerCaptionButton.setIconColor(alternateViewer ? .themeColors().signature : Color{})
         .findCaptionButton.toolTip        = text.ui_FilterFiles
         .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
-        .fullScreenCaptionButton.toolTip  = Format.toString("% (%)", text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
+        .fullScreenCaptionButton.setToolTip(text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
         .informationCaptionButton.toolTip = (.workspace?.wantsComparisonSheet() orelse false) ?
                                             String.from(text.scene_ComparisonSheet) : .captionFileAction(text.cmd_Information)
         .viewerCaptionButton.toolTip = .captionFileAction(text.lens_ViewAs)

@@ -202,8 +202,10 @@ impl IActionUI for ModelCommands
 
             case .Recenter:
                 evt.name    = strings.cmd_ResetCamera
-                evt.toolTip = Format.toString("%\n%", Format.toString(strings.ui_CameraControls, evt.name), strings.ui_KeyboardNavigation)
+                evt.toolTip = Format.toString(strings.ui_CameraControls, evt.name)
                 evt.help    = evt.toolTip
+                evt.toolTipHints.add(HintLineItem{strings.key_Move, strings.hint_Move})
+                evt.toolTipHints.add(HintLineItem{"Shift ← ↑ ↓ →", strings.hint_Look})
                 glyph       = .FitView
             }
 

@@ -1,91 +1,103 @@
-//! Format: Matroska/EBML container decoder component.
-//! Supported: Bounded metadata and media elements used by the Matroska picture, audio, and text-subtitle reader.
-//! Not supported: Picture codecs other than H.264, laced or invisible picture blocks, dependent E-AC-3 substreams, encrypted tracks, and writing Matroska.
-//! Role: This file owns bounded EBML element identifiers, vint values, and cursor traversal.
+//! Format: EBML elements, the structure of Matroska files.
+//! Supported: Element identifiers, sizes, integers, floating-point values, strings, and lacing deltas, bounded by their parent.
+//! Not supported: Writing, and the meaning of the elements.
+//! Role: This file owns bounded EBML element identifiers, vint values, and cursor traversal. The video module reads its part of a Matroska file through them, so they are public and left out of the documentation.
 //
 #global namespace Matroska
+#global public
 
 using Core, Core.Errors
 
-const EbmlId                 = 0x1A45DFA3_u32
-const DocTypeId              = 0x4282_u32
-const SegmentId              = 0x18538067_u32
-const SeekHeadId             = 0x114D9B74_u32
-const SeekId                 = 0x4DBB_u32
-const SeekTargetId           = 0x53AB_u32
-const SeekPositionId         = 0x53AC_u32
-const InfoId                 = 0x1549A966_u32
-const TimestampScaleId       = 0x2AD7B1_u32
-const DurationId             = 0x4489_u32
-const TracksId               = 0x1654AE6B_u32
-const TrackEntryId           = 0xAE_u32
-const TrackNumberId          = 0xD7_u32
-const TrackTypeId            = 0x83_u32
-const TrackUidId             = 0x73C5_u32
-const FlagEnabledId          = 0xB9_u32
-const FlagDefaultId          = 0x88_u32
-const FlagForcedId           = 0x55AA_u32
-const DefaultDurationId      = 0x23E383_u32
-const NameId                 = 0x536E_u32
-const LanguageId             = 0x22B59C_u32
-const LanguageIetfId         = 0x22B59D_u32
-const CodecIdId              = 0x86_u32
-const CodecPrivateId         = 0x63A2_u32
-const CodecDelayId           = 0x56AA_u32
-const SeekPreRollId          = 0x56BB_u32
-const ContentEncodingsId     = 0x6D80_u32
-const ContentEncodingId      = 0x6240_u32
-const ContentEncodingScopeId = 0x5032_u32
-const ContentEncodingTypeId  = 0x5033_u32
-const ContentCompressionId   = 0x5034_u32
-const ContentCompAlgoId      = 0x4254_u32
-const ContentCompSettingsId  = 0x4255_u32
-const VideoId                = 0xE0_u32
-const PixelWidthId           = 0xB0_u32
-const PixelHeightId          = 0xBA_u32
-const DisplayWidthId         = 0x54B0_u32
-const DisplayHeightId        = 0x54BA_u32
-const DisplayUnitId          = 0x54B2_u32
-const ColourId               = 0x55B0_u32
-const MatrixCoefficientsId   = 0x55B1_u32
-const AudioId                = 0xE1_u32
-const SamplingFrequencyId    = 0xB5_u32
-const OutputSamplingFreqId   = 0x78B5_u32
-const ChannelsId             = 0x9F_u32
-const BitDepthId             = 0x6264_u32
-const CuesId                 = 0x1C53BB6B_u32
-const AttachmentsId          = 0x1941A469_u32
-const ChaptersId             = 0x1043A770_u32
-const TagsId                 = 0x1254C367_u32
-const CuePointId             = 0xBB_u32
-const CueTimeId              = 0xB3_u32
-const CueTrackPositionsId    = 0xB7_u32
-const CueTrackId             = 0xF7_u32
-const CueClusterPositionId   = 0xF1_u32
-const VoidId                 = 0xEC_u32
-const ClusterId              = 0x1F43B675_u32
-const ClusterTimestampId     = 0xE7_u32
-const SimpleBlockId          = 0xA3_u32
-const BlockGroupId           = 0xA0_u32
-const BlockId                = 0xA1_u32
-const ReferenceBlockId       = 0xFB_u32
-const BlockDurationId        = 0x9B_u32
-const DiscardPaddingId       = 0x75A2_u32
+#[Swag.NoDoc]
+{
+    const EbmlId                 = 0x1A45DFA3_u32
+    const DocTypeId              = 0x4282_u32
+    const SegmentId              = 0x18538067_u32
+    const SeekHeadId             = 0x114D9B74_u32
+    const SeekId                 = 0x4DBB_u32
+    const SeekTargetId           = 0x53AB_u32
+    const SeekPositionId         = 0x53AC_u32
+    const InfoId                 = 0x1549A966_u32
+    const TimestampScaleId       = 0x2AD7B1_u32
+    const DurationId             = 0x4489_u32
+    const TracksId               = 0x1654AE6B_u32
+    const TrackEntryId           = 0xAE_u32
+    const TrackNumberId          = 0xD7_u32
+    const TrackTypeId            = 0x83_u32
+    const TrackUidId             = 0x73C5_u32
+    const FlagEnabledId          = 0xB9_u32
+    const FlagDefaultId          = 0x88_u32
+    const FlagForcedId           = 0x55AA_u32
+    const DefaultDurationId      = 0x23E383_u32
+    const NameId                 = 0x536E_u32
+    const LanguageId             = 0x22B59C_u32
+    const LanguageIetfId         = 0x22B59D_u32
+    const CodecIdId              = 0x86_u32
+    const CodecPrivateId         = 0x63A2_u32
+    const CodecDelayId           = 0x56AA_u32
+    const SeekPreRollId          = 0x56BB_u32
+    const ContentEncodingsId     = 0x6D80_u32
+    const ContentEncodingId      = 0x6240_u32
+    const ContentEncodingScopeId = 0x5032_u32
+    const ContentEncodingTypeId  = 0x5033_u32
+    const ContentCompressionId   = 0x5034_u32
+    const ContentCompAlgoId      = 0x4254_u32
+    const ContentCompSettingsId  = 0x4255_u32
+    const VideoId                = 0xE0_u32
+    const PixelWidthId           = 0xB0_u32
+    const PixelHeightId          = 0xBA_u32
+    const DisplayWidthId         = 0x54B0_u32
+    const DisplayHeightId        = 0x54BA_u32
+    const DisplayUnitId          = 0x54B2_u32
+    const ColourId               = 0x55B0_u32
+    const MatrixCoefficientsId   = 0x55B1_u32
+    const AudioId                = 0xE1_u32
+    const SamplingFrequencyId    = 0xB5_u32
+    const OutputSamplingFreqId   = 0x78B5_u32
+    const ChannelsId             = 0x9F_u32
+    const BitDepthId             = 0x6264_u32
+    const CuesId                 = 0x1C53BB6B_u32
+    const AttachmentsId          = 0x1941A469_u32
+    const ChaptersId             = 0x1043A770_u32
+    const TagsId                 = 0x1254C367_u32
+    const CuePointId             = 0xBB_u32
+    const CueTimeId              = 0xB3_u32
+    const CueTrackPositionsId    = 0xB7_u32
+    const CueTrackId             = 0xF7_u32
+    const CueClusterPositionId   = 0xF1_u32
+    const VoidId                 = 0xEC_u32
+    const ClusterId              = 0x1F43B675_u32
+    const ClusterTimestampId     = 0xE7_u32
+    const SimpleBlockId          = 0xA3_u32
+    const BlockGroupId           = 0xA0_u32
+    const BlockId                = 0xA1_u32
+    const ReferenceBlockId       = 0xFB_u32
+    const BlockDurationId        = 0x9B_u32
+    const DiscardPaddingId       = 0x75A2_u32
+}
 
 // One bounded EBML element in a mapped stream.
+#[Swag.NoDoc]
 struct Element
 {
-    id:        u32
-    data:      u64
-    end:       u64
-    isUnknown: bool
+    public
+    {
+        id:        u32
+        data:      u64
+        end:       u64
+        isUnknown: bool
+    }
 }
 
 // One EBML variable-width integer with its encoded byte count.
+#[Swag.NoDoc]
 struct Vint
 {
-    value: u64
-    width: u32
+    public
+    {
+        value: u64
+        width: u32
+    }
 }
 
 // Reads EBML metadata directly from mapped bytes.
@@ -93,13 +105,21 @@ struct Vint
 // Payload ranges are represented by offsets and are never copied. Skipping a media block only
 // advances an integer, so indexing a large Matroska file faults in its metadata pages rather than
 // reading the compressed pictures and sound packets between them.
+#[Swag.NoDoc]
 struct Cursor
 {
-    bytes:    [..] const u8
-    position: u64
-    isCut:    bool     // The stream ends before the element that holds all others does.
+    public
+    {
+        bytes:    [..] const u8
+        position: u64
+        isCut:    bool     // The stream can end before the element that holds all others does.
+
+        // The stream stopped before the end of the segment, or of an element read since.
+        endsEarly: bool
+    }
 }
 
+#[Swag.NoDoc]
 impl Cursor
 {
     func open(bytes: [..] const u8)->Cursor => Cursor{bytes, 0}
@@ -156,7 +176,6 @@ impl Cursor
         return Vint{value, width}
     }
 
-    // Reads an element header and bounds it by its parent.
     // Whether the sibling walk has reached its bound or a zero byte that cannot begin an EBML ID.
     //
     // The first byte of an element identifier always carries a marker bit, so a zero there begins
@@ -198,7 +217,8 @@ impl Cursor
             return element
         }
 
-        .position = start
+        .position  = start
+        .endsEarly = true
         let idBytes = .bytes[start until Math.min(start + 4, limit)]
         if idBytes.count == 4 and Math.make32(idBytes[0], idBytes[1], idBytes[2], idBytes[3]) == ClusterId
         {

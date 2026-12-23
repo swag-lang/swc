@@ -88,6 +88,7 @@ struct Type
     first:     u32
     size:      u32     // Bytes and alignment of an array or struct under explicit rules.
     alignment: u32
+    nesting:   u32     // How many arrays and structs are one in the other, this one included. Not in the key.
 }
 
 // Qualifiers of a struct or block member that reach the SPIR-V.
@@ -328,10 +329,14 @@ impl TypeTable
     // Returns the array of `length` elements. `lengthRef` is the specialization constant that sizes it.
     mtd array(element: TypeId, length: u32, lengthRef: Ref = NoRef)->TypeId
     {
-        return .add(Type{kind: .Array, element: element, length: length, lengthRef: lengthRef})
+        let nesting = .get(element).nesting + 1
+        return .add(Type{kind: .Array, element: element, length: length, lengthRef: lengthRef, nesting: nesting})
     }
 
-    mtd runtimeArray(element: TypeId)->TypeId => .add(Type{kind: .RuntimeArray, element: element})
+    mtd runtimeArray(element: TypeId)->TypeId
+    {
+        return .add(Type{kind: .RuntimeArray, element: element, nesting: .get(element).nesting + 1})
+    }
 
     mtd pointer(storage: SpvStorage, type: TypeId)->TypeId
     {
@@ -469,6 +474,12 @@ impl TypeTable
         type.name     = name
         type.length   = cast(u32, members.count)
         type.first    = cast(u32, .members.count)
+        for member in members
+        {
+            type.nesting = Math.max(type.nesting, .get(member.type).nesting)
+        }
+
+        type.nesting += 1
         .members.add(members)
         .types.add(type)
         return .own(cast(u32, .types.count) - 1)

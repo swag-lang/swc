@@ -27,8 +27,8 @@ func viewerPlugin()->Viewer.Plugin
     let extensions = SoundFile.decodableExtensions()
     result.addSelectors(extensions.toSlice())
 
-    // MPEG-4 and Matroska audio carry their codec in a container the video demuxers read.
-    result.addSelectors(".m4a;.m4b;.mka")
+    // MPEG-4 audio carries its codec in a container the video demuxers read.
+    result.addSelectors(".m4a;.m4b")
     return result
 }
 
@@ -75,9 +75,7 @@ private func openSound(fileName: string, movie: maybe *MovieSound = null)->Sound
             return try SoundFile.load(fileName, preloadData: false)
         }
     }
-    else if not Path.hasExtension(fileName, ".m4a") and
-            not Path.hasExtension(fileName, ".m4b") and
-            not Path.hasExtension(fileName, ".mka")
+    else if not Path.hasExtension(fileName, ".m4a") and not Path.hasExtension(fileName, ".m4b")
     {
         return try SoundFile.load(fileName, preloadData: false)
     }
@@ -2167,13 +2165,17 @@ impl Panel
         let faster = entries.add(strings.cmd_Faster, .PlaybackSpeed, func|view = me|() { view.setPlaybackRate(Viewer.playbackRateStep(view.playbackRate, 1)) }, disabled: .playbackRate >= Viewer.PlaybackRates[Viewer.PlaybackRates.count - 1], bindId: "scope.sound.faster")
         if faster
         {
-            faster.detail = Format.toString("% · %", Viewer.playbackRateText(.playbackRate), Input.formatKeyShortcut(.Shift, .Right))
+            faster.detail     = Viewer.playbackRateText(.playbackRate)
+            faster.monoDetail = true
+            faster.shortcut   = Input.formatKeyShortcut(.Shift, .Right)
         }
 
         let slower = entries.add(strings.cmd_Slower, .PlaybackSpeed, func|view = me|() { view.setPlaybackRate(Viewer.playbackRateStep(view.playbackRate, -1)) }, disabled: .playbackRate <= Viewer.PlaybackRates[0], bindId: "scope.sound.slower")
         if slower
         {
-            slower.detail = Format.toString("% · %", Viewer.playbackRateText(.playbackRate), Input.formatKeyShortcut(.Shift, .Left))
+            slower.detail     = Viewer.playbackRateText(.playbackRate)
+            slower.monoDetail = true
+            slower.shortcut   = Input.formatKeyShortcut(.Shift, .Left)
         }
 
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(cast(f64, .playbackPosition()))), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(cast(f64, view.playbackPosition()))) }, disabled: not ready, bindId: "scope.sound.copyTime")
@@ -2738,7 +2740,7 @@ impl Panel
         with .backwardButton = Viewer.createActionButton(.commands, .SeekBackward)
         {
             .dockStyle = .Left
-            .toolTip   = texts().ui_TipBackward
+            .setToolTip(texts().ui_TipBackward, Input.formatKeyShortcut(.None, .Left))
             .enable(false)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekBackward") }
         }
@@ -2746,7 +2748,7 @@ impl Panel
         with .forwardButton = Viewer.createActionButton(.commands, .SeekForward)
         {
             .dockStyle = .Left
-            .toolTip   = texts().ui_TipForward
+            .setToolTip(texts().ui_TipForward, Input.formatKeyShortcut(.None, .Right))
             .enable(false)
             .sigPressed += func|view = me|(_) { view.sendCommandEvent("scope.sound.seekForward") }
         }

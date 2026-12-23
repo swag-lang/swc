@@ -2,32 +2,6 @@
 
 using Core, Core.Errors, Pixel
 
-// Returns the first byte of `tag`, or the byte count when it is absent.
-func mp4FindTag(bytes: [..] const u8, tag: string)->u64
-{
-    if tag.count > bytes.count
-    {
-        return bytes.count
-    }
-
-    for offset in bytes.count - tag.count + 1
-    {
-        var matches = true
-        for index in tag.count where bytes[offset + index] != tag[index]
-        {
-            matches = false
-            break
-        }
-
-        if matches
-        {
-            return offset
-        }
-    }
-
-    return bytes.count
-}
-
 // Returns a big-endian 32-bit value from an independently inspected container.
 func mp4ReadU32(bytes: [..] const u8, offset: u64)->u32 => (cast(u32, bytes[offset]) << 24) |
                                                            (cast(u32, bytes[offset + 1]) << 16) |

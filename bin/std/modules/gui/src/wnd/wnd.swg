@@ -328,6 +328,9 @@ struct Wnd
         cursor:  Cursor     // Cursor requested while the pointer is over this window.
         toolTip: String     // Plain tooltip text; empty disables the tooltip.
 
+        toolTipShortcut: String                    // Shortcut of the action the tooltip names, drawn as key caps after its words.
+        toolTipHints:    Array!{HintLineItem}      // Other keys the tooltip teaches, one line each under its words.
+
         keyShortcuts: Array!{KeyShortcut}     // Key combinations routed from this subtree.
         actions:      Array!{IActionUI}       // Command actions exposed or consumed by this window.
 
@@ -3409,6 +3412,23 @@ impl Wnd
         }
 
         return evtState
+    }
+
+    // Names this window in a tooltip, with the keyboard shortcut that does the same.
+    //
+    // Never write the shortcut in `text`: the tooltip draws it with [[Gui.paintKeyCaps]].
+    mtd setToolTip(text: string, shortcut: string = "")
+    {
+        .toolTip         = text
+        .toolTipShortcut = shortcut
+        .toolTipHints.clear()
+    }
+
+    // Teaches the keys `key` under the words of the tooltip, followed by `text`, what they do.
+    // Call it after [[Gui.Wnd.setToolTip]], which forgets the hints of the previous words.
+    mtd addToolTipHint(key, text: string)
+    {
+        .toolTipHints.add(HintLineItem{key, text})
     }
 
     // Sends `cmdId` and its argument tokens to this window when its computed state permits execution.

@@ -266,7 +266,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
                  openDocumentChoices[3].key == "hex")
     Swag.require(registry.choices("bundle.zip")[0].key == "archive")
 
-    const SoundFiles: [11] string = ["sound.wav", "sound.flac", "sound.mp3", "sound.aac", "sound.ac3", "sound.eac3", "sound.ec3", "sound.dts", "sound.ogg", "sound.oga", "sound.opus"]
+    const SoundFiles: [12] string = ["sound.wav", "sound.flac", "sound.mp3", "sound.aac", "sound.ac3", "sound.eac3", "sound.ec3", "sound.dts", "sound.ogg", "sound.oga", "sound.opus", "sound.mka"]
     for file in SoundFiles
     {
         Swag.require(registry.choices(file)[0].key == "sound")

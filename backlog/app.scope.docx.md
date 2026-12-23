@@ -263,8 +263,10 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.011 — Present the first page of a large DOCX before projecting the full body
 
-- Evidence: opening validates and loads the entire `word/document.xml` part, then projects
-  the document before the first page becomes available.
+- Evidence: styling and laying out a long body no longer hold the window, but its first screens still
+  wait for the opening worker to validate the entire `word/document.xml` part and project the whole
+  document: about a second for 20,000 paragraphs. Every box of the body then stays resident, several
+  hundred megabytes for that document.
 - Next: index body ranges and section dependencies with bounded package reads, then resolve the
   first readable page and its referenced assets on the opening worker.
 - Done when: later body content and unrelated images do not delay the first page. Section

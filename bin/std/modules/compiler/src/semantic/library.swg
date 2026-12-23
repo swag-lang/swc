@@ -37,6 +37,7 @@ struct Library
     hasCpu:      bool                 // The declarations about the processor are read
     hasReversed: bool                 // The declarations of `reversed` are read
     hasBuild:    bool                 // The declarations of the build configuration are read
+    hasVerdict:  bool                 // What a failed `Swag.check` calls is read
     infoUnit:    u32                  // Source of the records that describe types, or zero before it is read
     infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
@@ -200,6 +201,11 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
     if symbol.parent != RootSymbol or program.names.get(symbol.name) != "Swag"
     {
         return false
+    }
+
+    if name == "g_TestFailed"
+    {
+        return loadVerdict(program)
     }
 
     if name == "Build" or name == "ICompiler"

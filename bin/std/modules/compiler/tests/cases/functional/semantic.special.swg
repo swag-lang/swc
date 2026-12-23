@@ -1438,7 +1438,7 @@
     expectOutput(source, "6.0\n")
 }
 
-// The result of a method is a receiver for a method that is not proven to write it, and the one of a function is not.
+// The result of a call is a receiver for a method that is not proven to write it.
 #test
 {
     const Types = """struct C { hits: s32 }
@@ -1447,15 +1447,71 @@
            impl D { mtd copy()->C => {.part.hits}; func start()->C => {5} }
            func make()->C => {4}
 """
-    let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look()) }", Types)
-    expectOutput(accepted.toString(), "66")
+    let accepted = Format.toString("%#main { var d = D{{6}}; Swag.print(d.copy().look(), (d.copy()).look(), make().look(), D.start().look()) }", Types)
+    expectOutput(accepted.toString(), "6645")
     const Refused = "6:36 sema_err_cannot_cast_const: '%' needs a receiver of type '*C', but it is called on 'C'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"
     let written  = Format.toString("%#main { var d = D{{6}};    discard d.copy().bump() }", Types)
-    let function = Format.toString("%#main {                    discard make().look() }", Types)
+    let function = Format.toString("%#main {                    discard make().bump() }", Types)
     expectMessages(written.toString(), Format.toString(Refused, "bump").toString())
-    let ofType = Format.toString("%#main {                    discard D.start().look() }", Types)
-    expectMessages(function.toString(), Format.toString(Refused, "look").toString())
-    expectMessages(ofType.toString(), Format.toString(Refused, "look").toString())
+    expectMessages(function.toString(), Format.toString(Refused, "bump").toString())
+}
+
+// An assignment through a pointer to a struct uses the operator of the struct.
+#test
+{
+    let source =
+        #raw """struct T { s: string = "", n: s32 }
+           impl T
+           {
+               mtd opAssign!{op: Swag.Operator}(v: string) { .s = v; .n += 1; }
+           }
+           #main
+           {
+               var u: T
+               var p = ref u
+               p += "more"
+               Swag.print(u.s, u.n, "\n")
+           }"""
+    expectOutput(source, "more1\n")
+}
+
+// A decimal literal beside an integer of 32 bits or less makes an `f32`, and an `f64` beside a wider one.
+#test
+{
+    let source =
+        #raw """struct G { w: s32 = 32; b: u8 = 1; q: s64 = 1 }
+           #main
+           {
+               var g: G
+               Swag.print(#stringof(#typeof(g.w * 0.6)), #stringof(#typeof(0.6 * g.b)), #stringof(#typeof(g.q * 0.6)), "\n")
+           }"""
+    expectOutput(source, "f32f32f64\n")
+}
+
+// A literal shifted by a constant takes the type of what is around.
+#test
+{
+    let source =
+        #raw """#main
+           {
+               let wide: u64 = 1 << 63
+               Swag.print(wide, "\n")
+           }"""
+    expectOutput(source, "9223372036854775808\n")
+}
+
+// An operator takes an array literal whose elements suit it.
+#test
+{
+    let source =
+        """struct S { n: s32 }
+           impl S
+           {
+               mtd opAssign!{op: Swag.Operator}(v: [..] const string) where op == .AddAssign { discard v; .n = 1; }
+               mtd opAssign!{op: Swag.Operator}(v: [..] const u8) where op == .AddAssign { discard v; .n = 3; }
+           }
+           #main { var s: S; s += [1, 2]; Swag.print(s.n); s += ["a"]; Swag.print(s.n) }"""
+    expectOutput(source, "31")
 }
 
 // An array can be compared with a slice of the same elements, but not with a string, and not in order.

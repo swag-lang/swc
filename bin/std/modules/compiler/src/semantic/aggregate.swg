@@ -277,8 +277,10 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
         let wanted = body.kindOf(expected)
         if wanted == .Struct or wanted == .Record
         {
+            // Parentheses make a tuple, which a struct never takes.
             completeType(body.program, expected)
-            if wanted == .Struct or isWrittenAs(body, node, list, expected)
+            let isTaken = wanted == .Struct and body.operatorOf(node) != .SymLeftParen
+            if isTaken or wanted == .Record and isWrittenAs(body, node, list, expected)
             {
                 return buildStruct(body, node, list, expected)
             }
@@ -498,6 +500,11 @@ func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
     let layout   = deref program.types.structOf(type)
     let children = tree.childList(node, Slot.StructLiteral.Children)
     let isOpen   = kind == .Struct or body.typeOf(type).flags & .Union
+    if kind == .Struct and body.operatorOf(node) == .SymLeftParen
+    {
+        return false
+    }
+
     if children.count > layout.fieldCount or layout.tag != Native.Invalid or not isOpen and children.count < layout.fieldCount
     {
         return false
@@ -652,8 +659,13 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
         nodes.add(valueNode)
     }
 
+    body.openRecord = node
+    body.openFields.clear()
     for i in values.count
     {
+        body.openFields.add(fields[i * 2])
+        body.openFields.add(values[i].type)
+
         // As in `swc`, a number without type is only made short in a record that is constant.
         var value  = values[i]
         let isWide = not isKnown and body.kindOf(value.type) == .FloatLiteral

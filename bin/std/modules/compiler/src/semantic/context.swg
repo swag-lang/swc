@@ -71,7 +71,8 @@ namespace Swag
         return result
     }
 
-    // What `__StopWithPanic` reports: 0 for a panic, 1 for an error of the compiler, 2 for a warning.
+    // What `__StopWithPanic` reports: 0 for a panic, 1 for an error of the compiler, 2 for a warning, 3 for a
+    // failed check. The program goes on after the last two.
     var __messageKind: u8
 
     func __compilerMessage(host: u64, kind: u8, message: string, loc: SourceCodeLocation)
@@ -506,6 +507,7 @@ func loadContext(program: *Program)->bool
     discard loadProcess(program)
     discard loadBuild(program)
     discard loadReversed(program)
+    discard loadVerdict(program)
     if library.contextUnit != 0
     {
         // One of them needed the rest.
@@ -796,7 +798,7 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
                 message.kind = deref cast(*const u8, call.interpreter.dataAddress(kindAt))
             }
 
-            if message.kind == 2
+            if message.kind >= 2
             {
                 memory.warnings.add(#move message)
                 return
@@ -831,7 +833,8 @@ func reportPanic(body: *Body, memory: *const CompilerMemory, node: NodeId)->Oper
 func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
 {
     let program = body.program
-    let problem: DiagnosticId = message.kind == 0 ? .SemaErrCompilerPanic : message.kind == 1 ? .SemaErrCompilerError : .SemaWarnCompilerWarning
+    const Problems: [?] DiagnosticId = [.SemaErrCompilerPanic, .SemaErrCompilerError, .SemaWarnCompilerWarning, .SemaErrCheckFailed]
+    let problem = Problems[message.kind]
     for i in program.units.count where program.units[i].source.path == message.file and not program.units[i].isOwn
     {
         let unit   = cast(u32, i)
@@ -839,6 +842,12 @@ func reportMessage(body: *Body, message: *const CompilerMessage, node: NodeId)
         let start  = (cast #unconst (*SourceFile, program.units[i].source)).offsetOf(message.line, message.column)
         for ref token, j in tokens.items where token.start == start
         {
+            if message.text.isEmpty() and problem == .SemaErrCheckFailed
+            {
+                program.reportToken(unit, problem, cast(u32, j))
+                return
+            }
+
             program.reportToken(unit, problem, cast(u32, j), {"because", message.text})
             return
         }

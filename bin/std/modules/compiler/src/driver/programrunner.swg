@@ -64,14 +64,12 @@ struct ProgramStop
 }
 
 // Holds a shared library that a program calls.
-private struct LoadedLibrary
+// Commands run on the main thread, whose stack has 8 MB on Linux. The JIT can round a product and the sum that follows
+// once when `contractFloats` is set.
+func engineOptions(workers: u32, contractFloats: bool)->JitOptions
 {
-    name:   String
-    handle: NativeLibrary
+    return {stackSize: 7 * 1024 * 1024, contractFloats: contractFloats, workers: workers}
 }
-
-// Commands run on the main thread, whose stack has 8 MB.
-func engineOptions(workers: u32)->JitOptions => {stackSize: 7 * 1024 * 1024, workers: workers}
 
 // Runs the functions of a program in the process of the driver.
 //
@@ -84,8 +82,8 @@ struct ProgramRunner
         isCompiled:  bool
         interpreter: Interpreter
         compiled:    JitProgram
-        libraries:   Array!{LoadedLibrary}     // Those of the foreign functions
-        printed:     maybe *Printed            // Context of the program
+        libraries:   Array!{Semantic.LoadedLibrary}     // Those of the foreign functions
+        printed:     maybe *Printed     // Context of the program
     }
 }
 
@@ -189,7 +187,8 @@ impl ProgramRunner
     // Loads a module, whose host functions it chooses, and returns why it cannot.
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
-    mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32)->String
+    // `contractFloats` lets the JIT round a product and the sum that follows once.
+    mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32, contractFloats = false)->String
     {
         .printed = printed
         printed.releaseMemory()
@@ -216,7 +215,7 @@ impl ProgramRunner
         .isCompiled = engine == .Jit
         if .isCompiled
         {
-            var compiled = catch JitProgram.compile(module, engineOptions(workers))
+            var compiled = catch JitProgram.compile(module, engineOptions(workers, contractFloats))
             {
                 return "the system does not give the memory of the program"
             }
@@ -307,7 +306,7 @@ impl ProgramRunner
                 return Format.toString("the library '%' of the function '%' cannot be loaded", host.library, host.name)
             }
 
-            .libraries.add(LoadedLibrary{host.library, #move handle})
+            .libraries.add(Semantic.LoadedLibrary{host.library, #move handle})
         }
 
         host.address = .libraries[place].handle.symbol(host.name)
@@ -318,6 +317,9 @@ impl ProgramRunner
 
         return {}
     }
+
+    // Returns the address of a global variable of a program that the JIT compiled, from its offset in the data.
+    mtd const dataAddress(offset: u64)->*const void => .compiled.dataAddress(offset)
 
     // Calls a function without parameter and without result.
     mtd call(function: u32)->ProgramStop

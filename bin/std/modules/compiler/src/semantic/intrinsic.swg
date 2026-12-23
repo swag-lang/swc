@@ -239,14 +239,76 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
 // Returns whether a source of the program names `catchPanic`, which receives the assertions that fail.
 private func catchesPanics(program: *Program)->bool
 {
+    scanSources(program)
+    return program.catchesPanics
+}
+
+// Returns whether a source of the program names `errorAllocator`, where the messages of the errors are made.
+func makesMessages(program: *Program)->bool
+{
+    scanSources(program)
+    return program.makesMessages
+}
+
+// Looks for these names in the sources added since the last time.
+private func scanSources(program: *Program)
+{
     while program.scanned < program.units.count
     {
         let unit = ref program.units[program.scanned]
         program.scanned       += 1
-        program.catchesPanics = program.catchesPanics or not unit.isOwn and Utf8.contains(cast([..] const u8, unit.source.text()), "catchPanic")
+        if unit.isOwn
+        {
+            continue
+        }
+
+        let text = cast([..] const u8, unit.source.text())
+        program.catchesPanics = program.catchesPanics or Utf8.contains(text, "catchPanic")
+        program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
+    }
+}
+
+// Holds what an assertion receives after its condition, or zero.
+private struct GivenAssertion
+{
+    text:  NodeId     // Message
+    place: NodeId     // Location to report
+}
+
+// Finds the message and the place that an assertion receives, by their position or by their name, or zero.
+private func readAssertion(body: *Body, list: [..] const u32, given: *GivenAssertion)->bool
+{
+    let tree    = body.tree()
+    let program = body.program
+    for child, i in list where i != 0
+    {
+        let isNamed = tree.kindOf(child) == .NamedArgument
+        let name    = isNamed ? program.names.get(body.nameOf(child)) : i == 1 ? "message" : "loc"
+        let value   = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
+        let isText  = name == "message"
+        if not isText and name != "loc"
+        {
+            discard body.reject(.SemaErrNamedArgumentUnknown, child, {"value", name}, {"sym", "require"})
+            return false
+        }
+
+        if (isText ? given.text : given.place) != 0
+        {
+            discard body.reject(.SemaErrNamedArgumentDuplicate, child, {"value", name}, {"sym", "require"})
+            return false
+        }
+
+        if isText
+        {
+            given.text = value
+        }
+        else
+        {
+            given.place = value
+        }
     }
 
-    return program.catchesPanics
+    return true
 }
 
 // Lowers what follows the condition of an assertion, which only runs when it fails.
@@ -255,6 +317,12 @@ private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKep
     let program = body.program
     let facts   = saveFacts(body)
     let mark    = body.defers.count
+    var given: GivenAssertion
+    if not readAssertion(body, list, ref given)
+    {
+        return
+    }
+
     let isGiven = list.count > 1 and catchesPanics(program)
     if isGiven
     {
@@ -263,14 +331,14 @@ private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKep
 
     let type    = program.types.withFlags(Native.String, .Maybe)
     var message = Operand.constant(Native.Null, 0)
-    if list.count > 1
+    if given.text != 0
     {
-        message = evaluateValue(body, list[1], Native.String)
+        message = evaluateValue(body, given.text, Native.String)
     }
 
-    if list.count > 1 and not isGiven
+    if given.text != 0 and not isGiven
     {
-        let text = convert(body, message, Native.String, list[1])
+        let text = convert(body, message, Native.String, given.text)
         body.locate(node)
         if isKept and
            not text.isError() and
@@ -282,14 +350,14 @@ private func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, isKep
     }
     else
     {
-        message = convert(body, message, type, list.count > 1 ? list[1] : node)
+        message = convert(body, message, type, given.text != 0 ? given.text : node)
     }
 
-    var place = isGiven ? expressionLocation(body, node) : Operand.nothing()
-    for i in 2 until list.count
-    {
-        place = evaluateValue(body, list[i])
-    }
+    let place = given.place != 0
+                ? evaluateValue(body, given.place)
+                : isGiven
+                ? expressionLocation(body, node)
+                : Operand.nothing()
 
     if isGiven and not message.isError() and not place.isError()
     {
@@ -355,34 +423,6 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         applyFacts(body, list[0], true)
     }
 
-    return Operand.nothing()
-}
-
-// Lowers `Swag.check`, whose condition tells nothing about the code that follows.
-//
-// A failed one stops the test at once, where `swc` goes on until the end of the test: it fails in both cases,
-// but what the rest of the test would report is not known.
-private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
-{
-    let builder = ref body.builder
-    let facts   = saveFacts(body)
-    let passed  = builder.addBlock()
-    let failed  = builder.addBlock()
-    if list.count != 0
-    {
-        discard lowerCondition(body, list[0], passed, failed)
-    }
-
-    beginAfter(builder, failed)
-    lowerMessage(body, node, list, true)
-    body.locate(node)
-    if not builder.isDead
-    {
-        builder.trap(.Assert)
-    }
-
-    beginAfter(builder, passed)
-    restoreFacts(body, ref facts)
     return Operand.nothing()
 }
 

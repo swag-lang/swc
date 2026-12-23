@@ -168,7 +168,7 @@ impl EarlyStart
 
         let room  = .split.count != 0 ? RoomOfPart : 0_u64
         let split = JitSplit{slots.toSlice(), isAbsent.toSlice(), .split.slotData, room, room, cast(*const void, ref awaitFunction), cast(u64, me)}
-        let image = catch JitImage.make(module, engineOptions(.owner!.options.workers), split: ref split)
+        let image = catch JitImage.make(module, engineOptions(.owner!.options.workers, .owner.contractsInMemory()), split: ref split)
         {
             return "the program is too large"
         }
@@ -266,7 +266,7 @@ impl EarlyStart
         }
 
         let places = first.places(entries.toSlice())
-        .rest = catch JitImage.make(module, engineOptions(workers), outer: ref places)
+        .rest = catch JitImage.make(module, engineOptions(workers, .owner!.contractsInMemory()), outer: ref places)
         {
             return "the program is too large"
         }

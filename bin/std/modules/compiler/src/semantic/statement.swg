@@ -99,8 +99,10 @@ private func lowerAlone(body: *Body, node: NodeId)
             body.isDiscarding = tree.kindOf(child) == .ErrorManagementExpr
             let value = evaluate(body, child)
             body.isDiscarding = false
-            if not value.isValue() and value.kind != .Nothing
+            let isName = value.kind == .Type or value.kind == .Generic or value.kind == .Scope
+            if not value.isValue() and value.kind != .Nothing and not isName
             {
+                // A function that is only named was perhaps meant to be called.
                 discard rejectNonValue(body, value, child)
             }
         }
@@ -234,7 +236,9 @@ func lowerList(body: *Body, children: [..] const u32)
 {
     var isTaken = false
     let outer   = body.statements
+    let isEarly = body.isBeforeMore
     defer body.statements = outer
+    defer body.isBeforeMore = isEarly
     body.statements = children
     for child, i in children
     {
@@ -252,7 +256,8 @@ func lowerList(body: *Body, children: [..] const u32)
             body.trailing = children[i + 1]
         }
 
-        body.isFollowed = i + 1 < children.count
+        body.isFollowed   = i + 1 < children.count
+        body.isBeforeMore = isEarly or body.isFollowed
         body.isPast     = false
         lowerStatement(body, child)
         if isTaken and body.trailing != 0
@@ -488,7 +493,7 @@ private func collectRun(body: *Body, node: NodeId)
         container: parent,
         unit: body.unit,
         node: node,
-        before: node,
+        before: firstNode(body.tree(), node) - 1,
         returnType: Native.Void,
         attributes: {checks: body.checks, warnings: body.warnings}})
 }
@@ -788,6 +793,11 @@ private func lowerJump(body: *Body, node: NodeId)
             mergeSection(body, i)
         }
 
+        if kind == .ContinueStmt
+        {
+            confirmProofs(body, i)
+        }
+
         body.builder.jump(kind == .ContinueStmt ? target.onContinue : target.onBreak)
         return
     }
@@ -839,7 +849,7 @@ private func lowerFallThrough(body: *Body, node: NodeId)
     }
 
     let target = body.jumps[i - 1]
-    if target.onNext == NoValue
+    if target.onNext == NoValue or body.isBeforeMore
     {
         body.report(.SemaErrFallthroughNotLastStmt, node)
         return
@@ -1307,8 +1317,11 @@ private func lowerWith(body: *Body, node: NodeId)
             body.openEnums.add(subject.type)
         }
 
+        // As in `swc`, what the block proves about fields is not known after it.
+        let facts = saveFacts(body)
         body.subjects.add(subject)
         lowerStatement(body, inner)
+        forgetNewProofs(body, ref facts, true)
         body.openEnums.resize(opened)
     }
 

@@ -82,7 +82,7 @@ impl Gui.Print.IPageSource for PrintPages
 
     mtd impl renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
     {
-        let page = try .readPage(index)
+        var page = try .readPage(index)
         return try page.render({scale: scale, sourceRect: region})
     }
 }

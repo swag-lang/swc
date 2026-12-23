@@ -212,7 +212,7 @@ private func findCallee(body: *Body, site: *CallSite, node: NodeId)->Operand
     }
 
     let isOptional = tree.node(node).flags & NodeFlag.MemberOptional != 0
-    let left       = isOptional ? requirePresent(body, node) : evaluatePlace(body, tree.child(node, Slot.MemberAccessExpr.Left))
+    let left       = isOptional ? requirePresent(body, node) : evaluateOwner(body, node)
     if left.kind == .Scope and
        body.qualified.isValue() and
        body.program.symbols[left.first].kind == .Implementation
@@ -273,7 +273,10 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     let owner  = record.kind == .Pointer ? record.element : expected
     if body.kindOf(owner) == .Struct
     {
-        return memberOf(body, Operand.typeName(owner), name)
+        // A function without a receiver reaches the other ones of its type.
+        let around  = implementedType(body)
+        let isThere = around == Native.Invalid or hasCallee(body, owner, id) or not hasCallee(body, around, id)
+        return memberOf(body, Operand.typeName(isThere ? owner : around), name)
     }
 
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
@@ -569,6 +572,35 @@ private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bo
            program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
 }
 
+// Takes an array without a value yet as filled by the call when every function receives it as a slice to write in.
+private func assignFilled(body: *Body, argument: *const CallArgument, index: u64, functions: [..] const u32)
+{
+    let program = body.program
+    let node    = argument.isEvaluated or argument.name != 0 ? 0_u32 : argument.node
+    let local   = node != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    if local == 0 or
+       not body.locals[local - 1].isUnset or
+       body.kindOf(body.locals[local - 1].value.type) != .Array
+    {
+        return
+    }
+
+    for function in functions
+    {
+        let info = deref program.function(function)
+        let type = index < info.paramCount ? program.params[info.firstParam + index].type : Native.Invalid
+        if body.kindOf(type) != .Slice or program.types.get(type).flags & .Const
+        {
+            return
+        }
+    }
+
+    if functions.count != 0
+    {
+        markAssigned(body, pathOf(body, node))
+    }
+}
+
 func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
@@ -693,6 +725,11 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
+    for ref argument, i in site.arguments
+    {
+        assignFilled(body, argument, i, candidates.toSlice())
+    }
+
     let hasGenerics = narrowFitting(body, site, ref fitting, second != 0)
     if hasGenerics and evaluateArguments(body, site) == false
     {
@@ -700,7 +737,8 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     }
 
     let isNamed = body.tree().kindOf(site.calleeNode) == .Identifier
-    var next    = second == 0 and isNamed ? findNextFunctions(body, program.symbols[first].name, first) : second
+    let isPart  = site.hasReceiver and fitting.count == 0
+    var next    = second == 0 and (isNamed or isPart) ? findNextFunctions(body, program.symbols[first].name, first) : second
     if next != 0 and evaluateArguments(body, site) and not hasAccepted(body, site, fitting.toSlice())
     {
         // Those of the scopes that lend their names, then of those around, come after. The first ones are named
@@ -793,6 +831,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     var best      = accepted.count != 0 ? accepted[0] : NoValue
     var unbeaten  = 0_u32
     var strongest = NoValue
+    var isOwnBest = false
     var isRanked  = accepted.count > 1 and hasRanks(body, site)
     var ranks: Array!{u64}
     var highest   = 0_u64
@@ -824,8 +863,20 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
         if not isBeaten
         {
-            best     = index
-            unbeaten += 1
+            // What the source keeps for itself comes before what the others declare.
+            let symbol = ref program.symbols[program.function(index).symbol]
+            let isOwn  = symbol.isPrivate and symbol.unit == body.unit
+            if isOwn and not isOwnBest
+            {
+                isOwnBest = true
+                unbeaten  = 0
+            }
+
+            if isOwn == isOwnBest
+            {
+                best     = index
+                unbeaten += 1
+            }
         }
     }
 
@@ -1138,7 +1189,15 @@ private func canTake(body: *Body, site: *CallSite, first: SymbolId)->bool
             resolveSignature(program, item.index)
             if matchArguments(body, site, item.index, ref order)
             {
-                fitting.add(item.index)
+                // A short name only means something once the arguments decided the types of a generic function.
+                let isOpen   = program.function(item.index).generic != 0
+                let tried    = beginAttempt(program)
+                let instance = isOpen ? specializeFor(body, item.index, site) : item.index
+                endAttempt(program, tried)
+                if instance != NoValue
+                {
+                    fitting.add(instance)
+                }
             }
         }
 
@@ -1372,8 +1431,25 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
     case .BinaryExpr:           return kind == .Enum
     case .ConditionalExpr:      return fitsChoice(body, node, type)
     case .StructLiteral:        return fitsStruct(body, node, type)
-    case .ArrayLiteral:         return kind == .Array or kind == .Slice
+    case .ArrayLiteral:         return (kind == .Array or kind == .Slice) and fitsElement(body, node, body.typeOf(type).element)
     default: return kind == .Function
+    }
+}
+
+// Returns whether the first element of an array literal can be given to a type.
+private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let tree     = body.tree()
+    let children = tree.childList(node, Slot.ArrayLiteral.Children)
+    if children.count == 0 or type == Native.Invalid
+    {
+        return true
+    }
+
+    switch tree.kindOf(insideParens(tree, children[0]))
+    {
+    case .IntegerLiteral, .StringLiteral, .FloatLiteral, .BoolLiteral, .CharacterLiteral: return accepts(body.program, evaluateItemQuietly(body, children[0]), type, {role: .Argument})
+    default: return true
     }
 }
 
@@ -1780,6 +1856,7 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
         return cast(bool, record.flags & .Const) or
                cast(bool, value.flags & .Mutable) or
                isHeldByLet(value) or
+               value.kind == .Place and value.flags & .Dotted or
                value.kind == .Data
     }
 
@@ -1790,34 +1867,6 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
 func isHeldByLet(value: Operand)->bool
 {
     return value.kind == .Place and cast(bool, value.flags & .Let)
-}
-
-// Returns whether what comes before the name of a method is the result of another one, or a field of it.
-private func isFromMethod(body: *Body, callee: NodeId)->bool
-{
-    let tree = body.tree()
-    var node = callee
-    while tree.kindOf(node) == .MemberAccessExpr
-    {
-        node = insideParens(tree, tree.child(node, Slot.MemberAccessExpr.Left))
-    }
-
-    if tree.kindOf(node) != .CallExpr
-    {
-        return false
-    }
-
-    let made = tree.child(node, Slot.CallExpr.Callee)
-    if tree.kindOf(made) != .MemberAccessExpr
-    {
-        return tree.kindOf(made) == .AutoMemberAccessExpr
-    }
-
-    // The function of a type, as in `Type.make()`, has no receiver.
-    let left = tree.child(made, Slot.MemberAccessExpr.Left)
-    let name = tree.kindOf(left) == .Identifier ? body.nameOf(left) : 0_u32
-    let kind = name == 0 or body.findLocal(name) != 0 ? SymbolKind.None : body.program.symbols[findSymbol(body, name)].kind
-    return kind == .None or kind == .Constant or kind == .Global
 }
 
 // Converts the value written before the dot to the first parameter of a function, taking its address
@@ -1844,12 +1893,15 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
 
     // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
-    // first, as in `.part.act()`, and the result of another method. One that is proven to change the value is refused.
+    // first, as in `.part.act()`, and the result of a call. One that is proven to change the value is refused.
+    //
+    // The address of an element does not outlive a value that goes away.
     //
     // What the code given to a macro does cannot be read in the macro: it works on a copy of a known value.
     let isMacro    = program.function(function).attributes.flags & .Macro != .Zero
     let isExpanded = value.kind == .Data and isMacro and not (record.flags & .Const)
-    let isKnown    = isLost ? isFromMethod(body, node) : cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data
+    let isPlace    = program.names.get(callee) == "opIndexPtr"
+    let isKnown    = isLost and not isPlace or cast(bool, value.flags & (OperandFlags.Let | .Dotted)) or value.kind == .Data
     let isHeld     = isKnown and not writesReceiver(program, function)
     if not (record.flags & .Const) and
        not (value.flags & .Mutable) and
@@ -2240,6 +2292,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     let symbol  = deref ref program.symbols[info.symbol]
     let count   = info.paramCount
     var values: Array!{Operand}
+    var rest: Array!{Operand}
     var isWrong = false
     values.resize(count)
     for ref argument, i in site.arguments
@@ -2250,7 +2303,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             place += 1
         }
 
-        let param = deref ref program.params[info.firstParam + place]
+        var param = deref ref program.params[info.firstParam + place]
         if body.kindOf(param.type) == .Code
         {
             values[place] = argument.value.kind == .Code
@@ -2260,12 +2313,25 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             continue
         }
 
-        if param.isVariadic
+        let isPacked = param.isVariadic and not isForwarded(site, cast(u32, i), param)
+        let whole    = param.type
+        var isOpen: bool
+        if isPacked
         {
-            return body.unsupported(site.node, "a macro with a variable number of arguments")
+            isOpen     = body.typeOf(whole).flags & .Open != .Zero
+            param.type = body.typeOf(whole).element
         }
 
         var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        if isPacked and i + 1 == site.arguments.count and order[place] == i and value.type == whole and value.isValue()
+        {
+            // The arguments that a function received go on as they are.
+            argument.value       = value
+            argument.isEvaluated = true
+            values[place]        = value
+            continue
+        }
+
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, index)
@@ -2279,7 +2345,14 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             }
 
             let number = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
-            value = convert(body, value, param.type, argument.node, {role: .Argument, name: param.name, callee: symbol.name, index: number})
+            value = convert(body, value, param.type, argument.node, {role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number})
+        }
+
+        if isPacked
+        {
+            isWrong = isWrong or value.isError()
+            rest.add(value.isError() ? value : body.detach(lendArray(body, value)))
+            continue
         }
 
         // A value that is no variable is computed once.
@@ -2295,7 +2368,11 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     for i in count
     {
         let param = deref ref program.params[info.firstParam + i]
-        if order[i] == NoValue
+        if param.isVariadic and (order[i] == NoValue or not isForwarded(site, order[i], param))
+        {
+            values[i] = packArguments(body, param.type, rest.toSlice())
+        }
+        else if order[i] == NoValue
         {
             values[i] = missingArgument(body, info, param, site.node)
             isWrong   = isWrong or values[i].isError()

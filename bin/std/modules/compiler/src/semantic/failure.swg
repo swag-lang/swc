@@ -205,6 +205,15 @@ func lowerFail(body: *Body, node: NodeId)
 {
     let program   = body.program
     let valueNode = body.tree().child(node, Slot.FailExpr.Value)
+    let isMaking  = body.tree().kindOf(insideParens(body.tree(), valueNode)) != .Identifier and makesMessages(program)
+    var start, block: Operand
+    if isMaking
+    {
+        discard loadContext(program)
+        start = body.detach(callLibrary(body, "__messagePlace", [], node))
+        block = body.detach(callLibrary(body, "__messageBlock", [], node))
+    }
+
     let value     = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
     {
@@ -289,7 +298,12 @@ func lowerFail(body: *Body, node: NodeId)
                 body.store(source, value)
             }
 
-            discard callLibrary(body, "keepError", [place, Operand.value(Native.Any, body.addressOf(source), word)], node)
+            let target = place
+            discard callLibrary(body, "keepError", [target, Operand.value(Native.Any, body.addressOf(source), word)], node)
+            if isMaking
+            {
+                discard callLibrary(body, "__closeMessages", [target, start, block], node)
+            }
         }
     }
 

@@ -42,6 +42,13 @@ struct Postponed
     state:  ResolveState     // Whether it was applied
 }
 
+// A library of this machine that is in use.
+struct LoadedLibrary
+{
+    name:   String
+    handle: NativeLibrary
+}
+
 // Lends the names of a scope to another one, for the code of a module or of one source.
 struct Using
 {
@@ -91,6 +98,7 @@ struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
     scanned:         u64                                // Number of them that were searched for `catchPanic`
+    makesMessages:   bool                               // One of the sources names `errorAllocator`
     catchesPanics:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
@@ -100,6 +108,9 @@ struct Program
     functions:       Array!{FunctionInfo}               // Functions, in the order they were met
     params:          Array!{Parameter}                  // Parameters of every function
     pending:         Array!{u32}                        // Functions whose body must be lowered
+    askedMember:     NameId                             // The member asked of the name looked for, or zero
+    around:          maybe *Body                        // The function being lowered, whose variables the signatures inside can name
+    namesAttribute:  bool                               // The name looked for is the one of an attribute
     postponed:       Array!{Postponed}                  // Declarations that need the others to be known
     named:           Array!{NamedFunction}              // Functions, linked by name
     receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
@@ -117,7 +128,12 @@ struct Program
     testFiles:       Array!{String}                     // Texts of which the path of the tests to keep holds one, or nothing for all
     testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
-    hasNoSandbox:    bool                               // Its arguments do not ask to isolate it
+    config:          u64                                // Address of the `Swag.Build.Config` that `Swag.compiler` gives at the start, or zero
+    configPlace:     u64                                // Where it is in the data, or zero
+    tags:            Array!{CompilerTag}                // What `#hastag` and `#gettag` find
+    isSetup:         bool                               // It is the setup of a module, which can import others
+    target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
+    imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -130,6 +146,7 @@ struct Program
     messages:        Array!{TrapMessage}                // Texts of the assertions
     printed:         String                             // What the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
+    variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
@@ -191,6 +208,8 @@ struct Program
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
     globalDrop:      u32                                // Function that ends the global variables plus one, once one of them can need it, or zero
     droppedGlobals:  u32                                // Number of variables that it ends
+    judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail
+    isJudged:        bool                               // They are written
 
     private
     {
@@ -302,6 +321,9 @@ impl Program
         .library.threadScope = 0
         .library.hasCpu      = false
         .library.hasBuild    = false
+        .library.hasVerdict  = false
+        .judged.clear()
+        .isJudged            = false
         .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
@@ -315,6 +337,7 @@ impl Program
         .steps  = TotalSteps
         .module = {}
         .dataMap.clear()
+        .variables.clear()
         .errors = 0
         .depth  = 0
         .withheld.clear()
@@ -868,8 +891,10 @@ impl Program
     // only replaces a part of one.
     mtd forgetAddresses(offset, size: u64)->bool
     {
-        var place = offset & ~7_u64
-        while place < offset + size
+        // The one of a packed value can start anywhere.
+        let end   = offset + size
+        var place = .nextAddress(offset - Math.min(offset, 7), end)
+        while place < end
         {
             let index = .relocatedAt(place)
             if index != 0
@@ -890,7 +915,7 @@ impl Program
                 .relocated[place / 8] = 0
             }
 
-            place += 8
+            place = .nextAddress(place + 1, end)
         }
 
         return true

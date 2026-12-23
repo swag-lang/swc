@@ -77,6 +77,7 @@ struct Options
         engines:         Array!{Engine}                  // What executes the program, one after the other; the JIT when empty
         testFiles:       Array!{String}                  // Run the tests of the sources whose path holds one of these texts, or all
         testTags:        Array!{String}                  // Tags of the tests to run, or of those to leave out after `!`
+        tags:            Array!{CompilerTag}             // Values that the sources read with `#hastag` and `#gettag`
         stage:           Stage            = .All         // Last layer of `test` and `suite`
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
@@ -137,6 +138,7 @@ private enum OptionKind: u8
     Engine
     TestFile
     TestTag
+    Tag
     FormatStyle
     TargetOs
     PageDir
@@ -169,36 +171,37 @@ private const CommandHelps = [
     "Write the documentation pages that the modules ask for, and the page of the runtime",
     "Remove the written files of a workspace or a module, and the kept code of the scripts"]
 
-private const Specs: [29] OptionSpec = [
-    {"--directory",        "-d",  .Directory,       "",                                         "!clean",                         "Take every source of a directory and of the directories inside; repeat the option to add more"},
-    {"--file",             "-f",  .File,            "",                                         "!clean",                         "Take one source; repeat the option to add more"},
-    {"--file-filter",      "-ff", .FileFilter,      "",                                         "!clean",                         "Keep the sources of the directories whose path contains this text"},
-    {"--module",           "-mf", .Module,          "",                                         "",                               "Take the sources of this module directory: module.swg, src, and tests for the test command"},
-    {"--workspace",        "-w",  .Workspace,       "",                                         "",                               "Take the modules of this workspace directory, each one after those it imports"},
-    {"--workspace-module", "-m",  .WorkspaceModule, "",                                         "",                               "With --workspace, take this module and those that it imports from the workspace"},
-    {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build",                          "Set the kind of file to write"},
-    {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                          "Set the name of the file, without its extension"},
-    {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "!clean",                         "Set the checks and the optimizations of the generated code"},
-    {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite, clean", "Set the directory of the written files"},
-    {"--num-cores",        "-j",  .NumCores,        "",                                         "!clean",                         "Set the largest number of threads; use 0 for one per processor"},
-    {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",               "Execute the program with this engine; repeat the option to use several"},
-    {"--test-file",        "",    .TestFile,        "",                                         "test",                           "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
-    {"--test-tag",         "",    .TestTag,         "",                                         "test",                           "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
-    {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                         "Set the layout that the .swc-format files change; preserve rewrites nothing"},
-    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc, sema, build",               "Set the system that the program is made for, or that the documentation describes"},
-    {"--doc-output-dir",   "",    .PageDir,         "",                                         "doc",                            "Write the documentation to this directory"},
-    {"--css",              "",    .StyleSheet,      "",                                         "doc",                            "Set the path of the style sheet in the directory of the documentation"},
-    {"--output-doc",       "",    .PageOutput,      "",                                         "doc",                            "Write the documentation, which is the default"},
-    {"--no-output-doc",    "",    .NoPageOutput,    "",                                         "doc",                            "Make the documentation without writing it"},
-    {"--dry-run",          "-dr", .DryRun,          "",                                         "format, clean",                  "Count the sources to rewrite, or the files to remove, and change nothing"},
-    {"--cache",            "",    .Cache,           "",                                         "clean",                          "Remove the code that is kept for the next run of the scripts"},
-    {"--cache-days",       "",    .CacheDays,       "",                                         "clean",                          "Restrict --cache to what no run has used for at least this many days"},
-    {"--rebuild",          "",    .Rebuild,         "",                                         "sema, doc, test, build, run",    "Compile everything again, and replace the code that is kept for the scripts"},
-    {"--run-arg",          "",    .RunArg,          "",                                         "run, test",                      "Append one argument to those of the program; repeat the option to append more"},
-    {"--silent",           "-s",  .Silent,          "",                                         "",                               "Leave out the lines of the stages"},
-    {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",                    "Stop after the lexer"},
-    {"--syntax-only",      "",    .SyntaxOnly,      "",                                         "test, suite",                    "Stop after the parser"},
-    {"--sema-only",        "",    .SemaOnly,        "",                                         "test, suite",                    "Stop after the semantic checks"}]
+private const Specs: [30] OptionSpec = [
+    {"--directory",        "-d",  .Directory,       "",                                         "!clean",                             "Take every source of a directory and of the directories inside; repeat the option to add more"},
+    {"--file",             "-f",  .File,            "",                                         "!clean",                             "Take one source; repeat the option to add more"},
+    {"--file-filter",      "-ff", .FileFilter,      "",                                         "!clean",                             "Keep the sources of the directories whose path contains this text"},
+    {"--module",           "-mf", .Module,          "",                                         "",                                   "Take the sources of this module directory: module.swg, src, and tests for the test command"},
+    {"--workspace",        "-w",  .Workspace,       "",                                         "",                                   "Take the modules of this workspace directory, each one after those it imports"},
+    {"--workspace-module", "-m",  .WorkspaceModule, "",                                         "",                                   "With --workspace, take this module and those that it imports from the workspace"},
+    {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build",                              "Set the kind of file to write"},
+    {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                              "Set the name of the file, without its extension"},
+    {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "!clean",                             "Set the checks and the optimizations of the generated code"},
+    {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite, clean",     "Set the directory of the written files"},
+    {"--num-cores",        "-j",  .NumCores,        "",                                         "!clean",                             "Set the largest number of threads; use 0 for one per processor"},
+    {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",                   "Execute the program with this engine; repeat the option to use several"},
+    {"--test-file",        "",    .TestFile,        "",                                         "test",                               "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
+    {"--test-tag",         "",    .TestTag,         "",                                         "test",                               "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
+    {"--tag",              "",    .Tag,             "",                                         "sema, doc, test, build, run, suite", "Give a value to the sources, as Name, Name=value or Name:type=value; repeat the option to give more"},
+    {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                             "Set the layout that the .swc-format files change; preserve rewrites nothing"},
+    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc, sema, build",                   "Set the system that the program is made for, or that the documentation describes"},
+    {"--doc-output-dir",   "",    .PageDir,         "",                                         "doc",                                "Write the documentation to this directory"},
+    {"--css",              "",    .StyleSheet,      "",                                         "doc",                                "Set the path of the style sheet in the directory of the documentation"},
+    {"--output-doc",       "",    .PageOutput,      "",                                         "doc",                                "Write the documentation, which is the default"},
+    {"--no-output-doc",    "",    .NoPageOutput,    "",                                         "doc",                                "Make the documentation without writing it"},
+    {"--dry-run",          "-dr", .DryRun,          "",                                         "format, clean",                      "Count the sources to rewrite, or the files to remove, and change nothing"},
+    {"--cache",            "",    .Cache,           "",                                         "clean",                              "Remove the code that is kept for the next run of the scripts"},
+    {"--cache-days",       "",    .CacheDays,       "",                                         "clean",                              "Restrict --cache to what no run has used for at least this many days"},
+    {"--rebuild",          "",    .Rebuild,         "",                                         "sema, doc, test, build, run",        "Compile everything again, and replace the code that is kept for the scripts"},
+    {"--run-arg",          "",    .RunArg,          "",                                         "run, test",                          "Append one argument to those of the program; repeat the option to append more"},
+    {"--silent",           "-s",  .Silent,          "",                                         "",                                   "Leave out the lines of the stages"},
+    {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",                        "Stop after the lexer"},
+    {"--syntax-only",      "",    .SyntaxOnly,      "",                                         "test, suite",                        "Stop after the parser"},
+    {"--sema-only",        "",    .SemaOnly,        "",                                         "test, suite",                        "Stop after the semantic checks"}]
 
 // Reads the arguments of a command line, without the name of the program.
 //
@@ -420,6 +423,18 @@ private impl ArgumentReader
 
         case .TestTag:
             options.testTags.add(value)
+
+        case .Tag:
+            var tag: CompilerTag
+            var id      = ""
+            let message = readTag(value, ref tag, ref id)
+            if message.length
+            {
+                .writer.error(id, message)
+                return false
+            }
+
+            options.tags.add(tag)
 
         case .Module:
             options.module = value

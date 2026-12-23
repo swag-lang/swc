@@ -243,6 +243,12 @@ impl RuntimeFiles
             text.append(last)
         }
 
+        if name == "tests.swg"
+        {
+            // The variable that a failed check sets is already known.
+            text.replace("var g_TestFailed: ", "//var g_TestFailed: ")
+        }
+
         .files[.count] = SourceFile.fromText(name, text.toString())
         .count         += 1
     }

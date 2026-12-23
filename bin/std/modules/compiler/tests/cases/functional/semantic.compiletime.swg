@@ -183,7 +183,7 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """4:11 sema_err_compiler_error: compile-time error: it does not end after 500 million instructions
+        """4:11 sema_err_compiler_error: compile-time error: it does not end after 700 million instructions
            1:17 sema_note_not_constant: this subexpression is not a compile-time constant"""
     expectMessages(source, expected)
 }
@@ -518,4 +518,51 @@
             Swag.print(row.name, " ", tight.name)
         }
         """, "second third")
+}
+
+// A block that runs at compile time gives the address of its constants and of its values, and shows its own memory as a result.
+#test
+{
+    let source =
+        #raw """struct Pair { name: string, count: u64 }
+           struct Found { all: [2] Pair, more: [..] u8 }
+           func swap(n: u32)->u32 => n
+           func seen(p: *const u32)->u32 => deref p
+           func fill(text: string, pairs: [..] Pair, bytes: [..] u8)
+           {
+               for i in pairs.count
+               {
+                   pairs[i] = {name: text[i until i + 2], count: i}
+                   bytes[i] = 7
+               }
+           }
+           const Called = #run { let b = swap(7); return seen(ref b) }
+           const Known  = #run { let b = 7_u32; return seen(ref b) }
+           const All = #run
+           {
+               var pairs: [2] Pair
+               var bytes: [8] u8
+               fill("abcd", pairs, bytes)
+               return Found{pairs, bytes[until 3]}
+           }
+           #main { Swag.print(Called, Known, All.all[0].name, All.all[1].name, All.more.count, All.more[1], All.more[2], "\n") }"""
+    expectOutput(source, "77abbc370\n")
+}
+
+// Constant vectors are read at compile time too.
+#test
+{
+    let source =
+        #raw """alias Four = #simd [4] s32
+           const Known: Four = [5, 6, 7, 8]
+           const Table: [2] Four = [[1, 2, 3, 4], [9, 8, 7, 6]]
+           func sum(n: s32)->s32
+           {
+               var total = Known
+               for i in n { total += Table[i & 1] * Known; }
+               return total[0] + total[3]
+           }
+           const Sum = #run sum(100)
+           #main { Swag.print(Sum, " ", sum(100), "\n") }"""
+    expectOutput(source, "6513 6513\n")
 }

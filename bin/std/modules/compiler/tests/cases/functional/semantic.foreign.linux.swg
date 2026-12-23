@@ -190,3 +190,14 @@ using Core
            }"""
     expectOutput(source, "42120\n")
 }
+
+// The functions that the program borrows from a library of this machine run at compile time.
+#test
+{
+    let source =
+        #raw """#[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+           func labs(value: s64)->s64
+           const Size = #run cast(s32, labs(-40)) + 2
+           #main { Swag.print(Size, "\n") }"""
+    expectOutput(source, "42\n")
+}

@@ -522,7 +522,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     var params:   Array!{TypeId}
     var names:    Array!{NameId}
     var defaults: Array!{u32}
-    var hasNames, hasDefaults: bool
+    var hasNames, hasDefaults, isWrong: bool
     for child in tree.childList(node, Slot.LambdaType.Params)
     {
         let isParam  = tree.kindOf(child) == .LambdaParam
@@ -534,7 +534,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
             params.add(resolveType(body, typeNode))
             if init != 0 and params.back() != Native.Invalid and not isCallerLocation(body.program, body.unit, init) and body.kindOf(params.back()) != .Code
             {
-                discard evaluateConstant(body, init, params.back(), 0)
+                isWrong = evaluateConstant(body, init, params.back(), 0).isError() or isWrong
             }
         }
         else if isCallerLocation(body.program, body.unit, init)
@@ -546,6 +546,7 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
             params.add(settle(body, valueOfType(body, evaluate(body, init)), init).type)
         }
 
+        isWrong = isWrong or params.back() == Native.Invalid
         completeSignature(body.program, params.back())
         names.add(isNamed ? parameterName(body, tree.node(child).token) : 0)
         defaults.add(init)
@@ -562,6 +563,12 @@ private func resolveLambda(body: *Body, node: NodeId)->TypeId
     let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
     let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
     completeSignature(body.program, result)
+    if isWrong or result == Native.Invalid
+    {
+        // It was reported, and nothing else is told about this type.
+        return Native.Invalid
+    }
+
     var flags: TypeFlags = tree.node(node).flags & NodeFlag.FuncFallible ? .Fail : .Zero
     let isClosure        = tree.node(node).flags & NodeFlag.FuncClosure != 0
     if body.isNative and not isClosure and flags & .Fail

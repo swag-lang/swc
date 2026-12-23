@@ -17,17 +17,11 @@ struct NativeRun
 
     private
     {
-        libraries: Array!{ForeignLibrary}     // They must stay longer than the code
+        libraries: Array!{LoadedLibrary}     // They must stay longer than the code
         code:      JitProgram
         functions: HashTable!{u64, u32}     // Functions by address
         stackTop:  u64
     }
-}
-
-private struct ForeignLibrary
-{
-    name:   String
-    handle: NativeLibrary
 }
 
 // The functions of the host do not receive the evaluation that calls them: the process runs one at a time.
@@ -164,7 +158,7 @@ impl NativeRun
                 return false
             }
 
-            .libraries.add(ForeignLibrary{host.library, #move handle})
+            .libraries.add(LoadedLibrary{host.library, #move handle})
         }
 
         host.address = .libraries[place].handle.symbol(host.name)

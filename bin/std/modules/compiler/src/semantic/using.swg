@@ -15,29 +15,57 @@ struct Found
 
 // Finds what a name refers to in the scopes around the code.
 //
-// A scope is searched before those that lend it their names, and both before the scope around.
+// A scope is searched before those that lend it their names, and both before the scope around. What a source lends to
+// itself alone only comes after its own names, and hides those that the other sources declare in the same scope,
+// except the namespaces.
 func findName(body: *Body, name: NameId)->Found
 {
     let program = body.program
     var result  = Found{name: name}
     var parent  = body.parent
+    var vain    = 0_u32
     while parent != 0
     {
         let symbol = ref program.symbols[parent]
         let own    = findVisible(program, body.unit, parent, name)
         if symbol.hasUsing
         {
-            let lent = findLent(program, body.unit, parent, name)
+            let lent      = findLent(program, body.unit, parent, name)
+            let isOwnVain = isVain(program, body.unit, own)
+            if isOwnVain and lent.symbol != 0 and not isVain(program, body.unit, lent.symbol)
+            {
+                return lent
+            }
+
+            if isOwnVain or own == 0 and isVain(program, body.unit, lent.symbol)
+            {
+                vain   = vain != 0 ? vain : own != 0 ? own : lent.symbol
+                parent = scopeAround(program, body.unit, parent)
+                continue
+            }
+
             if own == 0 and (lent.symbol != 0 or lent.owner != Native.Invalid)
             {
                 let near = ownNamespace(program, body.unit, lent.symbol, name)
-                if near == 0
+                if near == 0 or isVain(program, body.unit, near)
                 {
                     return lent
                 }
 
                 result.symbol = near
                 return result
+            }
+
+            let isElsewhere = own != 0 and
+                              program.units[body.unit].module != NoModule and
+                              parent == program.modules[program.units[body.unit].module].space and
+                              program.symbols[own].unit != body.unit and
+                              program.symbols[own].kind != .Namespace and
+                              lent.symbol != 0 and
+                              (program.symbols[own].kind != .Function or program.symbols[lent.symbol].kind != .Function)
+            if isElsewhere and lendsAlone(program, body.unit, parent, name)
+            {
+                return lent
             }
 
             let isShared = own != 0 and
@@ -56,6 +84,7 @@ func findName(body: *Body, name: NameId)->Found
         parent = scopeAround(program, body.unit, parent)
     }
 
+    result.symbol = vain
     return result
 }
 
@@ -78,6 +107,16 @@ private func ownNamespace(program: *const Program, unit: u32, lent: SymbolId, na
 
     let own = item != 0 or space == 0 ? 0_u32 : findVisible(program, unit, space, name)
     return own != 0 and program.symbols[own].kind == .Namespace ? own : 0
+}
+
+// Returns whether a namespace does not have the member that is asked of it, which one of the same name further
+// out can have.
+private func isVain(program: *const Program, unit: u32, symbol: SymbolId)->bool
+{
+    return program.askedMember != 0 and
+           symbol != 0 and
+           program.symbols[symbol].kind == .Namespace and
+           findVisible(program, unit, symbol, program.askedMember) == 0
 }
 
 // Returns the scope around another one for the code of a source, or zero.
@@ -195,6 +234,25 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
     return own.symbol != 0 or own.owner != Native.Invalid ? own : findLentBy(program, unit, place, name, false)
 }
 
+// Returns whether a source gives a name to a scope for itself alone.
+private func lendsAlone(program: *Program, unit: u32, place: SymbolId, name: NameId)->bool
+{
+    var next = program.units[unit].usings
+    while next != 0
+    {
+        let item = program.usings[next - 1]
+        next = item.next
+        if item.place == place and item.isPrivate and findVisible(program, unit, item.from, name) != 0
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func isAttributeName(program: *const Program, symbol: SymbolId)->bool => program.symbols[symbol].kind == .Attribute
+
 private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: NameId, isOwn: bool)->Found
 {
     var result = Found{name: name}
@@ -252,6 +310,30 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
         {
             result.symbol = hasValue ? 0_u32 : found
             result.owner  = hasValue ? type : Native.Invalid
+            continue
+        }
+
+        let isTold = not hasValue and result.symbol != 0
+        if isTold and isAttributeName(program, found) != isAttributeName(program, result.symbol)
+        {
+            // An attribute only counts where one is named, and nothing else does there.
+            result.symbol = isAttributeName(program, found) == program.namesAttribute ? found : result.symbol
+            continue
+        }
+
+        // Namespaces of one name lend their members together.
+        let isShared = isTold and
+                       program.askedMember != 0 and
+                       program.symbols[found].kind == .Namespace and
+                       program.symbols[result.symbol].kind == .Namespace
+        if isShared and findVisible(program, unit, result.symbol, program.askedMember) == 0
+        {
+            result.symbol = found
+            continue
+        }
+
+        if isShared and findVisible(program, unit, found, program.askedMember) == 0
+        {
             continue
         }
 

@@ -65,6 +65,7 @@ enum FunctionKind: u8
     Hook          // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
     Globals       // Written by the compiler: ends the variables of the program, after `#drop`
     Entry         // Written by the compiler: what C calls for the function `entry`, whose structures are in registers
+    Judged        // Written by the compiler: runs a test, which fails after it when one of its checks did
     Attribute     // An attribute, which has parameters and nothing else
     Prototype     // A method that an interface declares without a body, and that nothing writes
 }

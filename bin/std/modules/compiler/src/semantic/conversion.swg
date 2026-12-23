@@ -91,9 +91,15 @@ private func planStrict(program: *Program, value: Operand, target: TypeId, conte
                     target == plain and
                     not types.allowsNull(opened.type) and
                     types.withFlags(opened.type, .Maybe) == target
+
     // As in `swc`, a strict name of `string` is still a `string` for who takes one.
     let isText    = target == Native.String and opened.type == Native.String
-    let isAllowed = context.role == .Explicit or isKept or isNullable or isPresent or isText or value.type == Native.Null
+    let isAllowed = context.role == .Explicit or
+                    isKept or
+                    isNullable or
+                    isPresent or
+                    isText or
+                    value.type == Native.Null
     return isAllowed ? planCast(program, opened, plain, context) : refuse()
 }
 
@@ -129,6 +135,14 @@ func planCast(program: *Program, value: Operand, target: TypeId, context: CastCo
         if function != NoValue
         {
             return {step: .Cast, function: function}
+        }
+
+        // A variable starts with what another struct converts to, when its own function takes that.
+        let isStart = context.role == .Initial and program.types.storageKind(target) == .Struct
+        let taken   = isStart ? findSet(program, value, program.types.plainOf(target), context) : NoValue
+        if taken != NoValue
+        {
+            return {step: .Set, function: taken}
         }
     }
 
@@ -255,7 +269,10 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         return plan(.Retype)
     }
 
-    let isNamedAny = source.kind == .Any and source.strict != 0 and target == Native.Any and context.role != .Explicit
+    let isNamedAny = source.kind == .Any and
+                     source.strict != 0 and
+                     target == Native.Any and
+                     context.role != .Explicit
     if isNamedAny
     {
         return plan(.Box)
@@ -670,15 +687,27 @@ private func planToString(program: *Program, source: TypeId, explicit: bool)->Ca
     return refuse()
 }
 
+// Returns whether `target` is `source` with null as one more value.
+private func addsNull(program: *Program, source, target: TypeId)->bool
+{
+    return target != Native.Invalid and
+           program.types.get(target).flags & .Maybe and
+           program.types.withoutFlags(target, .Maybe) == source
+}
+
+// A slice that is only read can show values that are never null as values that can be.
 private func planToSlice(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
+    let isWidened    = addsNull(program, program.types.get(value.type).element, program.types.get(target).element)
     let source       = program.types.get(value.type)
     let result       = program.types.get(target)
     let explicit     = context.role == .Explicit
     let isWritable   = not (result.flags & .Const) and not context.unconst
     let isSameLayout = program.types.leafOf(value.type) == result.element or
                        source.element == result.element or
-                       explicit
+                       explicit or
+                       not isWritable and
+                       isWidened
     switch source.kind
     {
     case .String:
@@ -1283,7 +1312,9 @@ private func reportArrays(body: *Body, value: Operand, target: TypeId, node: Nod
     let program = body.program
     let types   = ref program.types
     let record  = deref types.get(value.type)
-    if (record.flags | types.get(target).flags) & .Simd or record.flags & .Unnamed or record.index != types.get(target).index
+    if (record.flags | types.get(target).flags) & .Simd or
+       record.flags & .Unnamed or
+       record.index != types.get(target).index
     {
         return false
     }
@@ -1314,11 +1345,42 @@ private func reportArrays(body: *Body, value: Operand, target: TypeId, node: Nod
     return true
 }
 
+// Returns the name of the type of a value for a message. The numbers of a tuple or of a record that is written
+// there have no type yet.
+private func givenName(body: *Body, value: Operand, node: NodeId)->String
+{
+    let program = body.program
+    let count   = body.openFields.count
+    if node == 0 or insideParens(body.tree(), node) != body.openRecord or
+       program.types.kindOf(value.type) != .Record or
+       program.types.get(value.type).count * 2 != count
+    {
+        return program.typeName(value.type)
+    }
+
+    let isTuple = cast(bool, program.types.get(value.type).flags & .Tuple)
+    var result  = String.from(isTuple ? "(" : "{")
+    for i in count / 2
+    {
+        result.append(i == 0 ? "" : ", ")
+        if not isTuple
+        {
+            result.append(program.names.get(body.openFields[i * 2]))
+            result.append(": ")
+        }
+
+        result.append(program.typeName(body.openFields[i * 2 + 1]))
+    }
+
+    result.append(isTuple ? ")" : "}")
+    return result
+}
+
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
     let result  = program.typeName(target)
-    var source  = program.typeName(value.type)
+    var source  = givenName(body, value, node)
     if problem == .SemaErrCannotCastConst and
        program.types.kindOf(target) == .Interface and
        program.types.kindOf(value.type) == .Struct and
@@ -1342,7 +1404,10 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
                : body.reject(.SemaErrFallibleCastRequiresHandler, node)
     }
 
-    if problem == .SemaErrCannotCast and target == Native.Bool and context.role == .Explicit and isNeverNull(program, value.type)
+    if problem == .SemaErrCannotCast and
+       target == Native.Bool and
+       context.role == .Explicit and
+       isNeverNull(program, value.type)
     {
         return conditionOf(body, value, node)
     }

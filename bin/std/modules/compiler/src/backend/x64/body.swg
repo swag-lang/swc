@@ -116,6 +116,7 @@ enum InstForm: u8
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
     Rotate        // `Shl` and `ShrU`: the bits that go out come back on the other side
     AndNot        // `And`: `~a & b`
+    Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
     SwapBytes     // `Load`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
@@ -2200,7 +2201,7 @@ private impl Body
             for i in at + 1 until limit
             {
                 let inst   = ref .insts[i]
-                let isTest = inst.op == .Branch or inst.op == .Select
+                let isTest = (inst.op == .Branch or inst.op == .Select) and inst.form != .Count
                 if isTest and not (inst.flags & .Fused) and inst.c == value
                 {
                     if not hasFlags and (not isStable or (isMemory and isMoved))
@@ -2562,6 +2563,11 @@ private impl Body
         let isSecond = inst.flags & .ImmB ? cast #bit(s64, inst.imm) < 0
                        : inst.flags & .MemB ? true
                        : inst.b != NoValue and .values[inst.b].dirty
+        if inst.form == .AndNot
+        {
+            return isSecond
+        }
+
         switch inst.op
         {
         case .Copy: return isFirst

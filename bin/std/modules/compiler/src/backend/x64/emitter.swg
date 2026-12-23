@@ -2387,8 +2387,78 @@ private impl Emitter
         return false
     }
 
+    // Adds a condition to an integer.
+    mtd emitCount(inst: *const Inst)
+    {
+        let wide       = inst.type == .I64
+        let target     = .intTarget(inst.dst)
+        let isInverted = (inst.flags & .Invert) == .Invert
+        if inst.flags & .Fused
+        {
+            let test = .emitCondition(inst)
+            if target != .regOf(inst.b)
+            {
+                .load(target, inst.b)
+            }
+
+            if test.cond == .Below
+            {
+                .asm.aluImm(.Adc, wide, regOperand(target), 0)
+            }
+            else if test.cond == .AboveEqual
+            {
+                .asm.aluImm(.Sbb, wide, regOperand(target), -1)
+            }
+            else
+            {
+                .asm.setcc(test.cond, R11)
+                .asm.extend(false, 0, false, R11, regOperand(R11))
+                .asm.alu(.Add, wide, target, regOperand(R11))
+            }
+
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        // The truth value fills its register, unless something else left bits there.
+        let truth = .registerOf(inst.c, R11)
+        if isInverted
+        {
+            // The carry tells that it is zero.
+            .asm.compareImm(0, regOperand(truth), 1)
+            .load(target, inst.b)
+            .asm.aluImm(.Adc, wide, regOperand(target), 0)
+            .storePlace(inst.dst, target)
+            return
+        }
+
+        if .body.values[inst.c].dirty
+        {
+            .asm.extend(false, 0, false, R11, regOperand(truth))
+        }
+
+        let added = .body.values[inst.c].dirty ? R11 : truth
+        if added == target
+        {
+            .asm.alu(.Add, wide, target, .source(inst.b, R10))
+        }
+        else
+        {
+            .load(target, inst.b)
+            .asm.alu(.Add, wide, target, regOperand(added))
+        }
+
+        .storePlace(inst.dst, target)
+    }
+
     mtd emitSelect(inst: *const Inst)
     {
+        if inst.form == .Count
+        {
+            .emitCount(inst)
+            return
+        }
+
         var test = .emitCondition(inst)
         if isFloat(inst.type)
         {

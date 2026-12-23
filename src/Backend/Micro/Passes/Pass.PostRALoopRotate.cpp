@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstrInfo.h"
 #include "Backend/Micro/MicroLabelHelpers.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -1245,7 +1246,7 @@ namespace
         {
             const MicroInstr*        headerInst = storage.ptr(order[header]);
             const MicroInstrOperand* headerOps  = headerInst ? headerInst->ops(operands) : nullptr;
-            if (!headerInst || headerInst->op != MicroInstrOpcode::Label || !headerOps)
+            if (!MicroMatch::isInstruction(headerInst, headerOps, MicroInstrOpcode::Label))
                 continue;
 
             for (uint32_t loads = 1; loads <= 2; ++loads)

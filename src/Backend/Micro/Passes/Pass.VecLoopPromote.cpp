@@ -4,6 +4,7 @@
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -464,8 +465,9 @@ namespace
                 const MicroInstr* reader     = storage.ptr(instrRefs[access.instIndex]);
                 const auto*       readerOps  = reader ? reader->ops(operands) : nullptr;
                 const bool        isLaneRead = !access.isWrite && access.size == 8 &&
-                                        (access.offset == chunk.offset || access.offset == chunk.offset + 8) &&
-                                        reader && reader->op == MicroInstrOpcode::LoadRegMem && readerOps && readerOps[0].reg.isVirtualFloat();
+                                               (access.offset == chunk.offset || access.offset == chunk.offset + 8) &&
+                                               MicroMatch::isInstruction(reader, readerOps, MicroInstrOpcode::LoadRegMem) &&
+                                               readerOps[0].reg.isVirtualFloat();
                 if (!isChunkAccess && !isLaneRead)
                 {
                     clean = false;

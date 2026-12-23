@@ -2,6 +2,7 @@
 #include "Backend/Micro/Passes/Pass.StrengthReduction.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -907,8 +908,10 @@ namespace
                 const auto* cmp     = context_->instructions->ptr(refs[tail - 1]);
                 const auto* jumpOps = jump ? jump->ops(*context_->operands) : nullptr;
                 const auto* cmpOps  = cmp ? cmp->ops(*context_->operands) : nullptr;
-                if (!jump || jump->op != MicroInstrOpcode::JumpCond || !jumpOps || jumpOps[0].cpuCond != MicroCond::Less ||
-                    cfg.indexOfLabel(jumpOps[2].valueU64) != header || !cmp || cmp->op != MicroInstrOpcode::CmpRegImm || !cmpOps ||
+                if (!MicroMatch::isInstruction(jump, jumpOps, MicroInstrOpcode::JumpCond) ||
+                    jumpOps[0].cpuCond != MicroCond::Less ||
+                    cfg.indexOfLabel(jumpOps[2].valueU64) != header ||
+                    !MicroMatch::isInstruction(cmp, cmpOps, MicroInstrOpcode::CmpRegImm) ||
                     !cmpOps[0].reg.isVirtualInt() || cmpOps[2].hasWideImmediateValue())
                     continue;
                 const MicroOpBits bits = cmpOps[1].opBits;
@@ -950,7 +953,8 @@ namespace
                         continue;
                     const auto* inst = context_->instructions->ptr(refs[at]);
                     const auto* ops  = inst ? inst->ops(*context_->operands) : nullptr;
-                    if (!inst || inst->op != MicroInstrOpcode::OpBinaryRegImm || !ops || ops[0].reg != counter ||
+                    if (!MicroMatch::isInstruction(inst, ops, MicroInstrOpcode::OpBinaryRegImm) ||
+                        ops[0].reg != counter ||
                         ops[1].opBits != bits || ops[2].microOp != MicroOp::Add || ops[3].hasWideImmediateValue() ||
                         ssa_->reachingValueId(counter, refs[at]) != previousValue)
                     {

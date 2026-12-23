@@ -3,6 +3,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
@@ -750,7 +751,7 @@ namespace PostRaPeephole
         const MicroInstrRef      collisionRef = ctx.nextRef(firstTail[firstCount - 1]);
         const MicroInstr*        collision    = ctx.instruction(collisionRef);
         const MicroInstrOperand* collisionOps = collision ? collision->ops(*ctx.operands) : nullptr;
-        if (!collision || collision->op != MicroInstrOpcode::Label || !collisionOps ||
+        if (!MicroMatch::isInstruction(collision, collisionOps, MicroInstrOpcode::Label) ||
             collisionOps[0].valueU64 != branchOps[2].valueU64)
             return false;
 
@@ -766,7 +767,7 @@ namespace PostRaPeephole
         }
         const MicroInstr*        exitLabel = ctx.instruction(exitRef);
         const MicroInstrOperand* exitOps   = exitLabel ? exitLabel->ops(*ctx.operands) : nullptr;
-        if (!exitLabel || exitLabel->op != MicroInstrOpcode::Label || !exitOps)
+        if (!MicroMatch::isInstruction(exitLabel, exitOps, MicroInstrOpcode::Label))
             return false;
 
         std::array<MicroInstrRef, K_MAX_RETURN_TAIL> secondTail;

@@ -1,5 +1,6 @@
 #pragma once
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/Passes/Pass.Peephole.Core.h"
@@ -74,6 +75,8 @@ namespace PostRaPeephole
     bool hasConformanceIssue(const Context& ctx, const MicroInstr& inst, const MicroInstrOperand* ops);
     bool hasConformanceIssue(const Context& ctx, MicroInstrOpcode op, std::span<const MicroInstrOperand> ops);
 
+    // The indexed loads of `result` then `other` that end before `afterRef`, with the operands that
+    // extend both into a wider value. The second address must not read the widened result.
     struct WidenableAmcLoadPair
     {
         MicroInstrRef     resultRef;
@@ -81,26 +84,24 @@ namespace PostRaPeephole
         MicroInstrOperand resultOps[7];
         MicroInstrOperand otherOps[7];
 
-        bool match(Context& ctx, MicroInstrRef afterRef, MicroReg result, MicroReg other, MicroOpBits bits)
+        bool match(const Context& ctx, MicroInstrRef afterRef, MicroReg result, MicroReg other, MicroOpBits bits, MicroOpBits extendedBits)
         {
-            otherRef                               = ctx.previousRef(afterRef);
-            const MicroInstr*        otherLoad     = ctx.instruction(otherRef);
-            const MicroInstrOperand* otherLoadOps  = otherLoad ? otherLoad->ops(*ctx.operands) : nullptr;
-            resultRef                              = ctx.previousRef(otherRef);
-            const MicroInstr*        resultLoad    = ctx.instruction(resultRef);
-            const MicroInstrOperand* resultLoadOps = resultLoad ? resultLoad->ops(*ctx.operands) : nullptr;
-            if (!otherLoad || otherLoad->op != MicroInstrOpcode::LoadAmcRegMem || !otherLoadOps ||
-                otherLoadOps[0].reg != other || otherLoadOps[3].opBits != bits || otherLoadOps[4].opBits != MicroOpBits::B64 ||
-                !resultLoad || resultLoad->op != MicroInstrOpcode::LoadAmcRegMem || !resultLoadOps ||
-                resultLoadOps[0].reg != result || resultLoadOps[3].opBits != bits || resultLoadOps[4].opBits != MicroOpBits::B64)
+            const auto [otherLoadRef, otherLoad, otherLoadOps]    = ctx.previousView(afterRef);
+            const auto [resultLoadRef, resultLoad, resultLoadOps] = ctx.previousView(otherLoadRef);
+            if (!MicroMatch::isIndexedLoad(otherLoad, otherLoadOps, other, bits) ||
+                !MicroMatch::isIndexedLoad(resultLoad, resultLoadOps, result, bits) ||
+                result == otherLoadOps[1].reg || result == otherLoadOps[2].reg)
                 return false;
 
+            resultRef = resultLoadRef;
+            otherRef  = otherLoadRef;
             std::copy_n(resultLoadOps, 7, resultOps);
             std::copy_n(otherLoadOps, 7, otherOps);
-            resultOps[3].opBits = MicroOpBits::B32;
-            resultOps[4].opBits = bits;
-            otherOps[3].opBits  = MicroOpBits::B32;
-            otherOps[4].opBits  = bits;
+            for (MicroInstrOperand* loadOps : {resultOps, otherOps})
+            {
+                loadOps[3].opBits = extendedBits;
+                loadOps[4].opBits = bits;
+            }
             return true;
         }
     };
@@ -210,8 +211,7 @@ namespace PostRaPeephole
     bool tryRetargetLoadedValueBeforeOffset(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
     bool tryRetargetOffsetSelectResult(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
     bool tryFoldMaskedIndexIncrement(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
-    bool tryFoldSignedFloorAverage(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
-    bool tryFoldSignedCeilAverage(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
+    bool tryFoldSignedAverage(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
     bool tryFoldUnsignedCeilAverage64(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
     bool tryFoldUnsignedCeilAverage(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);
     bool tryRetargetSelectedIntermediate(Context& ctx, MicroInstrRef copyRef, const MicroInstr& copyInst);

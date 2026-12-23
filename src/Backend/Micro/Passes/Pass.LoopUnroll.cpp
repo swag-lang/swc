@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -429,7 +430,8 @@ namespace
         {
             const MicroInstr*        inst = storage.ptr(order[o]);
             const MicroInstrOperand* ops  = inst ? inst->ops(operands) : nullptr;
-            if (!inst || inst->op != MicroInstrOpcode::JumpCond || !ops || inst->numOperands < 3)
+            if (!MicroMatch::isInstruction(inst, ops, MicroInstrOpcode::JumpCond) ||
+                inst->numOperands < 3)
                 continue;
             const uint32_t target = labelOrdinal(ops[2].valueU64);
             if (target >= o)
@@ -5433,8 +5435,8 @@ namespace
         const MicroInstrOperand* cmpOps  = compare ? compare->ops(operands) : nullptr;
         const MicroInstrOperand* stepOps = step ? step->ops(operands) : nullptr;
         const MicroInstrOperand* jumpOps = jump ? jump->ops(operands) : nullptr;
-        if (!compare || compare->op != MicroInstrOpcode::CmpRegReg || !cmpOps ||
-            !step || step->op != MicroInstrOpcode::OpBinaryRegImm || !stepOps ||
+        if (!MicroMatch::isInstruction(compare, cmpOps, MicroInstrOpcode::CmpRegReg) ||
+            !MicroMatch::isInstruction(step, stepOps, MicroInstrOpcode::OpBinaryRegImm) ||
             !jumpOps || jumpOps[0].cpuCond != MicroCond::Below ||
             stepOps[2].microOp != MicroOp::Add || stepOps[3].hasWideImmediateValue() || stepOps[3].valueU64 != 1 ||
             cmpOps[0].reg != stepOps[0].reg || cmpOps[0].reg == cmpOps[1].reg ||
@@ -6260,7 +6262,7 @@ Result MicroLoopUnrollPass::run(MicroPassContext& context)
                 const MicroInstrRef bodyRef = order[bodyBegin];
                 const MicroInstr*   body    = storage.ptr(bodyRef);
                 const auto*         bodyOps = body ? body->ops(operands) : nullptr;
-                if (body && body->op == MicroInstrOpcode::OpBinaryRegReg && bodyOps &&
+                if (MicroMatch::isInstruction(body, bodyOps, MicroInstrOpcode::OpBinaryRegReg) &&
                     (bodyOps[3].microOp == MicroOp::Add || bodyOps[3].microOp == MicroOp::Subtract) &&
                     (bodyOps[2].opBits == MicroOpBits::B32 || bodyOps[2].opBits == MicroOpBits::B64) &&
                     bodyOps[0].reg.isVirtualInt() && bodyOps[0].reg != counter && bodyOps[1].reg == counter &&

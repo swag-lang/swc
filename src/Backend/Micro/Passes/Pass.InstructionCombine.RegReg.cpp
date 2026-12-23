@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Encoder/Immediate.X64.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -289,7 +290,7 @@ namespace InstructionCombine
         {
             const auto* inst = ctx.storage->ptr(ref);
             const auto* add  = inst ? inst->ops(*ctx.operands) : nullptr;
-            if (!inst || inst->op != MicroInstrOpcode::OpBinaryRegReg || !add ||
+            if (!MicroMatch::isInstruction(inst, add, MicroInstrOpcode::OpBinaryRegReg) ||
                 add[2].opBits != bits || add[3].microOp != MicroOp::Add)
                 return {};
             for (const uint32_t side : {0u, 1u})

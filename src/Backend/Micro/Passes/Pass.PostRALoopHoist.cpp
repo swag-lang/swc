@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -915,8 +916,9 @@ namespace
                 // previous value and an exit after the update sees the new one.
                 const MicroInstr*        update    = storage.ptr(instrRefs[use.storeIndex - 1]);
                 const MicroInstrOperand* updateOps = update ? update->ops(operands) : nullptr;
-                if (!inBody[use.storeIndex - 1] || !update || update->op != MicroInstrOpcode::OpBinaryRegImm ||
-                    !updateOps || updateOps[0].reg != source || updateOps[1].opBits != bits ||
+                if (!inBody[use.storeIndex - 1] ||
+                    !MicroMatch::isInstruction(update, updateOps, MicroInstrOpcode::OpBinaryRegImm) ||
+                    updateOps[0].reg != source || updateOps[1].opBits != bits ||
                     updateOps[2].microOp != MicroOp::Add)
                     continue;
                 bool otherDefinition = false;
@@ -933,7 +935,7 @@ namespace
                 // initialize both the frame home and the source to one value.
                 const MicroInstr*        initialStore = storage.ptr(instrRefs[preheaderIndex]);
                 const MicroInstrOperand* initialOps   = initialStore ? initialStore->ops(operands) : nullptr;
-                if (!initialStore || initialStore->op != MicroInstrOpcode::LoadMemReg || !initialOps ||
+                if (!MicroMatch::isInstruction(initialStore, initialOps, MicroInstrOpcode::LoadMemReg) ||
                     initialOps[0].reg != use.base || initialOps[3].valueU64 != offset || initialOps[2].opBits != bits)
                     continue;
                 if (initialOps[1].reg != source)
@@ -942,8 +944,7 @@ namespace
                         continue;
                     const MicroInstr*        copy    = storage.ptr(instrRefs[preheaderIndex - 1]);
                     const MicroInstrOperand* copyOps = copy ? copy->ops(operands) : nullptr;
-                    if (!copy || copy->op != MicroInstrOpcode::LoadRegReg || !copyOps ||
-                        copyOps[0].reg != source || copyOps[1].reg != initialOps[1].reg || copyOps[2].opBits != bits)
+                    if (!MicroMatch::isCopy(copy, copyOps, source, initialOps[1].reg, bits))
                         continue;
                 }
 

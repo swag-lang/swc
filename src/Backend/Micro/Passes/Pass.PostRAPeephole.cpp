@@ -4,6 +4,7 @@
 #include "Backend/Encoder/Encoder.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroOptimizerStats.h"
@@ -1351,7 +1352,7 @@ namespace
                 continue;
             const MicroInstr* load = storage.ptr(refs[loadIndex]);
             const auto*       ops  = load ? load->ops(operands) : nullptr;
-            if (!load || load->op != MicroInstrOpcode::LoadRegMem || !ops ||
+            if (!MicroMatch::isInstruction(load, ops, MicroInstrOpcode::LoadRegMem) ||
                 ops[1].reg != MicroReg::instructionPointer())
                 continue;
 
@@ -1570,8 +1571,7 @@ namespace
         r.add(MicroInstrOpcode::LoadRegReg, tryCommuteBinaryResultCopy);
         r.add(MicroInstrOpcode::LoadRegReg, tryRetargetFloatConversionBeforeCompare);
         r.add(MicroInstrOpcode::LoadRegReg, tryNarrowShiftCountCopy);
-        r.add(MicroInstrOpcode::LoadRegReg, tryFoldSignedCeilAverage);
-        r.add(MicroInstrOpcode::LoadRegReg, tryFoldSignedFloorAverage);
+        r.add(MicroInstrOpcode::LoadRegReg, tryFoldSignedAverage);
         r.add(MicroInstrOpcode::LoadRegReg, tryNarrowCopyOf32BitResult);
         r.add(MicroInstrOpcode::LoadRegReg, tryFoldAddMultiplyResultCopy);
         r.add(MicroInstrOpcode::LoadRegReg, tryRetargetLoadedValueBeforeOffset);

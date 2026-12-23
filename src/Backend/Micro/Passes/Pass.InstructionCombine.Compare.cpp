@@ -2,6 +2,7 @@
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
+#include "Backend/Micro/MicroMatch.h"
 #include "Backend/Micro/MicroOperands.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -107,7 +108,7 @@ namespace InstructionCombine
         const MicroInstrRef setRef = next.current;
         const MicroInstr*   set    = setRef.isValid() ? &*next : nullptr;
         const auto*         setOps = set ? set->ops(*ctx.operands) : nullptr;
-        if (!set || set->op != MicroInstrOpcode::SetCondReg || !setOps ||
+        if (!MicroMatch::isInstruction(set, setOps, MicroInstrOpcode::SetCondReg) ||
             (setOps[1].cpuCond != MicroCond::Equal && setOps[1].cpuCond != MicroCond::NotEqual &&
              setOps[1].cpuCond != MicroCond::Zero && setOps[1].cpuCond != MicroCond::NotZero) ||
             !ctx.areCpuFlagsDeadAfter(setRef))
@@ -223,7 +224,8 @@ namespace InstructionCombine
         const MicroInstrRef      setRef = cursor.current;
         const MicroInstr*        set    = setRef.isValid() ? &*cursor : nullptr;
         const MicroInstrOperand* setOps = set ? set->ops(*ctx.operands) : nullptr;
-        if (!set || set->op != MicroInstrOpcode::SetCondReg || !setOps || !setOps[0].reg.isVirtualInt() || ctx.isClaimed(setRef) || ctx.isRelocated(setRef))
+        if (!MicroMatch::isInstruction(set, setOps, MicroInstrOpcode::SetCondReg) ||
+            !setOps[0].reg.isVirtualInt() || ctx.isClaimed(setRef) || ctx.isRelocated(setRef))
             return false;
         if (setOps[1].cpuCond != MicroCond::NotEqual && setOps[1].cpuCond != MicroCond::NotZero)
             return false;

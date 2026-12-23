@@ -580,7 +580,11 @@ one marked with the caret.
 It shows the cues of the minute around the current cue, so the reader sees where the dialogue
 thickens and where it rests.
 */
-private struct CueNavigationOptions { extend: bool }
+private struct CueNavigationOptions
+{
+    #[CommandLine.ArgParams(help: "Grow the selection instead of moving it.")]
+    extend: bool
+}
 
 struct CueRhythm
 {
@@ -1541,8 +1545,9 @@ impl Panel
                                    .ChevronLeft,
                                    func|view = me|(args) { view.navigateCueCommand(false, args) },
                                    defaultKey: {modifiers: .Control, key: .PageUp},
-                                   argumentHelp: "Use --extend=true to grow the selection to the previous cue instead of moving it.")
-        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use --extend=true to grow the selection to the next cue instead of moving it.")
+                                   argumentHelp: "Use --extend=true to grow the selection to the previous cue instead of moving it.",
+                                   argumentType: CueNavigationOptions)
+        entries.addArgumentCommand("scope.subtitle.nextCue", strings.ui_NextCue, .ChevronRight, func|view = me|(args) { view.navigateCueCommand(true, args) }, defaultKey: {modifiers: .Control, key: .PageDown}, argumentHelp: "Use --extend=true to grow the selection to the next cue instead of moving it.", argumentType: CueNavigationOptions)
         entries.add(strings.ui_FirstCue, .ChevronUp, func|view = me|() { discard view.navigateCueBoundary(false) }, defaultKey: {modifiers: .Control, key: .Home}, bindId: "scope.subtitle.firstCue")
         entries.add(strings.ui_LastCue, .ChevronDown, func|view = me|() { discard view.navigateCueBoundary(true) }, defaultKey: {modifiers: .Control, key: .End}, bindId: "scope.subtitle.lastCue")
     }

@@ -5,6 +5,7 @@ using Core, Core.Errors, Gui, Pixel
 
 struct SkyRequest
 {
+    #[CommandLine.ArgParams(help: "Panorama to load. Without it, a file is asked for.")]
     file: String
 }
 

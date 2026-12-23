@@ -154,6 +154,7 @@ struct CommandStateEvent
         help:             String            // What the command does when invoked by name.
         argumentHelp:     String            // The format and meaning of the command argument tokens.
         argumentRequired: bool              // Whether invoking the command needs argument tokens.
+        argumentType:     maybe typeinfo     // Struct the argument tokens are parsed into, whose options a presenter can explain and complete.
     }
 }
 

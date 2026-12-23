@@ -91,6 +91,7 @@ public:
         Inline,
         NoInline,
         Optimize,
+        StrictFloat,
         Macro,
         Mixin,
         Implicit,

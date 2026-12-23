@@ -1378,7 +1378,8 @@ impl Panel
                                    .SaveAs,
                                    func|view = me|(args) { view.extractAttachmentsCommand(args) },
                                    disabled: .doc.report.attachments.isEmpty(),
-                                   argumentHelp: "Use --folder to choose where the attachments are written.")
+                                   argumentHelp: "Use --folder to choose where the attachments are written.",
+                                   argumentType: MailExtractRequest)
     }
 
     // Creates the command group `host` registers for this viewer, and the history buttons in it.

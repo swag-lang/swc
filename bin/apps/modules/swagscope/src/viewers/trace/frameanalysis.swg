@@ -7,7 +7,10 @@ private const FrameQuantiles = [0.50_f64, 0.95_f64, 1.0_f64]
 
 struct FrameAnalysisOptions
 {
-    budgetMs:   f64 = 1000.0 / 60.0
+    #[CommandLine.ArgParams(help: "Time a frame may take, in milliseconds.")]
+    budgetMs: f64 = 1000.0 / 60.0
+
+    #[CommandLine.ArgParams(help: "List only the frames that take longer.")]
     overBudget: bool
 }
 

@@ -3,8 +3,9 @@
 
 using Core, Gui
 
-private struct PositionOptions
+struct PositionOptions
 {
+    #[CommandLine.ArgParams(help: "Position to go to, written as this viewer shows it.")]
     position: String
 }
 

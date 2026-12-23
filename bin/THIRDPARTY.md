@@ -203,6 +203,18 @@ thirty-two to thirty-two without a hole, and each scan order is a permutation of
 positions. `mpeg4.tables.swg` re-checks all of that inside this repository. No source line of
 that project is reproduced here.
 
+## E-AC-3 hybrid transform vector tables
+
+- Licence: MIT
+- Copyright: Copyright (c) 2026 Karpelès Lab Inc.
+- Origin: crate `oxideav-ac3` 0.0.13, <https://github.com/OxideAV/oxideav-ac3>
+- Used by: the vector quantizer tables in `std/modules/audio/src/codec/eac3/hybrid.swg`.
+
+The values are those of Tables E4.1 to E4.7 of ATSC A/52, taken from that project's transcription and
+written as one array. They were compared with FFmpeg's tables and agree except in quantizer 4, whose
+first vector FFmpeg does not have. They have not been checked against the standard itself. The
+decoder around them was written for Swag.
+
 ## MP3 normative tables
 
 - Licence: CC0-1.0 (minimp3) and the Unlicence (PDMP3)

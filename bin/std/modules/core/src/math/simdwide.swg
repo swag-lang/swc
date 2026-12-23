@@ -461,6 +461,10 @@ namespace Simd
     func mulAdd(x, y, z: Simd.F32x8)->Simd.F32x8 => Swag.mulAdd(x, y, z)
     func mulAdd(x, y, z: Simd.F64x4)->Simd.F64x4 => Swag.mulAdd(x, y, z)
 
+    // Multiplies two values and adds a third with one rounding, per lane.
+    func fma(x, y, z: Simd.F32x8)->Simd.F32x8 => Swag.fusedMulAdd(x, y, z)
+    func fma(x, y, z: Simd.F64x4)->Simd.F64x4 => Swag.fusedMulAdd(x, y, z)
+
     // Rounds downward to an integer-valued number, per lane.
     func floor(x: Simd.F32x8)->Simd.F32x8 => Swag.floor(x)
     func floor(x: Simd.F64x4)->Simd.F64x4 => Swag.floor(x)

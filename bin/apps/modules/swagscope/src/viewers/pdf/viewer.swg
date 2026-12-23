@@ -127,9 +127,17 @@ private struct ExportOptions
     range: String
 }
 
-private struct ExportMetadataOptions { path: String }
+private struct ExportMetadataOptions
+{
+    #[CommandLine.ArgParams(help: "XMP file to write.")]
+    path: String
+}
 
-private struct ExtractOptions { path: String }
+private struct ExtractOptions
+{
+    #[CommandLine.ArgParams(help: "Folder that receives the files.")]
+    path: String
+}
 
 struct PageRange
 {
@@ -1204,7 +1212,8 @@ private impl Panel
                                    .Export,
                                    func|view = me|(args) { view.runExportMetadata(args) },
                                    disabled: .xmpPacket.isEmpty(),
-                                   argumentHelp: "Use --path with the destination XMP file.")
+                                   argumentHelp: "Use --path with the destination XMP file.",
+                                   argumentType: ExportMetadataOptions)
 
         // The inventory is read when the sheet first asks, so the command stays offered until then.
         let noAttachments = not .pdfView.pageCount() or (.componentsRead and .components.attachments.isEmpty())
@@ -1213,13 +1222,15 @@ private impl Panel
                                    .Export,
                                    func|view = me|(args) { view.runExtract(false, args) },
                                    disabled: noAttachments,
-                                   argumentHelp: "Use --path with the destination folder; every embedded file is saved there under its own name.")
+                                   argumentHelp: "Use --path with the destination folder; every embedded file is saved there under its own name.",
+                                   argumentType: ExtractOptions)
         entries.addArgumentCommand(ExtractImagesCommand,
                                    strings.ui_ExtractImages,
                                    .Export,
                                    func|view = me|(args) { view.runExtract(true, args) },
                                    disabled: not .pdfView.pageCount(),
-                                   argumentHelp: "Use --path with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.")
+                                   argumentHelp: "Use --path with the destination folder; the JPEG and JPEG 2000 images of the current page are saved there as stored.",
+                                   argumentType: ExtractOptions)
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back", listed: false)
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward", listed: false)
 

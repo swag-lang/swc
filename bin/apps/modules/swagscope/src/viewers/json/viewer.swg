@@ -6,7 +6,11 @@ using Core, Gui
 // Exposes a file's indexed JSON beside its source.
 private const StructureCommand = "scope.json.goToNode"
 
-private struct StructureOptions { index: u64 }
+private struct StructureOptions
+{
+    #[CommandLine.ArgParams(help: "Number of the row, from 1. Without it, the selected row is used.")]
+    index: u64
+}
 
 #[Swag.ReflectPublic]
 struct Panel
@@ -175,7 +179,8 @@ impl Panel
                                        }
                                    },
                                    disabled: .rows.isEmpty(),
-                                   argumentHelp: "Use --index with the one-based number of the row to select. Without it the selected row is used.")
+                                   argumentHelp: "Use --index with the one-based number of the row to select. Without it the selected row is used.",
+                                   argumentType: StructureOptions)
 
         let hasSelection = .selected < .document.nodes.count
         entries.add(texts().ui_CopyValue,

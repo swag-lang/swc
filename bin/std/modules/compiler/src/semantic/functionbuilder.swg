@@ -381,6 +381,11 @@ impl FunctionBuilder
     // Reserves a stack variable and returns its address.
     mtd addSlot(size: u64, align: u32)->IrValue
     {
+        if .target.slots.count == 0
+        {
+            .target.slots.reserve(FirstBlocks)
+        }
+
         if align <= StackAlignment
         {
             let slot = .target.addSlot(cast(u32, Math.max(size, 1)), align)
@@ -464,6 +469,11 @@ impl FunctionBuilder
     mtd call(op: IrOp, returnType: IrType, callee: u32, arguments: [..] const IrValue)->IrValue
     {
         let first = cast(u32, .target.arguments.count)
+        if first == 0
+        {
+            .target.arguments.reserve(FirstCapacity)
+        }
+
         .target.arguments.add(arguments)
         let result = returnType == .Void ? NoValue : .newValue(returnType)
         .emit({op: op, type: returnType, dst: result, a: callee, b: first, imm: arguments.count})

@@ -284,6 +284,9 @@ private func compareNames(program: *Program, place: *const WrittenPlace, start: 
 // ------------------------------------------------------------------------------------------------
 // What is known not to be null
 
+// Number of paths that a function has room for at first.
+private const FirstPaths = 8_u64
+
 // Names a variable, or a field reached from one, about which something is proven.
 //
 // The paths of a function are numbered from one.
@@ -318,6 +321,12 @@ func addPath(body: *Body, parent, name: u32)->u32
     if known != 0
     {
         return known
+    }
+
+    if body.paths.isEmpty()
+    {
+        body.paths.reserve(FirstPaths)
+        body.variablePaths.grow(FirstPaths)
     }
 
     let next = parent == 0 ? 0_u32 : body.paths[parent - 1].field

@@ -129,7 +129,7 @@ impl SyntaxTree
     mtd add(kind: AstKind, token: TokenId, a = 0_u32, b = 0_u32, flags = 0_u8, modifiers = 0_u16)->NodeId
     {
         let id = cast(u32, .nodes.count)
-        .nodes.add(SyntaxNode{kind, flags, modifiers, token, a, b})
+        deref .nodes.emplaceAddress() = SyntaxNode{kind, flags, modifiers, token, a, b}
         return id
     }
 

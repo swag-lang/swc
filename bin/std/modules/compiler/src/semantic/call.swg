@@ -180,7 +180,8 @@ func markNames(body: *Body, node: NodeId, depth = 0_u32)
         }
     }
 
-    var children: Array!{NodeId}
+    var children = body.program.takeList()
+    defer body.program.giveList(#move children)
     tree.children(node, ref children)
     for child in children where depth < DepthLimit
     {
@@ -836,8 +837,14 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
     let program = body.program
     let info    = deref program.function(function)
     var request = GenericRequest{node: site.node, hasMe: site.hasReceiver}
-    var order: Array!{u32}
-    if info.generic == 0 and not info.hasConstraints or not matchArguments(body, site, function, ref order)
+    if info.generic == 0 and not info.hasConstraints
+    {
+        return function
+    }
+
+    var order = program.takeList()
+    defer program.giveList(#move order)
+    if not matchArguments(body, site, function, ref order)
     {
         return function
     }

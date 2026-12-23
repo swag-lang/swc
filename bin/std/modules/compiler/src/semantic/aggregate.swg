@@ -3,6 +3,9 @@
 
 using Core
 
+// Number of constants that a value being built has room for at first.
+private const FirstElements = 4_u64
+
 // Builds the value of a struct or of an array, one element after the other.
 //
 // It stays a constant as long as every element is one. The first element that is not moves
@@ -55,6 +58,13 @@ private impl AggregateWriter
         {
             if value.isKnown() and not isCopied(body, value)
             {
+                if .offsets.isEmpty()
+                {
+                    .offsets.reserve(FirstElements)
+                    .values.reserve(FirstElements)
+                    .nodes.reserve(FirstElements)
+                }
+
                 .offsets.add(offset)
                 .values.add(value)
                 .nodes.add(node)

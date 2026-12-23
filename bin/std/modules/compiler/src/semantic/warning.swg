@@ -332,7 +332,8 @@ private func findBreak(body: *Body, node: NodeId, name: NameId)->NodeId
     default: break
     }
 
-    var children: Array!{NodeId}
+    var children = body.program.takeList()
+    defer body.program.giveList(#move children)
     tree.children(node, ref children)
     for child in children
     {

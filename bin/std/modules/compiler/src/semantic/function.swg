@@ -3,6 +3,9 @@
 
 using Core
 
+// Number of variables that a function has room for at first.
+private const FirstLocals = 8_u64
+
 // Checks every source and writes the module, or as much of it as the errors allow.
 func lowerProgram(program: *Program)
 {
@@ -363,6 +366,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 
     // Parameters are the first values: all of them are made before any other instruction.
     let first = body.locals.count
+    body.locals.grow(first + info.paramCount + FirstLocals)
     for i in info.paramCount
     {
         let param = deref ref program.params[info.firstParam + i]

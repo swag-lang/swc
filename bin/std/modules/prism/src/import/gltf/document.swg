@@ -372,6 +372,31 @@ struct MetallicRoughness
     metallicRoughnessTexture: TextureInfo
 }
 
+// The core of a material in the older model, which gives a reflectance and a glossiness.
+struct SpecularGlossinessEntry
+{
+    diffuseFactor:    Array!{f32}
+    diffuseTexture:   TextureInfo
+    specularFactor:   Array!{f32}
+    glossinessFactor: f32 = 1
+    specularGlossinessTexture: TextureInfo
+    #[Serialization.NoSerialize]
+    present: bool
+}
+
+impl Serialization.ISerialize for SpecularGlossinessEntry
+{
+    mtd impl read(_: Serialization.IDecoder)->bool                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool        => false
+    mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool => false
+
+    mtd impl postRead(_: maybe *void, _: Serialization.IDecoder)
+    {
+        .present = true
+    }
+}
+
 struct EmissiveStrengthEntry
 {
     emissiveStrength: f32 = 1
@@ -453,18 +478,19 @@ struct DiffuseTransmissionEntry
 
 struct MaterialExtensions
 {
-    KHR_materials_emissive_strength:    EmissiveStrengthEntry
-    KHR_materials_ior:                  IorEntry
-    KHR_materials_specular:             SpecularEntry
-    KHR_materials_clearcoat:            ClearcoatEntry
-    KHR_materials_sheen:                SheenEntry
-    KHR_materials_transmission:         TransmissionEntry
-    KHR_materials_volume:               VolumeEntry
-    KHR_materials_iridescence:          IridescenceEntry
-    KHR_materials_anisotropy:           AnisotropyEntry
-    KHR_materials_dispersion:           DispersionEntry
-    KHR_materials_diffuse_transmission: DiffuseTransmissionEntry
-    KHR_materials_unlit:                PresenceEntry
+    KHR_materials_emissive_strength:     EmissiveStrengthEntry
+    KHR_materials_ior:                   IorEntry
+    KHR_materials_specular:              SpecularEntry
+    KHR_materials_clearcoat:             ClearcoatEntry
+    KHR_materials_sheen:                 SheenEntry
+    KHR_materials_transmission:          TransmissionEntry
+    KHR_materials_volume:                VolumeEntry
+    KHR_materials_iridescence:           IridescenceEntry
+    KHR_materials_anisotropy:            AnisotropyEntry
+    KHR_materials_dispersion:            DispersionEntry
+    KHR_materials_diffuse_transmission:  DiffuseTransmissionEntry
+    KHR_materials_unlit:                 PresenceEntry
+    KHR_materials_pbrSpecularGlossiness: SpecularGlossinessEntry
 }
 
 struct MaterialEntry

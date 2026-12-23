@@ -2,6 +2,11 @@
 
 using Core, Core.Math
 
+// Share of light the dielectric part of a material reflects at normal incidence with the default
+// index of refraction. [[Prism.SpecularParameters.color]] multiplies it, so a reflectance given by a
+// file is divided by it.
+const DielectricReflectance = 0.04_f32
+
 // One channel of an image, read as a factor of a material. An image that is not valid reads one.
 struct ScalarSource
 {

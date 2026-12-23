@@ -42,6 +42,7 @@ private enum CurveWrap
 private struct CurveSet
 {
     basis:        CurveBasis
+    isHermite:    bool     // Made of the points and the tangents of a prim, as `Bezier` points.
     wrap:         CurveWrap
     counts:       Array!{u32}     // Points of each curve.
     orders:       Array!{u32}     // Order of each NURBS curve, one more than its degree.
@@ -57,6 +58,7 @@ private struct CurveSamples
     points:   Stencils        // Over the points.
     varyings: Stencils        // Over the ends of the segments.
     starts:   Array!{u32}     // First sample of each line, then the number of samples.
+    isLinear: bool            // Whether the values of the points run straight from one to the next.
     curves:   Array!{u32}     // Curve of each line.
     isClosed: bool
 }
@@ -88,6 +90,15 @@ private impl CurveSet
         {
             try result.readKnots(prim, path, code)
         }
+        else if prim.typeName == "HermiteCurves"
+        {
+            result.basis     = .Bezier
+            result.isHermite = true
+            for ref count in result.counts where deref count != 0
+            {
+                deref count = deref count * 3 - 2
+            }
+        }
         else if prim.tokenAt("type", code, "cubic") == "cubic"
         {
             switch prim.tokenAt("basis", code, "bezier")
@@ -98,7 +109,7 @@ private impl CurveSet
             }
         }
 
-        let wrap = prim.tokenAt("wrap", code, "nonperiodic")
+        let wrap = result.isHermite ? "nonperiodic" : prim.tokenAt("wrap", code, "nonperiodic")
         if wrap == "periodic"
         {
             result.wrap = .Periodic
@@ -166,6 +177,44 @@ private impl CurveSet
         }
     }
 
+    // Returns the control points of Hermite curves through `points`: each one between two that are a
+    // third of its tangent before and after it.
+    mtd const controlPoints(prim: *const Prim, path: string, points: [..] const Vector3, code: f64)->Array!{Vector3} fail
+    {
+        var result: #returntype
+        let value    = prim.property("tangents")?.valueAt(code)
+        let tangents = value != null and elementLayout(value.type).count == 3 ? value.floats() : Array!{f32}{}
+        if tangents.count != points.count * 3
+        {
+            fail invalidError("USD curves % have % tangents for % points", path, tangents.count / 3, points.count)
+        }
+
+        var first = 0_u64
+        for curve in .counts.count
+        {
+            let count = .varyingsOf(curve)
+            for index in first until first + count
+            {
+                let point  = points[index]
+                let offset = Vector3{tangents[index * 3], tangents[index * 3 + 1], tangents[index * 3 + 2]} * (1.0 / 3)
+                if index > first
+                {
+                    result.add(point - offset)
+                }
+
+                result.add(point)
+                if index + 1 < first + count
+                {
+                    result.add(point + offset)
+                }
+            }
+
+            first += count
+        }
+
+        return result
+    }
+
     // Reports whether `ranges`, two parameters per NURBS curve, trims a curve drawn whole.
     mtd const isTrimmed(ranges: [..] const f32)->bool
     {
@@ -225,6 +274,12 @@ private impl CurveSet
     // Returns the number of `varying` values of curve `curve`.
     mtd const varyingsOf(curve: u64)->u64
     {
+        // A Hermite curve has one per point of the prim, even alone.
+        if .isHermite
+        {
+            return (.counts[curve] + 2) / 3
+        }
+
         // Every point of a line is the end of a segment, even one alone.
         if .basis == .Linear
         {
@@ -245,6 +300,7 @@ private impl CurveSet
         result.points   = Stencils.create(pointCount, rowCount)
         result.varyings = Stencils.create(.varyingCount, rowCount)
         result.isClosed = .isClosed()
+        result.isLinear = .isHermite
         var firstPoint   = 0_u64
         var firstVarying = 0_u64
         var firstKnot    = 0_u64
@@ -405,10 +461,10 @@ private impl CurveSamples
                 }
             }
 
-        case .Vertex:
+        case .Vertex where not .isLinear:
             return .points.apply(flat(primvar, .points.inputCount).toSlice(), primvar.width)
 
-        case .Varying, .FaceVarying:
+        case .Vertex, .Varying, .FaceVarying:
             return .varyings.apply(flat(primvar, .varyings.inputCount).toSlice(), primvar.width)
         }
 
@@ -472,6 +528,22 @@ private impl CurveMesh
         .primitive.indices.add(a)
         .primitive.indices.add(b)
         .primitive.indices.add(c)
+    }
+
+    // Adds the lines of `samples`, each one a tube of `sides` sides or a ribbon.
+    mtd addLines(samples: *const CurveSamples, sides: u32) fail
+    {
+        for line in samples.curves.count
+        {
+            if line % CancellationCurve == 0
+            {
+                try checkImportCancellation("USD")
+            }
+
+            let first = samples.starts[line]
+            let last  = samples.starts[line + 1]
+            .addLine(first, last, sides, samples.isClosed and last - first > 2)
+        }
     }
 
     // Adds the tube of `sides` sides, or the ribbon when there are normals, that follows the samples
@@ -660,6 +732,14 @@ private impl CurveMesh
     }
 }
 
+private func checkSamples(positions: [..] const Vector3, path: string) fail
+{
+    for position, sample in positions where not position.isFinite()
+    {
+        fail invalidError("USD curves % reach a place that is not finite at sample %", path, sample)
+    }
+}
+
 // Returns a direction across `tangent`.
 private func axisAcross(tangent: Vector3)->Vector3
 {
@@ -688,18 +768,26 @@ impl SceneReader
     //
     // The tubes get coarser as the curves are more numerous. Past what the coarsest ones allow, as
     // for hair, one curve out of several is drawn, wider in proportion so that it covers as much.
-    mtd readCurves(prim: u32)->Array!{Primitive} fail
+    //
+    // `clip` receives the weights of the targets of curves whose points are animated.
+    mtd readCurves(prim: u32, clip: *AnimationSampler)->Array!{Primitive} fail
     {
         var result: #returntype
         let builder = .builder
         let element = ref builder.stage.prims[prim]
         let path    = builder.stage.pathOf(prim)
         let code    = builder.timeStart
-        let points  = try pointsOf(element, path, code)
+        let owned   = try pointsOf(element, path, code)
+        var points  = owned
         let curves  = try CurveSet.read(element, path, points.count, code)
         if curves.segmentCount == 0
         {
             return result
+        }
+
+        if curves.isHermite
+        {
+            points = try curves.controlPoints(element, path, points.toSlice(), code)
         }
 
         if let ranges = element.property("ranges")?.valueAt(code) where curves.isTrimmed(ranges.floats().toSlice())
@@ -708,7 +796,8 @@ impl SceneReader
         }
 
         let bound   = try .materials.materialFor(prim)
-        let domain  = PrimvarDomain{curves.counts.count, points.count, curves.varyingCount, curves.varyingCount}
+        let owners  = curves.isHermite ? curves.varyingCount : points.count
+        let domain  = PrimvarDomain{curves.counts.count, owners, curves.varyingCount, curves.varyingCount}
         let widths  = builder.pointValues(element, "widths", 1, domain)
         let normals = builder.pointValues(element, "normals", 3, domain)
 
@@ -752,10 +841,7 @@ impl SceneReader
         let ends    = samples.isClosed ? 0 : cast(u64, samples.curves.count)
         try .checkBudget(prim, count * detail.sides, (count - ends) * detail.sides * 6)
         var mesh = CurveMesh{positions: samples.points.applyVectors(points.toSlice())}
-        for position, sample in mesh.positions where not position.isFinite()
-        {
-            fail invalidError("USD curves % reach a place that is not finite at sample %", path, sample)
-        }
+        try checkSamples(mesh.positions.toSlice(), path)
 
         if widths.isPresent()
         {
@@ -821,23 +907,37 @@ impl SceneReader
             mesh.primitive.texCoordSets.add({})
         }
 
-        for line in samples.curves.count
-        {
-            if line % CancellationCurve == 0
-            {
-                try checkImportCancellation("USD")
-            }
-
-            let first = samples.starts[line]
-            let last  = samples.starts[line + 1]
-            mesh.addLine(first, last, detail.sides, samples.isClosed and last - first > 2)
-        }
-
+        try mesh.addLines(samples, detail.sides)
         if mesh.primitive.indices.isEmpty()
         {
             return result
         }
 
+        // Build the same triangles around the points of each frame.
+        var frames = try readFramesOf(builder, prim, owned.toSlice(), mesh.primitive.positions.count)
+        for ref offsets, index in frames.offsets
+        {
+            for ref offset, point in offsets
+            {
+                deref offset += owned[point]
+            }
+
+            if curves.isHermite
+            {
+                deref offsets = try curves.controlPoints(element, path, offsets.toSlice(), frames.codes[index])
+            }
+
+            var moved = CurveMesh{positions: samples.points.applyVectors(offsets.toSlice()),
+                                  radii: mesh.radii,
+                                  normals: mesh.normals,
+                                  hasBack: mesh.hasBack}
+            try checkSamples(moved.positions.toSlice(), path)
+            try moved.addLines(samples, detail.sides)
+            let built = ref mesh.primitive
+            built.targets.add(targetTo(built.positions.toSlice(), built.normals.toSlice(), moved.primitive.positions.toSlice(), moved.primitive.normals.toSlice()))
+        }
+
+        deref clip = #move frames.clip
         try .finishPrimitive(prim, bound, ref mesh.primitive)
         result.add(#move mesh.primitive)
         return result
@@ -849,7 +949,9 @@ impl SceneReader
         let builder = .builder
         if not .stageCurvePoints
         {
-            for ref element in builder.stage.prims where element.typeName == "BasisCurves" or element.typeName == "NurbsCurves"
+            for ref element in builder.stage.prims where element.typeName == "BasisCurves" or
+                                                         element.typeName == "NurbsCurves" or
+                                                         element.typeName == "HermiteCurves"
             {
                 let points = element.property("points")?.valueAt(builder.timeStart)
                 .stageCurvePoints += points != null ? points.count() : 0

@@ -356,7 +356,7 @@ private func readNumbers!{T}(output: [..] T, text: [..] const u8, name: string) 
     }
 }
 
-// Reads the comma-separated numbers of the ASCII array `value`.
+// Reads the comma-separated numbers of the ASCII array `value`, which can have comments.
 func parseNumbers!{T}(value: *const Value, name: string)->Array!{T} fail
 {
     // Cut the text between two numbers, and count those of each piece to know where they go.
@@ -416,6 +416,27 @@ func parseNumbers!{T}(value: *const Value, name: string)->Array!{T} fail
     }
 
     try checkImportCancellation("FBX")
+
+    // Comments between the numbers are rare enough to be blanked in a copy.
+    var blank:     Array!{u8}
+    var isComment: bool
+    var isMarked:  bool
+    blank.add(text)
+    for ref c in blank
+    {
+        isComment = deref c == ';' or (isComment and deref c != '\n')
+        isMarked  = isMarked or isComment
+        if isComment
+        {
+            deref c = ' '
+        }
+    }
+
+    if isMarked
+    {
+        let bare = Value{kind: value.kind, count: value.count, data: blank.toSlice()}
+        return try parseNumbers!{T}(ref bare, name)
+    }
 
     // State what is wrong with the first number refused, whichever job met one.
     try refuseNumbers!{T}(value, name)

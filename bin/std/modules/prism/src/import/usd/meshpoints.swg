@@ -6,6 +6,11 @@ using Core, Core.Math
 private const MaxFramePoints  = 8_000_000_u64
 private const MaxFrameWeights = 4_000_000_u64
 
+// Vertices that the targets of a prim drawn with more of them than it has points can hold.
+private const MaxTargetVertices = 32_000_000_u64
+
+const AnimatedPointsFeature = "UsdGeomPointBased.points.timeSamples"
+
 // Offsets of a mesh at full weight, over the points and corners it is drawn with.
 struct PointTarget
 {
@@ -22,12 +27,12 @@ struct PointFrames
     clip:    AnimationSampler            // Weights of the targets in time: one at its own time, zero at the others.
 }
 
-// Reads the samples of the points of the mesh `prim`, built at `points`. Between two samples points
+// Reads the samples of the points of the prim `prim`, built at `points`. Between two samples points
 // move straight, as weights that cross do. Empty for a mesh that does not move, or that is listed
 // as ignored: one whose faces change, or that has too many samples to keep.
 func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->PointFrames fail
 {
-    const Feature = "UsdGeomPointBased.points.timeSamples"
+    const Feature = AnimatedPointsFeature
     var result: #returntype
     let element  = ref builder.stage.prims[prim]
     let property = element.property("points")
@@ -37,7 +42,7 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->
         return result
     }
 
-    for name in ["faceVertexCounts", "faceVertexIndices"]
+    for name in ["faceVertexCounts", "faceVertexIndices", "surfaceFaceVertexIndices", "tetVertexIndices", "curveVertexCounts", "uKnots", "vKnots"]
     {
         if let faces = element.property(name) where faces.sampleCount() > 1
         {
@@ -100,6 +105,34 @@ func readFrames(builder: *SceneBuilder, prim: u32, points: [..] const Vector3)->
     for target, key in targets where target != 0
     {
         result.clip.values[key * result.codes.count + target - 1] = 1
+    }
+
+    return result
+}
+
+// Reads the frames of `prim`, of which each target takes `vertexCount` vertices.
+func readFramesOf(builder: *SceneBuilder, prim: u32, points: [..] const Vector3, vertexCount: u64)->PointFrames fail
+{
+    let result = try readFrames(builder, prim, points)
+    if result.codes.count > MaxTargetVertices / Math.max(vertexCount, 1_u64)
+    {
+        builder.ignore(AnimatedPointsFeature)
+        return {}
+    }
+
+    return result
+}
+
+// Returns the target that brings a primitive from `positions` and `normals` to those of `goal`,
+// which has the same vertices.
+func targetTo(positions, normals, goalPositions, goalNormals: [..] const Vector3)->MorphTarget
+{
+    Swag.assert(goalPositions.count == positions.count and goalNormals.count == normals.count)
+    var result: #returntype
+    for position, vertex in positions
+    {
+        result.positions.add(goalPositions[vertex] - position)
+        result.normals.add(goalNormals[vertex] - normals[vertex])
     }
 
     return result

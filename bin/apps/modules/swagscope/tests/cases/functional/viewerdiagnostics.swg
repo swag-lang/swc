@@ -162,15 +162,17 @@ private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind,
     requireSlideDiagnostic(damaged, "odp", .InvalidContent, detail)
 }
 
-// The explicit Draw page budget is reported separately from malformed content.
+// The shape budget of a Draw page is reported separately from malformed content.
 #test
 {
     var pages: StrConv.StringBuilder
-    for 201
+    pages.appendString("<draw:page>")
+    for 2049
     {
-        pages.appendString("<draw:page></draw:page>")
+        pages.appendString("<draw:rect svg:x='0in' svg:y='0in' svg:width='1in' svg:height='1in'/>")
     }
 
+    pages.appendString("</draw:page>")
     let oversized = odgTestPackage(pages.moveToString(), rawPages: true)
     let detail    = String.from(Odg.texts().err_TooLarge)
     defer discard catch File.delete(oversized)

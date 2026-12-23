@@ -17,6 +17,60 @@ public enum ImageFrameKind
     Variant       // An alternative image, such as an icon size.
     Layer         // A document layer.
     Texture       // A texture level, array layer, cube face, or depth slice.
+    Mask          // The grayscale mask of the document layer with the same layer index.
+}
+
+// How a document layer combines with the layers below it.
+public enum ImageLayerBlend
+{
+    Normal
+    PassThrough     // A group whose layers blend with the picture below the group.
+    Dissolve
+    Darken
+    Multiply
+    ColorBurn
+    LinearBurn
+    DarkerColor
+    Lighten
+    Screen
+    ColorDodge
+    LinearDodge
+    LighterColor
+    Overlay
+    SoftLight
+    HardLight
+    VividLight
+    LinearLight
+    PinLight
+    HardMix
+    Difference
+    Exclusion
+    Subtract
+    Divide
+    Hue
+    Saturation
+    Color
+    Luminosity
+    Unknown     // The document names a mode that is not listed here.
+}
+
+// Describes how a document shows one of its layers. Decoded layers and masks keep their stored samples.
+public struct ImageLayerState
+{
+    public
+    {
+        opacity:        f32 = 1     // Opacity of the whole layer, from zero to one.
+        fillOpacity:    f32 = 1     // Opacity of the pixels without the layer's effects, from zero to one.
+        blend:          ImageLayerBlend
+        isHidden:       bool        // The layer itself is hidden. A visible layer can still be in a hidden group.
+        isClipped:      bool        // The layer shows only over the first layer below it that is not clipped.
+        hasEffects:     bool        // The document stores effects, such as shadows, that decoding does not apply.
+        isMaskDisabled: bool        // The document stores a mask and does not apply it.
+        isMaskInverted: bool        // The mask hides the pixels where it is white.
+        isMaskJoined:   bool        // The mask includes the vector mask of the layer.
+        isMaskAdjusted: bool        // The document fades or softens the mask, which decoding does not apply.
+        maskOutside:    f32 = 1     // Value of the mask outside its rectangle, from zero to one.
+    }
 }
 
 // Canvas operation performed after an animation frame's duration expires.
@@ -70,6 +124,7 @@ public struct ImageFrameInfo
         face:            u32                      // Cube face in +X, -X, +Y, -Y, +Z, -Z order.
         depthSlice:      u32                      // Zero-based slice at this mip level.
         name:            String                   // Optional owned page, layer, or part name.
+        layerState:      ImageLayerState          // Opacity, blending and mask rules of a Layer or Mask frame.
     }
 }
 

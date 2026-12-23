@@ -155,3 +155,100 @@ private func samplerChunk(loops: [..] const u32)->Array!{u8}
     Swag.require(plain.markers.isEmpty() and plain.loops.isEmpty())
     requireError(try SoundMarkers.read(audioGetTestFixturePath("mp3-stereo-44100.mp3")), Errors.UnsupportedFormatError)
 }
+
+private func addCafChunk(bytes: *Array!{u8}, kind: string, content: [..] const u8)
+{
+    bytes.add(cast([..] const u8, kind))
+    addNumber(bytes, content.count, 8, true)
+    bytes.add(content)
+}
+
+private func addCafMarker(bytes: *Array!{u8}, kind: string, position: f64, id: u32)
+{
+    bytes.add(cast([..] const u8, kind))
+    addNumber(bytes, cast #bit(u64, position), 8, true)
+    addNumber(bytes, id, 4, true)
+    addNumber(bytes, 0, 8, true)     // SMPTE time.
+    addNumber(bytes, 0, 4, true)     // Channel.
+}
+
+private func readCafMarkers(chunks: [..] const u8)->SoundMarkers fail
+{
+    var bytes: Array!{u8}
+    bytes.add(cast([..] const u8, "caff"))
+    bytes.add([0_u8, 1, 0, 0])
+    bytes.add(chunks)
+    let path = audioRunTempPath("markers", "caf")
+    expect File.writeAllBytes(path, bytes.toSlice())
+    defer discard catch File.delete(path)
+    return try SoundMarkers.read(path)
+}
+
+// Core Audio markers take their names from a table that can come first. Regions are ranges or loops, and a pair
+// of markers can state a loop too.
+#test
+{
+    var chunks, names, marks, regions: Array!{u8}
+    addNumber(ref names, 2, 4, true)
+    addNumber(ref names, 4, 4, true)
+    addNumber(ref names, 6, 8, true)
+    addNumber(ref names, 5, 4, true)
+    addNumber(ref names, 900, 8, true)     // Past the end of the texts.
+    names.add(cast([..] const u8, "Verse"))
+    names.add(0)
+    names.add(cast([..] const u8, "Refrain"))
+    names.add(0)
+    addCafChunk(ref chunks, "strg", names.toSlice())
+
+    addNumber(ref marks, 0, 4, true)
+    addNumber(ref marks, 4, 4, true)
+    addCafMarker(ref marks, "indx", 100, 4)
+    addCafMarker(ref marks, "rlbg", 120, 8)
+    addCafMarker(ref marks, "rlen", 140, 9)
+    addCafMarker(ref marks, "tbeg", 150.5, 5)
+    addCafChunk(ref chunks, "mark", marks.toSlice())
+
+    addNumber(ref regions, 0, 4, true)
+    addNumber(ref regions, 4, 4, true)
+    for flags, index in [0_u32, 3, 5, 7]
+    {
+        addNumber(ref regions, 4 + index, 4, true)
+        addNumber(ref regions, flags, 4, true)
+        addNumber(ref regions, 2, 4, true)
+        addCafMarker(ref regions, "rend", cast(f64, 20 + index), 1)
+        addCafMarker(ref regions, "rbeg", 10, 2)
+    }
+
+    addCafChunk(ref chunks, "regn", regions.toSlice())
+    let result = expect readCafMarkers(chunks.toSlice())
+    Swag.require(result.markers.count == 3 and result.loops.count == 4)
+    Swag.require(result.markers[0].id == 4 and
+                 result.markers[0].position == 100 and
+                 result.markers[0].label == "Refrain")
+    Swag.require(result.markers[1].id == 5 and
+                 result.markers[1].position == 150 and
+                 result.markers[1].label.isEmpty())
+    Swag.require(result.markers[2].position == 10 and
+                 result.markers[2].frameCount == 10 and
+                 result.markers[2].label.isEmpty())
+    Swag.require(result.loops[0].id == 8 and
+                 result.loops[0].start == 120 and
+                 result.loops[0].end == 140 and
+                 result.loops[0].isRelease)
+    const Modes: [3] SoundLoopMode = [.Forward, .Backward, .Alternating]
+    for mode, index in Modes
+    {
+        let loop = ref result.loops[index + 1]
+        Swag.require(loop.start == 10 and loop.end == 21 + index and loop.mode == mode and not loop.isRelease)
+    }
+
+    marks[7] = 5
+    var broken: Array!{u8}
+    addCafChunk(ref broken, "mark", marks.toSlice())
+    requireError(try readCafMarkers(broken.toSlice()), Errors.InvalidFormatError, "Core Audio marker chunk is truncated")
+    marks[7]     = 4
+    marks[8 + 4] = 0xC0     // A negative position.
+    broken.clear()
+    addCafChunk(ref broken, "mark", marks.toSlice())
+    requireError(try readCafMarkers(broken.toSlice()), Errors.InvalidFormatError, "Core Audio marker has an invalid position")
+}

@@ -39,7 +39,149 @@ struct CueRow
     visible:  bool
     wordsTop: f32
     natural:  f32 = Swag.F32.Max     // Width its widest line takes unbroken, once measured.
-    lines:    Array!{CueLine}
+    lines:    Array!{CueLine}        // Empty until the row is settled.
+    settled:  bool     // Whether `lines` and `height` hold for the current width.
+}
+
+// What the words of a cue take before any wrapping, judged from the advances of their characters.
+struct CueEstimate
+{
+    paragraphs: u64     // Lines the cue itself breaks.
+    widest:     f32     // Width of the widest of them.
+}
+
+// The advance each ASCII character of the words takes on its own, without kerning.
+struct WordAdvances
+{
+    letters: [128] f32
+}
+
+impl WordAdvances
+{
+    mtd read(font: *Font)
+    {
+        for value in 0x20_u8 until 0x7F_u8
+        {
+            let letter = [value]
+            .letters[value] = Painter.measureString(cast(string, letter[until 1]), font).width
+        }
+    }
+
+    // A character outside ASCII counts as an average letter, or as a full square from the CJK
+    // blocks on.
+    mtd const of(lead: u8)->f32
+    {
+        if lead < 0x80
+        {
+            return .letters[lead]
+        }
+
+        return lead < 0xC0 ? 0 : lead < 0xE3 ? .letters['n'_u8] : .letters['W'_u8]
+    }
+
+    mtd const estimate(words: string)->CueEstimate
+    {
+        var result = CueEstimate{paragraphs: 1}
+        var line: f32
+        for value in words
+        {
+            if value == '\n'
+            {
+                result.paragraphs += 1
+                result.widest     = Math.max(result.widest, line)
+                line = 0
+            }
+            else
+            {
+                line += .of(value)
+            }
+        }
+
+        result.widest = Math.max(result.widest, line)
+        return result
+    }
+
+    // Judges how many lines `words` take at `width`, breaking greedily as the list does.
+    mtd const countLines(words: string, width: f32)->u64
+    {
+        var result = 1_u64
+        var line: f32     // The current line up to this character.
+        var word: f32     // What of it follows the last space.
+        for value in words
+        {
+            if value == '\n'
+            {
+                result += 1
+                line   = 0
+                word   = 0
+                continue
+            }
+
+            let advance = .of(value)
+            line += advance
+            if value == ' '
+            {
+                word = 0
+                continue
+            }
+
+            word += advance
+            if line > width and word < line
+            {
+                result += 1
+                line   = word
+            }
+        }
+
+        return result
+    }
+}
+
+// A subtitle file read on a worker, owned until the panel is destroyed.
+#[Swag.NoCopy]
+struct LoadedTrack
+{
+    #[Swag.Owns]
+    track:         maybe *Subtitle.Track
+    overlapGroups: Array!{CueOverlapGroup}
+    estimates:     Array!{CueEstimate}     // One for each cue of a track too long to be measured.
+}
+
+impl LoadedTrack
+{
+    func load(fileName: string, advances: *const WordAdvances)->LoadedTrack fail
+    {
+        var result: #returntype
+        let track = try Subtitle.Track.loadOwned(fileName, withWebVttSource: true)
+        result.track         = track
+        result.overlapGroups = collectCueOverlapGroups(track)
+        result.estimate(advances)
+        return #move result
+    }
+
+    mtd estimate(advances: *const WordAdvances)
+    {
+        let track = unwrap .track
+        .estimates.clear()
+        if track.cueCount() <= CueSheet.MeasuredCues
+        {
+            return
+        }
+
+        .estimates.reserve(track.cueCount())
+        for index in track.cueCount()
+        {
+            .estimates.add(advances.estimate(track.cueContent(index)))
+        }
+    }
+
+    mtd opDrop()
+    {
+        if .track
+        {
+            Subtitle.Track.destroy(.track)
+        }
+    }
 }
 
 // The search occurrence the list shows, in the words of one cue.
@@ -129,7 +271,9 @@ private const RegexCueBatch         = 32_u64
 The cues of a subtitle file as a reading list, after `scope.subtitle`.
 
 The transcript begins with its numbered and timed cues. Words wrap inside the reading column. The current cue stands on the selection ground. The list scrolls under the
-strip; only the rows in view are set.
+strip; only the rows in view are set. In a long track the words of the other rows are not measured
+either: their height is judged from the advances of their characters, and settled as they come
+into view.
 */
 struct CueSheet
 {
@@ -141,21 +285,24 @@ struct CueSheet
     wordEnds:    Array!{u64}     // Where the paragraph being wrapped may be measured.
     layoutWidth: f32
     wordsOrigin: Math.Point
+    advances:    WordAdvances     // Read by the worker while the track loads.
+    otherFont:   bool             // Whether the font changed since the advances were read.
 }
 
 impl CueSheet
 {
-    const ColumnWidth  = 800_f32     // Width of the reading column.
-    const Gutter       = 32_f32      // Least air between the column and an edge of the window.
-    const RowPadding   = 16_f32      // Air above and below the words of a row.
-    const NumberX      = 16_f32      // Where the number of a cue starts, in the column.
-    const TimesX       = 64_f32      // Where its time range starts.
-    const WordsX       = 274_f32     // Where its words start.
-    const WordsRight   = 24_f32      // Air the words keep before the end of the column.
-    const WordsSize    = 15_u32      // Size of the words.
-    const WordsLeading = 24_f32      // Height of one line of words.
-    const TimesHeight  = 32_f32      // Height of the two lines of a time range.
-    const BottomRoom   = 120_f32     // Room kept under the last row for the rhythm and the readings.
+    const ColumnWidth  = 800_f32       // Width of the reading column.
+    const Gutter       = 32_f32        // Least air between the column and an edge of the window.
+    const RowPadding   = 16_f32        // Air above and below the words of a row.
+    const NumberX      = 16_f32        // Where the number of a cue starts, in the column.
+    const TimesX       = 64_f32        // Where its time range starts.
+    const WordsX       = 274_f32       // Where its words start.
+    const WordsRight   = 24_f32        // Air the words keep before the end of the column.
+    const WordsSize    = 15_u32        // Size of the words.
+    const WordsLeading = 24_f32        // Height of one line of words.
+    const TimesHeight  = 32_f32        // Height of the two lines of a time range.
+    const BottomRoom   = 120_f32       // Room kept under the last row for the rhythm and the readings.
+    const MeasuredCues = 1_000_u64     // The longest track whose every row is measured at once.
 
     mtd wordsFont()->*Font => .theme().createDefaultFont(WordsSize)
     mtd monoFont()->*Font  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
@@ -299,7 +446,41 @@ impl CueSheet
         return natural
     }
 
-    // Measures every row at the width of the view, and tells the scroll window how tall the list is.
+    // Returns the width the words of the list have at the current width of the view.
+    private mtd wordsWidth()->f32 => Math.max(1, .column().width - .wordsOrigin.x - WordsRight)
+
+    // Gives row `index` the lines its words take, and moves the rows after it when it was judged wrong.
+    mtd settle(index: u64)
+    {
+        let row = ref .rows[index]
+        if row.settled or not row.visible
+        {
+            return
+        }
+
+        .wrapCue(index, .wordsWidth(), row)
+        row.settled = true
+        let height = rowHeight(row, row.lines.count)
+        let moved  = height - row.height
+        if moved == 0
+        {
+            return
+        }
+
+        row.height = height
+        for after in index + 1 until .rows.count
+        {
+            .rows[after].top += moved
+        }
+
+        let last = ref .rows[.rows.count - 1]
+        .panel.scroll.setScrollSize(0, last.top + last.height + BottomRoom)
+    }
+
+    private func rowHeight(row: *const CueRow, lines: u64)->f32 =>
+        Math.max(TimesHeight, row.wordsTop + cast(f32, lines) * WordsLeading) + 2 * RowPadding
+
+    // Places every row at the width of the view, and tells the scroll window how tall the list is.
     mtd relayout()
     {
         // The scroll window lays its view out as soon as it makes it, before the list is joined to its panel.
@@ -322,14 +503,23 @@ impl CueSheet
         .wordsOrigin = column.width < timeRight + 136 ?
                        Math.Point{NumberX, TimesHeight + RowPadding} :
                        Math.Point{Math.max(timeRight, Math.min(column.width * 0.34, WordsX)), 0}
-        let words = Math.max(1, column.width - .wordsOrigin.x - WordsRight)
+        let words = .wordsWidth()
         .layoutWidth = .clientRect().width
         var y     = .panel.stripInset() + .themeMetrics().floating_Inset
         let track = unwrap .panel.track
         .rows.resize(track.cueCount())
+        let measured = .rows.count <= MeasuredCues
+        if not measured and .otherFont
+        {
+            .otherFont = false
+            .advances.read(.wordsFont())
+            .panel.loaded.estimate(ref .advances)
+        }
+
         for ref row, index in .rows
         {
             row.top     = y
+            row.settled = false
             row.visible = .panel.matchesDuration(index)
             if not row.visible
             {
@@ -338,9 +528,22 @@ impl CueSheet
                 continue
             }
 
-            .wrapCue(index, words, row)
             row.wordsTop = .wordsOrigin.y + (track.cueVoiceCount(index) != 0 ? WordsLeading : 0)
-            row.height   = Math.max(TimesHeight, row.wordsTop + cast(f32, row.lines.count) * WordsLeading) + 2 * RowPadding
+            if measured
+            {
+                .wrapCue(index, words, row)
+                row.settled = true
+                row.height  = rowHeight(row, row.lines.count)
+            }
+            else
+            {
+                let estimate = ref .panel.loaded.estimates[index]
+                row.lines.clear()
+                row.height = rowHeight(row,
+                                       estimate.widest <= words ? estimate.paragraphs :
+                                       .advances.countLines(track.cueContent(index), words))
+            }
+
             y += row.height
         }
 
@@ -378,6 +581,17 @@ impl CueSheet
             return
         }
 
+        // The rows that will stand above it in the view settle first, so that none moves it later.
+        var above = .clientRect().height
+        var first = index
+        .settle(index)
+        while first and above > 0
+        {
+            first -= 1
+            .settle(first)
+            above -= .rows[first].height
+        }
+
         let row    = ref .rows[index]
         let top    = .scrollPos.y + .panel.stripInset()
         let bottom = .scrollPos.y + .clientRect().height - BottomRoom
@@ -400,6 +614,7 @@ impl CueSheet
             return result
         }
 
+        .settle(match.cue)
         let font   = .wordsFont()
         let column = .column()
         let words  = .panel.track!.cueContent(match.cue)
@@ -506,6 +721,7 @@ impl IWnd for CueSheet
 
             if .rows[index].visible
             {
+                .settle(index)
                 .paintRow(painter, index)
             }
         }
@@ -518,6 +734,11 @@ impl IWnd for CueSheet
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
+        if evt.kind == .ThemeChanged
+        {
+            .otherFont = true
+        }
+
         if evt.kind == .ThemeChanged and .rows.count
         {
             // The font may have changed with it.
@@ -672,7 +893,7 @@ impl IWnd for CueRhythm
         }
 
         // Accent strips group cue intervals that overlap, including connected chains of overlaps.
-        for ref group in panel.overlapGroups
+        for ref group in panel.loaded.overlapGroups
         {
             if group.end <= start or group.start >= start + Span
             {
@@ -731,14 +952,16 @@ struct Panel
         timeButton: *IconButton
     }
 
-    track:              maybe *Subtitle.Track
+    load:               Viewer.BackgroundLoad!{LoadedTrack}
+    loaded:             LoadedTrack
+    emptyTrack:         Subtitle.Track            // Stands for the file until its worker has read it.
+    track:              maybe *Subtitle.Track     // Borrowed from `loaded` or `emptyTrack`.
     fileName:           String
     services:           Viewer.HostServices
     currentCue:         u64 = Swag.U64.Max
     selectionAnchor:    u64 = Swag.U64.Max
     duration:           f64
     minimumCueDuration: f64
-    overlapGroups:      Array!{CueOverlapGroup}
     match:              CueMatch
     regex:              CueRegexSearch
 }
@@ -761,20 +984,41 @@ impl IWnd for Panel
         .wnd.IWnd.onNotifyEvent(evt)
     }
 
+    mtd impl onTaskEvent(evt: *TaskEvent)
+    {
+        if not .load.claim(evt)
+        {
+            evt.accepted = false
+            return
+        }
+
+        let failure = .load.finishDiagnostic(ref .loaded)
+        if failure.kind != .None
+        {
+            .services.failed(me, ref failure)
+            return
+        }
+
+        .track    = .loaded.track
+        .duration = .track!.durationInSeconds()
+        .sheet.relayout()
+        .rhythm.invalidate()
+        .refreshReadings()
+        .services.loadingChanged(me)
+        .services.informationChanged(me)
+    }
+
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .regex = {}
-        if .track
-        {
-            Subtitle.Track.destroy(.track)
-        }
-
         .track = null
     }
 }
 
 impl Panel
 {
+    mtd retire()->bool => .load.retire()
+
     // The transcript starts with its cues. The reading line identifies the selection, format and active filter.
     mtd identity()->String
     {
@@ -831,6 +1075,11 @@ impl Panel
     // spelled as every clock of Swag Scope spells one.
     mtd refreshReadings()
     {
+        if .load.isPending()
+        {
+            return
+        }
+
         .services.showDetails(me, .identity())
         let time = .currentCue == Swag.U64.Max ? Viewer.durationText(.duration) : Viewer.timeText(.track!.cueStartTime(.currentCue))
         .timeButton.setQuietText(time)
@@ -1225,13 +1474,27 @@ impl Panel
         }
     }
 
-    mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
+    // Adds the matches of the cues from `progress` on, for as long as a frame allows. Returns whether
+    // the last cue was reached.
+    mtd collectMatches(text: string, options: Viewer.SearchOptions, progress: *u64, result: *Array!{Viewer.SearchMatch})->bool
     {
-        var matcher = catch Viewer.createNameMatcher(text, options) { return; }
-        for index in .track!.cueCount()
+        const CueBatch     = 512_u64
+        const Microseconds = 8_000_u64
+        var matcher = catch Viewer.createNameMatcher(text, options) { return true; }
+        let count   = .track!.cueCount()
+        let start   = Time.monotonicMicroseconds()
+        while deref progress < count and Time.monotonicMicroseconds() - start < Microseconds
         {
-            Viewer.collectTextMatches(.track.cueContent(index), ref matcher, index, 0, 0, result)
+            let end = Math.min(count, deref progress + CueBatch)
+            for index in deref progress until end
+            {
+                Viewer.collectTextMatches(.track.cueContent(index), ref matcher, index, 0, 0, result)
+            }
+
+            deref progress = end
         }
+
+        return deref progress == count
     }
 
     // The track already owns decoded cue text. Search a bounded batch per host callback and
@@ -1636,17 +1899,15 @@ impl Panel
     }
 
     // Builds the reading list, the rhythm under it, and the time at the foot that asks for a time
-    // to reach. Fails when the track cannot be loaded.
-    func create(host: Viewer.Host)->*Panel fail
+    // to reach. The file is read on a worker.
+    func create(host: Viewer.Host)->*Panel
     {
         with let result = Wnd.create!{Panel}(host.contentParent(), "scope.subtitle")
         {
             .backgroundStyle = .View
-            .track           = try Subtitle.Track.loadOwned(host.fileName(), withWebVttSource: true)
+            .track           = ref .emptyTrack
             .fileName        = host.fileName()
             .services        = host.services()
-            .duration        = .track.durationInSeconds()
-            .overlapGroups   = collectCueOverlapGroups(.track)
         }
 
         with result.rhythm = Wnd.create!{CueRhythm}(result, {0, 0, 0, CueRhythm.Height})
@@ -1682,9 +1943,9 @@ impl Panel
             .sigPressed += func|view = result|(_) { view.sendCommandEvent("scope.subtitle.goToTime") }
         }
 
-        result.timeButton.setQuietText(Viewer.durationText(result.duration))
         result.applyLayout()
-        result.sheet.relayout()
+        result.sheet.advances.read(result.sheet.wordsFont())
+        result.load.start(func|view = result|()->LoadedTrack fail => try LoadedTrack.load(view.fileName, ref view.sheet.advances), result)
         return result
     }
 }
@@ -1745,34 +2006,34 @@ impl Panel
 
 func createViewer(host: Viewer.Host)
 {
-    catch
+    let view = Panel.create(host)
+    host.attachView(view)
+    host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
+
+    with var search: Viewer.SearchApi
     {
-        let view = try Panel.create(host)
-        host.attachView(view)
-        host.setDetails(view.identity())
-        host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
-
-        var search = Viewer.searchApi(view)
-        search.collectMatches = func|view|(query, options, progress, matches)->bool
-        {
-            if options.regularExpression
-            {
-                return view.collectRegexMatches(query, options, progress, matches)
-            }
-
-            view.collectMatches(query, options, matches)
-            return true
-        }
-
-        search.reportRegexSearch = func|view|()->Viewer.RegexSearchReport
-        {
-            return view.regexReport()
-        }
-
-        host.setSearch(search)
-        host.setLensSource(func|view|(entries) { view.describeLens(entries) })
-    } as e
-    {
-        host.reject(Viewer.failureText(e))
+        .revealMatch       = func|view|(match, text)->bool => view.revealMatch(match, text)
+        .matchBounds       = func|view|(_, bounds)->bool => view.searchBounds(bounds)
+        .clear             = func|view|() { view.clearSearch() }
+        .reportRegexSearch = func|view|()->Viewer.RegexSearchReport => view.regexReport()
     }
+
+    search.collectMatches = func|view|(query, options, progress, matches)->bool
+    {
+        if view.load.isPending()
+        {
+            return false
+        }
+
+        if options.regularExpression
+        {
+            return view.collectRegexMatches(query, options, progress, matches)
+        }
+
+        return view.collectMatches(query, options, progress, matches)
+    }
+
+    host.setSearch(search)
+    host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+    host.setLifecycle(Viewer.loadLifecycle(view))
 }

@@ -21,6 +21,7 @@ using Core, Pixel, Gui, Viewers
     var session = openTestViewer(Captions.viewerPlugin(), ref host.root, file, infoParent: ref host.root)
     Swag.require(session.view != null and session.collectMatches != null and session.revealMatch != null)
     let view = assume cast(*Captions.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.track!.cueCount() == 12_000)
     view.dockStyle = .Center
     host.root.applyLayout()
@@ -33,4 +34,37 @@ using Core, Pixel, Gui, Viewers
     Swag.require(view.currentCue == 11_999)
     var image = host.render(ref host.root)
     Swag.require(image.isValid())
+
+    // Only the rows brought into view had their words measured.
+    func settledRows(sheet: *Captions.CueSheet)->u64
+    {
+        var count: u64
+        for ref row in sheet.rows where row.settled
+        {
+            count += 1
+        }
+
+        return count
+    }
+
+    Swag.require(view.sheet.rows[11_999].settled and settledRows(view.sheet) < 100)
+    let last = ref view.sheet.rows[11_999]
+    Swag.require(view.scroll.scrollSize.y == last.top + last.height + Captions.CueSheet.BottomRoom)
+
+    // A narrow view wraps the words, and the rows judged from their characters take the same place
+    // as rows that were measured.
+    var judged = last.top
+    for width in [420_f32, 300]
+    {
+        host.root.resize(width, 520)
+        host.root.applyLayout()
+        discard host.render(ref host.root)
+        judged = last.top
+        for index in 12_000
+        {
+            view.sheet.settle(index)
+        }
+
+        Swag.require(Math.abs(last.top - judged) <= judged * 0.02, Format.toString("% judged %", last.top, judged))
+    }
 }

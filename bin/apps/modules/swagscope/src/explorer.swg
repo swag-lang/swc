@@ -253,6 +253,7 @@ struct Explorer
     listingMatchesRequest: bool                  = true     // The current rows belong to the requested location.
     load:                  ExplorerListingLoad
     details:               ExplorerListingDetails
+    replaced:              ExplorerReplacedListing
     search:                ExplorerSearch
     late loadingSpinner:   *Spinner
     loadingTimer:          maybe *Timer
@@ -273,7 +274,8 @@ struct Explorer
     generation:            u64
     selectedFiles:         ExplorerSelection
     selected:              u64                   = Swag.U64.Max
-    visibleFiles:          Array!{String}
+    readerFiles:           Array!{String}     // What [[visibleFiles]] returns, once something asks.
+    readerFilesDirty:      bool
     pendingOpen:           u64                   = Swag.U64.Max
     pendingOpenAction:     maybe WndId
     temporaryFiles:        Array!{ExplorerTemporary}
@@ -2689,7 +2691,8 @@ impl Explorer
             .clearTextures()
         }
 
-        .entries = #move .listing.entries
+        swap(ref .entries, ref .listing.entries)
+        .replaced.release(ref .listing.entries)
         .dropSearch()
         if .wantsSearchBelow()
         {
@@ -3308,12 +3311,7 @@ impl Explorer
             }
         }
 
-        .visibleFiles.clear()
-        for index in .shown where .isReaderEntry(index)
-        {
-            .visibleFiles.add(.readerEntryPath(index))
-        }
-
+        .readerFilesDirty = true
         .grid.refreshLayout()
         .refreshQuietMenus()
         .prioritizeVisible()
@@ -3539,8 +3537,8 @@ impl Explorer
                 continue
             }
 
-            var pluginIndex: u64
-            if .window.index.namePlugin(entry.viewerFileName(), ref pluginIndex)
+            let pluginIndex = entry.readName(ref .window.index).plugin
+            if pluginIndex != Swag.U64.Max
             {
                 let plugin = ref .window.index.plugins[pluginIndex]
                 if plugin.thumbnail and (plugin.key == "image" or plugin.key == "video" or plugin.key == "model")
@@ -4030,6 +4028,23 @@ impl Explorer
         return not entry.directory and not entry.archiveLink and not .listing.archive.isDebian()
     }
 
+    // Returns the path of every file on show that a viewer can open, in the order of the page. A
+    // wide folder is listed often and stepped through rarely, so the paths are written on demand.
+    mtd visibleFiles()->*const Array!{String}
+    {
+        if .readerFilesDirty
+        {
+            .readerFilesDirty = false
+            .readerFiles.clear()
+            for index in .shown where .isReaderEntry(index)
+            {
+                .readerFiles.add(.readerEntryPath(index))
+            }
+        }
+
+        return ref .readerFiles
+    }
+
     mtd const readerEntryPath(index: u64)->String
     {
         let path = .entries[index].path
@@ -4057,7 +4072,7 @@ impl Explorer
     mtd openArchiveReader(index: u64, fileStep = false, playback = false, autoplayScene = false)
     {
         .selected = index
-        .window.explorerFiles = .visibleFiles
+        .window.explorerFiles = deref .visibleFiles()
         .window.queueArchiveMember(.readerEntryPath(index), .entries[index].archiveIndex, fileStep, playback, autoplayScene)
         .window.pendingDocumentItem = .listing.showsContents()
         .pendingOpen       = index
@@ -4108,7 +4123,7 @@ impl Explorer
         }
         else if not (.window.workspace?.openLinkedExplorerFile(.window, entry.path) orelse false)
         {
-            .window.explorerFiles = .visibleFiles
+            .window.explorerFiles = deref .visibleFiles()
             .window.queueFile(entry.path, keepSequence: true, restoreResume: true)
         }
     }
@@ -4633,6 +4648,8 @@ impl IWnd for Explorer
             }
 
             .failure.hide()
+            .replaced.wait()
+            .replaced.archive = #move .listing.archive
             .listing = #move listing
             Viewers.Archive.releaseModelScene(keptPath: .listing.path)
             if not .listing.isArchive and archiveColumnOnly(.sortColumn)
@@ -4891,6 +4908,7 @@ impl IWnd for Explorer
 
         .cancelForRetirement()
         .load.wait()
+        .replaced.wait()
         .details.wait()
         .search.traversal.wait()
         .extraction.wait()
@@ -5561,7 +5579,10 @@ impl ExplorerGrid
 
         let kind = entry.previewReader.isEmpty() ? .explorer.window.index.plugins[index].key.toString() :
                    entry.previewReader.toString()
-        if kind == "image" and (Path.hasExtension(entry.viewerFileName(), ".ico") or Path.hasExtension(entry.viewerFileName(), ".cur"))
+        if kind == "image" and
+           (Path.hasExtension(entry.viewerFileName(), ".ico") or
+            Path.hasExtension(entry.viewerFileName(), ".icns") or
+            Path.hasExtension(entry.viewerFileName(), ".cur"))
         {
             return .Icon
         }

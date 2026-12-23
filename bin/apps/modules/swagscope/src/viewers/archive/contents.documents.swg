@@ -343,10 +343,11 @@ func collectNotebook(path: string, collector: *ContentsCollector) fail
     }
 }
 
-private const MediaTypes: [12] ContentsLabel = [
+private const MediaTypes: [13] ContentsLabel = [
     {"image/svg+xml",            ".svg"},
     {"image/x-icon",             ".ico"},
     {"image/vnd.microsoft.icon", ".ico"},
+    {"image/icns",               ".icns"},
     {"image/avif",               ".avif"},
     {"text/css",                 ".css"},
     {"text/html",                ".html"},

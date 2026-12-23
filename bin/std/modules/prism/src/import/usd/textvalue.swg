@@ -164,8 +164,7 @@ private func readInteger(scanner: *TextScanner, minimum: s64, maximum: u64)->u64
         magnitude  = isOverflow ? 0 : cast(u64, number)
     }
 
-    // The magnitude of the smallest number is one more than its complement.
-    let limit = isNegative ? (minimum < 0 ? cast(u64, -(minimum + 1)) + 1 : 0_u64) : maximum
+    let limit = isNegative ? (minimum < 0 ? Math.magnitude(minimum) : 0_u64) : maximum
     if isOverflow or magnitude > limit
     {
         fail scanner.error("the integer % is out of range", scanner.text[start until scanner.offset])

@@ -428,7 +428,7 @@ impl HevcStream
     {
         let epoch = AnnexPictureSet.countAt(.annexSets.toSlice(), sample)
         let known = Math.min(.laneSetEpoch[lane], epoch)
-        for entry in AnnexPictureSet.latestByKey(.annexSets[known until epoch])
+        for entry in AnnexPictureSet.latestByKey(.annexSets.toSlice()[known until epoch])
         {
             try source.seek(entry.offset)
             let bytes = try source.peek(entry.size)

@@ -34,6 +34,7 @@ private struct FootnoteReader
     paragraphStyle:           String
     paragraphTabs:            ParagraphFormat     // The tab stops the paragraph's style and properties declare.
     paragraphHasTab:          bool
+    defaultTabStop:           s32 = 709     // The distance between the default tab stops past the ruler, in twips.
     runStyle:                 String
     paragraphRunCss:          String
     paragraphBold:            bool
@@ -175,7 +176,7 @@ private impl FootnoteReader
         css += "margin:0 0 2pt;"
         if .paragraphHasTab
         {
-            css += .paragraphTabs.tabRuler(709)
+            css += .paragraphTabs.tabRuler(.defaultTabStop)
         }
 
         .currentHtml += " style=\""
@@ -404,11 +405,11 @@ impl FootnoteCatalog
     func parseWithStyles(source: string, styles: StyleCatalog)->FootnoteCatalog fail =>
         try FootnoteCatalog.parseWithStyles(source, styles, [])
 
-    func parseWithStyles(source: string, styles: StyleCatalog, externalRelationships: [..] const Package.ExternalRelationship)->FootnoteCatalog fail
+    func parseWithStyles(source: string, styles: StyleCatalog, externalRelationships: [..] const Package.ExternalRelationship, defaultTabStop = 709_s32)->FootnoteCatalog fail
     {
         var scan    = Package.Scanner.create(source)
         var token: Package.Token
-        var reader  = FootnoteReader{styles, externalRelationships}
+        var reader  = FootnoteReader{styles: styles, externalRelationships: externalRelationships, defaultTabStop: defaultTabStop}
         var sawRoot = false
 
         while scan.next(ref token)

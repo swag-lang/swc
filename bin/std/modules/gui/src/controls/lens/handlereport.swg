@@ -86,14 +86,3 @@ impl HandleReport
         return result
     }
 }
-
-private func lastSegment(name: string)->string
-{
-    var at = name.count
-    while at > 0 and name[at - 1] != '.'
-    {
-        at -= 1
-    }
-
-    return name[at to]
-}

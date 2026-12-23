@@ -12,6 +12,19 @@
 
 using Swag, Core, Core.Errors
 
+private func buildGrayTable()->[768] u8
+{
+    var result: #returntype
+    for index in 768
+    {
+        result[index] = cast(u8, index / 3)
+    }
+
+    return result
+}
+
+private const GrayTable = #run buildGrayTable()
+
 impl Decoder
 {
     func interlacedLineIndex(height, encodedRow: s32)->s32
@@ -47,21 +60,20 @@ impl Decoder
     mtd readImage()->IndexedFrame fail
     {
         var result: #returntype
-        result.x = try .readU16()
-        result.y = try .readU16()
-        if result.x >= .width or result.y >= .height
+        result.x            = try .readU16()
+        result.y            = try .readU16()
+        result.storedWidth  = try .readU16()
+        result.storedHeight = try .readU16()
+        if not result.storedWidth or not result.storedHeight
         {
-            fail InvalidFormatError{"invalid frame size"}
+            fail InvalidFormatError{"GIF frame has an empty rectangle"}
         }
 
-        result.width  = try .readU16()
-        result.height = try .readU16()
-        if not result.width or
-           not result.height or
-           result.width > .width - result.x or
-           result.height > .height - result.y
+        // The canvas clips a frame that crosses its edges. One that lies entirely outside stays empty.
+        if result.x < .width and result.y < .height
         {
-            fail InvalidFormatError{"GIF frame rectangle lies outside its canvas"}
+            result.width  = Math.min(result.storedWidth, .width - result.x)
+            result.height = Math.min(result.storedHeight, .height - result.y)
         }
 
         let flags = try .readU8()
@@ -73,13 +85,14 @@ impl Decoder
             try .seek(3_u64 * cast(u64, result.palette.size))
         }
 
+        // The standard leaves the colors of a frame without a table to the decoder, and gray is the usual choice.
         if not result.palette.size
         {
-            fail InvalidFormatError{"GIF frame has no color table"}
+            result.palette = {size: 256, colors: ref GrayTable[0]}
         }
 
         result.minKeySize = try .readU8()
-        if result.minKeySize < 2 or result.minKeySize > 8
+        if result.minKeySize < 2 or result.minKeySize > 11
         {
             fail InvalidFormatError{"GIF LZW code size is invalid"}
         }
@@ -88,11 +101,12 @@ impl Decoder
         let remaining = .streamLen
         try .discardSubBlocks()
 
-        let framePixels  = cast(u64, result.width) * result.height
+        let framePixels  = cast(u64, result.storedWidth) * result.storedHeight
         let encodedBytes = remaining - .streamLen
 
         // Very small payloads favor reused prefixes. Near the worst LZW ratio, most codes are literals.
-        if encodedBytes <= framePixels * 3 / 16
+        // Codes wider than a color index only go through the reader that checks them.
+        if result.minKeySize > 8 or encodedBytes <= framePixels * 3 / 16
         {
             result.lzwMode = .CopyPrefixes
         }
@@ -102,6 +116,7 @@ impl Decoder
         }
 
         result.control = .gce
+        .hasImage      = true
         return result
     }
 
@@ -118,6 +133,12 @@ impl Decoder
 
             if sep != '!'
             {
+                // Bytes that are not a block end the animation, and the earlier frames remain usable.
+                if .hasImage
+                {
+                    return false
+                }
+
                 fail InvalidFormatError{"invalid format"}
             }
 

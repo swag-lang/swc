@@ -739,7 +739,7 @@ private func invalidValue(arguments: [..] const String, type: typeinfo)->maybe s
 }
 
 // Writes the command `name` and its argument tokens as one command line.
-private func commandLineText(name: string, arguments: [..] const String)->String
+func commandLineText(name: string, arguments: [..] const String)->String
 {
     var words: Array!{string}
     words.add(name)
@@ -773,7 +773,7 @@ private func helpText(title, description, argumentHelp: string)->String
 }
 
 // Reports whether `word` can be the stable name of a command, which has dot-separated segments.
-private func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
+func isStableName(word: string)->bool => Utf8.contains(word, '.'_u8)
 
 // The command line of the lens: `>`, the name of a command, and its argument tokens.
 impl View
@@ -1213,6 +1213,11 @@ impl View
                 .bindId        = entry.spec.name
                 .catalogTarget = entry.target
                 .disabled      = entry.disabled
+                if let type = entry.spec.argumentType where me.results.prefix == .Action
+                {
+                    .signature = ArgumentResolution.resolve([], type).hint
+                }
+
                 if entry.spec.description.count != 0 and entry.spec.description != entry.spec.title
                 {
                     .about = entry.spec.description
@@ -1429,7 +1434,7 @@ impl View
         }
 
         var id: maybe WndId = entry.commandId()
-        if not id and not entry.catalogTarget.isEmpty()
+        if not id and not entry.bindId.isEmpty()
         {
             id = entry.bindId.toString()
         }

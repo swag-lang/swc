@@ -195,3 +195,28 @@ using Core, Viewers
     Swag.require(Utf8.contains(html, "<table><tr><td><p>Following row</p></td></tr></table>"), html)
     Swag.require(document.sectionLayoutSimplified)
 }
+
+// The pages a later section fills before its own properties are read already have its size, and the former properties of
+// a tracked change are not a section.
+#test
+{
+    const Source = """
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+          <w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+            <w:sectPrChange w:id="1" w:author="A"><w:sectPr><w:pgSz w:w="6000" w:h="6000"/></w:sectPr></w:sectPrChange></w:sectPr></w:pPr><w:r><w:t>Portrait</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Wide one</w:t><w:br w:type="page"/><w:t>Wide two</w:t></w:r></w:p>
+          <w:sectPr><w:pgSz w:w="15840" w:h="12240"/></w:sectPr>
+        </w:body></w:document>"""
+    let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
+    let path = Gui.Testing.tempFilePath("scope-word-sections-", ".docx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html.toString()
+    let first    = Utf8.indexOf(html, "max-width:816.00px;")
+    let second   = Utf8.indexOf(html, "max-width:1056.00px;")
+    let third    = Utf8.indexOf(html, "max-width:1056.00px;", second + 1)
+    Swag.require(first < Utf8.indexOf(html, "Portrait"), html)
+    Swag.require(second < Utf8.indexOf(html, "Wide one") and Utf8.indexOf(html, "Wide one") < third, html)
+    Swag.require(third < Utf8.indexOf(html, "Wide two") and Utf8.indexOf(html, "Wide two") < html.count, html)
+}

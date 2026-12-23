@@ -137,3 +137,31 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/tracked-changes.docx"), true, "viewer.docx.tracked-changes.paper", 960, 900)
 }
+
+// Raised text, capitals, an underlined tab, symbols, a shared paragraph box and close contextual lines in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/layout/runs-and-paragraphs.docx"), true, "viewer.docx.runs-and-paragraphs.paper", 960, 620)
+}
+
+// Text runs around pictures at its sides and past one behind it, with a cropped and a turned picture in the line, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/layout/floating-pictures.docx"), false, "viewer.docx.floating-pictures.encre", 960, 900)
+}
+
+// A text box beside its paragraph, shapes in a line and a line with an arrow head in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/layout/shapes.docx"), true, "viewer.docx.shapes.paper", 960, 560)
+}
+
+// Commented text is tinted, darker where two comments meet, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("docx/layout/comments.docx"), false, "viewer.docx.comments.encre", 960, 420)
+}

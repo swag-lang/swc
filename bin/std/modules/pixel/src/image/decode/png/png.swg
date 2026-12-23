@@ -1,6 +1,7 @@
 //! Format: Portable Network Graphics (PNG) decoder component.
 //! Supported: Standard grayscale, true-color, indexed, grayscale-alpha, and true-color-alpha images, including Adam7 and supported metadata. Apple CgBI 8-bit BGR and BGRA stills also decode.
 //! Not supported: Unknown critical chunks and images requiring more than 2 GiB of decoded storage.
+//!                An animation whose chunks are damaged is dropped, and the default picture remains.
 //! Role: This file owns PNG chunk parsing, validation, and top-level decoding.
 //
 // @LICENCE: Zlib
@@ -86,6 +87,16 @@ private
         first: maybe [*] const u8
         last:  maybe [*] const u8
         size:  u64
+    }
+
+    // Progress through the animation chunks, whose order the format fixes.
+    struct AnimationState
+    {
+        declaredFrames: u32
+        sequence:       u64
+        frameHasData:   bool
+        currentFrame:   s32 = -1
+        payload:        maybe [..] const u8     // Data of the last fdAT chunk, sequence number included.
     }
 
     struct DecodeChunk
@@ -225,6 +236,19 @@ impl Decoder
 
     mtd readChunk(ch: ChunkHeader)->DecodeChunk fail
     {
+        var isIntact: bool
+        let result = try .readChunkUnverified(ch, ref isIntact)
+        if not isIntact
+        {
+            fail InvalidFormatError{"invalid checksum"}
+        }
+
+        return result
+    }
+
+    // Reads a chunk that the picture can do without, and reports whether its checksum holds.
+    mtd readChunkUnverified(ch: ChunkHeader, isIntact: *bool)->DecodeChunk fail
+    {
         var result: #returntype
 
         result.header = ch
@@ -251,11 +275,7 @@ impl Decoder
             fail InvalidFormatError{"PNG data ends before the chunk checksum"}
         }
 
-        if vcrc != crc
-        {
-            fail InvalidFormatError{"invalid checksum"}
-        }
-
+        deref isIntact = vcrc == crc
         return result
     }
 
@@ -366,6 +386,115 @@ impl Decoder
         }
     }
 
+    // Keeps the default picture of a file whose animation chunks contradict each other.
+    mtd dropAnimation()
+    {
+        .animation.frames.clear()
+        .frameData.clear()
+        .animation.loopCount = 1
+        .animation.isAnimationDropped = true
+    }
+
+    // Reads one animation chunk. Returns false when the file cannot be animated because of it.
+    //
+    // Every sequence number must follow the previous one, so a missing or moved chunk is noticed.
+    mtd readAnimationChunk(ch: ChunkHeader, state: *AnimationState, seenIDAT: bool)->bool fail
+    {
+        var isIntact: bool
+        let chunk = try .readChunkUnverified(ch, ref isIntact)
+        let data  = Decoder.safeDatas(chunk).buffer
+        if not isIntact
+        {
+            return false
+        }
+
+        if ch.type == .ACTL
+        {
+            if state.declaredFrames or seenIDAT or ch.length != 8
+            {
+                return false
+            }
+
+            state.declaredFrames = Math.readBigEndian!{u32}(data)
+            .animation.loopCount = Math.readBigEndian!{u32}(data + 4)
+            return state.declaredFrames != 0
+        }
+
+        if ch.length < 4 or Math.readBigEndian!{u32}(data) != state.sequence
+        {
+            return false
+        }
+
+        state.sequence += 1
+        if ch.type == .FDAT
+        {
+            if not seenIDAT or state.currentFrame < 0
+            {
+                return false
+            }
+
+            state.frameHasData = true
+            state.payload      = Decoder.safeDatas(chunk)
+            return true
+        }
+
+        if ch.length != 26 or
+           cast(u64, state.declaredFrames) <= .animation.frames.count or
+           (state.currentFrame >= 0 and not state.frameHasData)
+        {
+            return false
+        }
+
+        state.currentFrame += 1
+        state.frameHasData = false
+        try .decOptions.checkFrameCount(.animation.frames.count + 1)
+
+        let width       = Math.readBigEndian!{u32}(data + 4)
+        let height      = Math.readBigEndian!{u32}(data + 8)
+        let x           = Math.readBigEndian!{u32}(data + 12)
+        let y           = Math.readBigEndian!{u32}(data + 16)
+        let numerator   = (cast(u16, data[20]) << 8) | data[21]
+        let denominator = (cast(u16, data[22]) << 8) | data[23]
+        if not width or
+           not height or
+           width > .header.width or
+           height > .header.height or
+           x > .header.width - width or
+           y > .header.height - height or
+           data[24] > 2 or
+           data[25] > 1
+        {
+            return false
+        }
+
+        // The default picture is the first frame, so both cover the canvas.
+        if not seenIDAT and (x or y or width != .header.width or height != .header.height)
+        {
+            return false
+        }
+
+        var disposal: ImageDisposal
+        if data[24] == 2
+        {
+            disposal = state.currentFrame == 0 ? .Background : .Previous
+        }
+        else
+        {
+            disposal = data[24] == 1 ? .Background : .Keep
+        }
+
+        .animation.frames.add(ImageFrameInfo{
+            kind: .Animation,
+            width: cast(s32, width),
+            height: cast(s32, height),
+            x: cast(s32, x),
+            y: cast(s32, y),
+            durationSeconds: cast(f64, numerator) / (denominator ? denominator : 100),
+            disposal: disposal,
+            blend: data[25] ? ImageBlend.Over : .Replace})
+        return true
+    }
+
     mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1, previewFactor: u32 = 1, previewReady: maybe *bool = null)->Image fail
     {
         .stream.reset(buffer)
@@ -393,14 +522,11 @@ impl Decoder
         // was already loaded by the look-ahead; the flow analysis cannot prove it.
         var ch: ChunkHeader
 
-        var firstChunk          = true
-        var seenIEND            = false
-        var seenIDAT            = false
-        var chIsHere            = false
-        var declaredFrames: u32
-        var sequence:       u64
-        var frameHasData        = false
-        var currentFrame:   s32 = -1
+        var firstChunk = true
+        var seenIEND   = false
+        var seenIDAT   = false
+        var chIsHere   = false
+        var state: AnimationState
 
         while not seenIEND
         {
@@ -446,123 +572,41 @@ impl Decoder
                 .animation.canvasWidth  = cast(s32, .header.width)
                 .animation.canvasHeight = cast(s32, .header.height)
 
-            case .ACTL:
+            case .ACTL, .FCTL, .FDAT:
                 if .appleOptimized
                 {
                     fail UnsupportedFormatError{"CgBI animation is unsupported"}
                 }
 
-                if declaredFrames or seenIDAT or ch.length != 8
+                if .animation.isAnimationDropped
                 {
-                    fail InvalidFormatError{"PNG animation control chunk is invalid or misplaced"}
+                    var isIntact: bool
+                    discard try .readChunkUnverified(ch, ref isIntact)
                 }
-
-                let chunk = try .readChunk(ch)
-                let data  = Decoder.safeDatas(chunk).buffer
-                declaredFrames = Math.readBigEndian!{u32}(data)
-                if not declaredFrames
+                else if not try .readAnimationChunk(ch, ref state, seenIDAT)
                 {
-                    fail InvalidFormatError{"PNG animation declares no frames"}
+                    .dropAnimation()
                 }
-
-                try .decOptions.checkFrameCount(declaredFrames)
-                .animation.loopCount = Math.readBigEndian!{u32}(data + 4)
-
-            case .FCTL:
-                if not declaredFrames or ch.length != 26 or (currentFrame >= 0 and not frameHasData)
+                else if ch.type == .FCTL
                 {
-                    fail InvalidFormatError{"PNG animation frame control is invalid or misplaced"}
-                }
-
-                let chunk = try .readChunk(ch)
-                let data  = Decoder.safeDatas(chunk).buffer
-                if Math.readBigEndian!{u32}(data) != sequence
-                {
-                    fail InvalidFormatError{"PNG animation sequence number is invalid"}
-                }
-
-                sequence     += 1
-                currentFrame += 1
-                frameHasData = false
-                if cast(u32, currentFrame) >= declaredFrames
-                {
-                    fail InvalidFormatError{"PNG animation has too many frames"}
-                }
-
-                let width       = Math.readBigEndian!{u32}(data + 4)
-                let height      = Math.readBigEndian!{u32}(data + 8)
-                let x           = Math.readBigEndian!{u32}(data + 12)
-                let y           = Math.readBigEndian!{u32}(data + 16)
-                let numerator   = (cast(u16, data[20]) << 8) | data[21]
-                let denominator = (cast(u16, data[22]) << 8) | data[23]
-                if not width or
-                   not height or
-                   width > .header.width or
-                   height > .header.height or
-                   x > .header.width - width or
-                   y > .header.height - height or
-                   data[24] > 2 or
-                   data[25] > 1
-                {
-                    fail InvalidFormatError{"PNG animation frame rectangle or operation is invalid"}
-                }
-
-                if not seenIDAT and (x or y or width != .header.width or height != .header.height)
-                {
-                    fail InvalidFormatError{"PNG default animation frame does not fill the canvas"}
-                }
-
-                let durationSeconds = cast(f64, numerator) / (denominator ? denominator : 100)
-                var disposal: ImageDisposal
-                if data[24] == 2
-                {
-                    disposal = currentFrame == 0 ? .Background : .Previous
-                }
-                else
-                {
-                    disposal = data[24] == 1 ? .Background : .Keep
-                }
-
-                let blend = data[25] ? ImageBlend.Over : .Replace
-                let frame: ImageFrameInfo = ImageFrameInfo{
-                    kind: .Animation,
-                    width: cast(s32, width),
-                    height: cast(s32, height),
-                    x: cast(s32, x),
-                    y: cast(s32, y),
-                    durationSeconds: durationSeconds,
-                    disposal: disposal,
-                    blend: blend}
-                .animation.frames.add(frame)
-                #static if INDEX_FRAMES
-                {
-                    .frameData.add({})
-                }
-
-            case .FDAT:
-                if not seenIDAT or currentFrame < 0 or ch.length < 4
-                {
-                    fail InvalidFormatError{"PNG animation frame data is invalid or misplaced"}
-                }
-
-                let chunk = try .readChunk(ch)
-                let data  = Decoder.safeDatas(chunk)
-                if Math.readBigEndian!{u32}(data.buffer) != sequence
-                {
-                    fail InvalidFormatError{"PNG animation sequence number is invalid"}
-                }
-
-                sequence     += 1
-                frameHasData = true
-                #static if INDEX_FRAMES
-                {
-                    .frameData[currentFrame].add(data, 4)
-                }
-                else
-                {
-                    if .decOptions.decodePixels and selected == currentFrame
+                    #static if INDEX_FRAMES
                     {
-                        frameData.add(data[4 to])
+                        .frameData.add({})
+                    }
+                }
+                else if ch.type == .FDAT
+                {
+                    // The first four bytes are the sequence number.
+                    #static if INDEX_FRAMES
+                    {
+                        .frameData.backPtr().add(unwrap state.payload, 4)
+                    }
+                    else
+                    {
+                        if .decOptions.decodePixels and selected == state.currentFrame
+                        {
+                            frameData.add((unwrap state.payload)[4 to])
+                        }
                     }
                 }
 
@@ -610,27 +654,6 @@ impl Decoder
                 if .header.colorType & .Paletted and (transparencySize == 0 or transparencySize > cast(u64, .paletteCount))
                 {
                     fail InvalidFormatError{"PNG indexed-color tRNS chunk exceeds the palette"}
-                }
-
-                if .header.bitDepth < 16
-                {
-                    let maxSample = (1_u32 << cast(u32, .header.bitDepth)) - 1
-                    let data      = (.safeTRNSData()).buffer
-                    if cast(u8, .header.colorType) == 0 and cast(u32, Math.readBigEndian!{u16}(data)) > maxSample
-                    {
-                        fail InvalidFormatError{"PNG grayscale tRNS key exceeds the bit depth"}
-                    }
-
-                    if cast(u8, .header.colorType) == 2
-                    {
-                        for component in 3
-                        {
-                            if cast(u32, Math.readBigEndian!{u16}(data + cast(u64, component) * 2)) > maxSample
-                            {
-                                fail InvalidFormatError{"PNG true-color tRNS key exceeds the bit depth"}
-                            }
-                        }
-                    }
                 }
 
             case .BKGD:
@@ -724,7 +747,7 @@ impl Decoder
                     }
 
                     if .decOptions.decodePixels and
-                       (selected < 0 or selected == currentFrame) and
+                       (selected < 0 or selected == state.currentFrame) and
                        ch.length
                     {
                         if not firstIdat
@@ -735,9 +758,9 @@ impl Decoder
                         idatSize += ch.length
                     }
 
-                    if currentFrame >= 0
+                    if state.currentFrame >= 0
                     {
-                        frameHasData = true
+                        state.frameHasData = true
                     }
 
                     .stream.read32Be(cast([*] u8, ref ch.length))
@@ -751,9 +774,9 @@ impl Decoder
                 #static if INDEX_FRAMES
                 {
                     .defaultData = idatSpan
-                    if currentFrame >= 0
+                    if not .frameData.isEmpty()
                     {
-                        .frameData[currentFrame] = idatSpan
+                        deref .frameData.backPtr() = idatSpan
                     }
                 }
 
@@ -866,9 +889,10 @@ impl Decoder
             fail InvalidFormatError{"missing PLTE chunk"}
         }
 
-        if declaredFrames and (.animation.frames.count != declaredFrames or not frameHasData)
+        let isAnimated = state.declaredFrames != 0 and not .animation.isAnimationDropped
+        if isAnimated and (.animation.frames.count != state.declaredFrames or not state.frameHasData)
         {
-            fail InvalidFormatError{"PNG animation frame count or data is incomplete"}
+            .dropAnimation()
         }
 
         if selected >= 0

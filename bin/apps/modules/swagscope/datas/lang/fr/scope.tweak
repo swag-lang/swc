@@ -448,6 +448,10 @@ explore_FilterFolders Dossiers
 explore_Length % h %
 explore_Sources Sources
 lens_InFile Dans ce fichier
+lens_NoEarlierPlace Aucun endroit où revenir
+lens_NoLaterPlace Aucun endroit où avancer
+cmd_DocumentBack Revenir à l’endroit précédent
+cmd_DocumentForward Avancer à l’endroit suivant
 cmd_OpenLink Ouvrir un lien du document
 cmd_GoToStructure Aller à un élément de la structure
 cmd_GoToLine Aller à la ligne…
@@ -485,6 +489,8 @@ explore_Cells % cellules
 explore_ScoreTracks % pistes
 explore_MoreMembers + % autres
 
+search_Back retour;retour arrière;précédent;document précédent;historique de navigation
+search_Forward suivant;document suivant;historique de navigation
 search_Open ouvrir film;ouvrir vidéo;ouvrir image
 search_Browse parcourir bibliothèque;parcourir dossier;médiathèque
 search_FullScreen cinéma;plein écran
@@ -1057,4 +1063,6 @@ location_Volume Volume
 location_PathHint Saisissez le chemin d’un dossier ou d’un volume.
 help_ExploreContents Montrer ce que le fichier contient, comme des icônes, des images ou des pièces jointes, sous forme de fichiers à ouvrir.
 help_ReadDocument Reprendre la lecture du document dont le contenu est affiché.
+help_LinkBack Revenir à l’endroit quitté dans ce document, puis au document d’où vient le lien.
+help_LinkForward Retourner à l’endroit ou au document quitté par le dernier retour.
 help_ReturnToExplorer Afficher à nouveau le dossier et rétablir la liste précédente quand elle est disponible.

@@ -337,8 +337,10 @@ are also available.
   captions appear before the continued text. Tracked changes show their
   markup or their accepted projection, with next and previous change navigation, and comments
   return to their authored ranges. Equations keep their fractions, scripts, radicals, matrices and
-  operators, and a notice says when some are simplified. Multi-column sections, revisions inside headers,
-  footnotes and comments, charts and complex table or drawing fidelity are not reproduced.
+  operators, and a notice says when some are simplified. Text boxes, shapes, groups,
+  charts and wrapped pictures are drawn at their place; commented text is tinted and replies follow
+  their comment. Multi-column sections, SmartArt and revisions inside headers, footnotes and comments
+  are not reproduced.
 - `OpenDocument Text` reads ODT paragraphs, styled headings, nested lists, simple tables and
   bounded embedded raster pictures. Common and automatic styles preserve inherited typography,
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
@@ -386,9 +388,10 @@ are also available.
   Frozen panes, the autofilter and its picker, bar, line, area, pie, scatter, stacked, 3D and
   combined charts, drawings, shapes and pictures, conditional formats with data bars and icon
   sets, sparklines, pivot tables, data validation, cell notes, cell search and printing are
-  supported. Shapes keep their preset or custom outline, connectors and nested groups keep their
-  place, flips and rotation, and the sheet's details count the drawings that are not shown or name them
-  as simplified. Print preview and PDF output use one saved rectangular print area and repeat up to
+  supported. Shapes keep their preset or custom outline, dashes, line heads, picture and pattern
+  fills; pictures keep their crop, frame and opacity. Connectors and nested groups keep their place,
+  flips and rotation. The sheet's details count the drawings that are not shown and state when some are
+  simplified, and a chart names the trendlines and error bars it leaves out. Print preview and PDF output use one saved rectangular print area and repeat up to
   39 saved title rows. Supported paper sizes, orientations and four page margins apply to the print
   grid, which uses uniform cells. Disjoint areas use the whole visible sheet. Formulas
   are not calculated, and formula search is not reproduced.

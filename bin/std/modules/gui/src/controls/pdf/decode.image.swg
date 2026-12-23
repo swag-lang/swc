@@ -1395,20 +1395,6 @@ private func exponentialTintTable(parser: *PdfParser, id, channels: u32, colors:
     return true
 }
 
-private func tintTableSample(data: [..] const u8, index: u64, bits: u32)->u32
-{
-    let start  = index * bits
-    let prefix = start % 8
-    let count  = (prefix + bits + 7) / 8
-    var value: u64
-    for byte in start / 8 until start / 8 + count
-    {
-        value = (value << 8) | data[byte]
-    }
-
-    return cast(u32, (value >> (count * 8 - prefix - bits)) & ((1_u64 << bits) - 1))
-}
-
 internal struct SampledTint
 {
     size:     u64
@@ -1528,8 +1514,8 @@ private func sampledTintAt(transform: *const SampledTint, value: f64, output: [.
     let portion = indexed - cast(f64, left)
     for channel in transform.channels
     {
-        let lower      = cast(f64, tintTableSample(input, left * transform.channels + channel, transform.bits))
-        let upper      = cast(f64, tintTableSample(input, right * transform.channels + channel, transform.bits))
+        let lower      = cast(f64, functionSample(input, left * transform.channels + channel, transform.bits))
+        let upper      = cast(f64, functionSample(input, right * transform.channels + channel, transform.bits))
         let normalized = (lower + portion * (upper - lower)) / maximum
         let i          = channel * 2
         let decoded    = transform.decode[i] + normalized * (transform.decode[i + 1] - transform.decode[i])

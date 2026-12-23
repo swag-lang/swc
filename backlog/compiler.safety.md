@@ -232,49 +232,6 @@ is the current scorecard.
   that prevent one are listed by the compiler.
 - Related: compiler.safety.036, language.design.071.
 
-### compiler.safety.042 — An element read by a loop survives its removal from the collection
-
-- Evidence: Swag Scope moved a viewer choice to the front of its array with this code, and the
-  compiler said nothing. `let` keeps the loop variable's view of the element, `removeAtOrdered`
-  destroys that element and shifts the next one into its slot, and `insertAt` reads the slot:
-
-  ```swag
-  for choice, index in deref list where choice.key == "hex"
-  {
-      let bytes = choice
-      list.removeAtOrdered(index)
-      list.insertAt(0, bytes)
-      return
-  }
-  ```
-
-  On `text, hex, image` it yields `image, text, image` in `release` and in `devmode`: `hex` is lost
-  without any report. On the last element it reads a destroyed string, which only the `devmode`
-  poison exposed. `let bytes = list[1]` copies the element and gives the right order.
-- The binding is a view: for a structure that owns a `String`, writing `list[1].key` shows through
-  both `choice` and `let seen = choice`, and `var seen = choice` behaves the same. After
-  `list.reserve(4096)`, `seen` still reads the released buffer. A plain structure of five `u64` was
-  copied instead, so the hazard depends on the element type.
-- Impact: silent wrong data, or a use after drop, in a program with no pointer in sight.
-- Two gaps meet here. Replacing `removeAtOrdered` with `reserve(4096)` compiles too, although the
-  array moves and the reference rejects a view read after such a change: the element a loop binds is
-  not tracked as a view of the collection. And a method is summarized as invalidating views only
-  when it hands what its receiver owns to the allocator, while `removeAtOrdered` drops and shifts
-  elements in place.
-- Cause of the first gap, read in `SemaEscape.cpp`: `firstReadAfter` walks the written loop body, while
-  only the copy expanded by `opVisit` has resolved names, so no read is found in it. Beside it,
-  `mutationFollowedByLoopExit` accepts any later `return` or `break` in the body, even a conditional
-  one: it has to hold on every path before another element is visited. A correction for both is
-  sketched but was never built.
-- Next: give the loop variable, and a `let` bound to it, the borrow of the visited collection. Then
-  summarize the methods that drop or overwrite owned elements in place (`removeAt`,
-  `removeAtOrdered`, `removeBack`, `clear`, `insertAt`, `sort`). Count the new reports over `bin/`
-  after each step. Leaving the loop right after the change stays legal when nothing reads the
-  element again.
-- Done when: neither form of the example compiles, the message suggests `#copy`, the correct loops of
-  `bin/` still compile, and the reference states the rule beside the growing collections.
-- Related: compiler.safety.037, compiler.safety.038.
-
 ### compiler.safety.044 — A view reached through a second owned block is not tied to its owner
 
 - Evidence: `ConcatBuffer.toSlice` returns `.firstBucket.data`, so the view sits two pointers away
@@ -290,4 +247,33 @@ is the current scorecard.
   independent, so start from the ownership proof used for `Array`.
 - Done when: the three forms are rejected in every configuration, and a view that a node merely
   refers to stays accepted.
-- Related: compiler.safety.037, compiler.safety.042.
+- Related: compiler.safety.037.
+
+### compiler.safety.045 — A view returned by an inlined search is not tracked
+
+- Evidence: on 2026-12-23, `let found = find(ref list, 2)` followed by `list.reserve(64)` and a read of `found` was
+  accepted when `find` is expanded at the call, by `#[Swag.Inline]` or on its own, and returns the item of
+  a `for ref item in list` loop. The same function with `#[Swag.NoInline]` is reported with
+  `sanity_err_borrow_invalidated`. `let e = unwrap (ref list).buffer + 1` escapes the same way without a call.
+- Lead: three steps lose the view in `SemaEscape.cpp`. `(ref X).field` has no storage root; the
+  `__inline_arg` variable is compiler storage, so `checkVariableInitializer` drops what it borrows;
+  `inlineReturnEscapeInfo` does not enter the expansion of a macro, where the `return` of the loop is.
+- Tried: supplying the three steps reports the cases above, and also rejects correct code in `core`
+  (`swap(ref curSym, ref newSym)` in `deflate/encoder.swg`) and in `pixel` (`lerc.swg:611`,
+  `svg/parse.swg:4763` and `5183`), where a value stored through such an address passes for an escape.
+- Impact: a stale read in a common search shape is not diagnosed. Correct programs are not affected.
+- Next: separate the root used to read a view from the one used to judge a store, then supply the
+  three steps again and check `std` and `apps` with `sema`.
+- Done when: the inlined and the called search give the same diagnostic, with no new report in `bin/`.
+
+### compiler.safety.046 — A record returned as a literal mixes what its fields borrow
+
+- Evidence: on 2026-12-23, `Volume.resolveParent(path)` in Swag Vault returns `{parent: node, name: part}`,
+  where `node` views the volume and `part` views `path`. After `let {parent, name} = ...`, removing a
+  node and reading `name` raises `sanity_err_borrow_invalidated`, though `name` views only the path.
+- Lead: `addReturnFieldOrigins` in `SemaEscape.cpp` keeps the origin of each field for a returned variable
+  only. For a literal the summary of the function merges the origins of all fields.
+- Impact: a correct program is rejected. `volume.nodes.swg` reads the name a second time to avoid it.
+- Next: record the origins of each field from `collectAggregateBorrows` on the returned literal, and use
+  them where a destructuring or a field access reads the result.
+- Done when: the second `splitPath` in the move of a node is gone and a sanity test covers the shape.

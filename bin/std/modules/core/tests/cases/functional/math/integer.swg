@@ -372,3 +372,13 @@ func expectedAbs8(value: s8)->s8
 
     requireError(try Math.lcm(Swag.S64.Max, 2), Errors.OverflowError)
 }
+
+// The magnitude reaches the smallest number, which has no positive counterpart.
+#test
+{
+    #assert(Math.magnitude(-3) == 3)
+    Swag.require(Math.magnitude(0) == 0)
+    Swag.require(Math.magnitude(Swag.S64.Max) == 0x7FFF_FFFF_FFFF_FFFF)
+    Swag.require(Math.magnitude(-Swag.S64.Max) == 0x7FFF_FFFF_FFFF_FFFF)
+    Swag.require(Math.magnitude(Swag.S64.Min) == 0x8000_0000_0000_0000)
+}

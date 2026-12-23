@@ -344,8 +344,8 @@ private func takesValue(type: typeinfo, word: string)->bool
     return ok and rest.count == 0
 }
 
-// Returns the part of the option name `name` after its last dot.
-private func lastSegment(name: string)->string
+// Returns the part of `name` after its last dot, or all of it without one.
+internal func lastSegment(name: string)->string
 {
     var at = name.count
     while at > 0 and name[at - 1] != '.'

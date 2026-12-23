@@ -152,7 +152,7 @@ func decodeWorksheetImage(parts: *const Package.PartReader, path: string, budget
     let bytes   = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
     let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
                                 maxDecodedBytes: Math.min(deref budget, 16 * 1024 * 1024)}
-    var image = catch Image.decode(path, bytes.toSlice(), options) { return {} }
+    var image = catch Image.decode(path, bytes.toSlice(), options) orelse Image{}
     if not image.isValid() or image.byteCount > deref budget
     {
         return {}
@@ -235,6 +235,25 @@ private struct DrawingPart
     rotation: f32
     flippedX: bool     // Mirrored by its groups. The drawing already carries its own flips.
     flippedY: bool
+    filled:   bool     // The bitmap of the drawing fills a shape.
+}
+
+// Excel anchors a drawing turned closer to a quarter turn by the box it takes once turned, with its sides exchanged.
+private func isAnchoredSideways(source: string)->bool
+{
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("xfrm")
+        {
+            let angle   = cast(f32, catch StrConv.toS64(token.attribute("rot") orelse "") orelse 0) / 60000
+            let quarter = angle - 180 * Math.floor(angle / 180)
+            return quarter >= 45 and quarter < 135
+        }
+    }
+
+    return false
 }
 
 private struct DrawingReader
@@ -296,6 +315,18 @@ private impl DrawingReader
                 return
             }
 
+            if not shape.bitmap.link.isEmpty()
+            {
+                picture       = .readLinked(shape.bitmap.link, "")
+                picture.chart = {}
+                if not picture.image.isValid()
+                {
+                    // The outline and the text stay readable without their picture.
+                    shape.limited = true
+                    shape.bitmap  = {}
+                }
+            }
+
             deref .budget      -= bytes
             .result.simplified = .result.simplified or shape.limited
             picture.shape      = #move shape
@@ -304,9 +335,8 @@ private impl DrawingReader
         {
             var imageId: String
             var chartId: String
-            var hidden  = false
-            var cropped = false
-            var scan    = Package.Scanner.create(source)
+            var hidden = false
+            var scan   = Package.Scanner.create(source)
             var token:   Package.Token
             while scan.next(ref token)
             {
@@ -327,13 +357,6 @@ private impl DrawingReader
                 {
                     imageId = token.attribute("embed") orelse ""
                 }
-                else if token.isElement("srcRect")
-                {
-                    for side in ["l", "t", "r", "b"]
-                    {
-                        cropped = cropped or (token.attribute(side) orelse "0") != "0"
-                    }
-                }
             }
 
             if hidden
@@ -348,15 +371,15 @@ private impl DrawingReader
                 return
             }
 
-            // A bitmap is drawn whole and upright.
-            .result.simplified = .result.simplified or
-                                 cropped or
-                                 transform.rotation != 0 or
-                                 transform.flippedX or
-                                 transform.flippedY
+            if picture.image.isValid()
+            {
+                // The frame, the outline and the crop of a picture are those of a shape that it fills.
+                picture.shape      = readWorksheetShape(source, .theme, .links)
+                .result.simplified = .result.simplified or picture.shape.limited
+            }
         }
 
-        parts.add(DrawingPart{#move picture, transform.bounds, transform.rotation})
+        parts.add(DrawingPart{picture: #move picture, bounds: transform.bounds, rotation: transform.rotation, filled: not first.isElement("pic")})
     }
 
     // Reads one child of an anchor or a group. Returns the box it fills, or an empty one for other markup.
@@ -537,6 +560,31 @@ private impl DrawingReader
         return group.bounds
     }
 
+    // Prepares the bitmap of a picture or of a filled shape once its groups have placed it.
+    mtd finishBitmap(picture: *WorksheetPicture, bounds: Math.Rectangle)
+    {
+        let shape = ref picture.shape
+        if not shape.bitmap.wanted()
+        {
+            return
+        }
+
+        if picture.isPlain()
+        {
+            picture.shape = {}
+            return
+        }
+
+        let before = picture.image.isValid() ? picture.image.byteCount : 0
+        if not shape.bitmap.finish(ref picture.image, {bounds.width, bounds.height})
+        {
+            .result.simplified = true
+        }
+
+        let after = picture.image.byteCount
+        deref .budget = after > before ? deref .budget - Math.min(deref .budget, after - before) : deref .budget + before - after
+    }
+
     mtd readAnchor(scan: *Package.Scanner, element, editAs: string)
     {
         var anchor: PictureAnchor
@@ -554,6 +602,7 @@ private impl DrawingReader
         var box:   Math.Rectangle
         var endMarker   = false
         var firstMarker = false
+        var sideways    = false
         for
         {
             let start = scan.offset
@@ -587,8 +636,10 @@ private impl DrawingReader
             }
             else if not token.empty
             {
-                let filled = .readElement(anchoredShapeSource(scan, start), ref token, ref parts, 0)
-                box = filled.isEmpty() ? box : filled
+                let source = anchoredShapeSource(scan, start)
+                let filled = .readElement(source, ref token, ref parts, 0)
+                sideways = sideways or isAnchoredSideways(source)
+                box      = filled.isEmpty() ? box : filled
             }
         }
 
@@ -602,9 +653,17 @@ private impl DrawingReader
             anchor.position = {box.x, box.y}
             anchor.size     = {box.width, box.height}
         }
-        else if parts[0].picture.image.isValid() and not box.isEmpty()
+        else
         {
-            anchor.size = {box.width, box.height}
+            if sideways
+            {
+                box = {box.horzCenter() - box.height / 2, box.vertCenter() - box.width / 2, box.height, box.width}
+            }
+
+            if parts[0].picture.image.isValid() and not parts[0].filled and not box.isEmpty()
+            {
+                anchor.size = {box.width, box.height}
+            }
         }
 
         // Some writers omit the transform from a two-cell anchor that moves without sizing.
@@ -651,6 +710,7 @@ private impl DrawingReader
             {
                 picture.shape.rotation = part.rotation
                 picture.shape.mirror(part.flippedX, part.flippedY)
+                .finishBitmap(ref picture, part.bounds)
             }
             else
             {
@@ -716,6 +776,22 @@ impl WorksheetPicture
         .anchor = {kind: .TwoCell,
                    first: {column: cell.column, row: cell.row, offset: offset},
                    last: {column: last.column, row: last.row, offset: lastOffset}}
+    }
+
+    // Whether the drawing is only a bitmap, stretched over its box as it is.
+    mtd const isPlain()->bool
+    {
+        let shape = ref .shape
+        return .image.isValid() and
+               shape.isPicture and
+               not shape.line and
+               not shape.fill and
+               not shape.rotation and
+               shape.gradient.stops.isEmpty() and
+               shape.outline.paths.isEmpty() and
+               not shape.ellipse and
+               not shape.round and
+               shape.bitmap.isWhole()
     }
 
     // Tells whether the drawing has anything to paint.
@@ -875,9 +951,17 @@ impl WorksheetPictureLayer
 
                 if picture.shape.present
                 {
+                    if picture.shape.bitmap.shown and not texture.isValid()
+                    {
+                        deref texture = renderer.addImage(picture.image)
+                    }
+
+                    // The cells of a pattern keep their edges.
+                    painter.setInterpolationMode(picture.shape.bitmap.pattern.isEmpty() ? .Linear : .Pixel)
                     painter.pushClippingRect(pane)
-                    picture.shape.paint(painter, destination, theme, grid.zoom)
+                    picture.shape.paint(painter, destination, theme, grid.zoom, deref texture)
                     painter.popClippingRect()
+                    painter.setInterpolationMode(.Linear)
                     continue
                 }
 

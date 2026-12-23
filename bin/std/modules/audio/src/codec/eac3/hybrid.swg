@@ -3,6 +3,11 @@
 //! Not supported: Encoding.
 //! Role: This file reads the spectra of a channel whose six blocks a frame codes together.
 //
+// @LICENCE: MIT
+// @ORIGIN: oxideav-ac3 0.0.13, https://github.com/OxideAV/oxideav-ac3
+// @MODIFIED: Only the values of `Vectors` come from that project, rewritten as one array.
+// @NOTICE: /bin/THIRDPARTY.md#e-ac-3-hybrid-transform-vector-tables
+//
 #global namespace Dolby
 #global internal
 
@@ -149,8 +154,6 @@ private func readAdaptiveValue(reader: *BitReader, bits, shift: u32)->f64
 }
 
 // Tables E4.1 to E4.7: the vectors of quantizers 1 to 7, in units of 1/32768.
-//
-// The values come from the MIT-licensed crate `oxideav-ac3` 0.0.13: see `bin/THIRDPARTY.md`.
 //
 // Quantizer 4 differs from FFmpeg, which does not have its first vector and so shifts the others by one.
 // This has not been checked against the standard. A test stream supports the order here: it sends the

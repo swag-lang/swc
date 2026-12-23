@@ -3,6 +3,7 @@
 
 #global namespace Jxl
 #global private
+#global #[Swag.Safety(.NaN, false)]
 
 using Swag, Core, Core.Errors
 

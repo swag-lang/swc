@@ -340,10 +340,20 @@ impl SceneWriter
             prim.author("outputs:result", "float2", Value{})
         }
 
-        let result = Format.toString("%.outputs:result", .layer.pathOf(reader))
+        var result = Format.toString("%.outputs:result", .layer.pathOf(reader))
         if reference.transform.isIdentity() and not isMoving
         {
             return result
+        }
+
+        if reference.transform.skew != 0
+        {
+            let turn = .addShader(material, Format.toString("%Turn", textureName), "UsdTransform2d")
+            let node = ref .layer.prims[turn]
+            node.connect("inputs:in", "float2", result)
+            node.authorTurn(reference.transform)
+            node.author("outputs:result", "float2", Value{})
+            result = Format.toString("%.outputs:result", .layer.pathOf(turn))
         }
 
         let shader = .addShader(material, Format.toString("%Transform", textureName), "UsdTransform2d")
@@ -400,20 +410,50 @@ private func wrapToken(wrap: TextureWrap)->string
     }
 }
 
+// Writes a skewed transform as a turn, a scale and another turn, for coordinates whose V points up:
+// a `UsdTransform2d` scales before it turns, and has no skew.
+private func unskewed(transform: TextureTransform)->{first: Angle, scale: Vector2, second: Angle}
+{
+    let axes     = transform.axes()
+    let evenSum  = (axes.u.x + axes.v.y) / 2
+    let evenGap  = (axes.u.x - axes.v.y) / 2
+    let crossSum = -(axes.v.x + axes.u.y) / 2
+    let crossGap = (axes.u.y - axes.v.x) / 2
+    let same     = Math.sqrt(evenSum * evenSum + crossGap * crossGap)
+    let mirrored = Math.sqrt(evenGap * evenGap + crossSum * crossSum)
+    let sum      = Math.atan2(crossGap, evenSum)
+    let gap      = Math.atan2(crossSum, evenGap)
+    return {Angle.fromRadians((sum - gap) / 2), {same + mirrored, same - mirrored}, Angle.fromRadians((sum + gap) / 2)}
+}
+
 impl Prim
 {
     // Appends the inputs of a `UsdTransform2d`, or of its MaterialX twin.
     //
     // The transform maps coordinates whose V points down. Between two flips of V, it keeps its
-    // scale, turns the other way round, and moves the origin from the top to the bottom.
+    // scale, turns the other way round, and moves the origin from the top to the bottom. A skewed
+    // one follows the node [[Prism.Usd.Prim.authorTurn]] fills.
     mtd authorTransform(transform: TextureTransform)
     {
-        let scale       = transform.scale
-        let cosine      = transform.rotation.cos()
-        let sine        = transform.rotation.sin()
-        let translation = Vector2{transform.offset.x + sine * scale.y, 1 - transform.offset.y - cosine * scale.y}
-        .author("inputs:rotation", "float", scalarValue!{f32}(.Float, transform.rotation.toDegrees()))
+        let axes  = transform.axes()
+        var turn  = transform.rotation
+        var scale = transform.scale
+        if transform.skew != 0
+        {
+            let parts = unskewed(transform)
+            turn  = parts.second
+            scale = parts.scale
+        }
+
+        let translation = Vector2{transform.offset.x + axes.u.y, 1 - transform.offset.y - axes.v.y}
+        .author("inputs:rotation", "float", scalarValue!{f32}(.Float, turn.toDegrees()))
         .author("inputs:scale", "float2", scalarValue!{Vector2}(.Vec2f, scale))
         .author("inputs:translation", "float2", scalarValue!{Vector2}(.Vec2f, translation))
+    }
+
+    // Appends the input of the node that turns the coordinates before a skewed transform.
+    mtd authorTurn(transform: TextureTransform)
+    {
+        .author("inputs:rotation", "float", scalarValue!{f32}(.Float, unskewed(transform).first.toDegrees()))
     }
 }

@@ -442,7 +442,7 @@ private impl MeshDrawing
     mtd const topology()->*const Topology => .isRefined ? ref .refined.topology : ref .control
 
     // Reads the primvar `name` of the mesh being built, over the faces to draw.
-    mtd const primvar(builder: *const SceneBuilder, name: string, minWidth: u64)->Primvar fail
+    mtd const primvar(builder: *SceneBuilder, name: string, minWidth: u64)->Primvar fail
     {
         let result = builder.primvar(name, minWidth, .control.domain())
         return .isRefined ? try .refined.refined(result) : result
@@ -688,13 +688,14 @@ private func isPointArray(value: *const Value)->bool => value.isArray and elemen
 func pointsOf(prim: *const Prim, path: string, code: f64)->Array!{Vector3} fail
 {
     var result: #returntype
-    let value = prim.property("points")?.valueAt(code)
+    let property = prim.property("points")
+    let value    = property?.valueAt(code)
     if value == null or not isPointArray(value)
     {
         return result
     }
 
-    let numbers = value.floats()
+    let numbers = property!.floatsAt(code)
     result.add(Swag.makeSlice(cast([*] const Vector3, numbers.storage()), numbers.count / 3))
     for ref point, index in result
     {
@@ -864,6 +865,14 @@ impl SceneReader
 
         if result.isPresent()
         {
+            if not isAnimated
+            {
+                for property in builder.pointInputs(prim, "normals") where property.varies()
+                {
+                    builder.ignore(Format.toString("UsdGeom%.%.timeSamples", builder.stage.prims[prim].typeName, property.name))
+                }
+            }
+
             return drawing.isRefined ? try drawing.refined.refined(result) : result
         }
 

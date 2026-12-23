@@ -35,6 +35,7 @@ internal struct ModularImage
     steps:     Array!{ModularStep}
     weights:   Weights
     depth:     u32
+    wide:      bool     // Samples can exceed the range of the 32-bit predictors.
 }
 
 const MaximumModularPlanes = 4096_u64
@@ -252,7 +253,7 @@ impl ModularImage
                 }
             }
 
-            try readPlane(input, plan, ref run, plane.samples.toSlice(), plane.width, plane.height, cast(u32, index), stream, samples, ref .weights, ref references)
+            try readPlane(input, plan, ref run, plane.samples.toSlice(), plane.width, plane.height, cast(u32, index), stream, samples, ref .weights, ref references, .wide)
         }
 
         try finishEntropy(run.state, ref plan.coding)
@@ -314,15 +315,16 @@ impl ModularImage
             if area
             {
                 let colors = table.samples.storage() + cast(u64, component) * step.value
-                try restorePalettePlane(plane.samples.toSlice(),
-                                        indices.storage(),
-                                        colors,
-                                        step,
-                                        width,
-                                        height,
-                                        component,
-                                        .depth,
-                                        ref .weights)
+                if .wide
+                {
+                    try restorePalettePlane!{WideWeightedRows, s64}(plane.samples.toSlice(), indices.storage(), colors, step,
+                                                                    width, height, component, .depth, ref .weights)
+                }
+                else
+                {
+                    try restorePalettePlane!{WeightedRows, s32}(plane.samples.toSlice(), indices.storage(), colors, step,
+                                                                width, height, component, .depth, ref .weights)
+                }
             }
 
             if component
@@ -354,7 +356,16 @@ impl ModularImage
 
             for i in step.count
             {
-                try restoreSqueezed(ref .planes[step.first + i], ref .planes[offset + i], step.horizontal)
+                let mean   = ref .planes[step.first + i]
+                let detail = ref .planes[offset + i]
+                if .wide
+                {
+                    try restoreSqueezed!{s64}(mean, detail, step.horizontal)
+                }
+                else
+                {
+                    try restoreSqueezed!{s32}(mean, detail, step.horizontal)
+                }
             }
 
             .planes.removeAtOrdered(offset, step.count)

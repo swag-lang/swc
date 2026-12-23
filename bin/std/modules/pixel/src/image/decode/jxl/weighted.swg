@@ -70,7 +70,7 @@ impl WeightedRows
     }
 
     #[Swag.Inline]
-    internal mtd predict(config: *const Weights, samples: *const Neighbors, x, width: u32, property: *s32)->s32 fail
+    internal mtd predict(config: *const Weights, samples: *const Neighbors!{s32}, x, width: u32, property: *s32)->s32 fail
     {
         const Limit = 0x0800_0000_s64
         let earlier   = .combined.storage() + .previous + x
@@ -155,4 +155,103 @@ func weightOf(error, balance: u32)->u32
     let magnitude = 31 - Math.leadingZeros(error + 1)
     let shift     = Math.max(magnitude, 5_u32) - 5
     return 4 + ((balance * Reciprocals[error >> shift]) >> shift)
+}
+
+// The predictor of samples beyond 20 bits. Its values do not fit in the lanes of [[WeightedRows]].
+internal struct WideWeightedRows
+{
+    individual: Array!{[4] u32}     // Rounded error of each predictor, with the errors of its next neighbor added.
+    combined:   Array!{s32}
+    candidates: [4] s64
+    guess:      s64
+    rowSize, current, previous: u32
+}
+
+impl WideWeightedRows
+{
+    internal mtd reset(width: u32)
+    {
+        .rowSize = width + 2
+        .individual.resize(.rowSize * 2)
+        .combined.resize(.rowSize * 2)
+        .current = .rowSize
+    }
+
+    internal mtd next()
+    {
+        let completed = .current
+        .current  = .previous
+        .previous = completed
+    }
+
+    internal mtd predict(config: *const Weights, samples: *const Neighbors!{s64}, x, width: u32, property: *s32)->s64 fail
+    {
+        let earlier   = .combined.storage() + .previous + x
+        let before    = x ? 1_u32 : 0_u32
+        let after     = x + 1 < width ? 1_u32 : 0_u32
+        let west      = cast(s64, x ? .combined.storage()[.current + x - 1] : 0_s32)
+        let north     = cast(s64, earlier[0])
+        let northWest = cast(s64, (earlier - before)[0])
+        let northEast = cast(s64, earlier[after])
+        var extreme   = west
+        for error in [north, northWest, northEast]
+        {
+            extreme = Math.abs(error) > Math.abs(extreme) ? error : extreme
+        }
+
+        deref property = cast(s32, extreme)
+
+        let left       = samples.left * 8
+        let top        = samples.top * 8
+        let ahead      = samples.ahead * 8
+        let totalError = north + west
+        let c          = ref config.coefficients
+        .candidates[0] = left + ahead - top
+        .candidates[1] = top - (((totalError + northEast) * (deref c)[0]) >> 5)
+        .candidates[2] = left - (((totalError + northWest) * (deref c)[1]) >> 5)
+        .candidates[3] = top - ((northWest * (deref c)[2] + north * (deref c)[3] +
+                                 northEast * (deref c)[4] + (samples.above * 8 - top) * (deref c)[5] +
+                                 (samples.diagonal * 8 - left) * (deref c)[6]) >> 5)
+
+        let recent = .individual.storage() + .previous + x
+        var scales: [4] u32
+        var total:  u32
+        for ref scale, i in scales
+        {
+            let error = recent[0][i] + #wrap (recent - before)[0][i] + #wrap recent[after][i]
+            deref scale = weightOf(Math.min(error, Swag.U32.Max - 1), config.balance[i])
+            total       += deref scale
+        }
+
+        let reduction = 27 - Math.leadingZeros(total)
+        var numerator:   s64
+        var denominator: u32
+        for scale, i in scales
+        {
+            numerator   += .candidates[i] * (scale >> reduction)
+            denominator += scale >> reduction
+        }
+
+        numerator += cast(s64, denominator >> 1) - 1
+        .guess    = (numerator * Reciprocals[denominator - 1]) >> 24
+        if ((north ^ west) | (north ^ northWest)) <= 0
+        {
+            .guess = Math.clamp(.guess, Math.min(left, Math.min(top, ahead)), Math.max(left, Math.max(top, ahead)))
+        }
+
+        return (.guess + 3) >> 3
+    }
+
+    internal mtd accept(x: u32, reconstructed: s32)
+    {
+        let sample = cast(s64, reconstructed) * 8
+        let target = .individual.storage() + x
+        .combined.storage()[.current + x] = cast #wrap(s32, .guess - sample)
+        for candidate, i in .candidates
+        {
+            let error = cast #wrap(u32, (Math.abs(candidate - sample) + 3) >> 3)
+            target[.current][i]      = error
+            target[.previous + 1][i] = target[.previous + 1][i] + #wrap error
+        }
+    }
 }

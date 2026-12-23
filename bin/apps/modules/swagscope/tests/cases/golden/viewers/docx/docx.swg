@@ -165,3 +165,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestFixturePath("docx/layout/comments.docx"), false, "viewer.docx.comments.encre", 960, 420)
 }
+
+// A 32-bit metafile picture and the 16-bit preview of an embedded object in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestFixturePath("metafile/metafiles.docx"), true, "viewer.docx.metafiles.paper", 760, 760)
+}

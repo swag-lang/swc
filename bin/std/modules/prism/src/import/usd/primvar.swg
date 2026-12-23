@@ -120,7 +120,7 @@ impl Primvar
             return result
         }
 
-        result.values = value.floats()
+        result.values = attribute.floatsAt(code)
         for ref number in result.values where not Math.isFinite(deref number)
         {
             deref number = 0
@@ -165,22 +165,66 @@ impl SceneBuilder
 {
     // Reads the primvar `name`, without its `primvars:` namespace, of the gprim being built. One it
     // lacks is inherited from its closest ancestor with a constant one.
-    mtd const primvar(name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
+    //
+    // It keeps the values it starts with, and is listed as ignored when they change.
+    mtd primvar(name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
     {
+        for property in .primvarInputs(name) where property.varies()
+        {
+            .ignore(Format.toString("%.timeSamples", property.name))
+        }
+
         return .primvarAt(name, minWidth, domain, .timeStart)
     }
 
-    // Reads the values `name` of a point-based prim: a primvar, else the attribute of that name,
-    // which goes with the points unless it says otherwise.
-    mtd const pointValues(prim: *const Prim, name: string, minWidth: u64, domain: PrimvarDomain)->Primvar
+    // Returns the attributes that give the primvar `name` to the gprim being built: its values and
+    // their indices, from the closest prim that has some.
+    private mtd const primvarInputs(name: string)->Array!{*const Property}
     {
-        let result = .primvar(name, minWidth, domain)
+        var result: #returntype
+        let fullName  = Format.toString("primvars:%", name)
+        let indexName = Format.toString("primvars:%:indices", name)
+        for depth in .primStack.count
+        {
+            let owner = ref .stage.prims[.primStack[.primStack.count - 1 - depth]]
+            if let values = owner.property(fullName) where not values.isRelationship
+            {
+                result.add(values)
+                if let indices = owner.property(indexName)
+                {
+                    result.add(indices)
+                }
+
+                break
+            }
+        }
+
+        return result
+    }
+
+    // Returns the attributes that `pointValuesAt` reads for the prim `prim`.
+    mtd const pointInputs(prim: u32, name: string)->Array!{*const Property}
+    {
+        var result: #returntype = .primvarInputs(name)
+        if let attribute = .stage.prims[prim].property(name) where result.isEmpty()
+        {
+            result.add(attribute)
+        }
+
+        return result
+    }
+
+    // Reads the values `name` of a point-based prim at time code `code`: a primvar, else the
+    // attribute of that name, which goes with the points unless it says otherwise.
+    mtd const pointValuesAt(prim: *const Prim, name: string, minWidth: u64, domain: PrimvarDomain, code: f64)->Primvar
+    {
+        let result = .primvarAt(name, minWidth, domain, code)
         if let attribute = prim.property(name) where not result.isPresent()
         {
             // Files often leave the interpolation out of one width for all.
-            let value = attribute.valueAt(.timeStart)
+            let value = attribute.valueAt(code)
             let reach = value != null and value.count() == 1 ? PrimvarScope.Constant : PrimvarScope.Vertex
-            return Primvar.read(attribute, null, minWidth, reach, domain, .timeStart)
+            return Primvar.read(attribute, null, minWidth, reach, domain, code)
         }
 
         return result

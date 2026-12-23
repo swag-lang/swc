@@ -165,7 +165,7 @@ enum SoundFileEncoding
     Pcm24          // Signed, uncompressed 24-bit little-endian PCM.
     Pcm32          // Signed, uncompressed 32-bit little-endian PCM.
     Float32        // Uncompressed 32-bit IEEE floating-point samples.
-    AacLc          // MPEG-4 AAC Low Complexity access units.
+    AacLc          // MPEG-4 AAC Low Complexity access units, which HE-AAC extends.
     Ac3            // Dolby Digital AC-3 sync frames.
     Eac3           // Dolby Digital Plus E-AC-3 sync frames.
     Dts            // DTS Coherent Acoustics Core frames.
@@ -182,7 +182,7 @@ enum SoundFileEncoding
     Pcm16Be        // Signed, uncompressed 16-bit big-endian PCM.
     Pcm24Be        // Signed, uncompressed 24-bit big-endian PCM.
     PcmDvd         // Linear PCM of DVD video, whose deep samples come in groups of four.
-    AacLatm        // AAC Low Complexity access units inside MPEG-4 LATM multiplex elements.
+    AacLatm        // AAC access units inside MPEG-4 LATM multiplex elements.
     Pcm8Signed     // Signed, uncompressed 8-bit PCM.
     Pcm32Be        // Signed, uncompressed 32-bit big-endian PCM.
     Float32Be      // IEEE 32-bit floating-point samples in big-endian order.
@@ -236,6 +236,17 @@ internal impl SoundPacket
 {
     // Returns whether some of what the packet decodes to is not part of the sound.
     mtd const isTrimmed()->bool => .omittedBefore != 0 or .omittedAfter != 0
+
+    // Returns this packet with every duration multiplied.
+    mtd const scaled(factor: u32)->SoundPacket fail
+    {
+        if .decodedFrames() * factor > Swag.U32.Max
+        {
+            fail OverflowError{"sound packet duration is too large"}
+        }
+
+        return {.sourceOffset, .byteSize, .sampleFrameCount * factor, .omittedBefore * factor, .omittedAfter * factor}
+    }
 
     // Returns the number of sample frames the decoder produces.
     mtd const decodedFrames()->u64 => cast(u64, .omittedBefore) + .sampleFrameCount + .omittedAfter
@@ -324,6 +335,7 @@ struct SoundFile
         mediaName:           Array!{u8}              // Human-readable track name copied from the container.
         mediaLanguage:       Array!{u8}              // Media language code copied from the container.
         leadingTrim:         u64                     // Decoded priming frames before audible frame zero.
+        usesBandReplication: bool                    // HE-AAC packets need the header of an earlier one.
         trailingTrim:        u64                     // Decoded padding frames after the audible stream.
         timelineStart:       f64                     // Position of frame zero on an enclosing media timeline.
 
@@ -450,6 +462,40 @@ impl SoundFile
         }
 
         return index
+    }
+
+    // Returns the packet to start decoding from, to hear packet `index` as it sounds in sequence.
+    //
+    // A transform codec needs the overlap of the packet before. HE-AAC needs more: only some packets
+    // state how the others describe the high bands.
+    internal mtd const prerollPacket(index: u64)->u64
+    {
+        const MaxReplicationPreroll = 64_u64
+        let nearest = .packetBefore(index)
+        if not .usesBandReplication
+        {
+            return nearest
+        }
+
+        var source = catch .openSource(.ReadWrite) { return nearest }
+        var result = nearest
+        for MaxReplicationPreroll
+        {
+            if Aac.startsReplication(.packetConfig(result), .encoding == .AacLatm, ref source, .packets[result])
+            {
+                return result
+            }
+
+            let previous = .packetBefore(result)
+            if previous == result
+            {
+                return result
+            }
+
+            result = previous
+        }
+
+        return nearest
     }
 
     // Returns the recording of a chained file that holds packet `index`.
@@ -704,7 +750,13 @@ impl SoundFile
     // The packet table and decoder configuration are copied, while media bytes stay in
     // `path` and are read only as playback reaches them. Memory holds the compact packet index,
     // never the compressed media payload. `frameCount` is validated against the sum of packet
-    // durations. `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
+    // durations.
+    //
+    // An AAC stream can turn out to be HE-AAC. When its packets are given with the 1024 frames of
+    // the coded channels, the sample rate, the channel count, the durations and the trims of
+    // `options` become those of the decoded sound. [[Audio.aacFormat]] tells them beforehand.
+    //
+    // `options.timelineStartSeconds` locates frame zero on an enclosing media timeline;
     // voice seeking and playback positions remain local to this sound. AAC, AC-3, E-AC-3, and DTS
     // support up to six channels; MP3, MP2, and ADPCM support up to two; FLAC, ALAC, Vorbis, Opus,
     // and DVD linear PCM support up to eight. The optional display name and language are copied from `options` and
@@ -761,14 +813,17 @@ impl SoundFile
 
     private func openPacketStreamWith(path: string,
                                       encoding: SoundFileEncoding,
-                                      sampleRateHz,
-                                      channels: u32,
-                                      frameCount: u64,
+                                      statedRate,
+                                      statedChannels: u32,
+                                      statedFrames: u64,
                                       packets: [..] const SoundPacket,
                                       decoderConfig: [..] const u8,
                                       options: PacketStreamOptions,
                                       resolve: PacketCodecResolver)->SoundFile fail
     {
+        var sampleRateHz = statedRate
+        var channels     = statedChannels
+        var frameCount   = statedFrames
         if not isPacketEncoding(encoding)
         {
             fail UnsupportedFormatError{"unsupported packetized sound encoding"}
@@ -797,8 +852,36 @@ impl SoundFile
         try checkSpeakerMask(options.speakerMask, channels)
         try checkTimelineStart(options.timelineStartSeconds)
 
-        let source     = try ByteSource.openFile(path, .ReadWrite, options.layout)
+        var source     = try ByteSource.openFile(path, .ReadWrite, options.layout)
         let sourceSize = source.size()
+
+        // A codec that takes the same encoding in place of the built-in one sees what the container states.
+        var frameScale = 1_u32
+        var usesBandReplication = false
+        if encoding == .AacLc or encoding == .AacLatm
+        {
+            let format = catch Aac.streamFormat(decoderConfig, encoding == .AacLatm, ref source, packets) orelse {}
+            if format.usesBandReplication
+            {
+                var first = 0_u64
+                while first < packets.count and not packets[first].byteSize
+                {
+                    first += 1
+                }
+
+                let isCoded = first < packets.count and packets[first].decodedFrames() == Aac.FrameSamples
+                frameScale          = isCoded ? format.packetFrames / Aac.FrameSamples : 1
+                sampleRateHz        = format.sampleRate
+                channels            = format.channels
+                usesBandReplication = true
+                if frameCount > Swag.U64.Max / frameScale
+                {
+                    fail OverflowError{"sound packet table is too large"}
+                }
+
+                frameCount *= frameScale
+            }
+        }
 
         with var result: #returntype
         {
@@ -812,6 +895,7 @@ impl SoundFile
             .waveSpeakerMask     = options.speakerMask
             .timelineStart       = options.timelineStartSeconds
             .packetCodecResolver = resolve
+            .usesBandReplication = usesBandReplication
             .mediaName.add(cast([..] const u8, options.displayName))
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
@@ -831,16 +915,18 @@ impl SoundFile
             }
         }
 
-        result.leadingTrim  = options.leadingTrimFrames
-        result.trailingTrim = options.trailingTrimFrames
+        result.leadingTrim  = Math.min(options.leadingTrimFrames, frameCount) * frameScale
+        result.trailingTrim = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)
         result.packetStarts.reserve(packets.count)
         result.decoderConfig.add(decoderConfig)
 
         var decodedFrames = 0_u64
         var payloadBytes  = 0_u64
-        for packet in packets
+        for stated in packets
         {
+            let packet = try stated.scaled(frameScale)
+
             // A packet may complete no frame at all: the first Vorbis packet of a stream only
             // primes the overlap of the next one. One without payload is silence, so it needs
             // a duration.
@@ -886,7 +972,7 @@ impl SoundFile
             fail InvalidFormatError{"sound padding consumes every audible frame"}
         }
 
-        if result.trailingTrim and result.trailingTrim >= packets[packets.count - 1].sampleFrameCount
+        if result.trailingTrim and result.trailingTrim >= result.packets.back().sampleFrameCount
         {
             fail BadParameterError{"sound padding consumes the final packet"}
         }

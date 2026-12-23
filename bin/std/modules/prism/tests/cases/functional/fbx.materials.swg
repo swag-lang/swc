@@ -297,3 +297,96 @@ func maxMaterial(properties, map: string)->{material: Material, pixel: Color}
     Swag.require(near(origin.x, 0) and near(origin.y, 1))
     Swag.require(near(right.x, 1) and near(right.y, 1) and near(top.x, 0) and near(top.y, 0))
 }
+
+#test
+{
+    // Any other turn skews an image that is scaled unevenly: it is scaled to half its width and a
+    // quarter of its height, then turned by 30 degrees around its lower-left corner.
+    let bytes   = expect encode([200_u8, 100, 50, 255])
+    let encoded = Base64.encode(bytes.toSlice())
+    var others  = texture(50, "Properties70: {\nP: \"Scaling\", \"Vector\", \"\", \"A\",0.5,0.25,1\nP: \"Rotation\", \"Vector\", \"\", \"A\",0,0,30\nP: \"Translation\", \"Vector\", \"\", \"A\",0.25,0.125,0\n}")
+    others.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\n", encoded))
+    let scene     = expect decode("", others, "C: \"OP\",50,40,\"DiffuseColor\"\nC: \"OO\",51,50")
+    let transform = paint(ref scene).texture(.BaseColor).transform
+    let cosine    = Math.cos(Math.toRadians(30_f32))
+    let sine      = 0.5_f32
+    for corner in [Vector2{0, 0}, Vector2{1, 0}, Vector2{0, 1}, Vector2{1, 1}]
+    {
+        let scaled  = Vector2{corner.x * 0.5, corner.y * 0.25}
+        let surface = Vector2{0.25 + cosine * scaled.x - sine * scaled.y, 0.125 + sine * scaled.x + cosine * scaled.y}
+        let read    = transform.apply({surface.x, 1 - surface.y})
+        Swag.require(near(read.x, corner.x) and near(read.y, 1 - corner.y))
+    }
+
+    Swag.require(transform.skew != 0 and not transform.isIdentity())
+}
+
+// Returns the first texel of the metalness and roughness image, and the material, of a Phong
+// material with gray images connected to `maps`, written by Blender or not.
+func phongMaterial(properties: string, maps: [..] const string, isBlender: bool)->{material: Material, pixel: Color, ignored: Array!{String}}
+{
+    var others, links: String
+    for name, index in maps
+    {
+        let level   = cast(u8, 64 << index)
+        let gray    = expect encode([level, level, level, 255])
+        let encoded = Base64.encode(gray.toSlice())
+        let id      = 50 + cast(s64, index) * 2
+        others.append(texture(id, ""))
+        others.append(Format.toString("Video: %, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\n", id + 1, encoded))
+        links.append(Format.toString("C: \"OP\",%,40,\"%\"\nC: \"OO\",%,%\n", id, name, id + 1, id))
+    }
+
+    var text = document(Format.toString("ShadingModel: \"Phong\"\nProperties70: {\n%\n}", properties), others, links)
+    if isBlender
+    {
+        text.append("Creator: \"Blender (stable FBX IO) - 4.2.0\"\n")
+    }
+
+    let scene    = expect Scene.decode(cast([..] const u8, text.toString()), "phong.fbx")
+    let material = deref paint(ref scene)
+    let packed   = material.texture(.MetallicRoughness)
+    return {material, packed.isPresent() ? scene.images[scene.imageOf(packed)].pixelColor(0, 0) : Color{}, scene.ignoredExtensions}
+}
+
+#test
+{
+    // The image of a highlight holds shares of the exponent beside it.
+    const Shiny = "P: \"ShininessExponent\", \"Number\", \"\", \"A\",100"
+    let shiny = phongMaterial(Shiny, ["ShininessExponent"], false)
+    let level = Math.sqrt(Math.sqrt(2 / (100 * 64 / 255_f32 + 2)))
+    Swag.require(shiny.material.roughness == 1 and shiny.material.metallic == 0)
+    Swag.require(shiny.pixel.b == 255 and Math.abs(cast(f32, shiny.pixel.g) - level * 255) <= 1)
+    Swag.require(shiny.ignored.isEmpty())
+
+    // An image of the surroundings has no place in a material, and is named.
+    let mirror = phongMaterial(Shiny, ["ReflectionColor", "DiffuseColor", "ReflectionColor"], false)
+    Swag.require(mirror.material.texture(.BaseColor).isPresent() and not mirror.material.texture(.MetallicRoughness).isPresent())
+    Swag.require(mirror.ignored.count == 1 and mirror.ignored[0] == "FBX ReflectionColor map")
+}
+
+#test
+{
+    // Blender stores its metallic surface under the names of a Phong one.
+    const Surface = "P: \"Shininess\", \"Number\", \"\", \"A\",36\nP: \"ReflectionFactor\", \"Number\", \"\", \"A\",0.75\nP: \"SpecularFactor\", \"Number\", \"\", \"A\",0.25"
+    let plain = phongMaterial(Surface, [], true)
+    Swag.require(near(plain.material.roughness, 0.4) and plain.material.metallic == 0.75)
+    Swag.require(plain.material.specular.color == Vector3{1, 1, 1})
+
+    let mapped = phongMaterial(Surface, ["ReflectionFactor", "Shininess"], true)
+    Swag.require(mapped.material.roughness == 1 and mapped.material.metallic == 1)
+    Swag.require(mapped.pixel.b == 64 and mapped.pixel.g == 128 and mapped.ignored.isEmpty())
+}
+
+#test
+{
+    // The lowest layer of a texture stays, and the others are named.
+    let bytes   = expect encode([200_u8, 100, 50, 255])
+    let encoded = Base64.encode(bytes.toSlice())
+    var others  = texture(50, "")
+    others.append(texture(52, ""))
+    others.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\nLayeredTexture: 60, \"LayeredTexture::L\", \"\" {\n}\n", encoded))
+    let scene = expect decode("", others, "C: \"OP\",60,40,\"DiffuseColor\"\nC: \"OO\",50,60\nC: \"OO\",52,60\nC: \"OO\",51,50")
+    Swag.require(paint(ref scene).texture(.BaseColor).isPresent())
+    Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "FBX texture layers")
+}

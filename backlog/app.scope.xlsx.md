@@ -99,9 +99,9 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
   fills, dashes, line heads and per-paragraph labels follow the file and were compared with Calc 24.2
   on `xlsx/drawings/pictures-and-strokes.xlsx`. Shadows, bevels, compound, gradient and pattern
   strokes, picture recoloring, mixed sizes inside a paragraph, justified, numbered and stacked text
-  are left out and reported as simplified. EMF and WMF pictures and ink without a fallback are counted
-  as not shown.
-- Next: draw outer shadows and mixed run sizes, decode EMF and WMF, then check external-link behavior
+  are left out and reported as simplified. EMF and WMF pictures are drawn (`metafile/metafiles.xlsx`);
+  ink without a fallback is counted as not shown.
+- Next: draw outer shadows and mixed run sizes, then check external-link behavior
   on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   and fixtures that isolate those features.
 - Done when: supported shapes preserve their authored transforms, effects, and labels, and

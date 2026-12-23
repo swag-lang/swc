@@ -4,11 +4,14 @@ G.711 A-law and mu-law, and ADPCM WAVE. It also reads `.flac`, `.mp3`, `.mp2`, `
 `.ac3`, `.eac3`, `.dts`, `.ogg`, `.oga`, and `.opus` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
-Container readers can expose indexed AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
+Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III,
 QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
 or scattered chunks of any fixed-width encoding: integer and floating-point PCM in both byte orders, and G.711. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
 implemented in Swag and add no platform codec dependency.
+
+HE-AAC sound decodes with its band replication and parametric stereo, at the rate and the channels that
+these produce. [[Audio.aacFormat]] tells both from a decoder configuration and the first packets.
 
 DTS-HD access units play through their backward-compatible Core prefix. The decoder does not
 reconstruct the lossless extension substream.

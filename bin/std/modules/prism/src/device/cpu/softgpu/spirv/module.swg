@@ -409,7 +409,9 @@ public impl Module
     mtd runFragmentQuad(entry: *const EntryPoint, bindings: IBindings, quad: *FragmentQuad)
     {
         .machine.begin(me, bindings, 4, true)
-        .machine.stage = .Fragment
+        .machine.stage        = .Fragment
+        .machine.interpolator = quad.interpolator
+        .machine.entry        = entry
         for l in 4
         {
             let lane   = ref .machine.lanes[l]

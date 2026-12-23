@@ -1,0 +1,63 @@
+#version 460
+#extension GL_EXT_buffer_reference2 : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+#extension GL_EXT_shader_explicit_arithmetic_types_int64 : require
+#extension GL_EXT_shader_atomic_int64 : require
+// Reaches buffers by address: a linked list, structures with matrices of both orders, arrays, atomic operations and
+// arithmetic on the addresses.
+layout(local_size_x = 2) in;
+layout(buffer_reference) buffer Node;
+layout(buffer_reference, std430, buffer_reference_align = 8) buffer Node { Node next; uint value; uint pad; };
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Shapes
+{
+    mat2 columns;                    // 0
+    layout(row_major) mat2 rows;     // 16
+    uint counter;                    // 32
+    uint list[3];                    // 36
+    uint64_t wide;                   // 48
+    uint tail[];                     // 56
+};
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Words { uint word; };
+layout(push_constant) uniform Push { Node root; Shapes shapes; };
+layout(set = 0, binding = 0, std430) buffer Out { Words words; uint o[]; };
+
+uint sum(Node node)
+{
+    uint total = 0;
+    while (uint64_t(node) != 0ul)
+    {
+        total = total * 10u + node.value;
+        node  = node.next;
+    }
+    return total;
+}
+
+void main()
+{
+    uint i = gl_GlobalInvocationID.x;
+    atomicAdd(shapes.counter, i);
+    atomicAdd(shapes.wide, 0x100000000ul);
+    shapes.tail[i] = 50u + i;
+    Words mine = words + i;
+    mine.word += 7u;
+    if (i != 3u) return;
+    o[0] = sum(root);
+    o[1] = floatBitsToUint(shapes.columns[1][0]);
+    o[2] = floatBitsToUint(shapes.rows[1][0]);
+    vec2 v = shapes.rows * vec2(1.0, 10.0);
+    o[3] = floatBitsToUint(v.x);
+    shapes.columns = transpose(shapes.columns);
+    shapes.rows[0][1] = 9.0;
+    uint k = i - 1u;
+    o[4] = shapes.list[k];
+    Words back = words + 3;
+    back = back - 2;
+    o[5] = back.word;
+    o[6] = uint(uint64_t(back) - uint64_t(words));
+    uvec2 pair = uvec2(words);
+    o[7] = uint(pair == unpackUint2x32(uint64_t(words)));
+    o[8] = Words(pair).word;
+    o[9] = root.next.value;
+    Node copy = i > 2u ? root : root.next;
+    o[10] = copy.value;
+}

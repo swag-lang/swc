@@ -285,8 +285,8 @@ impl CpuEncoder
 
     // Adds what a mesh workgroup emitted to `batch`.
     //
-    // The rasterizer takes the flat varyings of a primitive from its first vertex. A primitive that
-    // has values of its own therefore gets a first vertex of its own, which carries them.
+    // The rasterizer takes the flat varyings, the layer and the viewport of a primitive from its first
+    // vertex. A primitive that has values of its own therefore gets a first vertex of its own, which carries them.
     func addMeshlet(pipeline: *CpuPipeline, entry: *const SoftGpu.Spirv.EntryPoint, batch: *CpuMeshBatch)
     {
         let first = cast(u32, batch.vertices.count)
@@ -319,12 +319,14 @@ impl CpuEncoder
             }
 
             pipeline.primitiveIds.add(primitive.primitiveId)
-            if not perPrimitive
+            if not perPrimitive and not primitive.layer and not primitive.viewportIndex
             {
                 continue
             }
 
             var leading = batch.vertices[first + primitive.vertices[0]]
+            leading.layer         = primitive.layer
+            leading.viewportIndex = primitive.viewportIndex
             for location in SoftGpu.Raster.MaxVaryings where (perPrimitive & (1_u32 << location)) != 0
             {
                 leading.varyings[location] = varyingOf(primitive.varyings, location)

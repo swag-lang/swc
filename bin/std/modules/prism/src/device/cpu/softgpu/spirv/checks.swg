@@ -183,7 +183,8 @@ impl Machine
 
         if let fault = .report(mod, lane, .Index)
         {
-            fault.detail = Format.toString("bytes % to % of a buffer of % bytes", w1, w1 + bytes - 1, size)
+            fault.detail = .nowhere != NoValue and (w0 >> 4) == .nowhere ? String.from("an address that no buffer holds") :
+                           Format.toString("bytes % to % of a buffer of % bytes", w1, w1 + bytes - 1, size)
         }
     }
 
@@ -304,6 +305,11 @@ impl Machine
             {
                 .reportUnset(mod, lane, "writes a value that was never set to a buffer")
             }
+        }
+
+        else if (w0 & 15) == SpaceImage
+        {
+            old = .checkTexelAtomic(mod, lane, w1, operand)
         }
 
         if d != NoValue
@@ -632,10 +638,16 @@ impl Machine
             .checkStore(mod, lane, d, words, rec[6] != 0 ? explicitSize(mod, b, rec[4]) : compact, tmp)
 
         case Ins.PtrAdd:
+            .checkMovedPointer(mod, lane, a, b)
             unset[d]     = unset[a]
             unset[d + 1] = unset[a + 1]
 
         case Ins.PtrMad:
+            if (unset[a + 1] | unset[b]) == 0
+            {
+                .checkMovedPointer(mod, lane, a, mem[b] * rec[4])
+            }
+
             unset[d]     = unset[a]
             unset[d + 1] = spread(unset[a + 1] | unset[b])
 
@@ -751,6 +763,22 @@ impl Machine
         case Ins.Img:
             .checkImage(mod, lane, rec)
 
+        case Ins.IsHelper:
+            unset[d] = 0
+
+        case Ins.Resolve:
+            .checkResolve(mod, lane, rec)
+
+        case Ins.AddrAdd:
+            fillUnset(unset + d, 2, spread(anyUnset(unset, a, 2)))
+
+        case Ins.AddrMad:
+            fillUnset(unset + d, 2, spread(anyUnset(unset, a, 2) | unset[b]))
+
+        case Ins.TexelPtr:
+            let used = anyUnset(unset, a, 2) | anyUnset(unset, b, rec[4]) | unset[rec[5]]
+            fillUnset(unset + d, 2, spread(used))
+
         default:
             if ins >= Ins.IAdd and ins <= Ins.SMulExt
             {
@@ -834,6 +862,12 @@ impl Machine
         let d     = rec[1]
         let n     = rec[3]
         let args  = rec[4]
+
+        if op >= GlslOp.InterpolateAtCentroid and op <= GlslOp.InterpolateAtOffset
+        {
+            .checkInterpolation(mod, lane, rec)
+            return
+        }
 
         // The second argument of these two is the pointer that takes half of the result.
         if op == GlslOp.Modf or op == GlslOp.Frexp

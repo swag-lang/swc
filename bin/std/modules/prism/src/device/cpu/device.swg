@@ -365,6 +365,21 @@ impl CpuDevice
     // an empty slice when no buffer holds it.
     mtd resolveAddress(address: u64)->[..] u8
     {
+        var first = 0_u64
+        let bytes = .addressedBuffer(address, ref first)
+        if bytes.count == 0
+        {
+            return []
+        }
+
+        let offset = address - first
+        return Swag.makeSlice(cast #unconst([*] u8, bytes.buffer) + offset, bytes.count - offset)
+    }
+
+    // Returns the bytes of the buffer that holds a fake device address, and writes its first address to `first`. The
+    // slice is empty when no buffer holds the address.
+    mtd addressedBuffer(address: u64, first: *u64)->[..] u8
+    {
         var low  = 0_u64
         var high = .addresses.count
         while low < high
@@ -392,8 +407,8 @@ impl CpuDevice
             return []
         }
 
-        let offset = address - range.first
-        return Swag.makeSlice(buffer.data.storage() + offset, buffer.desc.size - offset)
+        deref first = range.first
+        return Swag.makeSlice(buffer.data.storage(), buffer.desc.size)
     }
 }
 

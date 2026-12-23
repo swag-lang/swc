@@ -246,7 +246,7 @@ impl CpuDevice
                 // OpTypePointer: result id, storage class.
                 if words[at + 1] < typeClass.count
                 {
-                    typeClass[words[at + 1]] = cast(u8, words[at + 2])
+                    typeClass[words[at + 1]] = cast(u8, Math.min(words[at + 2], 254))
                 }
 
             case 59, 65, 66, 67, 70, 55, 83, 169, 245:

@@ -12,6 +12,8 @@ struct ClusterPath
     cells:       u32      // Squares along a side of the waves.
     samples:     u32      // Samples of a pixel.
     gpuCut:      bool     // The clusters are cut by a compute shader, and drawn by indirect draws.
+    visibility:  bool     // The frame goes through the visibility buffer.
+    shadows:     bool     // A low sun casts the shadows of the waves on themselves, from clusters too.
     screenSpace: bool     // The frame goes through the G-buffer, whose normals are compared too.
     levelError:  f32      // Largest error of the levels, in pixels; zero draws full detail.
 }
@@ -25,7 +27,8 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, path:
     with result.settings
     {
         .samples                          = path.samples
-        .shadows.enabled                  = false
+        .shadows.enabled                  = path.shadows
+        .visibilityBuffer                 = path.visibility
         .gpuCulling                       = path.gpuCut
         .meshShaders                      = meshShaders
         .screenSpace.enabled              = path.screenSpace
@@ -36,8 +39,19 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, path:
         .screenSpace.temporal.jitter      = false
     }
 
+    if path.shadows
+    {
+        // The sun alone, in small shadow maps.
+        result.settings.environmentIntensity = 0
+        result.settings.shadows.atlasSize    = 1024
+        result.settings.shadows.cascadeCount = 2
+        result.settings.shadows.cascadeSize  = 512
+        result.settings.shadows.softShadows  = false
+    }
+
     expect result.upload(scene)
     result.setMeshLevelError(path.levelError)
+    result.setMeshShadowLevelError(path.levelError)
     result.setMeshLevelFade(0)
     return result
 }
@@ -87,6 +101,34 @@ func clusterFrames(device: *CpuDevice, renderer: *Renderer, world: *const Render
     return result
 }
 
+// Requires that the mesh stages of `renderer` drew casters of the shadow views, and that the shadows show in
+// `lit`, its last frame.
+func requireShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, lit: *const Pixel.Image)
+{
+    var buckets = 0_u64
+    for bucket in renderer.viewState.gpuCulling.shadowBuckets where bucket.level == NoLevel
+    {
+        Swag.require(bucket.meshPipeline != PipelineCache.Missing, "a bucket of the casters does not take the mesh stages")
+        buckets += 1
+    }
+
+    Swag.require(buckets > 0, "the GPU cuts no cluster of a caster")
+    renderer.settings.shadows.enabled = false
+    expect renderer.render(world, camera, target, {0, 0, 0, 1})
+    let unshadowed = expect gpu.readTarget(target)
+    var shadowed   = 0_u32
+    for y in cast(s32, lit.height)
+    {
+        for x in cast(s32, lit.width)
+        {
+            shadowed += unshadowed.pixelColor(x, y).argb != lit.pixelColor(x, y).argb ? 1 : 0
+        }
+    }
+
+    Console.println(Format.toString("cpu mesh clusters: % buckets of casters, % pixels shadowed", buckets, shadowed))
+    Swag.require(shadowed > lit.width * lit.height / 16, "the shadows hardly show: the test shows nothing")
+}
+
 // Requires that the task and mesh stages draw through `path` the pixels of the indexed draws, on a
 // view of `size` pixels that `camera` sees.
 func compareClusters(path: ClusterPath, size: u32, camera: OrbitCamera)
@@ -99,10 +141,14 @@ func compareClusters(path: ClusterPath, size: u32, camera: OrbitCamera)
     var files        = documentFiles()
     let directory    = cookDirectory()
     defer catch Directory.delete(directory, true)
-    let document = writeWavesDocument(ref files, path.cells, 0.025)
+    let document = writeWavesDocument(ref files, path.cells, path.shadows ? 0.06 : 0.025)
     let scene    = expect Scene.load(document.toString(), {deferMeshBuffers: true})
     var world: RenderWorld
     world.extract(ref scene)
+    if path.shadows
+    {
+        discard world.addLight({kind: .Directional, intensity: 2}, Matrix4x4.createLookAt({0, 0, 0}, {1, -0.25, 0.3}, {0, 1, 0}).inverted())
+    }
 
     var timer: Time.Stopwatch
     timer.start()
@@ -123,6 +169,16 @@ func compareClusters(path: ClusterPath, size: u32, camera: OrbitCamera)
         }
 
         Swag.require(meshed.viewState.gpuCulling.clusters and buckets > 0, "no bucket of the cut takes the mesh stages")
+    }
+
+    for renderer in [ref indexed, ref meshed]
+    {
+        discard requireVisibilityPath(renderer, path.screenSpace, path.visibility)
+    }
+
+    if path.shadows
+    {
+        requireShadows(gpu, ref meshed, ref world, camera, target, ref drawn[0])
     }
 
     var covered = 0_u32
@@ -174,4 +230,27 @@ const WavesCamera = OrbitCamera{target: {0, 0, 0}, distance: 0.68, sceneRadius: 
 #test
 {
     compareClusters({name: "g-buffer", cells: 64, samples: 1, screenSpace: true}, 48, WavesCamera)
+}
+
+// The clusters drawn into the visibility buffer, which names the triangle of each pixel by the number that the mesh
+// shader gives it.
+#test
+{
+    compareClusters({name: "visibility", cells: 64, samples: 1, visibility: true}, 48, WavesCamera)
+}
+
+// The visibility buffer in the G-buffer pass.
+#test
+{
+    compareClusters({name: "gpu cut, visibility in the g-buffer", cells: 64, samples: 1, gpuCut: true, visibility: true, screenSpace: true}, 48, WavesCamera)
+}
+
+// The clusters of the casters, drawn into the shadow maps.
+#test
+{
+    var camera: OrbitCamera
+    camera.distance    = 1.5
+    camera.sceneRadius = 2
+    camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+    compareClusters({name: "shadows", cells: 48, samples: 1, gpuCut: true, shadows: true, levelError: 1}, 48, camera)
 }

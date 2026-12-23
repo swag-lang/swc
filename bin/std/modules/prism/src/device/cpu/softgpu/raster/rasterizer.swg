@@ -79,6 +79,7 @@ struct Rasterizer
     cornerSource:                       [2] VertexOutput
     depths:                             [4] [8] f32
     quadEdge:                           [3] s64     // Edge functions at the top left corner of the current quad.
+    centroids:                          [4] u32     // Sample at which each lane of the quad evaluates its centroid, `NoSample` for the center of the pixel.
 }
 
 impl Rasterizer
@@ -142,6 +143,8 @@ impl Rasterizer
         .height   = height
         .samples  = samples
         .fullMask = (1_u32 << samples) - 1
+
+        .quad.rasterizer = me
         .setSamplePositions()
         .setWindow()
 
@@ -678,6 +681,8 @@ impl Rasterizer
             return
         }
 
+        .quad.layer         = provoking.layer
+        .quad.viewportIndex = provoking.viewportIndex
         .rasterize()
     }
 
@@ -1007,6 +1012,43 @@ impl Rasterizer
         return .weights(.quadEdge[0] + t.sampleOff[0][index], .quadEdge[1] + t.sampleOff[1][index], .quadEdge[2] + t.sampleOff[2][index])
     }
 
+    // Returns the weights of `lane` of the current quad at (`x`, `y`) pixels from the center of its pixel, rounded to
+    // the grid of the rasterizer. An offset that is not a number, or is far from the pixel, stays close to it.
+    mtd weightsOff(lane: u32, x, y: f32)->Weights
+    {
+        const Limit = 16.0_f32
+        let px = (cast(s64, lane & 1) << 8) + 128 + (isFinite(x) ? toFixed(Math.clamp(x, -Limit, Limit)) : 0)
+        let py = (cast(s64, lane >> 1) << 8) + 128 + (isFinite(y) ? toFixed(Math.clamp(y, -Limit, Limit)) : 0)
+        let t  = ref .tri
+        return .weights(.quadEdge[0] + t.stepX[0] * px + t.stepY[0] * py,
+                        .quadEdge[1] + t.stepX[1] * px + t.stepY[1] * py,
+                        .quadEdge[2] + t.stepX[2] * px + t.stepY[2] * py)
+    }
+
+    // Returns the varying at `location` for the weights of a position, following its qualifiers.
+    #[Swag.Inline]
+    mtd varying(location: u32, weights: Weights)->Math.Vector4
+    {
+        let t   = ref .tri
+        let bit = 1_u32 << location
+        if .state.flatMask & bit
+        {
+            return t.flat[location]
+        }
+
+        let linear = (.state.noPerspectiveMask & bit) != 0
+        let w1     = linear ? weights.b1 : weights.p1
+        let w2     = linear ? weights.b2 : weights.p2
+
+        // The four components advance together: one fused multiply-add per lane, as the scalar form.
+        let a = Math.Simd.load(cast([*] const f32, ref t.base[location]))
+        let d = Math.Simd.load(cast([*] const f32, ref t.delta1[location]))
+        let e = Math.Simd.load(cast([*] const f32, ref t.delta2[location]))
+        var result: Math.Vector4
+        Math.Simd.store(cast([*] f32, ref result), Math.mulAdd(Math.Simd.splat(w2), e, Math.mulAdd(Math.Simd.splat(w1), d, a)))
+        return result
+    }
+
     // Returns the window depth, with bias, for the screen space weights `b1` and `b2`.
     mtd depthFrom(b1, b2: f32)->f32
     {
@@ -1036,7 +1078,6 @@ impl Rasterizer
     // the two positions, with `-1` standing for the pixel center.
     mtd interpolate(lane: *FragmentLane, index: u32, x, y, cx, cy: s64, at, centroidAt: s32)
     {
-        let t = ref .tri
         let w = .weightsAt(index, at)
         lane.fragCoord.x = cast(f32, x) * (1.0 / 256.0)
         lane.fragCoord.y = cast(f32, y) * (1.0 / 256.0)
@@ -1052,28 +1093,7 @@ impl Rasterizer
 
         for i in .state.varyingCount
         {
-            let bit = 1_u32 << i
-            if .state.flatMask & bit
-            {
-                lane.varyings[i] = t.flat[i]
-                continue
-            }
-
-            let source = (.state.centroidMask & bit) ? centroid : w
-            var w1     = source.p1
-            var w2     = source.p2
-            if .state.noPerspectiveMask & bit
-            {
-                w1 = source.b1
-                w2 = source.b2
-            }
-
-            // The four components advance together: one fused multiply-add per lane, as the scalar form.
-            let a = Math.Simd.load(cast([*] const f32, ref t.base[i]))
-            let d = Math.Simd.load(cast([*] const f32, ref t.delta1[i]))
-            let e = Math.Simd.load(cast([*] const f32, ref t.delta2[i]))
-            let v = Math.mulAdd(Math.Simd.splat(w2), e, Math.mulAdd(Math.Simd.splat(w1), d, a))
-            Math.Simd.store(cast([*] f32, ref lane.varyings[i]), v)
+            lane.varyings[i] = .varying(i, (.state.centroidMask & (1_u32 << i)) ? centroid : w)
         }
     }
 
@@ -1197,9 +1217,10 @@ impl Rasterizer
             }
 
             let l = ref .quad.lanes[lane]
-            l.active       = mask[lane] != 0
-            l.frontFacing  = .tri.frontFacing
-            l.sampleMaskIn = perSample ? (1_u32 << sample) : mask[lane]
+            l.active         = mask[lane] != 0
+            l.frontFacing    = .tri.frontFacing
+            l.sampleMaskIn   = perSample ? (1_u32 << sample) : mask[lane]
+            .centroids[lane] = centroidAt < 0 ? NoSample : cast(u32, centroidAt)
             .interpolate(l, cast(u32, lane), x, y, cx, cy, at, centroidAt)
         }
 

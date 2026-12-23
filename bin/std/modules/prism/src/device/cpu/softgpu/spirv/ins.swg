@@ -200,4 +200,15 @@ enum Ins: u32
 
     // `[op, first, words]`: a variable of a function starts without a value.
     Unset
+
+    // `[op, d]`: whether the lane is a helper, see helper.swg.
+    IsHelper
+
+    // `[op, d, image, coord, coordWords, sample, type]`: a pointer to a texel, see texelpointer.swg.
+    TexelPtr
+
+    // Pointers by device address, see physical.swg.
+    Resolve     // `[op, d, address, alignment]`: the pointer to the bytes at an address.
+    AddrAdd     // `[op, d, address, bytes]`
+    AddrMad     // `[op, d, address, index, stride]`
 }

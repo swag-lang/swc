@@ -66,6 +66,14 @@ struct Machine
     groupMem: [4] u64     // Invocation memory of the lanes that run together.
     lockstep: bool        // The four lanes of the quad may run an instruction together.
 
+    // What a fragment shader that interpolates its inputs itself needs, see interpolation.swg.
+    interpolator: maybe IInterpolator
+    entry:        maybe *const EntryPoint
+
+    // The buffers that the run reached by device address, see physical.swg.
+    ranges:  Array!{AddressRange}
+    nowhere: u32 = NoValue     // Slot of a buffer of no bytes, for an address that no buffer holds.
+
     // Only for a checked module, see checks.swg.
     faults:      Array!{Fault}
     stage:       Stage
@@ -84,6 +92,8 @@ impl Machine
         .lockstep  = quad and count == 4 and not mod.sideEffects
         .cacheGen  += 1
         .laneCount = count
+        .ranges.clear()
+        .nowhere = NoValue
         let push = bindings.pushConstants()
         .pushBase = cast #unconst(maybe [*] u8, push.buffer)
         .pushSize = push.count
@@ -227,7 +237,7 @@ impl Machine
         switch w0 & 15
         {
         case SpaceLocal:
-            if w1 + words <= lane.mem.count
+            if cast(u64, w1) + words <= lane.mem.count
             {
                 Memory.copy(dst, lane.mem.storage() + w1, words * 4)
             }
@@ -237,7 +247,7 @@ impl Machine
             }
 
         case SpaceShared:
-            if w1 + words <= .shared.count
+            if cast(u64, w1) + words <= .shared.count
             {
                 Memory.copy(dst, .shared.storage() + w1, words * 4)
             }
@@ -289,13 +299,13 @@ impl Machine
         switch w0 & 15
         {
         case SpaceLocal:
-            if w1 + words <= lane.mem.count
+            if cast(u64, w1) + words <= lane.mem.count
             {
                 Memory.copy(lane.mem.storage() + w1, src, words * 4)
             }
 
         case SpaceShared:
-            if w1 + words <= .shared.count
+            if cast(u64, w1) + words <= .shared.count
             {
                 Memory.copy(.shared.storage() + w1, src, words * 4)
             }
@@ -350,9 +360,16 @@ impl Machine
         case SpaceBuffer:
             var size = 0_u64
             let base = .bytesOf(w0, ref size)
-            if base != null and (w1 & 3) == 0 and w1 + 4 <= size
+            if base != null and (w1 & 3) == 0 and cast(u64, w1) + 4 <= size
             {
                 return cast(*u32, cast(*void, base + w1))
+            }
+
+        case SpaceImage:
+            if w1 < TexelUnbound
+            {
+                var size = 0_u64
+                return cast(*u32, cast(*void, unwrap .bytesOf(w0, ref size) + w1))
             }
 
         default:
@@ -406,7 +423,7 @@ func loadExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u6
     let info = ref mod.types[type]
     switch info.kind
     {
-    case .Bool, .Int, .Float, .Vector:
+    case .Bool, .Int, .Float, .Vector, .Pointer:
         let bytes = cast(u64, info.words) * 4
         if offset + bytes <= size
         {
@@ -465,7 +482,7 @@ func storeExplicit(mod: *const Module, type, context: u32, base: [*] u8, size: u
     let info = ref mod.types[type]
     switch info.kind
     {
-    case .Bool, .Int, .Float, .Vector:
+    case .Bool, .Int, .Float, .Vector, .Pointer:
         let bytes = cast(u64, info.words) * 4
         if offset + bytes <= size
         {
@@ -2255,7 +2272,7 @@ impl Machine
                     let w0    = mem[p]
                     let w1    = mem[p + 1]
                     let words = code[pc + 3]
-                    if w0 == SpaceLocal and w1 + words <= lane.mem.count
+                    if w0 == SpaceLocal and cast(u64, w1) + words <= lane.mem.count
                     {
                         // The common case: a value of the invocation memory.
                         let d = code[pc + 1]
@@ -3046,6 +3063,49 @@ impl Machine
 
                 pc += ImgLen
 
+            case Ins.Resolve:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.resolve(bindings, lanes + (first + ln), code + pc)
+                    ln += 1
+                }
+
+                pc += 4
+
+            case Ins.AddrAdd:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    let mem = groupPtr(me.groupMem[ln])
+                    set64(mem, code[pc + 1], get64(mem, code[pc + 2]) + cast #bit (u64, cast(s64, cast #bit (s32, code[pc + 3]))))
+                    ln += 1
+                }
+
+                pc += 4
+
+            case Ins.AddrMad:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    let mem   = groupPtr(me.groupMem[ln])
+                    let bytes = cast(s64, cast #bit (s32, mem[code[pc + 3]])) * code[pc + 4]
+                    set64(mem, code[pc + 1], get64(mem, code[pc + 2]) + cast #bit (u64, bytes))
+                    ln += 1
+                }
+
+                pc += 5
+
+            case Ins.TexelPtr:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.texelPointer(mod, bindings, lanes + (first + ln), code + pc)
+                    ln += 1
+                }
+
+                pc += 7
+
             case Ins.Check:
                 var ln = 0_u32
                 while ln < cnt
@@ -3065,6 +3125,16 @@ impl Machine
                 }
 
                 pc += 4
+
+            case Ins.IsHelper:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    groupPtr(me.groupMem[ln])[code[pc + 1]] = lanes[first + ln].helper ? 1 : 0
+                    ln += 1
+                }
+
+                pc += 2
 
             case Ins.Unset:
                 var ln = 0_u32

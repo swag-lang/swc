@@ -259,8 +259,15 @@ enum SpvOp: u32
     ReadPipe                           = 274
     WritePipe                          = 275
     NoLine                             = 317
+    ExecutionModeId                    = 331
     ImageSparseSampleImplicitLod       = 305
+    ImageSparseSampleExplicitLod       = 306
+    ImageSparseSampleDrefImplicitLod   = 307
+    ImageSparseSampleDrefExplicitLod   = 308
     ImageSparseFetch                   = 313
+    ImageSparseGather                  = 314
+    ImageSparseDrefGather              = 315
+    ImageSparseTexelsResident          = 316
     ImageSparseRead                    = 320
     SizeOf                             = 321
     ModuleProcessed                    = 330
@@ -308,7 +315,6 @@ enum SpvOp: u32
     AtomicFAddEXT                      = 6035
     AtomicFMinEXT                      = 5614
     AtomicFMaxEXT                      = 5615
-    ExecutionModeId                    = 331
     EmitMeshTasksEXT                   = 5294
     SetMeshOutputsEXT                  = 5295
 }

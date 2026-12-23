@@ -1,0 +1,50 @@
+#version 450
+// Constants computed from specialization constants, and a workgroup size that one of them gives.
+layout(constant_id = 0) const int A = 7;
+layout(constant_id = 1) const uint B = 3u;
+layout(constant_id = 2) const bool C = true;
+layout(constant_id = 3) const int N = -5;
+layout(local_size_x = 2, local_size_y = 1, local_size_z = 1) in;
+layout(local_size_x_id = 4) in;
+layout(set = 0, binding = 0, std430) buffer Out { int o[]; };
+const int   Sum     = A + N;
+const int   Product = A * N;
+const int   Div     = N / 2;
+const int   Rem     = N % 3;
+const uint  UDiv    = 4000000000u / B;
+const uint  UMod    = 4000000000u % B;
+const int   Shifted = N >> 1;
+const uint  Logical = uint(N) >> 28;
+const int   Bits    = (A & 5) | (~A & 8);
+const bool  Both    = C && (A > N);
+const int   Chosen  = Both ? 11 : 22;
+const ivec3 V       = ivec3(A, N, 2) * 2 + ivec3(1);
+const int   Y       = V.y;
+const ivec2 Zx      = V.zx;
+const int   Size    = A - 3;
+int table[Size];
+void main()
+{
+    for (int i = 0; i < Size; i++) table[i] = i * A;
+    uint at = gl_GlobalInvocationID.x * 20u;
+    o[at + 0]  = Sum;
+    o[at + 1]  = Product;
+    o[at + 2]  = Div;
+    o[at + 3]  = Rem;
+    o[at + 4]  = int(UDiv);
+    o[at + 5]  = int(UMod);
+    o[at + 6]  = Shifted;
+    o[at + 7]  = int(Logical);
+    o[at + 8]  = Bits;
+    o[at + 9]  = Chosen;
+    o[at + 10] = V.x;
+    o[at + 11] = Y;
+    o[at + 12] = Zx.x;
+    o[at + 13] = Zx.y;
+    o[at + 14] = table[Size - 1];
+    o[at + 15] = table.length();
+    o[at + 16] = int(gl_WorkGroupSize.x);
+    o[at + 17] = int(gl_LocalInvocationIndex);
+    o[at + 18] = -A;
+    o[at + 19] = int(Both != C);
+}

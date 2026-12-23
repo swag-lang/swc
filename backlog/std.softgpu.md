@@ -14,11 +14,15 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 
-- Evidence: the parser rejects `OpSpecConstantOp`, `OpPtrAccessChain`, physical storage buffers,
-  `OpImageTexelPointer`, `InterpolateAt*`, helper invocation queries, the `MinLod` operand, cube
-  arrays, 1D and rectangle images, and sparse images. The larger features have their own entries:
-  std.softgpu.013 to std.softgpu.017.
-- Next: choose the smallest feature with a concrete test shader and implement its SPIR-V contract.
+- Evidence: some constructs are refused with a message that names them: images of 64-bit integers, a
+  matrix reached through a selected pointer, whose stride is lost, `OpPtrDiff` on device addresses,
+  and atomic operations on floats. Two are accepted and wrong: an input attachment reads the texel at
+  its offset instead of the one of the pixel, and a texel buffer reads whatever texture the bindings
+  give, because `IBindings` has no view of a buffer with a format. Specialization constants keep their
+  defaults, because no interface gives them values. The larger features have their own entries:
+  std.softgpu.015 and std.softgpu.016.
+- Next: refuse input attachments and texel buffers, or give them a contract with the bindings. Prism
+  uses neither.
 - Done when: supported SPIR-V constructs have exact-answer tests and unsupported ones are reported
   clearly.
 
@@ -100,31 +104,6 @@ math operations use `Core.Math`. The module design lives in
 - Done when: the mixed-depth cases select the expected
   surface and the fully clamped test cases still match.
 - Related: std.softgpu.005
-
-### std.softgpu.013 — Execute fragment shaders that read `gl_PrimitiveID`
-
-- Evidence: of 740 shaders that Prism's tests compile, 65 are refused. 19 of them are the
-  fragment shaders of the visibility buffer, refused only because `gl_PrimitiveID` declares the
-  `Geometry` capability, which the parser rejects whole.
-- Next: accept the capability on a fragment stage, give `PrimitiveId` from the rasterizer, and
-  keep refusing the geometry stage itself with a clear message. Do the same for `Layer` and
-  `ViewportIndex`.
-- Done when: the visibility shaders run on the software device, and tests check the identifier
-  for lists, strips, instances and clipped triangles.
-- Related: std.softgpu.002
-
-### std.softgpu.014 — Compare the visibility and shadow passes of the mesh path
-
-- Evidence: `cpudevice.meshclusters.swg` draws the meshlets of the renderer through its task and
-  mesh shaders on the CPU device, and finds the picture of the indexed draws for the depth, forward
-  and G-buffer passes, with clusters that the CPU or the GPU cuts. The visibility pass is not in it:
-  its fragment shaders read `gl_PrimitiveID`, whose `Geometry` capability the parser refuses. No
-  test runs the clusters of the shadow passes through the mesh stages either.
-- Next: once std.softgpu.013 is done, add the visibility buffer to the paths of that test, alone and
-  with the G-buffer. Then add a scene whose shadow pages draw clusters.
-- Done when: the visibility and shadow passes draw through the mesh stages the picture of the vertex
-  path for the same geometry.
-- Related: std.softgpu.013
 
 ### std.softgpu.015 — Execute ray queries
 

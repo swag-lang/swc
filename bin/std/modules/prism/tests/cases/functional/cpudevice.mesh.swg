@@ -116,6 +116,32 @@ const TintsFragment = """
     void main() { fragment = vec4(meshTint.xy, floor(meshPlace.x * 16.0) / 255.0, 1.0); }
     """
 
+// Two triangles that share their first vertex and halve the view. Each has its layer and its viewport.
+const LayersMesh = """
+    #version 450
+    layout(local_size_x = 1) in;
+    layout(triangles, max_vertices = 4, max_primitives = 2) out;
+    void main()
+    {
+        SetMeshOutputsEXT(4, 2);
+        for (uint i = 0u; i < 4u; ++i)
+            gl_MeshVerticesEXT[i].gl_Position = vec4(vec2(i == 1u || i == 2u, i >= 2u) * 2.0 - 1.0, 0.0, 1.0);
+        for (uint i = 0u; i < 2u; ++i)
+        {
+            gl_PrimitiveTriangleIndicesEXT[i] = uvec3(0u, i + 1u, i + 2u);
+            gl_MeshPrimitivesEXT[i].gl_PrimitiveID = int(20u + i);
+            gl_MeshPrimitivesEXT[i].gl_Layer = int(3u + i);
+            gl_MeshPrimitivesEXT[i].gl_ViewportIndex = int(7u - i);
+        }
+    }
+    """
+
+const LayersFragment = """
+    #version 450
+    layout(location = 0) out vec4 fragment;
+    void main() { fragment = vec4(vec3(gl_PrimitiveID, gl_Layer, gl_ViewportIndex) / 255.0, 1.0); }
+    """
+
 // The pushed count of points of one pixel, on the diagonal of a view of sixteen pixels.
 const PointsMesh = """
     #version 450
@@ -331,6 +357,30 @@ func requireCells(image: *const Pixel.Image, columns, rows, draw: u32)
             requireColor(ref image, x, y, cell + 1, second ? 2 : 1, x)
         }
     }
+}
+
+// The fragment stage reads the number, the layer and the viewport that the mesh stage gives each primitive.
+#test
+{
+    let device = openMeshDevice()
+    defer CpuDevice.close(device)
+    let gpu: IDevice = device
+    let target       = expect gpu.createTarget({width: 16, height: 16})
+    let pipeline     = expect gpu.createPipeline(meshPipeline(LayersMesh, LayersFragment))
+    let image        = expect drawMeshes(gpu, target, pipeline, {}, func||(commands: *CommandList) { commands.drawMeshTasks(1) })
+    for y in 16_u32
+    {
+        for x in 16_u32 where x != y
+        {
+            let second = y > x ? 1_u32 : 0
+            requireColor(ref image, x, y, 20 + second, 3 + second, 7 - second)
+        }
+    }
+
+    // A mesh stage that gives no number cannot feed a fragment stage that reads it.
+    var error: Swag.Error
+    discard catch gpu.createPipeline(meshPipeline(BandsMesh, LayersFragment, BandsTask)) into error
+    requireSays(error, "the fragment stage reads gl_PrimitiveID, which the mesh stage does not write")
 }
 
 // A mesh stage draws points, one pixel each.

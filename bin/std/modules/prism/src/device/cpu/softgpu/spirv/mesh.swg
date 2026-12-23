@@ -67,7 +67,6 @@ public struct MeshOutputs
 // Execution modes of a task or mesh entry point, as declared.
 struct MeshModes
 {
-    localSizeIds:  [3] u32     // Constants of the workgroup size, zero when the module gives literals.
     topology:      MeshTopology
     maxVertices:   u32
     maxPrimitives: u32
@@ -153,7 +152,6 @@ impl Decoder
     {
         switch .word(at, 2)
         {
-        case 38:   modes.localSizeIds = [.word(at, 3), .word(at, 4), .word(at, 5)]
         case 26:   modes.maxVertices = .word(at, 3)
         case 5270: modes.maxPrimitives = .word(at, 3)
         case 27:   modes.topology = .Points
@@ -163,19 +161,12 @@ impl Decoder
         }
     }
 
-    // Gives an entry point its execution modes, once the constants that they name are known.
+    // Gives an entry point its execution modes.
     mtd applyMeshModes(entry: *EntryPoint, modes: MeshModes)
     {
         entry.meshTopology  = modes.topology
         entry.maxVertices   = modes.maxVertices
         entry.maxPrimitives = modes.maxPrimitives
-        if modes.localSizeIds[0]
-        {
-            for axis in 3
-            {
-                entry.localSize[axis] = .ids[modes.localSizeIds[axis]].cv
-            }
-        }
     }
 
     // Returns whether an interface variable holds a value for each primitive, not for each vertex.

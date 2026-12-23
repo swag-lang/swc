@@ -95,13 +95,13 @@ Reference product: [Excel](https://support.microsoft.com/en-gb/excel/get-started
 
 ### app.scope.xlsx.008 — Complete worksheet shape transforms and effects
 
-- Evidence: rectangles, rounded rectangles and ellipses keep their anchor, rotation, paint and text.
-  The drawing reader skips groups (`xdr:grpSp`), connectors (`xdr:cxnSp`) and lines, triangles,
-  diamonds, octagons, stars and rectangular callouts without a notice, although the shared grid
-  already draws several of these for ODS. Horizontal and vertical flips are not read.
-- Next: draw the skipped shapes, connectors and groups through the shape painter ODS uses, and name
-  the others. Compare grouped and flipped drawing transforms against Calc, then check the remaining
-  effects, label alignment, and external-link behavior on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+- Evidence: every preset and custom outline, connectors and nested groups keep their place, flips and
+  rotation, and a sheet counts the drawings it cannot show. Dashed strokes are drawn solid, a
+  bitmap keeps its whole upright picture whatever its crop, flip or rotation, and a picture or
+  pattern fill leaves the shape empty; the sheet only says that some drawings are simplified. Ink
+  (`xdr:contentPart`) without a fallback picture is counted as not shown.
+- Next: draw dashes, picture fills and bitmap crops, flips and rotations. Then check the
+  remaining effects, label alignment, and external-link behavior on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   and fixtures that isolate those features.
 - Done when: supported shapes preserve their authored transforms, effects, and labels, and
   external-link handling follows the viewer's link policy.

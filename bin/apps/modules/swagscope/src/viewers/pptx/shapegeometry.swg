@@ -176,7 +176,8 @@ impl ShapeGeometry
         return low.x > high.x ? {} : Math.Rectangle{low.x, low.y, high.x - low.x, high.y - low.y}
     }
 
-    private mtd flip(width, height: f32, horizontal: bool)
+    // Reflects every path and the text area inside a box of this size.
+    mtd flip(width, height: f32, horizontal: bool)
     {
         func mirror(point: *Math.Vector2, width, height: f32, horizontal: bool)
         {

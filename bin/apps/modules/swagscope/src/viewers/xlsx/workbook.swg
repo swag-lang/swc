@@ -1056,15 +1056,19 @@ impl Workbook
 
             if not reference.drawingId.isEmpty()
             {
-                let before = pictureBudget
-                sheet.pictures = catch readWorksheetPictures(ref parts,
-                                                             reference.path,
-                                                             reference.drawingId,
-                                                             stored,
-                                                             index,
-                                                             ref reader.theme,
-                                                             ref pictureBudget) orelse {}
-                sheet.cacheBytes += before - pictureBudget
+                let before   = pictureBudget
+                var readError: Swag.Error
+                var drawings = catch readWorksheetPictures(ref parts,
+                                                           reference.path,
+                                                           reference.drawingId,
+                                                           stored,
+                                                           index,
+                                                           ref reader.theme,
+                                                           ref pictureBudget) into readError orelse {}
+                sheet.pictures           = #move drawings.pictures
+                sheet.omittedDrawings    = drawings.omitted
+                sheet.simplifiedDrawings = drawings.simplified or readError.value() != null
+                sheet.cacheBytes         += before - pictureBudget
             }
         }
 

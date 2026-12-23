@@ -1,0 +1,169 @@
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Compares random loops that keep totals with their interpretation, in every register and calling variant.
+#test
+{
+    for seed in 1000_u64
+    {
+        Swag.require(checkTotals(seed), Format.toString("seed %", seed).toString())
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+private alias Loop = func(*const void, *void, u64)->u64
+
+private enum Shape
+{
+    WideSum            // Bytes added to a 64-bit total
+    Count              // Elements below a number
+    ConditionalSum     // The elements below a number
+    Distance           // Absolute values
+    Position           // First smallest element
+    LastPosition       // Last smallest element
+    FloatSum           // Rounds in the order of the elements
+    RunningSum         // Each iteration stores the total
+    OtherPosition      // The position follows another condition than the smallest element
+    ReadPosition       // Each iteration stores the position
+}
+
+// Writes `loop(from, into, count)`, which returns a total over the elements at `from`.
+private func buildShape(module: *IrModule, shape: Shape)
+{
+    let type  = shape == .WideSum ? IrType.I8 : shape == .FloatSum ? .F32 : .I32
+    let sum   = shape == .FloatSum ? IrType.F32 : .I64
+    let size  = type == .I8 ? 1 : 4
+    var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
+    let index = b.value(.I64)
+    let total = b.value(sum)
+    let best  = b.value(.I32)
+    b.copy(index, b.integer(.I64, 0))
+    b.copy(total, sum == .F32 ? b.float32(0) : b.integer(.I64, 0))
+    b.copy(best, b.integer(.I32, 1000))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let offset = b.op(.Mul, .I64, index, b.integer(.I64, size))
+    let value  = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
+    let into   = b.op(.Add, .I64, 1, b.op(.Mul, .I64, index, b.integer(.I64, 8)))
+    switch shape
+    {
+    case .WideSum, .RunningSum:
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendU, .I64, value)))
+
+    case .Count:
+        let next = b.op(.Add, .I64, total, b.integer(.I64, 1))
+        b.copy(total, b.op(.Select, .I64, next, total, b.op(.LtS, .I32, value, b.integer(.I32, 3))))
+
+    case .ConditionalSum:
+        let next = b.op(.Add, .I64, total, b.op(.ExtendS, .I64, value))
+        b.copy(total, b.op(.Select, .I64, next, total, b.op(.LtS, .I32, value, b.integer(.I32, 3))))
+
+    case .Distance:
+        let zero     = b.integer(.I32, 0)
+        let apart    = b.op(.Sub, .I32, value, b.integer(.I32, 3))
+        let distance = b.op(.Select, .I32, b.op(.Sub, .I32, zero, apart), apart, b.op(.LtS, .I32, apart, zero))
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, distance)))
+
+    case .FloatSum:
+        b.copy(total, b.op(.AddF, .F32, total, value))
+
+    case .Position, .LastPosition, .OtherPosition, .ReadPosition:
+        let better = b.op(shape == .LastPosition ? .LeS : .LtS, .I32, value, best)
+        let other  = shape == .OtherPosition ? b.op(.LtS, .I32, value, b.integer(.I32, 3)) : better
+        b.copy(total, b.op(.Select, .I64, index, total, other))
+        b.copy(best, b.op(.Select, .I32, value, best, better))
+    }
+
+    if shape == .RunningSum or shape == .ReadPosition
+    {
+        b.store(.I64, into, total)
+    }
+
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+    b.begin(done)
+    b.ret(sum == .F32 ? b.op(.ExtendU, .I64, b.op(.BitCast, .I32, total)) : total)
+}
+
+// A total works on vectors when nothing reads it before the end and its order does not matter.
+#test
+{
+    const Count = 100
+
+    for shape in Shape
+    {
+        var module: IrModule
+        buildShape(ref module, shape)
+        Swag.require(verifyModule(ref module).isValid())
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        let isKept = shape >= .FloatSum
+        Swag.require((body.vectorLoops.count == 0) == isKept, Format.toString("shape %", shape).toString())
+
+        var values: [Count] s32
+        var bytes:  [Count] u8
+        var into:   [Count] u64
+        for i in Count
+        {
+            values[i] = cast(s32, (i * 37 + 11) % 23) - 9
+            bytes[i]  = cast(u8, 255 - i)
+        }
+
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u64 until Count + 1
+        {
+            var wanted: s64
+            var best   = 1000_s32
+            var number = 0_f32
+            for i in count
+            {
+                let value = values[i]
+                switch shape
+                {
+                case .WideSum:
+                    wanted += bytes[i]
+
+                case .RunningSum:
+                    wanted += cast(s64, cast #bit(u32, value))
+
+                case .Count:
+                    wanted += value < 3 ? 1 : 0
+
+                case .ConditionalSum:
+                    wanted += value < 3 ? value : 0
+
+                case .Distance:
+                    wanted += Math.abs(value - 3)
+
+                case .FloatSum:
+                    number += cast(f32, value)
+
+                case .OtherPosition:
+                    wanted = value < 3 ? cast(s64, i) : wanted
+
+                case .Position, .ReadPosition:
+                    wanted = value < best ? cast(s64, i) : wanted
+                    best   = Math.min(best, value)
+
+                case .LastPosition:
+                    wanted = value <= best ? cast(s64, i) : wanted
+                    best   = Math.min(best, value)
+                }
+            }
+
+            var floats: [Count] f32
+            for i in Count
+            {
+                floats[i] = cast(f32, values[i])
+            }
+
+            let from   = shape == .WideSum ? cast(*const void, ref bytes) : shape == .FloatSum ? cast(*const void, ref floats) : cast(*const void, ref values)
+            let result = cast(Loop, program.address(0))(from, ref into, count)
+            Swag.require(result == (shape == .FloatSum ? cast(u64, cast #bit(u32, number)) : cast(u64, wanted)), Format.toString("shape % count %", shape, count).toString())
+        }
+    }
+}

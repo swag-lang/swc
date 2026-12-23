@@ -9,6 +9,7 @@ struct CallOrder
     cycles:      Array!{u32}     // Where the functions that reach each other start in `order`, then its end
     cycleOf:     Array!{u32}     // Index in `cycles` for each function
     isRecursive: Array!{bool}
+    isLate:      Array!{bool}     // The functions that come after one of their callers without being recursive
 
     private
     {
@@ -33,8 +34,11 @@ impl CallOrder
 {
     // Reads the direct calls of `module`, and orders its functions as Tarjan does.
     //
-    // With `hasAddresses`, taking the address of a function counts as a call: the optimizer can find that
-    // it is one.
+    // No caller holds the code of a function with [[Compiler.IrFunction.isKept]], so a call to it makes no
+    // cycle. These functions come first, but one can follow another one that calls it.
+    //
+    // With `hasAddresses`, every call counts, and taking the address of a function too, since the optimizer can
+    // find that it is a call: the cycles hold all the functions that reach each other.
     mtd build(module: *const IrModule, hasAddresses = false)
     {
         let count = module.functions.count
@@ -59,17 +63,21 @@ impl CallOrder
         .visits.clear()
         reset(ref .cycleOf, count, 0)
         reset(ref .isRecursive, count, false)
+        reset(ref .isLate, count, false)
         reset(ref .number, count, NoValue)
         reset(ref .low, count, 0)
         reset(ref .isOpen, count, false)
 
         var clock = 0_u32
-        for i in cast(u32, count) where .number[i] == NoValue
+        for isKept in [true, false]
         {
-            .enter(i, ref clock)
-            while .visits.count != 0
+            for i in cast(u32, count) where .number[i] == NoValue and (module.functions[i].isKept or not isKept)
             {
-                .advance(ref clock)
+                .enter(i, ref clock)
+                while .visits.count != 0
+                {
+                    .advance(module, hasAddresses, ref clock)
+                }
             }
         }
     }
@@ -91,7 +99,7 @@ private impl CallOrder
     }
 
     // Follows one link of the function being visited, or ends its visit.
-    mtd advance(clock: *u32)
+    mtd advance(module: *const IrModule, hasAddresses: bool, clock: *u32)
     {
         let visit    = .visits.backPtr()
         let function = visit.function
@@ -99,7 +107,11 @@ private impl CallOrder
         {
             let callee = .calls[visit.link]
             visit.link += 1
-            if .number[callee] == NoValue
+            if callee != function and module.functions[callee].isKept and not hasAddresses
+            {
+                .isLate[callee] = .isLate[callee] or .number[callee] == NoValue or .isOpen[callee]
+            }
+            else if .number[callee] == NoValue
             {
                 .enter(callee, clock)
             }

@@ -451,8 +451,10 @@ impl Body
             return {first: zero, second: zero}
 
         case .Data:
-            let first     = .builder.compute(.GlobalAddress, .I64, imm: value.bits)
-            let isDynamic = TypeTable.isDynamic(.program.types.storageKind(value.type))
+            // Nothing changes the text of a string, which holds no address.
+            let kind      = .program.types.storageKind(value.type)
+            let isDynamic = TypeTable.isDynamic(kind)
+            let first     = kind == .String ? .builder.constantAddress(value.bits) : .builder.compute(.GlobalAddress, .I64, imm: value.bits)
             return {first: first, second: .builder.compute(isDynamic ? .GlobalAddress : .Const, .I64, imm: value.count)}
 
         case .Value:

@@ -35,6 +35,33 @@
     expectOutput(source, "641616 33092.50000000\n15161718 24 #simd [4] s32\n16 2\n")
 }
 
+// Gives each variable lanes of its own, when one constant fills them.
+#test
+{
+    let source =
+        #raw """alias Four = #simd [4] s32
+           #[Swag.NoInline] func change(lanes: *Four) { deref lanes += 1_s32 }
+           #[Swag.NoInline]
+           func fresh()->s32
+           {
+               var lanes = Swag.vecSplat(5_s32)
+               let first = lanes[0]
+               change(ref lanes)
+               lanes[1] = 9
+               return first * 100 + lanes[0] * 10 + lanes[1]
+           }
+           #main
+           {
+               Swag.print(fresh(), " ", fresh(), "\n")
+               var wide = Swag.vecSplatWide(-511_s16)
+               let kept = Swag.vecSplatWide(-511_s16)
+               wide /= -255_s16
+               wide /= 2_s16
+               Swag.print(wide[0], " ", wide[15], " ", kept[0], "\n")
+           }"""
+    expectOutput(source, "569 569\n1 1 -511\n")
+}
+
 // Applies every operator, on lanes that wrap.
 #test
 {
@@ -147,4 +174,12 @@ truetrue
         """2:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] s32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'
            4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"""
     expectMessages(source, expected)
+}
+
+// Refuses to write in the vector that one constant fills, which no variable holds.
+#test
+{
+    expectMessages(
+        "#main { Swag.vecSplat(1_s32) = Swag.vecSplat(2_s32) }",
+        "1:14 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first")
 }

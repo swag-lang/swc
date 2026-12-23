@@ -208,13 +208,9 @@ internal impl Optimizer
 
         if level == .Full and .threadJumps(module, function)
         {
+            // The paths that write to the source of a copy can be apart from the ones that read the copy now.
             changed = true
-        }
-
-        // The paths that write to the source of a copy can be apart from the ones that read the copy now.
-        if level == .Full and changed and .forwardSlots(module, function)
-        {
-            changed = true
+            discard .forwardSlots(module, function)
         }
 
         if level == .Full and .rotateLoops(function)
@@ -239,10 +235,9 @@ internal impl Optimizer
         }
 
         .graph.build(function)
-        if level == .Full and hasMemZero(function) and .zeros.run(function, ref .graph)
+        if level == .Full and hasZeroToTrim(function) and .zeros.run(function, ref .graph)
         {
             .graph.forgetValues()
-            .graph.build(function)
         }
 
         .copies.run(function, ref .graph)
@@ -321,7 +316,6 @@ internal impl Optimizer
         var changed = false
         for MaxRounds
         {
-            .graph.forgetValues()
             if not hasSlotCopy(function)
             {
                 break
@@ -333,6 +327,7 @@ internal impl Optimizer
                 break
             }
 
+            .graph.forgetValues()
             changed = true
         }
 

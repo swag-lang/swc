@@ -428,6 +428,11 @@ private impl IrVerifier
              .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:
             return .require("dst", inst.dst, type) and .checkConversion(inst)
 
+        case .LoadThread:
+            return (type == .I64 or .fails("works on 64 bits, not on %", nameOf(type))) and
+                   .require("dst", inst.dst, type) and
+                   .require("a", inst.a, .I64)
+
         case .Load:
             return .require("dst", inst.dst, type) and .require("a", inst.a, .I64)
 

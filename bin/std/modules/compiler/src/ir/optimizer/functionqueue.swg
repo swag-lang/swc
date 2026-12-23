@@ -5,7 +5,7 @@ using Core
 // Gives the functions of a module to several threads, each one after those whose final code it reads.
 //
 // Functions that reach each other form a cycle, and none of them can come after all the others. There, a
-// function only waits for the ones that it can copy, which are not recursive, and the passes must not
+// function only waits for the ones that it can copy, neither recursive nor kept, and the passes must not
 // read the code of the others. A function waits for the whole of every other cycle that it can reach.
 struct FunctionQueue
 {
@@ -96,7 +96,7 @@ impl FunctionQueue
                 .pending[function] += 1
             }
 
-            for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and not calls.isRecursive[callee]
+            for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and not calls.isRecursive[callee] and not module.functions[callee].isKept
             {
                 .waiting.add(callee, function)
                 .pending[function] += 1

@@ -38,7 +38,7 @@ private func traitsOf(op: IrOp)->OpTrait
     case .AtomicOr, .AtomicXor:                return .Writes | .TwoOperands
     case .AtomicExchange, .AtomicCompare:      return .Writes | .TwoOperands
     case .Vector:                              return .Writes | .TwoOperands
-    case .MemEqual:                            return .Zero
+    case .MemEqual, .LoadThread:               return .Zero
     case .Nop, .Jump, .Branch, .Return, .Trap: return .Zero
     default:                                   return .Pure
     }

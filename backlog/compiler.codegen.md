@@ -952,3 +952,34 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `f32` too.
 - Done when: the program prints `0 4841369599423283201 9223372036854775808`, and a native case covers these
   values and their opposites for `f32` and `f64`.
+
+### compiler.codegen.061 — Keep the bytes of a swapped number that is extended
+
+- Evidence: `Swag.byteSwap` of a `u32` or of a `u16` gives 0 when the function returns it as a `u64`, in devmode
+  and in release on x64 Linux. The value is right when a variable holds it before the return. This program
+  prints `0 0 67305985`.
+
+  ```swag
+  #[Swag.NoInline]
+  func swap32(x: u32)->u64 => Swag.byteSwap(x)
+
+  #[Swag.NoInline]
+  func swap16(x: u16)->u64 => Swag.byteSwap(x)
+
+  #[Swag.NoInline]
+  func named(x: u32)->u64
+  {
+      let y = Swag.byteSwap(x)
+      return y
+  }
+
+  #main
+  {
+      Swag.print(swap32(0x01020304), " ", swap16(0x0102), " ", named(0x01020304), "\n")
+  }
+  ```
+
+- Evidence: such results come from a swap of all 64 bits whose low half is kept, which was not checked in the
+  compiler. The compiler written in Swag gives the right values.
+- Next: find how the implicit conversion of the result changes the width of the intrinsic.
+- Done when: the program prints `67305985 513 67305985` in both configurations, and a native case covers it.

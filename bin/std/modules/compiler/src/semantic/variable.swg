@@ -373,7 +373,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     {
         let isOwned  = value.flags & .Owned or lifetime == .Zero
         let isResult = name == body.returnedName and place.kind != .Place
-        let isBuilt  = value.kind == .Place and value.flags & .Temporary and isOwned and not isResult
+        let isBuilt  = value.kind == .Place and value.flags & (.Temporary | .Let) == .Temporary and isOwned and not isResult
         held = isBuilt ? value : place.kind == .Place ? place : variableStorage(body, name, type)
         if not isBuilt or value.flags & .Owned
         {
@@ -1009,7 +1009,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     let name  = program.names.get(id)
     let local = id != 0 ? body.findLocal(id) : 0_u32
     var token = local != 0 ? body.locals[local - 1].token : NoToken
-    if target.flags & .Let
+    if target.flags & .Let and not (target.flags & .Temporary)
     {
         body.report(.SemaErrAssignToLet, node, {"sym", name})
         if token != NoToken

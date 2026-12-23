@@ -173,6 +173,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     dropUnused(module, ref native, ref exports)
     moveZeros(module)
+    dropInterpreter(module)
     optimizeModule(module, options.level, options.workers)
     if options.level != .None
     {
@@ -182,6 +183,40 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     result.bytes = try buildNative(module, native, options.workers)
     return result
+}
+
+// Replaces what tells an interpreter by zero, as no interpreter runs the file.
+private func dropInterpreter(module: *IrModule)
+{
+    if module.interpreted == 0
+    {
+        return
+    }
+
+    for ref function in module.functions
+    {
+        for ref block in function.blocks
+        {
+            // The address comes from the same block, unless an optimizer already moved it.
+            var address = NoValue
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                if inst.op == .Load and inst.a == address and address != NoValue and inst.imm == 0
+                {
+                    deref inst = {op: .Const, type: inst.type, dst: inst.dst, a: NoValue, b: NoValue, position: inst.position}
+                }
+                else if inst.op == .GlobalAddress and inst.imm == module.interpreted - 1
+                {
+                    address = inst.dst
+                }
+                else if writesValue(inst) and inst.dst == address
+                {
+                    address = NoValue
+                }
+            }
+        }
+    }
 }
 
 // Removes the functions that the program cannot reach, and translates the indices of the others.

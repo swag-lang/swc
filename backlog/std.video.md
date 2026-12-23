@@ -468,20 +468,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: each file matches FFmpeg, or its refusal states why it cannot be played.
 - Related: std.video.047, std.video.051
 
-### std.video.061 — Cut the pictures that an MP4 edit list removes
-
-- Evidence: `mp4.swg` applies the edit list of a picture track only to HEIF picture tracks. For a film it
-  moves the first picture to zero and shows every coded picture, while sound and subtitles follow
-  their edits. `mov_neg_first_pts_discard.mov` of the FATE suite shows 30 pictures for 15,
-  `mov_ibi_elst_starts_b.mov` one picture too many at the start, and `mov-2elist-elist1-ends-bframe.mov` and
-  `mov_stream_shorter_than_movie.mov` ignore their later edits. Phones and editors trim a clip without
-  coding it again by writing such a list, so the removed part becomes visible.
-- Next: give film tracks the edits that `applyPictureEdits` gives HEIF tracks: decode from the preceding
-  key picture and present only the pictures inside an edit, at their edited times.
-- Done when: the four files show FFmpeg's pictures at its times, a seek to the first edited picture is
-  exact, and `empty_edit_5s.mp4` still starts after its empty edit.
-- Related: std.video.016, std.video.017, std.video.060
-
 ### std.video.062 — Keep playing after a damaged or missing picture
 
 - Evidence: a decoder stops at the first error, so everything after it is lost. FFmpeg shows the damaged

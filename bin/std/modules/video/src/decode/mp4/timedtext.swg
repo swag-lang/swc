@@ -454,12 +454,17 @@ impl Decoder
     // Returns the reader's time at the start of the movie timeline, in seconds.
     //
     // `videoOrigin` is the media time of the first picture, which is where the reader's timeline
-    // starts. Pictures placed by their own edit list already follow the movie timeline.
+    // starts. Pictures cut by their edit list start where it shows the first one.
     mtd const movieOrigin(source: *ByteSource, layout: *Layout, videoOrigin: s64)->f64
     {
-        if not layout.hasVideo or not .editedPictureRanks.isEmpty()
+        if not layout.hasVideo
         {
             return 0
+        }
+
+        if not .editedPictureRanks.isEmpty()
+        {
+            return -cast(f64, .editedStart) / layout.track.timescale
         }
 
         // Without an edit list the media time of a picture is also its movie time.

@@ -3780,3 +3780,20 @@ ffmpeg $T -t 0.6 -c:v mpeg1video -bf 2 -g 8 -qscale:v 12 $E ffmpeg-mpeg1.avi
 - License: same as this repository.
 
 The digests in the tests come from FFmpeg with `-cpuflags 0 -idct simple`.
+
+## A film cut by its edit list
+
+Generated for this repository. FFmpeg 6.1.1 codes three seconds, and a script then replaces the two edit lists:
+
+```
+ffmpeg -f lavfi -i testsrc2=s=64x48:r=10 -f lavfi -i sine=440:r=16000 -t 3 -c:v libx264 -bf 2 -g 8 -crf 30 \
+  -c:a aac -aac_pns 0 -b:a 24k -map_metadata -1 -bitexact long.mp4
+```
+
+- `ffmpeg-h264-cut-edits.mp4`: the picture edits are 700 ticks from media tick 7,168, 200 empty ticks, and 300
+  ticks from media tick 22,528. The sound edit is 700 ticks from media tick 9,024. The movie clock has
+  1,000 ticks per second.
+  16,768 bytes, SHA-256: `131b93015677262cf3f616fc472bcd82ad7a46d8e564229d041367c8cc3ade00`.
+- License: same as this repository.
+
+The digest in the test comes from FFmpeg, which shows the same ten pictures.

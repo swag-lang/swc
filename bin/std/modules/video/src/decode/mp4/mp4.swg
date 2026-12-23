@@ -1,6 +1,6 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
 //! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, or ProRes video, AAC-LC or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
+//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes, and audio codecs other than AAC-LC, AC-3, or MPEG Layers II and III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
@@ -376,6 +376,14 @@ private func trimRuns!{T}(runs: *Array!{T}, count: u64)
 
         left -= samples
     }
+}
+
+// The packets of a sound track in decoding order.
+private struct SoundPackets
+{
+    packets:         Array!{SoundPacket}
+    frameCount:      u64     // Sample frames that all of them decode to.
+    maxPacketFrames: u32
 }
 
 // What walking the movie metadata found.
@@ -2587,7 +2595,7 @@ impl Track
     // to is the codec's business, not the container's: AAC-LC access units have a fixed duration,
     // while MPEG audio packets state theirs in the frame header. The table is still required to
     // describe every packet, because a table that does not is a broken one.
-    mtd buildSoundPackets(source: *ByteSource)->{ packets: Array!{SoundPacket}, frameCount: u64, maxPacketFrames: u32 } fail
+    mtd buildSoundPackets(source: *ByteSource)->SoundPackets fail
     {
         let frames = try .buildFrames(source.size())
         var result: #returntype
@@ -2671,8 +2679,9 @@ impl Track
     // Places the decoded sound of the track on the timeline of the reader.
     //
     // `movieOrigin` is the reader's time at the start of the movie timeline, in seconds. Returns
-    // false when all of the sound comes before that timeline starts.
-    mtd placeSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, frameCount: u64, maxPacketFrames: u32, options: *PacketStreamOptions)->bool fail
+    // false when all of the sound comes before that timeline starts. Packets after the end of the
+    // edit list leave `packets`.
+    mtd placeSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, packets: *SoundPackets, options: *PacketStreamOptions)->bool fail
     {
         const FrameTolerance = 0.001_f64
         if not .timescale
@@ -2688,13 +2697,25 @@ impl Track
         {
             start += edit.movieStart - edit.mediaStart
 
-            // Only the padding of the last packet can be left out at the end.
+            // Packets that start after the edit are left out. The header of a fragmented movie does
+            // not tell where its sound ends.
+            if edits.count == 1 and edit.duration > 0 and .fragments.isEmpty()
+            {
+                let mediaEnd = (edit.mediaStart + edit.duration) * .timescale
+                while packets.packets.count > 1 and cast(f64, times[packets.packets.count - 1]) >= mediaEnd
+                {
+                    packets.frameCount -= packets.packets.back().sampleFrameCount
+                    packets.packets.removeBack()
+                }
+            }
+
+            // The padding of the last packet is left out too.
             let audible   = edit.duration * .sampleRate
-            let remaining = cast(f64, frameCount) - (edit.mediaStart - mediaStart) * .sampleRate
+            let remaining = cast(f64, packets.frameCount) - (edit.mediaStart - mediaStart) * .sampleRate
             if edits.count == 1 and
                audible > 0 and
                audible <= remaining and
-               remaining - audible < maxPacketFrames
+               remaining - audible < packets.maxPacketFrames
             {
                 options.trailingTrimFrames = cast(u64, remaining - Math.ceil(audible - FrameTolerance) + FrameTolerance)
             }
@@ -2707,7 +2728,7 @@ impl Track
         if start < 0
         {
             let leading = Math.ceil(-start * .sampleRate - FrameTolerance)
-            if leading >= frameCount - options.trailingTrimFrames
+            if leading >= packets.frameCount - options.trailingTrimFrames
             {
                 return false
             }
@@ -2748,7 +2769,9 @@ struct Decoder
         container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
         presentationTimes:     Array!{s64}
-        editedPictureRanks:    Array!{u32}
+        editedPictureRanks:    Array!{u32}     // Display ranks of the shown pictures when the edit list leaves some out.
+        editedMediaTimes:      Array!{s64}     // Media time of every display rank of a film cut by its edit list.
+        editedStart:           s64             // Movie time of the first shown picture of such a film.
         presentationTimescale: u32
         presentationEndTime:   s64
 
@@ -2856,7 +2879,7 @@ impl IDecoder for Decoder
             {
                 try .applyPictureEdits(source, layout.track.editList, layout.movieTimescale, presentationEndTime)
             }
-            else if not .presentationTimes.isEmpty()
+            else if not .applyFilmEdits(source, ref layout, presentationEndTime) and not .presentationTimes.isEmpty()
             {
                 videoOrigin = .presentationTimes[0]
                 for ref time in .presentationTimes
@@ -2887,7 +2910,7 @@ impl IDecoder for Decoder
                     continue
                 }
 
-                let packetLayout = try audioTrack.buildSoundPackets(source)
+                var packetLayout = try audioTrack.buildSoundPackets(source)
                 var options: PacketStreamOptions
                 if audioTrack.isAc3
                 {
@@ -2903,7 +2926,7 @@ impl IDecoder for Decoder
                     }
                 }
 
-                if not try audioTrack.placeSound(source, layout.movieTimescale, movieOrigin, packetLayout.frameCount, packetLayout.maxPacketFrames, ref options)
+                if not try audioTrack.placeSound(source, layout.movieTimescale, movieOrigin, ref packetLayout, ref options)
                 {
                     continue
                 }
@@ -3064,12 +3087,7 @@ impl IDecoder for Decoder
 
         if .editedPictureRanks.count
         {
-            for rank in index until .editedPictureRanks.count where .video.hevc.isSyncRank(.editedPictureRanks[rank])
-            {
-                return rank
-            }
-
-            return .editedPictureRanks.count
+            return .editedSyncFrameAt(index)
         }
 
         return .video.syncRankAt(index)
@@ -3084,12 +3102,11 @@ impl IDecoder for Decoder
 
         if .isCoded
         {
-            let rank = .editedPictureRanks.count ? cast(u64, .editedPictureRanks[index]) : index
-            .video.seekTo(rank)
+            .video.seekTo(.pictureRank(index))
         }
         else
         {
-            .nextIndex = index
+            .nextIndex = .pictureRank(index)
         }
     }
 
@@ -3215,14 +3232,16 @@ impl IFrameDiagnostics for Decoder
             return {}
         }
 
-        let ticks  = .presentationTimes[index]
-        var result = FrameDiagnostics{
+        let ticks      = .presentationTimes[index]
+        let rank       = .pictureRank(index)
+        let mediaTicks = .editedMediaTimes.count ? .editedMediaTimes[rank] : ticks + .presentationOrigin
+        var result     = FrameDiagnostics{
             playback: {ticks, .presentationTimescale},
-            media: {ticks + .presentationOrigin, .presentationTimescale}}
+            media: {mediaTicks, .presentationTimescale}}
 
         if .hasSourceSyncSamples
         {
-            let sample = .isCoded ? .video.sampleIndexAtRank(index) : cast(u32, index)
+            let sample = .isCoded ? .video.sampleIndexAtRank(rank) : cast(u32, rank)
             result.syncSample = Slice.containsSorted(.sourceSyncSamples.toSlice(), sample) ? .Sync : .NonSync
         }
 

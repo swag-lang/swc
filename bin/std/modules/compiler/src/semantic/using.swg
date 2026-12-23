@@ -123,7 +123,18 @@ func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 }
 
 // Returns whether the compiler provides what a name of the runtime tells. A program only reaches it by its full name.
-func isProvided(name: string)->bool => name == "print" or IntrinsicKind.fromName(name) != .None
+func isProvided(program: *Program, name: NameId)->bool
+{
+    program.provided.growResize(name + 1)
+    let known = ref program.provided[name]
+    if deref known == .Unknown
+    {
+        let text = program.names.get(name)
+        deref known = text == "print" or IntrinsicKind.fromName(text) != .None ? .Yes : .No
+    }
+
+    return deref known == .Yes
+}
 
 // Returns the functions of the runtime of a name, which every source sees after those around it, or zero.
 //
@@ -132,7 +143,7 @@ func findRuntimeFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 {
     let program = body.program
     let text    = program.names.get(name)
-    if isProvided(text)
+    if isProvided(program, name)
     {
         return 0
     }
@@ -181,9 +192,10 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
             continue
         }
 
-        if item.from == runtimeScope(program) and
+        if program.symbols[item.from].parent == RootSymbol and
+           item.from == runtimeScope(program) and
            not program.units[unit].isOwn and
-           isProvided(program.names.get(name))
+           isProvided(program, name)
         {
             continue
         }

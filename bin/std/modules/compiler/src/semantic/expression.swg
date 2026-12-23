@@ -345,7 +345,7 @@ func findEverywhere(body: *Body, name: NameId)->Found
     let isHidden = found.symbol != 0 and
                    program.symbols[found.symbol].parent == space and
                    not program.units[body.unit].isOwn and
-                   isProvided(program.names.get(name))
+                   isProvided(program, name)
     return isHidden ? Found{} : found
 }
 
@@ -977,11 +977,17 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     let own     = directField(program, layout, name)
     for i in layout.fieldCount
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
+        // The own field of a struct hides the ones that it borrows.
+        let known = ref program.types.fields[layout.firstField + i]
+        if not isTuple and known.name != name and (own or not known.isUsing)
+        {
+            continue
+        }
+
+        let field = deref known
         let isIt  = isTuple ? Format.toString("item%", i) == text : field.name == name
         if not isIt
         {
-            // The own field of a struct hides the ones that it borrows.
             if not field.isUsing or own
             {
                 continue
@@ -1668,7 +1674,15 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             builder.trapWhen(builder.compare(.LeU, .I64, limit, wanted), .Bounds)
         }
 
-        let result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        // The address of an element is a value of its own, as with an index that is not known: the analysis of
+        // the values only takes a pointer for null where the access itself starts from it.
+        var result = Operand.place(element, base.first, base.bits + offset.bits * size, flags)
+        if record.kind != .Array and offset.bits != 0
+        {
+            result.first = builder.compute(.Add, .I64, base.first, builder.constant(.I64, result.bits))
+            result.bits  = 0
+        }
+
         body.lastElement = {result.first, NoValue, offset.bits, record.kind == .Array ? record.count : 0, size}
         return result
     }
@@ -2463,7 +2477,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     case .CompilerInject:
         return evaluateInject(body, node, 0)
 
-    case .CompilerSafety:
+    case .CompilerSafety, .CompilerSanity:
         var checks: SafetyChecks
         if not readChecks(program, body.unit, argument, ref checks)
         {
@@ -2482,7 +2496,8 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
             checks = cast(SafetyChecks, cast(u16, value.bits & 0xFFFF))
         }
 
-        return Operand.boolean(body.checks & checks == checks)
+        let active = word == .CompilerSanity ? sanityOf(body.checks) : body.checks
+        return Operand.boolean(active & checks == checks)
 
     case .CompilerHasTag:
         return hasTag(body, argument)

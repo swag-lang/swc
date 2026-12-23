@@ -532,7 +532,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
             before: before,
             attributes: item.attributes})
         let id = declareUnique(program, item)
-        program.function(item.index).symbol = id
+        program.setSymbol(item.index, id)
 
     case .SingleVarDecl:
         collectVariable(program, item, tree.child(node, Slot.SingleVarDecl.Name))
@@ -866,7 +866,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
 
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
-    program.function(added.index).symbol = id
+    program.setSymbol(added.index, id)
 }
 
 // Returns the type that the function around a block is for, which those declared inside are for too.
@@ -2054,7 +2054,9 @@ func resolveSignature(program: *Program, index: u32)
     let list = isPlain ? tree.child(info.node, Slot.FunctionDecl.Params) : tree.child(info.node, Slot.AttrDecl.Params)
     if list != 0
     {
-        collectParams(ref body, tree.listOf(list, 0), ref params)
+        let items = tree.listOf(list, 0)
+        params.grow(params.count + items.count)
+        collectParams(ref body, items, ref params)
         for ref param, i in params where param.isVariadic and
                                          i + 1 != params.count and
                                          (isPlain or not (program.types.get(param.type).flags & .Open))

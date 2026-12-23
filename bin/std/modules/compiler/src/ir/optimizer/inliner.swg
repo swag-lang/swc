@@ -274,7 +274,7 @@ private impl Inliner
                     }
                 }
 
-                .code.add(inst)
+                deref append(ref .code) = inst
             }
 
             .endBlock(first)
@@ -664,11 +664,12 @@ private impl Inliner
 
     mtd emit(call, inst: IrInst)
     {
-        .code.add(inst)
+        let added   = append(ref .code)
         let canStop = inst.op == .Trap or traitsOf(inst.op) & .Divides
+        deref added = inst
         if not canStop or inst.position == 0 or inst.position == NoValue
         {
-            .code.backPtr().position = call.position
+            added.position = call.position
         }
     }
 }

@@ -85,14 +85,14 @@ impl ConditionMerger
 {
     // Merges the tests of `function`, and tells whether there were some. `graph` must be built.
     // The blocks that nothing reaches any more stay.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if not hasSeveralTests(function)
         {
             return false
         }
 
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         var found = .findSets(function, graph)
         if not .sets.count
         {
@@ -792,7 +792,7 @@ private impl ConditionMerger
                 }
                 else
                 {
-                    .code.add(inst)
+                    deref append(ref .code) = inst
                 }
             }
 

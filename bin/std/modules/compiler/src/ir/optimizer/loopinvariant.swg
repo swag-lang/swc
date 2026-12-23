@@ -42,7 +42,7 @@ private struct MovedInst
 impl LoopInvariantMover
 {
     // Moves what can be moved, and tells whether something was. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
         if graph.loops.count == 0
         {
@@ -83,9 +83,9 @@ impl LoopInvariantMover
 
 private impl LoopInvariantMover
 {
-    mtd prepare(function: *IrFunction, graph: *const FlowGraph)
+    mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
-        .definitions.build(function, graph)
+        graph.describeValues(function, ref .definitions)
         reset(ref .firstWriter, function.values.count, NoValue)
         reset(ref .home, function.values.count, NoValue)
         reset(ref .isChanging, graph.loops.count, false)
@@ -395,7 +395,7 @@ private impl LoopInvariantMover
                 var at = .firstMoved[loop]
                 while at != NoValue
                 {
-                    .code.add(.moved[at].inst)
+                    deref append(ref .code) = .moved[at].inst
                     at = .moved[at].next
                 }
 
@@ -406,7 +406,7 @@ private impl LoopInvariantMover
 
             for at in block.first until block.first + block.count where function.code[at].op != .Nop
             {
-                .code.add(function.code[at])
+                deref append(ref .code) = function.code[at]
             }
 
             let last = .code.backPtr()

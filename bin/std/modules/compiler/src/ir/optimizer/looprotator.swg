@@ -116,7 +116,7 @@ private impl LoopRotator
                 let inst = function.code[at]
                 if inst.op != .Const or isGuard or .guards[old] == NoValue or .writes[inst.dst] != 1
                 {
-                    .code.add(inst)
+                    deref append(ref .code) = inst
                 }
             }
 
@@ -148,25 +148,25 @@ private impl LoopRotator
             if .guards[i] != NoValue
             {
                 .guards[i] = cast(u32, .blocks.count)
-                .blocks.add(IrBlock{i, 1})
+                deref append(ref .blocks) = IrBlock{i, 1}
             }
             else
             {
                 .newIndex[i] = cast(u32, .blocks.count)
-                .blocks.add(IrBlock{i, 0})
+                deref append(ref .blocks) = IrBlock{i, 0}
             }
 
             // Places the headers that follow this block, then the ones that follow them.
-            .stack.add(.followers[i])
+            deref append(ref .stack) = .followers[i]
             while .stack.count != 0
             {
                 let header = .stack.popBack()
                 if header != NoValue
                 {
-                    .newIndex[header] = cast(u32, .blocks.count)
-                    .blocks.add(IrBlock{header, 0})
-                    .stack.add(.nextOf[header])
-                    .stack.add(.followers[header])
+                    .newIndex[header]         = cast(u32, .blocks.count)
+                    deref append(ref .blocks) = IrBlock{header, 0}
+                    deref append(ref .stack)  = .nextOf[header]
+                    deref append(ref .stack)  = .followers[header]
                 }
             }
         }

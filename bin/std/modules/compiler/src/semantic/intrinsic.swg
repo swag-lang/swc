@@ -652,6 +652,13 @@ private func checkDomain(body: *Body, kind: IntrinsicKind, value: Operand, node:
 {
     let isArc = kind == .ASin or kind == .ACos
     let isLog = kind == .Log or kind == .Log2 or kind == .Log10
+    if isArc or isLog or kind == .Sqrt
+    {
+        let name = body.program.tokenText(body.unit, body.tree().node(node).token)
+        body.locate(node)
+        body.builder.markValue(isArc ? .Unit : .NotNegative, body.irType(value.type), body.scalar(value), NoValue, name)
+    }
+
     if not (body.checks & .Math) or not isArc and not isLog and kind != .Sqrt
     {
         return

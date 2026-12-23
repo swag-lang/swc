@@ -43,7 +43,7 @@ private const Changing = Swag.U32.Max - 1
 impl StoreCarrier
 {
     // Replaces the loads, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph, indices: *IndexSimplifier)->bool
+    mtd run(function: *IrFunction, graph: *FlowGraph, indices: *IndexSimplifier)->bool
     {
         .carriers.clear()
         .terms.clear()

@@ -333,14 +333,14 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
     var isPartial = false
     for ref item in expected.items where not item.isMet
     {
-        isPartial = isPartial or Utf8.contains(cast([..] const u8, item.text), "sanity_")
+        isPartial = isPartial or isMissingSanity(item.text)
     }
 
     // The semantic layer leaves out a source whose `#global if` needs the program to be known.
     for ref item in expected.items where not item.isMet and not item.isLate and not unit.tokens.skipped
     {
         let text   = cast([..] const u8, item.text)
-        let isLate = Utf8.contains(text, "sanity_") or (isPartial and Utf8.contains(text, "_note_"))
+        let isLate = isMissingSanity(item.text) or (isPartial and Utf8.contains(text, "_note_"))
         let cause  = Format.toString("expected '%' did not come", item.text)
         if isMissingId(item.text) or isLate
         {
@@ -408,22 +408,26 @@ private func isOnlyChecked(options: *const Options, path: string)->bool
 // Returns whether a text is written as the name of a message, and no message has it.
 private func isMissingId(text: string)->bool
 {
-    if text.count == 0 or
-       not Utf8.contains(cast([..] const u8, text), "_err_") or
-       Utf8.contains(cast([..] const u8, text), " ")
-    {
-        return false
-    }
+    return text.count != 0 and
+           Utf8.contains(cast([..] const u8, text), "_err_") and
+           not Utf8.contains(cast([..] const u8, text), " ") and
+           not isKnownId(text)
+}
 
+// Returns whether a text names a message of the analysis of the values that is not written yet.
+private func isMissingSanity(text: string)->bool => Utf8.contains(cast([..] const u8, text), "sanity_") and not isKnownId(text)
+
+private func isKnownId(text: string)->bool
+{
     for ref template in DiagnosticTemplates
     {
         if Utf8.contains(cast([..] const u8, template.name), text)
         {
-            return false
+            return true
         }
     }
 
-    return true
+    return false
 }
 
 private func runSource(options: *const Options, sources: [..] const LoweringSource, lowered: *LoweredProgram, printed: *Printed, expected: *ExpectationList, index: u64, starting: *Swag.Mutex)->SuiteResult

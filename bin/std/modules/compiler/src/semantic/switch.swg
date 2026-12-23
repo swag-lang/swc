@@ -1,0 +1,354 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Holds what a `switch` needs while its sections are lowered.
+private struct SwitchState
+{
+    node:     NodeId              // The statement
+    value:    Operand             // What is compared, or `Nothing` for conditions
+    after:    u32                 // Block that follows the statement
+    entries:  Array!{u32}         // Block of the statements of each section
+    known:    Array!{Operand}     // Constants already met, without condition
+    places:   Array!{NodeId}      // Where each of them is written
+    facts:    Array!{u32}         // What is known before the statement
+    merged:   Array!{u32}         // What every section that ends normally agrees on
+    isMerged: bool                // `merged` is set
+}
+
+func lowerSwitch(body: *Body, node: NodeId)
+{
+    let tree      = body.tree()
+    let program   = body.program
+    let builder   = ref body.builder
+    let valueNode = tree.child(node, Slot.SwitchStmt.Value)
+    let cases     = tree.childList(node, Slot.SwitchStmt.Cases)
+    var state     = SwitchState{node: node}
+    state.value = Operand.nothing()
+    if valueNode != 0
+    {
+        state.value = body.detach(settle(body, evaluateValue(body, valueNode), valueNode))
+        if state.value.isValue() and not isSwitchable(body, state.value.type)
+        {
+            body.report(.SemaErrSwitchInvalidType, valueNode, {"type", program.typeName(state.value.type)})
+            state.value = Operand.error()
+        }
+
+        if state.value.isError()
+        {
+            return
+        }
+    }
+
+    state.after = builder.addBlock()
+    state.facts = saveFacts(body)
+    for i in cases.count
+    {
+        state.entries.add(builder.addBlock())
+        discard i
+    }
+
+    var other = NoValue
+    body.jumps.add(JumpScope{kind: .Switch, onBreak: state.after, defers: body.defers.count})
+    for child, i in cases
+    {
+        let isDefault = body.operatorOf(child) == .KwdDefault
+        if isDefault
+        {
+            if other != NoValue
+            {
+                body.report(.SemaErrSwitchMultipleDefault, child)
+                body.report(.SemaNotePreviousDefaultCase, cases[other])
+            }
+
+            other = cast(u32, i)
+            continue
+        }
+
+        // The tests of the sections follow each other, and jump over the statements.
+        let next = builder.addBlock()
+        lowerLabels(body, ref state, child, state.entries[i], next)
+        lowerSection(body, ref state, cases, i)
+        beginAfter(builder, next)
+        restoreFacts(body, ref state.facts)
+    }
+
+    if other != NoValue
+    {
+        if tree.node(node).modifiers & NodeModifier.Complete != 0
+        {
+            body.report(.SemaErrSwitchCompleteHasDefault, cases[other])
+        }
+
+        builder.jump(state.entries[other])
+        lowerSection(body, ref state, cases, other)
+    }
+    else if checkComplete(body, ref state)
+    {
+        // Only a value made by a cast can match nothing.
+        if not builder.isDead
+        {
+            builder.trap(.Unreachable)
+        }
+    }
+    else
+    {
+        mergeSection(body, ref state)
+        builder.jump(state.after)
+    }
+
+    body.jumps.removeBack()
+    beginAfter(builder, state.after)
+    restoreFacts(body, state.isMerged ? ref state.merged : ref state.facts)
+}
+
+private func isSwitchable(body: *Body, type: TypeId)->bool
+{
+    let kind = body.kindOf(type)
+    return TypeTable.isNumeric(kind) or
+           kind == .Enum or
+           kind == .String or
+           kind == .Bool or
+           TypeTable.isAddress(kind)
+}
+
+// Keeps what is known at the end of a section, when the code after the statement is reached.
+private func mergeSection(body: *Body, state: *SwitchState)
+{
+    if body.builder.isDead
+    {
+        return
+    }
+
+    if state.isMerged
+    {
+        mergeFacts(body, ref state.merged)
+    }
+
+    state.merged   = saveFacts(body)
+    state.isMerged = true
+}
+
+private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u32, index: u64)
+{
+    let tree     = body.tree()
+    let builder  = ref body.builder
+    let children = tree.listOf(tree.child(cases[index], Slot.SwitchCaseStmt.Body), 0)
+    let falls    = children.count != 0 and tree.kindOf(children[children.count - 1]) == .FallThroughStmt
+    beginAfter(builder, state.entries[index])
+    lowerBlock(body, falls ? children[0 until children.count - 1] : children)
+    if not falls
+    {
+        mergeSection(body, state)
+        builder.jump(state.after)
+        return
+    }
+
+    if index + 1 == cases.count
+    {
+        body.report(.SemaErrFallthroughInLastCase, children[children.count - 1])
+        return
+    }
+
+    builder.jump(state.entries[index + 1])
+}
+
+// Goes to `entry` when a section matches, or to `next`.
+private func lowerLabels(body: *Body, state: *SwitchState, node: NodeId, entry, next: u32)
+{
+    let tree       = body.tree()
+    let builder    = ref body.builder
+    let values     = tree.childList(node, Slot.SwitchCaseStmt.Values)
+    let constraint = tree.child(node, Slot.SwitchCaseStmt.Where)
+    let matched    = constraint != 0 ? builder.addBlock() : entry
+    for label in values
+    {
+        let other = builder.addBlock()
+        switch tree.kindOf(label)
+        {
+        case .SingleVarDecl, .AsCastExpr:
+            discard body.unsupported(label, "this case")
+            builder.jump(other)
+
+        default:
+            if state.value.kind == .Nothing
+            {
+                discard lowerCondition(body, label, matched, other)
+            }
+            else
+            {
+                let test = matchLabel(body, state, label, constraint != 0)
+                if test.isKnown()
+                {
+                    builder.jump(test.bits != 0 ? matched : other)
+                }
+                else
+                {
+                    builder.branch(body.scalar(test), matched, other)
+                }
+            }
+        }
+
+        beginAfter(builder, other)
+    }
+
+    if constraint == 0
+    {
+        // A condition proves something in its own section only.
+        builder.jump(next)
+        if state.value.kind == .Nothing and values.count == 1
+        {
+            applyFacts(body, values[0], true)
+        }
+
+        return
+    }
+
+    builder.jump(values.count == 0 ? matched : next)
+    beginAfter(builder, matched)
+    discard lowerCondition(body, constraint, entry, next)
+    applyFacts(body, constraint, true)
+}
+
+private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuarded: bool)->Operand
+{
+    let tree    = body.tree()
+    let builder = ref body.builder
+    let value   = state.value
+    if tree.kindOf(label) != .RangeExpr
+    {
+        let constant = labelValue(body, value, label)
+        if constant.isError()
+        {
+            return constant
+        }
+
+        if not isGuarded
+        {
+            checkDuplicate(body, state, constant, label)
+        }
+
+        return compareValues(body, .SymEqualEqual, value, constant, label, state.node, label)
+    }
+
+    let lowNode     = tree.child(label, Slot.RangeExpr.Low)
+    let highNode    = tree.child(label, Slot.RangeExpr.High)
+    let isInclusive = tree.node(label).flags & NodeFlag.RangeInclusive != 0
+    let low         = lowNode == 0 ? Operand.nothing() : labelValue(body, value, lowNode)
+    let high        = highNode == 0 ? Operand.nothing() : labelValue(body, value, highNode)
+    if low.isError() or high.isError()
+    {
+        return Operand.error()
+    }
+
+    // A range can be open on one side.
+    if lowNode == 0 or highNode == 0
+    {
+        let operator: TokenKind = highNode == 0 ? .SymGreaterEqual : isInclusive ? .SymLessEqual : .SymLess
+        let bound = highNode == 0 ? low : high
+        return bound.isValue()
+               ? compareValues(body, operator, value, bound, label, state.node, label)
+               : body.unsupported(label, "this range")
+    }
+
+    let order = compareValues(body, .SymGreater, low, high, label, lowNode, highNode)
+    if order.isKnown() and order.bits != 0
+    {
+        let left = body.program.constantText(low)
+        return body.reject(.SemaErrRangeInvalidBounds, label, {"left", left}, {"right", body.program.constantText(high)})
+    }
+
+    let above = compareValues(body, .SymGreaterEqual, value, low, label, state.node, lowNode)
+    let below = compareValues(body, isInclusive ? .SymLessEqual : .SymLess, value, high, label, state.node, highNode)
+    if above.isError() or below.isError()
+    {
+        return Operand.error()
+    }
+
+    if above.isKnown() and below.isKnown()
+    {
+        return Operand.boolean(above.bits != 0 and below.bits != 0)
+    }
+
+    return Operand.value(Native.Bool, builder.compute(.And, .I8, body.scalar(above), body.scalar(below)))
+}
+
+// Evaluates the constant of a label in the type of the compared value.
+private func labelValue(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let result = evaluateValue(body, node, value.type)
+    if result.isError()
+    {
+        return result
+    }
+
+    if not result.isKnown()
+    {
+        return body.reject(.SemaErrSwitchCaseNotConst, node)
+    }
+
+    return convert(body, result, value.type, node)
+}
+
+private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, node: NodeId)
+{
+    for ref known, i in state.known
+    {
+        if known.kind == value.kind and
+           known.bits == value.bits and
+           known.count == value.count and
+           known.first == value.first
+        {
+            body.report(.SemaErrSwitchCaseDuplicate, node, {"value", body.program.constantText(value)})
+            body.report(.SemaNotePreviousCaseValue, state.places[i])
+            return
+        }
+    }
+
+    state.known.add(value)
+    state.places.add(node)
+}
+
+// Returns whether the sections handle every value, and reports an enum whose values are not.
+private func checkComplete(body: *Body, state: *const SwitchState)->bool
+{
+    let program = body.program
+    if not state.value.isValue() or body.kindOf(state.value.type) != .Enum
+    {
+        return false
+    }
+
+    let layout = deref program.types.enumOf(state.value.type)
+    if layout.isFlags
+    {
+        return false
+    }
+
+    var isWhole = true
+    for i in layout.memberCount
+    {
+        let member  = deref ref program.types.members[layout.firstMember + i]
+        var isFound = false
+        for ref known in state.known
+        {
+            isFound = isFound or known.bits == member.bits
+        }
+
+        if isFound
+        {
+            continue
+        }
+
+        if isWhole
+        {
+            discard body.rejectToken(.SemaErrSwitchCompleteEnumNotExhaustive, state.node, {"type", program.typeName(state.value.type)})
+        }
+
+        isWhole = false
+        let name = Format.toString("%.%", program.typeName(state.value.type).toString(), program.names.get(member.name))
+        body.report(.SemaNoteSwitchMissingEnumValue, state.node, {"value", name})
+    }
+
+    return true
+}

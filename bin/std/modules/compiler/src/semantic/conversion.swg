@@ -1,0 +1,871 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Names the place a value is converted for, which decides what is allowed and how it is reported.
+enum CastRole: u8
+{
+    Other        // An assignment or an operand
+    Initial      // The initial value of `name`
+    Argument     // Argument `index` of a call to `callee`, for the parameter `name`
+    Return       // The result of the function `callee`
+    Field        // The field `name` of the struct `callee`
+    Explicit     // `cast`
+}
+
+// Describes a requested conversion.
+struct CastContext
+{
+    role:    CastRole     // What the value is for
+    wraps:   bool         // `#wrap`: values out of range are cut
+    bits:    bool         // `#bit`: the bits are kept as they are
+    unconst: bool         // `#unconst`: a read-only target can become writable
+    name:    NameId       // Declaration the value is for
+    callee:  NameId       // Function or struct that holds this declaration
+    index:   u32          // Argument number, from one
+}
+
+// Names how a value is converted.
+enum CastStep: u8
+{
+    Fail               // It cannot be
+    Retype             // The representation does not change
+    Integer            // Integer to another integer
+    IntegerToFloat     // Integer to float
+    FloatToInteger     // Float to integer, toward zero
+    Float              // Float to another float
+    ToBool             // Comparison with zero
+    ToBits             // Same bits in another scalar type
+    Null               // `null` in a `maybe` type
+    ArrayToSlice       // Array to a view of its elements
+    ArrayToPointer     // Array to the address of its first element
+    PairToPointer      // String or slice to the address of its data
+}
+
+// Holds the decision taken for a conversion.
+struct CastPlan
+{
+    step:    CastStep         // What to do
+    problem: DiagnosticId     // Why it fails, when it does
+}
+
+private func plan(step: CastStep)->CastPlan => {step, .SemaErrCannotCast}
+private func refuse(problem: DiagnosticId = .SemaErrCannotCast)->CastPlan => {.Fail, problem}
+
+// Decides how `value` can become a `target`, without writing anything.
+func planCast(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    if value.type == target
+    {
+        return plan(.Retype)
+    }
+
+    let types    = ref program.types
+    let source   = types.get(value.type)
+    let result   = types.get(target)
+    let explicit = context.role == .Explicit
+    if source.kind == .Invalid or result.kind == .Invalid
+    {
+        return plan(.Retype)
+    }
+
+    if source.kind == .Null
+    {
+        return types.allowsNull(target) ? plan(.Null) : refuse()
+    }
+
+    if context.bits
+    {
+        return planBitCast(program, value.type, target)
+    }
+
+    // A value that can be null only fits where null is accepted.
+    let isBoolTest = result.kind == .Bool
+    if types.allowsNull(value.type) and
+       not types.allowsNull(target) and
+       not (value.flags & .Checked) and
+       not isBoolTest
+    {
+        return refuse()
+    }
+
+    if source.kind == .Enum
+    {
+        return planFromEnum(program, value, target, context)
+    }
+
+    if result.kind == .Enum
+    {
+        if not explicit
+        {
+            return refuse()
+        }
+
+        let decided = planCast(program, value, result.element, context)
+        let isKnown = value.isKnown()
+        return types.enumOf(target).isFlags or isKnown ? decided : refuse()
+    }
+
+    switch result.kind
+    {
+    case .Bool:
+        let isNumber = TypeTable.isNumeric(source.kind)
+        let canTest  = explicit and types.allowsNull(value.type)
+        return isNumber or canTest ? plan(.ToBool) : refuse()
+
+    case .Rune, .S8, .S16, .S32, .S64, .U8, .U16, .U32, .U64:
+        return planToInteger(program, value, target, explicit)
+
+    case .F32, .F64:
+        return planToFloat(program, value, target, context)
+
+    case .String:
+        return planToString(program, value.type, explicit)
+
+    case .Slice:
+        return planToSlice(program, value, target, context)
+
+    case .Pointer, .BlockPointer:
+        return planToPointer(program, value, target, context)
+
+    case .Function:
+        return planToFunction(program, value.type, target)
+
+    case .Array:
+        let isSame = source.kind == .Array and source.element == result.element and source.count == result.count
+        return isSame ? plan(.Retype) : refuse()
+
+    default:
+        return refuse()
+    }
+}
+
+private func isIntegerLike(kind: TypeKind)->bool
+{
+    return TypeTable.isInteger(kind) or
+           kind == .Rune or
+           kind == .CharacterLiteral or
+           kind == .IntegerLiteral
+}
+
+private func planBitCast(program: *const Program, source, target: TypeId)->CastPlan
+{
+    let from   = program.types.storageKind(source)
+    let result = program.types.storageKind(target)
+    if not TypeTable.isNumeric(from) or not TypeTable.isNumeric(result)
+    {
+        return refuse(.SemaErrBitCastInvalidType)
+    }
+
+    if isIntegerLike(from) and isIntegerLike(result)
+    {
+        return plan(.ToBits)
+    }
+
+    let isSameWidth = TypeTable.isLiteral(from) or bitWidth(from) == bitWidth(result)
+    return isSameWidth ? plan(.ToBits) : refuse(.SemaErrBitCastSize)
+}
+
+private func planFromEnum(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let layout = program.types.enumOf(value.type)
+    let result = program.types.kindOf(target)
+    if result == .Bool and (layout.isFlags or context.role == .Explicit and layout.underlying == Native.Bool)
+    {
+        return plan(layout.isFlags ? .ToBool : .Retype)
+    }
+
+    if context.role != .Explicit or result == .Bool
+    {
+        return refuse()
+    }
+
+    var stored = value
+    stored.type = layout.underlying
+    return planCast(program, stored, target, context)
+}
+
+private func planToInteger(program: *const Program, value: Operand, target: TypeId, explicit: bool)->CastPlan
+{
+    let source = program.types.kindOf(value.type)
+    if source == .Bool
+    {
+        return explicit ? plan(.Integer) : refuse()
+    }
+
+    if isIntegerLike(source)
+    {
+        // The value of a constant decides, not the width of its type.
+        let narrows = program.types.bitsOf(target) < program.types.bitsOf(value.type)
+        return explicit or value.isKnown() or not narrows ? plan(.Integer) : refuse()
+    }
+
+    if not explicit
+    {
+        return refuse()
+    }
+
+    if TypeTable.isFloat(source) or source == .FloatLiteral
+    {
+        return plan(.FloatToInteger)
+    }
+
+    if TypeTable.isAddress(source)
+    {
+        return program.types.sizeOf(target) < 8 ? refuse(.SemaErrCannotCastPointerNarrowing) : plan(.Retype)
+    }
+
+    return refuse()
+}
+
+private func planToFloat(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let source   = program.types.kindOf(value.type)
+    let explicit = context.role == .Explicit
+    if source == .Bool
+    {
+        return explicit ? plan(.IntegerToFloat) : refuse()
+    }
+
+    if isIntegerLike(source)
+    {
+        let isInteger = TypeTable.isInteger(source) or source == .IntegerLiteral
+        let isExact   = target == Native.F64 or
+                        source == .IntegerLiteral or
+                        program.types.bitsOf(value.type) <= 32
+        return explicit or isInteger and isExact ? plan(.IntegerToFloat) : refuse()
+    }
+
+    if TypeTable.isFloat(source) or source == .FloatLiteral
+    {
+        let narrows = source == .F64 and target == Native.F32
+        return explicit or not narrows or context.role == .Argument ? plan(.Float) : refuse()
+    }
+
+    return refuse()
+}
+
+private func planToString(program: *const Program, source: TypeId, explicit: bool)->CastPlan
+{
+    let record = program.types.get(source)
+    if record.kind == .String
+    {
+        return plan(.Retype)
+    }
+
+    if record.element == Native.U8
+    {
+        if record.kind == .Slice and explicit
+        {
+            return plan(.Retype)
+        }
+
+        if record.kind == .Array
+        {
+            return plan(.ArrayToSlice)
+        }
+    }
+
+    return refuse()
+}
+
+private func planToSlice(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let source       = program.types.get(value.type)
+    let result       = program.types.get(target)
+    let explicit     = context.role == .Explicit
+    let isWritable   = not (result.flags & .Const) and not context.unconst
+    let isSameLayout = program.types.leafOf(value.type) == result.element or
+                       source.element == result.element or
+                       explicit
+    switch source.kind
+    {
+    case .String:
+        return result.element == Native.U8 and not isWritable ? plan(.Retype) : refuse()
+
+    case .Slice:
+        if source.flags & .Const and isWritable
+        {
+            return refuse(.SemaErrCannotCastConst)
+        }
+
+        return isSameLayout ? plan(.Retype) : refuse()
+
+    case .Array:
+        if not isSameLayout
+        {
+            return refuse()
+        }
+
+        if isWritable and (source.flags & .Const or not (value.flags & .Mutable))
+        {
+            return refuse(.SemaErrCannotCastConst)
+        }
+
+        let size = program.types.sizeOf(result.element)
+        return size != 0 and source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
+
+    default:
+        return refuse()
+    }
+}
+
+private func planToPointer(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let source     = program.types.get(value.type)
+    let result     = program.types.get(target)
+    let explicit   = context.role == .Explicit
+    let isWritable = not (result.flags & .Const) and not context.unconst
+    if source.kind == .Pointer or source.kind == .BlockPointer
+    {
+        // A block pointer can move, and a plain pointer cannot be trusted to.
+        let isSameKind = source.kind == result.kind or source.kind == .BlockPointer or explicit
+        let isView     = result.element == Native.Void or source.element == Native.Void and explicit
+        let pointed    = program.types.get(source.element)
+        let isFirst    = pointed.kind == .Array and pointed.element == result.element
+        if not isFirst and not (isSameKind and (source.element == result.element or isView or explicit))
+        {
+            return refuse()
+        }
+
+        if explicit and not isView and source.element != result.element
+        {
+            let isBothStructs = pointed.kind == .Struct and program.types.kindOf(result.element) == .Struct
+            if isBothStructs
+            {
+                return refuse(.SemaErrCastUnrelatedStructs)
+            }
+        }
+
+        return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
+    }
+
+    if source.kind == .Array
+    {
+        if not explicit and source.element != result.element and result.element != Native.Void
+        {
+            return refuse()
+        }
+
+        let isReadOnly = source.flags & .Const or not (value.flags & .Mutable)
+        return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
+    }
+
+    if not explicit
+    {
+        return refuse()
+    }
+
+    if source.kind == .String
+    {
+        let isBytes = result.element == Native.U8 or result.element == Native.Void
+        return isBytes and not isWritable ? plan(.PairToPointer) : refuse()
+    }
+
+    if source.kind == .Function
+    {
+        return result.element == Native.Void ? plan(.Retype) : refuse()
+    }
+
+    return isIntegerLike(source.kind) ? plan(.Integer) : refuse()
+}
+
+private func planToFunction(program: *const Program, source, target: TypeId)->CastPlan
+{
+    let types  = ref program.types
+    let from   = types.get(source)
+    let result = types.get(target)
+    if from.kind != .Function or from.count != result.count or from.element != result.element
+    {
+        return refuse()
+    }
+
+    for i in from.count
+    {
+        if types.paramOf(source, i) != types.paramOf(target, i)
+        {
+            return refuse()
+        }
+    }
+
+    return plan(.Retype)
+}
+
+// Returns whether `value` is accepted for a `target`, its constant value included.
+func accepts(program: *const Program, value: Operand, target: TypeId, context: CastContext)->bool
+{
+    let decided = planCast(program, value, target, context)
+    if decided.step == .Integer and value.kind == .Constant and not context.wraps
+    {
+        return program.wideOf(value).fits(integerTarget(program, target))
+    }
+
+    return decided.step != .Fail
+}
+
+// Returns the integer kind that stores a scalar type.
+private func integerTarget(program: *const Program, target: TypeId)->TypeKind
+{
+    let kind = program.types.storageKind(target)
+    return kind == .Rune ? .U32 : TypeTable.isInteger(kind) ? kind : .U64
+}
+
+// Converts `value` to `target`, and reports it at `node` when that is not possible.
+func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext = {})->Operand
+{
+    if value.isError() or target == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    if not value.isValue()
+    {
+        return rejectNonValue(body, value, node)
+    }
+
+    if value.type == target
+    {
+        return value
+    }
+
+    let decided = planCast(body.program, value, target, context)
+    if decided.step == .Fail
+    {
+        return reportCast(body, decided.problem, value, target, node, context)
+    }
+
+    // An enum is converted through the type that stores it.
+    var source = value
+    let from   = body.typeOf(value.type)
+    if from.kind == .Enum and decided.step != .Retype
+    {
+        source.type = from.element
+    }
+
+    if source.kind == .Constant
+    {
+        return convertConstant(body, source, target, decided.step, node, context)
+    }
+
+    return convertValue(body, source, target, decided.step, context)
+}
+
+// Reports that an expression names something that is not a value.
+func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    if value.isError()
+    {
+        return value
+    }
+
+    switch value.kind
+    {
+    case .Type:
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", "a type"})
+
+    case .Scope:
+        let name = body.program.names.get(body.program.symbols[value.first].name)
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a namespace"})
+
+    case .Functions:
+        return body.reject(.SemaErrFunctionNotCalled, node, {"sym", body.program.names.get(body.program.symbols[value.first].name)})
+
+    default:
+        return body.reject(.SemaErrNotValueExpr, node)
+    }
+}
+
+private func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let program = body.program
+    let source  = program.typeName(value.type)
+    let result  = program.typeName(target)
+    let name    = program.names.get(context.name)
+    let callee  = program.names.get(context.callee)
+    if problem == .SemaErrBitCastSize
+    {
+        let left  = Format.toString("%", program.types.bitsOf(value.type))
+        let right = Format.toString("%", program.types.bitsOf(target))
+        return body.reject(problem, node, {"type", source}, {"requested-type", result}, {"left", left}, {"right", right})
+    }
+
+    switch context.role
+    {
+    case .Initial where name.count != 0:
+        body.report(problem, node, {"type", source}, {"requested-type", result}, {"init-sym", name})
+
+    case .Return where callee.count != 0:
+        body.report(problem, node, {"type", source}, {"requested-type", result}, {"return-fn", callee})
+
+    case .Field:
+        body.report(problem, node, {"type", source}, {"requested-type", result}, {"value", name}, {"decl-sym", callee})
+
+    case .Argument:
+        let index = Format.toString("%", context.index)
+        body.report(problem, node, {"type", source}, {"requested-type", result}, {"index", index}, {"sym", callee}, {"param", name})
+
+    default:
+        body.report(problem, node, {"type", source}, {"requested-type", result})
+    }
+
+    // An explicit cast is worth suggesting only when it would work.
+    var retry = context
+    retry.role = .Explicit
+    if problem == .SemaErrCannotCast and
+       context.role != .Explicit and
+       planCast(program, value, target, retry).step != .Fail
+    {
+        body.report(.SemaNoteCastExplicit, node)
+    }
+
+    return Operand.error()
+}
+
+private func convertConstant(body: *Body, value: Operand, target: TypeId, step: CastStep, node: NodeId, context: CastContext)->Operand
+{
+    let source = body.program.types.storageKind(value.type)
+    var result = Operand.constant(target, value.bits)
+    switch step
+    {
+    case .Integer:
+        return convertConstantInteger(body, value, target, node, context)
+
+    case .IntegerToFloat:
+        let wide     = body.program.wideOf(value)
+        let distance = cast(f64, wide.magnitude)
+        return roundTo(target, wide.isNegative ? -distance : distance)
+
+    case .Float:
+        return roundTo(target, value.toFloat())
+
+    case .FloatToInteger:
+        let number = value.toFloat()
+        let limit  = 18446744073709551616.0_f64
+        let size   = Math.abs(number)
+        if number != number or size >= limit
+        {
+            return rejectOverflow(body, value, target, node, context)
+        }
+
+        let wide = WideInteger{cast(u64, Math.trunc(size)), number < 0 and size >= 1}
+        if not wide.fits(integerTarget(body.program, target)) and not context.wraps
+        {
+            return rejectOverflow(body, value, target, node, context)
+        }
+
+        result.bits = canonicalBits(integerTarget(body.program, target), wide.toBits())
+
+    case .ToBool:
+        let isFloat = TypeTable.isFloat(source) or source == .FloatLiteral
+        return Operand.boolean(isFloat ? value.toFloat() != 0 : value.bits != 0)
+
+    case .ToBits:
+        result.bits = body.machineBits(value)
+        let kind = body.program.types.storageKind(target)
+        if kind == .F32
+        {
+            return Operand.float(target, cast(f64, cast #bit (f32, cast #wrap (u32, result.bits))))
+        }
+
+        if TypeTable.isInteger(kind) or kind == .Rune
+        {
+            result.bits = canonicalBits(kind, result.bits)
+        }
+
+        // The bits of an untyped float are those of the asked width.
+        if source == .FloatLiteral and bitWidth(kind) == 32
+        {
+            result.bits = canonicalBits(kind, cast(u64, cast #bit (u32, cast(f32, value.toFloat()))))
+        }
+
+    default:
+        break
+    }
+
+    return result
+}
+
+private func roundTo(target: TypeId, value: f64)->Operand
+{
+    return Operand.float(target, target == Native.F32 ? cast(f64, cast(f32, value)) : value)
+}
+
+private func convertConstantInteger(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let program = body.program
+    let kind    = integerTarget(program, target)
+    let wide    = program.wideOf(value)
+    if not wide.fits(kind) and not context.wraps
+    {
+        return rejectOverflow(body, value, target, node, context)
+    }
+
+    var result = Operand.constant(target, canonicalBits(kind, wide.toBits()))
+    if program.types.kindOf(target) == .Enum and not isMember(program, target, result.bits)
+    {
+        return reportCast(body, .SemaErrCannotCast, value, target, node, context)
+    }
+
+    return result
+}
+
+private func isMember(program: *const Program, type: TypeId, bits: u64)->bool
+{
+    let layout = program.types.enumOf(type)
+    if layout.isFlags
+    {
+        return true
+    }
+
+    for i in layout.firstMember until layout.firstMember + layout.memberCount
+    {
+        if program.types.members[i].bits == bits
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
+{
+    let program  = body.program
+    let text     = program.constantText(value)
+    let result   = program.typeName(target)
+    let isSigned = program.isNegative(value) and not TypeTable.isSigned(integerTarget(program, target))
+    let id       = isSigned ? DiagnosticId.SemaErrSignedUnsigned : DiagnosticId.SemaErrLiteralOverflow
+    if context.role == .Argument
+    {
+        let index  = Format.toString("%", context.index)
+        let callee = program.names.get(context.callee)
+        body.report(id, node, {"value", text}, {"requested-type", result}, {"index", index}, {"sym", callee})
+    }
+    else
+    {
+        body.report(id, node, {"value", text}, {"requested-type", result})
+    }
+
+    if isSigned
+    {
+        body.report(.SemaNoteSignedUnsigned, node)
+    }
+
+    return Operand.error()
+}
+
+private func convertValue(body: *Body, value: Operand, target: TypeId, step: CastStep, context: CastContext)->Operand
+{
+    let builder = ref body.builder
+    let source  = body.program.types.storageKind(value.type)
+    let type    = body.irType(target)
+    switch step
+    {
+    case .Integer:
+        return Operand.value(target, convertInteger(body, value, target, context))
+
+    case .IntegerToFloat:
+        let op = TypeTable.isSigned(source) ? IrOp.IntToFloatS : IrOp.IntToFloatU
+        return Operand.value(target, builder.compute(op, type, widened(body, value)))
+
+    case .FloatToInteger:
+        return Operand.value(target, convertFloatToInteger(body, value, target, context))
+
+    case .Float:
+        return Operand.value(target, builder.compute(.FloatToFloat, type, body.scalar(value)))
+
+    case .ToBool:
+        return testNonZero(body, value)
+
+    case .ToBits:
+        let bits = body.scalar(value)
+        if isIntegerLike(source) and isIntegerLike(body.program.types.storageKind(target))
+        {
+            return Operand.value(target, resize(body, bits, source, type))
+        }
+
+        return Operand.value(target, body.irType(value.type) == type ? bits : builder.compute(.BitCast, type, bits))
+
+    case .ArrayToSlice:
+        let size  = Math.max(body.sizeOf(body.typeOf(target).kind == .String ? Native.U8 : body.typeOf(target).element), 1)
+        let count = body.sizeOf(value.type) / size
+        if value.kind == .Data
+        {
+            return Operand.data(target, value.bits, count)
+        }
+
+        let address = body.addressOf(value)
+        return Operand.value(target, address, builder.constant(.I64, count))
+
+    case .ArrayToPointer:
+        return value.kind == .Data
+               ? Operand.data(target, value.bits)
+               : Operand.value(target, body.addressOf(value))
+
+    case .PairToPointer:
+        return value.kind == .Data
+               ? Operand.data(target, value.bits)
+               : Operand.value(target, body.pair(value).first)
+
+    default:
+        var result = value
+        result.type  = target
+        result.flags &= ~OperandFlags.Checked
+        return result
+    }
+}
+
+// Returns whether a string, a slice, an address or a number is not zero, as a `bool`.
+func testNonZero(body: *Body, value: Operand)->Operand
+{
+    let builder = ref body.builder
+    if value.kind == .Data or value.kind == .Function
+    {
+        return Operand.boolean(true)
+    }
+
+    if value.kind == .Constant
+    {
+        return Operand.boolean(body.machineBits(value) != 0)
+    }
+
+    if body.isPair(value.type)
+    {
+        let first = body.pair(value).first
+        return Operand.value(Native.Bool, builder.compare(.Ne, .I64, first, builder.constant(.I64, 0)))
+    }
+
+    let type    = body.irType(value.type)
+    let isFloat = type == .F32 or type == .F64
+    let number  = body.scalar(value)
+    return Operand.value(Native.Bool, builder.compare(isFloat ? .NeF : .Ne, type, number, builder.constant(type, 0)))
+}
+
+// Returns a register with at least 32 bits that holds an integer.
+private func widened(body: *Body, value: Operand)->IrValue
+{
+    let kind = body.program.types.storageKind(value.type)
+    let bits = body.scalar(value)
+    return bitWidth(kind) < 32
+           ? body.builder.compute(TypeTable.isSigned(kind) ? .ExtendS : .ExtendU, .I32, bits)
+           : bits
+}
+
+// Changes the width of an integer, extending it as `kind` does.
+func resize(body: *Body, value: IrValue, kind: TypeKind, type: IrType)->IrValue
+{
+    let width  = bitWidth(kind)
+    let target = irWidth(type)
+    if width == target
+    {
+        return value
+    }
+
+    let op = width > target ? IrOp.Truncate : TypeTable.isSigned(kind) ? IrOp.ExtendS : IrOp.ExtendU
+    return body.builder.compute(op, type, value)
+}
+
+// Returns the width in bits of a machine type.
+func irWidth(type: IrType)->u32
+{
+    switch type
+    {
+    case .Void:      return 0
+    case .I8:        return 8
+    case .I16:       return 16
+    case .I32, .F32: return 32
+    case .I64, .F64: return 64
+    }
+}
+
+private func convertInteger(body: *Body, value: Operand, target: TypeId, context: CastContext)->IrValue
+{
+    let types     = ref body.program.types
+    let builder   = ref body.builder
+    let from      = types.storageKind(value.type)
+    let result    = integerTarget(body.program, target)
+    let bits      = body.scalar(value)
+    let type      = body.irType(value.type)
+    let width     = bitWidth(from)
+    let newWidth  = bitWidth(result)
+    let isSigned  = TypeTable.isSigned(from)
+    let isChecked = body.program.safety.overflow and not context.wraps and from != .Bool
+    if isChecked
+    {
+        let limit = TypeTable.isSigned(result) ? (1_u64 << (newWidth - 1)) - 1 : Swag.U64.Max >> (64 - newWidth)
+        if isSigned and TypeTable.isSigned(result)
+        {
+            if newWidth < width
+            {
+                let cut  = builder.compute(.Truncate, irTypeOf(result), bits)
+                let back = builder.compute(.ExtendS, type, cut)
+                builder.trapWhen(builder.compare(.Ne, type, back, bits), .Overflow)
+                return cut
+            }
+        }
+        else if isSigned and newWidth >= width
+        {
+            builder.trapWhen(builder.compare(.LtS, type, bits, builder.constant(type, 0)), .Overflow)
+        }
+        else if newWidth < width or newWidth == width and TypeTable.isSigned(result) != isSigned
+        {
+            // A negative source reads as a value above every limit.
+            builder.trapWhen(builder.compare(.LtU, type, builder.constant(type, limit), bits), .Overflow)
+        }
+    }
+
+    return resize(body, bits, from, irTypeOf(result))
+}
+
+private func convertFloatToInteger(body: *Body, value: Operand, target: TypeId, context: CastContext)->IrValue
+{
+    let builder  = ref body.builder
+    let kind     = integerTarget(body.program, target)
+    let isSigned = TypeTable.isSigned(kind)
+    let width    = bitWidth(kind)
+    let number   = body.scalar(value)
+    if body.program.safety.overflow and not context.wraps
+    {
+        // Both limits are exact in 64-bit floats. The comparisons are false with a NaN.
+        let power   = Math.pow(2.0_f64, cast(f64, isSigned ? width - 1 : width))
+        let low     = isSigned ? (width == 64 ? -power : -power - 1) : -1_f64
+        let wide    = body.irType(value.type) == .F64 ? number : builder.compute(.FloatToFloat, .F64, number)
+        let least   = builder.constant(.F64, cast #bit (u64, low))
+        let most    = builder.constant(.F64, cast #bit (u64, power))
+        let isAbove = builder.compare(isSigned and width == 64 ? .LeF : .LtF, .F64, least, wide)
+        let isBelow = builder.compare(.LtF, .F64, wide, most)
+        let isIn    = builder.compute(.And, .I8, isAbove, isBelow)
+        builder.trapWhen(builder.compare(.Eq, .I8, isIn, builder.constant(.I8, 0)), .Overflow)
+    }
+
+    return builder.compute(isSigned ? .FloatToIntS : .FloatToIntU, irTypeOf(kind), number)
+}
+
+// Gives a constant that still adapts to its context the type it has without one.
+func settle(body: *Body, value: Operand, node: NodeId, isUnsigned = false)->Operand
+{
+    switch body.kindOf(value.type)
+    {
+    case .IntegerLiteral:
+        let wide = body.program.wideOf(value)
+        if isUnsigned and not wide.isNegative
+        {
+            return convert(body, value, wide.fits(.U32) ? Native.U32 : Native.U64, node)
+        }
+
+        let kind = wide.defaultKind()
+        return convert(body, value, kind == .S32 ? Native.S32 : kind == .S64 ? Native.S64 : Native.U64, node)
+
+    case .FloatLiteral:
+        let number  = value.toFloat()
+        let isShort = number != number or cast(f64, cast(f32, number)) == number
+        return convert(body, value, isShort ? Native.F32 : Native.F64, node)
+
+    case .CharacterLiteral:
+        return convert(body, value, Native.Rune, node)
+
+    default:
+        return value
+    }
+}

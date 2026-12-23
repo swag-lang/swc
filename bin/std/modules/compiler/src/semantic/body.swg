@@ -1,0 +1,498 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Holds one name declared inside a function body.
+struct Local
+{
+    name:    NameId      // Name
+    token:   TokenId     // Name in the source
+    value:   Operand     // Where it is, or its value when it is constant
+    isParam: bool        // Declared by the parameter list
+    isUsed:  bool        // Read somewhere
+}
+
+// Names what `break` and `continue` can leave.
+enum JumpScopeKind: u8
+{
+    Loop       // A loop
+    Switch     // A `switch`
+    Named      // A `scope`
+}
+
+// Holds a statement that `break` or `continue` can leave.
+struct JumpScope
+{
+    kind:       JumpScopeKind     // What it is
+    name:       NameId            // Name of a `scope`
+    onBreak:    u32               // Block after the statement
+    onContinue: u32               // Block of the next iteration
+    defers:     u64               // Number of `defer` statements active outside
+}
+
+// Holds a `defer` statement met in the body.
+struct Deferred
+{
+    body:       NodeId       // What to run
+    localCount: u64          // Number of names it can see
+    parent:     SymbolId     // Scope it looks names up in
+    isLowered:  bool         // Its code was written at least once
+}
+
+// Checks and lowers one function body, or evaluates a constant expression outside of any.
+//
+// Checking and lowering are one pass: each expression gives an [[Compiler.Semantic.Operand]], and
+// the instructions that compute it are already written when it is returned.
+struct Body
+{
+    program:       *Program              // Whole program
+    unit:          u32                   // Source that holds the code
+    function:      u32     = NoValue     // Function record, or `NoValue` for a constant expression
+    parent:        SymbolId              // Innermost scope of declarations
+    receiver:      TypeId                // Type whose `impl` holds the code, or `Invalid`
+    returnType:    TypeId                // Type of the result
+    isInferring:   bool                  // The first returned value gives the return type
+    openNode:      NodeId                // Array type whose initial value gives the size, or zero
+    isConstant:    bool                  // Only compile-time values are accepted
+    resultAddress: IrValue = NoValue     // Where to write a result that lives in memory
+    builder:       FunctionBuilder       // Instructions
+    locals:        Array!{Local}         // Names in scope
+    jumps:         Array!{JumpScope}     // Statements that can be left
+    defers:        Array!{Deferred}      // Statements to run when their block is left
+    addressed:     Array!{NameId}        // Names whose address is taken
+    subjects:      Array!{Operand}       // Values that a leading dot refers to, the innermost one last
+    checked:       Array!{u32}           // Locals plus one that are proven not to be null here
+    destination:   Operand               // Place the next expression can build its result in
+    hiddenFirst:   u64                   // First name a running `defer` cannot see
+    hiddenLast:    u64                   // Name after the last one it cannot see
+    scopeStart:    u64                   // First name of the current block
+    jumpStart:     u64                   // First statement the current code can leave
+    isDeferring:   bool                  // The body of a `defer` is being lowered
+    before:        NodeId                // Node that precedes the current statement
+}
+
+impl Body
+{
+    // Prepares the evaluation of constant expressions of a source.
+    func forConstants(program: *Program, unit: u32, parent: SymbolId)->Body
+    {
+        var result = Body{program: program, unit: unit, parent: parent, isConstant: true}
+        result.builder.start("", .Void)
+        return result
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Access to the program
+
+    #[Swag.Inline]
+    {
+        // Returns the syntax of the source.
+        mtd const tree()->*const SyntaxTree => .program.treeOf(.unit)
+
+        // Returns a type.
+        mtd const typeOf(type: TypeId)->*const TypeRecord => .program.types.get(type)
+
+        // Returns the family of a type.
+        mtd const kindOf(type: TypeId)->TypeKind => .program.types.kindOf(type)
+
+        // Returns the size of a type in bytes.
+        mtd const sizeOf(type: TypeId)->u64 => .program.types.sizeOf(type)
+    }
+
+    // Returns the kind of the token of a node.
+    mtd const operatorOf(node: NodeId)->TokenKind
+    {
+        return .program.tokenKind(.unit, .tree().node(node).token)
+    }
+
+    // Returns the name the token of a node spells.
+    mtd nameOf(node: NodeId)->NameId => .program.nameOf(.unit, .tree().node(node).token)
+
+    // Makes the next instructions refer to the source of `node`.
+    mtd locate(node: NodeId)
+    {
+        let token = .tree().node(node).token
+        if token != NoToken
+        {
+            let unit = ref .program.units[.unit]
+            .builder.position = unit.base + unit.syntax.tokens.items[token].start
+        }
+    }
+
+    // Reports a message over a node.
+    mtd report(id: DiagnosticId, node: NodeId, args: Argument...)
+    {
+        .program.report(.unit, id, node, args)
+    }
+
+    // Reports an error over a node and returns the operand that stands for it.
+    mtd reject(id: DiagnosticId, node: NodeId, args: Argument...)->Operand
+    {
+        .program.report(.unit, id, node, args)
+        return Operand.error()
+    }
+
+    // Reports an error over what a call calls, its opening parenthesis included.
+    mtd rejectCall(id: DiagnosticId, node: NodeId, args: Argument...)->Operand
+    {
+        var first, last = 0_u32
+        .program.extentOf(.unit, .tree().slot(node, .tree().kindOf(node) == .CallExpr ? 0 : 1), ref first, ref last)
+        let tokens = ref .program.units[.unit].syntax.tokens
+        let start  = tokens.items[first].start
+        let end    = tokens.items[.tree().node(node).token].start + tokens.lengthOf(.tree().node(node).token)
+        .program.reportAt(.unit, id, start, Math.max(end, start + 1) - start, args)
+        return Operand.error()
+    }
+
+    // Reports an error over the token of a node alone.
+    mtd rejectToken(id: DiagnosticId, node: NodeId, args: Argument...)->Operand
+    {
+        .program.reportToken(.unit, id, .tree().node(node).token, args)
+        return Operand.error()
+    }
+
+    // Reports a part of the language that this compiler does not handle.
+    mtd unsupported(node: NodeId, what: string)->Operand
+    {
+        return .reject(.SemaErrNotSupported, node, {"what", what})
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Names
+
+    // Declares a name in the current block, unless it hides another one.
+    mtd declareLocal(name: NameId, token: TokenId, value: Operand)->*Local
+    {
+        if name != 0
+        {
+            for i in .scopeStart until .locals.count
+            {
+                let known = ref .locals[i]
+                if known.name != name
+                {
+                    continue
+                }
+
+                if known.isParam
+                {
+                    .program.reportToken(.unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
+                    known.isUsed = true
+                    break
+                }
+
+                .program.reportToken(.unit, .SemaErrAlreadyDefined, token, {"tok", .program.names.get(name)})
+                .program.reportToken(.unit, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
+                known.isUsed = true
+                break
+            }
+        }
+
+        .locals.add(Local{name: name, token: token, value: value})
+        let local = .locals.backPtr()
+        local.value.local = cast(u32, .locals.count)
+        return local
+    }
+
+    // Returns the index of a name in scope plus one, or zero.
+    mtd const findLocal(name: NameId)->u32
+    {
+        var i = .locals.count
+        while i != 0
+        {
+            i -= 1
+            if .locals[i].name == name and (i < .hiddenFirst or i >= .hiddenLast)
+            {
+                return cast(u32, i + 1)
+            }
+        }
+
+        return 0
+    }
+
+    // Forgets the names declared since there were `count` of them, and reports the unused ones.
+    mtd dropLocals(count: u64)
+    {
+        for i in count until .locals.count
+        {
+            let local = ref .locals[i]
+            if local.isUsed or local.name == 0
+            {
+                continue
+            }
+
+            let id = local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
+            .program.reportToken(.unit, id, local.token, {"sym", .program.names.get(local.name)})
+        }
+
+        .locals.resize(count)
+        var i = .checked.count
+        while i != 0
+        {
+            i -= 1
+            if .checked[i] > count
+            {
+                .checked.removeAt(i)
+            }
+        }
+    }
+
+    // Returns the place an initial value can be built in, and forgets it: only the outermost
+    // expression can use it.
+    mtd takeDestination(type: TypeId)->Operand
+    {
+        let result = .destination
+        .destination = {}
+        return result.type == type ? result : Operand.nothing()
+    }
+
+    // --------------------------------------------------------------------------------------------
+    // Values
+
+    // Returns the machine type of a scalar type.
+    mtd const irType(type: TypeId)->IrType => irTypeOf(.program.types.storageKind(type))
+
+    // Returns whether a type is stored as an address and a count.
+    mtd const isPair(type: TypeId)->bool => TypeTable.isPair(.program.types.storageKind(type))
+
+    // Returns whether a type lives in memory.
+    mtd const isAggregate(type: TypeId)->bool => TypeTable.isAggregate(.kindOf(type))
+
+    // Returns the bits a scalar constant has in a register or in memory.
+    mtd const machineBits(value: Operand)->u64
+    {
+        return .program.types.storageKind(value.type) == .F32
+               ? cast(u64, cast #bit (u32, cast(f32, value.toFloat())))
+               : value.bits
+    }
+
+    // Returns a register that holds a scalar.
+    mtd scalar(value: Operand)->IrValue
+    {
+        let type = .irType(value.type)
+        switch value.kind
+        {
+        case .Constant: return .builder.constant(type, .machineBits(value))
+        case .Data:     return .builder.compute(.GlobalAddress, .I64, imm: value.bits)
+        case .Value:    return value.first
+        case .Place:    return .builder.load(type, value.first, value.bits)
+        case .Function: return .builder.compute(.FuncAddress, .I64, value.first)
+        default:        return .builder.newValue(type)
+        }
+    }
+
+    // Returns the registers that hold a string or a slice.
+    mtd pair(value: Operand)->{ first: IrValue, second: IrValue }
+    {
+        switch value.kind
+        {
+        case .Constant:
+            let zero = .builder.constant(.I64, 0)
+            return {first: zero, second: zero}
+
+        case .Data:
+            let first = .builder.compute(.GlobalAddress, .I64, imm: value.bits)
+            return {first: first, second: .builder.constant(.I64, value.count)}
+
+        case .Value:
+            return {first: value.first, second: value.second}
+
+        case .Place:
+            let first = .builder.load(.I64, value.first, value.bits)
+            return {first: first, second: .builder.load(.I64, value.first, value.bits + 8)}
+
+        default:
+            let none = .builder.newValue(.I64)
+            return {first: none, second: none}
+        }
+    }
+
+    // Returns the place of an aggregate, whose constants are in the module data.
+    mtd placeOf(value: Operand)->Operand
+    {
+        if value.kind != .Data
+        {
+            return value
+        }
+
+        return Operand.place(value.type, .builder.compute(.GlobalAddress, .I64, imm: value.bits))
+    }
+
+    // Returns the address of a value in memory.
+    mtd addressOf(value: Operand)->IrValue
+    {
+        let place = .placeOf(value)
+        return .builder.addressAt(place.first, place.bits)
+    }
+
+    // Reads a value into registers of its own, unless it is constant or an aggregate.
+    //
+    // Later changes of the variable it comes from do not affect the result.
+    mtd detach(value: Operand)->Operand
+    {
+        if value.isKnown() or not value.isValue() or .isAggregate(value.type)
+        {
+            return value
+        }
+
+        var result = Operand.value(value.type, 0)
+        result.flags = value.flags & .Checked
+        if .isPair(value.type)
+        {
+            let parts = .pair(value)
+            result.first  = value.flags & .Variable ? .copied(parts.first) : parts.first
+            result.second = value.flags & .Variable ? .copied(parts.second) : parts.second
+            return result
+        }
+
+        let first = .scalar(value)
+        result.first = value.flags & .Variable ? .copied(first) : first
+        return result
+    }
+
+    private mtd copied(value: IrValue)->IrValue
+    {
+        return .builder.compute(.Copy, .builder.target.values[value], value)
+    }
+
+    // Reserves memory for a value of type `type`, whose content is not set.
+    mtd addStorage(type: TypeId)->Operand
+    {
+        let record  = .typeOf(type)
+        let address = .builder.addSlot(record.size, Math.max(cast(u32, record.align), 1))
+        return Operand.place(type, address, flags: .Temporary)
+    }
+
+    // Writes `value`, already of the type of `target`, in the place `target`.
+    mtd store(target: Operand, value: Operand)
+    {
+        if value.isError() or target.isError()
+        {
+            return
+        }
+
+        if target.kind == .Value
+        {
+            if .isPair(target.type)
+            {
+                // Both are read before either is written: they can come from the same variable.
+                let parts = .pair(value)
+                .builder.copyTo(target.first, parts.first)
+                .builder.copyTo(target.second, parts.second)
+                return
+            }
+
+            .builder.copyTo(target.first, .scalar(value))
+            return
+        }
+
+        if .isAggregate(target.type)
+        {
+            let source = .placeOf(value)
+            .builder.copyMemory(target.first, target.bits, source.first, source.bits, .sizeOf(target.type))
+            return
+        }
+
+        if .isPair(target.type)
+        {
+            let parts = .pair(value)
+            .builder.store(.I64, target.first, target.bits, parts.first)
+            .builder.store(.I64, target.first, target.bits + 8, parts.second)
+            return
+        }
+
+        .builder.store(.irType(target.type), target.first, target.bits, .scalar(value))
+    }
+
+    // Writes a constant, already of the type of the place, in the module data.
+    mtd storeData(offset: u64, value: Operand)
+    {
+        let size = .sizeOf(value.type)
+        if value.kind == .Function
+        {
+            .program.relocate(offset, value.first, true)
+            return
+        }
+
+        if value.kind == .Constant
+        {
+            .program.writeData(offset, size, .machineBits(value))
+            return
+        }
+
+        if .isAggregate(value.type)
+        {
+            .program.copyData(offset, value.bits, size)
+            return
+        }
+
+        if .isPair(value.type)
+        {
+            if value.count != 0 or value.bits != 0
+            {
+                .program.relocate(offset, value.bits)
+            }
+
+            .program.writeData(offset + 8, 8, value.count)
+            return
+        }
+
+        .program.relocate(offset, value.bits)
+    }
+
+    // Reads a constant of type `type` from the module data.
+    mtd const loadData(type: TypeId, offset: u64)->Operand
+    {
+        if .isAggregate(type)
+        {
+            return Operand.data(type, offset)
+        }
+
+        let relocation = .program.relocationAt(offset)
+        if .isPair(type)
+        {
+            let count = .program.readData(offset + 8, 8)
+            if relocation == null
+            {
+                return count == 0 and .typeOf(type).flags & .Maybe
+                       ? Operand.constant(type, 0)
+                       : Operand.data(type, 0, count)
+            }
+
+            return Operand.data(type, relocation.target, count)
+        }
+
+        if relocation != null
+        {
+            if relocation.isFunction
+            {
+                return {kind: .Function, type: type, first: cast(u32, relocation.target)}
+            }
+
+            return Operand.data(type, relocation.target)
+        }
+
+        let bits = .program.readData(offset, .sizeOf(type))
+        let kind = .program.types.storageKind(type)
+        if kind == .F32
+        {
+            return Operand.float(type, cast(f64, cast #bit (f32, cast(u32, bits))))
+        }
+
+        return Operand.constant(type, TypeTable.isInteger(kind) ? canonicalBits(kind, bits) : bits)
+    }
+}
+
+// Returns the machine type of the values of a scalar kind.
+func irTypeOf(kind: TypeKind)->IrType
+{
+    switch kind
+    {
+    case .Bool, .S8, .U8:     return .I8
+    case .S16, .U16:          return .I16
+    case .Rune, .S32, .U32, .CharacterLiteral: return .I32
+    case .F32:                return .F32
+    case .F64, .FloatLiteral: return .F64
+    default:                  return .I64
+    }
+}

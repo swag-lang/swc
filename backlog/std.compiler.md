@@ -40,8 +40,12 @@ in the `compiler.*` files.
 
 ### std.compiler.004 — Measure semantic coverage against the language suite
 
-- Evidence: the module has no semantic pass in this tree. `bin/unittests/sema` holds 295 sources and
-  `bin/unittests/errors` 459, and they define what the pass must accept and refuse.
+- Evidence: a throwaway program lowered each of the 2015 sources of `bin/unittests/sema`, `jit` and
+  `native` alone, then ran it in the interpreter and as optimized machine code. 365 passed with the
+  612 tests they hold, none gave a wrong result, and 1650 were refused. The first causes are attributes, `using`,
+  generics, interfaces, functions that can fail and ownership hooks. About 130 were refused with an
+  ordinary error, most often because `ref` of an array does not become a `[*]` pointer. The sources of
+  `bin/unittests/errors` were not measured.
 - Next: write the tool that runs the pass on each of these sources and prints one line per file:
   passed, refused with the first unsupported construct, or wrong. Commit no list of exceptions; the
   output is the measure.

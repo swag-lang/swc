@@ -345,12 +345,12 @@ private impl Interpreter
 
     mtd allocate(module: *const IrModule)
     {
-        .dataStart  = module.functions.count * FunctionTokenSize
+        .dataStart  = Memory.align(module.functions.count * FunctionTokenSize, 64)
         .dataSize   = module.data.count
         .stackTop   = Memory.align(.dataStart + .dataSize, 16)
         .memorySize = .stackTop + Memory.align(.options.stackSize, 16)
 
-        let memory = cast([*] u8, Memory.alloc(.memorySize + MemoryTail, alignment: 16))
+        let memory = cast([*] u8, Memory.alloc(.memorySize + MemoryTail, alignment: 64))
         .memory    = memory
         .registers = cast([*] u64, Memory.alloc(.options.registerCount * 8, alignment: 16))
         .frames    = cast([*] Frame, Memory.alloc(.options.maxDepth * #sizeof(Frame), alignment: 16))

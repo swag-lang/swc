@@ -1,0 +1,234 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Checks every source and writes the module, or as much of it as the errors allow.
+func lowerProgram(program: *Program)
+{
+    for i in program.units.count
+    {
+        collectUnit(program, cast(u32, i))
+    }
+
+    resolveAll(program)
+
+    // A body can declare other functions, which are added at the end.
+    var i = 0_u64
+    while i < program.functions.count
+    {
+        lowerFunction(program, cast(u32, i))
+        i += 1
+    }
+
+    checkEntryPoints(program)
+}
+
+private func checkEntryPoints(program: *Program)
+{
+    var known = NoValue
+    for ref info, i in program.functions where info.kind == .Main
+    {
+        if known != NoValue
+        {
+            program.report(info.unit, .SemaErrAlreadyDefined, info.node, {"tok", "#main"})
+        }
+
+        known = cast(u32, i)
+    }
+}
+
+// Checks the body of a function and writes its code, once.
+func lowerFunction(program: *Program, index: u32)
+{
+    resolveSignature(program, index)
+    let info = deref program.function(index)
+    if info.bodyState != .Waiting or info.kind == .Host
+    {
+        return
+    }
+
+    program.depth += DeclarationWeight
+    defer program.depth -= DeclarationWeight
+    if program.depth > DepthLimit
+    {
+        program.function(index).bodyState = .Failed
+        program.reportToken(info.unit, .SemaErrNotSupported, program.symbols[info.symbol].token, {"what", "a declaration that depends on so many others"})
+        return
+    }
+
+    program.function(index).bodyState = .Running
+    let tree      = program.treeOf(info.unit)
+    let isEntry   = info.kind != .Normal
+    let node      = isEntry ? tree.slot(info.node, 0) : tree.child(info.node, Slot.FunctionDecl.Body)
+    let isShort   = not isEntry and tree.node(info.node).flags & NodeFlag.FuncShort != 0
+    let hadErrors = program.errors
+    var body      = Body{
+        program: program,
+        unit: info.unit,
+        function: index,
+        parent: info.container,
+        receiver: info.receiver,
+        returnType: info.returnType,
+        before: info.before}
+
+    findAddressed(ref body, info.before, node)
+    if info.isInferred and info.returnType == Native.Invalid
+    {
+        // The result decides the parameters of the machine code, so it is looked at first.
+        openFunction(ref body, info)
+        let value = settle(ref body, evaluate(ref body, node), node)
+        body.returnType = value.isValue() or value.kind == .Nothing ? value.type : Native.Invalid
+        if not value.isError() and not value.isValue() and value.kind != .Nothing
+        {
+            discard rejectNonValue(ref body, value, node)
+        }
+
+        program.function(index).returnType = body.returnType
+        body.locals.clear()
+    }
+
+    openFunction(ref body, info)
+    if program.errors != hadErrors and info.isInferred
+    {
+        body.locals.clear()
+    }
+    else if isShort
+    {
+        lowerReturn(ref body, node, node)
+    }
+    else
+    {
+        lowerStatement(ref body, node)
+    }
+
+    closeFunction(ref body, info)
+    body.dropLocals(0)
+    body.builder.finish()
+    program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState     = .Done
+}
+
+// Starts the machine function and declares its parameters.
+private func openFunction(body: *Body, info: FunctionInfo)
+{
+    let program  = body.program
+    let result   = body.returnType
+    let inMemory = returnsInMemory(program, result)
+    let name     = info.symbol != 0 ? program.fullName(info.symbol) : entryName(program, info)
+    let type     = inMemory or result == Native.Void or result == Native.Invalid
+                   ? IrType.Void
+                   : body.irType(result)
+    let builder = ref body.builder
+    builder.start(name.toString(), type)
+    body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
+
+    // Parameters are the first values: all of them are made before any other instruction.
+    let first = body.locals.count
+    for i in info.paramCount
+    {
+        let param = deref ref program.params[info.firstParam + i]
+        var value: Operand
+        if param.type == Native.Invalid
+        {
+            value = Operand.error()
+        }
+        else if body.isPair(param.type)
+        {
+            let address = builder.newValue(.I64)
+            value = Operand.value(param.type, address, builder.newValue(.I64))
+        }
+        else if body.isAggregate(param.type)
+        {
+            value = Operand.place(param.type, builder.newValue(.I64))
+        }
+        else
+        {
+            value = Operand.value(param.type, builder.newValue(body.irType(param.type)))
+        }
+
+        value.flags = .Parameter
+        let local = body.declareLocal(param.name, param.token, value)
+        local.isParam = true
+        local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
+    }
+
+    builder.target.paramCount = cast(u32, builder.target.values.count)
+    for i in first until body.locals.count
+    {
+        let local = ref body.locals[i]
+        if local.name != 0 and local.value.kind == .Value and body.addressed.contains(local.name)
+        {
+            // Its address is taken: it moves to the stack.
+            var place = body.addStorage(local.value.type)
+            body.store(place, local.value)
+            place.flags = .Parameter
+            place.local = local.value.local
+            local.value = place
+        }
+    }
+}
+
+private func entryName(program: *Program, info: FunctionInfo)->String
+{
+    let tree = program.treeOf(info.unit)
+    return Format.toString("%:%", program.tokenText(info.unit, tree.node(info.node).token), info.node)
+}
+
+// Leaves the function at its end, or reports that a value is missing there.
+private func closeFunction(body: *Body, info: FunctionInfo)
+{
+    if body.builder.isDead
+    {
+        return
+    }
+
+    if body.returnType != Native.Void and body.returnType != Native.Invalid
+    {
+        let program = body.program
+        let type    = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
+        let name    = program.names.get(program.symbols[info.symbol].name)
+        body.report(.SemaErrMissingReturn, type != 0 ? type : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
+        body.builder.trap(.Unreachable)
+        return
+    }
+
+    body.builder.leave()
+}
+
+// Finds the names whose address the function takes, so that they are given one.
+//
+// The nodes of a function are all between the one that precedes it and its body.
+private func findAddressed(body: *Body, before, last: NodeId)
+{
+    func add(body: *Body, node: NodeId)
+    {
+        let tree = body.tree()
+        var root = node
+        while tree.kindOf(root) == .MemberAccessExpr or
+              tree.kindOf(root) == .IndexExpr or
+              tree.kindOf(root) == .ParenExpr
+        {
+            root = tree.slot(root, 0)
+        }
+
+        if tree.kindOf(root) == .Identifier
+        {
+            let name = body.nameOf(root)
+            if not body.addressed.contains(name)
+            {
+                body.addressed.add(name)
+            }
+        }
+    }
+
+    let tree = body.tree()
+    for i in before + 1 until last
+    {
+        let node = tree.node(i)
+        if node.kind == .UnaryExpr and body.program.tokenKind(body.unit, node.token) == .KwdRef
+        {
+            add(body, tree.slot(i, 0))
+        }
+    }
+}

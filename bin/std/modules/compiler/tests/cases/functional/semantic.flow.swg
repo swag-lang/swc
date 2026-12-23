@@ -1,0 +1,742 @@
+// Statements.
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32
+           {
+               switch x
+               {
+               case 1, 2:   return 1
+               case 3 to 5: return 2
+               default:     return 3
+               }
+           }
+
+           #main { Swag.print(f(1), f(4), f(9)) }"""
+    expectOutput(source, "123")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               for i in 5
+               {
+                   switch i
+                   {
+                   case 2:  break
+                   case 3:  continue
+                   default: Swag.print(i)
+                   }
+
+                   Swag.print("|")
+               }
+           }"""
+    expectOutput(source, "0|1||4|")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               for i in 5
+               {
+                   scope(a) {
+                       if i == 2
+                       {
+                           break to a
+                       }
+
+                       Swag.print(i)
+                   }
+
+                   Swag.print("|")
+               }
+           }"""
+    expectOutput(source, "0|1||3|4|")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var x = 1
+               x += 0
+               switch x
+               {
+               case 1:
+                   Swag.print("a")
+                   fallthrough
+
+               case 2:
+                   Swag.print("b")
+
+               default:
+                   Swag.print("c")
+               }
+           }"""
+    expectOutput(source, "ab")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               let x = 3
+               switch
+               {
+               case x > 2: Swag.print("a")
+               case x > 1: Swag.print("b")
+               default:    Swag.print("c")
+               }
+           }"""
+    expectOutput(source, "a")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var x = 3
+               x += 1
+               switch x
+               {
+               case 4 where x > 5: Swag.print("a")
+               case where x == 4:  Swag.print("b")
+               default: Swag.print("c")
+               }
+           }"""
+    expectOutput(source, "b")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32
+           {
+               switch x
+               {
+               case 1, 2:   return 10
+               case 3 to 6: return 20
+               default:     return 30
+               }
+           }
+
+           #main { Swag.print(f(1), f(2), f(4), f(6), f(7)) }"""
+    expectOutput(source, "1010202030")
+}
+
+#test
+{
+    let source =
+        """func f(x: string)->s32
+           {
+               switch x
+               {
+               case "a":  return 1
+               case "bc": return 2
+               default:   return 3
+               }
+           }
+
+           #main { Swag.print(f("a"), f("bc"), f("")) }"""
+    expectOutput(source, "123")
+}
+
+#test
+{
+    let source =
+        """enum C { R, G, B }
+
+           func n(c: C)->string
+           {
+               switch c
+               {
+               case .R:     return "r"
+               case .G, .B: return "x"
+               }
+           }
+
+           #main { Swag.print(n(.R), n(C.B)) }"""
+    expectOutput(source, "rx")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32
+           {
+               switch x
+               {
+               case to 6: return 20
+               case 8:    return 40
+               default:   return 30
+               }
+           }
+
+           #main { Swag.print(f(1), f(6), f(7), f(8)) }"""
+    expectOutput(source, "20203040")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32
+           {
+               switch x
+               {
+               case until 6: return 20
+               default:      return 30
+               }
+           }
+
+           #main { Swag.print(f(1), f(6)) }"""
+    expectOutput(source, "2030")
+}
+
+#test
+{
+    let source =
+        """enum E { A, B }
+
+           func f(x: E)->s32
+           {
+               switch x
+               {
+               case .A: return 1
+               case .B: return 2
+               }
+           }
+
+           #main { Swag.print(f(.A)) }"""
+    expectOutput(source, "1")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var i = 0
+               while true
+               {
+                   i += 1
+                   if i == 3
+                   {
+                       continue
+                   }
+
+                   if i > 6
+                   {
+                       break
+                   }
+
+                   Swag.print(i)
+               }
+           }"""
+    expectOutput(source, "12456")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               scope(out) {
+                   for i in 5
+                   {
+                       for j in 5
+                       {
+                           if i * j == 6
+                           {
+                               Swag.print(i, j)
+                               break to out
+                           }
+                       }
+                   }
+               }
+
+               Swag.print("e")
+           }"""
+    expectOutput(source, "23e")
+}
+
+#test
+{
+    let source =
+        """func f()->s32
+           {
+               var x = 1
+               defer x = 5
+               return x
+           }
+
+           #main
+           {
+               Swag.print(f())
+               for i in 2
+               {
+                   defer Swag.print("d", i)
+                   if i == 0
+                   {
+                       continue
+                   }
+
+                   Swag.print("b")
+               }
+           }"""
+    expectOutput(source, "1d0bd1")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32
+           {
+               var r = 1
+               defer
+               {
+                   Swag.print("d1 ")
+                   r = 5
+               }
+
+               defer Swag.print("d2 ")
+               if x == 1
+               {
+                   return r
+               }
+
+               return 2
+           }
+
+           #main { Swag.print(f(1), f(2)) }"""
+    expectOutput(source, "d2 d1 d2 d1 12")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+
+           func f(p: maybe *P)->s32
+           {
+               if let q = p
+               {
+                   #assert(#typeof(q) == *P)
+                   return q.x
+               }
+               else
+               {
+                   return 0
+               }
+           }
+
+           #main
+           {
+               var p: P
+               Swag.print(f(ref p), f(null))
+           }"""
+    expectOutput(source, "00")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+           func find(k: s32, p: *P)->maybe *P { return k == p.x ? p : null }
+           #main
+           {
+               var p: P = {3}
+               if let q = find(3, ref p)
+               {
+                   Swag.print(q.x)
+               }
+               else
+               {
+                   Swag.print("no")
+               }
+
+               if let q = find(4, ref p)
+               {
+                   Swag.print(q.x)
+               }
+               else
+               {
+                   Swag.print("no")
+               }
+           }"""
+    expectOutput(source, "3no")
+}
+
+#test
+{
+    let source =
+        """func len(x: u64)->u32
+           {
+               var n = x
+               var c = 1_u32
+               while n != 1
+               {
+                   n = n & 1 ? 3 * n + 1 : n / 2
+                   c += 1
+               }
+
+               return c
+           }
+
+           #main { Swag.print(len(27)) }"""
+    expectOutput(source, "112")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var f: [100] bool
+               var n = 0
+               for i in 2 until 100
+               {
+                   if f[i]
+                   {
+                       continue
+                   }
+
+                   n += 1
+                   var j = i * i
+                   while j < 100
+                   {
+                       f[j] = true
+                       j    += i
+                   }
+               }
+
+               Swag.print(n)
+           }"""
+    expectOutput(source, "25")
+}
+
+#test
+{
+    let source =
+        """func sort(a: [..] s32)
+           {
+               for i in a.count
+               {
+                   var j = i
+                   while j > 0 and a[j - 1] > a[j]
+                   {
+                       let t = a[j]
+                       a[j]     = a[j - 1]
+                       a[j - 1] = t
+                       j        -= 1
+                   }
+               }
+           }
+
+           #main
+           {
+               var a = [5, 2, 9, 1, 7]
+               sort(a)
+               for v in a
+               {
+                   Swag.print(v)
+               }
+           }"""
+    expectOutput(source, "12579")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               for i in 3
+               {
+                   Swag.print(i)
+               }
+
+               for i in 3 until 6
+               {
+                   Swag.print(i)
+               }
+           }"""
+    expectOutput(source, "012345")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var a = [1, 2, 3]
+               for ref v in a
+               {
+                   deref v += 1
+               }
+
+               for v, i in a
+               {
+                   Swag.print(v, ":", i, " ")
+               }
+           }"""
+    expectOutput(source, "2:0 3:1 4:2 ")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               let a = [1, 2, 3]
+               for ref v in a
+               {
+                   Swag.print(deref v)
+               }
+           }"""
+    expectOutput(source, "123")
+}
+
+#test
+{
+    let source =
+        """struct P
+           {
+               x: s32
+               y: s32
+           }
+
+           #main
+           {
+               var a: [2] P
+               for v in a
+               {
+                   Swag.print(v.x)
+               }
+
+               for ref v in a
+               {
+                   v.x = 3
+               }
+
+               Swag.print(a[1].x)
+           }"""
+    expectOutput(source, "003")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var s = 0
+               for i in 0_u8 to 255
+               {
+                   s += i
+               }
+
+               Swag.print(s)
+           }"""
+    expectOutput(source, "32640")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32, y: [3] s32 }
+           #main
+           {
+               for 3
+               {
+                   var p: P
+                   Swag.print(p.x, p.y[1])
+                   p.x    = 5
+                   p.y[1] = 6
+               }
+           }"""
+    expectOutput(source, "000000")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               for 3
+               {
+                   var a = 0
+                   a += 1
+                   var b: s32
+                   b += 2
+                   Swag.print(a, b)
+               }
+           }"""
+    expectOutput(source, "121212")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+           #main
+           {
+               var a: [2] P
+               for v in a
+               {
+                   Swag.print(#stringof(#typeof(v)), " ", v.x)
+               }
+
+               for ref v in a
+               {
+                   Swag.print(#stringof(#typeof(v)), " ", v.x)
+               }
+
+               let b: [2] P = [{1}, {2}]
+               for ref v in b
+               {
+                   Swag.print(#stringof(#typeof(v)), " ", v.x)
+               }
+
+               for v, i in [1, 2]
+               {
+                   Swag.print(#stringof(#typeof(v)), #stringof(#typeof(i)))
+                   discard v
+                   discard i
+               }
+
+               for v in [[1, 2], [3, 4]]
+               {
+                   Swag.print(#stringof(#typeof(v)), v[0])
+               }
+           }"""
+    expectOutput(source, "*const P 0*const P 0*P 0*P 0*const P 1*const P 2s32u64s32u64[2] s321[2] s323")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               let a = 3_u8
+               var b = 6_s32
+               for i in a until b
+               {
+                   Swag.print(#stringof(#typeof(i)), i)
+               }
+
+               b = 2
+               for i in 1 to b
+               {
+                   Swag.print(#stringof(#typeof(i)), i)
+               }
+           }"""
+    expectOutput(source, "s323s324s325s321s322")
+}
+
+#test
+{
+    let source =
+        """enum E { A, B }
+           #main
+           {
+               for e in E
+               {
+                   Swag.print(#stringof(#typeof(e)), e == .A)
+               }
+           }"""
+    expectOutput(source, "EtrueEfalse")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var x = 1
+
+               func inc(p: *s32)->s32
+               {
+                   deref p += 1
+                   return deref p
+               }
+
+               Swag.print(x + inc(ref x) + x)
+           }"""
+    expectOutput(source, "6")
+}
+
+#test
+{
+    let source =
+        """func inc(p: *s32)->s32
+           {
+               deref p += 1
+               return deref p
+           }
+
+           #main
+           {
+               var x = 1
+               Swag.print(x + inc(ref x), " ")
+               Swag.print(inc(ref x) + x, " ")
+               Swag.print(x < inc(ref x), " ")
+               var y = x * 2 + inc(ref x)
+               Swag.print(y, " ", x == inc(ref x))
+               var a = [1, 2, 3]
+               var i = 0
+               a[i] = inc(ref i)
+               Swag.print(" ", a[0], a[1])
+               a[inc(ref i)] = i
+               Swag.print(" ", a[2])
+               x += inc(ref x)
+               Swag.print(" ", x)
+           }"""
+    expectOutput(source, "4 6 false 13 true 12 2 14")
+}
+
+#test
+{
+    let source =
+        """#static if #sizeof(u32) == 4 { const Q = 1 } else { const Q = 2 }
+           #main { Swag.print(Q) }"""
+    expectOutput(source, "1")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               for c in "ab"
+               {
+                   Swag.print(c, " ")
+               }
+           }"""
+    expectOutput(source, "97 98 ")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               var i = 0
+               for
+               {
+                   i += 1
+                   if i > 4
+                   {
+                       break
+                   }
+               }
+
+               Swag.print(i)
+           }"""
+    expectOutput(source, "5")
+}

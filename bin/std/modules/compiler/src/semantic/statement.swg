@@ -1,0 +1,697 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Checks a statement and writes its code.
+func lowerStatement(body: *Body, node: NodeId)
+{
+    let tree = body.tree()
+    if node == 0
+    {
+        return
+    }
+
+    body.locate(node)
+    let kind = tree.kindOf(node)
+    switch kind
+    {
+    case .EmbeddedBlock:
+        lowerBlock(body, tree.childList(node, Slot.EmbeddedBlock.Children))
+
+    case .SingleVarDecl, .MultiVarDecl, .VarDeclList:
+        lowerVariables(body, node)
+
+    case .VarDeclDestructuring:
+        lowerPatternDeclaration(body, node)
+
+    case .AssignStmt:
+        lowerAssignment(body, node)
+
+    case .IfStmt:
+        lowerIf(body, node)
+
+    case .IfVarDecl:
+        lowerIfVariable(body, node)
+
+    case .WhileStmt:
+        lowerWhile(body, node)
+
+    case .InfiniteLoopStmt:
+        lowerForever(body, node)
+
+    case .ForCStyleStmt:
+        lowerForStyle(body, node)
+
+    case .ForStmt, .ForeachStmt:
+        lowerFor(body, node)
+
+    case .SwitchStmt:
+        lowerSwitch(body, node)
+
+    case .BreakStmt, .ScopedBreakStmt, .ContinueStmt:
+        lowerJump(body, node)
+
+    case .FallThroughStmt:
+
+        // The one that ends a section is handled by its `switch`.
+        discard body.reject(insideSwitch(body) ? .SemaErrFallthroughNotLastStmt : .SemaErrFallthroughOutsideSwitchCase, node)
+
+    case .UnreachableStmt:
+        if not body.builder.isDead
+        {
+            body.builder.trap(.Unreachable)
+        }
+
+    case .ReturnStmt:
+        lowerReturn(body, node, tree.child(node, Slot.ReturnStmt.Value))
+
+    case .DeferStmt:
+        lowerDefer(body, node)
+
+    case .ScopeStmt:
+        lowerScope(body, node)
+
+    case .WithStmt, .WithVarDecl:
+        lowerWith(body, node)
+
+    case .DiscardExpr:
+        for child in tree.childList(node, Slot.DiscardExpr.Values)
+        {
+            let value = evaluate(body, child)
+            if not value.isValue() and value.kind != .Nothing
+            {
+                discard rejectNonValue(body, value, child)
+            }
+        }
+
+    case .CompilerDiagnostic:
+        checkCompilerDiagnostic(body, node)
+
+    case .CompilerIf:
+        lowerStaticIf(body, node)
+
+    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .Impl, .AttributeList:
+        lowerDeclaration(body, node)
+
+    case .CompilerFunc, .CompilerRunBlock, .UnionDecl, .UsingDecl, .FailExpr, .ErrorManagementStmt,
+         .ParallelForStmt, .CompilerInject, .CompilerSwitch, .CompilerCodeBlock:
+        discard body.unsupported(node, "this statement")
+
+    default:
+        lowerExpression(body, node)
+    }
+}
+
+// Evaluates an expression for what it does.
+private func lowerExpression(body: *Body, node: NodeId)
+{
+    let tree  = body.tree()
+    let value = evaluate(body, node)
+    if value.isError()
+    {
+        return
+    }
+
+    if value.kind != .Nothing and not value.isValue()
+    {
+        discard rejectNonValue(body, value, node)
+        return
+    }
+
+    let kind = tree.kindOf(node)
+    if value.isValue() and (kind == .CallExpr or kind == .IntrinsicCallExpr or kind == .IntrinsicCall)
+    {
+        var callee = kind == .CallExpr ? tree.child(node, Slot.CallExpr.Callee) : node
+        if tree.kindOf(callee) == .MemberAccessExpr
+        {
+            callee = tree.child(callee, Slot.MemberAccessExpr.Name)
+        }
+
+        let name = body.program.tokenText(body.unit, tree.node(callee).token)
+        discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+    }
+}
+
+// Checks the statements of a block, which has its own names.
+func lowerBlock(body: *Body, children: [..] const u32)
+{
+    let mark = openScope(body)
+    lowerList(body, children)
+    closeScope(body, mark)
+}
+
+private func lowerList(body: *Body, children: [..] const u32)
+{
+    for child in children
+    {
+        lowerStatement(body, child)
+        body.before = child
+    }
+}
+
+// Remembers what a block must restore at its end.
+struct ScopeMark
+{
+    locals:     u64          // Number of names outside
+    defers:     u64          // Number of `defer` statements outside
+    subjects:   u64          // Number of `with` values outside
+    scopeStart: u64          // First name of the block around
+    parent:     SymbolId     // Scope of declarations around
+    before:     NodeId       // Node that precedes the block
+}
+
+// Starts a block.
+func openScope(body: *Body)->ScopeMark
+{
+    let mark = ScopeMark{
+        locals: body.locals.count,
+        defers: body.defers.count,
+        subjects: body.subjects.count,
+        scopeStart: body.scopeStart,
+        parent: body.parent,
+        before: body.before}
+
+    // The names of the parameters stay in the block of the body, which cannot hide them.
+    if body.locals.count != 0 and not body.locals.back().isParam
+    {
+        body.scopeStart = body.locals.count
+    }
+
+    return mark
+}
+
+// Ends a block: runs its `defer` statements and forgets its names.
+func closeScope(body: *Body, mark: ScopeMark)
+{
+    runDefers(body, mark.defers, true)
+    body.defers.resize(mark.defers)
+    body.dropLocals(mark.locals)
+    body.subjects.resize(mark.subjects)
+    body.scopeStart = mark.scopeStart
+    body.parent     = mark.parent
+    body.before     = mark.before
+}
+
+// Declares a function, a type or an alias inside a body.
+private func lowerDeclaration(body: *Body, node: NodeId)
+{
+    let program = body.program
+    let parent  = blockSymbol(body)
+    let first   = program.symbols.count
+    collectAll(program, body.unit, parent, [node], body.before, false)
+    flushPostponed(program)
+    for i in first until program.symbols.count
+    {
+        resolveSymbol(program, cast(u32, i))
+        completeType(program, program.symbols[i].type)
+    }
+}
+
+// Returns the scope that holds the declarations of the current block, made for the first one.
+func blockSymbol(body: *Body)->SymbolId
+{
+    let program = body.program
+    let holder  = ref program.symbols[body.parent]
+    if holder.kind != .Block or
+       holder.value.bits != body.scopeStart or
+       holder.value.count != body.function
+    {
+        let mark = Operand{bits: body.scopeStart, count: body.function}
+        body.parent = program.declare({kind: .Block, state: .Done, parent: body.parent, unit: body.unit, value: mark})
+    }
+
+    return body.parent
+}
+
+private func lowerStaticIf(body: *Body, node: NodeId)
+{
+    let tree   = body.tree()
+    let chosen = evaluateStaticCondition(body, tree.child(node, Slot.CompilerIf.Condition))
+    let branch = tree.child(node, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
+    if tree.kindOf(branch) == .EmbeddedBlock
+    {
+        // The names it declares belong to the block around.
+        lowerList(body, tree.childList(branch, Slot.EmbeddedBlock.Children))
+        return
+    }
+
+    lowerStatement(body, branch)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Conditions
+
+private func lowerIf(body: *Body, node: NodeId)
+{
+    let tree      = body.tree()
+    let condition = tree.child(node, Slot.IfStmt.Condition)
+    let yes       = body.builder.addBlock()
+    let no        = body.builder.addBlock()
+    discard lowerCondition(body, condition, yes, no)
+    let facts = saveFacts(body)
+    body.builder.begin(yes)
+    applyFacts(body, condition, true)
+    lowerBranches(body, tree.child(node, Slot.IfStmt.Then), tree.child(node, Slot.IfStmt.Else), no, ref facts, condition)
+}
+
+// Lowers both branches of an `if`, the first one being already open.
+//
+// `facts` is what was known before the condition, whose failure proves the opposite of its success.
+private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, facts: *const Array!{u32}, condition: NodeId)
+{
+    let builder = ref body.builder
+    let after   = builder.addBlock()
+    lowerStatement(body, thenNode)
+    let isThenDead = builder.isDead
+    let thenFacts  = saveFacts(body)
+    builder.jump(after)
+    restoreFacts(body, facts)
+    builder.begin(no)
+    if condition != 0
+    {
+        applyFacts(body, condition, false)
+    }
+
+    lowerStatement(body, elseNode)
+    if builder.isDead
+    {
+        restoreFacts(body, ref thenFacts)
+    }
+    else if not isThenDead
+    {
+        mergeFacts(body, ref thenFacts)
+    }
+
+    let isReached = not builder.isDead or builder.isReached(after)
+    if isReached
+    {
+        builder.begin(after)
+        return
+    }
+
+    // Nothing goes on after the statement.
+    builder.begin(after)
+    builder.isDead = true
+}
+
+private func lowerIfVariable(body: *Body, node: NodeId)
+{
+    let tree       = body.tree()
+    let builder    = ref body.builder
+    let decl       = tree.child(node, Slot.IfVarDecl.Var)
+    let constraint = tree.child(node, Slot.IfVarDecl.Where)
+    let mark       = openScope(body)
+    let yes        = builder.addBlock()
+    let no         = builder.addBlock()
+    let init       = tree.child(decl, Slot.SingleVarDecl.Init)
+    if tree.kindOf(decl) != .SingleVarDecl or init == 0 or tree.kindOf(init) == .IsTypeExpr
+    {
+        discard body.unsupported(decl, "this conditional binding")
+        builder.jump(no)
+        builder.begin(yes)
+        builder.begin(no)
+        closeScope(body, mark)
+        return
+    }
+
+    let first = body.locals.count
+    lowerVariables(body, decl)
+    let facts = saveFacts(body)
+    let local = body.locals.count > first ? body.locals.back().value : Operand.error()
+    if local.isValue() and body.program.types.allowsNull(local.type)
+    {
+        // The name is only visible where the value is not null.
+        let present = builder.addBlock()
+        let test    = testNonZero(body, local)
+        builder.branch(body.scalar(test), present, no)
+        builder.begin(present)
+        body.locals.backPtr().value.type = body.program.types.withoutFlags(local.type, .Maybe)
+    }
+    else if local.isValue() and constraint == 0
+    {
+        body.report(.SemaErrConditionalBindingRequiresWhere, decl, {"type", body.program.typeName(local.type)})
+    }
+
+    if constraint != 0
+    {
+        discard lowerCondition(body, constraint, yes, no)
+    }
+    else
+    {
+        builder.jump(yes)
+    }
+
+    builder.begin(yes)
+    if constraint != 0
+    {
+        applyFacts(body, constraint, true)
+    }
+
+    // The other branch does not see the name.
+    lowerStatement(body, tree.child(node, Slot.IfVarDecl.Then))
+    let after = builder.addBlock()
+    closeScope(body, mark)
+    builder.jump(after)
+    restoreFacts(body, ref facts)
+    builder.begin(no)
+    lowerStatement(body, tree.child(node, Slot.IfVarDecl.Else))
+    beginAfter(builder, after)
+}
+
+// Begins the block after a statement, which is dead when nothing reaches it.
+func beginAfter(builder: *FunctionBuilder, after: u32)
+{
+    let isReached = not builder.isDead or builder.isReached(after)
+    builder.begin(after)
+    builder.isDead = not isReached
+}
+
+// ------------------------------------------------------------------------------------------------
+// Leaving
+
+private func insideSwitch(body: *const Body)->bool
+{
+    for i in body.jumpStart until body.jumps.count
+    {
+        if body.jumps[i].kind == .Switch
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+private func lowerJump(body: *Body, node: NodeId)
+{
+    let program = body.program
+    let kind    = body.tree().kindOf(node)
+    let word    = kind == .ContinueStmt ? "continue" : "break"
+    var name    = 0_u32
+    var i       = body.jumps.count
+    if kind == .ScopedBreakStmt
+    {
+        name = program.nameOf(body.unit, body.tree().child(node, Slot.ScopedBreakStmt.Name))
+    }
+
+    while i > body.jumpStart
+    {
+        i -= 1
+        let target    = body.jumps[i]
+        let isMatched = kind == .ContinueStmt ? target.kind == .Loop : kind == .BreakStmt ? target.kind != .Named : target.kind == .Named and target.name == name
+        if not isMatched
+        {
+            continue
+        }
+
+        runDefers(body, target.defers, false)
+        body.builder.jump(kind == .ContinueStmt ? target.onContinue : target.onBreak)
+        return
+    }
+
+    if body.isDeferring and body.jumpStart != 0
+    {
+        body.report(.SemaErrControlFlowLeavesDefer, node, {"tok", word})
+        return
+    }
+
+    let innermost = body.jumps.count > body.jumpStart ? body.jumps.back() : JumpScope{}
+    let isInScope = body.jumps.count > body.jumpStart and innermost.kind == .Named
+    if kind == .ScopedBreakStmt
+    {
+        let token = body.tree().child(node, Slot.ScopedBreakStmt.Name)
+        program.reportToken(body.unit, .SemaErrUnknownScopeName, token, {"sym", program.names.get(name)})
+    }
+    else if isInScope and innermost.name != 0 and kind == .BreakStmt
+    {
+        body.report(.SemaErrBreakTargetsScope, node, {"sym", program.names.get(innermost.name)})
+    }
+    else if isInScope
+    {
+        body.report(kind == .BreakStmt ? .SemaErrBreakTargetsScope : .SemaErrContinueInScope, node)
+    }
+    else if kind == .BreakStmt
+    {
+        body.report(.SemaErrBreakOutsideBreakable, node)
+    }
+    else
+    {
+        body.report(insideSwitch(body) ? .SemaErrContinueNotInLoop : .SemaErrContinueOutsideBreakable, node)
+    }
+}
+
+// Returns `valueNode`, or nothing when it is zero.
+func lowerReturn(body: *Body, node, valueNode: NodeId)
+{
+    let program = body.program
+    let type    = body.returnType
+    let builder = ref body.builder
+    if body.isDeferring
+    {
+        body.report(.SemaErrControlFlowLeavesDefer, node, {"tok", "return"})
+        return
+    }
+
+    let info = deref program.function(body.function)
+    let name = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : ""
+    if valueNode == 0
+    {
+        if type != Native.Void and type != Native.Invalid
+        {
+            body.report(.SemaErrReturnMissingValue, node, {"requested-type", program.typeName(type)})
+            let declared = body.tree().child(info.node, Slot.FunctionDecl.ReturnType)
+            body.report(.SemaNoteFunctionReturnTypeDeclaredHere, declared, {"requested-type", program.typeName(type)})
+        }
+
+        runDefers(body, 0, false)
+        if not builder.isDead
+        {
+            builder.leave()
+        }
+
+        return
+    }
+
+    if type == Native.Void
+    {
+        let value = evaluate(body, valueNode)
+        if value.isValue() and info.kind != .Normal
+        {
+            body.report(info.kind == .Run ? .SemaErrReturnValueInRunBlock : .SemaErrReturnValueInVoid, valueNode)
+        }
+        else if value.isValue()
+        {
+            body.report(.SemaErrReturnValueInVoid, valueNode, {"sym", name})
+            program.reportToken(body.unit, .SemaNoteFunctionDeclaredHere, program.symbols[info.symbol].token, {"sym", name})
+        }
+        else if value.kind != .Nothing
+        {
+            discard rejectNonValue(body, value, valueNode)
+        }
+
+        runDefers(body, 0, false)
+        if not builder.isDead
+        {
+            builder.leave()
+        }
+
+        return
+    }
+
+    let inMemory = body.resultAddress != NoValue
+    let place    = Operand.place(type, body.resultAddress)
+    if inMemory and body.isAggregate(type)
+    {
+        body.destination       = place
+        body.destination.flags = .Temporary
+    }
+
+    var value = evaluateValue(body, valueNode, type)
+    body.destination = {}
+    body.locate(node)
+    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
+    if inMemory
+    {
+        let isThere = value.kind == .Place and value.first == place.first and value.bits == 0
+        if not isThere
+        {
+            body.store(place, value)
+        }
+
+        runDefers(body, 0, false)
+        if not builder.isDead
+        {
+            builder.leave()
+        }
+
+        return
+    }
+
+    if value.isError()
+    {
+        runDefers(body, 0, false)
+        builder.isDead = true
+        return
+    }
+
+    let result = body.scalar(body.defers.count == 0 ? value : body.detach(value))
+    runDefers(body, 0, false)
+    if not builder.isDead
+    {
+        builder.leave(result)
+    }
+}
+
+private func lowerDefer(body: *Body, node: NodeId)
+{
+    let tree = body.tree()
+    if tree.node(node).modifiers != 0
+    {
+        discard body.unsupported(node, "a conditional 'defer'")
+        return
+    }
+
+    let inner = tree.child(node, Slot.DeferStmt.Body)
+    if tree.kindOf(inner) == .DeferStmt
+    {
+        discard body.unsupported(inner, "a 'defer' inside of another")
+        return
+    }
+
+    body.defers.add({body: inner, localCount: body.locals.count, parent: body.parent})
+}
+
+// Runs the `defer` statements met since there were `count` of them, the last one first.
+//
+// The statement stays registered: another way out of the block runs it again. At the end of the
+// block, one that was never run is still checked.
+func runDefers(body: *Body, count: u64, isEnd: bool)
+{
+    var i = body.defers.count
+    if i == count
+    {
+        return
+    }
+
+    // What runs here sees the names of its own position, and can leave nothing around it.
+    var kept: Array!{Deferred}
+    kept.add(body.defers.toSlice()[count until i])
+    let locals       = body.locals.count
+    let first        = body.hiddenFirst
+    let last         = body.hiddenLast
+    let scopeStart   = body.scopeStart
+    let jumpStart    = body.jumpStart
+    let parent       = body.parent
+    let wasDeferring = body.isDeferring
+    let facts        = saveFacts(body)
+    let position     = body.builder.position
+    body.isDeferring = true
+    body.jumpStart   = body.jumps.count
+    while i != count
+    {
+        i -= 1
+        let item = kept[i - count]
+        if body.builder.isDead and (item.isLowered or not isEnd)
+        {
+            continue
+        }
+
+        body.hiddenFirst = item.localCount
+        body.hiddenLast  = locals
+        body.scopeStart  = locals
+        body.parent      = item.parent
+        body.defers.resize(i)
+        let wasDead = body.builder.isDead
+        lowerStatement(body, item.body)
+        body.builder.isDead       = body.builder.isDead or wasDead
+        kept[i - count].isLowered = true
+    }
+
+    body.defers.resize(count)
+    body.defers.add(kept.toSlice())
+    body.hiddenFirst      = first
+    body.hiddenLast       = last
+    body.scopeStart       = scopeStart
+    body.jumpStart        = jumpStart
+    body.parent           = parent
+    body.isDeferring      = wasDeferring
+    body.builder.position = position
+    restoreFacts(body, ref facts)
+}
+
+private func lowerScope(body: *Body, node: NodeId)
+{
+    let tree  = body.tree()
+    let token = tree.child(node, Slot.ScopeStmt.Name)
+    let after = body.builder.addBlock()
+    let facts = saveFacts(body)
+    body.jumps.add(JumpScope{
+        kind: .Named,
+        name: token == NoToken ? 0_u32 : body.program.nameOf(body.unit, token),
+        onBreak: after,
+        defers: body.defers.count})
+
+    let inner = tree.child(node, Slot.ScopeStmt.Body)
+    lowerStatement(body, inner)
+    body.jumps.removeBack()
+    if body.builder.isReached(after)
+    {
+        restoreFacts(body, ref facts)
+        forgetChanged(body, inner)
+    }
+
+    beginAfter(ref body.builder, after)
+}
+
+private func lowerWith(body: *Body, node: NodeId)
+{
+    let tree  = body.tree()
+    let what  = tree.slot(node, 0)
+    let inner = tree.slot(node, 1)
+    let mark  = openScope(body)
+    var subject: Operand
+    if tree.kindOf(node) == .WithVarDecl
+    {
+        lowerVariables(body, what)
+        let local = body.locals.backPtr()
+        local.isUsed  = true
+        subject       = local.value
+        subject.local = 0
+    }
+    else
+    {
+        subject = evaluate(body, what)
+        if subject.kind == .Scope
+        {
+            let name = body.program.names.get(body.program.symbols[subject.first].name)
+            subject = body.reject(.SemaErrWithScopeSubject, what, {"sym", name})
+        }
+        else if not subject.isError() and not subject.isValue()
+        {
+            subject = rejectNonValue(body, subject, what)
+        }
+
+        let isAddress = subject.isValue() and TypeTable.isAddress(body.kindOf(subject.type))
+        if subject.isValue() and
+           not isAddress and
+           (subject.kind != .Place or subject.flags & .Temporary)
+        {
+            subject = body.reject(.SemaErrWithNeedsAPlace, what)
+        }
+
+        // The place is chosen once, whatever the block changes.
+        if isAddress
+        {
+            subject = body.detach(subject)
+        }
+    }
+
+    if not subject.isError()
+    {
+        body.subjects.add(subject)
+        lowerStatement(body, inner)
+    }
+
+    closeScope(body, mark)
+}

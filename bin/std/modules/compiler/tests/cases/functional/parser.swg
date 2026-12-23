@@ -197,3 +197,12 @@ private func repeat(unit: string, count: u64)->String
     Swag.require(errors(Format.toString("func f() { %", repeat("scope { ", 20_000))) == "parser_err_nesting_too_deep")
     Swag.require(errors(Format.toString("func f() { %", repeat("if a { } else ", 20_000))) == "parser_err_nesting_too_deep")
 }
+
+#test
+{
+    // A message counts the arguments it expects and those it found.
+    let source = SourceFile.fromText("test.swg", "#assert(true, false)")
+    var unit: SyntaxUnit
+    unit.parse(ref source)
+    Swag.require(unit.diagnostics.items[0].message == "'#assert' accepts 1 argument, found 2")
+}

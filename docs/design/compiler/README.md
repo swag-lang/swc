@@ -33,8 +33,8 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Tokens | `src/syntax/lexer.swg`, `token*.swg`, `keywordtable.swg` | `TokenList` | Exists |
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
-| Semantic | none | Types, symbols, constants | Planned |
-| IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists, lowering planned |
+| Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
+| IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
 
@@ -98,6 +98,16 @@ it, so discuss the contract before the code.
   outside itself.
 - An instruction holds the source offset it comes from.
 
+### Semantic
+
+- `lowerSources` checks parsed sources together and writes their IR in one pass over each body. Its
+  types, symbols and constants are internal until a tool needs them.
+- Messages go to the unit of the source they concern. The module of a program with errors is not
+  usable, and nothing else reports the failure.
+- A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
+  from the missing part are then left out.
+- What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+
 ## Differences with the C++ compiler
 
 They concern structure, except where the table says otherwise.
@@ -117,6 +127,14 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 - `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
   comment or run of whitespace only.
 
+The semantic layer differs on purpose in these cases:
+
+- Arguments run in the order they are written, also when they are named. `swc` uses the order of the
+  parameters.
+- A method that changes its receiver is refused on a `let` value. `swc` accepts the call, and the
+  program stops with an invalid memory access.
+- The name of a function without a call is an error where its value would be dropped.
+
 ## Defects not to repeat
 
 The [frontend](../../../backlog/compiler.frontend.md) and
@@ -130,7 +148,7 @@ cause, and does not wait for the symptom. The C++ sources stay as they are.
 | A probe that fails leaves nothing behind. A rejected `where` rejects a candidate, whether the generic arguments are written or deduced. | Written arguments stopped at the first overload. |
 | `=> expr`, `return`, a function literal, an argument and an initializer convert through one path. | An expression body returned garbage in its upper bits, or lost its return storage. |
 | A written cast is never merged with the conversion around it. | A bit cast passed to an inlined function became a numeric conversion. |
-| The type of a literal does not depend on its value, and the arms of `?:` join as the operands of an operator. | `[0.5_f32, 0.35]` was `f64` beside `[0.5_f32, 0.25]` in `f32`. |
+| The type of a literal beside a typed operand does not depend on its value, and the arms of `?:` join as the operands of an operator. | `[0.5_f32, 0.35]` was `f64` beside `[0.5_f32, 0.25]` in `f32`. |
 | A name resolves where it is written. Inlining is a pass of the IR, and never clones a tree. | Expanded bodies saw the names of their caller, and arguments were analyzed twice. |
 | Arguments run once, from left to right, before the body. | An inlined body ran before some of its arguments. |
 | Each lowered value states whether it is owned or borrowed. A copy runs its hook, a move does not, and an owned value that nothing takes is dropped at the end of its statement, on every path. | Each kind of expression decided for itself: leaks and second drops in conditionals, `catch`, record literals and narrow results. |
@@ -141,8 +159,10 @@ cause, and does not wait for the symptom. The C++ sources stay as they are.
 | Results follow the order of the source, never the order of jobs, hashes or addresses. | Failures that no rerun reproduced. |
 | An optimization ends by construction. A budget only limits its cost, and counts real progress. | Budgets ran out on long chains of tests. |
 
-The last two rows hold today for the lexer, the parser and the optimizer, with tests. The rows about
-types, names and ownership bind the semantic layer: a case enters its tests with the feature it needs.
+A literal alone keeps the rule of the reference: `f32` when it holds the value exactly, else `f64`.
+
+The last two rows hold for the lexer, the parser and the optimizer, with tests. The semantic layer
+follows the others for the subset it accepts: a case enters its tests with the feature it needs.
 
 ## Embedding
 

@@ -1,0 +1,166 @@
+#global public
+
+using Core
+
+// Chooses which mistakes of the program its code detects while it runs.
+//
+// A detected mistake is a [[Compiler.IrOp.Trap]]. Without its check, an arithmetic overflow wraps
+// and a wrong index reaches other memory.
+struct SafetyOptions
+{
+    public overflow: bool = true     // Integer arithmetic, shifts and conversions
+    public bounds:   bool = true     // Indices and ranges
+    public math:     bool = true     // Integer divisions by zero
+    public nullness: bool = true     // `!` and `unwrap` applied to `null`
+    public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
+}
+
+// Configures [[Compiler.lowerSources]].
+struct LoweringOptions
+{
+    public safety:  SafetyOptions     // Mistakes the code detects
+    public context: u64     // First argument given to the host functions behind `Swag.print`
+}
+
+// Gives one parsed source to [[Compiler.lowerSources]].
+struct LoweringSource
+{
+    public file:   *const SourceFile     // Text
+    public syntax: *SyntaxUnit           // Its syntax, without errors; receives the messages
+    public isHost: bool                  // Its functions have no body: the host provides them
+}
+
+// Names what makes a function run without being called by name.
+enum EntryKind: u8
+{
+    Test     // `#test`
+    Main     // `#main`
+    Run      // `#run`, before the program starts
+    Init     // `#init`, when the program starts
+    Drop     // `#drop`, when the program ends
+}
+
+// Refers to a function that runs without being called by name.
+struct LoweredEntry
+{
+    public kind:     EntryKind     // When it runs
+    public function: u32           // Index in [[Compiler.IrModule.functions]]
+}
+
+// Holds the code of a program.
+struct LoweredProgram
+{
+    public module:     IrModule     // Code and data, only usable without errors
+    public entries:    Array!{LoweredEntry}     // Functions that run without being called by name
+    public errorCount: u32          // Number of errors added to the sources
+}
+
+// Names the functions the host provides for what the IR has no operation for.
+//
+// They appear in [[Compiler.IrModule.hosts]] when the program needs them, named `Swag.PrintText`
+// and so on. The mathematical ones take and return 64-bit floats. The printing ones take
+// [[Compiler.LoweringOptions.context]] first.
+enum RuntimeCall: u8
+{
+    PrintText         // An address, a count, and a byte that proves both ends can be read
+    PrintSigned       // A signed 64-bit integer
+    PrintUnsigned     // An unsigned 64-bit integer, or a rune
+    PrintFloat        // A 64-bit float
+    PrintBool         // `true` or `false`
+    PrintAddress      // An address
+    Floor             // Largest whole number that is not above
+    Ceil              // Smallest whole number that is not below
+    Round             // Nearest whole number, away from zero when there are two
+    Trunc             // Whole part
+    Pow               // First argument raised to the second one
+    Sin               // Sine
+    Cos               // Cosine
+    Tan               // Tangent
+    ASin              // Arc sine
+    ACos              // Arc cosine
+    ATan              // Arc tangent
+    ATan2             // Angle of the point with the ordinate, then the abscissa
+    Sinh              // Hyperbolic sine
+    Cosh              // Hyperbolic cosine
+    Tanh              // Hyperbolic tangent
+    Exp               // Natural exponential
+    Exp2              // Power of two
+    Log               // Natural logarithm
+    Log2              // Logarithm in base two
+    Log10             // Logarithm in base ten
+}
+
+// The limits of the numeric types, which every program finds in the `Swag` namespace.
+private const LimitsText = """
+namespace Swag
+{
+    namespace S8  { const Min = -128_s8, Max = 127_s8 }
+    namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
+    namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
+    namespace S64 { const Min = -9223372036854775808_s64, Max = 9223372036854775807_s64 }
+    namespace U8  { const Min = 0_u8, Max = 255_u8 }
+    namespace U16 { const Min = 0_u16, Max = 65535_u16 }
+    namespace U32 { const Min = 0_u32, Max = 4294967295_u32 }
+    namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
+    namespace F32 { const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32 }
+    namespace F64 { const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64 }
+}
+"""
+
+// Checks parsed sources together and writes their code.
+//
+// The messages are added to the syntax units, which must have no error yet. Nothing is kept: every
+// result is returned. The addresses of the host functions are left empty in the module, for the
+// caller to set by name.
+//
+// The machine parameters of a function follow those of the source, except that:
+// - a string or a slice is an address, then a count;
+// - a struct or an array is the address of a value the function does not change;
+// - a result of one of these types is written at an address given before every argument.
+//
+// The position of an instruction counts the bytes from the start of the first source, each source
+// being followed by one more byte. With a single source, it is an offset in its text.
+func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions = {})->LoweredProgram
+{
+    let limits = SourceFile.fromText("swag", LimitsText)
+    var syntax: SyntaxUnit
+    syntax.parse(limits)
+
+    var program: Semantic.Program
+    var result:  LoweredProgram
+    program.clear()
+    program.safety  = options.safety
+    program.context = options.context
+
+    // The limits come first, so that declaring them again is an error in the source that does it.
+    var base = 0_u32
+    program.units.add({ref limits, ref syntax, 0, true})
+    for ref source in sources
+    {
+        program.units.add({source.file, source.syntax, base, source.isHost})
+        base += cast(u32, source.file.count()) + 1
+    }
+
+    program.units[0].base = base
+    Semantic.lowerProgram(ref program)
+    for ref info in program.functions
+    {
+        switch info.kind
+        {
+        case .Test: result.entries.add(LoweredEntry{.Test, info.target})
+        case .Main: result.entries.add(LoweredEntry{.Main, info.target})
+        case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
+        case .Init: result.entries.add(LoweredEntry{.Init, info.target})
+        case .Drop: result.entries.add(LoweredEntry{.Drop, info.target})
+        case .Normal, .Host: break
+        }
+    }
+
+    for ref source in sources
+    {
+        result.errorCount += source.syntax.diagnostics.errorCount
+    }
+
+    result.module = #move program.module
+    return result
+}

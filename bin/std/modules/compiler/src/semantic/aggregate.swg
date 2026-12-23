@@ -1,0 +1,500 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Builds the value of a struct or of an array, one element after the other.
+//
+// It stays a constant as long as every element is one. The first element that is not moves
+// everything to memory.
+private struct AggregateWriter
+{
+    type:      TypeId              // What is built
+    place:     Operand             // Where it is built, once it is in memory
+    isPlaced:  bool                // `place` is set
+    offsets:   Array!{u64}         // Offset of each constant waiting to be written
+    values:    Array!{Operand}     // Constants waiting to be written
+    isPartial: bool                // Some elements keep their default value
+    isFailed:  bool                // An element was wrong
+}
+
+private impl AggregateWriter
+{
+    // Moves the value to memory.
+    mtd settle(body: *Body, destination: Operand)
+    {
+        .place    = destination.kind == .Place ? destination : body.addStorage(.type)
+        .isPlaced = true
+        if .isPartial
+        {
+            initialize(body, .place)
+        }
+
+        for i in .values.count
+        {
+            .write(body, .offsets[i], .values[i])
+        }
+    }
+
+    // Adds an element that has its final type.
+    mtd add(body: *Body, offset: u64, value: Operand, destination: Operand, node: NodeId)
+    {
+        if value.isError()
+        {
+            .isFailed = true
+            return
+        }
+
+        if not .isPlaced
+        {
+            if value.isKnown()
+            {
+                .offsets.add(offset)
+                .values.add(value)
+                return
+            }
+
+            if body.isConstant
+            {
+                .isFailed = true
+                body.report(.SemaErrExprNotConst, node)
+                return
+            }
+
+            .settle(body, destination)
+        }
+
+        .write(body, offset, value)
+    }
+
+    mtd write(body: *Body, offset: u64, value: Operand)
+    {
+        let target = Operand.place(value.type, .place.first, .place.bits + offset)
+
+        // An element built in its place is already there.
+        let isThere = value.kind == .Place and value.first == target.first and value.bits == target.bits
+        if not isThere
+        {
+            body.store(target, value)
+        }
+    }
+
+    // Returns the finished value.
+    mtd finish(body: *Body)->Operand
+    {
+        if .isFailed
+        {
+            return Operand.error()
+        }
+
+        if .isPlaced
+        {
+            return .place
+        }
+
+        let record = deref body.typeOf(.type)
+        let offset = body.program.addData(record.size, record.align)
+        if .isPartial
+        {
+            writeDefault(body, .type, offset, NoToken)
+        }
+
+        for i in .values.count
+        {
+            body.storeData(offset + .offsets[i], .values[i])
+        }
+
+        return Operand.data(.type, offset)
+    }
+}
+
+// Gives a place in memory the default value of its type.
+func initialize(body: *Body, target: Operand)
+{
+    let program = body.program
+    let record  = deref body.typeOf(target.type)
+    if record.kind == .Struct or record.kind == .Record
+    {
+        let source = program.types.structOf(target.type).defaultValue
+        if source != NoValue
+        {
+            body.store(target, Operand.data(target.type, source))
+            return
+        }
+    }
+
+    if record.kind == .Array and holdsDefaults(body, record.element)
+    {
+        let offset = program.addData(record.size, record.align)
+        writeDefault(body, target.type, offset, NoToken)
+        body.store(target, Operand.data(target.type, offset))
+        return
+    }
+
+    body.builder.clearMemory(target.first, target.bits, record.size)
+}
+
+// Returns whether the default value of a type is not all zeros.
+private func holdsDefaults(body: *Body, type: TypeId)->bool
+{
+    let record = body.typeOf(type)
+    if record.kind == .Array
+    {
+        return holdsDefaults(body, record.element)
+    }
+
+    return (record.kind == .Struct or record.kind == .Record) and
+           body.program.types.structOf(type).defaultValue != NoValue
+}
+
+func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if kind == .StructInitializerList
+    {
+        let type = resolveType(body, tree.child(node, Slot.StructInitializerList.What))
+        completeType(body.program, type)
+        let list = tree.childList(node, Slot.StructInitializerList.Arguments)
+        if type == Native.Invalid
+        {
+            return Operand.error()
+        }
+
+        if body.kindOf(type) != .Struct and body.kindOf(type) != .Record
+        {
+            return body.unsupported(node, "the construction of this type")
+        }
+
+        return buildStruct(body, node, list, type)
+    }
+
+    if kind == .StructLiteral
+    {
+        let list   = tree.childList(node, Slot.StructLiteral.Children)
+        let wanted = body.kindOf(expected)
+        if wanted == .Struct or wanted == .Record
+        {
+            completeType(body.program, expected)
+            return buildStruct(body, node, list, expected)
+        }
+
+        return buildRecord(body, node, list)
+    }
+
+    return buildArray(body, node, tree.childList(node, Slot.ArrayLiteral.Children), expected)
+}
+
+// Evaluates one element for a place whose type is known.
+//
+// A literal is built in the place itself when the whole value already lives in memory.
+private func evaluateElement(body: *Body, writer: *AggregateWriter, node: NodeId, type: TypeId, offset: u64)->Operand
+{
+    let kind = body.tree().kindOf(node)
+    if writer.isPlaced and
+       (kind == .StructLiteral or
+        kind == .StructInitializerList or
+        kind == .ArrayLiteral or
+        kind == .CallExpr)
+    {
+        body.destination = Operand.place(type, writer.place.first, writer.place.bits + offset, .Temporary)
+    }
+
+    let result = evaluateValue(body, node, type)
+    body.destination = {}
+    return result
+}
+
+private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, type: TypeId)->Operand
+{
+    let program     = body.program
+    let tree        = body.tree()
+    let destination = body.takeDestination(type)
+    let layout      = deref program.types.structOf(type)
+    let typeName    = program.typeName(type)
+    let isTuple     = body.typeOf(type).flags & .Tuple
+    var writer      = AggregateWriter{type: type}
+    var isGiven: Array!{bool}
+    var hasName     = false
+    var next        = 0_u64
+    isGiven.resize(layout.fieldCount)
+    if layout.state == .Failed
+    {
+        return Operand.error()
+    }
+
+    if children.count > layout.fieldCount
+    {
+        let count = Format.toString("%", children.count)
+        let limit = Format.toString("%", layout.fieldCount)
+        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", typeName}, {"count", count}, {"value", limit})
+    }
+
+    // Everything that keeps its default value must be known before the first element is written.
+    writer.isPartial = children.count < layout.fieldCount or layout.fieldCount == 0
+    for child in children
+    {
+        let isNamed     = tree.kindOf(child) == .NamedArgument
+        let isLoneName  = tree.kindOf(child) == .Identifier
+        let isShorthand = isLoneName or isNamed and tree.node(child).flags & NodeFlag.ArgumentShorthand != 0
+        let valueNode   = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
+        var index       = isNamed or isLoneName ? findField(program, layout, body.nameOf(child)) : layout.fieldCount
+        if isShorthand and index < layout.fieldCount and not isTuple
+        {
+            // A lone name that is also a field gives this field, and still counts as a position.
+            next += 1
+        }
+        else if isNamed and not isShorthand
+        {
+            if index == layout.fieldCount or isTuple
+            {
+                let name = program.names.get(body.nameOf(child))
+                body.report(.SemaErrMissingStructMember, child, {"requested-type", typeName}, {"value", name})
+                writer.isFailed = true
+                continue
+            }
+
+            hasName = true
+        }
+        else if hasName
+        {
+            body.report(.SemaErrUnnamedParameter, child, {"what", "struct literal"}, {"requested-type", typeName})
+            writer.isFailed = true
+            continue
+        }
+        else
+        {
+            index = Math.min(next, layout.fieldCount - 1_u64)
+            next  += 1
+        }
+
+        let field     = deref ref program.types.fields[layout.firstField + index]
+        let fieldName = program.names.get(field.name)
+        if isGiven[index]
+        {
+            body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", typeName}, {"value", fieldName})
+            writer.isFailed = true
+            continue
+        }
+
+        if (field.isPrivate or field.isReadOnly) and body.receiver != type
+        {
+            body.report(.SemaErrStructCastFieldAccess, child, {"requested-type", typeName}, {"value", fieldName})
+        }
+
+        isGiven[index] = true
+        let context = CastContext{role: .Field, name: field.name, callee: layout.name}
+        let value   = evaluateElement(body, ref writer, valueNode, field.type, field.offset)
+        writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), destination, valueNode)
+    }
+
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        if not isGiven[i] and field.init == 0 and needsValue(body, field.type)
+        {
+            let name = program.names.get(field.name)
+            body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", typeName}, {"value", name})
+            writer.isFailed = true
+        }
+    }
+
+    return writer.finish(body)
+}
+
+// Returns whether zero is not a valid value of a type.
+func needsValue(body: *Body, type: TypeId)->bool
+{
+    let record = body.typeOf(type)
+    let kind   = record.kind
+    return (kind == .Pointer or kind == .BlockPointer or kind == .Function) and not (record.flags & .Maybe)
+}
+
+private func findField(program: *const Program, layout: StructLayout, name: NameId)->u64
+{
+    for i in layout.fieldCount
+    {
+        if program.types.fields[layout.firstField + i].name == name
+        {
+            return i
+        }
+    }
+
+    return layout.fieldCount
+}
+
+// Builds a tuple or a record from its literal alone.
+private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->Operand
+{
+    let tree    = body.tree()
+    let isTuple = body.operatorOf(node) == .SymLeftParen
+    var fields: Array!{u32}
+    var values: Array!{Operand}
+    discard body.takeDestination(0)
+    for child in children
+    {
+        let isNamed   = tree.kindOf(child) == .NamedArgument
+        let valueNode = isNamed ? tree.child(child, Slot.NamedArgument.Value) : child
+        if isNamed == isTuple
+        {
+            return isTuple
+                   ? body.unsupported(child, "a name in a tuple")
+                   : body.reject(.SemaErrRecordNeedsFieldName, child)
+        }
+
+        let value = settle(body, body.detach(evaluateValue(body, valueNode)), valueNode)
+        if value.isError()
+        {
+            return value
+        }
+
+        fields.add(isNamed ? body.nameOf(child) : 0)
+        fields.add(value.type)
+        values.add(value)
+    }
+
+    let type   = body.program.types.recordOf(fields.toSlice(), isTuple ? .Tuple : .Zero)
+    let layout = deref body.program.types.structOf(type)
+    var writer = AggregateWriter{type: type}
+    for i in values.count
+    {
+        let offset = body.program.types.fields[layout.firstField + i].offset
+        writer.add(body, offset, values[i], Operand.nothing(), children[i])
+    }
+
+    return writer.finish(body)
+}
+
+private func buildArray(body: *Body, node: NodeId, children: [..] const u32, expected: TypeId)->Operand
+{
+    let program = body.program
+    let types   = ref program.types
+    let wanted  = deref body.typeOf(expected)
+    let isSlice = wanted.kind == .Slice
+    let isArray = wanted.kind == .Array
+    var element = isSlice or isArray ? wanted.element : Native.Invalid
+    var count   = cast(u64, children.count)
+    var first   = Operand.nothing()
+    if children.count == 0
+    {
+        body.destination = {}
+        return body.reject(.SemaErrEmptyArrayLiteral, node)
+    }
+
+    if isArray and wanted.count != OpenCount
+    {
+        if children.count > wanted.count
+        {
+            let source = Format.toString("[%] %", children.count, program.typeName(element).toString())
+            return body.reject(.SemaErrArrayCastTooManyValues,
+                               node,
+                               {"type", source},
+                               {"requested-type", program.typeName(expected)},
+                               {"count", Format.toString("%", children.count)},
+                               {"value", Format.toString("%", wanted.count)})
+        }
+
+        if children.count < wanted.count
+        {
+            let source = Format.toString("[%] %", children.count, program.typeName(element).toString())
+            return body.reject(.SemaErrCannotCast, node, {"type", source}, {"requested-type", program.typeName(expected)})
+        }
+
+        count = wanted.count
+    }
+
+    var placed = body.takeDestination(expected)
+    if element == Native.Invalid
+    {
+        element = commonElement(body, children, ref first)
+        if element == Native.Invalid
+        {
+            return Operand.error()
+        }
+    }
+
+    completeType(program, element)
+    let isWhole = isArray and wanted.count != OpenCount
+    let type    = isWhole
+                  ? expected
+                  : types.arrayOf(element, count, isSlice ? .Zero : wanted.flags & (TypeFlags.Const | .Joined))
+    let size   = types.sizeOf(element)
+    var writer = AggregateWriter{type: type}
+    for child, i in children
+    {
+        let offset = i * size
+        let value  = evaluateElement(body, ref writer, child, element, offset)
+        writer.add(body, offset, convert(body, value, element, child), placed, child)
+    }
+
+    var result = writer.finish(body)
+    if not isSlice or result.isError()
+    {
+        return result
+    }
+
+    // The view refers to the constants of the module, or to storage of the current function.
+    result.flags |= result.kind == .Place ? .Mutable : .Zero
+    return convert(body, result, expected, node)
+}
+
+// Finds the type of the elements of an array literal that has no type from its context.
+//
+// The elements are only looked at here, and written later.
+private func commonElement(body: *Body, children: [..] const u32, first: *Operand)->TypeId
+{
+    let mark = body.builder.mark()
+    var type = Native.Invalid
+    for child, i in children
+    {
+        let value = evaluateValue(body, child, type)
+        if value.isError()
+        {
+            body.builder.rewind(mark)
+            return Native.Invalid
+        }
+
+        if i == 0
+        {
+            deref first = value
+            type        = value.type
+            continue
+        }
+
+        if value.type == type
+        {
+            continue
+        }
+
+        let isLiteral = TypeTable.isLiteral(body.kindOf(type)) and TypeTable.isNumeric(body.kindOf(value.type))
+        if isLiteral and (not TypeTable.isLiteral(body.kindOf(value.type)) or value.type == Native.FloatLiteral)
+        {
+            type = value.type
+        }
+        else if not accepts(body.program, value, type, {})
+        {
+            discard convert(body, value, type, child)
+            body.builder.rewind(mark)
+            return Native.Invalid
+        }
+    }
+
+    body.builder.rewind(mark)
+    if not TypeTable.isLiteral(body.kindOf(type))
+    {
+        return type
+    }
+
+    // The widest default among the constants.
+    var result = Native.Invalid
+    for child in children
+    {
+        let value = settle(body, evaluateValue(body, child, type), child)
+        result = result == Native.Invalid or
+                 body.sizeOf(value.type) > body.sizeOf(result) or
+                 TypeTable.isFloat(body.kindOf(value.type)) ? value.type : result
+    }
+
+    body.builder.rewind(mark)
+    return result
+}

@@ -1,0 +1,82 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Refers to a symbol of a [[Compiler.Semantic.Program]]; zero refers to none.
+alias SymbolId = u32
+
+// Names what a declaration can introduce.
+enum SymbolKind: u8
+{
+    None          // Nothing
+    Namespace     // A namespace; the first one is the root that holds every source
+    Block         // The functions, types and constants declared in a function body
+    Struct        // A struct, which also holds the content of its `impl` blocks
+    Enum          // An enum, likewise
+    Alias         // Another name of a type
+    Constant      // A constant
+    Global        // A global variable
+    Function      // A function; overloads follow each other
+}
+
+// Holds one declaration that can be referred to by name.
+struct Symbol
+{
+    kind:      SymbolKind       // What it is
+    state:     ResolveState     // Whether `type` and `value` are known
+    isPrivate: bool             // Visible from its own source only
+    name:      NameId           // Name
+    parent:    SymbolId         // Scope that holds it
+    next:      SymbolId         // Next declaration of the same name in the same scope
+    unit:      u32              // Source that declares it
+    node:      NodeId           // Declaration, or zero
+    token:     TokenId          // Name in the source
+    type:      TypeId           // Type it names, or type of its value
+    index:     u32              // Function record of a function
+    value:     Operand          // Value of a constant, or place of a global in the module data
+}
+
+// Names the roles a function can have.
+enum FunctionKind: u8
+{
+    Normal     // Called by name
+    Host       // Provided by the program that embeds the engine
+    Test       // `#test`
+    Main       // `#main`
+    Run        // `#run`
+    Init       // `#init`
+    Drop       // `#drop`
+}
+
+// Holds one parameter.
+struct Parameter
+{
+    name:    NameId      // Name, or zero when it is unnamed
+    token:   TokenId     // Name in the source
+    type:    TypeId      // Type
+    init:    NodeId      // Default value, or zero
+    isMe:    bool        // The receiver of a method
+    isConst: bool        // The receiver cannot be written
+}
+
+// Holds one function, with a body or provided by the host.
+struct FunctionInfo
+{
+    kind:           FunctionKind     // Role
+    signatureState: ResolveState     // Whether the parameters are known
+    bodyState:      ResolveState     // Whether the body was lowered
+    isMethod:       bool             // Has a receiver
+    isInferred:     bool             // Its return type is the type of its body
+    symbol:         SymbolId         // Name, or zero
+    container:      SymbolId         // Scope its body looks names up in
+    unit:           u32              // Source that holds it
+    node:           NodeId           // Declaration
+    before:         NodeId           // Node that precedes all of its own
+    receiver:       TypeId           // Type whose `impl` holds it, or `Invalid`
+    firstParam:     u32              // First parameter in [[Compiler.Semantic.Program.params]]
+    paramCount:     u32              // Number of parameters
+    returnType:     TypeId           // Type of its result
+    target:         u32              // Index in the functions of the module, or in its hosts
+    bindings:       u32              // Generic arguments plus one, or zero
+}

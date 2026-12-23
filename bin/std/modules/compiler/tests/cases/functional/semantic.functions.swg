@@ -1,0 +1,343 @@
+// Declarations and calls.
+
+#test
+{
+    let source =
+        """struct B { x: s32 }
+
+           struct D
+           {
+               using b: B
+               y:       s32
+           }
+
+           impl B { mtd inc() { .x += 1 } }
+           #main
+           {
+               var d: D
+               d.x = 4
+               d.inc()
+               Swag.print(d.b.x)
+           }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """func g(x: s32)->s32 => x
+           #main
+           {
+               var f: maybe func(s32)->s32
+               Swag.print(f == null)
+               f = ref g
+               if f != null
+               {
+                   Swag.print(f(3))
+               }
+           }"""
+    expectOutput(source, "true3")
+}
+
+#test
+{
+    let source =
+        """func t(x: s32)->s32
+           {
+               Swag.print(x)
+               return x
+           }
+
+           func g(a, b, c: s32) { Swag.print(" ", a, b, c) }
+           #main
+           {
+               g(c: t(1), a: t(2), b: t(3))
+               let z = t(4) + t(5) * t(6)
+               discard z
+           }"""
+    expectOutput(source, "123 231456")
+}
+
+#test
+{
+    let source =
+        """func wide(x: u8)->u64     => x
+           func wideS(x: s8)->s64    => x
+           func f64of(x: f32)->f64   => x
+           func sl()->[..] const s32 => [1, 2, 3]
+           func inferw(x: u8)        => x
+           #main
+           {
+               var a = 200_u8
+               Swag.print(wide(a), " ", wideS(-3), " ", f64of(1.5), sl().count, " ", inferw(a))
+           }"""
+    expectOutput(source, "200 -3 1.500000003 200")
+}
+
+#test
+{
+    let source =
+        """const K = 2
+           func f(x = K)->s32 => x
+
+           namespace N
+           {
+               const K = 5
+               func g()->s32 => f()
+           }
+
+           #main
+           {
+               const K = 9
+               Swag.print(f(), N.g(), K)
+           }"""
+    expectOutput(source, "229")
+}
+
+#test
+{
+    let source =
+        """func t(x: s32)->s32
+           {
+               Swag.print(x)
+               return x
+           }
+
+           struct S { v: s32 }
+
+           impl S
+           {
+               mtd const g(a, b: s32)->s32
+               {
+                   Swag.print("g")
+                   return a + b + .v
+               }
+           }
+
+           func mk()->S
+           {
+               Swag.print("m")
+               return {1}
+           }
+
+           #main { Swag.print(mk().g(t(4), t(5))) }"""
+    expectOutput(source, "m45g10")
+}
+
+#test
+{
+    let source =
+        """func fib(n: s32)->s32 { return n < 2 ? n : fib(n - 1) + fib(n - 2) }
+           #main { Swag.print(fib(15)) }"""
+    expectOutput(source, "610")
+}
+
+#test
+{
+    let source =
+        """#main { Swag.print(isEven(10), isOdd(7)) }
+
+           func isEven(n: s32)->bool
+           {
+               if n == 0
+               {
+                   return true
+               }
+
+               return isOdd(n - 1)
+           }
+
+           func isOdd(n: s32)->bool
+           {
+               if n == 0
+               {
+                   return false
+               }
+
+               return isEven(n - 1)
+           }"""
+    expectOutput(source, "truetrue")
+}
+
+#test
+{
+    let source =
+        """func gcd(a, b: u32)->u32 => b == 0 ? a : gcd(b, a % b)
+           #main { Swag.print(gcd(1071, 462)) }"""
+    expectOutput(source, "21")
+}
+
+#test
+{
+    let source =
+        """func f(n: u64)->u64
+           {
+               if n == 0
+               {
+                   return 0
+               }
+
+               var a: [8] u64
+               a[n % 8] = n
+               return f(n - 1) + a[n % 8]
+           }
+
+           #main { Swag.print(f(500)) }"""
+    expectOutput(source, "125250")
+}
+
+#test
+{
+    let source =
+        """func f(a: u8, b: s16, c: u64, d: f32, e: f64, g: bool, h: string, i: s8)->f64 { return cast(f64, a) + b + d + e + (g ? 1 : 0) + h.count + i + c }
+           #main { Swag.print(f(255, -300, 10, 1.5, 2.25, true, "abc", -8)) }"""
+    expectOutput(source, "-35.25000000")
+}
+
+#test
+{
+    let source =
+        """func twice(x: s32)->s32 => x * 2
+           func apply(f: func(s32)->s32, x: s32)->s32 => f(x)
+           #main
+           {
+               Swag.print(apply(ref twice, 4))
+               let g = ref twice
+               Swag.print(g(5))
+           }"""
+    expectOutput(source, "810")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32, y = 5, z: s32 = 7)->s32 { return x * 100 + y * 10 + z }
+           #main { Swag.print(f(1), " ", f(1, 2), " ", f(1, z: 3), " ", f(z: 1, x: 2)) }"""
+    expectOutput(source, "157 127 153 251")
+}
+
+#test
+{
+    let source =
+        """func inc(p: *s32)->s32
+           {
+               deref p += 1
+               return deref p
+           }
+
+           func g(a, b, c: s32) { Swag.print(a, b, c) }
+           #main
+           {
+               var x = 1
+               g(x, inc(ref x), x)
+           }"""
+    expectOutput(source, "122")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               const K = 3
+               let z = 4
+               func f(x: s32)->s32 => x * K
+               Swag.print(f(2), z)
+           }"""
+    expectOutput(source, "64")
+}
+
+#test
+{
+    let source =
+        """#main
+           {
+               func sq(x: s32)->s32 { return x * x }
+               func sqq(x: s32)->s32 { return sq(sq(x)) }
+               Swag.print(sqq(3))
+           }"""
+    expectOutput(source, "81")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32) => x * 2.5
+           #main { Swag.print(f(2)) }"""
+    expectOutput(source, "5.0")
+}
+
+#test
+{
+    let source =
+        """namespace A.B
+           {
+               const K = 3
+               func f()->s32 { return K }
+           }
+
+           namespace A { func g()->s32 { return B.f() + 1 } }
+           #main { Swag.print(A.g(), A.B.K) }"""
+    expectOutput(source, "43")
+}
+
+#test
+{
+    let source =
+        """const N = 4 * 2
+           const M = N > 3 ? 10 : 20
+           const S = "ab"
+
+           struct X
+           {
+               a: u8
+               b: u32
+           }
+
+           #assert(#sizeof(X) == 8)
+           #assert(S.count == 2)
+           var t: [N] s32
+           #main { Swag.print(t.count, M, S) }"""
+    expectOutput(source, "810ab")
+}
+
+#test
+{
+    let source =
+        """alias Int = s32
+           struct P { x: Int }
+           alias Q = P
+           #main
+           {
+               var p: Q
+               p.x = 3
+               let z: Int = p.x
+               Swag.print(z)
+           }"""
+    expectOutput(source, "3")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 }
+           impl P { func two()->s32 => 2 }
+           #main
+           {
+               var p: P
+               Swag.print(p.two())
+           }"""
+    expectOutput(source, "2")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32 = 3 }
+           #main
+           {
+               let p: P
+               Swag.print(p.x)
+           }"""
+    expectOutput(source, "3")
+}

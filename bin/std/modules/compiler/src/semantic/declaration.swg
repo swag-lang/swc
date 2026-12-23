@@ -1,0 +1,1221 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Collects the declarations of a source in the root scope.
+//
+// Nothing is evaluated: declarations are resolved when they are first used, in any order.
+func collectUnit(program: *Program, unit: u32)
+{
+    let tree      = program.treeOf(unit)
+    let root      = tree.root
+    var parent    = RootSymbol
+    var isPrivate = false
+    if tree.kindOf(root) != .File
+    {
+        return
+    }
+
+    for child in tree.childList(root, Slot.File.Usings)
+    {
+        program.report(unit, .SemaErrNotSupported, child, {"what", "'using'"})
+    }
+
+    for child in tree.childList(root, Slot.File.Globals)
+    {
+        if tree.kindOf(child) != .CompilerGlobal
+        {
+            program.report(unit, .SemaErrNotSupported, child, {"what", "this directive"})
+            continue
+        }
+
+        let mode = tree.child(child, Slot.CompilerGlobal.Mode)
+        if mode == cast(u32, cast(u8, GlobalMode.Private))
+        {
+            isPrivate = true
+        }
+        else if mode == cast(u32, cast(u8, GlobalMode.Namespace))
+        {
+            parent = openNamespaces(program, unit, parent, tree.childList(child, Slot.CompilerGlobal.Name))
+        }
+        else if mode >= cast(u32, cast(u8, GlobalMode.If)) or mode == cast(u32, cast(u8, GlobalMode.Attributes))
+        {
+            program.report(unit, .SemaErrNotSupported, child, {"what", "this '#global' directive"})
+        }
+    }
+
+    collectAll(program, unit, parent, tree.childList(root, Slot.File.Children), 0, isPrivate)
+}
+
+// Resolves every collected declaration, so that each one is checked even when nothing uses it.
+func resolveAll(program: *Program)
+{
+    flushPostponed(program)
+    var i = 0_u64
+    while i < program.symbols.count
+    {
+        resolveSymbol(program, cast(u32, i))
+        completeType(program, program.symbols[i].type)
+        i += 1
+    }
+
+    i = 0
+    while i < program.functions.count
+    {
+        resolveSignature(program, cast(u32, i))
+        i += 1
+    }
+}
+
+// Handles the statements that waited for every name to be collected.
+func flushPostponed(program: *Program)
+{
+    // An implementation block adds names to a type, and a condition can use any of them.
+    for wantsBlocks in [true, false]
+    {
+        var i = 0_u64
+        while i < program.postponed.count
+        {
+            let item    = program.postponed[i]
+            let isBlock = program.treeOf(item.unit).kindOf(item.node) == .Impl
+            i += 1
+            if item.node == 0 or isBlock != wantsBlocks
+            {
+                continue
+            }
+
+            program.postponed[i - 1].node = 0
+            if isBlock
+            {
+                collectImpl(program, item)
+                continue
+            }
+
+            applyStatement(program, item)
+
+            // The chosen branch can hold implementation blocks too.
+            for j in i until program.postponed.count
+            {
+                let added = program.postponed[j]
+                if added.node != 0 and program.treeOf(added.unit).kindOf(added.node) == .Impl
+                {
+                    program.postponed[j].node = 0
+                    collectImpl(program, added)
+                }
+            }
+        }
+    }
+
+    program.postponed.clear()
+}
+
+private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, names: [..] const u32)->SymbolId
+{
+    var result = parent
+    for token in names
+    {
+        let name  = program.nameOf(unit, token)
+        let known = program.find(result, name)
+        if known != 0 and program.symbols[known].kind == .Namespace
+        {
+            result = known
+            continue
+        }
+
+        result = declareUnique(program,
+                               {kind: .Namespace, state: .Done, name: name, parent: result, unit: unit, token: token})
+    }
+
+    return result
+}
+
+// Adds a declaration whose name must be free in its scope.
+private func declareUnique(program: *Program, symbol: Symbol)->SymbolId
+{
+    var known = program.find(symbol.parent, symbol.name)
+    while known != 0 and symbol.name != 0
+    {
+        let other     = deref ref program.symbols[known]
+        let isVisible = other.unit == symbol.unit or not (other.isPrivate or symbol.isPrivate)
+        if isVisible and not (other.kind == .Function and symbol.kind == .Function)
+        {
+            let name = program.names.get(symbol.name)
+            program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", name})
+            if other.unit == symbol.unit and other.token != NoToken
+            {
+                program.reportToken(other.unit, .SemaNoteOtherDefinition, other.token, {"tok", name})
+            }
+
+            break
+        }
+
+        known = other.next
+    }
+
+    return program.declare(symbol)
+}
+
+// Collects a list of declarations. `before` is the node that precedes the first one.
+func collectAll(program: *Program, unit: u32, parent: SymbolId, children: [..] const u32, before: NodeId, isPrivate: bool)
+{
+    var previous = before
+    for child in children
+    {
+        collect(program, unit, parent, child, previous, isPrivate, .Zero)
+        previous = child
+    }
+}
+
+// Attributes that change what a declaration means here.
+#[Swag.EnumFlags]
+private enum KnownAttributes: u8
+{
+    Zero  = 0
+    Flags = 1     // `Swag.EnumFlags`
+}
+
+private func collect(program: *Program, unit: u32, parent: SymbolId, node, before: NodeId, isPrivate: bool, attributes: KnownAttributes)
+{
+    let tree = program.treeOf(unit)
+    var item = Symbol{parent: parent, unit: unit, node: node, isPrivate: isPrivate}
+    switch tree.kindOf(node)
+    {
+    case .Invalid:
+        break
+
+    case .TopLevelBlock:
+        collectAll(program, unit, parent, tree.childList(node, Slot.TopLevelBlock.Children), before, isPrivate)
+
+    case .NamespaceDecl:
+        let inner = openNamespaces(program, unit, parent, tree.childList(node, Slot.NamespaceDecl.Name))
+        collectAll(program, unit, inner, tree.childList(node, Slot.NamespaceDecl.Children), before, isPrivate)
+
+    case .AccessModifier:
+        let isHidden = program.tokenKind(unit, tree.node(node).token) == .KwdPrivate
+        collect(program, unit, parent, tree.child(node, Slot.AccessModifier.What), before, isHidden, attributes)
+
+    case .AttributeList:
+        let found = readAttributes(program, unit, node)
+        collect(program, unit, parent, tree.child(node, Slot.AttributeList.Body), before, isPrivate, attributes | found)
+
+    case .StructDecl:
+        if tree.child(node, Slot.StructDecl.GenericParams) != 0
+        {
+            program.report(unit, .SemaErrNotSupported, node, {"what", "a generic struct"})
+            return
+        }
+
+        item.kind  = .Struct
+        item.token = tree.child(node, Slot.StructDecl.Name)
+        item.name  = program.nameOf(unit, item.token)
+        let id = declareUnique(program, item)
+        program.symbols[id].type = program.types.addStruct(item.name, id)
+
+    case .EnumDecl:
+        item.kind  = .Enum
+        item.token = tree.child(node, Slot.EnumDecl.Name)
+        item.name  = program.nameOf(unit, item.token)
+        let id   = declareUnique(program, item)
+        let type = program.types.addEnum(item.name, id)
+        program.symbols[id].type = type
+        program.types.enums.backPtr().isFlags = cast(bool, attributes & .Flags)
+
+    case .AliasDecl:
+        item.kind  = .Alias
+        item.token = tree.child(node, Slot.AliasDecl.Name)
+        item.name  = program.nameOf(unit, item.token)
+        discard declareUnique(program, item)
+
+    case .FunctionDecl:
+        collectFunction(program, item, before)
+
+    case .SingleVarDecl:
+        collectVariable(program, item, tree.child(node, Slot.SingleVarDecl.Name))
+
+    case .MultiVarDecl:
+        for token in tree.childList(node, Slot.MultiVarDecl.Names)
+        {
+            collectVariable(program, item, token)
+        }
+
+    case .VarDeclList:
+        collectAll(program, unit, parent, tree.childList(node, Slot.VarDeclList.Children), before, isPrivate)
+
+    case .CompilerFunc, .CompilerShortFunc:
+        collectEntry(program, item, before)
+
+    case .Impl, .CompilerIf, .CompilerDiagnostic:
+        program.postponed.add({unit, parent, node, before})
+
+    case .UnionDecl:
+        program.report(unit, .SemaErrNotSupported, node, {"what", "a union"})
+
+    case .InterfaceDecl:
+        program.report(unit, .SemaErrNotSupported, node, {"what", "an interface"})
+
+    default:
+        program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
+    }
+}
+
+// Reads the attributes in front of a declaration.
+//
+// Those that only guide the optimizer are accepted and ignored.
+private func readAttributes(program: *Program, unit: u32, node: NodeId)->KnownAttributes
+{
+    let tree = program.treeOf(unit)
+    var result: KnownAttributes
+    for attribute in tree.childList(node, Slot.AttributeList.Children)
+    {
+        var name = tree.kindOf(attribute) == .Attribute ? tree.child(attribute, Slot.Attribute.Call) : attribute
+        if tree.kindOf(name) == .CallExpr
+        {
+            name = tree.child(name, Slot.CallExpr.Callee)
+        }
+
+        if tree.kindOf(name) == .MemberAccessExpr
+        {
+            name = tree.child(name, Slot.MemberAccessExpr.Name)
+        }
+
+        switch program.tokenText(unit, tree.node(name).token)
+        {
+        case "EnumFlags": result |= .Flags
+        case "Inline", "NoInline", "ConstExpr", "Warning", "Optimize", "NoDoc": break
+        default: program.report(unit, .SemaErrNotSupported, attribute, {"what", "this attribute"})
+        }
+    }
+
+    return result
+}
+
+private func collectVariable(program: *Program, item: Symbol, token: TokenId)
+{
+    let node  = program.treeOf(item.unit).node(item.node)
+    var added = item
+    if node.modifiers & (NodeModifier.StoreLate | NodeModifier.StoreTls) != 0
+    {
+        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this storage"})
+    }
+
+    added.kind  = node.flags & NodeFlag.VarConst != 0 ? .Constant : .Global
+    added.token = token
+    added.name  = program.nameOf(item.unit, token)
+    discard declareUnique(program, added)
+}
+
+// Adds a function record without a name, and reserves its place in the module.
+func addFunction(program: *Program, info: FunctionInfo)->u32
+{
+    var added = info
+    if info.kind == .Host
+    {
+        added.target = cast(u32, program.module.hosts.count)
+        program.module.hosts.add(IrHostFunction{})
+    }
+    else
+    {
+        added.target = cast(u32, program.module.functions.count)
+        program.module.functions.add(IrFunction{})
+    }
+
+    program.functions.add(added)
+    return cast(u32, program.functions.count - 1)
+}
+
+private func collectFunction(program: *Program, item: Symbol, before: NodeId)
+{
+    let tree  = program.treeOf(item.unit)
+    let flags = tree.node(item.node).flags
+    if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+    {
+        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a generic function"})
+        return
+    }
+
+    if tree.child(item.node, Slot.FunctionDecl.Constraints) != 0
+    {
+        program.report(item.unit, .SemaErrNotSupported, tree.child(item.node, Slot.FunctionDecl.Constraints), {"what", "this constraint"})
+        return
+    }
+
+    // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
+    let name  = program.tokenText(item.unit, tree.slot(item.node, 0))
+    let place = program.symbols[item.parent].kind
+    if (place == .Struct or place == .Enum) and
+       name.count > 2 and
+       name[0 to 1] == "op" and
+       name[2] >= 'A' and
+       name[2] <= 'Z'
+    {
+        let what = Format.toString("the special function '%'", name)
+        program.reportToken(item.unit, .SemaErrNotSupported, tree.slot(item.node, 0), {"what", what})
+        return
+    }
+
+    if flags & NodeFlag.FuncFallible != 0
+    {
+        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function that can fail"})
+    }
+
+    let owner    = ref program.symbols[item.parent]
+    let isInType = owner.kind == .Struct or owner.kind == .Enum
+    let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
+    var info     = FunctionInfo{
+        kind: hasBody ? .Normal : .Host,
+        isMethod: flags & NodeFlag.FuncMethod != 0,
+        container: item.parent,
+        unit: item.unit,
+        node: item.node,
+        before: before,
+        receiver: isInType ? owner.type : Native.Invalid}
+
+    if info.isMethod and not isInType
+    {
+        program.report(item.unit, .SemaErrMethodOutsideImpl, item.node)
+        return
+    }
+
+    if not hasBody and not program.units[item.unit].isHost
+    {
+        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function without a body"})
+        return
+    }
+
+    var added = item
+    added.kind  = .Function
+    added.state = .Done
+    added.token = tree.child(item.node, Slot.FunctionDecl.Name)
+    added.name  = program.nameOf(item.unit, added.token)
+    added.index = addFunction(program, info)
+    let id = declareUnique(program, added)
+    program.function(added.index).symbol = id
+}
+
+private func collectEntry(program: *Program, item: Symbol, before: NodeId)
+{
+    var kind: FunctionKind
+    switch program.tokenKind(item.unit, program.treeOf(item.unit).node(item.node).token)
+    {
+    case .CompilerFuncTest:
+        kind = .Test
+
+    case .CompilerFuncMain:
+        kind = .Main
+
+    case .CompilerRun:
+        kind = .Run
+
+    case .CompilerFuncInit:
+        kind = .Init
+
+    case .CompilerFuncDrop:
+        kind = .Drop
+
+    default:
+        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this compiler function"})
+        return
+    }
+
+    discard addFunction(program, {
+        kind: kind,
+        signatureState: .Done,
+        container: item.parent,
+        unit: item.unit,
+        node: item.node,
+        before: before,
+        returnType: Native.Void})
+}
+
+// Adds the content of an implementation block to the scope of its type.
+private func collectImpl(program: *Program, item: Postponed)
+{
+    let tree = program.treeOf(item.unit)
+    let name = tree.child(item.node, Slot.Impl.Name)
+    if tree.child(item.node, Slot.Impl.For) != 0
+    {
+        program.report(item.unit, .SemaErrNotSupported, name, {"what", "an interface"})
+        return
+    }
+
+    var body = Body.forConstants(program, item.unit, item.parent)
+    let type = resolveType(ref body, name)
+    let kind = program.types.kindOf(type)
+    if type == Native.Invalid
+    {
+        return
+    }
+
+    if kind != .Struct and kind != .Enum
+    {
+        let family = "not a struct or an enum"
+        program.report(item.unit, .SemaErrImplNotStruct, name, {"sym", program.typeName(type)}, {"a-sym-fam", family})
+        return
+    }
+
+    let owner = kind == .Struct ? program.types.structOf(type).symbol : program.types.enumOf(type).symbol
+    collectAll(program, item.unit, owner, tree.childList(item.node, Slot.Impl.Children), item.before, false)
+}
+
+// Applies a top-level `#static if` or `#assert`.
+private func applyStatement(program: *Program, item: Postponed)
+{
+    let tree = program.treeOf(item.unit)
+    var body = Body.forConstants(program, item.unit, item.parent)
+    if tree.kindOf(item.node) == .CompilerDiagnostic
+    {
+        checkCompilerDiagnostic(ref body, item.node)
+        return
+    }
+
+    let condition = tree.child(item.node, Slot.CompilerIf.Condition)
+    let chosen    = evaluateStaticCondition(ref body, condition)
+    let branch    = tree.child(item.node, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
+    if branch != 0
+    {
+        collect(program, item.unit, item.parent, branch, item.before, false, .Zero)
+    }
+}
+
+// Resolves the type or the value of a declaration.
+func resolveSymbol(program: *Program, id: SymbolId)
+{
+    let symbol = ref program.symbols[id]
+    if symbol.state == .Done or symbol.state == .Failed
+    {
+        return
+    }
+
+    if symbol.state == .Running
+    {
+        reportCycle(program, id)
+        return
+    }
+
+    let unit = symbol.unit
+    let node = symbol.node
+    program.depth += DeclarationWeight
+    defer program.depth -= DeclarationWeight
+    if program.depth > DepthLimit
+    {
+        rejectChain(program, id)
+        return
+    }
+
+    let parent = symbol.parent
+    let kind   = symbol.kind
+    symbol.state = .Running
+    switch kind
+    {
+    case .Struct, .Enum:
+
+        // The type is known by its name; its size is only computed when something needs it, since a
+        // struct can hold pointers to itself.
+        break
+
+    case .Alias:
+        var body    = Body.forConstants(program, unit, parent)
+        let meaning = resolveType(ref body, program.treeOf(unit).child(node, Slot.AliasDecl.Target))
+        program.symbols[id].type = meaning
+
+    case .Constant, .Global:
+        resolveVariable(program, id)
+
+    default:
+        break
+    }
+
+    // The table can have grown since `symbol` was read.
+    with program.symbols[id]
+    {
+        if .state == .Running
+        {
+            .state = .type == Native.Invalid and kind != .Namespace and kind != .None ? .Failed : .Done
+        }
+    }
+}
+
+// Reports a declaration reached through too many others.
+private func rejectChain(program: *Program, id: SymbolId)
+{
+    let symbol = ref program.symbols[id]
+    symbol.state = .Failed
+    symbol.type  = Native.Invalid
+    symbol.value = Operand.error()
+    program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a declaration that depends on so many others"})
+}
+
+private func reportCycle(program: *Program, id: SymbolId)
+{
+    let symbol = ref program.symbols[id]
+    symbol.state = .Failed
+    symbol.type  = Native.Invalid
+    symbol.value = Operand.error()
+    program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
+}
+
+private func resolveVariable(program: *Program, id: SymbolId)
+{
+    let symbol   = deref ref program.symbols[id]
+    let tree     = program.treeOf(symbol.unit)
+    let typeNode = tree.child(symbol.node, Slot.SingleVarDecl.Type)
+    let init     = tree.child(symbol.node, Slot.SingleVarDecl.Init)
+    let isConst  = symbol.kind == .Constant
+    let name     = program.names.get(symbol.name)
+    var body     = Body.forConstants(program, symbol.unit, symbol.parent)
+    body.openNode = init != 0 ? typeNode : 0
+    var type  = typeNode == 0 ? Native.Invalid : resolveType(ref body, typeNode)
+    var value = Operand.error()
+    if init == 0
+    {
+        if isConst
+        {
+            program.reportToken(symbol.unit, .SemaErrConstMissingInit, symbol.token, {"sym", name})
+        }
+    }
+    else if typeNode == 0 or type != Native.Invalid
+    {
+        value = evaluateInitial(ref body, init, type, symbol.name)
+        if not isConst
+        {
+            value = settle(ref body, value, init)
+        }
+
+        value = requireKnown(ref body, value, init)
+        if type == Native.Invalid
+        {
+            type = value.type
+        }
+    }
+
+    if isConst
+    {
+        value.flags |= .Constant
+        program.symbols[id].value = value
+        program.symbols[id].type  = value.isError() ? Native.Invalid : type
+        return
+    }
+
+    completeType(program, type)
+    let record = deref program.types.get(type)
+    let offset = program.addData(record.size, record.align)
+    if not value.isError()
+    {
+        body.storeData(offset, value)
+    }
+    else if init == 0
+    {
+        writeDefault(ref body, type, offset, symbol.token)
+    }
+
+    program.symbols[id].type  = type
+    program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset}
+}
+
+// Lays out a declared type, whose size is needed.
+func completeType(program: *Program, type: TypeId)
+{
+    let record = deref program.types.get(type)
+    switch record.kind
+    {
+    case .Struct: resolveStruct(program, record.index)
+    case .Enum:   resolveEnum(program, record.index)
+    default:      break
+    }
+}
+
+private func resolveStruct(program: *Program, index: u32)
+{
+    let layout = deref ref program.types.structs[index]
+    if layout.state == .Done or layout.state == .Failed or layout.symbol == 0
+    {
+        return
+    }
+
+    let symbol = deref ref program.symbols[layout.symbol]
+    if layout.state == .Running
+    {
+        program.reportToken(symbol.unit, .SemaErrStructCircularReference, symbol.token)
+        program.types.structs[index].state = .Failed
+        return
+    }
+
+    program.depth += DeclarationWeight
+    defer program.depth -= DeclarationWeight
+    if program.depth > DepthLimit
+    {
+        program.types.structs[index].state = .Failed
+        program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a declaration that depends on so many others"})
+        return
+    }
+
+    program.types.structs[index].state = .Running
+    let tree = program.treeOf(symbol.unit)
+    let list = tree.child(symbol.node, Slot.StructDecl.Body)
+    var body = Body.forConstants(program, symbol.unit, layout.symbol)
+
+    // The types of the fields can lay out other structs, so the fields are gathered on the side.
+    var fields: Array!{Field}
+    if list != 0
+    {
+        collectFields(ref body, tree.childList(list, Slot.AggregateBody.Children), ref fields, false, false)
+    }
+
+    with program.types.structs[index]
+    {
+        .firstField = cast(u32, program.types.fields.count)
+        .fieldCount = cast(u32, fields.count)
+    }
+
+    program.types.fields.add(fields.toSlice())
+    program.types.computeLayout(index)
+    if program.types.structs[index].state == .Running
+    {
+        program.types.structs[index].state = .Done
+    }
+
+    buildDefault(ref body, index)
+}
+
+// Returns whether a value of `type` holds a struct whose size is being computed.
+private func holdsItself(body: *Body, type: TypeId)->bool
+{
+    let types  = ref body.program.types
+    var record = types.get(type)
+    while record.kind == .Array
+    {
+        record = types.get(record.element)
+    }
+
+    return record.kind == .Struct and types.structs[record.index].state == .Running
+}
+
+private func collectFields(body: *Body, children: [..] const u32, fields: *Array!{Field}, isPrivate, isReadOnly: bool)
+{
+    func addField(body: *Body, fields: *Array!{Field}, field: Field)
+    {
+        for ref known in deref fields where known.name == field.name and field.name != 0
+        {
+            let name = body.program.names.get(field.name)
+            body.program.reportToken(body.unit, .SemaErrAlreadyDefined, field.token, {"tok", name})
+            body.program.reportToken(body.unit, .SemaNoteOtherDefinition, known.token, {"tok", name})
+            return
+        }
+
+        fields.add(field)
+    }
+
+    let program = body.program
+    let tree    = body.tree()
+    for child in children
+    {
+        let kind = tree.kindOf(child)
+        switch kind
+        {
+        case .SingleVarDecl, .MultiVarDecl:
+            let flags    = tree.node(child).flags
+            var field    = Field{isPrivate: isPrivate, isReadOnly: isReadOnly, isUsing: flags & NodeFlag.VarUsing != 0}
+            let isSingle = kind == .SingleVarDecl
+            let typeNode = tree.slot(child, 1)
+            field.init    = tree.slot(child, 2)
+            body.openNode = field.init != 0 ? typeNode : 0
+            field.type    = typeNode != 0 ? resolveType(body, typeNode) : Native.Invalid
+            if tree.node(child).modifiers != 0
+            {
+                discard body.unsupported(child, "a 'late' field")
+            }
+
+            if field.type != Native.Invalid and program.types.get(field.type).count == OpenCount
+            {
+                field.type = requireKnown(body, evaluateInitial(body, field.init, field.type, 0), field.init).type
+            }
+            else if typeNode == 0 and field.init != 0
+            {
+                field.type = requireKnown(body, settle(body, evaluate(body, field.init), field.init), field.init).type
+            }
+
+            if holdsItself(body, field.type)
+            {
+                let token = isSingle ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
+                let name  = program.tokenText(body.unit, token)
+                body.report(.SemaErrStructCircularReference, typeNode, {"value", name}, {"sym", program.typeName(field.type)})
+                field.type = Native.Invalid
+            }
+
+            completeType(program, field.type)
+            if isSingle
+            {
+                field.token = tree.slot(child, 0)
+                field.name  = body.program.nameOf(body.unit, field.token)
+                addField(body, fields, field)
+            }
+            else
+            {
+                for token in tree.listOf(child, 0)
+                {
+                    field.token = token
+                    field.name  = body.program.nameOf(body.unit, token)
+                    addField(body, fields, field)
+                }
+            }
+
+        case .VarDeclList:
+            collectFields(body, tree.listOf(child, 0), fields, isPrivate, isReadOnly)
+
+        case .TopLevelBlock, .AggregateBody:
+            collectFields(body, tree.listOf(child, 0), fields, isPrivate, isReadOnly)
+
+        case .AccessModifier:
+            let inner  = tree.child(child, Slot.AccessModifier.What)
+            let list   = [inner]
+            let access = body.operatorOf(child)
+            let hides  = access == .KwdPrivate or access == .KwdReadOnly and isPrivate
+            let locks  = access == .KwdReadOnly or
+                         tree.node(child).flags & NodeFlag.AccessReadOnly != 0 or
+                         isReadOnly
+            collectFields(body, list, fields, hides, locks)
+
+        default:
+            discard body.unsupported(child, "this struct member")
+        }
+    }
+}
+
+// Writes the default value of a struct in the module data, unless it is made of zeros.
+private func buildDefault(body: *Body, index: u32)
+{
+    let program = body.program
+    let layout  = deref ref program.types.structs[index]
+    let last    = layout.firstField + layout.fieldCount
+    var isZero  = true
+    for i in layout.firstField until last
+    {
+        let field         = deref ref program.types.fields[i]
+        let kind          = program.types.kindOf(field.type)
+        let hasOwnDefault = kind == .Struct and program.types.structOf(field.type).defaultValue != NoValue
+        isZero = isZero and field.init == 0 and not hasOwnDefault and kind != .Array
+    }
+
+    if isZero
+    {
+        return
+    }
+
+    let record = deref program.types.get(layout.type)
+    let offset = program.addData(record.size, record.align)
+    program.types.structs[index].defaultValue = offset < NoValue ? cast(u32, offset) : NoValue
+    for i in layout.firstField until last
+    {
+        let field = deref ref program.types.fields[i]
+        if field.type == Native.Invalid
+        {
+            continue
+        }
+
+        if field.init == 0
+        {
+            writeDefault(body, field.type, offset + field.offset, NoToken)
+            continue
+        }
+
+        let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
+        if not value.isError()
+        {
+            body.storeData(offset + field.offset, value)
+        }
+    }
+}
+
+// Writes the default value of a type in zeroed module data.
+//
+// `token` is the declaration to report when the type has none, or `NoToken` to accept zeros.
+func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
+{
+    let program = body.program
+    let record  = deref program.types.get(type)
+    if record.kind == .Struct or record.kind == .Record
+    {
+        let source = program.types.structOf(type).defaultValue
+        if source != NoValue
+        {
+            program.copyData(offset, source, record.size)
+        }
+
+        return
+    }
+
+    if record.kind == .Array
+    {
+        let kind = program.types.kindOf(record.element)
+        if kind == .Struct or kind == .Array
+        {
+            let size = program.types.sizeOf(record.element)
+            for i in record.count
+            {
+                writeDefault(body, record.element, offset + i * size, token)
+            }
+        }
+
+        return
+    }
+
+    if token != NoToken
+    {
+        discard requireDefault(body, type, token)
+    }
+}
+
+// Reports a variable that needs an initial value because zero is not valid for its type.
+func requireDefault(body: *Body, type: TypeId, token: TokenId)->bool
+{
+    let record = body.typeOf(type)
+    let isView = record.kind == .Slice or record.kind == .String
+    if isView or record.flags & .Maybe or not TypeTable.isAddress(record.kind)
+    {
+        return true
+    }
+
+    body.program.reportToken(body.unit, .SemaErrTypeRequiresInit, token, {"type", body.program.typeName(type)})
+    return false
+}
+
+private func resolveEnum(program: *Program, index: u32)
+{
+    let layout = deref ref program.types.enums[index]
+    if layout.state == .Done or layout.state == .Failed
+    {
+        return
+    }
+
+    let symbol = deref ref program.symbols[layout.symbol]
+    if layout.state == .Running
+    {
+        reportCycle(program, layout.symbol)
+        program.types.enums[index].state = .Failed
+        return
+    }
+
+    program.types.enums[index].state = .Running
+    let tree       = program.treeOf(symbol.unit)
+    let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
+    var body       = Body.forConstants(program, symbol.unit, symbol.parent)
+    var underlying = layout.isFlags ? Native.U32 : Native.S32
+    if typeNode != 0
+    {
+        underlying = resolveType(ref body, typeNode)
+        let kind = program.types.kindOf(underlying)
+        if layout.isFlags and (not TypeTable.isInteger(kind) or TypeTable.isSigned(kind))
+        {
+            program.report(symbol.unit, .SemaErrInvalidEnumFlagsType, typeNode, {"type", program.typeName(underlying)})
+            underlying = Native.U32
+        }
+        else if not TypeTable.isInteger(kind) and
+                not TypeTable.isFloat(kind) and
+                kind != .Bool and
+                kind != .Rune
+        {
+            let isString = kind == .String
+            program.report(symbol.unit,
+                           isString ? .SemaErrNotSupported : .SemaErrInvalidEnumType,
+                           typeNode,
+                           {"type", program.typeName(underlying)},
+                           {"what", "an enum of strings"})
+            underlying = Native.S32
+        }
+    }
+
+    let record = deref program.types.get(underlying)
+    with program.types.records[layout.type]
+    {
+        .element = underlying
+        .size    = record.size
+        .align   = record.align
+    }
+
+    program.types.enums[index].underlying = underlying
+
+    // A value can use the previous ones, so they are published as they are found.
+    let children = tree.childList(tree.child(symbol.node, Slot.EnumDecl.Body), Slot.EnumBody.Children)
+    var members: Array!{EnumMember}
+    var next     = Operand.constant(underlying, layout.isFlags ? 1 : 0)
+    if children.count == 0
+    {
+        program.reportToken(symbol.unit, .SemaErrEmptyEnum, symbol.token)
+    }
+
+    program.types.enums[index].firstMember = cast(u32, program.types.members.count)
+    for child in children
+    {
+        if tree.kindOf(child) != .EnumValue
+        {
+            discard body.unsupported(child, "this enum member")
+            continue
+        }
+
+        let init = tree.child(child, Slot.EnumValue.Init)
+        if init != 0
+        {
+            next = requireKnown(ref body, evaluateInitial(ref body, init, underlying, 0), init)
+        }
+
+        var member = EnumMember{token: tree.node(child).token, bits: next.bits}
+        member.name = body.nameOf(child)
+        for i in program.types.enums[index].firstMember until cast(u32, program.types.members.count)
+        {
+            if program.types.members[i].name == member.name
+            {
+                program.reportToken(symbol.unit, .SemaErrAlreadyDefined, member.token, {"tok", program.names.get(member.name)})
+                break
+            }
+        }
+
+        program.types.members.add(member)
+        program.types.enums[index].memberCount += 1
+        next = nextEnumValue(ref body, next, layout.isFlags, child, underlying)
+    }
+
+    if program.types.enums[index].state == .Running
+    {
+        program.types.enums[index].state = .Done
+    }
+}
+
+// Returns the value of an enum member that states none, from the one before it.
+private func nextEnumValue(body: *Body, value: Operand, isFlags: bool, node: NodeId, type: TypeId)->Operand
+{
+    discard node
+    let kind = body.kindOf(type)
+    if value.isError() or not TypeTable.isInteger(kind)
+    {
+        return Operand.constant(type, 0)
+    }
+
+    if isFlags
+    {
+        return Operand.constant(type, value.bits == 0 ? 1 : canonicalBits(kind, value.bits << #wrap 1))
+    }
+
+    return Operand.constant(type, canonicalBits(kind, value.bits + #wrap 1))
+}
+
+// Resolves the parameters and the return type of a function.
+func resolveSignature(program: *Program, index: u32)
+{
+    let info = deref program.function(index)
+    if info.signatureState != .Waiting
+    {
+        return
+    }
+
+    program.function(index).signatureState = .Running
+    let tree  = program.treeOf(info.unit)
+    let flags = tree.node(info.node).flags
+    var body  = Body.forConstants(program, info.unit, info.container)
+    body.receiver = info.receiver
+    var params: Array!{Parameter}
+    if info.isMethod
+    {
+        let type = receiverType(program, info.receiver, flags & NodeFlag.FuncConst != 0)
+        params.add(Parameter{name: program.names.intern("me"), token: NoToken, type: type, isMe: true})
+    }
+
+    let list = tree.child(info.node, Slot.FunctionDecl.Params)
+    if list != 0
+    {
+        collectParams(ref body, tree.listOf(list, 0), ref params)
+    }
+
+    let resultNode = tree.child(info.node, Slot.FunctionDecl.ReturnType)
+    let isInferred = resultNode == 0 and flags & NodeFlag.FuncShort != 0
+    var result     = Native.Void
+    if resultNode != 0
+    {
+        result = resolveType(ref body, resultNode)
+        completeType(program, result)
+    }
+
+    let first = cast(u32, program.params.count)
+    program.params.add(params.toSlice())
+    let resolved = program.function(index)
+    resolved.firstParam     = first
+    resolved.paramCount     = cast(u32, params.count)
+    resolved.returnType     = isInferred ? Native.Invalid : result
+    resolved.isInferred     = isInferred
+    resolved.signatureState = .Done
+
+    if info.kind == .Host
+    {
+        describeHost(program, index)
+    }
+
+    reportSameSignature(program, index)
+}
+
+private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId
+{
+    // An enum is passed as a value, which nothing can change.
+    if program.types.kindOf(type) == .Enum
+    {
+        return type
+    }
+
+    return program.types.pointerTo(type, isConst ? .Const : .Zero)
+}
+
+private func collectParams(body: *Body, children: [..] const u32, params: *Array!{Parameter})
+{
+    let program    = body.program
+    let tree       = body.tree()
+    var hasDefault = not params.isEmpty() and params.back().init != 0
+    for child in children
+    {
+        var param = Parameter{token: tree.node(child).token}
+        let kind  = tree.kindOf(child)
+        switch kind
+        {
+        case .FunctionParamMe:
+            if body.receiver == Native.Invalid
+            {
+                body.report(.SemaErrTokOutsideImpl, child, {"tok", "me"})
+                continue
+            }
+
+            param.name    = program.names.intern("me")
+            param.isMe    = true
+            param.isConst = tree.node(child).flags & NodeFlag.MeConst != 0
+            param.type    = receiverType(program, body.receiver, param.isConst)
+            params.add(param)
+
+        case .SingleVarDecl, .MultiVarDecl:
+            let typeNode = tree.slot(child, 1)
+            param.init = tree.slot(child, 2)
+            if typeNode != 0
+            {
+                param.type = resolveType(body, typeNode)
+            }
+            else if param.init != 0
+            {
+                param.type = settle(body, evaluate(body, param.init), param.init).type
+            }
+
+            completeType(program, param.type)
+            if param.init != 0
+            {
+                hasDefault = true
+            }
+            else if hasDefault
+            {
+                body.report(.SemaErrParameterDefaultValueNotLast, child)
+            }
+
+            if kind == .SingleVarDecl
+            {
+                param.token = tree.slot(child, 0)
+                param.name  = parameterName(body, param.token)
+                params.add(param)
+                continue
+            }
+
+            for token in tree.listOf(child, 0)
+            {
+                param.token = token
+                param.name  = parameterName(body, token)
+                params.add(param)
+            }
+
+        case .VarDeclList:
+            collectParams(body, tree.listOf(child, 0), params)
+            hasDefault = params.back().init != 0
+
+        default:
+            discard body.unsupported(child, "this parameter")
+        }
+    }
+}
+
+private func parameterName(body: *Body, token: TokenId)->NameId
+{
+    let isUnnamed = body.program.tokenKind(body.unit, token) == .KwdUnnamed
+    return isUnnamed ? 0 : body.program.nameOf(body.unit, token)
+}
+
+// Reports two overloads that take the same types.
+private func reportSameSignature(program: *Program, index: u32)
+{
+    let info = deref program.function(index)
+    if info.symbol == 0
+    {
+        return
+    }
+
+    let symbol = deref ref program.symbols[info.symbol]
+    var other  = program.find(symbol.parent, symbol.name)
+    while other != 0
+    {
+        let known = deref ref program.symbols[other]
+        other = known.next
+        if known.kind != .Function or
+           known.index == index or
+           program.function(known.index).signatureState != .Done
+        {
+            continue
+        }
+
+        let isVisible = known.unit == symbol.unit or not (known.isPrivate or symbol.isPrivate)
+        let left      = program.paramsOf(index)
+        let right     = program.paramsOf(known.index)
+        var isSame    = isVisible and left.count == right.count
+        for i in Math.min(left.count, right.count)
+        {
+            isSame = isSame and left[i].type == right[i].type and left[i].type != Native.Invalid
+        }
+
+        if isSame
+        {
+            program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", program.names.get(symbol.name)})
+            if known.unit == symbol.unit
+            {
+                program.reportToken(known.unit, .SemaNoteOtherDefinition, known.token, {"tok", program.names.get(symbol.name)})
+            }
+
+            return
+        }
+    }
+}
+
+// Gives the module the machine signature of a function of the host.
+private func describeHost(program: *Program, index: u32)
+{
+    let info = deref program.function(index)
+    var host: IrHostFunction
+    var body = Body.forConstants(program, info.unit, info.container)
+    host.name       = program.fullName(info.symbol)
+    host.returnType = returnsInMemory(program, info.returnType) ? IrType.Void : info.returnType == Native.Void ? IrType.Void : body.irType(info.returnType)
+    if returnsInMemory(program, info.returnType)
+    {
+        host.params.add(IrType.I64)
+    }
+
+    for ref param in program.paramsOf(index)
+    {
+        if body.isPair(param.type)
+        {
+            host.params.add(IrType.I64)
+            host.params.add(IrType.I64)
+        }
+        else
+        {
+            host.params.add(body.isAggregate(param.type) ? IrType.I64 : body.irType(param.type))
+        }
+    }
+
+    program.module.hosts[info.target] = #move host
+}
+
+// Returns whether a function writes its result at an address given by the caller.
+func returnsInMemory(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    return TypeTable.isAggregate(kind) or TypeTable.isPair(kind)
+}

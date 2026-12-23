@@ -1,0 +1,1380 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+private func evaluateReference(body: *Body, node, operand: NodeId, expected: TypeId)->Operand
+{
+    let program = body.program
+    let types   = ref program.types
+    let value   = evaluate(body, operand)
+    if value.isError()
+    {
+        return value
+    }
+
+    if value.kind == .Functions
+    {
+        return referFunction(body, value, node, expected)
+    }
+
+    if not value.isValue()
+    {
+        return rejectNonValue(body, value, operand)
+    }
+
+    if value.kind == .Data and body.isAggregate(value.type)
+    {
+        return Operand.data(types.pointerTo(value.type, .Const), value.bits)
+    }
+
+    if value.isKnown() and value.local == 0
+    {
+        return body.reject(.SemaErrTakeAddressConstant, operand)
+    }
+
+    if value.kind != .Place or value.flags & .Temporary
+    {
+        return body.reject(.SemaErrTakeAddressNotLvalue, operand)
+    }
+
+    body.locate(node)
+    let type = types.pointerTo(value.type, value.flags & .Mutable ? .Zero : .Const)
+    return Operand.value(type, body.addressOf(value))
+}
+
+func evaluateUnary(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let program  = body.program
+    let operator = body.operatorOf(node)
+    let operand  = body.tree().child(node, Slot.UnaryExpr.Value)
+    if operator == .KwdRef
+    {
+        return evaluateReference(body, node, operand, expected)
+    }
+
+    if operator == .KwdNot
+    {
+        let value = evaluateValue(body, operand)
+        let truth = conditionOf(body, value, operand)
+        body.locate(node)
+        return truth.isError() ? truth : invert(body, truth)
+    }
+
+    // The lowest number of a signed type only exists with its sign.
+    if operator == .SymMinus and body.tree().kindOf(operand) == .SuffixLiteral
+    {
+        return evaluateSuffix(body, operand, true)
+    }
+
+    let value = evaluateValue(body, operand, expected)
+    if value.isError()
+    {
+        return value
+    }
+
+    let type = value.type
+    let kind = program.types.storageKind(type)
+    let name = program.typeName(type)
+    let word = program.tokenText(body.unit, body.tree().node(node).token)
+    switch operator
+    {
+    case .KwdDeref:
+        let record = body.typeOf(type)
+        if record.kind != .Pointer and record.kind != .BlockPointer or record.element == Native.Void
+        {
+            return body.reject(.SemaErrDerefOperandType, node, {"type", name})
+        }
+
+        if record.flags & .Maybe and not (value.flags & .Checked)
+        {
+            return body.reject(.SemaErrNullableDeref, operand, {"type", name})
+        }
+
+        completeType(program, record.element)
+        return pointedBy(body, value, node)
+
+    case .SymPlus:
+        return TypeTable.isNumeric(kind)
+               ? value
+               : body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+
+    case .SymMinus:
+        if program.types.kindOf(type) == .Enum or not TypeTable.isNumeric(kind) or kind == .Rune
+        {
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+        }
+
+        if TypeTable.isFloat(kind) or kind == .FloatLiteral
+        {
+            if value.kind == .Constant
+            {
+                return Operand.float(type, -value.toFloat())
+            }
+
+            body.locate(node)
+            return Operand.value(type, body.builder.compute(.NegF, body.irType(type), body.scalar(value)))
+        }
+
+        return negate(body, value, node)
+
+    case .SymTilde:
+        let isFlags = body.kindOf(type) == .Enum and program.types.enumOf(type).isFlags
+        if not isFlags and not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+        {
+            return body.reject(.SemaErrUnaryOperandType, node, {"tok", word}, {"type", name})
+        }
+
+        if value.kind == .Constant
+        {
+            var result = Operand.constant(type, kind == .IntegerLiteral ? ~value.bits : canonicalBits(kind, ~value.bits))
+            result.count = kind == .IntegerLiteral ? result.bits >> 63 : 0
+            return result
+        }
+
+        body.locate(node)
+        return Operand.value(type, body.builder.compute(.Not, body.irType(type), body.scalar(value)))
+
+    default:
+        return body.unsupported(node, "this operator")
+    }
+}
+
+private func negate(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    let kind    = body.kindOf(value.type)
+    if kind == .CharacterLiteral or TypeTable.isInteger(kind) and not TypeTable.isSigned(kind)
+    {
+        return body.reject(.SemaErrNegateUnsigned, node, {"type", program.typeName(value.type)})
+    }
+
+    if value.kind == .Constant
+    {
+        let wide = program.wideOf(value).negated()
+        if kind == .IntegerLiteral
+        {
+            return literalOf(wide)
+        }
+
+        return wide.fits(kind)
+               ? Operand.constant(value.type, wide.toBits())
+               : body.reject(.SafetyErrIntegerOverflow, node)
+    }
+
+    body.locate(node)
+    let builder = ref body.builder
+    let type    = body.irType(value.type)
+    let number  = body.scalar(value)
+    if program.safety.overflow
+    {
+        let least = builder.constant(type, 1_u64 << (bitWidth(kind) - 1))
+        builder.trapWhen(builder.compare(.Eq, type, number, least), .Overflow)
+    }
+
+    return Operand.value(value.type, builder.compute(.Neg, type, number))
+}
+
+// Makes an integer constant that still adapts to its context.
+func literalOf(value: WideInteger)->Operand
+{
+    return {kind: .Constant, type: Native.IntegerLiteral, bits: value.toBits(), count: value.isNegative ? 1 : 0}
+}
+
+// ------------------------------------------------------------------------------------------------
+// Arithmetic
+
+// Returns the type two numeric types have in common, or `Invalid` when no type holds both.
+func promote(program: *const Program, left, right: TypeId)->TypeId
+{
+    if left == right
+    {
+        return left
+    }
+
+    let types = ref program.types
+    let a     = types.kindOf(left)
+    let b     = types.kindOf(right)
+    let width = Math.max(bitWidth(a), bitWidth(b))
+    if TypeTable.isFloat(a) or TypeTable.isFloat(b)
+    {
+        return width <= 32 ? Native.F32 : Native.F64
+    }
+
+    let isSigned = TypeTable.isSigned(a)
+    if isSigned == TypeTable.isSigned(b)
+    {
+        return bitWidth(a) >= bitWidth(b) ? left : right
+    }
+
+    // Only a wider signed type holds every value of an unsigned one.
+    let signedWidth   = bitWidth(isSigned ? a : b)
+    let unsignedWidth = bitWidth(isSigned ? b : a)
+    if signedWidth > unsignedWidth
+    {
+        return isSigned ? left : right
+    }
+
+    switch unsignedWidth
+    {
+    case 8:  return Native.S16
+    case 16: return Native.S32
+    case 32: return Native.S64
+    default: return Native.Invalid
+    }
+}
+
+// Gives a constant operand the type its neighbour calls for.
+func settleBeside(body: *Body, value, peer: Operand, node: NodeId)->Operand
+{
+    let kind     = body.kindOf(value.type)
+    let peerKind = body.kindOf(peer.type)
+    if value.kind != .Constant or value.isError() or peer.isError()
+    {
+        return value
+    }
+
+    if TypeTable.isLiteral(kind)
+    {
+        if TypeTable.isLiteral(peerKind)
+        {
+            // Two adaptable constants stay so, in the widest family.
+            if peerKind == .FloatLiteral and kind != .FloatLiteral
+            {
+                let wide = body.program.wideOf(value)
+                return Operand.float(Native.FloatLiteral, wide.isNegative ? -cast(f64, wide.magnitude) : cast(f64, wide.magnitude))
+            }
+
+            var same = value
+            same.type = kind == .IntegerLiteral and peerKind == .CharacterLiteral
+                        ? Native.CharacterLiteral
+                        : value.type
+            return same
+        }
+
+        if kind == .FloatLiteral
+        {
+            if TypeTable.isFloat(peerKind)
+            {
+                return convert(body, value, peer.type, node)
+            }
+
+            // An integer beside it does not make the float wider than it needs to be.
+            return bitWidth(peerKind) > 32 ? convert(body, value, Native.F64, node) : settle(body, value, node)
+        }
+
+        // Against another constant, a literal takes its own default width.
+        let isLoose = peer.kind == .Constant and TypeTable.isInteger(peerKind) and kind == .IntegerLiteral
+        if isLoose and accepts(body.program, value, TypeTable.isSigned(peerKind) ? Native.S32 : Native.U32, {})
+        {
+            return convert(body, value, TypeTable.isSigned(peerKind) ? Native.S32 : Native.U32, node)
+        }
+
+        return isLoose
+               ? settle(body, value, node, not TypeTable.isSigned(peerKind))
+               : convert(body, value, peer.type, node)
+    }
+
+    // A typed constant follows a variable of the other sign when its value allows.
+    let isMixed = TypeTable.isInteger(kind) and
+                  TypeTable.isInteger(peerKind) and
+                  TypeTable.isSigned(kind) != TypeTable.isSigned(peerKind)
+    if isMixed and
+       peer.kind != .Constant and
+       not (value.flags & .Suffixed) and
+       accepts(body.program, value, peer.type, {})
+    {
+        return convert(body, value, peer.type, node)
+    }
+
+    return value
+}
+
+func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let tree      = body.tree()
+    let leftNode  = tree.child(node, Slot.BinaryExpr.Left)
+    let rightNode = tree.child(node, Slot.BinaryExpr.Right)
+    let hint      = body.kindOf(expected) == .Enum ? expected : 0_u32
+    let left      = evaluateValue(body, leftNode, hint)
+    let isEnum    = not left.isError() and body.kindOf(left.type) == .Enum
+    let right     = evaluateValue(body, rightNode, isEnum ? left.type : hint)
+    return applyBinary(body, body.operatorOf(node), tree.node(node).modifiers, left, right, node, leftNode, rightNode)
+}
+
+// Applies an arithmetic or bitwise operator, `=` excluded, to two values.
+func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    let program = body.program
+    if left.isError() or right.isError()
+    {
+        return Operand.error()
+    }
+
+    let leftKind  = body.kindOf(left.type)
+    let rightKind = body.kindOf(right.type)
+    let isBitwise = operator == .SymAmpersand or operator == .SymPipe or operator == .SymCircumflex
+    let isShift   = operator == .SymLowerLower or operator == .SymGreaterGreater
+    if (leftKind == .BlockPointer or leftKind == .Pointer) and (operator == .SymPlus or operator == .SymMinus)
+    {
+        return offsetPointer(body, operator, left, right, node, leftNode, rightNode)
+    }
+
+    if leftKind == .Enum or rightKind == .Enum
+    {
+        if left.type != right.type or not isBitwise
+        {
+            return rejectOperands(body, left, right, node, leftNode, rightNode)
+        }
+
+        if not program.types.enumOf(left.type).isFlags
+        {
+            return body.reject(.SemaErrInvalidOpEnum, node, {"tok", operator.spelling()}, {"type", program.typeName(left.type)})
+        }
+
+        var a = left
+        var b = right
+        a.type = body.typeOf(left.type).element
+        b.type = a.type
+        var result = computeInteger(body, operator, modifiers, a, b, node, rightNode)
+        result.type = result.isError() ? result.type : left.type
+        return result
+    }
+
+    if not TypeTable.isNumeric(leftKind) or not TypeTable.isNumeric(rightKind)
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode)
+    }
+
+    var accepted = NodeModifier.Wrap | NodeModifier.Promote
+    if isShift
+    {
+        accepted = NodeModifier.Wrap
+    }
+    else if isBitwise
+    {
+        accepted = 0
+    }
+    else if operator == .SymSlash or operator == .SymPercent
+    {
+        accepted = NodeModifier.Promote
+    }
+
+    if modifiers & ~accepted != 0
+    {
+        let what = modifiers & NodeModifier.Wrap != 0 ? "#wrap" : modifiers & NodeModifier.Promote != 0 ? "#prom" : "this modifier"
+        return body.reject(.SemaErrModifierUnsupported, node, {"what", what}, {"tok", operator.spelling()})
+    }
+
+    if isShift
+    {
+        return shift(body, operator == .SymLowerLower, modifiers, left, right, node, leftNode, rightNode)
+    }
+
+    var a = settleBeside(body, left, right, leftNode)
+    var b = settleBeside(body, right, a.isError() ? right : a, rightNode)
+    if a.isError() or b.isError()
+    {
+        return Operand.error()
+    }
+
+    if TypeTable.isLiteral(body.kindOf(a.type)) and TypeTable.isLiteral(body.kindOf(b.type))
+    {
+        a = settleBeside(body, a, b, leftNode)
+        return foldLiterals(body, operator, a, b, node, leftNode, rightNode)
+    }
+
+    var type = promote(program, a.type, b.type)
+    if type == Native.Invalid
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode)
+    }
+
+    if modifiers & NodeModifier.Promote != 0 and bitWidth(body.kindOf(type)) < 32
+    {
+        type = TypeTable.isSigned(body.kindOf(type)) ? Native.S32 : Native.U32
+    }
+
+    let isFloat = TypeTable.isFloat(body.kindOf(type))
+    if isFloat and (isBitwise or operator == .SymPercent)
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode)
+    }
+
+    if modifiers & NodeModifier.Wrap != 0 and isFloat
+    {
+        return body.reject(.SemaErrModifierOnlyInteger, node, {"tok", "#wrap"}, {"type", program.typeName(type)})
+    }
+
+    // Both conversions only widen: the common type holds every value of each side.
+    a = convert(body, a, type, leftNode, {role: .Explicit})
+    b = convert(body, b, type, rightNode, {role: .Explicit})
+    if a.isError() or b.isError()
+    {
+        return Operand.error()
+    }
+
+    return isFloat
+           ? computeFloat(body, operator, a, b, node)
+           : computeInteger(body, operator, modifiers, a, b, node, rightNode)
+}
+
+// Reports an operator that does not accept its operands, at the operator itself.
+func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode: NodeId, id: DiagnosticId = .SemaErrBinaryOperandType)->Operand
+{
+    let program   = body.program
+    let token     = body.tree().node(node).token
+    let isLeftBad = not TypeTable.isNumeric(body.kindOf(left.type))
+    let culprit   = isLeftBad ? left : right
+    let first     = program.typeName(left.type)
+    let second    = program.typeName(right.type)
+    program.reportToken(body.unit, id, token, {"tok", program.tokenText(body.unit, token)}, {"left", first}, {"right", second})
+    body.report(.SemaNoteOperandHasType, isLeftBad ? leftNode : rightNode, {"type", program.typeName(culprit.type)})
+    return Operand.error()
+}
+
+private func foldLiterals(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    let program = body.program
+    if body.kindOf(left.type) == .FloatLiteral
+    {
+        switch operator
+        {
+        case .SymPlus, .SymMinus, .SymAsterisk, .SymSlash: return Operand.float(left.type, foldFloat(.F64, operator, left.toFloat(), right.toFloat()))
+        default: return rejectOperands(body, left, right, node, leftNode, rightNode)
+        }
+    }
+
+    var result: WideInteger
+    switch foldInteger(.IntegerLiteral, operator, program.wideOf(left), program.wideOf(right), ref result)
+    {
+    case .DivideByZero: return rejectDivision(body, node, rightNode)
+    case .Overflow:     return body.reject(.SafetyErrIntegerOverflow, node)
+    default:            break
+    }
+
+    if body.kindOf(left.type) == .CharacterLiteral
+    {
+        return result.fits(.U32)
+               ? Operand.constant(Native.CharacterLiteral, result.magnitude)
+               : body.reject(.SafetyErrIntegerOverflow, node)
+    }
+
+    return literalOf(result)
+}
+
+private func rejectDivision(body: *Body, node, rightNode: NodeId)->Operand
+{
+    body.program.reportToken(body.unit, .SafetyErrDivisionZero, body.tree().node(node).token)
+    body.report(.SemaNoteZeroDivisorHere, rightNode)
+    return Operand.error()
+}
+
+private func computeFloat(body: *Body, operator: TokenKind, left, right: Operand, node: NodeId)->Operand
+{
+    let kind = body.kindOf(left.type)
+    if left.kind == .Constant and right.kind == .Constant
+    {
+        let value = foldFloat(kind, operator, left.toFloat(), right.toFloat())
+        return Operand.float(left.type, kind == .F32 ? cast(f64, cast(f32, value)) : value)
+    }
+
+    var op: IrOp
+    switch operator
+    {
+    case .SymPlus:     op = .AddF
+    case .SymMinus:    op = .SubF
+    case .SymAsterisk: op = .MulF
+    default:           op = .DivF
+    }
+
+    body.locate(node)
+    let first  = body.scalar(left)
+    let second = body.scalar(right)
+    return Operand.value(left.type, body.builder.compute(op, body.irType(left.type), first, second))
+}
+
+private func computeInteger(body: *Body, operator: TokenKind, modifiers: u16, left, right: Operand, node, rightNode: NodeId)->Operand
+{
+    let program    = body.program
+    let storage    = body.kindOf(left.type)
+    let kind       = storage == .Rune ? TypeKind.U32 : storage
+    let wraps      = modifiers & NodeModifier.Wrap != 0
+    let isDivision = operator == .SymSlash or operator == .SymPercent
+    if isDivision and right.kind == .Constant and right.bits == 0
+    {
+        return rejectDivision(body, node, rightNode)
+    }
+
+    if left.kind == .Constant and right.kind == .Constant
+    {
+        var result: WideInteger
+        let outcome = foldInteger(kind, operator, program.wideOf(left), program.wideOf(right), ref result)
+        if outcome == .Overflow and not wraps
+        {
+            return body.reject(.SafetyErrIntegerOverflow, node)
+        }
+
+        return Operand.constant(left.type, canonicalBits(kind, result.toBits()))
+    }
+
+    body.locate(node)
+    let builder  = ref body.builder
+    let type     = irTypeOf(kind)
+    let isSigned = TypeTable.isSigned(kind)
+    let a        = body.scalar(left)
+    let b        = body.scalar(right)
+    let checks   = program.safety.overflow and not wraps
+    switch operator
+    {
+    case .SymAmpersand:
+        return Operand.value(left.type, builder.compute(.And, type, a, b))
+
+    case .SymPipe:
+        return Operand.value(left.type, builder.compute(.Or, type, a, b))
+
+    case .SymCircumflex:
+        return Operand.value(left.type, builder.compute(.Xor, type, a, b))
+
+    case .SymSlash, .SymPercent:
+        if program.safety.math and right.kind != .Constant
+        {
+            builder.trapWhen(builder.compare(.Eq, type, b, builder.constant(type, 0)), .DivideByZero)
+        }
+
+        // The minimum value divided by -1 is one past the maximum.
+        let isMinusOne = right.kind == .Constant and
+                         program.wideOf(right).isNegative and
+                         program.wideOf(right).magnitude == 1
+        if isSigned and checks and (right.kind != .Constant or isMinusOne)
+        {
+            let least = builder.compare(.Eq, type, a, builder.constant(type, 1_u64 << (bitWidth(kind) - 1)))
+            let minus = builder.compare(.Eq, type, b, builder.constant(type, Swag.U64.Max))
+            builder.trapWhen(builder.compute(.And, .I8, least, minus), .Overflow)
+        }
+
+        let isQuotient = operator == .SymSlash
+        let op         = isSigned ? (isQuotient ? IrOp.DivS : IrOp.RemS) : isQuotient ? IrOp.DivU : IrOp.RemU
+        return Operand.value(left.type, builder.compute(op, type, a, b))
+
+    case .SymAsterisk:
+        return Operand.value(left.type, multiply(body, kind, a, b, checks))
+
+    default:
+        break
+    }
+
+    let isAdd  = operator == .SymPlus
+    let result = builder.compute(isAdd ? .Add : .Sub, type, a, b)
+    if not checks
+    {
+        return Operand.value(left.type, result)
+    }
+
+    var failed: IrValue
+    if not isSigned
+    {
+        failed = isAdd ? builder.compare(.LtU, type, result, a) : builder.compare(.LtU, type, a, b)
+    }
+    else if right.kind == .Constant
+    {
+        // The result moves the way the sign of the constant tells.
+        let grows = program.isNegative(right) != isAdd
+        failed = grows ? builder.compare(.LtS, type, result, a) : builder.compare(.LtS, type, a, result)
+    }
+    else
+    {
+        // The sign of the result differs from both operands, or from the first one of a difference.
+        let first  = builder.compute(.Xor, type, a, isAdd ? result : b)
+        let second = builder.compute(.Xor, type, isAdd ? b : a, result)
+        let both   = builder.compute(.And, type, first, second)
+        failed = builder.compare(.LtS, type, both, builder.constant(type, 0))
+    }
+
+    builder.trapWhen(failed, .Overflow)
+    return Operand.value(left.type, result)
+}
+
+private func multiply(body: *Body, kind: TypeKind, a, b: IrValue, checks: bool)->IrValue
+{
+    let builder  = ref body.builder
+    let type     = irTypeOf(kind)
+    let isSigned = TypeTable.isSigned(kind)
+    if not checks
+    {
+        return builder.compute(.Mul, type, a, b)
+    }
+
+    if bitWidth(kind) < 64
+    {
+        let left    = resize(body, a, kind, .I64)
+        let right   = resize(body, b, kind, .I64)
+        let product = builder.compute(.Mul, .I64, left, right)
+        let result  = builder.compute(.Truncate, type, product)
+        let back    = resize(body, result, kind, .I64)
+        builder.trapWhen(builder.compare(.Ne, .I64, back, product), .Overflow)
+        return result
+    }
+
+    // Divide back, unless the first factor is zero.
+    let result = builder.compute(.Mul, type, a, b)
+    let check  = builder.addBlock()
+    let after  = builder.addBlock()
+    let zero   = builder.constant(type, 0)
+    builder.branch(builder.compare(.Eq, type, a, zero), after, check)
+    builder.begin(check)
+    if isSigned
+    {
+        // The division itself overflows for the minimum value and -1.
+        let least = builder.compare(.Eq, type, result, builder.constant(type, 1_u64 << 63))
+        let minus = builder.compare(.Eq, type, a, builder.constant(type, Swag.U64.Max))
+        builder.trapWhen(builder.compute(.And, .I8, least, minus), .Overflow)
+    }
+
+    let back = builder.compute(isSigned ? .DivS : .DivU, type, result, a)
+    builder.trapWhen(builder.compare(.Ne, type, back, b), .Overflow)
+    builder.begin(after)
+    return result
+}
+
+private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    let program     = body.program
+    let leftKind    = body.kindOf(left.type)
+    let rightKind   = body.kindOf(right.type)
+    let isCount     = TypeTable.isInteger(rightKind) or rightKind == .IntegerLiteral
+    let isShiftable = TypeTable.isInteger(leftKind) or
+                      leftKind == .IntegerLiteral or
+                      leftKind == .Rune or
+                      leftKind == .CharacterLiteral
+    if not isCount or not isShiftable
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode)
+    }
+
+    let wraps = modifiers & NodeModifier.Wrap != 0
+    var value = left
+    if right.kind != .Constant
+    {
+        value = settle(body, left, leftNode)
+    }
+
+    let kind  = body.kindOf(value.type)
+    let width = bitWidth(kind)
+    if right.kind == .Constant
+    {
+        let amount = program.wideOf(right)
+        if amount.isNegative
+        {
+            body.program.reportToken(body.unit, .SafetyErrNegativeShift, body.tree().node(node).token)
+            body.report(.SemaNoteNegativeShiftAmountHere, rightNode)
+            return Operand.error()
+        }
+
+        if amount.magnitude >= width and not wraps
+        {
+            body.program.reportToken(body.unit, .SafetyErrLargeShift, body.tree().node(node).token)
+            body.report(.SemaNoteLargeShiftAmountHere, rightNode)
+            return Operand.error()
+        }
+
+        if value.kind == .Constant
+        {
+            var bits = 0_u64
+            discard foldShift(kind, isLeft, value.bits, amount.magnitude, false, wraps, ref bits)
+            var result = Operand.constant(value.type, bits)
+            result.count = kind == .IntegerLiteral ? bits >> 63 : 0
+            return result
+        }
+    }
+
+    body.locate(node)
+    let builder = ref body.builder
+    let type    = body.irType(value.type)
+    let number  = body.scalar(value)
+    var amount: IrValue
+    if right.kind == .Constant
+    {
+        amount = builder.constant(type, right.bits % width)
+    }
+    else
+    {
+        // The count is compared in the wider of both types, where a negative one is large.
+        let count = body.scalar(right)
+        let wide  = resize(body, count, rightKind, .I64)
+        let limit = builder.constant(.I64, width)
+        if program.safety.overflow and not wraps
+        {
+            builder.trapWhen(builder.compare(.LeU, .I64, limit, wide), .Overflow)
+        }
+
+        let kept = builder.compute(.And, .I64, wide, builder.constant(.I64, width - 1))
+        amount = type == .I64 ? kept : builder.compute(.Truncate, type, kept)
+    }
+
+    let op = isLeft ? IrOp.Shl : TypeTable.isSigned(kind) ? IrOp.ShrS : IrOp.ShrU
+    return Operand.value(value.type, builder.compute(op, type, number, amount))
+}
+
+private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    let program = body.program
+    let record  = deref body.typeOf(left.type)
+    if record.kind == .Pointer
+    {
+        program.reportToken(body.unit, .SemaErrPointerArithmeticValuePtr, body.tree().node(node).token, {"type", program.typeName(left.type)})
+        body.report(.SemaNotePointerOperandHasType, leftNode, {"type", program.typeName(left.type)})
+        return Operand.error()
+    }
+
+    if record.element == Native.Void
+    {
+        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
+    }
+
+    let builder = ref body.builder
+    let size    = Math.max(body.sizeOf(record.element), 1)
+    let kind    = body.kindOf(right.type)
+    if TypeTable.isAddress(kind) and
+       operator == .SymMinus and
+       body.typeOf(right.type).element == record.element
+    {
+        body.locate(node)
+        let distance = builder.compute(.Sub, .I64, body.scalar(left), body.scalar(right))
+        return Operand.value(Native.S64, size == 1 ? distance : builder.compute(.DivS, .I64, distance, builder.constant(.I64, size)))
+    }
+
+    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode)
+    }
+
+    if body.isConstant
+    {
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
+    body.locate(node)
+    let base = body.scalar(left)
+    var step: IrValue
+    if right.kind == .Constant
+    {
+        step = builder.constant(.I64, right.bits * #wrap size)
+    }
+    else
+    {
+        let count = resize(body, body.scalar(right), kind, .I64)
+        step = size == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, size))
+    }
+
+    return Operand.value(left.type, builder.compute(operator == .SymPlus ? .Add : .Sub, .I64, base, step))
+}
+
+// ------------------------------------------------------------------------------------------------
+// Comparisons
+
+func evaluateRelational(body: *Body, node: NodeId)->Operand
+{
+    let tree      = body.tree()
+    let leftNode  = tree.child(node, Slot.RelationalExpr.Left)
+    let rightNode = tree.child(node, Slot.RelationalExpr.Right)
+
+    // A side without a type of its own takes it from the other one.
+    if tree.kindOf(leftNode) == .AutoMemberAccessExpr
+    {
+        let mark = body.builder.mark()
+        let peer = evaluate(body, rightNode)
+        body.builder.rewind(mark)
+        let left = evaluate(body, leftNode, peer.isError() ? 0 : peer.type)
+        return compareValues(body, body.operatorOf(node), left, evaluate(body, rightNode, left.type), node, leftNode, rightNode)
+    }
+
+    let left = evaluate(body, leftNode)
+    if left.isError() and tree.kindOf(rightNode) == .AutoMemberAccessExpr
+    {
+        return left
+    }
+
+    let right = evaluate(body, rightNode, left.isValue() ? left.type : 0)
+    return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
+}
+
+// Compares two values with a relational operator.
+func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    if left.isError() or right.isError()
+    {
+        return Operand.error()
+    }
+
+    let program    = body.program
+    let isEquality = operator == .SymEqualEqual or operator == .SymBangEqual
+    let isSame     = operator == .SymEqualEqual
+    if left.kind == .Type and right.kind == .Type and isEquality
+    {
+        return Operand.boolean((left.type == right.type) == isSame)
+    }
+
+    if not left.isValue()
+    {
+        return rejectNonValue(body, left, leftNode)
+    }
+
+    if not right.isValue()
+    {
+        return rejectNonValue(body, right, rightNode)
+    }
+
+    let leftKind  = body.kindOf(left.type)
+    let rightKind = body.kindOf(right.type)
+    if leftKind == .Null or rightKind == .Null
+    {
+        let value = leftKind == .Null ? right : left
+        if not isEquality or not program.types.allowsNull(value.type)
+        {
+            return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
+        }
+
+        if body.kindOf(value.type) == .Null
+        {
+            return Operand.boolean(isSame)
+        }
+
+        body.locate(node)
+        let present = testNonZero(body, value)
+        return isSame ? invert(body, present) : present
+    }
+
+    if TypeTable.isNumeric(leftKind) and TypeTable.isNumeric(rightKind)
+    {
+        return compareNumbers(body, operator, left, right, node, leftNode, rightNode)
+    }
+
+    if leftKind == .Enum and left.type == right.type
+    {
+        var a = left
+        var b = right
+        a.type = body.typeOf(left.type).element
+        b.type = a.type
+        return compareNumbers(body, operator, a, b, node, leftNode, rightNode)
+    }
+
+    if not isEquality and not (TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind))
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
+    }
+
+    if TypeTable.isAddress(leftKind) and TypeTable.isAddress(rightKind)
+    {
+        let isAlike = body.typeOf(left.type).element == body.typeOf(right.type).element
+        if not isAlike and
+           not accepts(program, left, right.type, {}) and
+           not accepts(program, right, left.type, {})
+        {
+            return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
+        }
+
+        body.locate(node)
+        let first   = body.scalar(left)
+        let second  = body.scalar(right)
+        let swaps   = operator == .SymGreater or operator == .SymGreaterEqual
+        let compare = isEquality ? isSame ? IrOp.Eq : IrOp.Ne : operator == .SymLess or
+                                                                operator == .SymGreater ? IrOp.LtU : IrOp.LeU
+        return Operand.value(Native.Bool, body.builder.compare(compare, .I64, swaps ? second : first, swaps ? first : second))
+    }
+
+    let isAlike = left.type == right.type or canCompareContent(body, left.type, right.type)
+    if not isAlike or not isComparable(body, left.type)
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
+    }
+
+    if leftKind == .String and left.kind == .Data and right.kind == .Data
+    {
+        return Operand.boolean((program.textOf(left) == program.textOf(right)) == isSame)
+    }
+
+    if leftKind == .Bool and left.kind == .Constant and right.kind == .Constant
+    {
+        return Operand.boolean((left.bits == right.bits) == isSame)
+    }
+
+    if body.isConstant
+    {
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
+    body.locate(node)
+    let equal = Operand.value(Native.Bool, equalValues(body, left, right))
+    return isSame ? equal : invert(body, equal)
+}
+
+// Returns whether two types only differ by qualifiers that do not change their content.
+private func canCompareContent(body: *Body, left, right: TypeId)->bool
+{
+    let a = body.typeOf(left)
+    let b = body.typeOf(right)
+    return a.kind == b.kind and
+           a.element == b.element and
+           a.count == b.count and
+           (TypeTable.isPair(a.kind) or a.kind == .Array)
+}
+
+private func compareNumbers(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    let program = body.program
+    var a       = settleBeside(body, left, right, leftNode)
+    var b       = settleBeside(body, right, a.isError() ? right : a, rightNode)
+    if a.isError() or b.isError()
+    {
+        return Operand.error()
+    }
+
+    let isBare = TypeTable.isLiteral(body.kindOf(a.type)) and TypeTable.isLiteral(body.kindOf(b.type))
+    if isBare
+    {
+        a = settleBeside(body, a, b, leftNode)
+    }
+    else
+    {
+        let type = body.kindOf(a.type) == .Bool ? Native.Bool : promote(program, a.type, b.type)
+        if type == Native.Invalid
+        {
+            return rejectOperands(body, left, right, node, leftNode, rightNode)
+        }
+
+        a = convert(body, a, type, leftNode, {role: .Explicit})
+        b = convert(body, b, type, rightNode, {role: .Explicit})
+    }
+
+    let kind    = body.kindOf(a.type)
+    let isFloat = TypeTable.isFloat(kind) or kind == .FloatLiteral
+    if a.kind == .Constant and b.kind == .Constant
+    {
+        var order = 0
+        if isFloat
+        {
+            let x = a.toFloat()
+            let y = b.toFloat()
+            order = x < y ? -1 : x > y ? 1 : x == y ? 0 : 2
+        }
+        else
+        {
+            let x       = program.wideOf(a)
+            let y       = program.wideOf(b)
+            let isBelow = x.isNegative != y.isNegative
+                          ? x.isNegative
+                          : (x.magnitude < y.magnitude) != x.isNegative
+            order = x.toBits() == y.toBits() and x.isNegative == y.isNegative ? 0 : isBelow ? -1 : 1
+        }
+
+        return foldOrder(operator, order)
+    }
+
+    body.locate(node)
+    let builder  = ref body.builder
+    let type     = body.irType(a.type)
+    let first    = body.scalar(a)
+    let second   = body.scalar(b)
+    let isSigned = TypeTable.isSigned(kind)
+    let below    = isFloat ? IrOp.LtF : isSigned ? IrOp.LtS : IrOp.LtU
+    let atMost   = isFloat ? IrOp.LeF : isSigned ? IrOp.LeS : IrOp.LeU
+    switch operator
+    {
+    case .SymEqualEqual:
+        return Operand.value(Native.Bool, builder.compare(isFloat ? .EqF : .Eq, type, first, second))
+
+    case .SymBangEqual:
+        return Operand.value(Native.Bool, builder.compare(isFloat ? .NeF : .Ne, type, first, second))
+
+    case .SymLess:
+        return Operand.value(Native.Bool, builder.compare(below, type, first, second))
+
+    case .SymLessEqual:
+        return Operand.value(Native.Bool, builder.compare(atMost, type, first, second))
+
+    case .SymGreater:
+        return Operand.value(Native.Bool, builder.compare(below, type, second, first))
+
+    case .SymGreaterEqual:
+        return Operand.value(Native.Bool, builder.compare(atMost, type, second, first))
+
+    default:
+        let isMore = resize(body, builder.compare(below, type, second, first), .Bool, .I32)
+        let isLess = resize(body, builder.compare(below, type, first, second), .Bool, .I32)
+        return Operand.value(Native.S32, builder.compute(.Sub, .I32, isMore, isLess))
+    }
+}
+
+// Returns the result of a comparison from the order of its operands: -1, 0, 1, or 2 without any.
+private func foldOrder(operator: TokenKind, order: s32)->Operand
+{
+    switch operator
+    {
+    case .SymEqualEqual:   return Operand.boolean(order == 0)
+    case .SymBangEqual:    return Operand.boolean(order != 0)
+    case .SymLess:         return Operand.boolean(order == -1)
+    case .SymLessEqual:    return Operand.boolean(order <= 0)
+    case .SymGreater:      return Operand.boolean(order == 1)
+    case .SymGreaterEqual: return Operand.boolean(order == 0 or order == 1)
+    default:               return Operand.constant(Native.S32, canonicalBits(.S32, cast #bit (u32, order == 2 ? 0 : order)))
+    }
+}
+
+// Returns whether the values of a type can be compared by content.
+private func isComparable(body: *Body, type: TypeId)->bool
+{
+    let record = deref body.typeOf(type)
+    switch record.kind
+    {
+    case .Slice, .Array:
+        return isComparable(body, record.element)
+
+    case .Struct, .Record:
+        completeType(body.program, type)
+        let layout = deref body.program.types.structOf(type)
+        for i in layout.fieldCount
+        {
+            if not isComparable(body, body.program.types.fields[layout.firstField + i].type)
+            {
+                return false
+            }
+        }
+
+        return true
+
+    case .Invalid, .Void:
+        return false
+
+    default:
+        return true
+    }
+}
+
+// Returns whether two equal values of a type always have the same bytes.
+private func isBitwise(body: *Body, type: TypeId)->bool
+{
+    let record = body.typeOf(type)
+    let kind   = body.program.types.storageKind(type)
+    return record.kind == .Array
+           ? isBitwise(body, record.element)
+           : TypeTable.isInteger(kind) or kind == .Bool or kind == .Rune or TypeTable.isAddress(kind)
+}
+
+// Returns a register that tells whether two values of the same comparable type are equal.
+private func equalValues(body: *Body, left, right: Operand)->IrValue
+{
+    let builder = ref body.builder
+    let program = body.program
+    let record  = deref body.typeOf(left.type)
+    switch record.kind
+    {
+    case .String, .Slice:
+        let a      = body.pair(left)
+        let b      = body.pair(right)
+        let result = builder.newValue(.I8)
+        let same   = builder.addBlock()
+        let after  = builder.addBlock()
+        builder.copyTo(result, builder.constant(.I8, 0))
+        builder.branch(builder.compare(.Eq, .I64, a.second, b.second), same, after)
+        builder.begin(same)
+        let element = record.kind == .String ? Native.U8 : record.element
+        builder.copyTo(result, equalElements(body, element, a.first, b.first, a.second))
+        builder.begin(after)
+        return result
+
+    case .Array:
+        let count = builder.constant(.I64, record.count)
+        return equalElements(body, record.element, body.addressOf(left), body.addressOf(right), count)
+
+    case .Struct, .Record:
+        let a      = body.placeOf(left)
+        let b      = body.placeOf(right)
+        let layout = deref program.types.structOf(left.type)
+        var result = builder.constant(.I8, 1)
+        for i in layout.fieldCount
+        {
+            let field = deref ref program.types.fields[layout.firstField + i]
+            let equal = equalValues(body, placeOfField(body, a, ref field), placeOfField(body, b, ref field))
+            result = builder.compute(.And, .I8, result, equal)
+        }
+
+        return result
+
+    default:
+        let type    = body.irType(left.type)
+        let isFloat = type == .F32 or type == .F64
+        let first   = body.scalar(left)
+        return builder.compare(isFloat ? .EqF : .Eq, type, first, body.scalar(right))
+    }
+}
+
+// Compares `count` elements one by one, or byte by byte when that is the same.
+private func equalElements(body: *Body, element: TypeId, left, right, count: IrValue)->IrValue
+{
+    let builder = ref body.builder
+    let isBytes = isBitwise(body, element)
+    let size    = isBytes ? 1_u64 : Math.max(body.sizeOf(element), 1)
+    let factor  = isBytes ? body.sizeOf(element) : size
+    let type    = isBytes ? Native.U8 : element
+    let total   = factor == 1 ? count : builder.compute(.Mul, .I64, count, builder.constant(.I64, factor))
+    let offset  = builder.newValue(.I64)
+    let result  = builder.newValue(.I8)
+    let test    = builder.addBlock()
+    let next    = builder.addBlock()
+    let step    = builder.addBlock()
+    let after   = builder.addBlock()
+    builder.copyTo(offset, builder.constant(.I64, 0))
+    builder.copyTo(result, builder.constant(.I8, 1))
+    builder.begin(test)
+    builder.branch(builder.compare(.LtU, .I64, offset, total), next, after)
+    builder.begin(next)
+    let a = Operand.place(type, builder.compute(.Add, .I64, left, offset))
+    let b = Operand.place(type, builder.compute(.Add, .I64, right, offset))
+    builder.copyTo(result, equalValues(body, a, b))
+    builder.branch(result, step, after)
+    builder.begin(step)
+    builder.copyTo(offset, builder.compute(.Add, .I64, offset, builder.constant(.I64, size)))
+    builder.jump(test)
+    builder.begin(after)
+    return result
+}
+
+// ------------------------------------------------------------------------------------------------
+// Conditions
+
+// Returns a value as the `bool` a condition tests.
+func conditionOf(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    if value.isError()
+    {
+        return value
+    }
+
+    let kind = body.kindOf(value.type)
+    let name = program.typeName(value.type)
+    if kind == .Bool
+    {
+        return value
+    }
+
+    let isPointer = TypeTable.isAddress(kind)
+    if (isPointer or TypeTable.isPair(kind)) and not program.types.allowsNull(value.type)
+    {
+        if isPointer
+        {
+            return body.reject(.SemaErrBoolTestNotNullable, node, {"type", name})
+        }
+
+        return body.reject(.SemaErrBoolTestNotNullableEmptiness, node, {"type", name}, {"a-type-fam", kind == .String ? "a string" : "a slice"})
+    }
+
+    let isFlags = kind == .Enum and program.types.enumOf(value.type).isFlags
+    if isPointer or TypeTable.isPair(kind) or isFlags or TypeTable.isNumeric(kind)
+    {
+        body.locate(node)
+        var stored = value
+        stored.type = isFlags ? body.typeOf(value.type).element : value.type
+        return kind == .FloatLiteral ? Operand.boolean(value.toFloat() != 0) : testNonZero(body, stored)
+    }
+
+    return body.reject(.SemaErrCannotCast, node, {"type", name}, {"requested-type", "bool"})
+}
+
+func evaluateLogical(body: *Body, node: NodeId)->Operand
+{
+    let builder = ref body.builder
+    let yes     = builder.addBlock()
+    let no      = builder.addBlock()
+    let after   = builder.addBlock()
+    let facts   = saveFacts(body)
+    let known   = lowerCondition(body, node, yes, no)
+    restoreFacts(body, facts)
+    if known.isError() or known.isKnown()
+    {
+        let isTrue = known.isKnown() and known.bits != 0
+        builder.begin(isTrue ? no : yes)
+        if known.isError()
+        {
+            builder.jump(after)
+        }
+
+        builder.begin(isTrue ? yes : no)
+        builder.begin(after)
+        return known
+    }
+
+    let result = builder.newValue(.I8)
+    builder.begin(yes)
+    builder.copyTo(result, builder.constant(.I8, 1))
+    builder.jump(after)
+    builder.begin(no)
+    builder.copyTo(result, builder.constant(.I8, 0))
+    builder.begin(after)
+    return Operand.value(Native.Bool, result)
+}
+
+// Writes a condition as jumps to `yes` or to `no`, and returns its value when it is constant.
+//
+// The code after it belongs to neither block: the caller begins both. When the condition is
+// constant, only the chosen one is reached.
+func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
+{
+    let tree    = body.tree()
+    let builder = ref body.builder
+    let kind    = tree.kindOf(node)
+    if kind == .ParenExpr
+    {
+        return lowerCondition(body, tree.slot(node, 0), yes, no)
+    }
+
+    if kind == .UnaryExpr and body.operatorOf(node) == .KwdNot
+    {
+        let inner = lowerCondition(body, tree.slot(node, 0), no, yes)
+        return inner.isKnown() ? Operand.boolean(inner.bits == 0) : inner
+    }
+
+    if kind == .LogicalExpr
+    {
+        let isAnd    = body.operatorOf(node) == .KwdAnd
+        let leftNode = tree.child(node, Slot.LogicalExpr.Left)
+        let next     = builder.addBlock()
+        let left     = isAnd
+                       ? lowerCondition(body, leftNode, next, no)
+                       : lowerCondition(body, leftNode, yes, next)
+        let facts = saveFacts(body)
+        builder.begin(next)
+        applyFacts(body, leftNode, isAnd)
+        let right = lowerCondition(body, tree.child(node, Slot.LogicalExpr.Right), yes, no)
+        restoreFacts(body, facts)
+        if left.isError() or right.isError()
+        {
+            return Operand.error()
+        }
+
+        // A constant that decides alone hides the other side, which was still checked.
+        if left.isKnown()
+        {
+            return (left.bits != 0) == isAnd ? right : left
+        }
+
+        return Operand.value(Native.Bool, NoValue)
+    }
+
+    let value = conditionOf(body, evaluateValue(body, node), node)
+    if value.isKnown()
+    {
+        builder.jump(value.bits != 0 ? yes : no)
+        return value
+    }
+
+    body.locate(node)
+    builder.branch(body.scalar(value), yes, no)
+    return value
+}
+
+// ------------------------------------------------------------------------------------------------
+// What is known not to be null
+
+// Returns the variables proven not to be null at the current position.
+func saveFacts(body: *Body)->Array!{u32}
+{
+    return body.checked
+}
+
+// Goes back to what was known when `facts` were saved.
+func restoreFacts(body: *Body, facts: *const Array!{u32})
+{
+    if body.checked.count != 0 or facts.count != 0
+    {
+        body.checked = deref facts
+    }
+}
+
+// Keeps only what is also in `facts`, where two paths meet.
+func mergeFacts(body: *Body, facts: *const Array!{u32})
+{
+    var i = body.checked.count
+    while i != 0
+    {
+        i -= 1
+        if not facts.contains(body.checked[i])
+        {
+            body.checked.removeAt(i)
+        }
+    }
+}
+
+// Forgets what was known about a variable that receives a new value.
+func forgetFact(body: *Body, local: u32)
+{
+    for i in body.checked.count
+    {
+        if body.checked[i] == local
+        {
+            body.checked.removeAt(i)
+            break
+        }
+    }
+}
+
+// Adds what the outcome of a condition proves.
+func applyFacts(body: *Body, node: NodeId, isTrue: bool)
+{
+    let tree = body.tree()
+    switch tree.kindOf(node)
+    {
+    case .ParenExpr:
+        applyFacts(body, tree.slot(node, 0), isTrue)
+
+    case .UnaryExpr:
+        if body.operatorOf(node) == .KwdNot
+        {
+            applyFacts(body, tree.slot(node, 0), not isTrue)
+        }
+
+    case .LogicalExpr:
+        if (body.operatorOf(node) == .KwdAnd) == isTrue
+        {
+            applyFacts(body, tree.slot(node, 0), isTrue)
+            applyFacts(body, tree.slot(node, 1), isTrue)
+        }
+
+    case .RelationalExpr:
+        let operator = body.operatorOf(node)
+        let left     = tree.slot(node, 0)
+        let right    = tree.slot(node, 1)
+        let isLeft   = tree.kindOf(right) == .NullLiteral
+        if (isLeft or tree.kindOf(left) == .NullLiteral) and
+           operator == (isTrue ? TokenKind.SymBangEqual : TokenKind.SymEqualEqual)
+        {
+            addFact(body, isLeft ? left : right)
+        }
+
+    case .Identifier:
+        if isTrue
+        {
+            addFact(body, node)
+        }
+
+    default:
+        break
+    }
+}
+
+private func addFact(body: *Body, node: NodeId)
+{
+    if body.tree().kindOf(node) != .Identifier
+    {
+        return
+    }
+
+    let local = body.findLocal(body.nameOf(node))
+    if local != 0 and
+       body.program.types.allowsNull(body.locals[local - 1].value.type) and
+       not body.checked.contains(local)
+    {
+        body.checked.add(local)
+    }
+}

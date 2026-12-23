@@ -355,7 +355,8 @@ private impl SyntaxParser
 
         if details.counted
         {
-            what   = Format.toString("%% %", details.atLeast ? "at least " : "", details.needed, details.needed == 1 ? "argument" : "arguments")
+            let form = details.atLeast ? "at least % %" : "% %"
+            what   = Format.toString(form, details.needed, details.needed == 1 ? "argument" : "arguments")
             count  = Format.toString("%", details.needed)
             actual = Format.toString("%", details.actual)
             list.add({"what", what})

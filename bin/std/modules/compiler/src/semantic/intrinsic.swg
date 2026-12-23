@@ -1,0 +1,566 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Checks a call written `Swag.name(...)` and writes the code it stands for.
+func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let tree   = body.tree()
+    let isWide = tree.kindOf(node) == .IntrinsicCallExpr
+    let list   = isWide
+                 ? tree.childList(node, Slot.IntrinsicCallExpr.Arguments)
+                 : tree.childList(node, Slot.IntrinsicCall.Arguments)
+    let kind     = IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token))
+    let isJudged = kind == .Assert or kind == .Require
+    body.destination = {}
+    if isJudged
+    {
+        return lowerAssert(body, node, list, kind == .Require)
+    }
+
+    if kind == .Print
+    {
+        // Every value is computed before the first one is printed.
+        var printed: Array!{Operand}
+        for child in list
+        {
+            printed.add(body.detach(settle(body, evaluateValue(body, child), child)))
+        }
+
+        for child, i in list
+        {
+            lowerPrint(body, child, printed[i])
+        }
+
+        return Operand.nothing()
+    }
+
+    var values: Array!{Operand}
+    var isWrong = false
+    for child in list
+    {
+        if tree.kindOf(child) == .NamedArgument
+        {
+            return body.unsupported(child, "a named argument here")
+        }
+
+        values.add(body.detach(evaluateValue(body, child, expected)))
+        isWrong = isWrong or values.back().isError()
+    }
+
+    if isWrong
+    {
+        return Operand.error()
+    }
+
+    body.locate(node)
+    switch kind
+    {
+    case .Min, .Max: return lowerExtreme(body, node, list, values[0], values[1], kind == .Max)
+    case .Abs:       return lowerAbs(body, node, values[0])
+
+    case .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos,
+         .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd:
+        return lowerMath(body, kind, node, list, ref values)
+
+    case .MakeSlice, .MakeString:   return lowerView(body, kind, node, list, ref values)
+    case .MemCpy, .MemSet, .MemCmp: return lowerMemory(body, kind, node, list, ref values)
+    case .Rol, .Ror, .CountOnes, .TrailingZeros, .LeadingZeros, .ByteSwap: return lowerBits(body, kind, node, list, ref values)
+    default: return body.unsupported(node, "this intrinsic")
+    }
+}
+
+private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
+{
+    let builder = ref body.builder
+    let isKept  = isRequired or body.program.safety.asserts
+    let mark    = builder.mark()
+    let passed  = builder.addBlock()
+    let failed  = builder.addBlock()
+    if list.count > 1
+    {
+        let message = evaluateValue(body, list[1], Native.String)
+        discard convert(body, message, Native.String, list[1])
+    }
+
+    if list.count != 0
+    {
+        discard lowerCondition(body, list[0], passed, failed)
+        if not isKept
+        {
+            // The condition is checked, and does not run.
+            builder.rewind(mark)
+            return Operand.nothing()
+        }
+    }
+
+    beginAfter(builder, failed)
+    body.locate(node)
+    if not builder.isDead
+    {
+        builder.trap(.Assert)
+    }
+
+    beginAfter(builder, passed)
+    if list.count != 0
+    {
+        applyFacts(body, list[0], true)
+    }
+
+    return Operand.nothing()
+}
+
+// ------------------------------------------------------------------------------------------------
+// Printing
+
+// Calls one of the native functions of the engine.
+private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, params: [..] const IrType, arguments: [..] const IrValue)->IrValue
+{
+    let program = body.program
+    if program.runtimeHosts[call] == 0
+    {
+        var host: IrHostFunction
+        host.name       = Format.toString("Swag.%", unwrap #typeof(RuntimeCall).values[cast(u8, call)].name)
+        host.returnType = returnType
+        host.params.add(params)
+        program.module.hosts.add(#move host)
+        program.runtimeHosts[call] = cast(u32, program.module.hosts.count)
+    }
+
+    return body.builder.call(.CallHost, returnType, program.runtimeHosts[call] - 1, arguments)
+}
+
+private func lowerPrint(body: *Body, node: NodeId, value: Operand)
+{
+    let builder = ref body.builder
+    if value.isError()
+    {
+        return
+    }
+
+    body.locate(node)
+    if body.program.types.kindOf(value.type) == .Enum
+    {
+        discard body.unsupported(node, "printing the name of an enum value")
+        return
+    }
+
+    let kind    = body.program.types.storageKind(value.type)
+    let context = builder.constant(.I64, body.program.context)
+    if kind == .String
+    {
+        let parts = body.pair(value)
+        let print = builder.addBlock()
+        let after = builder.addBlock()
+        let zero  = builder.constant(.I64, 0)
+        builder.branch(builder.compare(.Eq, .I64, parts.second, zero), after, print)
+        builder.begin(print)
+
+        // Reading both ends stops on an address the program cannot use, before the host uses it.
+        let last  = builder.compute(.Add, .I64, parts.first, parts.second)
+        let start = builder.load(.I8, parts.first)
+        let end   = builder.load(.I8, last, Swag.U64.Max)
+        let proof = builder.compute(.Or, .I8, start, end)
+        discard callRuntime(body, .PrintText, .Void, [.I64, .I64, .I64, .I8], [context, parts.first, parts.second, proof])
+        builder.begin(after)
+        return
+    }
+
+    if kind == .Bool
+    {
+        discard callRuntime(body, .PrintBool, .Void, [.I64, .I8], [context, body.scalar(value)])
+        return
+    }
+
+    if TypeTable.isFloat(kind)
+    {
+        let number = body.scalar(value)
+        let wide   = kind == .F64 ? number : builder.compute(.FloatToFloat, .F64, number)
+        discard callRuntime(body, .PrintFloat, .Void, [.I64, .F64], [context, wide])
+        return
+    }
+
+    if TypeTable.isInteger(kind) or kind == .Rune
+    {
+        let isSigned = TypeTable.isSigned(kind)
+        let wide     = resize(body, body.scalar(value), kind == .Rune ? .U32 : kind, .I64)
+        discard callRuntime(body, isSigned ? .PrintSigned : .PrintUnsigned, .Void, [.I64, .I64], [context, wide])
+        return
+    }
+
+    if TypeTable.isAddress(kind)
+    {
+        discard callRuntime(body, .PrintAddress, .Void, [.I64, .I64], [context, body.scalar(value)])
+        return
+    }
+
+    discard body.unsupported(node, "printing this type")
+}
+
+// ------------------------------------------------------------------------------------------------
+// Numbers
+
+private func lowerExtreme(body: *Body, node: NodeId, list: [..] const u32, left, right: Operand, isMax: bool)->Operand
+{
+    let program = body.program
+    var a       = settle(body, settleBeside(body, left, right, list[0]), list[0])
+    var b       = settle(body, settleBeside(body, right, a, list[1]), list[1])
+    if a.isError() or b.isError()
+    {
+        return Operand.error()
+    }
+
+    let isNumeric = TypeTable.isNumeric(body.kindOf(a.type)) and TypeTable.isNumeric(body.kindOf(b.type))
+    let type      = isNumeric ? promote(program, a.type, b.type) : Native.Invalid
+    if type == Native.Invalid
+    {
+        return rejectOperands(body, left, right, node, list[0], list[1])
+    }
+
+    a = convert(body, a, type, list[0], {role: .Explicit})
+    b = convert(body, b, type, list[1], {role: .Explicit})
+    let order = compareValues(body, .SymLess, a, b, node, list[0], list[1])
+    if order.isError()
+    {
+        return order
+    }
+
+    if order.isKnown()
+    {
+        return (order.bits != 0) == isMax ? b : a
+    }
+
+    let builder = ref body.builder
+    let first   = body.scalar(isMax ? b : a)
+    let second  = body.scalar(isMax ? a : b)
+    return Operand.value(type, builder.compute(.Select, body.irType(type), first, second, order.first))
+}
+
+private func lowerAbs(body: *Body, node: NodeId, value: Operand)->Operand
+{
+    let builder = ref body.builder
+    let number  = settle(body, value, node)
+    let kind    = body.kindOf(number.type)
+    let isFloat = TypeTable.isFloat(kind)
+    if not isFloat and not TypeTable.isInteger(kind)
+    {
+        return rejectArgument(body, number, node)
+    }
+
+    if number.kind == .Constant
+    {
+        if isFloat
+        {
+            return Operand.float(number.type, Math.abs(number.toFloat()))
+        }
+
+        var wide = body.program.wideOf(number)
+        wide.isNegative = false
+        return wide.fits(kind)
+               ? Operand.constant(number.type, wide.toBits())
+               : body.reject(.SafetyErrIntegerOverflow, node)
+    }
+
+    let type = body.irType(number.type)
+    let bits = body.scalar(number)
+    if isFloat
+    {
+        let integer = type == .F32 ? IrType.I32 : IrType.I64
+        let mask    = builder.constant(integer, type == .F32 ? 0x7FFF_FFFF : Swag.U64.Max >> 1)
+        let raw     = builder.compute(.And, integer, builder.compute(.BitCast, integer, bits), mask)
+        return Operand.value(number.type, builder.compute(.BitCast, type, raw))
+    }
+
+    if not TypeTable.isSigned(kind)
+    {
+        return number
+    }
+
+    if body.program.safety.overflow
+    {
+        let least = builder.constant(type, 1_u64 << (bitWidth(kind) - 1))
+        builder.trapWhen(builder.compare(.Eq, type, bits, least), .Overflow)
+    }
+
+    let isBelow = builder.compare(.LtS, type, bits, builder.constant(type, 0))
+    return Operand.value(number.type, builder.compute(.Select, type, builder.compute(.Neg, type, bits), bits, isBelow))
+}
+
+private func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let name = body.program.tokenText(body.unit, body.tree().node(node).token)
+    body.report(.SemaErrNoOverloadMatch, node, {"sym", Format.toString("Swag.%", name)})
+    body.report(.SemaNoteOperandHasType, node, {"type", body.program.typeName(value.type)})
+    return Operand.error()
+}
+
+private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let program = body.program
+    let builder = ref body.builder
+    var type    = Native.Invalid
+    for i in values.count
+    {
+        let item = values[i]
+        if TypeTable.isFloat(body.kindOf(item.type)) and (type == Native.Invalid or item.type == Native.F64)
+        {
+            type = item.type
+        }
+    }
+
+    if type == Native.Invalid
+    {
+        // Both the 32-bit and the 64-bit forms accept a constant or an integer.
+        let name = Format.toString("Swag.%", program.tokenText(body.unit, body.tree().node(node).token))
+        return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", name})
+    }
+
+    var registers: Array!{IrValue}
+    let machine = body.irType(type)
+    for i in values.count
+    {
+        let value = convert(body, values[i], type, list[i], {role: .Argument, index: cast(u32, i + 1)})
+        if value.isError()
+        {
+            return value
+        }
+
+        registers.add(body.scalar(value))
+    }
+
+    if kind == .Sqrt
+    {
+        return Operand.value(type, builder.compute(.SqrtF, machine, registers[0]))
+    }
+
+    if kind == .MulAdd
+    {
+        let product = builder.compute(.MulF, machine, registers[0], registers[1])
+        return Operand.value(type, builder.compute(.AddF, machine, product, registers[2]))
+    }
+
+    var call: RuntimeCall
+    switch kind
+    {
+    case .Floor: call = .Floor
+    case .Ceil:  call = .Ceil
+    case .Round: call = .Round
+    case .Trunc: call = .Trunc
+    case .Pow:   call = .Pow
+    case .Sin:   call = .Sin
+    case .Cos:   call = .Cos
+    case .Tan:   call = .Tan
+    case .ASin:  call = .ASin
+    case .ACos:  call = .ACos
+    case .ATan:  call = .ATan
+    case .ATan2: call = .ATan2
+    case .Sinh:  call = .Sinh
+    case .Cosh:  call = .Cosh
+    case .Tanh:  call = .Tanh
+    case .Exp:   call = .Exp
+    case .Exp2:  call = .Exp2
+    case .Log:   call = .Log
+    case .Log2:  call = .Log2
+    default:     call = .Log10
+    }
+
+    var params: Array!{IrType}
+    for ref register in registers
+    {
+        params.add(.F64)
+        if machine == .F32
+        {
+            deref register = builder.compute(.FloatToFloat, .F64, deref register)
+        }
+    }
+
+    let result = callRuntime(body, call, .F64, params.toSlice(), registers.toSlice())
+    return Operand.value(type, machine == .F64 ? result : builder.compute(.FloatToFloat, .F32, result))
+}
+
+private func lowerBits(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let builder = ref body.builder
+    let value   = settle(body, values[0], list[0], true)
+    let family  = body.kindOf(value.type)
+    if not TypeTable.isInteger(family) or TypeTable.isSigned(family)
+    {
+        return rejectArgument(body, value, node)
+    }
+
+    let type  = body.irType(value.type)
+    let width = bitWidth(family)
+    let bits  = body.scalar(value)
+    if kind == .Rol or kind == .Ror
+    {
+        let count = convert(body, values[1], Native.U8, list[1])
+        if count.isError()
+        {
+            return count
+        }
+
+        let mask   = builder.constant(type, width - 1)
+        let amount = builder.compute(.And, type, resize(body, body.scalar(count), .U8, type), mask)
+        let back   = builder.compute(.And, type, builder.compute(.Neg, type, amount), mask)
+        let left   = builder.compute(.Shl, type, bits, kind == .Rol ? amount : back)
+        let right  = builder.compute(.ShrU, type, bits, kind == .Rol ? back : amount)
+        return Operand.value(value.type, builder.compute(.Or, type, left, right))
+    }
+
+    let wide = resize(body, bits, family, .I64)
+    switch kind
+    {
+    case .CountOnes:
+        return Operand.value(value.type, builder.compute(.Truncate, type, countOnes(body, wide)))
+
+    case .TrailingZeros:
+
+        // The bits below the lowest one: `~x & (x - 1)`.
+        let below = builder.compute(.And, .I64, builder.compute(.Not, .I64, wide), builder.compute(.Sub, .I64, wide, builder.constant(.I64, 1)))
+        let mask  = builder.constant(.I64, Swag.U64.Max >> (64 - width))
+        let count = countOnes(body, builder.compute(.And, .I64, below, mask))
+        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+
+    case .LeadingZeros:
+
+        // Every bit below the highest one is set, then the others are counted.
+        var filled = wide
+        for step in [1_u64, 2, 4, 8, 16, 32]
+        {
+            filled = builder.compute(.Or, .I64, filled, builder.compute(.ShrU, .I64, filled, builder.constant(.I64, step)))
+        }
+
+        let count = builder.compute(.Sub, .I64, builder.constant(.I64, width), countOnes(body, filled))
+        return Operand.value(value.type, type == .I64 ? count : builder.compute(.Truncate, type, count))
+
+    default:
+        var result = builder.constant(.I64, 0)
+        for i in width / 8
+        {
+            let byte  = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, wide, builder.constant(.I64, i * 8)), builder.constant(.I64, 0xFF))
+            let moved = builder.compute(.Shl, .I64, byte, builder.constant(.I64, width - 8 - i * 8))
+            result = builder.compute(.Or, .I64, result, moved)
+        }
+
+        return Operand.value(value.type, type == .I64 ? result : builder.compute(.Truncate, type, result))
+    }
+}
+
+// Counts the bits set in a 64-bit number, by groups of two, four, then eight.
+private func countOnes(body: *Body, value: IrValue)->IrValue
+{
+    let builder = ref body.builder
+    let pairs   = builder.constant(.I64, 0x5555_5555_5555_5555)
+    let nibbles = builder.constant(.I64, 0x3333_3333_3333_3333)
+    let bytes   = builder.constant(.I64, 0x0F0F_0F0F_0F0F_0F0F)
+    let ones    = builder.constant(.I64, 0x0101_0101_0101_0101)
+    let one     = builder.constant(.I64, 1)
+    let two     = builder.constant(.I64, 2)
+    let four    = builder.constant(.I64, 4)
+    let half    = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, value, one), pairs)
+    let first   = builder.compute(.Sub, .I64, value, half)
+    let low     = builder.compute(.And, .I64, first, nibbles)
+    let high    = builder.compute(.And, .I64, builder.compute(.ShrU, .I64, first, two), nibbles)
+    let second  = builder.compute(.Add, .I64, low, high)
+    let third   = builder.compute(.And, .I64, builder.compute(.Add, .I64, second, builder.compute(.ShrU, .I64, second, four)), bytes)
+    return builder.compute(.ShrU, .I64, builder.compute(.Mul, .I64, third, ones), builder.constant(.I64, 56))
+}
+
+// ------------------------------------------------------------------------------------------------
+// Memory
+
+private func lowerView(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let types  = ref body.program.types
+    let record = deref types.get(values[0].type)
+    if not TypeTable.isAddress(record.kind) or record.kind == .Function or record.flags & .Maybe and not (values[0].flags & .Checked)
+    {
+        return rejectArgument(body, values[0], node)
+    }
+
+    if kind == .MakeString and record.element != Native.U8
+    {
+        return rejectArgument(body, values[0], node)
+    }
+
+    let count = convert(body, values[1], Native.U64, list[1])
+    if count.isError()
+    {
+        return count
+    }
+
+    let type = kind == .MakeString ? Native.String : types.sliceOf(record.element, record.flags & .Const)
+    return Operand.value(type, body.scalar(values[0]), body.scalar(count))
+}
+
+private func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
+{
+    let builder = ref body.builder
+    for i in kind == .MemSet ? 1 : 2
+    {
+        let record = body.typeOf(values[i].type)
+        if not TypeTable.isAddress(record.kind) or
+           record.kind == .Function or
+           i == 0 and
+           kind != .MemCmp and
+           cast(bool, record.flags & .Const)
+        {
+            return rejectArgument(body, values[i], node)
+        }
+    }
+
+    let size = convert(body, values[2], Native.U64, list[2])
+    let fill = kind == .MemSet ? convert(body, values[1], Native.U8, list[1]) : Operand.nothing()
+    if size.isError() or fill.isError()
+    {
+        return Operand.error()
+    }
+
+    let first = body.scalar(values[0])
+    if size.kind == .Constant and kind == .MemCpy
+    {
+        builder.copyMemory(first, 0, body.scalar(values[1]), 0, size.bits)
+        return Operand.nothing()
+    }
+
+    if size.kind == .Constant and kind == .MemSet and fill.kind == .Constant and fill.bits == 0
+    {
+        builder.clearMemory(first, 0, size.bits)
+        return Operand.nothing()
+    }
+
+    // One byte at a time.
+    let count  = body.scalar(size)
+    let second = body.scalar(kind == .MemSet ? fill : values[1])
+    let index  = builder.newValue(.I64)
+    let result = builder.newValue(.I32)
+    let test   = builder.addBlock()
+    let next   = builder.addBlock()
+    let step   = builder.addBlock()
+    let after  = builder.addBlock()
+    builder.copyTo(index, builder.constant(.I64, 0))
+    builder.copyTo(result, builder.constant(.I32, 0))
+    builder.begin(test)
+    builder.branch(builder.compare(.LtU, .I64, index, count), next, after)
+    builder.begin(next)
+    let target = builder.compute(.Add, .I64, first, index)
+    let other  = kind == .MemSet ? second : builder.load(.I8, builder.compute(.Add, .I64, second, index))
+    if kind == .MemCmp
+    {
+        let left  = builder.compute(.ExtendU, .I32, builder.load(.I8, target))
+        let right = builder.compute(.ExtendU, .I32, other)
+        builder.copyTo(result, builder.compute(.Sub, .I32, left, right))
+        builder.branch(builder.compare(.Eq, .I32, left, right), step, after)
+    }
+    else
+    {
+        builder.store(.I8, target, 0, other)
+    }
+
+    builder.begin(step)
+    builder.copyTo(index, builder.compute(.Add, .I64, index, builder.constant(.I64, 1)))
+    builder.jump(test)
+    builder.begin(after)
+    return kind == .MemCmp ? Operand.value(Native.S32, result) : Operand.nothing()
+}

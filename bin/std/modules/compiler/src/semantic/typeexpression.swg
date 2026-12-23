@@ -1,0 +1,398 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+private struct BuiltinName
+{
+    kind: TokenKind
+    type: TypeId
+}
+
+private const BuiltinNames: [?] BuiltinName =
+    [
+        {.TypeVoid,   Native.Void},
+        {.TypeBool,   Native.Bool},
+        {.TypeRune,   Native.Rune},
+        {.TypeS8,     Native.S8},
+        {.TypeS16,    Native.S16},
+        {.TypeS32,    Native.S32},
+        {.TypeS64,    Native.S64},
+        {.TypeU8,     Native.U8},
+        {.TypeU16,    Native.U16},
+        {.TypeU32,    Native.U32},
+        {.TypeU64,    Native.U64},
+        {.TypeF32,    Native.F32},
+        {.TypeF64,    Native.F64},
+        {.TypeString, Native.String}]
+
+// Returns the type a node names, or reports why it names none.
+func resolveType(body: *Body, node: NodeId)->TypeId
+{
+    let tree  = body.tree()
+    let types = ref body.program.types
+    switch tree.kindOf(node)
+    {
+    case .Invalid:
+        return Native.Invalid
+
+    case .BuiltinType:
+        let word = tree.child(node, Slot.BuiltinType.Kind)
+        for ref known in BuiltinNames
+        {
+            if cast(u32, cast(u8, known.kind)) == word
+            {
+                return known.type
+            }
+        }
+
+        discard body.unsupported(node, "this type")
+        return Native.Invalid
+
+    case .NamedType, .CompilerTypeExpr:
+        body.openNode = body.openNode == node ? tree.slot(node, 0) : body.openNode
+        return resolveType(body, tree.slot(node, 0))
+
+    case .QualifiedType:
+        return resolveQualified(body, node)
+
+    case .ValuePointerType:
+        let element = resolveType(body, tree.slot(node, 0))
+        return element == Native.Invalid ? element : types.pointerTo(element)
+
+    case .BlockPointerType:
+        let element = resolveType(body, tree.slot(node, 0))
+        return element == Native.Invalid ? element : types.blockPointerTo(element)
+
+    case .SliceType:
+        let element = resolveType(body, tree.slot(node, 0))
+        if element == Native.Void
+        {
+            body.report(.SemaErrBadSliceElementType, tree.slot(node, 0), {"type", "void"})
+            return Native.Invalid
+        }
+
+        return element == Native.Invalid ? element : types.sliceOf(element)
+
+    case .ArrayType:
+        return resolveArray(body, node)
+
+    case .TupleType:
+        return resolveTuple(body, node)
+
+    case .AnonymousStructDecl:
+        return resolveRecord(body, node)
+
+    case .LambdaType:
+        return resolveLambda(body, node)
+
+    case .Identifier, .MemberAccessExpr, .CompilerCallOne:
+        let value = evaluate(body, node)
+        if value.kind == .Type
+        {
+            return value.type
+        }
+
+        if not value.isError()
+        {
+            body.report(.SemaErrNotType, node)
+        }
+
+        return Native.Invalid
+
+    default:
+        discard body.unsupported(node, "this type")
+        return Native.Invalid
+    }
+}
+
+private func resolveQualified(body: *Body, node: NodeId)->TypeId
+{
+    let types   = ref body.program.types
+    let inner   = resolveType(body, body.tree().child(node, Slot.QualifiedType.Type))
+    let isConst = body.tree().node(node).flags & NodeFlag.TypeConst != 0
+    let kind    = types.kindOf(inner)
+    if inner == Native.Invalid
+    {
+        return inner
+    }
+
+    let isView = kind == .Pointer or kind == .BlockPointer or kind == .Slice
+    if isConst ? isView or kind == .Array : TypeTable.acceptsMaybe(kind)
+    {
+        return types.withFlags(inner, isConst ? .Const : .Maybe)
+    }
+
+    let word = isConst ? "const" : "maybe"
+    body.report(.SemaErrBadTypeQualifier, node, {"tok", word}, {"type", body.program.typeName(inner)})
+    return Native.Invalid
+}
+
+private func resolveArray(body: *Body, node: NodeId)->TypeId
+{
+    let tree    = body.tree()
+    let types   = ref body.program.types
+    let list    = tree.childList(node, Slot.ArrayType.Dimensions)
+    let element = resolveType(body, tree.child(node, Slot.ArrayType.Element))
+    if element == Native.Invalid
+    {
+        return element
+    }
+
+    if element == Native.Void
+    {
+        body.report(.SemaErrBadArrayElementType, tree.child(node, Slot.ArrayType.Element), {"type", "void"})
+        return Native.Invalid
+    }
+
+    completeType(body.program, element)
+    if list.count == 0
+    {
+        if node != body.openNode
+        {
+            return body.unsupported(node, "an array without a size here").type
+        }
+
+        return types.arrayOf(element, OpenCount)
+    }
+
+    var result = element
+    var i      = list.count
+    while i != 0
+    {
+        i -= 1
+        var indexer = 0_u32
+        let count   = evaluateDimension(body, list[i], ref indexer)
+        if count == 0
+        {
+            return Native.Invalid
+        }
+
+        result = types.arrayOf(result, count, i + 1 < list.count ? .Joined : .Zero, indexer)
+    }
+
+    if types.sizeOf(result) > Swag.U32.Max / 2
+    {
+        return body.unsupported(node, "an array this large").type
+    }
+
+    return result
+}
+
+// Returns the number of elements a dimension asks for, or zero after an error.
+private func evaluateDimension(body: *Body, node: NodeId, indexer: *TypeId)->u64
+{
+    let program = body.program
+    let value   = evaluate(body, node)
+    if value.kind == .Type and program.types.kindOf(value.type) == .Enum
+    {
+        completeType(program, value.type)
+        let layout = program.types.enumOf(value.type)
+        for i in layout.memberCount
+        {
+            if program.types.members[layout.firstMember + i].bits != i
+            {
+                let last = Format.toString("%", layout.memberCount - 1)
+                body.report(.SemaErrArrayDimEnumNotDense, node, {"type", program.typeName(value.type)}, {"value", last})
+                return 0
+            }
+        }
+
+        deref indexer = value.type
+        return layout.memberCount
+    }
+
+    let known = requireKnown(body, value, node)
+    if known.isError()
+    {
+        return 0
+    }
+
+    let kind = program.types.kindOf(known.type)
+    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    {
+        body.report(.SemaErrArrayDimNotInt, node, {"type", program.typeName(known.type)})
+        return 0
+    }
+
+    if program.isNegative(known)
+    {
+        body.report(.SemaErrArrayDimNegative, node, {"value", program.constantText(known)})
+        return 0
+    }
+
+    if known.bits == 0
+    {
+        body.report(.SemaErrArrayDimZero, node)
+    }
+
+    return known.bits
+}
+
+private func resolveTuple(body: *Body, node: NodeId)->TypeId
+{
+    var fields: Array!{u32}
+    for child in body.tree().childList(node, Slot.TupleType.Children)
+    {
+        let type = resolveType(body, child)
+        if type == Native.Invalid
+        {
+            return type
+        }
+
+        completeType(body.program, type)
+        fields.add(0)
+        fields.add(type)
+    }
+
+    return body.program.types.recordOf(fields.toSlice(), .Tuple)
+}
+
+private func resolveRecord(body: *Body, node: NodeId)->TypeId
+{
+    let tree = body.tree()
+    let list = tree.child(node, Slot.AnonymousStructDecl.Body)
+    var fields: Array!{u32}
+    if not collectMembers(body, tree.childList(list, Slot.AggregateBody.Children), ref fields)
+    {
+        return Native.Invalid
+    }
+
+    return body.program.types.recordOf(fields.toSlice())
+}
+
+// Adds the name and the type of each member of an unnamed struct. Returns false after an error.
+private func collectMembers(body: *Body, children: [..] const u32, fields: *Array!{u32})->bool
+{
+    let tree = body.tree()
+    for child in children
+    {
+        let kind = tree.kindOf(child)
+        if kind == .VarDeclList
+        {
+            if not collectMembers(body, tree.listOf(child, 0), fields)
+            {
+                return false
+            }
+
+            continue
+        }
+
+        if (kind != .SingleVarDecl and kind != .MultiVarDecl) or tree.slot(child, 2) != 0
+        {
+            discard body.unsupported(child, "this member of an unnamed struct")
+            return false
+        }
+
+        let type = resolveType(body, tree.slot(child, 1))
+        if type == Native.Invalid
+        {
+            return false
+        }
+
+        completeType(body.program, type)
+        if kind == .SingleVarDecl
+        {
+            fields.add(body.program.nameOf(body.unit, tree.slot(child, 0)))
+            fields.add(type)
+            continue
+        }
+
+        for token in tree.listOf(child, 0)
+        {
+            fields.add(body.program.nameOf(body.unit, token))
+            fields.add(type)
+        }
+    }
+
+    return true
+}
+
+private func resolveLambda(body: *Body, node: NodeId)->TypeId
+{
+    let tree = body.tree()
+    if tree.node(node).flags & (NodeFlag.FuncClosure | NodeFlag.FuncFallible) != 0
+    {
+        discard body.unsupported(node, "this function type")
+        return Native.Invalid
+    }
+
+    var params: Array!{TypeId}
+    for child in tree.childList(node, Slot.LambdaType.Params)
+    {
+        let isParam = tree.kindOf(child) == .LambdaParam
+        params.add(resolveType(body, isParam ? tree.child(child, Slot.LambdaParam.Type) : child))
+        completeType(body.program, params.back())
+    }
+
+    let resultNode = tree.child(node, Slot.LambdaType.ReturnType)
+    let result     = resultNode == 0 ? Native.Void : resolveType(body, resultNode)
+    completeType(body.program, result)
+    return body.program.types.functionOf(params.toSlice(), result)
+}
+
+// Evaluates an initial value for a declared type, or for the type it has when `type` is `Invalid`.
+func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Operand
+{
+    if type == Native.Invalid
+    {
+        let value = evaluate(body, node)
+        if value.isValue() or value.isError()
+        {
+            return value
+        }
+
+        if value.kind == .Nothing
+        {
+            return body.reject(.SemaErrNotValueExpr, node)
+        }
+
+        return rejectNonValue(body, value, node)
+    }
+
+    completeType(body.program, type)
+    let value = evaluate(body, node, type)
+    if body.typeOf(type).count == OpenCount
+    {
+        return value
+    }
+
+    return convert(body, value, type, node, {role: .Initial, name: name})
+}
+
+// Returns `value` when it is known at compile time, and reports it otherwise.
+func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    if value.isError() or value.isKnown()
+    {
+        return value
+    }
+
+    return value.isValue() ? body.reject(.SemaErrExprNotConst, node) : rejectNonValue(body, value, node)
+}
+
+// Evaluates the condition of a `#static if`, false after an error.
+func evaluateStaticCondition(body: *Body, node: NodeId)->bool
+{
+    let value  = requireKnown(body, evaluate(body, node), node)
+    let result = convert(body, value, Native.Bool, node, {role: .Explicit})
+    return not result.isError() and result.bits != 0
+}
+
+// Handles `#assert`, `#error`, `#warning` and `#print`.
+func checkCompilerDiagnostic(body: *Body, node: NodeId)
+{
+    let list = body.tree().childList(node, Slot.CompilerDiagnostic.Children)
+    if body.operatorOf(node) != .CompilerAssert or list.count == 0
+    {
+        discard body.unsupported(node, "this compiler instruction")
+        return
+    }
+
+    let value  = requireKnown(body, evaluate(body, list[0]), list[0])
+    let result = convert(body, value, Native.Bool, list[0], {role: .Explicit})
+    if not result.isError() and result.bits == 0
+    {
+        body.report(.SemaErrCompilerAssert, list[0])
+    }
+}

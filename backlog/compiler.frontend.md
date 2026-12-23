@@ -220,7 +220,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the cause is found and a test forces the job order that exposes it.
 - Related: compiler.frontend.024, compiler.frontend.026.
 
-### compiler.frontend.027 — Give a mixed float array literal a type that does not depend on its values
+### compiler.frontend.028 — Give a mixed float array literal a type that does not depend on its values
 
 - Evidence: `let c = [0.5_f32, 0.25]` holds `f32`, `let c = [0.5_f32, 0.35]` holds `f64`: an unsuffixed
   literal takes the type of its neighbors only when `f32` holds it exactly. `0.5_f32 + 0.35` is `f32`

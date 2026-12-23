@@ -8,6 +8,11 @@ func lowerProgram(program: *Program)
 {
     for i in program.units.count
     {
+        if program.hasRuntime and i != 0
+        {
+            program.units[i].place = runtimeScope(program)
+        }
+
         collectUnit(program, cast(u32, i), program.units[i].place)
     }
 
@@ -67,7 +72,6 @@ func lowerProgram(program: *Program)
     }
 
     checkEntryPoints(program)
-    checkThreads(program)
 }
 
 private func checkEntryPoints(program: *Program)

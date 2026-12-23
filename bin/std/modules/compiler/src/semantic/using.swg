@@ -23,11 +23,6 @@ func findName(body: *Body, name: NameId)->Found
     var parent  = body.parent
     while parent != 0
     {
-        if parent == RootSymbol
-        {
-            loadReversed(program, name)
-        }
-
         let symbol = ref program.symbols[parent]
         let own    = findVisible(program, body.unit, parent, name)
         if symbol.hasUsing
@@ -59,18 +54,16 @@ func findName(body: *Body, name: NameId)->Found
 
 // Returns the functions of a name that come after those starting at `known`, in the same scope or
 // in one around it, or zero.
+//
+// Several scopes can give the same ones, which only count the first time.
 func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 {
     let program  = body.program
     var parent   = body.parent
     var isPassed = false
+    var met: Array!{SymbolId}
     while parent != 0
     {
-        if parent == RootSymbol
-        {
-            loadReversed(program, name)
-        }
-
         let own  = findVisible(program, body.unit, parent, name)
         let lent = findLent(program, body.unit, parent, name)
         for item in [own, lent.symbol, lent.other] where item != 0
@@ -80,18 +73,49 @@ func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
                 return 0
             }
 
-            if isPassed and item != known
+            if met.contains(item)
+            {
+                continue
+            }
+
+            if isPassed
             {
                 return item
             }
 
-            isPassed = isPassed or item == known
+            met.add(item)
+            isPassed = item == known
         }
 
         parent = program.symbols[parent].parent
     }
 
     return 0
+}
+
+// Returns whether the compiler provides what a name of the runtime tells. A program only reaches it by its full name.
+func isProvided(name: string)->bool => name == "print" or IntrinsicKind.fromName(name) != .None
+
+// Returns the functions of the runtime of a name, which every source sees after those around it, or zero.
+//
+// Those that the compiler provides keep their full name.
+func findRuntimeFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
+{
+    let program = body.program
+    let text    = program.names.get(name)
+    if isProvided(text)
+    {
+        return 0
+    }
+
+    let space = runtimeScope(program)
+    var found = findVisible(program, body.unit, space, name)
+    if found == 0 and loadMissing(program, space, text)
+    {
+        found = findVisible(program, body.unit, space, name)
+    }
+
+    return found != known and found != 0 and program.symbols[found].kind == .Function ? found : 0_u32
 }
 
 // Finds a name among those lent to a scope.
@@ -108,6 +132,13 @@ func findLent(program: *Program, unit: u32, place: SymbolId, name: NameId)->Foun
         // The other sources of the module lend to the same scope.
         let item = program.usings[i]
         if item.place != place or not isLentTo(program, item, unit)
+        {
+            continue
+        }
+
+        if item.from == runtimeScope(program) and
+           not program.units[unit].isOwn and
+           isProvided(program.names.get(name))
         {
             continue
         }

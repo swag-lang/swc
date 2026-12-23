@@ -19,11 +19,9 @@ private const ThreadText = """
     func free(address: maybe *void);
 }
 
-var isInterpreted: u64
-
 func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
 {
-    if isInterpreted != 0 { return cast(*void, cast(u64, initial)) }
+    if Swag.__isInterpreted != 0 { return cast(*void, cast(u64, initial)) }
 
     var key = Swag.atomicLoad(slot)
     if key == 0
@@ -98,15 +96,14 @@ func threadLocalPlace(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Tells the interpreter which word it sets.
-private func noteInterpreted(program: *Program)
+func noteInterpreted(program: *Program)
 {
-    let library = ref program.library
-    if library.threadScope == 0 or program.module.interpreted != 0
+    if program.hasRuntime or program.module.interpreted != 0
     {
         return
     }
 
-    let symbol = program.find(library.threadScope, program.names.intern("isInterpreted"))
+    let symbol = program.find(runtimeScope(program), program.names.intern("__isInterpreted"))
     resolveSymbol(program, symbol)
     program.module.interpreted = program.symbols[symbol].value.bits + 1
 }

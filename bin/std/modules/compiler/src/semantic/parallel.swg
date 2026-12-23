@@ -3,17 +3,18 @@
 
 using Core
 
-// Runs the whole range on the calling thread, which the language allows. A program that has the runtime
-// among its sources calls the functions of the same names there, which share the range between threads.
+// Shares the range between threads, as the runtime does. What an interpreter runs has one thread.
 private const RangeText = """
 func __parallelRange(begin, end: u64, body: func||(u64, u64))
 {
-    if begin < end { body(begin, end) }
+    if Swag.__isInterpreted == 0 { Swag.__parallelRange(begin, end, body) }
+    else if begin < end { body(begin, end) }
 }
 
 func __parallelRangeFallible(begin, end: u64, body: func||(u64, u64) fail) fail
 {
-    if begin < end { try body(begin, end) }
+    if Swag.__isInterpreted == 0 { try Swag.__parallelRangeFallible(begin, end, body) }
+    else if begin < end { try body(begin, end) }
 }
 """
 
@@ -39,6 +40,7 @@ func lowerParallelFor(body: *Body, node: NodeId)
     }
 
     let index = runtimeOr(program, ref program.library.rangeScope, "parallel", RangeText, isFallible ? "__parallelRangeFallible" : "__parallelRange")
+    noteInterpreted(program)
     let state = isFallible ? errorState(body) : NoValue
     discard emitCall(body, .Call, targetOf(program, index), [low, high, closure], Native.Void, {}, node, state)
 }

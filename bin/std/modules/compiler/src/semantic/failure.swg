@@ -259,6 +259,24 @@ func lowerFail(body: *Body, node: NodeId)
     leaveFailed(body, state)
 }
 
+// Leaves with a copy of the error that a record of the runtime holds, as its function does through the context.
+func failWithRecord(body: *Body, valueNode, node: NodeId)->Operand
+{
+    let program = body.program
+    let record  = evaluateValue(body, valueNode)
+    if record.isError() or not canPropagate(body)
+    {
+        return Operand.error()
+    }
+
+    body.failures += 1
+    let error = callLibrary(body, "__errorOfRecord", [Operand.value(record.type, body.scalar(record))], node)
+    let state = outerState(body)
+    discard callLibrary(body, "keepError", [Operand.value(program.types.pointerTo(errorType(program)), state), error], node)
+    leaveFailed(body, state)
+    return Operand.nothing()
+}
+
 // Returns which words of an error value of type `type` are the address of a string, one bit each.
 private func textsOf(program: *const Program, type: TypeId, offset: u64)->u64
 {
@@ -425,14 +443,25 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
     }
 
-    // What the operand built only exists where it did not fail.
-    if isFallback or isDiscarded or not value.isValue()
+    // What the operand built only exists where it did not fail. The result of a fallback can refer to it.
+    var onSuccess: Array!{Deferred}
+    if isFallback and value.isValue()
+    {
+        onSuccess = takeTemporaries(body, started)
+    }
+    else if isFallback or isDiscarded or not value.isValue()
     {
         finishTemporaries(body, started)
     }
 
-    let built = setAside(body, started)
-    builder.jump(after)
+    if not body.isAggregate(value.type)
+    {
+        endStatements(body, started)
+    }
+
+    let built      = setAside(body, started)
+    let successEnd = isFallback ? builder.addBlock() : after
+    builder.jump(successEnd)
     let passed = saveFacts(body)
     restoreFacts(body, ref facts)
     forgetChanged(body, guard.operand)
@@ -447,6 +476,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
         return isWrong ? Operand.error() : value
     }
 
+    var onFailure: Array!{Deferred}
     let mark = openScope(body)
     bindError(body, guard.name, state)
     if isFallback
@@ -474,7 +504,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
             discard give(body, result, other, guard.handler)
         }
 
-        finishTemporaries(body, started)
+        onFailure = takeTemporaries(body, mark.defers)
     }
     else if guard.handler != 0
     {
@@ -492,9 +522,38 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     closeScope(body, mark)
+    if isFallback
+    {
+        joinTemporaries(body, ref onSuccess, ref onFailure, successEnd, builder.addBlock())
+    }
+
     joinPaths(body, after, passed)
     body.defers.add(built.toSlice())
     return isWrong ? Operand.error() : isFallback and value.isValue() ? own(body, result) : result
+}
+
+// Runs the `defer` statements of the mixins met since there were `count` entries to run, which end with the
+// statement that handles their failure. What the same mixins declare ends too.
+private func endStatements(body: *Body, count: u64)
+{
+    var hasStatement = false
+    for i in count until body.defers.count
+    {
+        hasStatement = hasStatement or body.defers[i].kind == .Statement
+    }
+
+    if not hasStatement
+    {
+        return
+    }
+
+    runDefers(body, count, true)
+    for i in count until body.defers.count where body.defers[i].local != 0
+    {
+        body.locals[body.defers[i].local - 1].name = 0
+    }
+
+    body.defers.resize(count)
 }
 
 private func evaluateTry(body: *Body, guard: Guard, node: NodeId, expected: TypeId)->Operand
@@ -567,7 +626,7 @@ func lowerGuarded(body: *Body, node: NodeId)
         // Nothing follows a failure, so the names of the block are those of the one around.
         lowerList(body, tree.childList(guard.operand, Slot.EmbeddedBlock.Children))
     }
-    else if body.acceptsFailure and guard.word == .KwdCatch
+    else if body.acceptsFailure and not isTry
     {
         // What a mixin defers runs with the statement.
         let scoped = openScope(body)

@@ -79,6 +79,7 @@ private struct Deduction
     left:    Operand      // What it had
     right:   Operand      // What the argument asks for
     isWrong: bool         // There is a conflict
+    outer:   NodeId       // What stands before the dot of the type that a pattern names, or zero
 }
 
 // Tells what a constraint answers.
@@ -1426,6 +1427,17 @@ private func deduce(program: *Program, deduction: *Deduction, pattern: NodeId, t
 
         return deduce(program, deduction, tree.child(pattern, Slot.ArrayType.Element), element)
 
+    case .MemberAccessExpr:
+        let name = tree.child(pattern, Slot.MemberAccessExpr.Name)
+        if tree.kindOf(name) != .GenericArgListExpr
+        {
+            return true
+        }
+
+        deduction.outer = tree.child(pattern, Slot.MemberAccessExpr.Left)
+        defer deduction.outer = 0
+        return deduce(program, deduction, name, type, isLoose)
+
     case .GenericArgListExpr:
         return kind == .Record
                ? deduceRecord(program, deduction, pattern, type)
@@ -1483,7 +1495,9 @@ private func deduceStruct(program: *Program, deduction: *Deduction, pattern: Nod
     }
 
     let instance = program.instances[number - 1]
-    if patternStruct(program, deduction, pattern) != program.generics[instance.generic].symbol
+    let named    = patternStruct(program, deduction, pattern)
+    deduction.outer = 0
+    if named != program.generics[instance.generic].symbol
     {
         return true
     }
@@ -1498,7 +1512,9 @@ private func patternStruct(program: *Program, deduction: *const Deduction, patte
 {
     var body  = Body.forConstants(program, deduction.unit, deduction.parent)
     let tried = beginAttempt(program)
-    let root  = evaluate(ref body, program.treeOf(deduction.unit).child(pattern, Slot.GenericArgListExpr.What))
+    let what  = program.treeOf(deduction.unit).child(pattern, Slot.GenericArgListExpr.What)
+    let place = deduction.outer != 0 ? evaluate(ref body, deduction.outer) : Operand{}
+    let root  = deduction.outer == 0 ? evaluate(ref body, what) : place.isError() ? place : memberOf(ref body, place, what)
     endAttempt(program, tried)
     return genericStructOf(program, root)
 }

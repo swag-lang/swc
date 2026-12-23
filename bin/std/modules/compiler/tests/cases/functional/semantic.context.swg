@@ -274,8 +274,6 @@
                    "5:2 sema_err_compiler_panic: compiler panic: bad")
     expectMessages("#main { Swag.print(Swag.getContext().errorIndex) }",
                    "1:38 sema_err_not_supported: this field of the context is not supported yet by this compiler")
-    expectMessages("#main { Swag.print(Swag.catchPanic(func() {}).raised) }",
-                   "1:25 sema_err_unknown_symbol: namespace 'Swag' has no member 'catchPanic'")
     expectMessages("#[Swag.Foreign(\"libc.so.6\"), Swag.CallingConvention(.C)]\nfunc pthread_create(a: *u64, b: maybe *void, c: *void, d: maybe *void)->s32;\n#main { var t: u64\n discard pthread_create(ref t, null, ref t, null)\n Swag.print(Swag.getContext().user0) }",
                    "4:10 sema_err_not_supported: the call of a foreign function that does not follow the C convention is not supported yet by this compiler")
 }

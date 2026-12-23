@@ -3,9 +3,6 @@
 
 using Core
 
-// Greatest alignment that a stack variable can ask for by itself.
-private const MaxSlotAlign = 16_u32
-
 // Remembers how far a function was built, to forget what a probe added.
 struct BuilderMark
 {
@@ -37,6 +34,17 @@ struct ElementOrigin
     size:    u64         // Size of one of them in bytes
 }
 
+// Describes a stack variable whose alignment is above the one of the stack.
+private struct WideSlot
+{
+    address: IrValue     // Its address
+    slot:    u32         // Larger variable that holds it
+    align:   u32
+}
+
+// Largest alignment that a stack variable has without help.
+private const StackAlignment = 16_u32
+
 // Writes the IR of one function.
 //
 // Code after a jump, a return or a trap cannot run, and is dropped until a block that something
@@ -53,6 +61,7 @@ struct FunctionBuilder
     {
         reached: Array!{bool}            // Whether something jumps to each block
         traps:   Array!{PendingTrap}     // Traps to write at the end
+        wide:    Array!{WideSlot}        // Variables whose alignment is above the one of the stack
     }
 }
 
@@ -67,6 +76,7 @@ impl FunctionBuilder
         .reached.clear()
         .traps.clear()
         .origins.clear()
+        .wide.clear()
         .isDead   = false
         .position = 0
         .block    = .addBlock()
@@ -239,6 +249,11 @@ impl FunctionBuilder
             .origins.removeBack()
         }
 
+        while not .wide.isEmpty() and .wide.back().address >= mark.values
+        {
+            .wide.removeBack()
+        }
+
         .block  = mark.block
         .isDead = mark.isDead
         with .target.blocks[mark.block]
@@ -318,23 +333,49 @@ impl FunctionBuilder
     // Reserves a stack variable and returns its address.
     mtd addSlot(size: u64, align: u32)->IrValue
     {
-        if align > MaxSlotAlign
+        if align <= StackAlignment
         {
-            // The place starts at the first address inside a larger slot that has the alignment.
-            let wide  = .target.addSlot(cast(u32, Math.max(size, 1) + align - MaxSlotAlign), MaxSlotAlign)
-            let start = .compute(.SlotAddress, .I64, wide)
-            let last  = .compute(.Add, .I64, start, .constant(.I64, align - 1))
-            return .compute(.And, .I64, last, .constant(.I64, ~(cast(u64, align) - 1)))
+            let slot = .target.addSlot(cast(u32, Math.max(size, 1)), align)
+            return .compute(.SlotAddress, .I64, slot)
         }
 
-        let slot = .target.addSlot(cast(u32, Math.max(size, 1)), align)
-        return .compute(.SlotAddress, .I64, slot)
+        // Its place starts at the first good address of a larger one.
+        let slot   = .target.addSlot(cast(u32, Math.max(size, 1)) + align - StackAlignment, StackAlignment)
+        let result = .newValue(.I64)
+        .wide.add({result, slot, align})
+        .emitWide(.wide.back())
+        return result
+    }
+
+    private mtd emitWide(item: WideSlot)
+    {
+        let first = .compute(.SlotAddress, .I64, item.slot)
+        let last  = .addressAt(first, item.align - StackAlignment)
+        .emit({op: .And, type: .I64, dst: item.address, a: last, b: .constant(.I64, ~cast(u64, item.align - 1))})
+    }
+
+    // Computes again the address of the variable `slot`, the last one reserved for `address`, on another path.
+    mtd repeatSlot(slot: u32, address: IrValue)
+    {
+        for ref item in .wide where item.address == address
+        {
+            .emitWide(item)
+            return
+        }
+
+        .emit({op: .SlotAddress, type: .I64, dst: address, a: slot, b: NoValue})
     }
 
     // Computes again the address of a stack variable that only the instructions written since there
     // were `count` could have computed, for a path that does not run them.
     mtd repeatAddress(address: IrValue, count: u64)
     {
+        for ref item in .wide where item.address == address
+        {
+            .emitWide(item)
+            return
+        }
+
         for i in reversed(.target.code.count)
         {
             if i < count
@@ -346,21 +387,6 @@ impl FunctionBuilder
             if inst.op == .SlotAddress and inst.dst == address
             {
                 .emit(inst)
-                return
-            }
-
-            // One that is aligned more than a slot takes the instructions that [[addSlot]] writes.
-            if inst.op == .And and
-               inst.dst == address and
-               i >= 4 and
-               .target.code[i - 4].op == .SlotAddress
-            {
-                for j in 5
-                {
-                    let part = .target.code[i - 4 + j]
-                    .emit(part)
-                }
-
                 return
             }
         }

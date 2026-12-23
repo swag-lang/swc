@@ -76,6 +76,7 @@ struct Program
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
+    isFile:          bool                               // The program does not run inside the compiler
     hasTests:        bool                               // `#test` functions are checked and written
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime
@@ -222,9 +223,10 @@ impl Program
         .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
+        .library.processUnit = 0
         .library.contextUnit = 0
-        .library.thread      = {}
-        .library.count       = 0
+        .library.names.clear()
+        .library.count = 0
         .literals.clear()
         .literalData.clear()
         .owners.clear()

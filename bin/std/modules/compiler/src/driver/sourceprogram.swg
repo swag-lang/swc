@@ -337,7 +337,7 @@ impl SourceProgram
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
-        for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop] where isReady
+        for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop, EntryKind.Stop] where isReady
         {
             for entry in .lowered.entries where entry.kind == kind and isReady
             {
@@ -508,7 +508,7 @@ impl SourceProgram
         }
 
         let choices = ProgramOptions{
-            lowering: {safety: .safety(artifact == .Test), modules: .modules.toSlice()},
+            lowering: {safety: .safety(artifact == .Test), hasTests: artifact == .Test, isDevmode: .options.configuration != .Release, modules: .modules.toSlice()},
             level: levelOf(.options.configuration),
             exports: exports.toSlice(),
             hasDebugInfo: .options.configuration == .DevMode,
@@ -518,6 +518,18 @@ impl SourceProgram
         {
             let because = (catch cast(Swag.BaseError, error) orelse {}).message orelse "the file cannot be made"
             .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", because))
+            return {}
+        }
+
+        if program.errorCount
+        {
+            // The sources had no error the first time.
+            for ref source in .sources where source.syntax.diagnostics.hasErrors()
+            {
+                .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", source.syntax.diagnostics.items[0].message))
+                break
+            }
+
             return {}
         }
 

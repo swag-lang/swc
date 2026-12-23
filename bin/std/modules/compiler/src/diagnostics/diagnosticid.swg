@@ -282,6 +282,9 @@ enum DiagnosticId: u16
     SemaErrFallibleCastRequiresHandler
     SemaErrPropagateNeedsFail
     SemaErrTryOutsideFallibleContext
+    SemaErrCompilerError
+    SemaErrConstantStorageNotStatic
+    SemaNoteNotConstant
 }
 
 // Holds the English text of one message.
@@ -647,4 +650,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrFallibleCastRequiresHandler, "sema_err_fallible_cast_requires_handler", .Error, "a dynamic cast needs 'try', 'catch', 'expect', or 'assume'; [help] handle the conversion error, or use 'assume cast' when compatibility is an established invariant"},
     {.SemaErrPropagateNeedsFail, "sema_err_propagate_needs_fail", .Error, "'Swag.Propagate' needs a function that can fail; [help] declare '{sym}' with 'fail', or remove the attribute"},
     {.SemaErrTryOutsideFallibleContext, "sema_err_try_outside_fallible_context", .Error, "'try' cannot propagate an error out of this '{what}' block; [help] use 'catch' to handle the error here, or 'expect' to stop on error"},
-    {.SemaErrTryOutsideFallibleContext, "sema_err_try_outside_fallible_context", .Error, "'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"}]
+    {.SemaErrTryOutsideFallibleContext, "sema_err_try_outside_fallible_context", .Error, "'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"},
+    {.SemaErrCompilerError, "sema_err_compiler_error", .Error, "compile-time error: {because}"},
+    {.SemaErrConstantStorageNotStatic, "sema_err_constant_storage_not_static", .Error, "cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"},
+    {.SemaNoteNotConstant, "sema_note_not_constant", .Note, "'{sym}' is not a compile-time constant (it is {a-sym-fam})"},
+    {.SemaNoteNotConstant, "sema_note_not_constant", .Note, "this subexpression is not a compile-time constant"}]

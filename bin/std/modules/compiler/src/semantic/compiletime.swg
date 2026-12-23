@@ -1,0 +1,594 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Instructions that one evaluation at compile time can run.
+private const StepLimit = 100_000_000_s64
+
+// Instructions that all of those of a program can run.
+const TotalSteps = 1_000_000_000_s64
+
+// Bytes that the result of an evaluation can add to the module data.
+private const ResultLimit = 64_u64 * 1024 * 1024
+
+// Holds the part of the program that one evaluation runs.
+private struct Image
+{
+    module:   IrModule                 // Functions it needs, and a copy of the module data
+    sources:  Array!{u32}              // Function of the program each one comes from
+    places:   HashTable!{u32, u32}     // The opposite
+    dataSize: u64                      // Bytes of the module data that belong to the program
+}
+
+// Reads the result of an evaluation from the memory of the interpreter.
+private struct ResultReader
+{
+    program: *Program             // Receives the constants
+    run:     *Interpreter         // Ran the evaluation
+    image:   *const Image         // What it ran
+    start:   u64                  // Address of the module data
+    room:    u64 = ResultLimit    // Bytes that can still be added
+}
+
+// ------------------------------------------------------------------------------------------------
+// Constant expressions
+
+// Returns the constant that `value` stands for, running the code written so far when it needs it.
+//
+// The body, which only evaluates constants, starts again without instructions.
+func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    if value.isError() or value.isKnown()
+    {
+        if body.isConstant
+        {
+            body.builder.start("", .Void)
+        }
+
+        return value
+    }
+
+    if not value.isValue()
+    {
+        return rejectNonValue(body, value, node)
+    }
+
+    if not body.isConstant
+    {
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
+    return runExpression(body, value, node)
+}
+
+// Prepares the evaluation of a constant inside the code of `outer`, whose names it sees.
+//
+// A variable has no value there: `usesVariable` tells afterwards whether one was needed.
+func openConstant(outer: *Body)->Body
+{
+    var body = Body.forConstants(outer.program, outer.unit, outer.parent)
+    body.receiver    = outer.receiver
+    body.returnType  = outer.returnType
+    body.owner       = outer.owner
+    body.checks      = outer.checks
+    body.subjects    = outer.subjects
+    body.openNode    = outer.openNode
+    body.before      = outer.before
+    body.hiddenFirst = outer.hiddenFirst
+    body.hiddenLast  = outer.hiddenLast
+    body.readsGlobals = outer.readsGlobals
+    for ref known in outer.locals
+    {
+        var copy = deref known
+        copy.isUsed = false
+        if known.value.isValue() and not known.value.isKnown()
+        {
+            let flags = known.value.flags
+            copy.value = known.value.kind == .Place
+                         ? body.addStorage(known.value.type)
+                         : newRegister(ref body, known.value.type)
+            copy.value.flags = flags
+        }
+
+        body.locals.add(copy)
+    }
+
+    body.outerCount = body.locals.count
+    body.scopeStart = body.outerCount
+    return body
+}
+
+// Tells `outer` which of its names the evaluation used.
+func closeConstant(outer, body: *Body)
+{
+    for i in outer.locals.count where body.locals[i].isUsed
+    {
+        outer.locals[i].isUsed = true
+    }
+}
+
+// Evaluates an expression of a function that must be known at compile time.
+func evaluateConstant(outer: *Body, node: NodeId, type: TypeId, name: NameId)->Operand
+{
+    var body   = openConstant(outer)
+    let value  = evaluateInitial(ref body, node, type, name)
+    let result = requireKnown(ref body, value, node)
+    closeConstant(outer, ref body)
+    return result
+}
+
+// Evaluates `#run value` or `#run { ... }`.
+func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
+{
+    let program = outer.program
+    let inner   = outer.tree().slot(node, 0)
+    var body    = openConstant(outer)
+    body.readsGlobals = true
+    if outer.tree().kindOf(node) == .CompilerRunExpr
+    {
+        let value  = settle(ref body, evaluateValue(ref body, inner, expected), inner)
+        let result = requireKnown(ref body, value, inner)
+        closeConstant(outer, ref body)
+        return result
+    }
+
+    let index = addFunction(program, {
+        kind: .Compute,
+        signatureState: .Done,
+        isInferred: true,
+        container: outer.function == NoValue ? outer.parent : blockSymbol(outer),
+        unit: outer.unit,
+        node: node,
+        before: node,
+        attributes: {checks: outer.checks}})
+    let hadErrors = program.errors
+    let type      = returnTypeOf(ref body, index, node)
+    if program.errors != hadErrors or type == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    let value = emitCall(ref body, .Call, targetOf(program, index), [], type, {}, node)
+    if type == Native.Void
+    {
+        return body.reject(.SemaErrNotValueExpr, node)
+    }
+
+    // The program itself never runs the block.
+    let result  = requireKnown(ref body, value, node)
+    let builder = ref body.builder
+    builder.start("#run", .Void)
+    builder.trap(.Unreachable)
+    builder.finish()
+    program.module.functions[program.function(index).target] = #move builder.target
+    return result
+}
+
+// ------------------------------------------------------------------------------------------------
+// Running
+
+// Runs the instructions of a body, which compute `value`, and returns the result as a constant.
+private func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let program = body.program
+    for i in body.outerCount
+    {
+        let known = ref body.locals[i]
+        if known.isUsed and known.value.isValue() and not known.value.isKnown()
+        {
+            body.builder.start("", .Void)
+            return body.reject(.SemaErrExprNotConst, node)
+        }
+    }
+
+    // The result is written after the module data.
+    var image: Image
+    let record = deref body.typeOf(value.type)
+    let place  = Memory.align(program.module.data.count, 16)
+    if record.size > ResultLimit
+    {
+        body.builder.start("", .Void)
+        return body.unsupported(node, "a compile-time value this large")
+    }
+
+    if body.builder.isDead
+    {
+        body.builder.start("", .Void)
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
+    let address = body.builder.compute(.GlobalAddress, .I64, imm: place)
+    body.store(Operand.place(value.type, address), value)
+    body.builder.leave()
+    body.builder.finish()
+    image.dataSize = program.module.data.count
+    image.sources.add(NoValue)
+    image.module.functions.add(#move body.builder.target)
+    body.builder.start("", .Void)
+    if not gather(body, ref image, node)
+    {
+        return Operand.error()
+    }
+
+    // Lowering what the expression calls can have added constants.
+    let moved = Memory.align(program.module.data.count, 16)
+    for ref inst in image.module.functions[0].code where inst.op == .GlobalAddress and inst.imm >= place
+    {
+        inst.imm = moved + (inst.imm - place)
+    }
+
+    copyModuleData(program, ref image, moved + record.size)
+    var interpreter: Interpreter
+    let check = interpreter.load(ref image.module)
+    if not check.isValid()
+    {
+        return body.unsupported(node, "this compile-time evaluation")
+    }
+
+    for i in program.module.hosts.count
+    {
+        let call = runtimeCallOf(program, cast(u32, i))
+        if call >= cast(u8, RuntimeCall.Floor) and call != Swag.U8.Max
+        {
+            interpreter.bindHost(cast(u32, i), func|call|(request) => runMath(request, call))
+        }
+    }
+
+    let limit = Math.min(StepLimit, program.steps)
+    interpreter.budget = limit
+    let result = interpreter.call(0, [])
+    program.steps -= limit - interpreter.budget
+    if not result.isFinished()
+    {
+        return reportStop(body, result, node)
+    }
+
+    var reader = ResultReader{program, ref interpreter, ref image, cast(u64, interpreter.dataAddress())}
+    let offset = program.addData(record.size, record.align)
+    if not reader.read(value.type, reader.start + moved, offset)
+    {
+        return body.reject(.SemaErrConstantStorageNotStatic, node)
+    }
+
+    return body.loadData(value.type, offset)
+}
+
+// Adds to an image the functions that those it has can call. Returns false after an error.
+private func gather(body: *Body, image: *Image, node: NodeId)->bool
+{
+    let program = body.program
+    var i       = 0_u64
+    while i < image.module.functions.count
+    {
+        for j in image.module.functions[i].code.count
+        {
+            let inst = image.module.functions[i].code[j]
+            if inst.op == .Call or inst.op == .FuncAddress
+            {
+                let place = include(body, image, inst.a, node)
+                if place == NoValue
+                {
+                    return false
+                }
+
+                image.module.functions[i].code[j].a = place
+            }
+        }
+
+        i += 1
+        if i == image.module.functions.count
+        {
+            // Data can hold the address of any function.
+            for j in program.module.relocations.count
+            {
+                let relocation = program.module.relocations[j]
+                if relocation.isFunction and
+                   isIncludable(program, cast(u32, relocation.target)) and
+                   include(body, image, cast(u32, relocation.target), node) == NoValue
+                {
+                    return false
+                }
+            }
+        }
+    }
+
+    return true
+}
+
+// Returns whether the address of a function can be in the data without a cycle.
+private func isIncludable(program: *Program, target: u32)->bool
+{
+    return program.function(program.owners[target]).bodyState != .Running
+}
+
+// Returns the place of a function of the program in an image, or `NoValue` after an error.
+private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
+{
+    let program = body.program
+    let known   = image.places.tryFind(target)
+    if known != null
+    {
+        return known.value
+    }
+
+    let index = program.owners[target]
+    writeFunction(program, index)
+    let info = deref program.function(index)
+    if info.bodyState == .Running
+    {
+        body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+        return NoValue
+    }
+
+    // Its own errors tell why.
+    if info.bodyState == .Failed
+    {
+        return NoValue
+    }
+
+    let place = cast(u32, image.module.functions.count)
+    image.places.add(target, place)
+    image.sources.add(target)
+    image.module.functions.add(#copy program.module.functions[target])
+    return place
+}
+
+private func copyModuleData(program: *Program, image: *Image, size: u64)
+{
+    image.module.hosts = program.module.hosts
+    image.module.data  = program.module.data
+    image.dataSize     = program.module.data.count
+    image.module.data.resize(size)
+    for ref relocation in program.module.relocations
+    {
+        var copy = deref relocation
+        if copy.isFunction
+        {
+            // One that is being written cannot be called yet: its address is not a function.
+            let place = image.places.tryFind(cast(u32, copy.target))
+            if place == null
+            {
+                continue
+            }
+
+            copy.target = place.value
+        }
+
+        image.module.relocations.add(copy)
+    }
+}
+
+// Returns the number of the compiler function a host stands for, or `U8.Max`.
+private func runtimeCallOf(program: *const Program, host: u32)->u8
+{
+    for call in RuntimeCall where program.runtimeHosts[call] == host + 1
+    {
+        return cast(u8, call)
+    }
+
+    return Swag.U8.Max
+}
+
+private func runMath(request: *InterpreterHostCall, call: u8)
+{
+    const Kinds: [?] IntrinsicKind = [.Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos,
+                                      .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10]
+    var values: Array!{Operand}
+    for bits in request.arguments
+    {
+        values.add(Operand.constant(Native.F64, bits))
+    }
+
+    let kind = Kinds[call - cast(u8, RuntimeCall.Floor)]
+    request.result = cast #bit (u64, foldMath(kind, values.toSlice(), false))
+}
+
+// Reports why an evaluation did not end by itself.
+private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->Operand
+{
+    let program = body.program
+    var reason: String
+    switch result.status
+    {
+    case .Trapped:
+        switch result.trap
+        {
+        case .Unreachable:  reason = "it reaches code marked 'unreachable'"
+        case .Assert:       reason = "a condition it asserts is false, or it does not handle an error"
+        case .Bounds:       reason = "an index is out of range"
+        case .DivideByZero: reason = "it divides an integer by zero"
+        case .Overflow:     reason = "an integer operation overflows"
+        case .NullAddress:  reason = "it uses a null address"
+        case .InvalidCast:  reason = "a cast loses information"
+        }
+
+    case .OutOfBudget:
+        reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
+
+    case .StackOverflow:
+        reason = "its calls nest too deeply"
+
+    case .BadAddress:
+        reason = "it uses the address of memory it does not own"
+
+    case .HostMissing:
+        reason = "it calls a function that only the running program has"
+
+    case .BadCall:
+        reason = "it calls an address that is not a function"
+
+    default:
+        reason = "it was stopped"
+    }
+
+    body.report(.SemaErrCompilerError, node, {"because", reason})
+    let unit = ref program.units[body.unit]
+    let last = unit.base + unit.source.count()
+    if result.position >= unit.base and result.position < last
+    {
+        noteNode(program, body.unit, result.position - unit.base)
+    }
+
+    return Operand.error()
+}
+
+// Notes the token at a position, where an evaluation stopped.
+private func noteNode(program: *Program, unit: u32, position: u32)
+{
+    let tokens = ref program.units[unit].syntax.tokens
+    for i in tokens.items.count
+    {
+        if tokens.items[i].start == position
+        {
+            program.reportToken(unit, .SemaNoteNotConstant, cast(u32, i))
+            return
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Results
+
+impl ResultReader
+{
+    // Copies a value of type `type` at the address `source` to zeroed module data. Returns false when
+    // it refers to memory that does not outlive the evaluation.
+    mtd read(type: TypeId, source, target: u64)->bool
+    {
+        let types  = ref .program.types
+        let record = deref types.get(type)
+        switch types.storageKind(type)
+        {
+        case .Array:
+            let size = types.sizeOf(record.element)
+            for i in record.count
+            {
+                if not .read(record.element, source + i * size, target + i * size)
+                {
+                    return false
+                }
+            }
+
+            return true
+
+        case .Struct, .Record:
+            let layout = deref types.structOf(type)
+            for i in layout.fieldCount
+            {
+                let field = deref ref types.fields[layout.firstField + i]
+                if not .read(field.type, source + field.offset, target + field.offset)
+                {
+                    return false
+                }
+            }
+
+            return true
+
+        case .String:
+            return .readView(Native.U8, source, target, true)
+
+        case .Slice:
+            return .readView(record.element, source, target, false)
+
+        case .Any:
+            return .word(source) == 0
+
+        case .Function, .Pointer, .BlockPointer:
+            return .readAddress(.word(source), target)
+
+        default:
+            if not TypeTable.isAggregate(record.kind) and types.sizeOf(type) <= 8
+            {
+                var bits = 0_u64
+                Swag.memcpy(ref bits, cast(*const u8, source), types.sizeOf(type))
+                .program.writeData(target, types.sizeOf(type), bits)
+                return true
+            }
+
+            return false
+        }
+    }
+
+    private
+    {
+        mtd const word(address: u64)->u64 => deref cast(*const u64, address)
+
+        // Copies an address, which keeps its meaning only in the data of the program.
+        mtd readAddress(address, target: u64)->bool
+        {
+            let function = .run.functionAt(address)
+            if function != NoValue
+            {
+                if .image.sources[function] == NoValue
+                {
+                    return false
+                }
+
+                .program.relocate(target, .image.sources[function], true)
+                return true
+            }
+
+            let offset = address - #wrap .start
+            if offset < .image.dataSize
+            {
+                .program.relocate(target, offset)
+                return true
+            }
+
+            // What is not an address of the interpreter is a plain number.
+            if address < 4096
+            {
+                .program.writeData(target, 8, address)
+                return true
+            }
+
+            return false
+        }
+
+        // Copies a string or a slice with its elements.
+        mtd readView(element: TypeId, source, target: u64, isText: bool)->bool
+        {
+            let address = .word(source)
+            let count   = .word(source + 8)
+            if address == 0
+            {
+                .program.writeData(target + 8, 8, count)
+                return count == 0
+            }
+
+            let size   = .program.types.sizeOf(element)
+            let offset = address - #wrap .start
+            var place  = 0_u64
+            if count != 0
+            {
+                let limit = .image.module.data.count
+                if size == 0 or offset > limit or count > (limit - offset) / size or count * size > .room
+                {
+                    return false
+                }
+
+                .room -= count * size
+                if isText
+                {
+                    place = .program.addText(Swag.makeString(cast([*] const u8, address), count))
+                }
+                else
+                {
+                    place = .program.addData(count * size, .program.types.get(element).align)
+                    for i in count
+                    {
+                        if not .read(element, address + i * size, place + i * size)
+                        {
+                            return false
+                        }
+                    }
+                }
+            }
+
+            .program.relocate(target, place)
+            .program.writeData(target + 8, 8, count)
+            return true
+        }
+    }
+}

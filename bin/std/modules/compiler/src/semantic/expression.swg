@@ -108,6 +108,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .ErrorManagementExpr:
         return evaluateUnwrap(body, node, expected)
 
+    case .CompilerRunExpr, .CompilerRunBlock:
+        return evaluateRun(body, node, expected)
+
     case .CompilerCall:
         return evaluateStringOf(body, node)
 
@@ -309,7 +312,7 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
             return Operand.error()
         }
 
-        if body.isConstant
+        if body.isConstant and not body.readsGlobals
         {
             return body.reject(.SemaErrExprNotConst, node)
         }
@@ -468,11 +471,6 @@ func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
     if value.kind == .Data
     {
         return body.loadData(record.element, value.bits)
-    }
-
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
     }
 
     body.locate(node)
@@ -876,11 +874,6 @@ private func elementOf(body: *Body, value: Operand, indexNode, node: NodeId)->Op
         return body.loadData(element, value.bits + offset.bits * size)
     }
 
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
-    }
-
     body.locate(node)
     var base:  Operand
     var count: IrValue = NoValue
@@ -1050,11 +1043,6 @@ private func slice(body: *Body, value: Operand, range, node: NodeId)->Operand
         }
     }
 
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
-    }
-
     body.locate(node)
     let builder        = ref body.builder
     let first          = body.scalar(low)
@@ -1090,7 +1078,14 @@ private func slice(body: *Body, value: Operand, range, node: NodeId)->Operand
         }
     }
 
-    let count    = builder.compute(.Sub, .I64, last, first)
+    var count = builder.compute(.Sub, .I64, last, first)
+    if not body.has(.BoundCheck)
+    {
+        // Nothing stops an inverted range, which is then empty.
+        let isInverted = builder.compare(.LtU, .I64, last, first)
+        count = builder.compute(.Select, .I64, builder.constant(.I64, 0), count, isInverted)
+    }
+
     let distance = size == 1 ? first : builder.compute(.Mul, .I64, first, builder.constant(.I64, size))
     return Operand.value(type, builder.compute(.Add, .I64, base, distance), count)
 }
@@ -1229,11 +1224,6 @@ private func evaluateFallback(body: *Body, node: NodeId, expected: TypeId)->Oper
                         types.allowsNull(other.type) and
                         not (other.flags & .Checked)
         return convert(body, other, isMissing ? value.type : type, right)
-    }
-
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
     }
 
     // The fallback decides whether the result can still be null.
@@ -1574,7 +1564,7 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
 // Tells whether the program has a tag. The only one known here is the order of bytes.
 private func hasTag(body: *Body, argument: NodeId)->Operand
 {
-    let value = requireKnown(body, evaluateValue(body, argument, Native.String), argument)
+    let value = evaluateConstant(body, argument, Native.Invalid, 0)
     let text  = convert(body, value, Native.String, argument)
     if text.isError()
     {

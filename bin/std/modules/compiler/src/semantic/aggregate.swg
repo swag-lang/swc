@@ -37,7 +37,7 @@ private impl AggregateWriter
     }
 
     // Adds an element that has its final type.
-    mtd add(body: *Body, offset: u64, value: Operand, destination: Operand, node: NodeId)
+    mtd add(body: *Body, offset: u64, value: Operand, destination: Operand)
     {
         if value.isError()
         {
@@ -51,13 +51,6 @@ private impl AggregateWriter
             {
                 .offsets.add(offset)
                 .values.add(value)
-                return
-            }
-
-            if body.isConstant
-            {
-                .isFailed = true
-                body.report(.SemaErrExprNotConst, node)
                 return
             }
 
@@ -285,7 +278,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         isGiven[index] = true
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
         let value   = evaluateElement(body, ref writer, valueNode, field.type, field.offset)
-        writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), destination, valueNode)
+        writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), destination)
     }
 
     for i in layout.fieldCount
@@ -379,7 +372,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     for i in values.count
     {
         let offset = body.program.types.fields[layout.firstField + i].offset
-        writer.add(body, offset, values[i], Operand.nothing(), children[i])
+        writer.add(body, offset, values[i], Operand.nothing())
     }
 
     return writer.finish(body)
@@ -450,7 +443,7 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child), placed, child)
+        writer.add(body, offset, convert(body, value, element, child), placed)
     }
 
     var result = writer.finish(body)

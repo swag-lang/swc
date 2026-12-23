@@ -877,11 +877,6 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
         return rejectOperands(body, left, right, node, leftNode, rightNode)
     }
 
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
-    }
-
     body.locate(node)
     let base = body.scalar(left)
     var step: IrValue
@@ -1034,11 +1029,6 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
             return Operand.boolean(isEqual == isSame)
         }
 
-        if body.isConstant
-        {
-            return body.reject(.SemaErrExprNotConst, node)
-        }
-
         body.locate(node)
         let first   = body.scalar(left)
         let second  = body.scalar(right)
@@ -1067,11 +1057,6 @@ func compareValues(body: *Body, operator: TokenKind, left, right: Operand, node,
     if leftKind == .Bool and left.kind == .Constant and right.kind == .Constant
     {
         return Operand.boolean((left.bits == right.bits) == isSame)
-    }
-
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
     }
 
     body.locate(node)

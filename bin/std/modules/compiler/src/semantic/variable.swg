@@ -104,15 +104,6 @@ func lowerVariables(body: *Body, node: NodeId)
     }
 }
 
-private func evaluateConstant(body: *Body, init: NodeId, type: TypeId, name: NameId)->Operand
-{
-    let wasConstant = body.isConstant
-    body.isConstant = true
-    let value = requireKnown(body, evaluateInitial(body, init, type, name), init)
-    body.isConstant = wasConstant
-    return value
-}
-
 // Declares names whose value is unknown because of an error, so that their uses are not reported.
 private func declareErrors(body: *Body, tokens: [..] const u32)
 {
@@ -274,11 +265,10 @@ func lowerPatternDeclaration(body: *Body, node: NodeId)
     let tree  = body.tree()
     let init  = tree.child(node, Slot.VarDeclDestructuring.Init)
     let flags = tree.node(node).flags
-    var value = settle(body, evaluateValue(body, init), init)
-    if flags & NodeFlag.VarConst != 0
-    {
-        value = requireKnown(body, value, init)
-    }
+    let known = flags & NodeFlag.VarConst != 0
+                ? evaluateConstant(body, init, Native.Invalid, 0)
+                : evaluateValue(body, init)
+    let value = settle(body, known, init)
 
     unpack(body, tree.child(node, Slot.VarDeclDestructuring.Pattern), value, flags)
 }

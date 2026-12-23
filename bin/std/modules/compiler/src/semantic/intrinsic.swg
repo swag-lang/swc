@@ -61,7 +61,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .Abs:       return lowerAbs(body, node, values[0])
 
     case .Sqrt, .Floor, .Ceil, .Round, .Trunc, .Pow, .Sin, .Cos, .Tan, .ASin, .ACos,
-         .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd:
+         .ATan, .ATan2, .Sinh, .Cosh, .Tanh, .Exp, .Exp2, .Log, .Log2, .Log10, .MulAdd, .FusedMulAdd:
         return lowerMath(body, kind, node, list, ref values)
 
     case .MakeSlice, .MakeString:   return lowerView(body, kind, node, list, ref values)
@@ -75,11 +75,6 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 // Multiplies two 64-bit integers and adds up to two others, and gives the 128 bits of the result.
 private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, node)
-    }
-
     var arguments: Array!{Operand}
     var isWrong = false
     let last    = values.count - 1
@@ -323,7 +318,7 @@ private func rejectArgument(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Computes a mathematical function of constants, as the code does at run time.
-private func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f64
+func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f64
 {
     let x = values[0].toFloat()
     let y = values.count > 1 ? values[1].toFloat() : 0.0_f64
@@ -338,6 +333,9 @@ private func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: 
         result = isShort
                  ? cast(f64, cast(f32, x) * cast(f32, y) + cast(f32, z))
                  : x * y + z
+
+    case .FusedMulAdd:
+        result = isShort ? cast(f64, Swag.fusedMulAdd(cast(f32, x), cast(f32, y), cast(f32, z))) : Swag.fusedMulAdd(x, y, z)
 
     case .Floor:
         result = Swag.floor(x)
@@ -451,6 +449,11 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
     if kind == .Sqrt
     {
         return Operand.value(type, builder.compute(.SqrtF, machine, registers[0]))
+    }
+
+    if kind == .FusedMulAdd
+    {
+        return Operand.value(type, builder.compute(.MulAddF, machine, registers[0], registers[1], registers[2]))
     }
 
     if kind == .MulAdd

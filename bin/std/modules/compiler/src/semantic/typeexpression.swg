@@ -81,7 +81,7 @@ func resolveType(body: *Body, node: NodeId)->TypeId
         return element == Native.Invalid ? element : types.sliceOf(element, .Const)
 
     case .CurrentReturnType:
-        if body.function != NoValue and body.returnType != Native.Invalid
+        if (body.function != NoValue or body.isConstant) and body.returnType != Native.Invalid
         {
             return body.returnType
         }
@@ -195,10 +195,13 @@ private func resolveArray(body: *Body, node: NodeId)->TypeId
 }
 
 // Returns the number of elements a dimension asks for, or zero after an error.
-private func evaluateDimension(body: *Body, node: NodeId, indexer: *TypeId)->u64
+private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u64
 {
-    let program = body.program
+    let program = outer.program
+    var inner   = openConstant(outer)
+    let body    = ref inner
     let value   = evaluate(body, node)
+    closeConstant(outer, body)
     if value.kind == .Type and program.types.kindOf(value.type) == .Enum
     {
         completeType(program, value.type)
@@ -375,21 +378,10 @@ func evaluateInitial(body: *Body, node: NodeId, type: TypeId, name: NameId)->Ope
     return convert(body, value, type, node, {role: .Initial, name: name})
 }
 
-// Returns `value` when it is known at compile time, and reports it otherwise.
-func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
-{
-    if value.isError() or value.isKnown()
-    {
-        return value
-    }
-
-    return value.isValue() ? body.reject(.SemaErrExprNotConst, node) : rejectNonValue(body, value, node)
-}
-
 // Evaluates the condition of a `#static if`, false after an error.
 func evaluateStaticCondition(body: *Body, node: NodeId)->bool
 {
-    let value  = requireKnown(body, evaluate(body, node), node)
+    let value  = evaluateConstant(body, node, Native.Invalid, 0)
     let result = convert(body, value, Native.Bool, node, {role: .Explicit})
     return not result.isError() and result.bits != 0
 }
@@ -404,7 +396,7 @@ func checkCompilerDiagnostic(body: *Body, node: NodeId)
         return
     }
 
-    let value  = requireKnown(body, evaluate(body, list[0]), list[0])
+    let value  = evaluateConstant(body, list[0], Native.Invalid, 0)
     let result = convert(body, value, Native.Bool, list[0], {role: .Explicit})
     if not result.isError() and result.bits == 0
     {

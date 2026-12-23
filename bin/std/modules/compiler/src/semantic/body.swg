@@ -58,6 +58,8 @@ struct Body
     isInferring:    bool                    // The first returned value gives the return type
     openNode:       NodeId                  // Array type whose initial value gives the size, or zero
     isConstant:     bool                    // Only compile-time values are accepted
+    readsGlobals:   bool                    // The code runs at compile time, with the variables of the program
+    outerCount:     u64                     // Names of the function around a constant expression, which come first
     owner:          TypeId                  // Enum whose values are being computed, or `Invalid`
     looseFloat:     TypeId                  // Type of a choice between float literals, or `Invalid` for the usual one
     isDiscardable:  bool                    // The last function called allows its result to be ignored

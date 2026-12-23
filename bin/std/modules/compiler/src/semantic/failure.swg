@@ -9,6 +9,9 @@ private const ErrorCapacity = 240_u64
 // Offset of the value in `Swag.Error`, after the word that tells its type.
 private const ErrorContent = 16_u64
 
+// Offset in `Swag.Error` of the address its texts were written for, or zero.
+private const ErrorOrigin = 8_u64
+
 // Holds where a failure goes while an expression or a block that handles it is lowered.
 struct ErrorTarget
 {
@@ -52,7 +55,12 @@ private func isProgramEntry(body: *Body)->bool
 private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
 {
     let program = body.program
-    let info    = deref program.function(body.function)
+    if body.function == NoValue
+    {
+        return body.reject(id, node)
+    }
+
+    let info = deref program.function(body.function)
     if info.kind != .Normal
     {
         let what = program.tokenText(info.unit, program.treeOf(info.unit).node(info.node).token)
@@ -110,7 +118,8 @@ private func outerState(body: *Body)->IrValue
 
 private func newErrorState(body: *Body)->IrValue
 {
-    let state = body.builder.addSlot(ErrorContent + ErrorCapacity, 16)
+    let record = deref body.typeOf(errorType(body.program))
+    let state  = body.builder.addSlot(record.size, cast(u32, record.align))
     body.builder.store(.I64, state, 0, body.builder.constant(.I64, 0))
     return state
 }
@@ -133,15 +142,15 @@ func propagateFailure(body: *Body, state: IrValue)
     builder.begin(failed)
     if body.isDeferring and body.errors.count == body.errorStart
     {
-        builder.copyMemory(outerState(body), 0, state, 0, ErrorContent + ErrorCapacity)
+        builder.copyMemory(outerState(body), 0, state, 0, body.sizeOf(errorType(body.program)))
     }
 
-    leaveFailed(body)
+    leaveFailed(body, state)
     builder.begin(passed)
 }
 
-// Goes to what handles the error already written in the current state.
-private func leaveFailed(body: *Body)
+// Goes to what handles the error already written at the address `state`.
+private func leaveFailed(body: *Body, state: IrValue)
 {
     let builder = ref body.builder
     if body.errors.count != 0
@@ -160,6 +169,8 @@ private func leaveFailed(body: *Body)
 
     if body.errorAddress == NoValue
     {
+        let error = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
+        discard callLibrary(body, "reportError", [error], 0)
         builder.trap(.Assert)
         return
     }
@@ -195,9 +206,9 @@ func lowerFail(body: *Body, node: NodeId)
     body.failures += 1
     body.locate(node)
     let state = outerState(body)
+    let place = Operand.value(program.types.pointerTo(errorType(program)), state)
     if body.kindOf(value.type) == .Any
     {
-        let place = Operand.value(program.types.pointerTo(errorType(program)), state)
         discard callLibrary(body, "keepError", [place, value], node)
     }
     else
@@ -215,11 +226,125 @@ func lowerFail(body: *Body, node: NodeId)
             return
         }
 
-        body.store(Operand.place(value.type, state, ErrorContent), value)
-        body.builder.store(.I64, state, 0, body.builder.constant(.I64, typeWord(program, value.type)))
+        // A constant lives as long as the program. The rest can view what the function leaves.
+        if not value.isKnown() and viewsElements(program, value.type)
+        {
+            discard body.unsupported(valueNode, "a slice or an 'any' that is not constant in an error value")
+            return
+        }
+
+        let word = body.builder.constant(.I64, typeWord(program, value.type))
+        if value.isKnown() or textsOf(program, value.type, 0) == 0
+        {
+            body.store(Operand.place(value.type, state, ErrorContent), value)
+            body.builder.store(.I64, state, 0, word)
+            body.builder.store(.I64, state, ErrorOrigin, body.builder.constant(.I64, 0))
+        }
+        else
+        {
+            var source = value
+            if value.kind != .Place
+            {
+                source = body.addStorage(value.type)
+                body.store(source, value)
+            }
+
+            discard callLibrary(body, "keepError", [place, Operand.value(Native.Any, body.addressOf(source), word)], node)
+        }
     }
 
-    leaveFailed(body)
+    leaveFailed(body, state)
+}
+
+// Returns whether a value of type `type` holds a slice or an `any`.
+private func viewsElements(program: *const Program, type: TypeId)->bool
+{
+    let record = program.types.get(type)
+    switch record.kind
+    {
+    case .Slice, .Any: return true
+    case .Array:       return viewsElements(program, record.element)
+    case .Struct, .Record:
+        let layout = program.types.structOf(type)
+        for i in layout.fieldCount
+        {
+            if viewsElements(program, program.types.fields[layout.firstField + i].type)
+            {
+                return true
+            }
+        }
+
+        return false
+
+    default: return false
+    }
+}
+
+// Returns which words of an error value of type `type` are the address of a string, one bit each.
+private func textsOf(program: *const Program, type: TypeId, offset: u64)->u64
+{
+    let record = program.types.get(type)
+    if offset >= ErrorCapacity
+    {
+        return 0
+    }
+
+    var result = 0_u64
+    switch record.kind
+    {
+    case .String:
+        result = 1_u64 << cast(u32, offset / 8)
+
+    case .Array:
+        for i in Math.min(record.count, ErrorCapacity)
+        {
+            result |= textsOf(program, record.element, offset + i * program.types.sizeOf(record.element))
+        }
+
+    case .Struct, .Record:
+        let layout = program.types.structOf(type)
+        for i in layout.fieldCount
+        {
+            let field = ref program.types.fields[layout.firstField + i]
+            result |= textsOf(program, field.type, offset + field.offset)
+        }
+
+    default: break
+    }
+
+    return result
+}
+
+// Writes the function that tells which words of an error are texts, once every type is known.
+func lowerTexts(program: *Program, index: u32)
+{
+    let info    = deref program.function(index)
+    var body    = Body.forConstants(program, info.unit, info.container)
+    let builder = ref body.builder
+    builder.start("Swag.textsOf", .I64)
+    let kind = builder.newValue(.I64)
+    builder.target.paramCount = 1
+    for i in program.types.records.count
+    {
+        let type  = cast(u32, i)
+        let texts = program.types.sizeOf(type) <= ErrorCapacity ? textsOf(program, type, 0) : 0_u64
+        if texts == 0
+        {
+            continue
+        }
+
+        let found = builder.addBlock()
+        let next  = builder.addBlock()
+        builder.branch(builder.compare(.Eq, .I64, kind, builder.constant(.I64, typeWord(program, type))), found, next)
+        builder.begin(found)
+        builder.leave(builder.constant(.I64, texts))
+        builder.begin(next)
+    }
+
+    builder.leave(builder.constant(.I64, 0))
+    builder.finish()
+    program.module.functions[info.target] = #move builder.target
+    program.function(index).bodyState     = .Done
 }
 
 // Returns the type `Swag.Error`.
@@ -562,6 +687,8 @@ private func bindError(body: *Body, token: TokenId, state: IrValue)
     }
 
     let builder = ref body.builder
+    let owner   = Operand.value(body.program.types.pointerTo(errorType(body.program)), state)
+    discard callLibrary(body, "settleError", [owner], 0)
     let address = builder.addressAt(state, ErrorContent)
     var value   = Operand.value(Native.Any, address, builder.load(.I64, state))
     value.flags = .Let
@@ -758,7 +885,7 @@ private func failCast(body: *Body, isFound: IrValue, node: NodeId)
         builder.branch(isFound, passed, failed)
         builder.begin(failed)
         discard callLibrary(body, "keepCastError", [Operand.value(program.types.pointerTo(errorType(program)), state)], node)
-        leaveFailed(body)
+        leaveFailed(body, state)
         builder.begin(passed)
     }
 }

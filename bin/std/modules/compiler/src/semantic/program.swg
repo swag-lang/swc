@@ -70,12 +70,15 @@ struct Program
     context:       u64                      // First argument of the printing functions
     checks:        SafetyChecks             // Checks to generate, unless a source changes them
     module:        IrModule                 // Result
+    owners:        Array!{u32}              // Record of each function of the module
+    steps:         s64                      // Instructions that compile-time evaluations can still run
     depth:         u32                      // Weight of the expressions and declarations under way
     isTooDeep:     bool                     // An expression that nests too deeply was reported
     isPartial:     bool                     // Something unsupported was reported, and left out
     errors:        u32                      // Number of errors reported by the analysis
     equalities:    HashTable!{u32, u32}     // Function that compares two values of each type that needs one
     views:         HashTable!{u32, u32}     // Function that finds a value of each type a program looks for in an `any`
+    texts:         u32                      // Function that finds the texts of an error plus one, or zero
 
     private
     {
@@ -117,8 +120,11 @@ impl Program
         .relocated.clear()
         .equalities.clear()
         .views.clear()
+        .texts     = 0
         .literals.clear()
         .literalData.clear()
+        .owners.clear()
+        .steps     = TotalSteps
         .module    = {}
         .errors    = 0
         .depth     = 0

@@ -114,8 +114,11 @@ namespace Swag
     struct Error
     {
         kind: u64
+        origin: u64
         #[Swag.Align(16)]
         content: [240] u8
+        texts: u64
+        text: [760] u8
     }
     impl Error
     {
@@ -123,6 +126,7 @@ namespace Swag
         mtd const value()->maybe any
         {
             if .kind == 0 { return null }
+            settleError(cast(*Error, cast(u64, me)))
             let words = [cast(u64, ref .content[0]), .kind]
             return deref cast(*const maybe any, ref words)
         }
@@ -153,6 +157,47 @@ namespace Swag
         Swag.assert((words[1] >> 32) <= 240)
         for i in words[1] >> 32 { target.content[i] = source[i] }
         target.kind = words[1]
+        target.origin = cast(u64, target)
+        target.texts = textsOf(words[1])
+        let fields = cast([*] u64, ref target.content[0])
+        var used = 0_u64
+        for i in 30
+        {
+            let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
+            if count == 0 { continue }
+            let text = cast([*] const u8, fields[i])
+            Swag.require(count <= 760 - used)
+            for j in count { target.text[used + j] = text[j] }
+            fields[i] = cast(u64, ref target.text[used])
+            used += count
+        }
+    }
+    func textsOf(kind: u64)->u64 => kind & 0
+    func settleError(target: *Error)
+    {
+        let address = cast(u64, target)
+        if target.origin == 0 or target.origin == address { return; }
+        let fields = cast([*] u64, ref target.content[0])
+        for i in 30
+        {
+            if (target.texts >> cast(u32, i)) & 1 != 0 and fields[i + 1] != 0
+            {
+                fields[i] = fields[i] + #wrap (address - #wrap target.origin)
+            }
+        }
+        target.origin = address
+    }
+    func reportError(target: *Error)
+    {
+        let error = target.value()
+        if error == null { return; }
+        if error is BaseError as base
+        {
+            let message = base.message
+            if message != null { Swag.print("error: ", message, "\\n"); return; }
+        }
+        if error is string as text { Swag.print("error: ", deref text, "\\n"); return; }
+        Swag.print("error: nothing handles an error of the program\\n")
     }
     func keepCastError(target: *Error)
     {
@@ -236,7 +281,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{.Init, info.target})
         case .Drop: result.entries.add(LoweredEntry{.Drop, info.target})
-        case .Normal, .Host, .Equal, .View: break
+        case .Normal, .Host, .Equal, .View, .Compute: break
         }
     }
 

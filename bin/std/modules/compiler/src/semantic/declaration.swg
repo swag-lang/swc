@@ -437,6 +437,7 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
     {
         added.target = cast(u32, program.module.functions.count)
         program.module.functions.add(IrFunction{})
+        program.owners.add(cast(u32, program.functions.count))
     }
 
     program.functions.add(added)
@@ -517,6 +518,7 @@ func targetOf(program: *Program, index: u32)->u32
     {
         info.target = cast(u32, program.module.functions.count)
         program.module.functions.add(IrFunction{})
+        program.owners.add(index)
     }
 
     return info.target

@@ -800,11 +800,6 @@ private func callFunction(body: *Body, index: u32, site: *CallSite)->Operand
         return Operand.error()
     }
 
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, site.node)
-    }
-
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     let op = info.kind == .Host ? IrOp.CallHost : IrOp.Call
     if not info.isFallible
@@ -999,11 +994,6 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
     if isWrong
     {
         return Operand.error()
-    }
-
-    if body.isConstant
-    {
-        return body.reject(.SemaErrExprNotConst, site.node)
     }
 
     // A known function does not need its address.

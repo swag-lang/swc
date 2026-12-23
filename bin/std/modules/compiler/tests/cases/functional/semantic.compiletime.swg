@@ -1,0 +1,310 @@
+// Values computed while the program is compiled.
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 { return x * 2 }
+           const A = f(3)
+           #main { Swag.print(A) }"""
+    expectOutput(source, "6")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 { return x * 2 }
+           const A = #run f(3)
+           #assert(f(2) == 4)
+           var G = f(5)
+           var T: [f(2)] u8
+           #main { const B = f(4)
+            let c = #run f(7)
+            #assert(f(3) == 6)
+            #static if f(1) == 2 { Swag.print(A, B, c, G, T.count) }
+            switch c { case f(7): Swag.print("y") default: break }
+            let v = 5
+            var w = v
+            w += 1
+            Swag.print(#run { var s = 0
+             for i in 10 { s += i }
+             return s }) }"""
+    expectOutput(source, "6814104y45")
+}
+
+#test
+{
+    let source =
+        """var G = 5
+           const A = #run G
+           #main { Swag.print(A) }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """var G = 5
+           func g()->s32 => G
+           const A = #run g()
+           #main { Swag.print(A) }"""
+    expectOutput(source, "5")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 { return x * 2 }
+           #main { var w = 1
+            w += 2
+            const A = f(w)
+            const B = #run w + 1
+            let c = #run { return w }
+            Swag.print(A, B, c) }"""
+    let expected =
+        """4:12 sema_err_expr_not_const: expression needs a compile-time value
+           5:17 sema_err_expr_not_const: expression needs a compile-time value
+           6:24 sema_err_unknown_symbol: unknown name 'w'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 { Swag.assert(x > 3); return x * 2 }
+           const A = f(1)
+           #main { Swag.print(A) }"""
+    let expected =
+        """2:11 sema_err_compiler_error: compile-time error: a condition it asserts is false, or it does not handle an error
+           1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 { let y = 0 * x; return 5 / y }
+           const A = f(1)
+           #main { Swag.print(A) }"""
+    let expected =
+        """2:11 sema_err_compiler_error: compile-time error: it divides an integer by zero
+           1:47 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32; s: string; l: [..] const s32 }
+           func f(x: s32)->P { return {x, "abc", [1, 2, 3]} }
+           const A = f(1)
+           const T: [3] s32 = #run { var t: [3] s32
+            for i in 3 { t[i] = cast(s32, i) * 2 }
+            return t }
+           func s()->string { return "hey" }
+           const S = s()
+           #main { Swag.print(A.x, A.s, A.l[1], T[2], S) }"""
+    expectOutput(source, "1abc24hey")
+}
+
+#test
+{
+    let source =
+        """struct P { x: s32; s: string; l: [..] const s32 }
+           func f(x: s32)->P { return {x, "abc", [1, 2, 3]} }
+           const A = #run f(1)
+           #main { Swag.print(A.x, A.s, A.l[1]) }"""
+    expectOutput(source, "1abc2")
+}
+
+#test
+{
+    let source =
+        """func f()->string { var b: [3] u8 = [65, 66, 67]
+            return Swag.makeString(ref b[0], 3) }
+           const A = f()
+           #main { Swag.print(A) }"""
+    let expected =
+        """3:11 sema_err_constant_storage_not_static: cannot materialize this compile-time value because it points outside static storage; [help] copy the needed data into a fixed-size array in '#run'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f()->s32 { Swag.print("ct\\n"); return 1 }
+           const A = f()
+           #main { Swag.print(A) }"""
+    let expected =
+        """2:11 sema_err_compiler_error: compile-time error: it calls a function that only the running program has
+           1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f()->s32 { Swag.print("ct\\n"); return 1 }
+           const A = #run f()
+           #main { Swag.print(A) }"""
+    let expected =
+        """2:16 sema_err_compiler_error: compile-time error: it calls a function that only the running program has
+           1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f()->s32 { return g() }
+           func g()->s32 { return A }
+           const A = f()
+           #main { Swag.print(A) }"""
+    let expected =
+        """3:7 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'A'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 { return x == 0 ? 0 : f(x + 1) + 1}
+           const A = #run f(1)
+           #main { Swag.print(A) }"""
+    let expected =
+        """2:16 sema_err_compiler_error: compile-time error: its calls nest too deeply
+           1:44 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f()->s32 { var i = 0
+            while true { i ^= 1 }
+            return i }
+           const A = f()
+           #main { Swag.print(A) }"""
+    let expected =
+        """4:11 sema_err_compiler_error: compile-time error: it does not end after 100 million instructions
+           1:17 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """struct K { name: string; id: u32; next: maybe *const K; f: func(s32)->s32 }
+           func dbl(x: s32)->s32 => x * 2
+           const T: [4] K = #run {
+             var t: [4] K = [{"a", 0, null, ref dbl}, {"b", 0, null, ref dbl}, {"c", 0, null, ref dbl}, {"d", 0, null, ref dbl}]
+             for i in 4 { t[i].id = cast(u32, i * i) }
+             return t }
+           #main { for ref k in T { Swag.print(k.name, k.id, k.f(4), k.next == null, " ") } }"""
+    expectOutput(source, "a08true b18true c48true d98true ")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x > 3 { fail "no" }; return x * 2 }
+           const A = try f(1)
+           #main { Swag.print(A) }"""
+    let expected =
+        """2:11 sema_err_try_outside_fallible_context: 'try' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here with 'catch' or 'expect'"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x > 3 { fail "no" }; return x * 2 }
+           const A = catch f(9) orelse 4
+           const B = expect f(2)
+           #main { Swag.print(A, B) }"""
+    expectOutput(source, "44")
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 fail { if x > 3 { fail "no" }; return x * 2 }
+           const B = expect f(9)
+           #main { Swag.print(B) }"""
+    let expected =
+        """2:11 sema_err_compiler_error: compile-time error: a condition it asserts is false, or it does not handle an error
+           2:11 sema_note_not_constant: this subexpression is not a compile-time constant"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """func f(x: s32)->s32 => #run { return 5 } + x
+           const A = f(#run f(1))
+           #main { let q = #run A + 1
+            Swag.print(A, q)
+            const B = A * 2
+            let z = #run { const C = B
+              var s: [B] u8
+              return s.count + cast(u64, C) }
+            Swag.print(z) }"""
+    expectOutput(source, "111244")
+}
+
+#test
+{
+    let source =
+        """func n()->u64 => 3
+           var g: [n()] s32 = [1, 2, n2()]
+           func n2()->s32 => 7
+           #main { for x in g { Swag.print(x) }
+            let k = cast([n()] s32, [1,2,3])
+            Swag.print(k[2])
+            for i in 2 { let v = i
+              const Z = n() + 1
+              Swag.print(Z + v) } }"""
+    expectOutput(source, "127345")
+}
+
+#test
+{
+    let source =
+        """func h(x: s32)->s32 => x << 2
+           enum E: s32 { A = h(1), B = h(2) }
+           #main { Swag.print(cast(s32, E.B)) }"""
+    expectOutput(source, "8")
+}
+
+#test
+{
+    let source =
+        """#main { let c = #run { var x = 1
+             x += 1 }
+            }"""
+    let expected =
+        """1:17 sema_err_not_value_expr: expected a value expression here"""
+    expectMessages(source, expected)
+}
+
+#test
+{
+    let source =
+        """const M = #run { return Swag.sin(0.0_f64) + Swag.floor(2.5_f64) }
+           const F = #run { return 1.5_f32 * 2 }
+           const S = #run { var b: [2] f32 = [1, 2]
+             return b }
+           #main { Swag.print(M, " ", F, " ", S[1]) }"""
+    expectOutput(source, "2.0 3.0 2.0")
+}
+
+#test
+{
+    let source =
+        """func bad()->s32 { return nope }
+           const A = bad()
+           const B = bad() + A
+           #main { Swag.print(A, B) }"""
+    let expected =
+        """1:26 sema_err_unknown_symbol: unknown name 'nope'"""
+    expectMessages(source, expected)
+}

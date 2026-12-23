@@ -279,7 +279,8 @@ private func matchLabel(body: *Body, state: *SwitchState, label: NodeId, isGuard
 // Evaluates the constant of a label in the type of the compared value.
 private func labelValue(body: *Body, value: Operand, node: NodeId)->Operand
 {
-    let result = evaluateValue(body, node, value.type)
+    let isCall = body.tree().kindOf(node) == .CallExpr
+    let result = isCall ? evaluateConstant(body, node, Native.Invalid, 0) : evaluateValue(body, node, value.type)
     if result.isError()
     {
         return result

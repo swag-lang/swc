@@ -38,6 +38,11 @@ func lowerProgram(program: *Program)
         }
     }
 
+    if program.texts != 0
+    {
+        lowerTexts(program, program.texts - 1)
+    }
+
     checkEntryPoints(program)
 }
 
@@ -49,7 +54,8 @@ private func nextNeeded(program: *Program)->u64
         if info.unit == 0 and
            info.kind == .Normal and
            info.bodyState == .Waiting and
-           info.target != NoValue
+           info.target != NoValue and
+           i + 1 != program.texts
         {
             return i
         }
@@ -72,6 +78,22 @@ private func checkEntryPoints(program: *Program)
     }
 }
 
+// Writes the code of a function that something needs before the others.
+func writeFunction(program: *Program, index: u32)
+{
+    if program.function(index).kind == .View
+    {
+        lowerView(program, index)
+        return
+    }
+
+    lowerFunction(program, index)
+    if program.texts == index + 1
+    {
+        lowerTexts(program, index)
+    }
+}
+
 // Checks the body of a function and writes its code, once.
 func lowerFunction(program: *Program, index: u32)
 {
@@ -79,6 +101,12 @@ func lowerFunction(program: *Program, index: u32)
     let info = deref program.function(index)
     if info.bodyState != .Waiting or info.kind == .Host
     {
+        return
+    }
+
+    if info.unit == 0 and program.names.get(program.symbols[info.symbol].name) == "textsOf"
+    {
+        program.texts = index + 1
         return
     }
 
@@ -128,11 +156,21 @@ func lowerFunction(program: *Program, index: u32)
     {
         // The result decides the parameters of the machine code, so it is looked at first.
         openFunction(ref body, info)
-        let value = settle(ref body, evaluate(ref body, node), node)
-        body.returnType = value.isValue() or value.kind == .Nothing ? value.type : Native.Invalid
-        if not value.isError() and not value.isValue() and value.kind != .Nothing
+        if isEntry
         {
-            discard rejectNonValue(ref body, value, node)
+            var first = body
+            first.isInferring = true
+            lowerStatement(ref first, node)
+            body.returnType = first.returnType == Native.Invalid and program.errors == hadErrors ? Native.Void : first.returnType
+        }
+        else
+        {
+            let value = settle(ref body, evaluate(ref body, node), node)
+            body.returnType = value.isValue() or value.kind == .Nothing ? value.type : Native.Invalid
+            if not value.isError() and not value.isValue() and value.kind != .Nothing
+            {
+                discard rejectNonValue(ref body, value, node)
+            }
         }
 
         program.function(index).returnType = body.returnType
@@ -157,7 +195,7 @@ func lowerFunction(program: *Program, index: u32)
     body.dropLocals(0)
     body.builder.finish()
     program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    program.function(index).bodyState     = program.errors == hadErrors ? .Done : .Failed
 }
 
 // Starts the machine function and declares its parameters.

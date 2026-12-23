@@ -49,6 +49,7 @@ enum FunctionKind: u8
     Run        // `#run`
     Init       // `#init`
     Drop       // `#drop`
+    Compute    // `#run { ... }` as a value, which only the compiler runs
     View       // Written by the compiler: finds a value of the type `receiver` in an `any`
     Equal      // Written by the compiler: tells whether two values of the type `receiver` are equal
 }

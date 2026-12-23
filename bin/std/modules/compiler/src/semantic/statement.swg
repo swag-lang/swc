@@ -572,6 +572,14 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         return
     }
 
+    if body.isInferring
+    {
+        let value = valueNode == 0 ? Operand.nothing() : settle(body, evaluateValue(body, valueNode, type), valueNode)
+        body.returnType = type == Native.Invalid ? value.type : type
+        builder.isDead  = true
+        return
+    }
+
     let info = deref program.function(body.function)
     let name = info.symbol != 0 ? program.names.get(program.symbols[info.symbol].name) : ""
     if valueNode == 0

@@ -107,17 +107,6 @@
 #test
 {
     let source =
-        """func sq(x: s32)->s32 => x * x
-           const A = sq(4)
-           #main { Swag.print(A) }"""
-    let expected =
-        """2:11 sema_err_expr_not_const: expression needs a compile-time value"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """struct S { x: s32 }
            impl S { mtd opSet(v: s32) { .x = v } }
            #main

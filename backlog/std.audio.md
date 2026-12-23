@@ -84,15 +84,13 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 ### std.audio.010 — Engine creation cost on the startup path
 
 - Evidence: `XAudio2DriverNative.createXAudio2` (`src/driver/xaudio2.swg`) does COM
-  initialization, `XAudio2Create`, mastering-voice creation, channel-mask query and
-  `X3DAudioInitialize` on the calling thread. The Flappy, Invaders and Pacman scripts exercise
-  that startup path. The X3DAudio
-  handle it initializes is unused (platform.portability.063).
+  initialization, `XAudio2Create`, and mastering-voice creation on the calling thread.
+  The Flappy, Invaders and Pacman scripts exercise that startup path.
 - Next: measure engine creation in one of those scripts, then move device bring-up off the
   calling thread so the first frame can draw while the engine comes up; this is backend-neutral.
 - Done when: engine creation no longer delays the first frame of those scripts, with the
   measured cost recorded in the commit.
-- Related: platform.portability.063, platform.portability.065
+- Related: platform.portability.065
 
 ### std.audio.011 — Audio capture input needs device lifecycle validation
 

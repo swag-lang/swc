@@ -733,7 +733,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   set baked on one device misses the stages of a device with other features; the bake must run
   once per feature combination, or the prelude must stop varying the key. Third, a publication
   step: bake on each host from the committed sources, and list the set's files with their sizes
-  and SHA-256 in `bin/published/release-manifest.json`. Then: encode the lists of one submission as
+  and SHA-256 beside them. Then: encode the lists of one submission as
   parallel jobs; reversed depth; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK
   through the portability enumeration extension already generated.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero

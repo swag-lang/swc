@@ -1512,7 +1512,8 @@ private impl Codec
         .oggFrame.add(part)
     }
 
-    // An indexed Ogg run can hold many frames, including frames split across pages.
+    // An indexed Ogg run can hold many frames, including frames split across pages. The last run
+    // of a file that is cut ends inside a frame, which the index does not count.
     mtd decodeOggRun(destination: [*] s16, destinationSize: u64, pages: [..] const u8)->u64 fail
     {
         var offset, produced: u64
@@ -1576,11 +1577,6 @@ private impl Codec
             {
                 try .appendOggFrame(pages[start until at])
             }
-        }
-
-        if not .oggFrame.isEmpty()
-        {
-            fail InvalidFormatError{"Ogg FLAC packet group ends inside a frame"}
         }
 
         return produced

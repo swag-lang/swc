@@ -39,16 +39,18 @@ internal func openElementaryStream(path: string)->SoundFile fail
     var previousHeader: [HeaderBytes] u8
     var previousSize:   u64
     var info:           FrameInfo
+    var incomplete:     bool
 
     for
     {
-        if byteOffset > fileBytes
+        if byteOffset >= fileBytes
         {
             break
         }
 
         if fileBytes - byteOffset < 16
         {
+            incomplete = true
             break
         }
 
@@ -73,8 +75,14 @@ internal func openElementaryStream(path: string)->SoundFile fail
             previousSize = headerSize
         }
 
-        if not info.frameBytes or info.frameBytes > fileBytes - byteOffset
+        if not info.frameBytes
         {
+            break
+        }
+
+        if info.frameBytes > fileBytes - byteOffset
+        {
+            incomplete = true
             break
         }
 
@@ -112,19 +120,21 @@ internal func openElementaryStream(path: string)->SoundFile fail
         fail InvalidFormatError{"file carries no DTS core frame"}
     }
 
-    if byteOffset != fileBytes
+    if byteOffset != fileBytes and not incomplete
     {
         fail InvalidFormatError{"DTS elementary stream ends between core frames"}
     }
 
     source.close()
     var config: Array!{u8}
-    return try SoundFile.openPacketStream(path,
-                                          .Dts,
-                                          sampleRate,
-                                          channelCount,
-                                          totalFrames,
-                                          packets.toSlice(),
-                                          config.toSlice(),
-                                          {speakerMask: speakerMask})
+    var result = try SoundFile.openPacketStream(path,
+                                                .Dts,
+                                                sampleRate,
+                                                channelCount,
+                                                totalFrames,
+                                                packets.toSlice(),
+                                                config.toSlice(),
+                                                {speakerMask: speakerMask})
+    result.incomplete = incomplete
+    return result
 }

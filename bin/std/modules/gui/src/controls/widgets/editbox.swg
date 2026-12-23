@@ -1393,7 +1393,7 @@ internal impl EditBox
         if .flags.has(.RightAligned)
         {
             let maxScroll = Math.max(sizeX - clientRect.width, 0)
-            .scrollPosX = Math.max(Math.min(.scrollPosX, 0), -maxScroll)
+            .scrollPosX = Math.clamp(.scrollPosX, -maxScroll, 0)
         }
         else
         {

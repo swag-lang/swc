@@ -131,19 +131,13 @@ impl IWnd for IconButton
     {
         let metrics = .themeMetrics()
 
-        var iconWidth  = .iconWidth != 0 ? .iconWidth : .icon.sizeX
-        var iconHeight = .iconHeight != 0 ? .iconHeight : .icon.sizeY
-        if not .icon.isValid()
-        {
-            iconWidth  = 0
-            iconHeight = 0
-        }
+        let icon       = .displayedIcon()
+        let iconWidth  = icon.isValid() ? icon.sizeX : 0
+        let iconHeight = icon.isValid() ? icon.sizeY : 0
 
         var width  = iconWidth
         var height = iconHeight
-
-        let showsLabel = not .name.isEmpty() and not .flags.has(.IconOnly)
-        if showsLabel
+        if .showsLabel()
         {
             .name.compute()
             var format: RichStringFormat
@@ -253,471 +247,60 @@ impl IWnd for IconButton
 
     mtd impl onPaint(evt: *PaintEvent)
     {
-        let bc      = evt.paintContext
-        let theme   = .theme()
-        let colors  = .themeColors()
-        let rects   = .themeRects()
-        let metrics = .themeMetrics()
-        var icon    = .icon
-
-        var subRectBk:    maybe *ThemeImageRect
-        var colorBk:      Color
-        var colorIcon:    Color
-        var colorText:    Color
-        var colorChecked: Color
-
-        switch .form
-        {
-        case .Rectangle:        subRectBk = ref rects.btnIcon_SquareBk
-        case .Circle:           subRectBk = ref rects.btnIcon_RoundBk
-        case .RoundedRectangle: subRectBk = ref rects.btnIcon_RoundSquareBk
-        }
+        let bc         = evt.paintContext
+        let clientRect = .clientRect()
+        let shape      = .shapeRect()
+        let ink        = .stateInk(bc.isDisabled)
 
         // The form is the shape, so the focus ring follows it and a circular tool is never
         // marked with a box. It is published even for a flat button, which paints no box: the
         // ring is the only edge such a button has, and it stands for the form all the same.
-        //
-        // The checked frame answers to the form for the same reason. It is drawn over the fill the
-        // hovered state leaves under it, so a corner the two do not share is a corner where the
-        // mark cuts across its own button: a square tool marked with a rounded hairline reads as
-        // two controls stacked rather than as one that is picked.
-        .focusRingRadius = subRectBk!.radius
-
-        // Framed choices use the same pointer feedback before and after selection.
-        let framed = .checkIndicator == .Frame
-        var paintFlags: PaintItemFlags = .None
-        switch
-        {
-        case bc.isDisabled:
-            colorBk      = .isChecked and framed ? colors.btnIcon_CheckedFrameDisabledBk : (.isChecked ? colors.btnIcon_CheckedDisabledBk : colors.btnIcon_DisabledBk)
-            colorIcon    = .isChecked ? colors.btnIcon_CheckedDisabledIcon : colors.btnIcon_DisabledIcon
-            colorText    = .isChecked ? colors.btnIcon_CheckedDisabledText : colors.btnIcon_DisabledText
-            colorChecked = framed ? colors.btnIcon_CheckedFrameDisabledBorder : colors.btnIcon_CheckedDisabledMark
-
-        case (.isPressed or .isChecked) and .checkIndicator == .None:
-            colorBk      = .isChecked ? colors.btnIcon_CheckedPressedBk : colors.btnIcon_PressedBk
-            colorIcon    = colors.btnIcon_PressedIcon
-            colorText    = colors.btnIcon_PressedText
-            colorChecked = colors.btnIcon_CheckedPressedMark
-
-        case .isPressed:
-            colorBk      = framed ? colors.btnIcon_CheckedFramePressedBk : (.isChecked ? colors.btnIcon_CheckedPressedBk : colors.btnIcon_PressedBk)
-            colorIcon    = .isChecked ? colors.btnIcon_CheckedPressedIcon : colors.btnIcon_PressedIcon
-            colorText    = .isChecked ? colors.btnIcon_CheckedPressedText : colors.btnIcon_PressedText
-            colorChecked = framed ? colors.btnIcon_CheckedFramePressedBorder : colors.btnIcon_CheckedPressedMark
-
-        case .isHot:
-            colorBk      = framed ? colors.btnIcon_CheckedFrameHotBk : (.isChecked ? colors.btnIcon_CheckedHotBk : colors.btnIcon_HotBk)
-            colorIcon    = .isChecked ? colors.btnIcon_CheckedHotIcon : colors.btnIcon_HotIcon
-            colorText    = .isChecked ? colors.btnIcon_CheckedHotText : colors.btnIcon_HotText
-            colorChecked = framed ? colors.btnIcon_CheckedFrameHotBorder : colors.btnIcon_CheckedHotMark
-
-        default:
-            colorBk      = .isChecked and framed ? colors.btnIcon_CheckedFrameBk : (.isChecked ? colors.btnIcon_CheckedBk : colors.btnIcon_Bk)
-            colorIcon    = .isChecked ? colors.btnIcon_CheckedIcon : colors.btnIcon_Icon
-            colorText    = .isChecked ? colors.btnIcon_CheckedText : colors.btnIcon_Text
-            colorChecked = framed ? colors.btnIcon_CheckedFrameBorder : colors.btnIcon_CheckedMark
-        }
-
-        if bc.isDisabled
-        {
-            paintFlags.add(.Disabled)
-        }
-
-        if .isChecked
-        {
-            paintFlags.add(.Checked)
-        }
-
-        if .isHot
-        {
-            paintFlags.add(.Hot)
-        }
-
-        if .isPressed
-        {
-            paintFlags.add(.Pressed)
-        }
-
-        if .iconColor.a
-        {
-            colorIcon = .iconColor
-        }
-
-        if .textColor.a
-        {
-            colorText = .textColor
-        }
-
-        if .critical and not bc.isDisabled
-        {
-            colorIcon = colors.critical
-            colorText = colors.critical
-        }
+        .focusRingRadius = shape.radius
 
         // Background. A flat button paints no box in any state; an overlay button paints its
-        // hot/pressed/checked state as a translucent layer over the content instead (drawn at the
-        // end of this method). Both are useful for inline affordances (a color swatch, the reset
-        // arrow) where a solid themed fill would clash with the row background, especially over a
-        // selected (accent) row.
-        let clientRect = .clientRect()
-        let flat       = .flags.has(.Flat)
-        let overlay    = .flags.has(.Overlay)
-
-        if not flat and not overlay
+        // hot/pressed/checked state as a translucent layer over the content instead. Both are
+        // useful for inline affordances (a color swatch, the reset arrow) where a solid themed fill
+        // would clash with the row background, especially over a selected (accent) row.
+        let overlay = .flags.has(.Overlay)
+        if not overlay and not .flags.has(.Flat)
         {
-            .aniBk.apply(me, colorBk)
-            theme.drawSubRect(bc.painter, clientRect, subRectBk, .aniBk.cur())
-        }
-
-        // A checked button says so with a mark of its own, unless it was told to draw none:
-        // `None` then reads as pressed and `Ink` keeps the checked ink, and both leave the box
-        // exactly as the state colors above left it.
-        let marked = not flat and
-                     not overlay and
-                     .isChecked and
-                     .checkIndicator != .None and
-                     .checkIndicator != .Ink
-        if marked and framed
-        {
-            if .form == .RoundedRectangle
+            .aniBk.apply(me, ink.ground)
+            .theme().drawSubRect(bc.painter, clientRect, shape, .aniBk.cur())
+            if .isChecked
             {
-                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedRing, colorChecked)
-            }
-            else
-            {
-                bc.painter.drawRoundRect(clientRect, subRectBk.radius, subRectBk.radius, colorChecked, 1)
-            }
-        }
-        else if marked
-        {
-            // A rule on one edge is the two-pixel Arc underline of a tab; a full mark is the
-            // selection ground inside a faint Arc ring, which keeps the cell an object on any ground.
-            switch .checkIndicator
-            {
-            case .Bottom:
-                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedBottom, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
-
-            case .Top:
-                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedTop, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
-
-            case .Left:
-                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedLeft, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
-
-            case .Right:
-                theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedRight, bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule)
-
-            case .Full:
-                switch .form
-                {
-                case .Rectangle: subRectBk = ref rects.btnIcon_CheckedSquare
-                case .Circle:    subRectBk = ref rects.btnIcon_CheckedRound
-                default:         subRectBk = ref rects.btnIcon_CheckedRoundSquare
-                }
-
-                theme.drawSubRect(bc.painter, clientRect, subRectBk, colorChecked)
-                if .form != .Circle and not bc.isDisabled
-                {
-                    theme.drawSubRect(bc.painter, clientRect, ref rects.btnIcon_CheckedRing, colors.btnIcon_CheckedRing)
-                }
-
-                .focusRingRadius = subRectBk.radius
-
-            case .None, .Ink, .Frame:
-                break
+                .paintCheckMark(bc, clientRect, shape.radius, ink.mark)
             }
         }
 
-        var pos     = .paddedClientRect()
-        let hasIcon = icon.isValid() or .iconPainter
-
-        if .iconWidth
-        {
-            icon.sizeX = .iconWidth
-        }
-
-        if .iconHeight
-        {
-            icon.sizeY = .iconHeight
-        }
-
-        // Center the exact group that will be painted. A label-less button is an icon and an
-        // optional disclosure marker on one line; counting the absent label's font height used to
-        // treat that icon as if it were stacked above text, so neither part was centered in the
-        // button and the two marks appeared to run into each other.
-        var marginArrow = metrics.btnIcon_MarginArrow
-        if .flags.has(.CenterContent)
-        {
-            var nw = hasIcon ? icon.sizeX : 0
-            var nh = hasIcon ? icon.sizeY : 0
-            marginArrow = 0
-
-            let showsLabel = not .name.isEmpty() and not .flags.has(.IconOnly)
-            if showsLabel
-            {
-                let fontR = nnFont(.font().regular)
-                let sm    = Painter.measureString(.name.text.toString(), fontR)
-                switch #complete .textPosition
-                {
-                case .Left, .Right:
-                    nw += sm.width + (hasIcon ? metrics.btnIcon_SpacingTextH : 0)
-                    nh = Math.max(nh, fontR.height)
-
-                case .Top, .Bottom:
-                    nw = Math.max(nw, sm.width)
-                    nh += fontR.height + (hasIcon ? metrics.btnIcon_SpacingTextV : 0)
-                }
-            }
-
-            switch #complete .arrowPosition
-            {
-            case .Left, .Right, .RightUpward, .RightDownward:
-                nw += metrics.btnIcon_ArrowSize + .arrowGap()
-                nh = Math.max(nh, metrics.btnIcon_ArrowSize)
-
-            case .Top, .Bottom:
-                nw = Math.max(nw, metrics.btnIcon_ArrowSize)
-                nh += metrics.btnIcon_ArrowSize + metrics.btnIcon_SpacingArrowV
-
-            case .None:
-                break
-            }
-
-            pos.x      = pos.horzCenter() - nw * 0.5
-            pos.y      = pos.vertCenter() - nh * 0.5
-            pos.width  = nw
-            pos.height = nh
-        }
-
-        // A choice set inside a sentence is told from the words around it by a faint rule under
-        // its own words and chevron, where the face puts an underline.
+        var icon = .displayedIcon()
+        var pos  = .contentRect(icon)
         if .flags.has(.Underline) and not .name.isEmpty()
         {
-            let fontR     = nnFont(.font().regular)
-            let baseline  = pos.vertCenter() - fontR.height * 0.5 + fontR.ascent
-            let size      = bc.painter.hairline(Math.max(1, Math.floor(fontR.underlineSize)))
-            var underline = bc.isDisabled ? colorText : colors.link
-            underline.a = cast(u8, Math.round(underline.a * Math.clamp(metrics.label_LinkUnderlineOpacity, 0, 1)))
-            bc.painter.fillRect(Math.Rectangle{pos.x, Math.round(baseline - fontR.underlinePos), pos.width, size}, underline)
+            .paintUnderline(bc.painter, pos, bc.isDisabled ? ink.text : .themeColors().link)
         }
 
-        // Arrow. It is a chevron of the theme icon set — the same glyph a combo box, a submenu and
-        // a tree row use — so the button says "there is more this way" in the one shape the rest of
-        // the interface says it in. Its box is square, and the ink inside it is centered, so one
-        // size answers for every direction.
         if .arrowPosition != .None
         {
-            let side  = metrics.btnIcon_ArrowSize
-            let arrow = theme.icon(arrowGlyph(.arrowPosition), side)
-
-            var arrowX, arrowY: f32
-            switch .arrowPosition
-            {
-            case .Left:
-                arrowX = pos.x + marginArrow
-                arrowY = .lineTop(pos.vertCenter(), side)
-                pos.moveLeft(marginArrow + side + .arrowGap())
-
-            case .Top:
-                arrowX = pos.horzCenter() - side * 0.5
-                arrowY = pos.y + marginArrow
-                pos.moveTop(marginArrow + side + metrics.btnIcon_SpacingArrowV)
-
-            case .Right, .RightUpward, .RightDownward:
-                arrowX = pos.right() - side - marginArrow
-                arrowY = .lineTop(pos.vertCenter(), side)
-                pos.setRight(arrowX - .arrowGap())
-
-            case .Bottom:
-                arrowX = pos.horzCenter() - side * 0.5
-                arrowY = pos.bottom() - side - marginArrow
-                pos.setBottom(arrowY - metrics.btnIcon_SpacingArrowV)
-
-            case .None:
-                break
-            }
-
-            arrow.paint(bc.painter, arrowX, arrowY, colorIcon)
+            .paintArrow(bc.painter, ref pos, ink.icon)
         }
 
-        // Name
-        if not .name.isEmpty() and not .flags.has(.IconOnly)
+        if .showsLabel()
         {
-            var sf: RichStringFormat
-            theme.setTextColors(ref sf, colorText)
-            sf.font = .font()
-            sf.horzAlignment = .Center
-            sf.vertAlignment = .Center
-            switch .textPosition
-            {
-            case .Left:
-                sf.horzAlignment = .Left
-                if not hasIcon and (.arrowPosition == .Top or .arrowPosition == .Bottom)
-                {
-                    sf.horzAlignment = .Center
-                }
-
-                drawAccessKeyText(bc.painter, pos, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
-                pos.moveLeft(.name.boundRect.width + metrics.btnIcon_SpacingTextH)
-
-                if not icon.isValid()
-                {
-                    icon.sizeX = pos.width
-                }
-
-                if pos.width < icon.sizeX
-                {
-                    let ratio = icon.sizeX / icon.sizeY
-                    icon.sizeX = pos.width * ratio
-                    icon.sizeY = pos.width
-                }
-                else
-                {
-                    pos.x     = pos.right() - icon.sizeX
-                    pos.width = icon.sizeX
-                }
-
-            case .Right:
-
-                // The label stands beside the glyph, not against the far edge of the cell:
-                // pushed to the other end of a wide row it reads as a second column rather
-                // than as the name of the glyph it belongs to.
-                sf.horzAlignment = .Left
-                if not hasIcon and (.arrowPosition == .Top or .arrowPosition == .Bottom)
-                {
-                    sf.horzAlignment = .Center
-                }
-
-                // A painter that declares no size keeps taking what the label leaves it.
-                if not icon.isValid() and not .iconWidth
-                {
-                    let textWidth = Painter.measureString(.name.text.toString(), nnFont(sf.font.regular)).width
-                    icon.sizeX = Math.max(pos.width - textWidth - metrics.btnIcon_SpacingTextH, 0)
-                }
-
-                if pos.width < icon.sizeX
-                {
-                    let ratio = icon.sizeX / icon.sizeY
-                    icon.sizeX = pos.width * ratio
-                    icon.sizeY = pos.width
-                }
-
-                // The spacing separates the label from a glyph; a centered label with no glyph
-                // starts where its group does, so its words stand on the edge they are aligned to.
-                var posText = pos
-                if icon.sizeX > 0
-                {
-                    posText.moveLeft(icon.sizeX + metrics.btnIcon_SpacingTextH)
-                }
-
-                drawAccessKeyText(bc.painter, posText, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
-                pos.width = icon.sizeX
-
-            case .Top:
-                sf.vertAlignment = .Top
-                drawAccessKeyText(bc.painter, pos, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
-                pos.moveTop(sf.font.regular!.height + metrics.btnIcon_SpacingTextV)
-
-                if not icon.isValid()
-                {
-                    icon.sizeY = pos.height
-                }
-
-                if pos.height < icon.sizeY
-                {
-                    let ratio = icon.sizeX / icon.sizeY
-                    icon.sizeX = pos.height * ratio
-                    icon.sizeY = pos.height
-                }
-                else
-                {
-                    pos.y      = pos.bottom() - icon.sizeY
-                    pos.height = icon.sizeY
-                }
-
-            case .Bottom:
-                sf.vertAlignment = .Bottom
-                drawAccessKeyText(bc.painter, pos, ref .name, sf, me.accessKey, .surface?.accessKeysVisible orelse false)
-
-                pos.height -= sf.font.regular!.height + metrics.btnIcon_SpacingTextV
-                if not icon.isValid()
-                {
-                    icon.sizeY = pos.height
-                }
-
-                if pos.height < icon.sizeY
-                {
-                    let ratio = icon.sizeX / icon.sizeY
-                    icon.sizeX = pos.height * ratio
-                    icon.sizeY = pos.height
-                }
-                else
-                {
-                    pos.height = icon.sizeY
-                }
-            }
+            .paintLabel(bc.painter, ref pos, ref icon, ink.text)
         }
 
-        // Icon
         if .iconPainter
         {
-            .iconPainter(me, bc, pos, paintFlags)
-        }
-        else if .name.isEmpty() or .flags.has(.IconOnly)
-        {
-            pos.x = pos.horzCenter() - icon.sizeX * 0.5
-            pos.y = pos.vertCenter() - icon.sizeY * 0.5
-            icon.paint(bc.painter, pos.x, pos.y, colorIcon)
+            .iconPainter(me, bc, pos, .paintFlags(bc.isDisabled))
         }
         else
         {
-            // A glyph on the same line as the label is placed level with the word, not with
-            // the middle of the cell; one stacked above or below it keeps the geometric edge.
-            switch .textPosition
-            {
-            case .Left:
-                pos.x = pos.right() - icon.sizeX
-                pos.y = opticalTop(.font(), pos.vertCenter(), icon.sizeY)
-                icon.paint(bc.painter, pos.x, pos.y, colorIcon)
-
-            case .Right:
-                pos.y = opticalTop(.font(), pos.vertCenter(), icon.sizeY)
-                icon.paint(bc.painter, pos.x, pos.y, colorIcon)
-
-            case .Top:
-                pos.x = pos.horzCenter() - icon.sizeX * 0.5
-                pos.y = pos.bottom() - icon.sizeY
-                icon.paint(bc.painter, pos.x, pos.y, colorIcon)
-
-            case .Bottom:
-                pos.x = pos.horzCenter() - icon.sizeX * 0.5
-                icon.paint(bc.painter, pos.x, pos.y, colorIcon)
-            }
+            .paintIcon(bc.painter, pos, icon, ink.icon)
         }
 
-        // Overlay state layer: a translucent wash of the foreground color drawn over everything,
-        // so hover/press/checked reads elegantly on ANY background (it darkens on light themes and
-        // lightens on dark ones) instead of an opaque box that clashes with a pastel accent row or
-        // tints a color swatch with a hard fill.
         if overlay and not bc.isDisabled
         {
-            var a = 0_f32
-            switch
-            {
-            case .isPressed: a = 0.14
-            case .isChecked: a = 0.10
-            case .isHot:     a = 0.07
-            }
-
-            // Animate the alpha in/out for a smooth fade (aniBk is unused in overlay mode).
-            .aniBk.apply(me, colorText.withAlpha(cast(u8, (a * 255))))
-            let cur = .aniBk.cur()
-            if cur.a
-            {
-                bc.painter.setParams(.Antialiased)
-                let rad = subRectBk.radius
-                bc.painter.fillRoundRect(clientRect, rad, rad, cur)
-            }
+            .paintOverlay(bc.painter, clientRect, shape.radius, ink.text)
         }
     }
 
@@ -747,8 +330,441 @@ impl IWnd for IconButton
     }
 }
 
+// The colors a button is painted in for its current state.
+private struct IconButtonInk
+{
+    ground: Color     // Fill of the shape.
+    icon:   Color     // Tint of the icon and of the arrow.
+    text:   Color     // Label.
+    mark:   Color     // Checked-state indicator.
+}
+
+// Shrinks `icon` as a whole when the `size` it takes along an axis exceeds the `room` there.
+private func fitIcon(icon: *Icon, size, room: f32)
+{
+    if room >= size
+    {
+        return
+    }
+
+    let scale = Math.max(room, 0) / size
+    icon.sizeX *= scale
+    icon.sizeY *= scale
+}
+
 private impl IconButton
 {
+    mtd const showsLabel()->bool => not .name.isEmpty() and not .flags.has(.IconOnly)
+
+    mtd labelWidth()->f32 => Painter.measureString(.name.text.toString(), nnFont(.font().regular)).width
+
+    // Returns the icon at the size the button draws it.
+    mtd const displayedIcon()->Icon
+    {
+        var result: #returntype = .icon
+        if .iconWidth
+        {
+            result.sizeX = .iconWidth
+        }
+
+        if .iconHeight
+        {
+            result.sizeY = .iconHeight
+        }
+
+        return result
+    }
+
+    // Returns the theme image of the form.
+    mtd shapeRect()->*const ThemeImageRect
+    {
+        let rects = .themeRects()
+        switch #complete .form
+        {
+        case .Rectangle:        return ref rects.btnIcon_SquareBk
+        case .Circle:           return ref rects.btnIcon_RoundBk
+        case .RoundedRectangle: return ref rects.btnIcon_RoundSquareBk
+        }
+    }
+
+    mtd const paintFlags(disabled: bool)->PaintItemFlags
+    {
+        return (disabled ? PaintItemFlags.Disabled : .None) |
+               (.isChecked ? .Checked : .None) |
+               (.isHot ? .Hot : .None) |
+               (.isPressed ? .Pressed : .None)
+    }
+
+    mtd stateInk(disabled: bool)->IconButtonInk
+    {
+        let colors = .themeColors()
+        var result: #returntype = .isChecked ? .checkedInk(disabled) : .uncheckedInk(disabled)
+
+        // Framed choices use the same pointer feedback before and after selection.
+        if .checkIndicator == .Frame
+        {
+            switch
+            {
+            case disabled:
+                result.mark = colors.btnIcon_CheckedFrameDisabledBorder
+                if .isChecked
+                {
+                    result.ground = colors.btnIcon_CheckedFrameDisabledBk
+                }
+
+            case .isPressed:
+                result.mark   = colors.btnIcon_CheckedFramePressedBorder
+                result.ground = colors.btnIcon_CheckedFramePressedBk
+
+            case .isHot:
+                result.mark   = colors.btnIcon_CheckedFrameHotBorder
+                result.ground = colors.btnIcon_CheckedFrameHotBk
+
+            default:
+                result.mark = colors.btnIcon_CheckedFrameBorder
+                if .isChecked
+                {
+                    result.ground = colors.btnIcon_CheckedFrameBk
+                }
+            }
+        }
+
+        if .critical and not disabled
+        {
+            result.icon, result.text = colors.critical
+            return result
+        }
+
+        if .iconColor.a
+        {
+            result.icon = .iconColor
+        }
+
+        if .textColor.a
+        {
+            result.text = .textColor
+        }
+
+        return result
+    }
+
+    mtd uncheckedInk(disabled: bool)->IconButtonInk
+    {
+        let colors = .themeColors()
+        switch
+        {
+        case disabled:   return {ground: colors.btnIcon_DisabledBk, icon: colors.btnIcon_DisabledIcon, text: colors.btnIcon_DisabledText}
+        case .isPressed: return {ground: colors.btnIcon_PressedBk, icon: colors.btnIcon_PressedIcon, text: colors.btnIcon_PressedText}
+        case .isHot:     return {ground: colors.btnIcon_HotBk, icon: colors.btnIcon_HotIcon, text: colors.btnIcon_HotText}
+        default:         return {ground: colors.btnIcon_Bk, icon: colors.btnIcon_Icon, text: colors.btnIcon_Text}
+        }
+    }
+
+    mtd checkedInk(disabled: bool)->IconButtonInk
+    {
+        let colors = .themeColors()
+        switch
+        {
+        case disabled: return {colors.btnIcon_CheckedDisabledBk, colors.btnIcon_CheckedDisabledIcon, colors.btnIcon_CheckedDisabledText, colors.btnIcon_CheckedDisabledMark}
+
+        // With no mark to tell it is checked, the button reads as pressed.
+        case .checkIndicator == .None: return {colors.btnIcon_CheckedPressedBk, colors.btnIcon_PressedIcon, colors.btnIcon_PressedText, colors.btnIcon_CheckedPressedMark}
+        case .isPressed: return {colors.btnIcon_CheckedPressedBk, colors.btnIcon_CheckedPressedIcon, colors.btnIcon_CheckedPressedText, colors.btnIcon_CheckedPressedMark}
+        case .isHot:     return {colors.btnIcon_CheckedHotBk, colors.btnIcon_CheckedHotIcon, colors.btnIcon_CheckedHotText, colors.btnIcon_CheckedHotMark}
+        default:         return {colors.btnIcon_CheckedBk, colors.btnIcon_CheckedIcon, colors.btnIcon_CheckedText, colors.btnIcon_CheckedMark}
+        }
+    }
+
+    // Draws the mark that says the button is checked. `None` reads as pressed and `Ink` keeps the
+    // checked ink, so both leave the box exactly as the state colors left it.
+    //
+    // A rule on one edge is the two-pixel Arc underline of a tab. A full mark is the selection
+    // ground inside a faint Arc ring, which keeps the cell an object on any ground.
+    mtd paintCheckMark(bc: *PaintContext, rect: Math.Rectangle, radius: f32, color: Color)
+    {
+        let theme  = .theme()
+        let colors = .themeColors()
+        let rects  = .themeRects()
+        let rule   = bc.isDisabled ? colors.btnIcon_CheckedDisabledMark : colors.btnIcon_CheckedRule
+        switch #complete .checkIndicator
+        {
+        case .None, .Ink:
+            break
+
+        // The frame answers to the form as the focus ring does. It is drawn over the fill the
+        // hovered state leaves under it, so a corner the two do not share is a corner where the
+        // mark cuts across its own button: a square tool marked with a rounded hairline reads as
+        // two controls stacked rather than as one that is picked.
+        case .Frame:
+            if .form == .RoundedRectangle
+            {
+                theme.drawSubRect(bc.painter, rect, ref rects.btnIcon_CheckedRing, color)
+            }
+            else
+            {
+                bc.painter.drawRoundRect(rect, radius, radius, color, 1)
+            }
+
+        case .Bottom:
+            theme.drawSubRect(bc.painter, rect, ref rects.btnIcon_CheckedBottom, rule)
+
+        case .Top:
+            theme.drawSubRect(bc.painter, rect, ref rects.btnIcon_CheckedTop, rule)
+
+        case .Left:
+            theme.drawSubRect(bc.painter, rect, ref rects.btnIcon_CheckedLeft, rule)
+
+        case .Right:
+            theme.drawSubRect(bc.painter, rect, ref rects.btnIcon_CheckedRight, rule)
+
+        case .Full:
+            var ground: *const ThemeImageRect
+            switch #complete .form
+            {
+            case .Rectangle:        ground = ref rects.btnIcon_CheckedSquare
+            case .Circle:           ground = ref rects.btnIcon_CheckedRound
+            case .RoundedRectangle: ground = ref rects.btnIcon_CheckedRoundSquare
+            }
+
+            theme.drawSubRect(bc.painter, rect, ground, color)
+            if .form != .Circle and not bc.isDisabled
+            {
+                theme.drawSubRect(bc.painter, rect, ref rects.btnIcon_CheckedRing, colors.btnIcon_CheckedRing)
+            }
+
+            .focusRingRadius = ground.radius
+        }
+    }
+
+    // Returns the room of the content: the padded button, or the exact group to paint, centered.
+    //
+    // A label-less button is an icon and an optional disclosure marker on one line. Counting the
+    // absent label's font height would treat that icon as if it were stacked above text, and
+    // neither part would be centered in the button.
+    mtd contentRect(icon: Icon)->Math.Rectangle
+    {
+        let bounds = .paddedClientRect()
+        if not .flags.has(.CenterContent)
+        {
+            return bounds
+        }
+
+        let metrics = .themeMetrics()
+        let hasIcon = icon.isValid() or .iconPainter
+        var width   = hasIcon ? icon.sizeX : 0
+        var height  = hasIcon ? icon.sizeY : 0
+        if .showsLabel()
+        {
+            let lineHeight = nnFont(.font().regular).height
+            switch #complete .textPosition
+            {
+            case .Left, .Right:
+                width  += .labelWidth() + (hasIcon ? metrics.btnIcon_SpacingTextH : 0)
+                height = Math.max(height, lineHeight)
+
+            case .Top, .Bottom:
+                width  = Math.max(width, .labelWidth())
+                height += lineHeight + (hasIcon ? metrics.btnIcon_SpacingTextV : 0)
+            }
+        }
+
+        switch #complete .arrowPosition
+        {
+        case .Left, .Right, .RightUpward, .RightDownward:
+            width  += metrics.btnIcon_ArrowSize + .arrowGap()
+            height = Math.max(height, metrics.btnIcon_ArrowSize)
+
+        case .Top, .Bottom:
+            width  = Math.max(width, metrics.btnIcon_ArrowSize)
+            height += metrics.btnIcon_ArrowSize + metrics.btnIcon_SpacingArrowV
+
+        case .None:
+            break
+        }
+
+        return {bounds.horzCenter() - width * 0.5, bounds.vertCenter() - height * 0.5, width, height}
+    }
+
+    // Draws a faint rule under the words and the chevron, where the face puts an underline: it tells
+    // a choice set inside a sentence from the words around it.
+    mtd paintUnderline(painter: *Painter, content: Math.Rectangle, color: Color)
+    {
+        let font     = nnFont(.font().regular)
+        let baseline = content.vertCenter() - font.height * 0.5 + font.ascent
+        let size     = painter.hairline(Math.max(1, Math.floor(font.underlineSize)))
+        let opacity  = Math.clamp(.themeMetrics().label_LinkUnderlineOpacity, 0, 1)
+        painter.fillRect(Math.Rectangle{content.x, Math.round(baseline - font.underlinePos), content.width, size},
+                         color.withAlpha(cast(u8, Math.round(color.a * opacity))))
+    }
+
+    // Draws the arrow on its side of `content`, which is left with the remaining room.
+    //
+    // It is a chevron of the theme icon set, the same glyph a combo box, a submenu and a tree row
+    // use, so the button says "there is more this way" in the one shape the rest of the interface
+    // says it in. Its box is square, and the ink inside it is centered, so one size answers for
+    // every direction.
+    mtd paintArrow(painter: *Painter, content: *Math.Rectangle, color: Color)
+    {
+        let metrics = .themeMetrics()
+        let side    = metrics.btnIcon_ArrowSize
+        let margin  = .flags.has(.CenterContent) ? 0 : metrics.btnIcon_MarginArrow
+        var x       = content.horzCenter() - side * 0.5
+        var y       = .lineTop(content.vertCenter(), side)
+        switch #complete .arrowPosition
+        {
+        case .Left:
+            x = content.x + margin
+            content.moveLeft(margin + side + .arrowGap())
+
+        case .Top:
+            y = content.y + margin
+            content.moveTop(margin + side + metrics.btnIcon_SpacingArrowV)
+
+        case .Right, .RightUpward, .RightDownward:
+            x = content.right() - side - margin
+            content.setRight(x - .arrowGap())
+
+        case .Bottom:
+            y = content.bottom() - side - margin
+            content.setBottom(y - metrics.btnIcon_SpacingArrowV)
+
+        case .None:
+            return
+        }
+
+        .theme().icon(arrowGlyph(.arrowPosition), side).paint(painter, x, y, color)
+    }
+
+    // Draws the label on its side of `content`, which becomes the box of the icon. The icon shrinks
+    // to what the label leaves it.
+    mtd paintLabel(painter: *Painter, content: *Math.Rectangle, icon: *Icon, color: Color)
+    {
+        let metrics        = .themeMetrics()
+        let accessKeyShown = .surface?.accessKeysVisible orelse false
+        let hasIcon        = icon.isValid() or .iconPainter
+        let alone          = not hasIcon and (.arrowPosition == .Top or .arrowPosition == .Bottom)
+
+        var format: RichStringFormat
+        .theme().setTextColors(ref format, color)
+        format.font = .font()
+        format.horzAlignment = .Center
+        format.vertAlignment = .Center
+        switch #complete .textPosition
+        {
+        case .Left:
+            format.horzAlignment = alone ? .Center : .Left
+            drawAccessKeyText(painter, deref content, ref .name, format, me.accessKey, accessKeyShown)
+            content.moveLeft(.name.boundRect.width + metrics.btnIcon_SpacingTextH)
+            if not icon.isValid()
+            {
+                icon.sizeX = content.width
+            }
+
+            fitIcon(icon, icon.sizeX, content.width)
+            content.x     = content.right() - icon.sizeX
+            content.width = icon.sizeX
+
+        case .Right:
+
+            // The label stands beside the glyph, not against the far edge of the cell:
+            // pushed to the other end of a wide row it reads as a second column rather
+            // than as the name of the glyph it belongs to.
+            format.horzAlignment = alone ? .Center : .Left
+
+            // A painter that declares no size keeps taking what the label leaves it.
+            if not icon.isValid() and not .iconWidth
+            {
+                icon.sizeX = Math.max(content.width - .labelWidth() - metrics.btnIcon_SpacingTextH, 0)
+            }
+
+            fitIcon(icon, icon.sizeX, content.width)
+
+            // The spacing separates the label from a glyph; a centered label with no glyph
+            // starts where its group does, so its words stand on the edge they are aligned to.
+            var words = deref content
+            if icon.sizeX > 0
+            {
+                words.moveLeft(icon.sizeX + metrics.btnIcon_SpacingTextH)
+            }
+
+            drawAccessKeyText(painter, words, ref .name, format, me.accessKey, accessKeyShown)
+            content.width = icon.sizeX
+
+        case .Top, .Bottom:
+            let labelRoom = format.font.regular!.height + metrics.btnIcon_SpacingTextV
+            format.vertAlignment = .textPosition == .Top ? .Top : .Bottom
+            drawAccessKeyText(painter, deref content, ref .name, format, me.accessKey, accessKeyShown)
+            if .textPosition == .Top
+            {
+                content.moveTop(labelRoom)
+            }
+            else
+            {
+                content.height -= labelRoom
+            }
+
+            if not icon.isValid()
+            {
+                icon.sizeY = content.height
+            }
+
+            fitIcon(icon, icon.sizeY, content.height)
+            if .textPosition == .Top
+            {
+                content.y = content.bottom() - icon.sizeY
+            }
+
+            content.height = icon.sizeY
+        }
+    }
+
+    // Draws the icon in the box the label left it, or in the middle of a button without label.
+    //
+    // A glyph on the same line as the label is placed level with the word, not with the middle of
+    // the cell; one stacked above or below it keeps the geometric edge.
+    mtd paintIcon(painter: *Painter, content: Math.Rectangle, icon: Icon, color: Color)
+    {
+        var x = content.horzCenter() - icon.sizeX * 0.5
+        var y = content.vertCenter() - icon.sizeY * 0.5
+        if .showsLabel()
+        {
+            switch #complete .textPosition
+            {
+            case .Left, .Right:
+                x = content.x
+                y = opticalTop(.font(), content.vertCenter(), icon.sizeY)
+
+            case .Top, .Bottom:
+                y = content.y
+            }
+        }
+
+        icon.paint(painter, x, y, color)
+    }
+
+    // Washes the button in a translucent layer of its ink, over everything, so hover, press and
+    // checked read on any background: it darkens light themes and lightens dark ones, instead of an
+    // opaque box that clashes with a pastel accent row or tints a color swatch with a hard fill.
+    mtd paintOverlay(painter: *Painter, rect: Math.Rectangle, radius: f32, ink: Color)
+    {
+        var opacity = 0_f32
+        switch
+        {
+        case .isPressed: opacity = 0.14
+        case .isChecked: opacity = 0.10
+        case .isHot:     opacity = 0.07
+        }
+
+        // The wash fades in and out. The background it animates is not painted in this mode.
+        .aniBk.apply(me, ink.withAlpha(cast(u8, opacity * 255)))
+        let color = .aniBk.cur()
+        if color.a
+        {
+            painter.setParams(.Antialiased)
+            painter.fillRoundRect(rect, radius, radius, color)
+        }
+    }
+
     // Y of the top edge of `size` placed on the content line, `centerY` being the middle of
     // the box it stands in.
     //
@@ -757,12 +773,7 @@ private impl IconButton
     // has nothing to be level with and keeps the middle.
     mtd lineTop(centerY, size: f32)->f32
     {
-        if .name.isEmpty() or .flags.has(.IconOnly)
-        {
-            return centerY - size * 0.5
-        }
-
-        return opticalTop(.font(), centerY, size)
+        return .showsLabel() ? opticalTop(.font(), centerY, size) : centerY - size * 0.5
     }
 
     mtd activateFromUser()
@@ -818,25 +829,11 @@ impl IconButton
     // Horizontal start of the same glyph/word/disclosure run used by the open button.
     internal mtd menuAnchorContentLeft(rect: Math.Rectangle)->f32
     {
-        let metrics = .themeMetrics()
-        var icon    = .icon
-        if .iconWidth
-        {
-            icon.sizeX = .iconWidth
-        }
-
-        if .iconHeight
-        {
-            icon.sizeY = .iconHeight
-        }
-
+        let metrics   = .themeMetrics()
+        let icon      = .displayedIcon()
         let hasIcon   = icon.isValid()
-        let showsText = not .name.isEmpty() and not .flags.has(.IconOnly)
-        var textWidth = 0_f32
-        if showsText
-        {
-            textWidth = Painter.measureString(.name.text.toString(), nnFont(.font().regular)).width
-        }
+        let showsText = .showsLabel()
+        let textWidth = showsText ? .labelWidth() : 0
 
         var width = hasIcon ? icon.sizeX : 0
         if showsText
@@ -864,33 +861,18 @@ impl IconButton
 
     internal mtd menuAnchorTextLeft(rect: Math.Rectangle)->f32
     {
-        let iconWidth = .iconWidth ? .iconWidth : .icon.sizeX
-        return .menuAnchorContentLeft(rect) + (.icon.isValid() ? iconWidth + .themeMetrics().btnIcon_SpacingTextH : 0)
+        return .menuAnchorContentLeft(rect) + (.icon.isValid() ? .displayedIcon().sizeX + .themeMetrics().btnIcon_SpacingTextH : 0)
     }
 
     // Repaints the glyph, wording and disclosure at their original sizes and spacing.
     internal mtd paintMenuAnchorContent(painter: *Painter, rect: Math.Rectangle, color: Color)
     {
-        let metrics = .themeMetrics()
-        let theme   = .theme()
-        var icon    = .icon
-        if .iconWidth
-        {
-            icon.sizeX = .iconWidth
-        }
-
-        if .iconHeight
-        {
-            icon.sizeY = .iconHeight
-        }
-
+        let metrics   = .themeMetrics()
+        let theme     = .theme()
+        let icon      = .displayedIcon()
         let hasIcon   = icon.isValid()
-        let showsText = not .name.isEmpty() and not .flags.has(.IconOnly)
-        var textWidth = 0_f32
-        if showsText
-        {
-            textWidth = Painter.measureString(.name.text.toString(), nnFont(.font().regular)).width
-        }
+        let showsText = .showsLabel()
+        let textWidth = showsText ? .labelWidth() : 0
 
         var x = .menuAnchorContentLeft(rect)
         if hasIcon
@@ -949,7 +931,7 @@ impl IconButton
     // label with no glyph, or one written on the chevron's side of its glyph.
     internal mtd wordsMeetArrow()->bool
     {
-        if .name.isEmpty() or .flags.has(.IconOnly)
+        if not .showsLabel()
         {
             return false
         }

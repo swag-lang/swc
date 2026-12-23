@@ -1544,9 +1544,7 @@ private impl Encoder
             return c
         }
 
-        let middleX = Math.max(Math.min(a.x, b.x), Math.min(Math.max(a.x, b.x), c.x))
-        let middleY = Math.max(Math.min(a.y, b.y), Math.min(Math.max(a.y, b.y), c.y))
-        return {middleX, middleY, true}
+        return {Math.median(a.x, b.x, c.x), Math.median(a.y, b.y, c.y), true}
     }
 
     mtd const skipMotionIsZero(motions: [..] const EncoderMotion,

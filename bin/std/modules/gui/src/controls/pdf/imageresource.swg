@@ -88,18 +88,16 @@ impl EncodedImageStream
 
 private struct ImageResource
 {
-    allocator:          maybe Swag.IAllocator
-    references:         s32 = 1
     pointMagnification: bool
-    stencil:            bool
-    image:              Image
-    encoded:            EncodedImageStream
+    stencil: bool
+    image:   Image
+    encoded: EncodedImageStream
 }
 
 // A decoded page and the reader cache each own their references to read-only pixels.
 struct ImageReference
 {
-    private resource: maybe *ImageResource
+    private resource: Shared!{ImageResource}
 }
 
 impl ImageReference
@@ -112,59 +110,43 @@ impl ImageReference
 
     func create(image: #move Image, encoded: #move EncodedImageStream, pointMagnification = false, stencil = false)->ImageReference
     {
-        let allocator = Swag.getContext().allocator
-        let resource  = Memory.new!{ImageResource}(allocator)
-        resource.allocator = allocator
-        resource.image     = #move image
-        resource.encoded   = #move encoded
-        resource.pointMagnification = pointMagnification
-        resource.stencil   = stencil
-        var result: #returntype
-        result.resource = resource
-        return result
+        return {Shared!{ImageResource}.create({pointMagnification, stencil, #move image, #move encoded})}
     }
 
-    mtd opPostCopy()
+    mtd const value()->maybe *const Image
     {
-        if let shared = .resource
-        {
-            Atomic.add(ref shared.references, 1)
-        }
+        let resource = .resource.get()
+        return resource ? ref resource.image : null
     }
 
-    mtd opDrop()
+    mtd const encoded()->*const EncodedImageStream => ref .resource.get()!.encoded
+
+    mtd const permitsPointMagnification()->bool
     {
-        let shared = .resource
-        .resource = null
-        if let resource = shared where Atomic.add(ref resource.references, -1) == 1
-        {
-            let allocator = resource.allocator
-            Memory.delete(resource, allocator)
-        }
+        let resource = .resource.get()
+        return resource and resource.pointMagnification
     }
-
-    mtd const value()->maybe *const Image => .resource ? ref .resource.image : null
-
-    mtd const encoded()->*const EncodedImageStream => ref .resource!.encoded
-
-    mtd const permitsPointMagnification()->bool => .resource and .resource.pointMagnification
 
     // Tells whether the image is a stencil mask, whose coverage is replicated whenever it grows.
-    mtd const isStencil()->bool => .resource and .resource.stencil
+    mtd const isStencil()->bool
+    {
+        let resource = .resource.get()
+        return resource and resource.stencil
+    }
 
     // Applying a page-specific mask edits a private image.
     mtd edit()->*Image
     {
-        let shared = unwrap .resource
-        if Atomic.get(ref shared.references) != 1
+        if .resource.ownerCount() != 1
         {
-            var pixels = shared.image
+            var pixels = .resource.get()!.image
             deref me = #move create(#move pixels)
         }
 
-        .resource.encoded = {}
-        .resource.pointMagnification = false
-        .resource.stencil = false
-        return ref .resource.image
+        let resource = unwrap .resource.getMutable()
+        resource.encoded = {}
+        resource.pointMagnification = false
+        resource.stencil = false
+        return ref resource.image
     }
 }

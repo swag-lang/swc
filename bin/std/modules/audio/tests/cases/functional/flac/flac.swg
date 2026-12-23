@@ -993,7 +993,8 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
     Swag.require((expect loaded.packet(1)).sourceOffset == boundary)
 }
 
-// STREAMINFO's nonzero total sample count must match the indexed frame lengths exactly.
+// STREAMINFO's nonzero total sample count cannot be below the indexed frame lengths, and a higher one
+// tells that frames are missing.
 #test
 {
     let source = expect File.readAllBytes(audioGetTestFixturePath("flac-5.1-48000.flac").toString())
@@ -1007,22 +1008,15 @@ private func flacAssertLossless(name: string, sampleRate, channels: u32)
         flacTestSetTotalSamples(ref bytes, total)
         expect File.writeAllBytes(path.toString(), bytes.toSlice())
 
-        requireError(try SoundFile.load(path.toString()), InvalidFormatError)
+        if total < 24_000
+        {
+            requireError(try SoundFile.load(path.toString()), InvalidFormatError)
+            continue
+        }
+
+        let sound = expect SoundFile.load(path.toString())
+        Swag.require(sound.isIncomplete() and sound.sampleFrameCount() == 24_000)
     }
-}
-
-// A final frame with its CRC16 trailer truncated is rejected while the file is indexed.
-#test
-{
-    let source = expect File.readAllBytes(audioGetTestFixturePath("flac-stereo-44100.flac").toString())
-    var bytes: Array!{u8}
-    bytes.add(source.toSlice()[until source.count - 1])
-
-    let path = audioTempPath("flac-truncated-frame", "flac")
-    defer discard catch File.delete(path.toString())
-    expect File.writeAllBytes(path.toString(), bytes.toSlice())
-
-    requireError(try SoundFile.load(path.toString()), InvalidFormatError)
 }
 
 // The codec is reachable through the registry a container uses, and what a voice plays back is

@@ -40,51 +40,29 @@ struct PathStrokeStyle
     }
 }
 
-private struct VerticalOffsetStorage
-{
-    allocator:  maybe Swag.IAllocator
-    references: s32 = 1
-    points:     Array!{Math.Point}
-}
-
 // Owns immutable baseline positions only for vertical text items.
 internal struct VerticalOffsets
 {
-    private storage: maybe *VerticalOffsetStorage
+    private points: Shared!{Array!{Math.Point}}
 }
 
 internal impl VerticalOffsets
 {
-    func create(points: #move Array!{Math.Point})->VerticalOffsets
+    func create(points: #move Array!{Math.Point})->VerticalOffsets => {Shared!{Array!{Math.Point}}.create(#move points)}
+
+    mtd const hasValues()->bool => .points.hasValue()
+
+    mtd const memoryUsage()->u64
     {
-        let allocator = Swag.getContext().allocator
-        let storage   = Memory.new!{VerticalOffsetStorage}(allocator)
-        storage.allocator = allocator
-        storage.points    = #move points
-        return {storage: storage}
+        let points = .points.get()
+        return points ? #sizeof(deref points) + points.capacity * #sizeof(Math.Point) : 0
     }
 
-    mtd opPostCopy()
+    mtd const toSlice()->[..] const Math.Point
     {
-        if let storage = .storage
-        {
-            Atomic.add(ref storage.references, 1)
-        }
+        let points = .points.get()
+        return points ? points.toSlice() : []
     }
-
-    mtd opDrop()
-    {
-        let storage = .storage
-        .storage = null
-        if let storage = storage where Atomic.add(ref storage.references, -1) == 1
-        {
-            Memory.delete(storage, #copy storage.allocator)
-        }
-    }
-
-    mtd const hasValues()->bool  => .storage != null
-    mtd const memoryUsage()->u64 => .storage ? #sizeof(VerticalOffsetStorage) + .storage.points.capacity * #sizeof(Math.Point) : 0
-    mtd const toSlice()->[..] const Math.Point => .storage ? .storage.points.toSlice() : []
 }
 
 // Describes one page item in Pixel's top-left coordinate system.

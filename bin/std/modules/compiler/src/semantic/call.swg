@@ -119,8 +119,14 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 // Adds the arguments that a call writes, without looking at them.
 func addArguments(body: *Body, site: *CallSite, node: NodeId)
 {
+    addValues(body, site, body.tree().childList(node, Slot.CallExpr.Arguments))
+}
+
+// Adds the arguments of a list, without looking at them.
+func addValues(body: *Body, site: *CallSite, list: [..] const u32)
+{
     let tree = body.tree()
-    for child in tree.childList(node, Slot.CallExpr.Arguments)
+    for child in list
     {
         if tree.kindOf(child) == .NamedArgument and tree.node(child).flags & NodeFlag.ArgumentShorthand == 0
         {
@@ -448,7 +454,7 @@ private func lacksName(program: *const Program, argument: *const CallArgument, p
            nodeOfUse(program, param.uses, "Named") != 0
 }
 
-private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
+func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
     if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
@@ -1250,7 +1256,7 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
 
     // What a method does to a temporary value would be lost, unless the value has an end of its own.
     let isLost = value.flags & .Temporary and value.kind != .Data
-    let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not writesReceiver(program, function))
+    let isKept = isLost and lifetimeOf(program, value.type) != .Zero or (isLost or value.flags & .Let) and not writesReceiver(program, function)
     if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))

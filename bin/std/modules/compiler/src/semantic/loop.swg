@@ -331,9 +331,11 @@ private func declareCounter(body: *Body, names: [..] const u32, place: u64, coun
         return
     }
 
-    let name = body.program.nameOf(body.unit, names[place])
-    var held = counter
-    if changesName(body, inner, name)
+    let name    = body.program.nameOf(body.unit, names[place])
+    var held    = counter
+    var written = WrittenPlace{isLoose: true}
+    written.names.add(name)
+    if changesPlace(body, inner, ref written)
     {
         held = variableStorage(body, name, counter.type)
         body.store(held, counter)

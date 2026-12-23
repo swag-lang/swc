@@ -362,8 +362,8 @@ func lowerTexts(program: *Program, index: u32)
     program.function(index).bodyState     = .Done
 }
 
-// Returns the type `Swag.Error`.
-private func errorType(program: *Program)->TypeId => libraryType(program, "Error")
+// Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
+private func errorType(program: *Program)->TypeId => libraryType(program, program.hasRuntime ? "__Failure" : "Error")
 
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
@@ -438,7 +438,7 @@ func evaluateGuarded(body: *Body, node: NodeId, expected: TypeId)->Operand
     body.errors.removeBack()
     let hasFailure = body.failures != failures
     body.failures = failures
-    var isWrong = value.isError()
+    var isWrong   = value.isError()
     let isAssumed = guard.word == .KwdAssume and tree.kindOf(insideParens(tree, guard.operand)) == .CastExpr
     if not isWrong and not hasFailure and not isAssumed
     {

@@ -19,11 +19,13 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:   SafetyOptions           // Mistakes the code detects
-    public system:   Swag.TargetOs = #os     // Value of `#os`
-    public hasTests: bool = true             // Check the `#test` functions; they are left out without it
-    public modules:  [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public context:  u64                     // First argument given to the host functions behind `Swag.print`
+    public safety:    SafetyOptions           // Mistakes the code detects
+    public system:    Swag.TargetOs = #os     // Value of `#os`
+    public hasTests:  bool = true             // Check the `#test` functions; they are left out without it
+    public modules:   [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public isDevmode: bool                    // The allocator of the program looks for its mistakes
+    public isRuntime: bool                    // The sources are those of the runtime, which declare all that others find in it
+    public context:   u64                     // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -95,6 +97,7 @@ namespace Swag
 {
     enum TargetOs { Windows, Linux }
     enum TargetArch { X86_64 }
+    enum CompilerCommand { Test, Format, Build }
     #[Swag.EnumFlags]
     enum SafetyWhat: u16
     {
@@ -127,6 +130,33 @@ namespace Swag
         fileName, funcName: maybe string
         lineStart, colStart, lineEnd, colEnd: u32
     }
+    namespace S8  { const Min = -128_s8, Max = 127_s8 }
+    namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
+    namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
+    namespace S64 { const Min = -9223372036854775808_s64, Max = 9223372036854775807_s64 }
+    namespace U8  { const Min = 0_u8, Max = 255_u8 }
+    namespace U16 { const Min = 0_u16, Max = 65535_u16 }
+    namespace U32 { const Min = 0_u32, Max = 4294967295_u32 }
+    namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
+    namespace F32
+    {
+        const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
+        const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
+        const MantBits = 23, ExpBits = 8, Bias = -127
+    }
+    namespace F64
+    {
+        const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
+        const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
+        const MantBits = 52, ExpBits = 11, Bias = -1023
+    }
+}
+"""
+
+// What stands behind the errors in flight, and what the code of a program calls whatever it does.
+const FailureText = """
+namespace Swag
+{
     struct Error
     {
         kind: u64
@@ -226,26 +256,6 @@ namespace Swag
     {
         catch { fail BaseError{"source value cannot be converted to the requested type"} } into deref target
     }
-    namespace S8  { const Min = -128_s8, Max = 127_s8 }
-    namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
-    namespace S32 { const Min = -2147483648_s32, Max = 2147483647_s32 }
-    namespace S64 { const Min = -9223372036854775808_s64, Max = 9223372036854775807_s64 }
-    namespace U8  { const Min = 0_u8, Max = 255_u8 }
-    namespace U16 { const Min = 0_u16, Max = 65535_u16 }
-    namespace U32 { const Min = 0_u32, Max = 4294967295_u32 }
-    namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
-    namespace F32
-    {
-        const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
-        const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
-        const MantBits = 23, ExpBits = 8, Bias = -127
-    }
-    namespace F64
-    {
-        const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
-        const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
-        const MantBits = 52, ExpBits = 11, Bias = -1023
-    }
 }
 """
 
@@ -266,17 +276,25 @@ namespace Swag
 // being followed by one more byte. With a single source, it is an offset in its text.
 func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions = {})->LoweredProgram
 {
-    let limits = SourceFile.fromText("swag", LimitsText)
+    var own = options.isRuntime ? Semantic.glueText() : String.from(LimitsText)
+    if not options.isRuntime
+    {
+        own.append(FailureText)
+    }
+
+    let limits = SourceFile.fromText("swag", own.toString())
     var syntax: SyntaxUnit
-    syntax.parse(limits)
+    syntax.parse(limits, {allowReserved: true})
 
     var program: Semantic.Program
     var result:  LoweredProgram
     program.clear()
-    program.checks   = Semantic.checksOf(options.safety)
-    program.context  = options.context
-    program.system   = options.system
-    program.hasTests = options.hasTests
+    program.checks     = Semantic.checksOf(options.safety)
+    program.context    = options.context
+    program.system     = options.system
+    program.hasTests   = options.hasTests
+    program.hasRuntime = options.isRuntime
+    program.isDevmode  = options.isDevmode
 
     // The limits come first, so that declaring them again is an error in the source that does it.
     var base = 0_u32
@@ -286,7 +304,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         let hasModule = source.module < options.modules.count
         let isLazy    = hasModule and options.modules[source.module].isImported
-        program.units.add({source.file, source.syntax, base, source.isHost, false, isLazy, hasModule ? source.module : Semantic.NoModule})
+        program.units.add({source.file, source.syntax, base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule})
         base += cast(u32, source.file.count()) + 1
     }
 
@@ -295,7 +313,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     Semantic.lowerProgram(ref program)
 
     // What the compiler declares is not seen by the caller, but must not fail in silence.
-    for ref unit in program.units where unit.isOwn and unit.syntax.diagnostics.hasErrors() and sources.count != 0
+    for ref unit in program.units where unit.isOwn and
+                                        unit.syntax.diagnostics.hasErrors() and
+                                        sources.count != 0 and
+                                        not options.isRuntime
     {
         program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", unit.syntax.diagnostics.items[0].message})
     }

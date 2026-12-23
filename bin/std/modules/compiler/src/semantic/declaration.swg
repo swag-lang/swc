@@ -416,6 +416,11 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .InterfaceDecl:
         collectInterface(program, item, before, traits)
 
+    case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerForeignLib:
+
+        // Nothing here gives a program to a linker, which alone uses the name of an import library.
+        break
+
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
     }
@@ -687,7 +692,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     }
     else if not hasBody and not isShape and not program.units[item.unit].isHost
     {
-        if program.units[item.unit].isOwn and name[0] == '_'
+        if program.units[item.unit].isOwn and (program.hasRuntime or name[0] == '_')
         {
             // The declaration of an operation of the compiler.
             return
@@ -1383,6 +1388,14 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
 
         case .VarDeclList:
             collectFields(body, tree.listOf(child, 0), fields, model)
+
+        case .CompilerIf:
+            let chosen = evaluateStaticCondition(body, tree.child(child, Slot.CompilerIf.Condition))
+            let branch = tree.child(child, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
+            if branch != 0
+            {
+                collectFields(body, [branch], fields, model)
+            }
 
         case .TopLevelBlock, .AggregateBody:
             collectFields(body, tree.listOf(child, 0), fields, model)

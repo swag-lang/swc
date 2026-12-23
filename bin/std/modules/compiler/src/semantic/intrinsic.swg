@@ -11,7 +11,16 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     let list   = isWide
                  ? tree.childList(node, Slot.IntrinsicCallExpr.Arguments)
                  : tree.childList(node, Slot.IntrinsicCall.Arguments)
-    let kind     = IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token))
+    let kind  = IntrinsicKind.fromName(body.program.tokenText(body.unit, tree.node(node).token))
+    let known = runtimeFunction(body.program, kind, body.program.tokenText(body.unit, tree.node(node).token))
+    if known != 0
+    {
+        var site = CallSite{node: node, calleeNode: node, destination: body.destination}
+        body.destination = {}
+        addValues(body, ref site, list)
+        return callFunctions(body, known, 0, ref site)
+    }
+
     let isJudged = kind == .Assert or kind == .Require
     body.destination = {}
     if isJudged
@@ -98,6 +107,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .X64CpuId, .X64ReadXcr0:                                               return lowerCpu(body, kind, node, list, ref values)
     case .MulWide:                                                              return lowerMulWide(body, node, list, ref values)
     case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic: return lowerContext(body, kind, node, list, ref values)
+    case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:     return lowerContext(body, kind, node, list, ref values)
     default:                                                                    return body.unsupported(node, "this intrinsic")
     }
 }

@@ -1244,7 +1244,7 @@ private func bufferOf(body: *Body, value: Operand, node: NodeId)->Operand
     let isString = record.kind == .String
     let element  = isString or isText ? Native.U8 : TypeTable.isDynamic(record.kind) ? Native.Void : record.element
     let isConst  = isString or isText or record.flags & .Const
-    let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (record.flags & .Maybe))
+    let type     = types.blockPointerTo(element, (isConst ? TypeFlags.Const : TypeFlags.Zero) | (types.get(provenType(body, value)).flags & .Maybe))
     if value.kind == .Data
     {
         return Operand.data(type, value.bits)
@@ -2353,6 +2353,39 @@ private func isIncomplete(program: *Program, type: TypeId)->bool
 }
 
 // Tells whether the program has a tag. The only one known here is the order of bytes.
+// Returns whether the compiler gives a tag to every program, or to this one.
+private func isTag(program: *const Program, name: string)->bool
+{
+    switch name
+    {
+    case "Swag.Endian": return true
+    case "Swag.AllocatorSafety", "Swag.AllocatorDiagnostics": return program.isDevmode
+    default: return false
+    }
+}
+
+// Evaluates `#gettag(name, type, value)`, where the value is for a tag that does not exist.
+private func readTag(body: *Body, node: NodeId)->Operand
+{
+    let program = body.program
+    let list    = body.tree().childList(node, Slot.CompilerCall.Children)
+    let name    = convert(body, evaluateConstant(body, list[0], Native.Invalid, 0), Native.String, list[0])
+    let type    = resolveType(body, list[1])
+    if name.isError() or type == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    let other = convert(body, evaluateConstant(body, list[2], type, 0), type, list[2])
+    if other.isError() or not isTag(program, program.dataText(name))
+    {
+        return other
+    }
+
+    let value = program.dataText(name) == "Swag.Endian" ? program.stringOperand("little") : Operand.boolean(true)
+    return convert(body, value, type, node)
+}
+
 private func hasTag(body: *Body, argument: NodeId)->Operand
 {
     let value = evaluateConstant(body, argument, Native.Invalid, 0)
@@ -2362,7 +2395,7 @@ private func hasTag(body: *Body, argument: NodeId)->Operand
         return text
     }
 
-    return Operand.boolean(body.program.dataText(text) == "Swag.Endian")
+    return Operand.boolean(isTag(body.program, body.program.dataText(text)))
 }
 
 private func isDefined(body: *Body, node: NodeId)->Operand
@@ -2487,6 +2520,11 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
 private func evaluateStringOf(body: *Body, node: NodeId)->Operand
 {
     let program = body.program
+    if body.operatorOf(node) == .CompilerGetTag
+    {
+        return readTag(body, node)
+    }
+
     if body.operatorOf(node) != .CompilerStringOf
     {
         return body.unsupported(node, "this compiler instruction")
@@ -2598,6 +2636,9 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
 
     case .CompilerOs:
         return namedConstant(body, node, "TargetOs", program.system == .Windows ? "Windows" : "Linux")
+
+    case .CompilerCommand:
+        return namedConstant(body, node, "CompilerCommand", program.hasTests ? "Test" : "Build")
 
     case .CompilerArch:
         return namedConstant(body, node, "TargetArch", "X86_64")

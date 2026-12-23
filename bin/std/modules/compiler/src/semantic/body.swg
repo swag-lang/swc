@@ -324,8 +324,8 @@ impl Body
             let local = ref .locals[i]
 
             // What an instance does not use can depend on its arguments.
-            // An error can hide a use.
-            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0
+            // An error can hide a use. The runtime leaves names unused in some configurations.
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.hasRuntime
             {
                 continue
             }

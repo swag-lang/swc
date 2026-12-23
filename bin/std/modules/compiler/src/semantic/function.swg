@@ -11,6 +11,12 @@ func lowerProgram(program: *Program)
         collectUnit(program, cast(u32, i), program.units[i].place)
     }
 
+    if program.hasRuntime
+    {
+        flushPostponed(program)
+        bindRuntime(program)
+    }
+
     resolveAll(program)
     discard checkAttributes(program)
 

@@ -740,3 +740,118 @@
            }"""
     expectOutput(source, "5")
 }
+
+// ------------------------------------------------------------------------------------------------
+// What a loop keeps of the proofs made before it
+
+#test
+{
+    // A write to another field, to an element or through the pointer leaves the proof.
+    let source =
+        """struct Item { next: maybe *u64 }
+           struct List { count: u64; items: maybe [*] Item; one: maybe *u64 }
+           #[Swag.NoInline] func touch() {}
+           func fill(list: *List)
+           {
+               if not list.items or not list.one { return; }
+               for i in list.count
+               {
+                   let item = ref list.items[i]
+                   list.items[i].next = null
+                   deref list.one = i
+                   list.count = 2
+                   touch()
+                   Swag.print(item.next == null, " ")
+               }
+           }
+
+           #main
+           {
+               var one = 5_u64
+               var items: [2] Item
+               var list = List{2, ref items[0], ref one}
+               fill(ref list)
+               Swag.print(one)
+           }"""
+    expectOutput(source, "true true 1")
+}
+
+#test
+{
+    // The place itself, or what holds it, changes.
+    expectMessages("""struct List { items: maybe [*] u64 }
+func f(list: *List) { if not list.items { return; }
+for i in 3 { list.items[i] = 1; list.items = null } }""",
+                   """3:14 sema_err_nullable_index: cannot index a 'maybe [*] u64' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant""")
+    expectMessages("""struct List { items: maybe [*] u64 }
+func f(list: *List, other: List) { if not list.items { return; }
+for i in 3 { list.items[i] = 1; deref list = other } }""",
+                   """3:14 sema_err_nullable_index: cannot index a 'maybe [*] u64' value that can still be null; [help] test the indexed value against null before indexing. Use '!' only when null would break an invariant""")
+}
+
+#test
+{
+    // A place does not take over what is proven about the one it is copied from.
+    let source =
+        """struct List { items: maybe [*] u64 }
+           var gData: [3] u64
+           #[Swag.NoInline] func give()->maybe [*] u64 => ref gData[0]
+           func f(list: *List)
+           {
+               if not list.items
+               {
+                   let items = give()
+                   if not items { return; }
+                   list.items = items
+               }
+
+               list.items![1] = 4
+           }
+
+           func first(text: maybe string)->u8
+           {
+               if not text { return 0; }
+               return text.buffer[0]
+           }
+
+           #main
+           {
+               var list: List
+               f(ref list)
+               Swag.print(gData[1], first(null), first("A"))
+           }"""
+    expectOutput(source, "4065")
+}
+
+#test
+{
+    // Writing through a pointer keeps what is known about the pointer, and forgets the fields.
+    let source =
+        """#[Swag.NoInline] func give(at: *u64)->maybe *u64 => at
+           #main
+           {
+               var x = 1_u64
+               let p = give(ref x)
+               if not p { return; }
+               deref p = 4
+               deref p += 5
+               for i in 2 { deref p = deref p + i }
+               Swag.print(x)
+           }"""
+    expectOutput(source, "10")
+}
+
+#test
+{
+    // A method that writes nothing in its receiver takes a 'let'.
+    let source =
+        """struct Box { a: u64 }
+           impl Box { mtd look()->u64 => .a }
+           #[Swag.NoInline] func make()->Box => Box{7}
+           #main
+           {
+               let box = make()
+               Swag.print(box.look())
+           }"""
+    expectOutput(source, "7")
+}

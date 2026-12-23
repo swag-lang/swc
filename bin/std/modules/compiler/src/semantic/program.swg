@@ -75,6 +75,8 @@ struct Program
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
     hasTests:        bool                               // `#test` functions are checked and written
+    isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
+    hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
     runtimeHosts:    [RuntimeCall] u32                  // Place of each one in the hosts plus one
     context:         u64                                // First argument of the printing functions

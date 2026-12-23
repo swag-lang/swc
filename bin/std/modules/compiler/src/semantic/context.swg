@@ -312,7 +312,7 @@ struct ThreadStart
 func loadContext(program: *Program)->bool
 {
     let library = ref program.library
-    if library.contextUnit != 0
+    if library.contextUnit != 0 or program.hasRuntime
     {
         return false
     }
@@ -390,6 +390,21 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
     let host = Operand.constant(Native.U64, program.context)
     switch kind
     {
+    case .GetContext where program.hasRuntime:
+        return callLibrary(body, "__contextOf", [], node)
+
+    case .ProcessInfo where program.hasRuntime:
+        return callLibrary(body, "__processOf", [], node)
+
+    case .Compiler:
+        return callLibrary(body, "__compilerOf", [], node)
+
+    case .Modules:
+        return callLibrary(body, "__modulesOf", [], node)
+
+    case .GlobalsToDrop:
+        return callLibrary(body, "__globalsOf", [], node)
+
     case .GetContext:
         return callLibrary(body, "__getContext", [host], node)
 
@@ -415,7 +430,14 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
         }
 
         let context = convert(body, value, type, list[0])
-        return context.isError() ? context : callLibrary(body, "__setContext", [host, context], node)
+        if context.isError()
+        {
+            return context
+        }
+
+        return program.hasRuntime
+               ? callLibrary(body, "__useContext", [context], node)
+               : callLibrary(body, "__setContext", [host, context], node)
 
     default:
         let message = convert(body, values[0], program.types.withFlags(Native.String, .Maybe), list[0])

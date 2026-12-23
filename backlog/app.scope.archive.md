@@ -73,7 +73,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 - Evidence: Archive reads bzip2, TAR.BZ2, CAB (stored, MSZIP and LZX folders), ISO 9660 with Joliet
   names or Rock Ridge names, modes and symbolic links, and newc and odc cpio. The CAB and cpio
   fixtures were checked against cabextract and bsdtar. `.msi` stays a Binary selector, Quantum
-  folders and multi-cabinet sets are listed but not decoded, and RPM payloads (cpio inside
+  folders are listed but not decoded, multi-cabinet sets are refused, and RPM payloads (cpio inside
   GZIP, xz or Zstandard) are not entered from the RPM package.
   [Libarchive](https://github.com/libarchive/libarchive#supported-formats) lists CAB, cpio and
   bzip2 filtering, covering formats commonly encountered in system packages and TAR files.

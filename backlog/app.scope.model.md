@@ -1,6 +1,6 @@
 # Swag Scope 3D Model Viewer Backlog
 
-Swag Scope shows glTF and Wavefront OBJ scenes in a model viewer under
+Swag Scope shows glTF, Wavefront OBJ, FBX, USD and 3MF scenes in a model viewer under
 `bin/apps/modules/swagscope/src/viewers/model/`; STL and PLY meshes open too. Import, the scene model, and rendering belong to the `std/prism` module in
 [std.prism.md](std.prism.md); the viewer owns navigation, inspection, and presentation. Like every
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
@@ -19,9 +19,9 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   the wheel, and reports node, mesh and triangle counts in localized strings.
   `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.vulkan`) checks the
   counts and rendered pixels of the Scope scene fixture, and the located failure of a malformed
-  file. `tests/cases/integration/viewers/model/prismscenes.swg` opens 30 complete Prism glTF
-  fixtures through the same viewer, including the authored camera of Crytek Sponza, and checks
-  that a rendered image reaches the viewport. It also checks two distinct malformed glTF files.
+  file. `tests/cases/integration/viewers/model/prismscenes.swg` opens 12 complete Prism glTF
+  fixtures through the same viewer and checks that a rendered image reaches the viewport. It also
+  checks two distinct malformed glTF files.
 - Next: keep validating the windowed Vulkan presentation and file opening from Explorer on Windows,
   alongside the off-screen fixture suite.
 - Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
@@ -30,22 +30,24 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
-- Evidence: the first slice only orbits around the scene bounds.
+- Evidence: the axis, isometric and orthographic views exist only as commands with arguments
+  (`prism.view.camera.preset` and `prism.view.camera.projection.set`), and nothing fits a selection.
 - Progress: left drag orbits, right drag looks in place, middle drag pans and the wheel zooms
   at the pointer. Navigation requests the depth under the pointer from the displayed Prism frame
   and applies queued pointer motion in order when the asynchronous pick completes.
   Held keys move with time-based acceleration and braking. Shift plus the arrow keys rotates
   around the active pivot. The reading line and Lens share the recenter command.
-- Next: add fit to selection, the six axis views and an isometric view, and perspective and
-  orthographic projection.
+- Next: add fit to selection, and offer the axis and isometric views and the projection as
+  named choices.
 - Done when: every movement is reachable from the keyboard and the lens, navigation never loses
   the model, and opening a file starts with its authored or fitted camera.
 - Related: app.scope.model.001, app.scope.viewers.003
 
 ### app.scope.model.003 — Inspect the scene structure and statistics
 
-- Evidence: a model viewer is used to check a file, not only to look at it, and the first slice
-  exposes no node, mesh, or material facts.
+- Evidence: a model viewer is used to check a file, not only to look at it. The reading line counts
+  triangles, meshes, nodes, points and lines, and `prism.scene.stats` and `prism.scene.node.list`
+  answer automation, but the viewer shows no node tree, selection or material facts.
 - Next: add a node tree with selection synchronized to the view, and facts for the file and the
   selection: node, mesh, primitive, vertex, and triangle counts, materials, texture sizes and
   formats, bounds and units, and the glTF extensions used or ignored.
@@ -60,18 +62,18 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
   are drawn through `Prism.DebugDraw` (std.prism.027) as retained batches written when the scene
   shows (`viewers/model/debugviews.swg`). The options sheet keeps to what a reader of a model
-  changes, as a material inspector of a 3D viewer does: Light (daylight, scene or neutral side by
-  side, then the solar time, exposure, environment background and rotation that apply), Inspect
+  changes, as a material inspector of a 3D viewer does: Light (normal or neutral, then
+  the sky, solar time, rotation and exposure that apply), Inspect
   (shaded, shading normals, roughness or ambient occlusion, then the bounds and normals), the
-  Grid and Wireframe toggles on the first page, Animation when the scene has clips, Quality and
-  Reset. Every drawing is a `ViewSwitch` with its own toggle and Show/Hide lens command (G, B and
-  N for the grid, bounds and normals); no master switch gates them. The renderer's own buffers
-  (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the probe
-  views and the instance BVH) are not options: `scope.model.setDiagnostic` names each of them for
-  automation, and the lens lists them under Renderer Diagnostic once something is typed, until
+  Grid and Wireframe toggles on the first page, Camera, Materials and Animation when the scene has
+  some, Quality and Reset. Every drawing is a `ViewSwitch` with its own toggle and Show/Hide lens
+  command (G, B and N for the grid, bounds and normals); no master switch gates them. The renderer's
+  own buffers (indirect diffuse, reflections and their coverage, bent normals, motion vectors, the
+  probe views and the instance BVH) are not options: `scope.model.setDiagnostic` names each of them
+  for automation, and the lens lists them under Renderer Diagnostic once something is typed, until
   Prism describes them itself (std.prism.050). Every other renderer setting is in Prism's own
-  options: the general options hold the defaults each model opens with, saved with Scope's
-  state, and list the shown model's settings first; the options sheet opens them with Renderer
+  options: the general options hold the defaults each model opens with until Scope
+  quits, and list the shown model's settings first; the options sheet opens them with Renderer
   Options. Settings the viewer drives from its light and inspection controls are hidden there,
   and a setting read on upload waits for the next model instead of reloading the scene. The
   Vulkan tests of the viewer run on Linux under lavapipe.
@@ -85,17 +87,20 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.005 — Open STL and PLY models
 
 - Evidence: STL and PLY are common for scans, 3D printing, and exchange. Prism imports their
-  geometry, normals, colors and textures. It draws a cloud as a tetrahedron per point, which costs
-  four vertices each, and Gaussian splats as the cloud of their centres.
-- Next: draw point clouds as points of a screen-space size, and show counts in the inspector.
+  geometry, normals, colors and textures. Colored clouds, and Gaussian splats as the cloud of their
+  centres, are drawn as points of a screen-space size. A cloud without colors is a tetrahedron per
+  point, which costs four vertices each (std.prism.198). The reading line counts triangles and points.
+- Next: open published STL and PLY files, and show counts in the inspector of app.scope.model.003.
 - Done when: published STL and PLY fixtures open with correct geometry, materials where present,
   and counts in the inspector.
-- Related: app.scope.model.001, app.scope.model.003, std.prism.006
+- Related: app.scope.model.001, app.scope.model.003, std.prism.006, std.prism.198
 
 ### app.scope.model.006 — Qualify Explorer thumbnails for STL and PLY
 
-- Evidence: model thumbnails use the Prism importers, which now include STL and PLY.
-- Next: qualify the thumbnail callback with the STL and PLY fixtures.
+- Evidence: model thumbnails use the Prism importers, which now include STL and PLY. A scene
+  without triangles gets no thumbnail (`viewers/model/thumbnail.swg`), so a colored point cloud has
+  none.
+- Next: render point clouds, and qualify the thumbnail callback with the STL and PLY fixtures.
 - Done when: STL and PLY fixtures get bounded thumbnails using the viewer's default framing,
   and malformed files fall back to their file icons.
 - Related: app.scope.model.005, std.prism.008
@@ -106,7 +111,8 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   show.
 - Progress: the viewer plays the first clip of a scene in a loop as soon as it shows, through
   `Prism.View.setAnimation`; the options sheet pauses and resumes it and picks another clip by
-  name.
+  name. `prism.animation.set` seeks and sets the loop, and `prism.animation.get` lists the clips
+  with their durations, for commands alone.
 - Next: add a timeline with seek and loop control, and list every clip with its duration in the
   inspector.
 - Done when: animated fixtures play at their authored timing, seek exactly, and the inspector
@@ -119,19 +125,17 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Progress: the grid of std.prism.027 starts hidden. The reading line, the first page of the
   options sheet, the lens and the G shortcut show and hide it. Its minor cell is the power of ten
   that cuts the scene radius into about ten cells, with a major cell every ten.
-- Done when: the grid appears under every glTF fixture at a readable density, and a viewer test
-  checks the toggle and the settings.
+- Done when: the grid appears under every glTF fixture at a readable density.
 - Related: std.prism.027
 
 ### app.scope.model.009 — Light the model with a chosen environment
 
-- Evidence: the viewer always showed the theme color behind the model and lit it with the
-  default studio, with no way to judge a material under other light or exposure.
 - Progress: The viewer opens with a photographic HDR environment and the scene's authored
   lights. Light options list scene lighting with HDR, procedural daylight with adjustable
   solar time, and neutral inspection. A Radiance HDR, RGBE or OpenEXR panorama can be loaded
-  for the open view using the file picker or `scope.model.environment.load --file`.
-  The viewer controls compensation, background visibility and rotation separately.
+  using the file picker or `scope.model.environment.load --file`. It lights the models opened
+  after it too, and the last five are offered again.
+  The viewer controls compensation, rotation and whether the sky is on separately.
 - The original FBX2glTF Bistro export on the workstation declared stale vertex counts for 285
   Draco primitives. The reference decoder and Prism agreed on the decoded counts. The sample
   was repaired by updating only those accessor counts. Its 150-lux directional light also

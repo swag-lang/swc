@@ -62,26 +62,29 @@ belong to platform.portability.108 and platform.portability.109.
   closed are reconciled on launch, and a lost cursor triggers a visible rescan.
 - Related: platform.portability.108, platform.portability.109, app.scope.files.001
 
-### app.scope.files.004 â€” Search with a filter syntax and present results in Explorer
+### app.scope.files.004 — Search with a filter syntax and present results in Explorer
 
-- Evidence: Explorer's query takes a name, `ext:`, `size:` and `modified:`, for the current listing
-  or for the folders below it, and shows the latter with their locations. Everything's
-  [search syntax](https://www.voidtools.com/support/everything/searching/) adds operators,
-  wildcards and functions such as `ext:`, `size:` and `dm:`.
-- Next: parse a query with spaces as AND, `|` as OR, `!` as NOT, quoted phrases, wildcards, an
-  optional regular expression under the bounded matcher of app.scope.viewers.017, and filters for
-  extension, size, dates, folders only and path. Show results in a virtual Explorer list with
-  their folders, reveal and open actions, and register `scope.files.search` and
-  `scope.files.reveal`.
+- Evidence: Explorer and the indexed search share `Text.NameFilter`: spaces as AND, `|` as OR, `!`
+  as NOT, quoted phrases and wildcards. The indexed search also takes folder terms. Explorer adds
+  `ext:`, `size:`, `modified:` and a bounded regular expression, for the current listing or for the
+  folders below it, and shows the latter with their locations. The indexed search has none of these
+  filters and lists its results only in the Lens and through `scope.files.search`. Everything's
+  [search syntax](https://www.voidtools.com/support/everything/searching/) covers both.
+- Next: give the indexed search the Explorer's filters for extension, size and dates, a
+  folders-only filter and an optional regular expression under the bounded matcher of
+  app.scope.viewers.017. Show results in a virtual Explorer list with their folders, reveal and
+  open actions, and register `scope.files.reveal`.
 - Done when: each operator has a table-driven test, a malformed query explains its error without
   clearing the results, results open in their readers and reveal in their folders, and the same
   query works from the Lens, the console and MCP.
 - Related: app.scope.024, app.scope.viewers.017, app.scope.files.002
 
-### app.scope.files.005 â€” Let users choose what is indexed
+### app.scope.files.005 — Let users choose what is indexed
 
-- Evidence: a whole-volume index records names from every user folder, removable drive and
-  network share the machine can reach.
+- Evidence: on Windows, Scope indexes by itself, whenever it can read them, the names of the whole
+  local volume, removable ones included, that holds a folder visited in Explorer. A file search
+  from the Lens does the same for the volume of the user's application data. No setting limits this,
+  and no command deletes a stored index.
 - Next: add a settings page listing volumes and folders with their state, entry count and memory,
   with include and exclude rules, separate choices for removable and network volumes, and a
   command that deletes the stored index.

@@ -137,13 +137,7 @@ impl Machine
     // Gives a lane its initial memory and positions it at the start of an entry function.
     mtd start(mod: *const Module, lane: *Lane, entry: u32)
     {
-        let count = mod.template.count
-        if lane.mem.count != count
-        {
-            lane.mem.resize(count)
-        }
-
-        Memory.copy(lane.mem.storage(), mod.template.storage(), count * 4)
+        .resetMemory(mod, lane)
         lane.pc        = mod.functions[entry].entryPc
         lane.sp        = 0
         lane.done      = false
@@ -152,8 +146,8 @@ impl Machine
         lane.discarded = false
         if mod.checked
         {
-            lane.unset.resize(count)
-            Memory.copy(lane.unset.storage(), mod.unset.storage(), count * 4)
+            lane.unset.resize(mod.unset.count)
+            Memory.copy(lane.unset.storage(), mod.unset.storage(), mod.unset.count * 4)
             lane.killed = false
         }
     }
@@ -237,7 +231,7 @@ impl Machine
         switch w0 & 15
         {
         case SpaceLocal:
-            if cast(u64, w1) + words <= lane.mem.count
+            if mod.holdsVariables(w1, words)
             {
                 Memory.copy(dst, lane.mem.storage() + w1, words * 4)
             }
@@ -299,7 +293,7 @@ impl Machine
         switch w0 & 15
         {
         case SpaceLocal:
-            if cast(u64, w1) + words <= lane.mem.count
+            if mod.holdsVariables(w1, words)
             {
                 Memory.copy(lane.mem.storage() + w1, src, words * 4)
             }
@@ -341,12 +335,12 @@ impl Machine
     }
 
     // Returns the word that an atomic operation reads and writes, or a sink for an access outside the memory.
-    mtd atomicWord(lane: *Lane, w0, w1: u32)->*u32
+    mtd atomicWord(mod: *const Module, lane: *Lane, w0, w1: u32)->*u32
     {
         switch w0 & 15
         {
         case SpaceLocal:
-            if w1 < lane.mem.count
+            if mod.holdsVariables(w1, 1)
             {
                 return ref lane.mem[w1]
             }
@@ -2272,7 +2266,7 @@ impl Machine
                     let w0    = mem[p]
                     let w1    = mem[p + 1]
                     let words = code[pc + 3]
-                    if w0 == SpaceLocal and cast(u64, w1) + words <= lane.mem.count
+                    if w0 == SpaceLocal and mod.holdsVariables(w1, words)
                     {
                         // The common case: a value of the invocation memory.
                         let d = code[pc + 1]
@@ -2489,7 +2483,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2509,7 +2503,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2530,7 +2524,7 @@ impl Machine
                     let mem  = groupPtr(me.groupMem[ln])
                     let mems = asS32(mem)
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     let v      = mems[code[pc + 3]]
                     if not lane.helper and cast(s32, old) > v
@@ -2552,7 +2546,7 @@ impl Machine
                     let mem  = groupPtr(me.groupMem[ln])
                     let mems = asS32(mem)
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     let v      = mems[code[pc + 3]]
                     if not lane.helper and cast(s32, old) < v
@@ -2573,7 +2567,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper and old > mem[code[pc + 3]]
                     {
@@ -2593,7 +2587,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper and old < mem[code[pc + 3]]
                     {
@@ -2613,7 +2607,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2633,7 +2627,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2653,7 +2647,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2673,7 +2667,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2693,7 +2687,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper and old == mem[code[pc + 3]]
                     {
@@ -2713,7 +2707,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     mem[code[pc + 1]] = deref target
                     ln += 1
                 }
@@ -2727,7 +2721,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 1]], mem[code[pc + 1] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 1]], mem[code[pc + 1] + 1])
                     if not lane.helper
                     {
                         deref target = mem[code[pc + 2]]
@@ -2745,7 +2739,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2765,7 +2759,7 @@ impl Machine
                     let lane = lanes + (first + ln)
                     let mem  = groupPtr(me.groupMem[ln])
 
-                    let target = me.atomicWord(lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
+                    let target = me.atomicWord(mod, lane, mem[code[pc + 2]], mem[code[pc + 2] + 1])
                     let old    = deref target
                     if not lane.helper
                     {
@@ -2796,7 +2790,7 @@ impl Machine
                 {
                     let lane = lanes + (first + ln)
 
-                    me.execAtomic64(lane, code + pc)
+                    me.execAtomic64(mod, lane, code + pc)
                     ln += 1
                 }
 

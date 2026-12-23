@@ -163,35 +163,37 @@ const ImgMinLod      = 21
 // The decoder lives only while a [[Prism.SoftGpu.Spirv.Module]] is being parsed.
 struct Decoder
 {
-    words:       [..] const u32
-    mod:         *Module
-    ids:         Array!{IdInfo}
-    decos:       Array!{Deco}
-    decoHead:    Array!{u32}
-    names:       Array!{String}
-    glslSet:     u32 = NoValue
-    entries:     Array!{EntryDecl}
-    functionAt:  Array!{u32}     // Word offset of each OpFunction.
-    hazards:     Array!{Hazard}
-    stores:      Array!{StoreSite}
-    spans:       Array!{Span}
-    phis:        Array!{PhiInfo}
-    phiOps:      Array!{u32}
-    patches:     Array!{Patch}
-    callPatches: Array!{CallPatch}
-    mergeStack:  Array!{u32}
-    specWords:   Array!{u32}     // The instruction of the `OpSpecConstantOp` being declared.
-    curLabel:    u32
-    curFunction: u32
-    curOrd:      u32     // Position of the instruction being emitted in its function.
-    sharedTop:   u32
-    usesDiscard: bool
-    usesDepth:   bool
-    curAt:       u32     // Word position of the instruction being emitted.
-    curSite:     u32 = NoValue     // Its site in a checked module, once a check names it.
-    curLine:     u32
-    physical:    bool     // The module has pointers by device address, see physical.swg.
-    curFile:     u32 = NoValue
+    words:         [..] const u32
+    mod:           *Module
+    ids:           Array!{IdInfo}
+    decos:         Array!{Deco}
+    decoHead:      Array!{u32}
+    names:         Array!{String}
+    glslSet:       u32 = NoValue
+    entries:       Array!{EntryDecl}
+    functionAt:    Array!{u32}     // Word offset of each OpFunction.
+    hazards:       Array!{Hazard}
+    stores:        Array!{StoreSite}
+    spans:         Array!{Span}
+    phis:          Array!{PhiInfo}
+    phiOps:        Array!{u32}
+    patches:       Array!{Patch}
+    callPatches:   Array!{CallPatch}
+    mergeStack:    Array!{u32}
+    specWords:     Array!{u32}     // The instruction of the `OpSpecConstantOp` being declared.
+    curLabel:      u32
+    curFunction:   u32
+    curOrd:        u32     // Position of the instruction being emitted in its function.
+    variableSlots: Array!{SlotRange}     // Words of the variables of the invocation.
+    sharedSlots:   Array!{SlotRange}     // Values that a lane reads in the memory of another.
+    sharedTop:     u32
+    usesDiscard:   bool
+    usesDepth:     bool
+    curAt:         u32     // Word position of the instruction being emitted.
+    curSite:       u32 = NoValue     // Its site in a checked module, once a check names it.
+    curLine:       u32
+    physical:      bool     // The module has pointers by device address, see physical.swg.
+    curFile:       u32 = NoValue
 }
 
 // The text of the last rejection. An error carries a view of its message, so a message that is
@@ -491,6 +493,7 @@ impl Decoder
         }
 
         try .resolveEntryPoints()
+        .resolveResets()
         .mod.sharedWords = .sharedTop
         if .mod.checked
         {
@@ -861,7 +864,7 @@ impl Decoder
         case SpvStorage.Function, SpvStorage.Private, SpvStorage.Input, SpvStorage.Output:
             let words = .typeOf(pointee).words
             w0 = SpaceLocal
-            w1 = .alloc(words)
+            w1 = .allocVariable(words)
             if len > 4 and not inFunction
             {
                 .copyTemplate(w1, .slotOf(.word(at, 4)), words)
@@ -2077,6 +2080,11 @@ impl Decoder
                        opcode == SpvOp.ImageSampleProjDrefImplicitLod or
                        opcode == SpvOp.ImageQueryLod
         rec[ImgSync] = implicit ? 1 : 0
+        if implicit
+        {
+            .shareValue(rec[ImgCoord], rec[ImgCoordWords])
+        }
+
         .op(.Img)
         for i in 1 until ImgLen
         {
@@ -3071,6 +3079,7 @@ impl Decoder
             default: kind = 5
             }
 
+            .shareValue(.slotOf(.word(at, 3)), .wordsOfValue(.word(at, 3)))
             .op(.Deriv)
             .emit(.slotOf(.word(at, 2)))
             .emit(.slotOf(.word(at, 3)))

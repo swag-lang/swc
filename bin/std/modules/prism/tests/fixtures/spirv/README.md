@@ -20,6 +20,7 @@ glslangValidator (Khronos glslang 11 or later). The following commands rebuild i
     glslangValidator -V --target-env vulkan1.3 -S frag  image-bindless.frag    -o image-bindless.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  image-storage.comp     -o image-storage.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  bitvec.comp   -o bitvec.spv
+    glslangValidator -V --target-env vulkan1.3 -S comp  lanestart.comp -o lanestart.spv
     glslangValidator -V --target-env vulkan1.3 -S frag  fragment-id.frag -o fragment-id.spv
     glslangValidator -V --target-env vulkan1.3 -S geom  geometry.geom    -o geometry.spv
     glslangValidator -V --target-env vulkan1.3 -S comp  spec-constant.comp -o spec-constant.spv

@@ -258,12 +258,12 @@ impl Machine
 {
     // Returns the two words that an atomic operation on a 64-bit integer reads and writes, or a
     // sink for an access outside the memory.
-    mtd atomicWords(lane: *Lane, w0, w1: u32)->[*] u32
+    mtd atomicWords(mod: *const Module, lane: *Lane, w0, w1: u32)->[*] u32
     {
         switch w0 & 15
         {
         case SpaceLocal:
-            if w1 + 2 <= lane.mem.count
+            if mod.holdsVariables(w1, 2)
             {
                 return lane.mem.storage() + w1
             }
@@ -292,12 +292,12 @@ impl Machine
     }
 
     // Executes an `Ins.Atomic64` instruction.
-    mtd execAtomic64(lane: *Lane, rec: [*] u32)
+    mtd execAtomic64(mod: *const Module, lane: *Lane, rec: [*] u32)
     {
         let mem    = lane.mem.storage()
         let kind   = cast(Atomic64Kind, rec[1])
         let d      = rec[2]
-        let target = .atomicWords(lane, mem[rec[3]], mem[rec[3] + 1])
+        let target = .atomicWords(mod, lane, mem[rec[3]], mem[rec[3] + 1])
         let old    = get64(target, 0)
         let value  = kind == Atomic64Kind.Inc or kind == Atomic64Kind.Dec ? 1_u64 : (kind == Atomic64Kind.Load ? 0_u64 : get64(mem, rec[4]))
         var result = old

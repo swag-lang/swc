@@ -13,16 +13,18 @@ public struct Module
 {
     public entryPoints: Array!{EntryPoint}     // The entry points, in declaration order.
 
-    code:        Array!{u32}
-    moves:       Array!{u32}
-    template:    Array!{u32}
-    sharedWords: u32
-    sideEffects: bool     // Some instruction writes memory that other invocations can see.
-    types:       Array!{TypeInfo}
-    members:     Array!{MemberInfo}
-    resources:   Array!{ResourceVar}
-    functions:   Array!{FunctionInfo}
-    machine:     Machine
+    code:         Array!{u32}
+    moves:        Array!{u32}
+    template:     Array!{u32}
+    sharedWords:  u32
+    resets:       Array!{SlotRange}     // Words that an invocation needs back in their initial state, see lanestart.swg.
+    variableEnds: Array!{u32}           // For each word of a variable, the end of the variables around it, else zero.
+    sideEffects:  bool                  // Some instruction writes memory that other invocations can see.
+    types:        Array!{TypeInfo}
+    members:      Array!{MemberInfo}
+    resources:    Array!{ResourceVar}
+    functions:    Array!{FunctionInfo}
+    machine:      Machine
 
     // Only for a checked module, see checks.swg.
     checked:     bool

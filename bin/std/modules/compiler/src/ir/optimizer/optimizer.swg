@@ -491,7 +491,7 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
+        .numbers.run(module, function, ref .graph, ref .webs, ref .plan!.signatures)
         .deadCode.run(function)
         .graph.forgetValues()
     }

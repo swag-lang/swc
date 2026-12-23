@@ -114,15 +114,15 @@ private const RecentStoreCount = 16
 
 impl ValueNumbering
 {
-    // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures)
+    // Rewrites `function`, a function of `module`. `graph` must be built, and `webs` must have just run.
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, webs: *const WebRenamer, signatures: *const Signatures)
     {
         .module      = module
         .signatures  = signatures
         .function    = function
-        .variables   = definitions.isVariable.toSlice()
-        .definitions = definitions
-        .prepare(function, graph, definitions.hasVariables)
+        .definitions = ref webs.definitions
+        .variables   = webs.definitions.isVariable.toSlice()
+        .prepare(function, graph, webs)
         var isSorted  = true
         var following = 0_u32
         .walk.start()
@@ -139,6 +139,12 @@ impl ValueNumbering
             .visitBlock(.walk.block)
             isSorted  = isSorted and .walk.block == following
             following += 1
+
+            // Nothing reads what the walk would restore on its way back to the entry.
+            if following == graph.order.count
+            {
+                break
+            }
         }
 
         if isSorted and following == .blocks.count
@@ -163,7 +169,7 @@ impl ValueNumbering
 
 private impl ValueNumbering
 {
-    mtd prepare(function: *IrFunction, graph: *FlowGraph, hasVariables: bool)
+    mtd prepare(function: *IrFunction, graph: *FlowGraph, webs: *const WebRenamer)
     {
         // The content of the memory is a variable of its own, after the values.
         let memoryVariable = cast(u32, function.values.count)
@@ -172,9 +178,9 @@ private impl ValueNumbering
         .placer.start(function.blocks.count, hasMerges ? function.values.count + 1 : 0)
         for ref block, i in function.blocks where hasMerges
         {
-            if hasVariables
+            if webs.definitions.hasVariables
             {
-                for at in block.first until block.first + block.count
+                for at in webs.touchingOf(cast(u32, i))
                 {
                     let inst = ref function.code[at]
                     if writesValue(inst) and .variables[inst.dst]

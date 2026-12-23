@@ -137,6 +137,6 @@ p { font: 10px Embedded }</style><p id="light">ABCD</p><p id="heavy" style="font
     source += "p { font: 20px F1, F1999, monospace } @font-face { font-family</style><p id='text'>ABCD</p>"
     var host: Testing.HeadlessHost
     let view = openHeadlessHtmlView(ref host, source.toString(), 400, 200)
-    Swag.require(view.sheet.fonts.faces.count == 256 and view.sheet.fonts.attempts <= 128)
+    Swag.require(view.styles.sheet.fonts.faces.count == 256 and view.styles.sheet.fonts.attempts <= 128)
     Swag.require(view.layout.styleOfNode(view.elementById("text")).fontFamily == .Mono)
 }

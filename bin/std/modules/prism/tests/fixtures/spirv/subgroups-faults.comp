@@ -1,0 +1,32 @@
+#version 460
+#extension GL_KHR_shader_subgroup_ballot : require
+#extension GL_KHR_shader_subgroup_vote : require
+#extension GL_KHR_shader_subgroup_arithmetic : require
+#extension GL_KHR_shader_subgroup_shuffle : require
+#extension GL_KHR_shader_subgroup_shuffle_relative : require
+#extension GL_KHR_shader_subgroup_clustered : require
+#extension GL_KHR_shader_subgroup_quad : require
+// Undefined subgroup operations, each chosen by a push constant.
+layout(local_size_x = 4) in;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+layout(push_constant) uniform Push { uint which; uint k; } push;
+void main()
+{
+    uint id = gl_LocalInvocationIndex;
+    uint unset;
+    if (id != 2u) unset = id;
+    uint v = 0u;
+    switch (push.which)
+    {
+    case 0u: v = subgroupShuffle(id, push.k); break;
+    case 1u: if (id < 3u) v = subgroupShuffle(id, push.k); break;
+    case 2u: if (id < 3u) v = subgroupQuadSwapHorizontal(id); break;
+    case 3u: v = subgroupBallotFindLSB(uvec4(push.k)); break;
+    case 4u: v = subgroupAdd(unset); break;
+    case 5u: v = id < 2u ? subgroupInclusiveAdd(unset) : 0u; break;
+    case 6u: v = subgroupShuffleUp(id, 1u); if (id == 0u) v = 0u; break;
+    case 7u: if (subgroupAny(unset == 9u)) v = 1u; break;
+    case 8u: v = subgroupClusteredAdd(unset, 2u); if (id >= 2u) v = 0u; break;
+    }
+    outb.r[id] = v;
+}

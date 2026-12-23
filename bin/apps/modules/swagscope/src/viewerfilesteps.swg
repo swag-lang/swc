@@ -60,8 +60,8 @@ impl ViewerFileSteps
         .sequenceCount = sequence.files.count
         .previous.enable(sequence.canStep(-1))
         .next.enable(sequence.canStep(1))
-        .previous.toolTip = previous.count ? Format.toString("% (%)", texts.cmd_PreviousFile, previous) : String.from(texts.cmd_PreviousFile)
-        .next.toolTip     = next.count ? Format.toString("% (%)", texts.cmd_NextFile, next) : String.from(texts.cmd_NextFile)
+        .previous.setToolTip(texts.cmd_PreviousFile, previous)
+        .next.setToolTip(texts.cmd_NextFile, next)
         if sequence.displayed != Swag.U64.Max
         {
             .ordinal.setText(Format.toString("%/%", sequence.displayed + 1, sequence.files.count))

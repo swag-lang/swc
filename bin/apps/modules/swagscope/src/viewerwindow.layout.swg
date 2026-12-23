@@ -88,14 +88,14 @@ impl ViewerWindow
 
         with .searchPrevious = Viewer.createActionButton(.searchNavigation, .SearchPrevious)
         {
-            .toolTip    = appStrings().ui_SearchPrevious
+            .setToolTip(appStrings().ui_SearchPrevious, Input.formatKeyShortcut(.Shift, .F3))
             .sigPressed += func|window = me|(_) { window.findPrevious() }
             .enable(false)
         }
 
         with .searchNext = Viewer.createActionButton(.searchNavigation, .SearchNext)
         {
-            .toolTip    = appStrings().ui_SearchNext
+            .setToolTip(appStrings().ui_SearchNext, Input.formatKeyShortcut(.None, .F3))
             .sigPressed += func|window = me|(_) { window.findNext() }
             .enable(false)
         }
@@ -115,7 +115,7 @@ impl ViewerWindow
 
         with .searchCloseButton = Viewer.createActionButton(.searchGroup, .WndClose)
         {
-            .toolTip    = appStrings().ui_CloseSearch
+            .setToolTip(appStrings().ui_CloseSearch, Input.formatKeyShortcut(.None, .Escape))
             .sigPressed += func|window = me|(_) { window.hideSearch() }
         }
 
@@ -242,7 +242,7 @@ impl ViewerWindow
 
         let action   = footer ? appStrings().scene_CloseView : appStrings().ui_CloseFile
         let shortcut = .acceptsViewCommands() and .isWorkspaceActive() ? .keyShortcutName(ViewerCommands.Close) : String{}
-        caption.close.toolTip = viewCloseHint(name, action, shortcut)
+        setViewCloseHint(caption.close, name, action, shortcut)
         caption.close.show()
 
         var parent = footer ? cast(*Wnd, .readingLine) : cast(*Wnd, me)

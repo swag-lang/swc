@@ -56,6 +56,9 @@ public impl PacketDecoder
     // Selects the MPEG Layer III packet decoder.
     func mp3()->PacketDecoder => {.Mp3, ref Mp3.packetCodec}
 
+    // Selects the Apple Lossless packet decoder.
+    func alac()->PacketDecoder => {.Alac, func(_) => Alac.packetCodec()}
+
     // Selects the MPEG Layer II packet decoder.
     func mp2()->PacketDecoder => {.Mp2, func(_) => Mp2.packetCodec()}
 }
@@ -68,18 +71,20 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     switch encoding
     {
     case .AacLc, .AacLatm: return Aac.packetCodec(encoding)
-    case .Ac3:    return Dolby.ac3PacketCodec(encoding)
-    case .Eac3:   return Dolby.eac3PacketCodec()
-    case .Dts:    return Dts.packetCodec()
-    case .Flac:   return Flac.packetCodec()
-    case .Mp3:    return Mp3.packetCodec(encoding)
-    case .Mp2:    return Mp2.packetCodec()
+    case .Ac3:             return Dolby.ac3PacketCodec(encoding)
+    case .Eac3:            return Dolby.eac3PacketCodec()
+    case .Dts:             return Dts.packetCodec()
+    case .Flac:            return Flac.packetCodec()
+    case .Mp3:             return Mp3.packetCodec(encoding)
+    case .Mp2:             return Mp2.packetCodec()
     case .AdpcmMs, .AdpcmIma, .AdpcmImaQt: return Adpcm.packetCodec()
-    case .Vorbis: return Vorbis.packetCodec()
-    case .Opus:   return Opus.packetCodec()
-    case .PcmDvd: return dvdPcmPacketCodec()
-    case .Alac:   return Alac.packetCodec()
-    default:      break
+    case .Vorbis:          return Vorbis.packetCodec()
+    case .Opus:            return Opus.packetCodec()
+    case .PcmDvd:          return dvdPcmPacketCodec()
+    case .Alac:            return Alac.packetCodec()
+    case .WavPack:         return WavPack.packetCodec()
+    case .Ape:             return Ape.packetCodec()
+    default:               break
     }
 
     for ref codec in g_PacketCodecs where codec.itf.canDecode(encoding)

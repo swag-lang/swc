@@ -102,6 +102,20 @@ by at most one LSB.
 - `dts-stereo-44100.pcm` SHA-256: `0df83d1cfbce6b38fcd483265a226470cfccf10f846b2adf7ef4726bdd1e8965`
 - License: same as this repository.
 
+`dts-6.1-48000.dts` contains eight packets of a synthetic DTS-ES 6.1 sound. FFmpeg's `dca` encoder made the 5.1
+core at 768 kbit/s, from sines of amplitude 0.2 at 220, 330, 440, 60, 550 and 660 Hz, and a mono stream at
+192 kbit/s, from a sine at 1,100 Hz. A script put the coded bits of the mono frames behind the core ones as
+XCh extensions, and set the header fields that announce them. `dts-joint-48000.dts` contains three stereo
+frames that a script wrote from a pseudo-random sequence. The right channel codes three subbands and takes
+five more from the left one through joint intensity. The `.pcm` files hold the interleaved frames that FFmpeg
+decodes from both.
+
+- `dts-6.1-48000.dts` SHA-256: `bbd85b9c5b7b6e4a49588a8688fd985b854848f6d7f676ec0e69d919b7dfd45f`
+- `dts-6.1-48000.pcm` SHA-256: `aa482ee951e2b61e14283fb367b43fdb2f344d470d597638c258c46d0a12aa47`
+- `dts-joint-48000.dts` SHA-256: `2296a477a87ef412028af016c828de4b47a4494ad2fb79ed1666d8cd1e3708c4`
+- `dts-joint-48000.pcm` SHA-256: `69e2ad3ae8c47ba55598936a5cd9cc76a0bc07914d2e1fbb6511f79c2697c4f0`
+- License: same as this repository.
+
 `dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
 repository with FFmpeg 7.1.5 (`dca` encoder, 768 kbit/s). Its synthetic PCM16 inputs use 311,
 421, 523, 647, and 809 Hz sine waves at amplitudes 9,000, 9,000, 8,500, 8,000, and 7,500, in
@@ -139,6 +153,18 @@ the complete streams by FFmpeg 9.1. They contain no third-party recording.
 - `ac3-5.0-48000.pcm` SHA-256: `42319d5ca4b7a148fa61f39971c0249613661320b177a5a7b1ed26cfd6aaa3d7`
 - `eac3-5.0-48000.eac3` SHA-256: `c866e875206a3e9e925c1d345cc31dd86c95ca34fdd1cf5b96596aa3bebd92e0`
 - `eac3-5.0-48000.pcm` SHA-256: `d5a3c5afdc00f115eb1ad01d1dd22f3bb634ddc60012e32ddd7ec2716046a6b6`
+- License: same as this repository.
+
+`eac3-7.1-48000.eac3` contains three packets of a synthetic Dolby Digital Plus 7.1 sound. Each is an
+AC-3 5.1 frame at 384 kbit/s followed by a dependent E-AC-3 frame at 192 kbit/s, whose channel map 0x1A00
+names the side and back pairs. FFmpeg encoded both parts from sines of amplitude 0.2: 220, 330, 440, 60, 550 and
+660 Hz for the core in WAVE order, and 1,100, 1,320, 1,540 and 1,760 Hz for the four others. FFmpeg writes only
+independent substreams, so a script rewrote the headers of the second part: the substream type, the
+channel map, and the removal of the converter fields. The `.pcm` file holds the 4,608 interleaved frames that
+FFmpeg decodes from the result.
+
+- `eac3-7.1-48000.eac3` SHA-256: `a5f256a057db6b5c5379fded89e4e358eee2ab320fbe29ae02cca80513229f1c`
+- `eac3-7.1-48000.pcm` SHA-256: `32589fb0a33e0019f546b55e7285178b5c5fbbaa6dcdbd906cb65f5a7e59acc1`
 - License: same as this repository.
 
 `ac3-3.0-48000.ac3` and `ac3-quad-48000.ac3` are the first three frames from synthetic 48 kHz
@@ -575,7 +601,7 @@ ALAC references are also equal to the PCM that was encoded.
 
 ## Matroska sound
 
-Packets of the fixtures above, copied by FFmpeg 6.1.1 (`-c copy -bitexact -fflags +bitexact`) into
+Packets of other fixtures, copied by FFmpeg 6.1.1 (`-c copy -bitexact -fflags +bitexact`) into
 Matroska files without a picture track.
 
 | Fixture | Packets of | SHA-256 |
@@ -583,5 +609,53 @@ Matroska files without a picture track.
 | `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
 | `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+| `wavpack-quad.mka` | `fate-hybrid-4.0-32bit.wv` | `5c900babf5566e607c26c493e4339c2b432d1eb24c8ee0c73594e818cf7d612b` |
 
 - License: that of the copied fixtures.
+
+## WavPack
+
+FFmpeg 6.1.1 (`-c:a wavpack -bitexact -fflags +bitexact`) wrote the `wavpack-` files from synthetic sums of
+two sines for each channel with a low noise. The `fate-` files are the first blocks of samples of the
+FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/wavpack/>, which WavPack's own encoder wrote: the hybrid
+ones are lossy without their correction file. The checksums in
+`wavpack.swg` are CRC-32 values of FFmpeg's decode, reduced to PCM16 by dropping the low bits.
+
+| Fixture | Source | SHA-256 |
+| --- | --- | --- |
+| `wavpack-stereo-44100.wv` | 16 bits, `-frame_size 3000 -compression_level 2` | `c333224082079e9565ca92251681fa097579925b791097dd4e47adb4a854a813` |
+| `wavpack-mono8-22050.wv` | 8 bits, `-frame_size 2500` | `249372f56252817b589b568efceff4e73d3929a6f31eee24ab9d1244f924f8be` |
+| `wavpack-stereo24-96000.wv` | 24 bits in 32, `-frame_size 3000 -compression_level 1` | `164c03dac75782a089b86d71a124147ef73452fec186f48b06bde9a62e8460f0` |
+| `wavpack-float-48000.wv` | 32-bit float with a silent span, `-frame_size 3000` | `1a6e0e8040efeed64ad29a8875aec7d42ccc45ef0e80fb238fb434004c929c4d` |
+| `wavpack-false-stereo-48000.wv` | 16 bits, both channels the same, `-frame_size 3000` | `802213b1b304b505bd8ff712a4a895a3cf6c2ac5b67161c0d27f2a3940e9fa23` |
+| `fate-false-stereo.wv` | first block of `special/false_stereo.wv` | `d97bec76dfc441d2a77526c4049d28e4e5350ed327f7c1bf03cc3f8e6baaa4fb` |
+| `fate-hybrid-clipping.wv` | first block of `special/clipping.wv` | `eb7ebeb80cde9455e4bcf4ab57a70add0ffc674709820f8578c7218a53fb45b8` |
+| `fate-hybrid-float.wv` | first block of `lossy/2.0_32-bit_float.wv` | `e30d8f02a7340d2920c47e68fc86916cf535e12e342c199827e08f7d27f9301a` |
+| `fate-hybrid-4.0-32bit.wv` | first three blocks, one packet, of `lossy/4.0_32-bit_int.wv` | `f2577992edf2f18f0414555d433955711659b2420939f358a9e5b480ff2472e0` |
+
+- License: the `wavpack-` files have that of this repository; the others are FATE samples, kept as short excerpts for tests.
+
+## Monkey's Audio
+
+A script written for these tests, which shares no code with Monkey's Audio, coded the `ape-` files as
+version 3.99 from synthetic sums of two sines for each channel with a low noise, or from white noise. FFmpeg
+6.1.1 decodes them to the samples that were coded, and finds the checksum of every frame right. The
+`fate-` files are samples of the FFmpeg FATE suite, <https://fate-suite.ffmpeg.org/lossless-audio/>, which
+Monkey's Audio wrote. The sums of their predictions leave 32 bits, and all but the `older` one come from
+writers that keep them in 64. The checksums in `ape.swg` are CRC-32 values of the samples, reduced to PCM16
+by dropping the low bits.
+
+| Fixture | Source | SHA-256 |
+| --- | --- | --- |
+| `ape-fast-stereo-44100.ape` | 16 bits, level 1000 | `b25b3f2fe63bf06a73723dd30874e14a4c246e3b1a12962922140bef2fd9de69` |
+| `ape-normal-stereo-44100.ape` | 16 bits, level 2000 | `ec2078511670a6d885b9a47357203601018383c3dcb31310143df1f1959a581d` |
+| `ape-high-mono-48000.ape` | 16 bits, level 3000 | `8f39d311e5256d36c6593b57905981ecbab07bef8a01a2da1af7c5b68e2a718b` |
+| `ape-extra-high-stereo8-22050.ape` | 8 bits, level 4000 | `0ea0409501730dc29abfde8b8f6bee9cfaeac632336e2c9b44bd0e88ff8b15f6` |
+| `ape-insane-silences-44100.ape` | 16 bits, level 5000: silent, equal-channel, and one-channel frames | `3bad2147824248f0bcc8cbc4fa1579012c75c29e5c0a24087dc623eb25954a1d` |
+| `ape-normal-noise-44100.ape` | 16 bits, level 2000: white noise at full scale | `6d08873c9796ef0289a8d987eeed0a25768fddbe0840d5363fb13916ca4fe21b` |
+| `fate-24bit-stereo.ape` | `24bit-interim-stereo.ape` whole | `70ed46104f583b37ae683405d0c06eb7cd58ad6cdb16d364d5d662b63f87d3b9` |
+| `fate-24bit-mono.ape` | `24bit-interim-mono-continuation.ape` whole | `e7be00a57976b5932f37f3b4134b00a6fc4ca077e19a9039963e61e7b23cef62` |
+| `fate-24bit-mono-fast.ape` | `24bit-interim-mono-fast.ape` whole | `bb2a4c1e7f14d7f9f286304f39bcfc206606e87d78179f561a1b94eb3e2db550` |
+| `fate-24bit-mono-older.ape` | `sine-24bit-mono-mac1326-c5000.ape` whole | `264da3bd2b3fba7c84100aae472a291c9f26fa8b0feec1609e3abc1c39719ecc` |
+
+- License: the `ape-` files have that of this repository; the others are FATE samples, kept for tests.

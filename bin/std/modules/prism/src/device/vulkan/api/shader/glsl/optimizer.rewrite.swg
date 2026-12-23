@@ -398,6 +398,12 @@ impl Optimizer
                 let count = words[at] >> 16
                 .places[words[at + resultWord(words[at] & 0xFFFF)]] = end
                 Memory.copyOverlapping(words + end, words + at, count * #sizeof(u32))
+                if traitsOf(words + end) & .Pure
+                {
+                    // The scope of the side is closed.
+                    .addValue(words + end, end, 0)
+                }
+
                 end += count
                 at  += count
             }
@@ -509,8 +515,17 @@ impl Optimizer
             .writeTerminator(.Branch, [terminator[1]])
 
         case .BranchConditional:
-            let condition = .mapped(terminator[1])
-            let known     = .constantIndex(condition)
+            var condition = .mapped(terminator[1])
+            var whenTrue  = terminator[2]
+            var whenFalse = terminator[3]
+            if .definingOp(condition) == .LogicalNot
+            {
+                condition = .definition(condition)[3]
+                whenTrue  = terminator[3]
+                whenFalse = terminator[2]
+            }
+
+            let known = .constantIndex(condition)
 
             // The end of a loop stays, even when it never loops: `continue` statements can meet there.
             let loops = .places[terminator[2]] <= .current or .places[terminator[3]] <= .current
@@ -519,11 +534,11 @@ impl Optimizer
                 .writeMerge(block)
                 .followEdge(block, terminator[2])
                 .followEdge(block, terminator[3])
-                .writeTerminator(.BranchConditional, [condition, terminator[2], terminator[3]])
+                .writeTerminator(.BranchConditional, [condition, whenTrue, whenFalse])
                 break
             }
 
-            let target = known ? terminator[2] : terminator[3]
+            let target = known ? whenTrue : whenFalse
             if block.continueBlock != NoBlock
             {
                 .writeMerge(block)

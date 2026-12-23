@@ -94,6 +94,7 @@ internal struct Probe
     texture:   *const Texture
     sampler:   *const Sampler
     layer:     u32     // Array layer, or cube face
+    first:     u32     // First face of the cube in an array of cubes.
     cube:      bool
     volume:    bool
     reference: f32
@@ -190,7 +191,7 @@ impl Probe
             y    = across.j
         }
 
-        return .compared(.texture.fetchFloat(x, y, 0, level, face, 0))
+        return .compared(.texture.fetchFloat(x, y, 0, level, .first + face, 0))
     }
 
     // Reads a texel for a gather: a cube face texel folds across edges, any other goes through the

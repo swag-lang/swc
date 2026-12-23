@@ -11,15 +11,16 @@ using Core, Core.Errors
 #[Swag.NoDoc]
 const AudioTrackType = 2_u64
 
-private const AacCodecId    = "A_AAC"
-private const Ac3CodecId    = "A_AC3"
-private const Eac3CodecId   = "A_EAC3"
-private const DtsCodecId    = "A_DTS"
-private const FlacCodecId   = "A_FLAC"
-private const Mp3CodecId    = "A_MPEG/L3"
-private const Mp2CodecId    = "A_MPEG/L2"
-private const VorbisCodecId = "A_VORBIS"
-private const OpusCodecId   = "A_OPUS"
+private const AacCodecId     = "A_AAC"
+private const Ac3CodecId     = "A_AC3"
+private const Eac3CodecId    = "A_EAC3"
+private const DtsCodecId     = "A_DTS"
+private const FlacCodecId    = "A_FLAC"
+private const Mp3CodecId     = "A_MPEG/L3"
+private const Mp2CodecId     = "A_MPEG/L2"
+private const VorbisCodecId  = "A_VORBIS"
+private const OpusCodecId    = "A_OPUS"
+private const WavPackCodecId = "A_WAVPACK4"
 
 // Compression algorithm zero of the container.
 private const ZlibAlgorithm = 0_u64
@@ -307,6 +308,11 @@ impl Track
         if .codecId == OpusCodecId
         {
             return .Opus
+        }
+
+        if .codecId == WavPackCodecId
+        {
+            return .WavPack
         }
 
         return .Unknown

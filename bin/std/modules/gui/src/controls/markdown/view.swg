@@ -2126,9 +2126,9 @@ impl View
     {
         .setFocus()
         let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(.copySelectionLabel(), CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
+        menu.addItem(.copySelectionLabel(), CtxCopy, shortcut: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
-        menu.addItem(.selectAllLabel(), CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(.selectAllLabel(), CtxSelectAll, shortcut: "Ctrl A")
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked

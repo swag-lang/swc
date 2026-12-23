@@ -168,6 +168,15 @@ impl SoundIndex
                 try .describe(frame, rest, clock)
                 try .placeFrame(frame, .heldAt + offset, clock)
             }
+            else if frame.isExtension and .packets.count
+            {
+                // It belongs to the packet that ends where it starts.
+                let packet = .packets.backPtr()
+                if packet.sourceOffset + packet.byteSize == .heldAt + offset
+                {
+                    packet.byteSize += frame.byteSize
+                }
+            }
 
             offset += frame.byteSize
         }

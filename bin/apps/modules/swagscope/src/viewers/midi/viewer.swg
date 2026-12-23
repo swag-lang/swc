@@ -202,7 +202,7 @@ private impl Panel
         menu.addItem(texts().ui_Fit,
                      "scope.midi.fit",
                      .theme().icon(.FitView, themeRowIconSize(.themeMetrics())),
-                     rightName: .keyShortcutName("scope.midi.fit", "F"),
+                     shortcut: .keyShortcutName("scope.midi.fit", "F"),
                      checked: .roll.fit)
         discard menu.doModal(.zoomLabel, autoDestroy: true)
     }

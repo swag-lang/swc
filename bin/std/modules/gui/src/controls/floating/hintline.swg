@@ -7,7 +7,7 @@ struct HintLineItem
 {
     public
     {
-        key:  String     // Name of the key, written in a keycap; empty for words without a key.
+        key:  String     // Shortcut, drawn by [[Gui.paintKeyCaps]]; empty for words without a key.
         text: String     // What the key opens, in the faint ink after the keycap.
     }
 }
@@ -123,7 +123,7 @@ impl IWnd for HintLine
         {
             if not hint.key.isEmpty()
             {
-                x += paintKeycap(me, painter, x, centerY, hint.key)
+                x += paintKeyCaps(me, painter, x, centerY, hint.key, .grounded ? ink : Color{})
                 x += metrics.hintLine_KeyGap
             }
 
@@ -206,24 +206,17 @@ impl HintLine
     private mtd fit(limit: f32)->{ count: u64, width: f32 }
     {
         let metrics = .themeMetrics()
-        let font    = .theme().createDefaultFont(metrics.hintLine_FontSize)
-
-        var width = 0_f32
+        var width   = 0_f32
         if not .reading.isEmpty()
         {
             width = Painter.measureString(.reading, .theme().createDefaultFontFs(metrics.hintLine_FontSize)).width
         }
 
         var count = 0_u64
-        for hint in .hints
+        for ref hint in .hints
         {
             var next = width > 0 ? metrics.hintLine_GroupGap : 0
-            if not hint.key.isEmpty()
-            {
-                next += keycapWidth(me, hint.key) + metrics.hintLine_KeyGap
-            }
-
-            next += Painter.measureString(hint.text, font).width
+            next += hintWidth(me, hint)
             if width + next > limit
             {
                 break

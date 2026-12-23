@@ -2,14 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func writeSmallRawField(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeBigEndian(tag)
-    writer.writeBigEndian(kind)
-    writer.writeBigEndian(count)
-    writer.writeBigEndian(kind == 3 and count == 1 ? value << 16 : value)
-}
-
 func smallRawFixture()->Array!{u8}
 {
     const Make      = "NIKON\0"
@@ -26,25 +18,25 @@ func smallRawFixture()->Array!{u8}
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(13_u16)
-    writeSmallRawField(ref writer, 256, 4, 1, 4)
-    writeSmallRawField(ref writer, 257, 4, 1, 1)
-    writeSmallRawField(ref writer, 258, 3, 1, 12)
-    writeSmallRawField(ref writer, 259, 3, 1, 34713)
-    writeSmallRawField(ref writer, 262, 3, 1, 32803)
-    writeSmallRawField(ref writer, 271, 2, Make.count, MakeAt)
-    writeSmallRawField(ref writer, 272, 2, Model.count, ModelAt)
-    writeSmallRawField(ref writer, 273, 4, 1, StripAt)
-    writeSmallRawField(ref writer, 274, 3, 1, 6)
-    writeSmallRawField(ref writer, 277, 3, 1, 1)
-    writeSmallRawField(ref writer, 278, 4, 1, 1)
-    writeSmallRawField(ref writer, 279, 4, 1, 12)
-    writeSmallRawField(ref writer, 34665, 4, 1, ExifAt)
+    writeBigTiffEntry(ref writer, 256, 4, 1, 4)
+    writeBigTiffEntry(ref writer, 257, 4, 1, 1)
+    writeBigTiffEntry(ref writer, 258, 3, 1, 12)
+    writeBigTiffEntry(ref writer, 259, 3, 1, 34713)
+    writeBigTiffEntry(ref writer, 262, 3, 1, 32803)
+    writeBigTiffEntry(ref writer, 271, 2, Make.count, MakeAt)
+    writeBigTiffEntry(ref writer, 272, 2, Model.count, ModelAt)
+    writeBigTiffEntry(ref writer, 273, 4, 1, StripAt)
+    writeBigTiffEntry(ref writer, 274, 3, 1, 6)
+    writeBigTiffEntry(ref writer, 277, 3, 1, 1)
+    writeBigTiffEntry(ref writer, 278, 4, 1, 1)
+    writeBigTiffEntry(ref writer, 279, 4, 1, 12)
+    writeBigTiffEntry(ref writer, 34665, 4, 1, ExifAt)
     writer.writeBigEndian(0_u32)
     writer.writeBytes(cast([..] const u8, Make))
     writer.writeBytes(cast([..] const u8, Model))
 
     writer.writeBigEndian(1_u16)
-    writeSmallRawField(ref writer, 37500, 7, NoteBytes, NoteAt)
+    writeBigTiffEntry(ref writer, 37500, 7, NoteBytes, NoteAt)
     writer.writeBigEndian(0_u32)
     const Signature: [10] u8 = ['N', 'i', 'k', 'o', 'n', 0, 2, 0, 0, 0]
     writer.writeBytes(Signature)
@@ -52,8 +44,8 @@ func smallRawFixture()->Array!{u8}
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(2_u16)
-    writeSmallRawField(ref writer, 0x001E, 3, 1, 1)
-    writeSmallRawField(ref writer, 0x0093, 3, 1, 8)
+    writeBigTiffEntry(ref writer, 0x001E, 3, 1, 1)
+    writeBigTiffEntry(ref writer, 0x0093, 3, 1, 8)
     writer.writeBigEndian(0_u32)
 
     for pair in [[800_u32, 900], [2000_u32, 2100], [1000_u32, 2400], [1800_u32, 2200]]

@@ -50,44 +50,59 @@ internal func copyFrameBytes(destination: [*] u8, source: [*] const u8, byteCoun
 }
 
 #[Swag.Inline]
-private func hasCaptureLayout(target: *const Image, width, height: s32)->bool =>
+internal func hasCaptureLayout(target: *const Image, width, height: s32)->bool =>
     target.width == width and
     target.height == height and
     target.pixelFormat == .BGRA8 and
     target.isValid()
 
-internal func targetMatchesImage(target: *Image,
-                                 width,
-                                 height: s32,
-                                 imageAddress,
-                                 storageAddress: u64,
-                                 ready: bool)->bool =>
-    ready and
-    hasCaptureLayout(target, width, height) and
-    cast(u64, target) == imageAddress and
-    cast(u64, target.pixels.storage()) == storageAddress
-
-internal func copyCachedFrameIfNeeded(target: *Image,
-                                      sourcePixels: [*] const u8,
-                                      width,
-                                      height: s32,
-                                      imageAddress,
-                                      storageAddress: u64,
-                                      ready,
-                                      copyRequested: bool)->bool
+// The caller's image a retained frame was last written to.
+//
+// A caller that keeps passing one image needs only what changed since; an image it replaced or
+// resized needs the whole frame again. The addresses identify the image and are never read.
+internal struct FrameTarget
 {
-    if not copyRequested and targetMatchesImage(target, width, height, imageAddress, storageAddress, ready)
+    image:   u64     // Zero while no image holds the frame.
+    storage: u64
+}
+
+impl FrameTarget
+{
+    // Returns whether `target` is the image that received the retained frame.
+    internal mtd const holds(target: *const Image, width, height: s32)->bool
     {
-        return false
+        return hasCaptureLayout(target, width, height) and
+               cast(u64, target) == .image and
+               cast(u64, target.pixels.storage()) == .storage
     }
 
-    if not hasCaptureLayout(target, width, height)
+    // Records that `target` now holds the retained frame.
+    internal mtd remember(target: *const Image)
     {
-        deref target = Image.create(width, height, .BGRA8)
+        .image   = cast(u64, target)
+        .storage = cast(u64, target.pixels.storage())
     }
 
-    copyFrameBytes(target.pixels.storage(), sourcePixels, target.byteCount)
-    return true
+    internal mtd forget() { .image = 0 }
+
+    // Copies the retained frame `pixels` to `target` and remembers it. An image that already
+    // holds the frame is copied to only when `copyHeld` asks for it. Returns whether it copied.
+    internal mtd update(target: *Image, pixels: [*] const u8, width, height: s32, copyHeld: bool)->bool
+    {
+        if not copyHeld and .holds(target, width, height)
+        {
+            return false
+        }
+
+        if not hasCaptureLayout(target, width, height)
+        {
+            deref target = Image.create(width, height, .BGRA8)
+        }
+
+        copyFrameBytes(target.pixels.storage(), pixels, target.byteCount)
+        .remember(target)
+        return true
+    }
 }
 
 // One physical desktop area to capture; dimensions must be positive.
@@ -123,6 +138,30 @@ struct SourceMetrics
     public mirroredPixels:              u64     // Pixels incrementally copied from the native cache to the caller.
 }
 
+impl SourceMetrics
+{
+    // Adds the metrics of another native source, keeping the longest of the maxima.
+    internal mtd add(other: *const SourceMetrics)
+    {
+        .acquiredFrames              += other.acquiredFrames
+        .unchangedFrames             += other.unchangedFrames
+        .coalescedUpdates            += other.coalescedUpdates
+        .acquireMicroseconds         += other.acquireMicroseconds
+        .maxAcquireMicroseconds      = Math.max(.maxAcquireMicroseconds, other.maxAcquireMicroseconds)
+        .changeDetectionMicroseconds += other.changeDetectionMicroseconds
+        .readbackMicroseconds        += other.readbackMicroseconds
+        .maxReadbackMicroseconds     = Math.max(.maxReadbackMicroseconds, other.maxReadbackMicroseconds)
+        .deferredReadbacks           += other.deferredReadbacks
+        .copyMicroseconds            += other.copyMicroseconds
+        .outputMicroseconds          += other.outputMicroseconds
+        .composeMicroseconds         += other.composeMicroseconds
+        .partialFrames               += other.partialFrames
+        .multiRectFrames             += other.multiRectFrames
+        .copiedPixels                += other.copiedPixels
+        .mirroredPixels              += other.mirroredPixels
+    }
+}
+
 // Owns a live desktop source and its most recent image.
 //
 // The source must be used and destroyed on the thread that opened it. `grabInto` retains
@@ -135,17 +174,16 @@ struct Source
     {
         options:                   SourceOptions
         sources:                   Array!{*NativeSource}
-        pictures:                  Array!{Image}
-        composed:                  Image
+        composed:                  Image           // The frame under construction.
+        output:                    FrameTarget     // The caller's image that holds the last frame.
         composeMicroseconds:       u64
         lastFrameCaptureTime:      u64
         lastFramePresentationTime: u64
         mirroredPixels:            u64
-        mirroredImage:             u64
-        mirroredStorage:           u64
-        mirrorReady:               bool
         #static if #os == Swag.TargetOs.Windows
         {
+            mirror:                                    FrameTarget     // The caller's image that can take partial updates.
+            cursorOutput:                              FrameTarget     // The caller's image that holds the last frame with its cursor.
             cursorDC:                                  Win32.HDC
             cursorBitmap:                              Win32.HBITMAP
             cursorOldBitmap:                           Gdi32.HGDIOBJ
@@ -153,19 +191,11 @@ struct Source
             cursorRenderedPixels:                      Array!{u8}
             cursorRenderedLeft, cursorRenderedTop:     s32
             cursorRenderedRight, cursorRenderedBottom: s32
-            cursorTargetImage:                         u64
-            cursorTargetStorage:                       u64
-            cursorTargetReady:                         bool
-            windowsTargetImage:                        u64
-            windowsTargetStorage:                      u64
-            windowsTargetReady:                        bool
         }
 
         #static if #os == Swag.TargetOs.Linux
         {
-            x11TargetImage:   u64
-            x11TargetStorage: u64
-            x11TargetReady:   bool
+            last: Image     // The last frame that differed from the one before.
         }
     }
 }
@@ -183,7 +213,7 @@ impl Source
         #static if #os == Swag.TargetOs.Windows
         {
             let monitors = Env.getMonitors()
-            result.reservePartStorage(monitors.count)
+            result.sources.reserve(monitors.count)
             let right  = cast(s64, options.x) + options.width
             let bottom = cast(s64, options.y) + options.height
             var covered: u64
@@ -213,18 +243,10 @@ impl Source
         }
         else
         {
-            result.reservePartStorage(1)
             try result.addPart(options)
         }
 
         return result
-    }
-
-    // Reserves the source and image slots before native handles are acquired.
-    internal mtd reservePartStorage(count: u64)
-    {
-        .sources.reserve(count)
-        .pictures.reserve(count)
     }
 
     // Opens a source for one currently enumerated physical monitor.
@@ -320,7 +342,6 @@ impl Source
         }
 
         .sources.add(native)
-        .pictures.add({})
     }
 
     // Writes a bottom-up BGRA8 image; true means a fresh backend capture or changed composed cursor.
@@ -337,247 +358,15 @@ impl Source
     // The target remains owned by the caller.
     mtd grabInto(target: *Image, copyUnchanged: bool = true, updateChangedOnly: bool = false)->bool fail
     {
-        #static if #os == Swag.TargetOs.Linux
-        {
-            if .sources.count == 1
-            {
-                let native = .sources[0]
-                if native.options.x == .options.x and
-                   native.options.y == .options.y and
-                   native.options.width == .options.width and
-                   native.options.height == .options.height
-                {
-                    let captured       = try native.grabInto(ref .composed, preserveOnTimeout: not copyUnchanged)
-                    let cached         = ref .pictures[0]
-                    let hasCachedFrame = cached.width == .options.width and
-                                         cached.height == .options.height and
-                                         cached.pixelFormat == .BGRA8
-                    var frameFresh = false
-                    if captured
-                    {
-                        if hasCachedFrame
-                        {
-                            let detectionStart = Time.monotonicMicroseconds()
-                            frameFresh = Memory.compare(cached.pixels.storage(),
-                                                        .composed.pixels.storage(),
-                                                        .composed.byteCount) != 0
-                            native.metrics.changeDetectionMicroseconds +=
-                                Time.monotonicMicroseconds() - detectionStart
-                        }
-                        else
-                        {
-                            frameFresh = true
-                        }
-
-                        if frameFresh
-                        {
-                            Core.swap(cached, ref .composed)
-                        }
-                        else
-                        {
-                            native.metrics.unchangedFrames += 1
-                        }
-                    }
-
-                    if frameFresh or hasCachedFrame
-                    {
-                        let x11Copied = copyCachedFrameIfNeeded(target,
-                                                                cached.pixels.storage(),
-                                                                .options.width,
-                                                                .options.height,
-                                                                .x11TargetImage,
-                                                                .x11TargetStorage,
-                                                                .x11TargetReady,
-                                                                frameFresh or copyUnchanged)
-                        if x11Copied
-                        {
-                            .x11TargetImage   = cast(u64, target)
-                            .x11TargetStorage = cast(u64, target.pixels.storage())
-                            .x11TargetReady   = true
-                        }
-                    }
-
-                    if frameFresh
-                    {
-                        .lastFrameCaptureTime = Time.monotonicMicroseconds()
-                    }
-
-                    return frameFresh
-                }
-            }
-        }
-
-        let first = .composed.width != .options.width or
-                    .composed.height != .options.height or
-                    .composed.pixelFormat != .BGRA8
-        if first
-        {
-            .composed = Image.create(.options.width, .options.height, .BGRA8)
-            Memory.set(.composed.pixels.storage(), 0, .composed.byteCount)
-        }
-
-        let incremental = updateChangedOnly and not copyUnchanged and not .options.includeCursor
-        var mirroring   = false
         #static if #os == Swag.TargetOs.Windows
         {
-            mirroring = incremental and
-                        .mirrorReady and
-                        not first and
-                        targetMatchesImage(target,
-                                           .options.width,
-                                           .options.height,
-                                           .mirroredImage,
-                                           .mirroredStorage,
-                                           true)
-        }
-
-        .mirrorReady = false
-        var fresh = false
-        #static if #os == Swag.TargetOs.Windows
-        {
-            fresh = try .grabWindows(target, mirroring, not copyUnchanged)
+            return try .grabDisplays(target, copyUnchanged, updateChangedOnly)
         }
         else
         {
-            for index in .sources.count
-            {
-                let nativeSource = .sources[index]
-                let x            = cast(u64, nativeSource.options.x - .options.x)
-                let bottom       = cast(u64,
-                                        .options.height -
-                                        (nativeSource.options.y - .options.y) -
-                                        nativeSource.options.height)
-                let changed = try nativeSource.grabInto(ref .pictures[index], true)
-                fresh = changed or fresh
-                if not first and not changed
-                {
-                    continue
-                }
-
-                let part             = ref .pictures[index]
-                let rowBytes         = cast(u64, part.width) * 4
-                let partComposeStart = Time.monotonicMicroseconds()
-                for row in cast(u64, part.height)
-                {
-                    Memory.copy(.composed.pixels.storage() + (bottom + row) * cast(u64, .composed.rowStride) + x * 4,
-                                part.pixels.storage() + row * rowBytes,
-                                rowBytes)
-                }
-
-                .composeMicroseconds += Time.monotonicMicroseconds() - partComposeStart
-            }
+            discard updateChangedOnly
+            return try .grabDesktop(target, copyUnchanged)
         }
-
-        #static if #os == Swag.TargetOs.Linux
-        {
-            if not fresh and not copyUnchanged and not .options.includeCursor
-            {
-                .mirrorReady = mirroring
-                return false
-            }
-        }
-
-        #static if #os == Swag.TargetOs.Windows
-        {
-            if .options.includeCursor
-            {
-                let cursorChanged = try .drawCursor()
-                let outputFresh   = fresh or cursorChanged
-                if not hasCaptureLayout(target, .options.width, .options.height)
-                {
-                    deref target = Image.create(.options.width, .options.height, .BGRA8)
-                }
-
-                let outputStart  = Time.monotonicMicroseconds()
-                let cursorCopied = copyCachedFrameIfNeeded(target,
-                                                           cast([*] const u8, unwrap .cursorPixels),
-                                                           .options.width,
-                                                           .options.height,
-                                                           .cursorTargetImage,
-                                                           .cursorTargetStorage,
-                                                           .cursorTargetReady,
-                                                           outputFresh or copyUnchanged)
-                if cursorCopied
-                {
-                    .composeMicroseconds += Time.monotonicMicroseconds() - outputStart
-                    .cursorTargetImage   = cast(u64, target)
-                    .cursorTargetStorage = cast(u64, target.pixels.storage())
-                    .cursorTargetReady   = true
-                }
-
-                if outputFresh
-                {
-                    .lastFrameCaptureTime = Time.monotonicMicroseconds()
-                }
-
-                return outputFresh
-            }
-        }
-
-        if mirroring
-        {
-            .mirrorReady = true
-            if fresh
-            {
-                .lastFrameCaptureTime = Time.monotonicMicroseconds()
-            }
-
-            return fresh
-        }
-
-        if not hasCaptureLayout(target, .options.width, .options.height)
-        {
-            deref target = Image.create(.options.width, .options.height, .BGRA8)
-        }
-
-        let composeStart = Time.monotonicMicroseconds()
-        var targetImageAddress:   u64  = 0
-        var targetStorageAddress: u64  = 0
-        var targetReady:          bool = false
-        #static if #os == Swag.TargetOs.Windows
-        {
-            targetImageAddress   = .windowsTargetImage
-            targetStorageAddress = .windowsTargetStorage
-            targetReady          = .windowsTargetReady
-        }
-
-        let outputCopied = copyCachedFrameIfNeeded(target,
-                                                   .composed.pixels.storage(),
-                                                   .options.width,
-                                                   .options.height,
-                                                   targetImageAddress,
-                                                   targetStorageAddress,
-                                                   targetReady,
-                                                   fresh or copyUnchanged)
-        if outputCopied
-        {
-            .composeMicroseconds += Time.monotonicMicroseconds() - composeStart
-            #static if #os == Swag.TargetOs.Windows
-            {
-                .windowsTargetImage   = cast(u64, target)
-                .windowsTargetStorage = cast(u64, target.pixels.storage())
-                .windowsTargetReady   = true
-            }
-        }
-        else
-        {
-            .mirrorReady = mirroring
-            return false
-        }
-
-        if incremental
-        {
-            .mirroredImage   = cast(u64, target)
-            .mirroredStorage = cast(u64, target.pixels.storage())
-            .mirrorReady     = true
-        }
-
-        if fresh
-        {
-            .lastFrameCaptureTime = Time.monotonicMicroseconds()
-        }
-
-        return fresh
     }
 
     // Returns the monotonic capture-completion time of the latest fresh frame, or zero before one is acquired.
@@ -609,23 +398,7 @@ impl Source
         result.mirroredPixels      = .mirroredPixels
         for source in .sources
         {
-            result.composeMicroseconds         += source.metrics.composeMicroseconds
-            result.acquiredFrames              += source.metrics.acquiredFrames
-            result.unchangedFrames             += source.metrics.unchangedFrames
-            result.coalescedUpdates            += source.metrics.coalescedUpdates
-            result.acquireMicroseconds         += source.metrics.acquireMicroseconds
-            result.changeDetectionMicroseconds += source.metrics.changeDetectionMicroseconds
-            result.maxAcquireMicroseconds      = Math.max(result.maxAcquireMicroseconds,
-                                                          source.metrics.maxAcquireMicroseconds)
-            result.readbackMicroseconds    += source.metrics.readbackMicroseconds
-            result.maxReadbackMicroseconds = Math.max(result.maxReadbackMicroseconds,
-                                                      source.metrics.maxReadbackMicroseconds)
-            result.deferredReadbacks  += source.metrics.deferredReadbacks
-            result.copyMicroseconds   += source.metrics.copyMicroseconds
-            result.outputMicroseconds += source.metrics.outputMicroseconds
-            result.partialFrames      += source.metrics.partialFrames
-            result.multiRectFrames    += source.metrics.multiRectFrames
-            result.copiedPixels       += source.metrics.copiedPixels
+            result.add(ref source.metrics)
         }
 
         return result
@@ -667,18 +440,15 @@ impl Source
 
         #static if #os == Swag.TargetOs.Linux
         {
-            for index in .pictures.count
-            {
-                .pictures[index] = {}
-            }
+            .last = {}
         }
 
         #static if #os == Swag.TargetOs.Windows
         {
-            .windowsTargetReady = false
-            .cursorTargetReady  = false
+            .cursorOutput.forget()
         }
 
+        .output.forget()
         .lastFrameCaptureTime      = 0
         .lastFramePresentationTime = 0
     }

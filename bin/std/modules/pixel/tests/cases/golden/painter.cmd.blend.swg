@@ -5,13 +5,6 @@ using Swag, Core
 // geometry, so these goldens are the contract between the painter and the renderer.
 // See [[Testing.assertGolden]].
 
-private func makeTestTexture(handle: u64, w, h: s32)->Texture
-{
-    var result: #returntype
-    result.attach(cast(TextureHandle, handle), .BGRA8, w, h)
-    return result
-}
-
 // Every blending mode in order, each separating two fills. A mode that stopped being emitted, or
 // that started coalescing with its neighbor, shows up as a missing line.
 #[Swag.TestTag("golden")]

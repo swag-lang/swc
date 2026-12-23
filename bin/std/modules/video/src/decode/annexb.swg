@@ -26,6 +26,67 @@ struct AnnexPictureSet
     key:    u16     // Tells the sets that replace each other from the others, zero when only one set changes.
 }
 
+impl AnnexPictureSet
+{
+    // Returns the last definition of the set `key` in `sets`, which has one.
+    func definition(sets: [..] const AnnexPictureSet, key: u32)->AnnexPictureSet
+    {
+        var index = sets.count - 1
+        while index and sets[index].key != key
+        {
+            index -= 1
+        }
+
+        return sets[index]
+    }
+
+    // Returns how many entries of `sets`, which is in stream order, take effect by `sample`.
+    func countAt(sets: [..] const AnnexPictureSet, sample: u64)->u64
+    {
+        var first = 0_u64
+        var end   = sets.count
+        while first < end
+        {
+            let middle = first + (end - first) / 2
+            if sets[middle].sample <= sample
+            {
+                first = middle + 1
+            }
+            else
+            {
+                end = middle
+            }
+        }
+
+        return first
+    }
+
+    // Keeps the last definition of each key, in key order: a picture set reads the sequence set it
+    // refers to, whose key is lower.
+    func latestByKey(sets: [..] const AnnexPictureSet)->Array!{AnnexPictureSet}
+    {
+        var latest: #returntype
+        var index = sets.count
+        while index
+        {
+            index -= 1
+            let entry    = sets[index]
+            var position = latest.count
+            while position and latest[position - 1].key > entry.key
+            {
+                position -= 1
+            }
+
+            if not position or latest[position - 1].key != entry.key
+            {
+                latest.insertAt(position, entry)
+            }
+        }
+
+        return latest
+    }
+}
+
 struct AnnexBScanner
 {
     start:   u64
@@ -138,10 +199,6 @@ func packAnnexAccessUnit(bytes: [..] const u8, packet: *Array!{u8}) fail
 // Appends one unit to the same four-byte length framing used by container samples.
 func appendAnnexNal(packet: *Array!{u8}, bytes: [..] const u8)
 {
-    let size = bytes.count
-    packet.add(cast(u8, size >> 24))
-    packet.add(cast(u8, ((size >> 16) & 255)))
-    packet.add(cast(u8, ((size >> 8) & 255)))
-    packet.add(cast(u8, (size & 255)))
+    packet.addBigEndian(cast(u32, bytes.count))
     packet.add(bytes)
 }

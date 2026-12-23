@@ -52,22 +52,6 @@ internal func laneCount(pixels: u64)->u32
     return Math.min(Swag.workerCount() + 1, 16_u32)
 }
 
-// Runs a step once per lane. Lanes must write to disjoint memory.
-internal func runLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
-{
-    var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
-    {
-        jobs.spawn(func|work, lane, lanes, step|() fail
-        {
-            try step(work, lane, lanes)
-        })
-    }
-
-    try step(work, 0, lanes)
-    try jobs.join()
-}
-
 // Runs a step whose lanes share a list of items, and reports the first failing item in file order.
 private func runOrderedLanes!{T}(work: *T, lanes: u32, step: func(*T, u32, u32) fail) fail
 {

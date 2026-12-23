@@ -31,9 +31,7 @@ using Swag
         // A wrapped undersized block must not fit, even when the reuse limit saturates.
         for size in [1_u64 << 63, Swag.U64.Max - 1, Swag.U64.Max]
         {
-            var reserved, committed: u64
-            let block = allocator.popCachedBlock(size, ref reserved, ref committed)
-            Swag.require(block == null)
+            Swag.require(allocator.popCachedBlock(size).address == 0)
         }
 
         for i in [1_u64, 3, 0, 2]

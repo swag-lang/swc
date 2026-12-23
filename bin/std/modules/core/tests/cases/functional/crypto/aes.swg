@@ -1,34 +1,10 @@
 #global private
 
-func aesHexDigit(value: u8)->u8
-{
-    if value >= '0' and value <= '9'
-    {
-        return value - '0'
-    }
-
-    return (value - 'a') + 10
-}
-
-func aesHexBytes(text: string)->Array!{u8}
-{
-    var result: #returntype
-    result.reserve(text.count / 2)
-    var index = 0_u64
-    while index + 1 < text.count
-    {
-        result.add(cast(u8, ((aesHexDigit(text[index]) << 4) | aesHexDigit(text[index + 1]))))
-        index += 2
-    }
-
-    return result
-}
-
 func assertAesVector(keyText, expectedText: string)
 {
-    let key       = aesHexBytes(keyText)
-    let plaintext = aesHexBytes("00112233445566778899aabbccddeeff")
-    let expected  = aesHexBytes(expectedText)
+    let key       = hexBytes(keyText)
+    let plaintext = hexBytes("00112233445566778899aabbccddeeff")
+    let expected  = hexBytes(expectedText)
     var ciphertext: [Crypto.AesBlockSize] u8
     var decrypted:  [Crypto.AesBlockSize] u8
     var aes       = expect Crypto.Aes.create(key.toSlice())
@@ -64,9 +40,9 @@ func assertAesVector(keyText, expectedText: string)
 
 #test
 {
-    let key       = aesHexBytes("000102030405060708090a0b0c0d0e0f")
-    let plaintext = aesHexBytes("00112233445566778899aabbccddeeff")
-    let expected  = aesHexBytes("69c4e0d86a7b0430d8cdb78070b4c55a")
+    let key       = hexBytes("000102030405060708090a0b0c0d0e0f")
+    let plaintext = hexBytes("00112233445566778899aabbccddeeff")
+    let expected  = hexBytes("69c4e0d86a7b0430d8cdb78070b4c55a")
     var aes       = expect Crypto.Aes.create(key.toSlice())
     var inPlace: [16] u8
     Swag.memcpy(ref inPlace[0], ref plaintext[0], inPlace.count)

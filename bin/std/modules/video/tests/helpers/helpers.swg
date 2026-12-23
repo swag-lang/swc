@@ -12,6 +12,19 @@ func videoFixturePath(name: string)->String
 
 func videoGoldenPath(name: string)->String => Path.combine(testSourceRoot(), "goldens", name)
 
+// Returns the SHA-256 of every picture of a fixture, 32 bytes each.
+func videoPictureHashes(name: string)->Array!{u8} => expect File.readAllBytes(videoFixturePath(Format.toString("%.sha256", name)))
+
+// Reads the next packet of a fixture that stores each after its big-endian size.
+func readStoredPacket(source: *ByteSource)->Array!{u8} fail
+{
+    let size = try source.readBigEndian!{u32}()
+    var result: Array!{u8}
+    result.resize(size)
+    try source.readExact(result.toSlice())
+    return result
+}
+
 // Returns a unique path in the temporary directory, for a stream a test writes itself.
 //
 // `extension` carries no leading dot; it is what selects the codec the stream is written with.

@@ -45,19 +45,14 @@ private func recordParallelCost(profile: maybe *ParallelProfile, count, elapsed:
         // Aim for at least eight microseconds of useful work per partition. The estimate
         // excludes queue publication and joining; those costs must not make cheap work
         // look expensive and perpetuate its dispatch overhead.
-        budget = __hostMonotonicFrequency() / 125000
-        if budget == 0
-        {
-            budget = 1
-        }
-
+        budget = Swag.max(__hostMonotonicFrequency() / 125_000, 1)
         g_ParallelTickBudget.store(budget)
     }
 
-    let duration = elapsed == 0 ? 1_u64 : elapsed
+    let duration = Swag.max(elapsed, 1)
     let estimate = cast(f64, count) * cast(f64, budget) / cast(f64, duration)
-    let grain    = estimate >= cast(f64, 0xFFFF_FFFF_FFFF_FFFF_u64) ? 0xFFFF_FFFF_FFFF_FFFF_u64 : cast(u64, estimate)
-    let result   = grain == 0 ? 1_u64 : grain
+    let grain    = estimate >= cast(f64, Swag.U64.Max) ? Swag.U64.Max : cast(u64, estimate)
+    let result   = Swag.max(grain, 1)
     if profile
     {
         profile.grain.store(result)
@@ -228,7 +223,7 @@ private func dispatchParallelRange(begin, end, chunks, grain: u64, body: func||(
     let balanced = (count - 1) / (chunks * 8) + 1
     var dispatch: ParallelDispatch
     dispatch.end         = end
-    dispatch.step        = balanced > grain ? balanced : grain
+    dispatch.step        = Swag.max(balanced, grain)
     dispatch.body        = body
     dispatch.cancelScope = Swag.getContext().cancelScope
 
@@ -298,10 +293,9 @@ private func runParallelChunk(chunk: *ParallelChunk)->u64
     var first     = dispatch.next.load()
     while first < dispatch.end
     {
-        let remaining = dispatch.end - first
-        let count     = remaining < dispatch.step ? remaining : dispatch.step
-        let last      = first + count
-        let observed  = dispatch.next.compareExchange(first, last)
+        let count    = Swag.min(dispatch.end - first, dispatch.step)
+        let last     = first + count
+        let observed = dispatch.next.compareExchange(first, last)
         if observed != first
         {
             first = observed

@@ -172,14 +172,6 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
     func vp8ParseResidualValues(probabilities, firstProbability: [*] const u8, coefficients: [*] s16, dcQuant, acQuant: u16, first: s32)->u8
     {
         #[Swag.Mixin]
-        func saveLocal()
-        {
-            partition.rangeM1  = rangeM1
-            partition.bits     = bits
-            partition.bitCount = bitCount
-        }
-
-        #[Swag.Mixin]
         func loadLocal()
         {
             rangeM1  = partition.rangeM1
@@ -246,7 +238,7 @@ func vp8ParseResiduals(decoder: *Vp8Decoder, mbX, mbY: s32)->bool
                 {
                     if readLocalBit(probability[6])
                     {
-                        saveLocal()
+                        savePartition()
                         value = vp8ReadCoefficientCategory(partition, probability)
                         loadLocal()
                     }

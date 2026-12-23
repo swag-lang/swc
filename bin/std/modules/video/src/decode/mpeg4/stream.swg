@@ -8,13 +8,6 @@
 
 using Core, Core.Errors, Pixel
 
-// One picture decoded and waiting for its turn to be shown.
-private struct Picture
-{
-    order:  s64     // Stream time for reordered pictures, decode rank for low-delay pictures.
-    planes: PlanarFrame
-}
-
 // How many pictures can be held back while their order is settled.
 //
 // A stream refers forward once and no further: every bidirectional plane follows the plane it
@@ -34,9 +27,7 @@ struct Mpeg4Stream
     sampleAtRank:   Array!{u32}             // Sample of each display rank, by container time.
     payload:        Array!{u8}
     prefix:         Array!{u8}     // Bytes the container took off the front of every stored frame.
-    queue:          [HeldPictures] Picture
-    queued:         u64
-    emitRank:       u64     // Display rank of the next picture the queue gives up.
+    queue:          PictureQueue!{HeldPictures}
     nextRank:       u64     // Display rank the next call returns.
     nextDecode:     u64     // Decoding-order sample the decoder is about to read.
     started:        bool
@@ -78,21 +69,15 @@ impl Mpeg4Stream
             return
         }
 
-        .sampleAtRank.reserve(.frames.count)
+        if not .lowDelay
+        {
+            rankByTime(ref .sampleAtRank, .frames.toSlice())
+            return
+        }
 
-        // A stable insertion by presentation time: the tables are short, and equal times must
-        // keep the order the container stated.
         for index in .frames.count
         {
-            var at = .sampleAtRank.count
-            while not .lowDelay and
-                  at > 0 and
-                  .frames[cast(u64, .sampleAtRank[at - 1])].presentationTime > .frames[index].presentationTime
-            {
-                at -= 1
-            }
-
-            .sampleAtRank.insertAt(at, cast(u32, index))
+            .sampleAtRank.add(cast(u32, index))
         }
     }
 
@@ -110,10 +95,10 @@ impl Mpeg4Stream
         }
 
         .rebuildOrder()
-        .nextRank   = 0
-        .nextDecode = 0
-        .started    = false
-        .queued     = 0
+        .nextRank    = 0
+        .nextDecode  = 0
+        .started     = false
+        .queue.count = 0
         .decoder.reset()
     }
 
@@ -138,37 +123,12 @@ impl Mpeg4Stream
         .rebuildOrder()
     }
 
-    mtd const frameCount()->u64 => .frames.count
-
     private mtd const sampleIndex(rank: u64)->u64 => .slotTimestamps ? rank : cast(u64, .sampleAtRank[rank])
-
-    mtd const presentationTimeAtRank(rank: u64)->s64
-    {
-        if rank >= .frames.count
-        {
-            return 0
-        }
-
-        return .frames[.sampleIndex(rank)].presentationTime
-    }
 
     mtd const isSyncRank(rank: u64)->bool
     {
         let sample = .sampleIndex(rank)
         return sample < .frames.count and .frames[sample].isSync
-    }
-
-    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
-    // Returns the stream length when no sync sample remains past `rank`.
-    mtd const syncRankAt(rank: u64)->u64
-    {
-        var scan = rank
-        while scan < .frames.count and not .isSyncRank(scan)
-        {
-            scan += 1
-        }
-
-        return Math.min(scan, .frames.count)
     }
 
     // Returns the last display rank at or before `rank` whose sample starts a clean decode,
@@ -189,31 +149,11 @@ impl Mpeg4Stream
         return scan
     }
 
-    // Positions the stream so the next decoded picture has display rank `rank`.
-    mtd seekTo(rank: u64)
-    {
-        if rank == .nextRank
-        {
-            return
-        }
-
-        // An AVI skip inside the active GOP can continue from its ready pictures and anchors.
-        // A new GOP may offer a shorter decode, and backward skips always need new anchors.
-        if .started and (not .slotTimestamps or rank < .nextRank or .decodeStartRank(rank) > .emitRank)
-        {
-            .started = false
-        }
-
-        .nextRank = rank
-    }
-
-    mtd releasePending() {}
-
     // Reads samples until enough pictures are held to know which of them comes first.
     mtd fill(source: *ByteSource) fail
     {
         let lookahead = .lowDelay ? 1_u64 : 2_u64
-        while .queued < lookahead and .nextDecode < .frames.count
+        while .queue.count < lookahead and .nextDecode < .frames.count
         {
             let entry = .frames[.nextDecode]
 
@@ -236,7 +176,7 @@ impl Mpeg4Stream
             .decoder.beginSample()
             while try .decoder.nextPicture(sample.bytes)
             {
-                if .queued >= HeldPictures
+                if .queue.count >= HeldPictures
                 {
                     break
                 }
@@ -267,39 +207,8 @@ impl Mpeg4Stream
 
     private mtd enqueuePicture()
     {
-        .decoder.reference().writePlanar(ref .queue[.queued].planes)
-        .queue[.queued].order = .lowDelay ? cast(s64, (.emitRank + .queued)) : .decoder.pictureTime
-        .queued += 1
-    }
-
-    // Which held picture is shown first.
-    mtd const earliest()->u64
-    {
-        var at = 0_u64
-        for index in .queued where .queue[index].order < .queue[at].order
-        {
-            at = index
-        }
-
-        return at
-    }
-
-    // Gives up one held picture, either to the caller or to the floor.
-    mtd release(at: u64, target: maybe *PlanarFrame)
-    {
-        // Keep the caller's old plane allocation available for the next queued picture.
-        if let output = target
-        {
-            Core.swap(output, ref .queue[at].planes)
-        }
-
-        .queued -= 1
-        if at != .queued
-        {
-            Core.swap(ref .queue[at], ref .queue[.queued])
-        }
-
-        .emitRank += 1
+        .decoder.reference().writePlanar(.queue.free())
+        .queue.push(.lowDelay ? cast(s64, .queue.firstRank + .queue.count) : .decoder.pictureTime)
     }
 
     private mtd startAtRank(source: *ByteSource) fail
@@ -308,8 +217,7 @@ impl Mpeg4Stream
         while true
         {
             .decoder.reset()
-            .queued     = 0
-            .emitRank   = start
+            .queue.restart(start)
             .nextDecode = .sampleIndex(start)
             if not .slotTimestamps or .lowDelay or not start
             {
@@ -320,8 +228,8 @@ impl Mpeg4Stream
             // can be displayed after B-pictures that depend on the preceding GOP. When starting
             // here those pictures are skipped, so advance the first available display rank.
             try .fill(source)
-            .emitRank += .decoder.leadingB
-            if .emitRank <= .nextRank
+            .queue.firstRank += .decoder.leadingB
+            if .queue.firstRank <= .nextRank
             {
                 break
             }
@@ -342,7 +250,7 @@ impl Mpeg4Stream
         }
 
         // A picture that is not a clean decode point needs everything back to the last one.
-        if not .started or .emitRank > .nextRank
+        if not .started or .queue.firstRank > .nextRank
         {
             try .startAtRank(source)
         }
@@ -352,37 +260,30 @@ impl Mpeg4Stream
             // A failed sample may have changed the reference pictures before reporting an error.
             .started = false
             try .fill(source)
-            if not .queued
+            if not .queue.count
             {
                 fail InvalidFormatError{"MPEG-4 stream ends before the picture asked for"}
             }
 
             .started = true
 
-            let at = .earliest()
-            if .emitRank == .nextRank
+            let at = .queue.earliest()
+            if .queue.firstRank == .nextRank
             {
                 return at
             }
 
             // A picture shown before the one asked for is decoded for what it anchors, not for
             // itself.
-            .release(at, null)
+            .queue.remove(at)
         }
-    }
-
-    mtd decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
-    {
-        let at = try .nextDisplaySlot(source)
-        .release(at, target)
-        .nextRank += 1
     }
 
     // Reads only the independent picture named by a container sync slot.
     mtd decodeSyncPicture(source: *ByteSource, rank: u64, target: *Image)->bool fail
     {
-        .started = false
-        .queued  = 0
+        .started     = false
+        .queue.count = 0
         .decoder.reset()
         let entry  = .frames[.sampleIndex(rank)]
         let sample = try .readSample(source, entry)
@@ -398,17 +299,86 @@ impl Mpeg4Stream
             return false
         }
 
-        .decoder.reference().writePlanar(ref .queue[0].planes)
-        .queue[0].planes.view().convertToRgb(target)
+        .decoder.reference().writePlanar(ref .queue.pictures[0])
+        .queue.pictures[0].view().convertToRgb(target)
         return true
+    }
+}
+
+internal impl IPictureTrack for Mpeg4Stream
+{
+    mtd impl replace(frames, _: [..] const SampleEntry) fail
+    {
+        var owned: Array!{SampleEntry}
+        owned.add(frames)
+        try .replaceFrames(#move owned)
+    }
+
+    mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
+
+    mtd const impl frameCount()->u64 => .frames.count
+
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => cast(u32, .sampleIndex(rank))
+
+    mtd const impl presentationTimeAtRank(rank: u64)->s64
+    {
+        if rank >= .frames.count
+        {
+            return 0
+        }
+
+        return .frames[.sampleIndex(rank)].presentationTime
+    }
+
+    // Returns the first display rank at or after `rank` whose sample starts a clean decode.
+    // Returns the stream length when no sync sample remains past `rank`.
+    mtd const impl syncRankAt(rank: u64)->u64
+    {
+        var scan = rank
+        while scan < .frames.count and not .isSyncRank(scan)
+        {
+            scan += 1
+        }
+
+        return Math.min(scan, .frames.count)
+    }
+
+    // Positions the stream so the next decoded picture has display rank `rank`.
+    mtd impl seekTo(rank: u64)
+    {
+        if rank == .nextRank
+        {
+            return
+        }
+
+        // An AVI skip inside the active GOP can continue from its ready pictures and anchors.
+        // A new GOP may offer a shorter decode, and backward skips always need new anchors.
+        if .started and (not .slotTimestamps or rank < .nextRank or .decodeStartRank(rank) > .queue.firstRank)
+        {
+            .started = false
+        }
+
+        .nextRank = rank
+    }
+}
+
+internal impl IPictureDecoder for Mpeg4Stream
+{
+    mtd const impl geometry()->PictureGeometry => {.width, .height, .decoder.layer.sampleAspectWidth, .decoder.layer.sampleAspectHeight}
+
+    mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
+    {
+        let at = try .nextDisplaySlot(source)
+        .queue.remove(at, target)
+        .nextRank += 1
     }
 
     // Convert the queued planes in place so the slot keeps its storage for the next picture.
-    mtd decodeNext(source: *ByteSource, target: *Image) fail
+    mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let at = try .nextDisplaySlot(source)
-        .queue[at].planes.view().convertToRgb(target)
-        .release(at, null)
+        .queue.pictures[at].view().convertToRgb(target)
+        .queue.remove(at)
         .nextRank += 1
     }
 }

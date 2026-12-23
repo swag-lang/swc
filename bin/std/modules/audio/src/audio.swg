@@ -71,7 +71,7 @@ public func setOutputVolume(volume: f32) fail
         fail BadParameterError{"output volume must be finite"}
     }
 
-    try g_Driver.setOutputVolume(Math.clamp(volume, 0, 1))
+    try g_Driver.backend!.setOutputVolume(Math.clamp(volume, 0, 1))
 }
 
 // Returns the current mastering output gain as a linear value.
@@ -82,7 +82,7 @@ public func outputVolume()->f32 fail
         fail BadParameterError{"audio engine is not created"}
     }
 
-    return g_Driver.outputVolume()
+    return g_Driver.backend!.outputVolume()
 }
 
 // Sets the mastering output gain in decibels.

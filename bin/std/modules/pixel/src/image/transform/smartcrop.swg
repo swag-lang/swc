@@ -40,17 +40,6 @@ impl Image
     internal const EDGE_DIST_SCALE  = 0.15
     internal const ENHANCED_WEIGHTS = SaliencyWeights{contrast: 1.0, saturation: 0.55, edge: 1.2}
 
-    #[Swag.Inline]
-    func srgbToLinear(c: f32)->f32
-    {
-        if c <= 0.04045
-        {
-            return c / 12.92
-        }
-
-        return Math.pow((c + 0.055) / 1.055, 2.4)
-    }
-
     func buildIntegral(src: Array!{f32}, w, h: s32)->Array!{f32}
     {
         var ii: #returntype

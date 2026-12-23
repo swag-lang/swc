@@ -2,14 +2,6 @@
 
 using Swag, Core, Core.Errors
 
-func writeEpsonSensorEntry(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeBigEndian(tag)
-    writer.writeBigEndian(kind)
-    writer.writeBigEndian(count)
-    writer.writeBigEndian(value)
-}
-
 func epsonSample(index: u32)->u16 => cast(u16, ((index * 473) ^ ((index / 20) * 991)) & 4095)
 
 func epsonSensorFixture(cfa: u32 = 0x0201_0100, stripBytes: u32 = 32)->Array!{u8}
@@ -27,26 +19,26 @@ func epsonSensorFixture(cfa: u32 = 0x0201_0100, stripBytes: u32 = 32)->Array!{u8
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(8_u32)
     writer.writeBigEndian(3_u16)
-    writeEpsonSensorEntry(ref writer, 271, 2, Make.count, Start)
-    writeEpsonSensorEntry(ref writer, 274, 3, 1, 6 << 16)
-    writeEpsonSensorEntry(ref writer, 330, 4, 1, Sensor)
+    writeBigTiffEntry(ref writer, 271, 2, Make.count, Start)
+    writeBigTiffEntry(ref writer, 274, 3, 1, 6)
+    writeBigTiffEntry(ref writer, 330, 4, 1, Sensor)
     writer.writeBigEndian(0_u32)
     writer.writeBytes(cast([..] const u8, Make))
 
     writer.writeBigEndian(13_u16)
-    writeEpsonSensorEntry(ref writer, 254, 4, 1, 0)
-    writeEpsonSensorEntry(ref writer, 256, 4, 1, 20)
-    writeEpsonSensorEntry(ref writer, 257, 4, 1, 3)
-    writeEpsonSensorEntry(ref writer, 258, 3, 1, 12 << 16)
-    writeEpsonSensorEntry(ref writer, 259, 3, 1, 32769 << 16)
-    writeEpsonSensorEntry(ref writer, 262, 3, 1, 32803 << 16)
-    writeEpsonSensorEntry(ref writer, 273, 4, 2, Strips)
-    writeEpsonSensorEntry(ref writer, 277, 3, 1, 1 << 16)
-    writeEpsonSensorEntry(ref writer, 278, 4, 1, 2)
-    writeEpsonSensorEntry(ref writer, 279, 4, 2, Lengths)
-    writeEpsonSensorEntry(ref writer, 284, 3, 1, 1 << 16)
-    writeEpsonSensorEntry(ref writer, 33421, 3, 2, 0x0002_0002)
-    writeEpsonSensorEntry(ref writer, 33422, 1, 4, cfa)
+    writeBigTiffEntry(ref writer, 254, 4, 1, 0)
+    writeBigTiffEntry(ref writer, 256, 4, 1, 20)
+    writeBigTiffEntry(ref writer, 257, 4, 1, 3)
+    writeBigTiffEntry(ref writer, 258, 3, 1, 12)
+    writeBigTiffEntry(ref writer, 259, 3, 1, 32769)
+    writeBigTiffEntry(ref writer, 262, 3, 1, 32803)
+    writeBigTiffEntry(ref writer, 273, 4, 2, Strips)
+    writeBigTiffEntry(ref writer, 277, 3, 1, 1)
+    writeBigTiffEntry(ref writer, 278, 4, 1, 2)
+    writeBigTiffEntry(ref writer, 279, 4, 2, Lengths)
+    writeBigTiffEntry(ref writer, 284, 3, 1, 1)
+    writeBigTiffEntry(ref writer, 33421, 3, 2, 0x0002_0002)
+    writeBigTiffEntry(ref writer, 33422, 1, 4, cfa)
     writer.writeBigEndian(0_u32)
 
     writer.writeBigEndian(FirstStrip)

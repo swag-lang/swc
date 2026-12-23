@@ -2,57 +2,6 @@
 
 using Swag, Core
 
-private func paintClipStateTransitionScene(painter: *Painter)
-{
-    painter.setColorMaskFull()
-    painter.setBlendingMode(.Copy)
-    painter.clear(Argb.Black)
-
-    painter.pushState()
-    painter.setClippingRect({2, 2, 10, 8})
-    painter.fillRect({0, 0, 48, 32}, Argb.Red)
-    painter.popState()
-    painter.fillRect({0, 0, 1, 1}, Argb.Blue)
-
-    painter.setClippingRect({16, 2, 12, 8})
-    painter.fillRect({0, 0, 48, 32}, Argb.Green)
-    painter.pushState()
-    painter.translateTransform(0.25, 0)
-    painter.popState()
-    painter.fillRect({17, 3, 2, 2}, Argb.Yellow)
-
-    painter.setClippingRect({28, 16, 8, 8})
-    painter.fillRect({0, 0, 48, 32}, Argb.White)
-    painter.pushState()
-    painter.resetClippingRect()
-    painter.popState()
-    painter.fillRect({29, 17, 2, 2}, Argb.Cyan)
-
-    painter.setClippingRect({36, 16, 8, 8})
-    var layer: Layer
-    layer.begin(painter, {width: 8, height: 8})
-    painter.fillRect({0, 0, 8, 8}, Argb.Magenta)
-    layer.end()
-    var draw: LayerDrawInfo
-    draw.dstRect = {36, 16, 8, 8}
-    layer.draw(draw)
-    painter.resetClippingRect()
-}
-
-private func hashClipStateImage(image: *Image)->u64
-{
-    var hash = 14695981039346656037_u64
-    for y in image.height
-    {
-        for x in image.width
-        {
-            hash = (hash ^ cast(u64, image.pixelColor(cast(s32, x), cast(s32, y)).argb)) * #wrap 1099511628211_u64
-        }
-    }
-
-    return hash
-}
-
 #[Swag.TestTag("functional.pixel.clip.state.parity")]
 #test
 {
@@ -77,5 +26,5 @@ private func hashClipStateImage(image: *Image)->u64
     Swag.require(image.pixelColor(36, 16) == Color.fromArgb(Argb.Magenta))
     Swag.require(image.pixelColor(43, 23) == Color.fromArgb(Argb.Magenta))
     Swag.require(image.pixelColor(44, 16) == Color.fromArgb(Argb.Black))
-    Swag.require(hashClipStateImage(ref image) == 5481338247412532058_u64)
+    Swag.require(hashImage(ref image) == 5481338247412532058_u64)
 }

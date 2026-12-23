@@ -2,14 +2,6 @@
 
 using Swag, Core
 
-func writeSrwField(writer: *ByteStream, tag, kind: u16, count, value: u32)
-{
-    writer.writeBigEndian(tag)
-    writer.writeBigEndian(kind)
-    writer.writeBigEndian(count)
-    writer.writeBigEndian(value)
-}
-
 func srwFixture(large, medium: [..] const u8, invalidPreview = false)->Array!{u8}
 {
     const RootOffset   = 8_u32
@@ -29,34 +21,34 @@ func srwFixture(large, medium: [..] const u8, invalidPreview = false)->Array!{u8
     writer.writeBigEndian(42_u16)
     writer.writeBigEndian(RootOffset)
     writer.writeBigEndian(4_u16)
-    writeSrwField(ref writer, 271, 2, 8, MakeOffset)
-    writeSrwField(ref writer, 274, 3, 1, 6_u32 << 16)
-    writeSrwField(ref writer, 330, 4, 1, fullIfd)
-    writeSrwField(ref writer, 34665, 4, 1, ExifOffset)
+    writeBigTiffEntry(ref writer, 271, 2, 8, MakeOffset)
+    writeBigTiffEntry(ref writer, 274, 3, 1, 6_u32)
+    writeBigTiffEntry(ref writer, 330, 4, 1, fullIfd)
+    writeBigTiffEntry(ref writer, 34665, 4, 1, ExifOffset)
     writer.writeBigEndian(0_u32)
 
     writer.writeBytes(cast([..] const u8, "SAMSUNG\0"))
     writer.writeBigEndian(1_u16)
-    writeSrwField(ref writer, 37500, 7, NoteSize, NoteOffset)
+    writeBigTiffEntry(ref writer, 37500, 7, NoteSize, NoteOffset)
     writer.writeBigEndian(0_u32)
 
     writer.writeBigEndian(2_u16)
-    writeSrwField(ref writer, 1, 7, 4, 0x30313030_u32)     // Type 2 maker note version "0100".
-    writeSrwField(ref writer, 53, 4, 1, pointer)
+    writeBigTiffEntry(ref writer, 1, 7, 4, 0x30313030_u32)     // Type 2 maker note version "0100".
+    writeBigTiffEntry(ref writer, 53, 4, 1, pointer)
     writer.writeBigEndian(0_u32)
 
     // The preview directory and JPEG both follow the declared note, using its offset base.
     writer.writeBigEndian(3_u16)
-    writeSrwField(ref writer, 274, 3, 1, 8_u32 << 16)
-    writeSrwField(ref writer, 513, 4, 1, MediumOffset - NoteOffset)
-    writeSrwField(ref writer, 514, 4, 1, cast(u32, medium.count))
+    writeBigTiffEntry(ref writer, 274, 3, 1, 8_u32)
+    writeBigTiffEntry(ref writer, 513, 4, 1, MediumOffset - NoteOffset)
+    writeBigTiffEntry(ref writer, 514, 4, 1, cast(u32, medium.count))
     writer.writeBigEndian(0_u32)
     writer.writeBytes(medium)
 
     writer.writeBigEndian(2_u16)
-    writeSrwField(ref writer, 513, 4, 1, fullJpeg)
+    writeBigTiffEntry(ref writer, 513, 4, 1, fullJpeg)
     var padding: [88] u8
-    writeSrwField(ref writer, 514, 4, 1, cast(u32, large.count + padding.count))
+    writeBigTiffEntry(ref writer, 514, 4, 1, cast(u32, large.count + padding.count))
     writer.writeBigEndian(0_u32)
     writer.writeBytes(large)
     writer.writeBytes(padding)

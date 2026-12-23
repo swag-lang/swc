@@ -184,6 +184,10 @@ struct Decoder
     sharedTop:   u32
     usesDiscard: bool
     usesDepth:   bool
+    curAt:       u32     // Word position of the instruction being emitted.
+    curSite:     u32 = NoValue     // Its site in a checked module, once a check names it.
+    curLine:     u32
+    curFile:     u32 = NoValue
 }
 
 // The text of the last rejection. An error carries a view of its message, so a message that is
@@ -262,10 +266,29 @@ impl Decoder
         .mod.code.add(value)
     }
 
-    // Appends an operation of the decoded program.
+    // Returns the site of the instruction being emitted.
+    mtd site()->u32
+    {
+        if .curSite == NoValue
+        {
+            let opcode = .words[.curAt] & 0xFFFF
+            .curSite = cast(u32, .mod.sites.count)
+            .mod.sites.add({opcode, opcode == cast(u32, SpvOp.ExtInst) ? .word(.curAt, 4) : 0, .curLine, .curFile})
+        }
+
+        return .curSite
+    }
+
+    // Appends an operation of the decoded program, after its check in a checked module.
     #[Swag.Inline]
     mtd op(value: Ins)
     {
+        if .mod.checked
+        {
+            .emit(cast(u32, Ins.Check))
+            .emit(.site())
+        }
+
         .mod.code.add(cast(u32, value))
         if value == Ins.StoreW or
            value == Ins.StoreB or
@@ -276,6 +299,42 @@ impl Decoder
         {
             .mod.sideEffects = true
         }
+    }
+
+    // Marks words of the initial memory as holding no value, in a checked module.
+    mtd markUnset(first, count: u32)
+    {
+        if .mod.checked
+        {
+            .mod.unset.resize(.mod.template.count)
+            fillUnset(.mod.unset.storage() + first, count, NoValue)
+        }
+    }
+
+    // Copies words of the initial memory.
+    mtd copyTemplate(dst, src, count: u32)
+    {
+        Memory.copy(.mod.template.storage() + dst, .mod.template.storage() + src, count * 4)
+        if .mod.checked
+        {
+            .mod.unset.resize(.mod.template.count)
+            Memory.copy(.mod.unset.storage() + dst, .mod.unset.storage() + src, count * 4)
+        }
+    }
+
+    // Checks an index against the number of elements of what it indexes, in a checked module.
+    mtd emitIndexCheck(indexId, count: u32)
+    {
+        let index = ref .ids[indexId]
+        if not .mod.checked or (index.constant and index.cv < count)
+        {
+            return
+        }
+
+        .emit(cast(u32, Ins.CheckIndex))
+        .emit(.site())
+        .emit(index.slot)
+        .emit(count)
     }
 
     // Returns the decoration `kind` of `id`, or `fallback`.
@@ -427,6 +486,16 @@ impl Decoder
 
         try .resolveEntryPoints()
         .mod.sharedWords = .sharedTop
+        if .mod.checked
+        {
+            .mod.unset.resize(.mod.template.count)
+
+            // A check reads the operands of the last instruction before it knows how many it has.
+            for 4
+            {
+                .emit(cast(u32, Ins.Nop))
+            }
+        }
     }
 
     // Collects decorations and names, which may follow the declarations that they describe.
@@ -463,6 +532,30 @@ impl Decoder
 
             case SpvOp.Name:
                 discard .readString(at + 2, at + len, ref .names[.word(at, 1)])
+
+            case SpvOp.String:
+                if .mod.checked
+                {
+                    var file: String
+                    discard .readString(at + 2, at + len, ref file)
+                    .ids[.word(at, 1)].index = cast(u32, .mod.files.count)
+                    .mod.files.add(#move file)
+                }
+
+            case SpvOp.Source:
+
+                // The text follows the language, its version and its file.
+                if .mod.checked and len > 4 and .mod.source.isEmpty()
+                {
+                    .mod.sourceFile = .ids[.word(at, 3)].index
+                    discard .readString(at + 4, at + len, ref .mod.source)
+                }
+
+            case SpvOp.SourceContinued:
+                if .mod.checked
+                {
+                    discard .readString(at + 1, at + len, ref .mod.source)
+                }
 
             case SpvOp.ExtInstImport:
                 var set: String
@@ -709,15 +802,14 @@ impl Decoder
             {
                 let member = .word(at, 3 + i)
                 let count  = .wordsOfValue(member)
-                for k in count
-                {
-                    .mod.template[slot + offset + k] = .mod.template[.slotOf(member) + k]
-                }
-
+                .copyTemplate(slot + offset, .slotOf(member), count)
                 offset += count
             }
 
-        case SpvOp.ConstantNull, SpvOp.Undef:
+        case SpvOp.Undef:
+            .markUnset(slot, words)
+
+        case SpvOp.ConstantNull:
 
             // The slots start at zero.
             break
@@ -755,17 +847,22 @@ impl Decoder
             w1 = .alloc(words)
             if len > 4 and not inFunction
             {
-                let init = .word(at, 4)
-                for k in words
-                {
-                    .mod.template[w1 + k] = .mod.template[.slotOf(init) + k]
-                }
+                .copyTemplate(w1, .slotOf(.word(at, 4)), words)
+            }
+            else if isLocalStorage(storage)
+            {
+                .markUnset(w1, words)
             }
 
         case SpvStorage.Workgroup:
             w0         = SpaceShared
             w1         = .sharedTop
             .sharedTop += .typeOf(pointee).words
+            if .mod.checked
+            {
+                .mod.sharedUnset.resize(.sharedTop)
+                fillUnset(.mod.sharedUnset.storage() + w1, .sharedTop - w1, len > 4 ? 0 : NoValue)
+            }
 
         case SpvStorage.PushConstant:
             w0 = SpacePush
@@ -1399,8 +1496,14 @@ impl Decoder
         {
             let indexId  = .word(at, pos)
             let resource = .mod.resources[base.descVar]
+            let array    = .typeOf(ptr.elem)
             pos += 1
             cur = resource.type
+            if array.kind == .Array
+            {
+                .emitIndexCheck(indexId, array.count)
+            }
+
             if resource.kind == .Buffer
             {
                 .op(.DescBuf)
@@ -1487,6 +1590,11 @@ impl Decoder
 
             if indexed
             {
+                if info.kind != .RuntimeArray
+                {
+                    .emitIndexCheck(indexId, info.count)
+                }
+
                 if .ids[indexId].constant
                 {
                     constOff += .ids[indexId].cv * stride
@@ -1768,7 +1876,6 @@ impl Decoder
             rec[i] = NoValue
         }
 
-        rec[0]        = cast(u32, Ins.Img)
         rec[ImgSpvOp] = cast(u32, opcode)
         var hasResult = true
         var operand   = 0_u32
@@ -1898,7 +2005,8 @@ impl Decoder
                        opcode == SpvOp.ImageSampleProjDrefImplicitLod or
                        opcode == SpvOp.ImageQueryLod
         rec[ImgSync] = implicit ? 1 : 0
-        for i in ImgLen
+        .op(.Img)
+        for i in 1 until ImgLen
         {
             .emit(rec[i])
         }
@@ -1928,6 +2036,8 @@ impl Decoder
                 break
             }
 
+            .curAt   = pos
+            .curSite = NoValue
             let start = cast(u32, .mod.code.count)
             try .emitInstruction(pos, len, opcode)
             if producesValue(cast(u32, opcode)) and .mod.code.count > start
@@ -2165,8 +2275,14 @@ impl Decoder
     //
     // `variable` is the variable whose words are read, or `NoValue` for words that never change.
     // They must keep their value until the last mention of the value, from position `from`.
+    // A checked module copies every value, so that a check finds it at its own place.
     mtd canForward(value, variable, from: u32)->bool
     {
+        if .mod.checked
+        {
+            return false
+        }
+
         let id = ref .ids[value]
         if id.fnStamp != .curFunction or id.escapes
         {
@@ -2534,15 +2650,26 @@ impl Decoder
 
         switch opcode
         {
-        case SpvOp.Nop, SpvOp.Line, SpvOp.NoLine, SpvOp.Name, SpvOp.MemberName,
-             SpvOp.Source, SpvOp.LifetimeStart, SpvOp.LifetimeStop, SpvOp.MemoryBarrier,
-             SpvOp.Function, SpvOp.FunctionParameter, SpvOp.Phi, SpvOp.Undef:
+        case SpvOp.Line:
+            .curFile = .ids[.word(at, 1)].index
+            .curLine = .word(at, 2)
+
+        case SpvOp.NoLine:
+            .curLine = 0
+
+        case SpvOp.Undef:
+            .markUnset(.slotOf(.word(at, 2)), .wordsOfValue(.word(at, 2)))
+
+        case SpvOp.Nop, SpvOp.Name, SpvOp.MemberName, SpvOp.Source,
+             SpvOp.LifetimeStart, SpvOp.LifetimeStop, SpvOp.MemoryBarrier,
+             SpvOp.Function, SpvOp.FunctionParameter, SpvOp.Phi:
             break
 
         case SpvOp.Label:
             let label = .word(at, 1)
             .ids[label].index = cast(u32, .mod.code.count)
             .curLabel         = label
+            .curLine          = 0     // A line covers the rest of its block.
             while .mergeStack.count > 0 and .mergeStack.back() == label
             {
                 .mergeStack.removeBack()
@@ -2562,6 +2689,13 @@ impl Decoder
                 let id    = .word(at, 2)
                 let words = .typeOf(.typeOf(.ids[id].type).elem).words
                 .emitCopy(.ids[id].ptrW1, .slotOf(.word(at, 4)), words)
+            }
+            else if .mod.checked
+            {
+                let id = ref .ids[.word(at, 2)]
+                .emit(cast(u32, Ins.Unset))
+                .emit(id.ptrW1)
+                .emit(.typeOf(.typeOf(id.type).elem).words)
             }
 
         case SpvOp.Load:
@@ -2637,10 +2771,7 @@ impl Decoder
                 if all
                 {
                     // Every part is a constant: the result is one, and starts with its value.
-                    for k in count
-                    {
-                        .mod.template[.slotOf(res) + offset + k] = .mod.template[.slotOf(part) + k]
-                    }
+                    .copyTemplate(.slotOf(res) + offset, .slotOf(part), count)
                 }
                 else
                 {

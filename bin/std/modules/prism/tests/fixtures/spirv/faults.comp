@@ -1,0 +1,123 @@
+#version 450
+
+// Each case runs one undefined operation, or the same one behind its guard: see spirv.faults.swg.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uint which; int k; float x; uint tail[]; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[4]; } outb;
+layout(push_constant) uniform Push { bool guarded; } push;
+shared uint group[4];
+
+const float table[4] = float[4](1.0, 2.0, 3.0, 4.0);
+
+float arrayIndex(int k)
+{
+    if (push.guarded && (k < 0 || k >= 4))
+        return 0.0;
+    return table[k];
+}
+
+float vectorIndex(int k)
+{
+    vec3 v = vec3(inb.x);
+    if (push.guarded && (k < 0 || k >= 3))
+        return 0.0;
+    return v[k];
+}
+
+uint bufferIndex(uint k)
+{
+    if (push.guarded && k >= uint(inb.tail.length()))
+        return 0u;
+    return inb.tail[k];
+}
+
+int divide(int a, int b)
+{
+    if (push.guarded && (b == 0 || (b == -1 && a == int(0x80000000u))))
+        return 0;
+    return a / b;
+}
+
+uint shift(uint a, int b)
+{
+    if (push.guarded && (b < 0 || b >= 32))
+        return 0u;
+    return a << b;
+}
+
+int bitField(int a, int count)
+{
+    if (push.guarded && count > 28)
+        return 0;
+    return bitfieldExtract(a, 4, count);
+}
+
+float root(float x)
+{
+    if (push.guarded && x < 0.0)
+        return 0.0;
+    return sqrt(x);
+}
+
+float clampBetween(float x, float low)
+{
+    if (push.guarded && low > 1.0)
+        return 0.0;
+    return clamp(x, low, 1.0);
+}
+
+float unsetBranch(int k)
+{
+    float v;
+    if (push.guarded || k > 0)
+        v = 1.0;
+    if (v > 0.5)
+        return 2.0;
+    return 3.0;
+}
+
+float unsetWrite(int k)
+{
+    vec4 v;
+    if (push.guarded || k > 0)
+        v = vec4(1.0);
+    return v.x * 2.0;
+}
+
+// A vector set in part is a fault only when the missing part is read.
+float unsetComponent()
+{
+    vec4 v;
+    v.xyz = vec3(inb.x);
+    return push.guarded ? v.z : v.w;
+}
+
+float unsetShared(int k)
+{
+    if (push.guarded)
+        group[k & 3] = 5u;
+    return float(group[k & 3]);
+}
+
+void main()
+{
+    float f = 0.0;
+    switch (inb.which)
+    {
+    case 0u:  f = arrayIndex(inb.k); break;
+    case 1u:  f = vectorIndex(inb.k); break;
+    case 2u:  f = float(bufferIndex(uint(inb.k))); break;
+    case 3u:  f = float(divide(7, inb.k)); break;
+    case 4u:  f = float(divide(int(0x80000000u), inb.k)); break;
+    case 5u:  f = float(shift(1u, inb.k)); break;
+    case 6u:  f = float(bitField(-1, inb.k)); break;
+    case 7u:  f = root(inb.x); break;
+    case 8u:  f = clampBetween(0.5, inb.x); break;
+    case 9u:  f = unsetBranch(inb.k); break;
+    case 10u: f = unsetWrite(inb.k); break;
+    case 11u: f = unsetComponent(); break;
+    case 12u: f = unsetShared(inb.k); break;
+    }
+
+    outb.r[0] = floatBitsToUint(f);
+}

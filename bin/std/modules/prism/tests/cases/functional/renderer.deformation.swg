@@ -200,7 +200,8 @@ using Core, Core.Math
     expect renderer.upload(ref scene)
     let gpu = ref renderer.deformation.primitives[0]
     Swag.require(gpu.extraSets == 1 and gpu.influences.count == primitive.positions.count * 2)
-    let stored = cast([*] const Vector4, cast([*] const void, unwrap device.contents[gpu.influences.buffer.id - 1].buffer))
+    let influences = gpu.influences.descriptor.index
+    let stored     = cast([*] const Vector4, cast([*] const void, unwrap device.contents[gpu.influences.buffer.id - 1].buffer))
     Swag.require(stored[0] == Vector4{4, 5, 6, 7} and stored[1] == Vector4{0.125, 0.125, 0.125, 0.125})
 
     var world: RenderWorld
@@ -217,7 +218,7 @@ using Core, Core.Math
         for command in submission.commands where command.kind == .SetPushConstants and command.dataSize == #sizeof(DeformedConstants)
         {
             let uniforms = ref cast(*const DeformedConstants, ref submission.uniforms[command.dataOffset]).deform
-            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == gpu.influences.descriptor.index)
+            Swag.require(uniforms.skin[0] == 1 and uniforms.buffers[3] == influences)
             named += 1
         }
     }

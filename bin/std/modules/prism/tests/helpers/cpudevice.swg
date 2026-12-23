@@ -12,7 +12,7 @@ func openCpuTestDevice()->*CpuDevice fail
     var result: *CpuDevice
     if cache.count
     {
-        result = try CpuDevice.open({cacheDirectory: cache.toString()})
+        result = try CpuDevice.open({cacheDirectory: cache.toString(), checkShaders: true})
     }
     else
     {

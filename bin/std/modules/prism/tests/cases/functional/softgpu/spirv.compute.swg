@@ -87,3 +87,21 @@ using Swag, Core
         Swag.require(bindsWhole.word(outWhole, cast(u32, i)) == bindsParts.word(outParts, cast(u32, i)))
     }
 }
+
+// Bit field instructions work on every component of a vector.
+#test
+{
+    let a: [4] u32 = [0x1234_5678, 0xFFFF_FFFF, 0x0000_0F00, 0x8000_0800]
+    let b: [4] u32 = [0x0000_00AB, 0x0000_0000, 0x0000_00FF, 0x0000_0012]
+    var binds      = TestBindings{}
+    discard binds.addBuffer(0, 0, 0, [a[0], a[1], a[2], a[3], b[0], b[1], b[2], b[3], 4, 8])
+    let out = binds.addZeroBuffer(0, 1, 0, 12)
+    discard runCompute(ref binds, "bitvec.spv", [1, 1, 1])
+    for i in 4_u32
+    {
+        let field = (a[i] >> 4) & 0xFF
+        Swag.require(binds.word(out, i) == ((a[i] & 0xFFFF_F00F) | (b[i] << 4)))
+        Swag.require(binds.word(out, 4 + i) == field)
+        Swag.require(binds.word(out, 8 + i) == (field >= 0x80 ? field | 0xFFFF_FF00 : field))
+    }
+}

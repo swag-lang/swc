@@ -466,37 +466,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.084 — Keep BMP and TGA pictures visible when their alpha bits are all zero
-
-- Evidence: these files load with an alpha of zero in every pixel, so nothing is drawn, where Pillow
-  shows the picture.
-  - 32-bit `BI_RGB` BMP, whose fourth byte is reserved and usually zero: `rgb32.bmp` of the BMP suite and
-    FATE's `test32.bmp`. `makeDefaultMasks` in `bmp.swg` reads that byte as alpha.
-  - 16-bit TGA with an attribute bit that is never set: `UTC16.TGA` and `CTC16.TGA` of the Truevision
-    conformance set, and Pillow's `rgba16.tga`.
-- Next: treat the plane as opaque when every alpha is zero and the file does not declare alpha by a mask
-  or a V4 header. The TGA extension area states the attribute type; the two conformance files say 2,
-  undefined but to be kept.
-- Done when: the five files are opaque, a 32-bit BMP with real alpha keeps it, and both rules have
-  fixtures.
-
-### std.pixel.image.085 — Convert Adobe YCCK JPEG files to the right colors
-
-- Evidence: a four-component JPEG with Adobe transform 2 comes out with wrong colors. `ycck-odd-grid.jpg`, a
-  fixture of this module, was made from a stated formula that gives (0, 43, 86) at its first pixel.
-  FFmpeg, Pillow and ImageMagick return (0, 45, 86) within a level, and Pixel (166, 36, 0). Its
-  test records the wrong pixels in a CRC. In Pillow's `pil_sample_cmyk.jpg` the red sheet with
-  black text turns black and pink. The unconverted CMYK layout (transform 0) is correct.
-- Lead: `convertCmykH1V1` in `jpg/transform.swg` assumes that the color conversion already complements the
-  inks and that black is stored plainly. Adobe files store all four inks complemented, so both the
-  converted colors and black need the other sense. The subsampled path and `Jpg.decodeCmyk`, which PDF
-  uses, may share the assumption.
-- Next: replace the CRC of `ycck-odd-grid.jpg` by a comparison with its formula, and correct the
-  conversion until it passes.
-- Done when: both files match Pillow within the tolerance of JPEG, subsampled YCCK does too, and a PDF
-  page with a YCCK picture keeps its colors.
-- Related: std.pixel.image.019
-
 ### std.pixel.image.086 — Decode the JPEG 2000 streams outside the common profile
 
 - Evidence: every stream of the ISO/IEC 15444-4 conformance set that decodes matches OpenJPEG within one

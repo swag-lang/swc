@@ -1293,8 +1293,9 @@ namespace
             return Result::Continue;
 
         MatchContext lookUpCxt;
-        lookUpCxt.codeRef       = SourceCodeRef{node.srcViewRef(), tokNameRef};
-        lookUpCxt.noWaitOnEmpty = true;
+        lookUpCxt.codeRef              = SourceCodeRef{node.srcViewRef(), tokNameRef};
+        lookUpCxt.noWaitOnEmpty        = true;
+        lookUpCxt.keepOutrankedSymbols = true;
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
 
         SmallVector<const Symbol*> callableSymbols;
@@ -1806,6 +1807,14 @@ Result SemaHelpers::resolveMemberAccess(Sema& sema, AstNodeRef memberRef, AstMem
         SWC_RESULT(interfaceMemberReadsBase(sema, node, nodeLeftView, idRef, tokNameRef, readsBase));
         if (!readsBase)
             return memberInterface(sema, memberRef, node, nodeLeftView, idRef, tokNameRef, allowOverloadSet);
+    }
+
+    if (nodeLeftView.type()->isAggregateStruct() && !nodeLeftView.hasConstant())
+    {
+        // An untyped number has no slot in a runtime record. Give it its default type before a
+        // field is read, as a declaration without a type does.
+        const TypeRef concreteTypeRef = SemaHelpers::deduceConcretizedAggregateLiteralType(sema, nodeLeftView.typeRef(), ConstantRef::invalid());
+        SWC_RESULT(Cast::castIfNeeded(sema, nodeLeftView, concreteTypeRef, CastKind::Implicit));
     }
 
     if (nodeLeftView.type()->isAggregateStruct())

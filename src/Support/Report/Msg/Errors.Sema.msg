@@ -5,6 +5,7 @@ SWC_DIAG_DEF(sema_warn_assert_in_test, Warning, "'Swag.assert' states a program 
 
 SWC_DIAG_DEF(sema_err_unknown_warning, Error, "'#[Swag.Warning]' does not accept value '{value}'; it accepts a warning identifier, or 'all' for every warning")
 SWC_DIAG_DEF(sema_err_notnull_already_proven, Error, "'{tok}' asserts a value of type '{type}' that cannot be null here; [help] remove '{tok}'")
+SWC_DIAG_DEF(sema_err_notnull_operand_function, Error, "'{tok}' needs a value that can be null, but '{value}' is a function; [help] remove '{tok}' to call the function, or write its generic arguments between braces after '!'")
 
 SWC_DIAG_DEF(sema_err_expr_not_const, Error, "expression needs a compile-time value")
 SWC_DIAG_DEF(sema_err_invalid_type, Error, "expression has type '{type}', but this context needs '{requested-type}'")

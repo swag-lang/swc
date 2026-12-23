@@ -534,6 +534,10 @@ namespace
         SmallVector<Symbol*> specializedFunctions;
         SymbolStruct*        specializedStruct = nullptr;
 
+        // A failed 'where' constraint only rejects its own overload. It is reported when it rejected every function.
+        SymbolFunction* firstWhereRejected = nullptr;
+        bool            allWhereRejected   = true;
+
         bool sawFunction = false;
         bool sawStruct   = false;
 
@@ -552,9 +556,15 @@ namespace
                 auto& fn    = const_cast<Symbol*>(resolvedSym)->cast<SymbolFunction>();
 
                 SymbolFunction* instance = nullptr;
-                SWC_RESULT(SemaGeneric::instantiateFunctionExplicit(sema, fn, genericArgs.span(), instance));
+                CastFailure     whereFailure;
+                SWC_RESULT(SemaGeneric::instantiateFunctionExplicit(sema, fn, genericArgs.span(), instance, &whereFailure));
                 if (instance)
                     specializedFunctions.push_back(instance);
+
+                if (whereFailure.diagId == DiagnosticId::None)
+                    allWhereRejected = false;
+                else if (!firstWhereRejected)
+                    firstWhereRejected = &fn;
             }
             else if (resolvedSym->isStruct())
             {
@@ -602,6 +612,12 @@ namespace
             sema.setSymbol(sema.curNodeRef(), specializedStruct);
             sema.setType(sema.curNodeRef(), specializedTypeRef);
             return Result::Continue;
+        }
+
+        if (firstWhereRejected && allWhereRejected)
+        {
+            SymbolFunction* instance = nullptr;
+            return SemaGeneric::instantiateFunctionExplicit(sema, *firstWhereRejected, genericArgs.span(), instance);
         }
 
         if (sawFunction)

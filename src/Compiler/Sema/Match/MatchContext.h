@@ -49,6 +49,11 @@ public:
     // only after completion, when other jobs can no longer add fields.
     bool skipUsingFieldMembers = false;
 
+    // Also keep the callable homonyms that a nearer declaration outranks, for a caller that reads
+    // 'appendCallableSymbols'. Every other caller only sees the best candidates, so the lookup
+    // stops at the innermost scope declaring the name.
+    bool keepOutrankedSymbols = false;
+
     // The file the lookup is written in. A top-level 'private' declaration belongs to its file,
     // but one placed in a namespace lives in the namespace map every file shares: lookup must
     // not let another file's private symbol shadow, or stand in for, what this file can see.

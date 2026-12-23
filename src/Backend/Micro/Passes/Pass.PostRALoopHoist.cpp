@@ -3042,14 +3042,19 @@ Result MicroPostRaLoopHoistPass::run(MicroPassContext& context)
     }
     context.observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped);
 
-    if (reuseGuardedDwordSubtract(context, conv))
-        context.passChanged = true;
+    // Each of these looks for its instructions first, then for the loop that holds them.
+    if (context.builder->mayHaveLoop())
+    {
+        if (reuseGuardedDwordSubtract(context, conv))
+            context.passChanged = true;
 
-    while (hoistFoldedBitwiseOperand(context, conv))
-        context.passChanged = true;
+        while (hoistFoldedBitwiseOperand(context, conv))
+            context.passChanged = true;
 
-    for (uint32_t round = 0; round < MicroOptimizationLimits::PostRALoopHoist::K_MAX_CONSTANT_LOOPS && hoistLoopConstants(context, conv); ++round)
-        context.passChanged = true;
+        for (uint32_t round = 0; round < MicroOptimizationLimits::PostRALoopHoist::K_MAX_CONSTANT_LOOPS && hoistLoopConstants(context, conv); ++round)
+            context.passChanged = true;
+    }
+
     for (uint32_t round = 0; round < MicroOptimizationLimits::PostRALoopHoist::K_MAX_CONSTANT_LOOPS && forwardHeldConstants(context); ++round)
         context.passChanged = true;
 

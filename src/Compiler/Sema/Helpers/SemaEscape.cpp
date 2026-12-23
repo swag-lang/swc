@@ -2494,6 +2494,23 @@ namespace
                 resolvedRef = sema.resolvedNodeRef(node.cast<AstAsCastExpr>().nodeExprRef);
             else if (node.is(AstNodeId::ErrorManagementExpr) && Token::isPresenceAssertion(sema.token(node.codeRef()).id))
                 resolvedRef = sema.resolvedNodeRef(node.cast<AstErrorManagementExpr>().nodeExprRef);
+            else if (node.is(AstNodeId::ErrorManagementExpr) && node.cast<AstErrorManagementExpr>().nodeFallbackRef.isInvalid())
+            {
+                // 'try f().view()' hands the view back once the statement has dropped the result
+                // of 'f'. Other borrows stay out: a receiver is judged as a whole here, and
+                // correct code changes one of its fields while a view of another is in use.
+                SemaEscapeDeferredCallSnapshot result;
+                if (!captureOpaqueCallBorrows(sema, node.cast<AstErrorManagementExpr>().nodeExprRef, false, result, budget))
+                    return false;
+
+                for (SemaEscapeDeferredCheck& check : result.checks)
+                {
+                    if (check.diagId == DiagnosticId::sanity_err_borrow_temporary)
+                        outCapture.checks.push_back(std::move(check));
+                }
+
+                return !outCapture.checks.empty();
+            }
             else
                 break;
         }

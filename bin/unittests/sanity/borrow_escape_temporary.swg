@@ -595,6 +595,27 @@ func passOwnerAsInterface()->u64
     return read(makePart())
 }
 
+// The operand of 'try' or 'expect' is the whole chain, so the temporary sits inside it.
+func bindViewUnderTry(ready: bool)->u64 fail
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let bytes = try tryMakePart(ready).view()     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return bytes.count
+}
+
+func bindViewUnderExpect(ready: bool)->u64
+{
+    // swc-expected-note@+ {{sema_note_borrow_temporary_here}}
+    let bytes = expect tryMakePart(ready).view()     // swc-expected-error {{sanity_err_borrow_temporary}}
+    return bytes.count
+}
+
+func readViewUnderTry(ready: bool)->u64 fail
+{
+    let count = try tryMakePart(ready).view().count
+    return count
+}
+
 // A '#move' parameter takes the result over instead of borrowing it.
 func moveTemporary(bag: *TempBag, bytes: [..] const u8)
 {

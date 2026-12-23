@@ -237,7 +237,8 @@ func lowerFunction(program: *Program, index: u32)
     body.dropLocals(0)
     body.builder.finish()
     let target = targetOf(program, index)
-    body.builder.target.isKept = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isKept    = info.attributes.flags & .NoInline != .Zero
+    body.builder.target.isInlined = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {
         body.builder.target.isStrictFloat = true

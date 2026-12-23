@@ -48,6 +48,7 @@ internal struct Optimizer
     graph:     FlowGraph
     cfg:       CfgSimplifier
     slots:     SlotPromoter
+    forwarder: SlotForwarder
     webs:      WebRenamer
     numbers:   ValueNumbering
     deadCode:  DeadCodeEliminator
@@ -74,6 +75,11 @@ internal impl Optimizer
 
         discard .cfg.run(function)
         discard .slots.run(function)
+        if level == .Full
+        {
+            .forwardSlots(function)
+        }
+
         .numberValues(module, function)
 
         if level == .Full and .calls.isRecursive[index] and .recursion.run(function, index)
@@ -111,6 +117,25 @@ internal impl Optimizer
         .copies.run(function, ref .graph)
         .deadCode.run(function)
         .deadCode.compact(function)
+    }
+
+    // A copy can be read by another one.
+    mtd forwardSlots(function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            if not hasSlotCopy(function)
+            {
+                return
+            }
+
+            .graph.build(function)
+            if not .forwarder.run(function, ref .graph)
+            {
+                return
+            }
+        }
     }
 
     // Converting a branch can make a short side of the one around it.

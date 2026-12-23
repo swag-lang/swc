@@ -152,8 +152,10 @@ struct Inliner
 
 private const MaxCalleeSize   = 24      // Instructions
 private const MaxCalleeSlots  = 128     // Bytes of stack variables
+private const MaxInlinedSize  = 400     // Instructions of a function that asks to be copied
 private const AlwaysInlined   = 6       // Instructions that cost no more than the call
 private const MinGrowthBudget = 200     // Instructions a caller can always gain
+private const MinAskedBudget  = 2000    // The same, for the functions that ask to be copied
 
 impl Inliner
 {
@@ -286,6 +288,7 @@ private impl Inliner
         .newIndex.clear()
         .chosen.clear()
         var budget = Swag.max(function.code.count, MinGrowthBudget)
+        var asked  = Swag.max(function.code.count, MinAskedBudget)
         var count  = 0_u32
         var found  = false
         for ref block in function.blocks
@@ -300,13 +303,14 @@ private impl Inliner
                 var chosen = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
-                             isSmall(callee)
+                             (isSmall(callee) or callee.isInlined and size <= MaxInlinedSize)
                 if chosen and size > AlwaysInlined
                 {
-                    chosen = size <= budget
+                    let left = callee.isInlined ? ref asked : ref budget
+                    chosen = size <= deref left
                     if chosen
                     {
-                        budget -= size
+                        deref left -= size
                     }
                 }
 

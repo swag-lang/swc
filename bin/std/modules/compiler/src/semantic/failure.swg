@@ -49,7 +49,7 @@ private func canPropagate(body: *Body)->bool
 private func isProgramEntry(body: *Body)->bool
 {
     let kind = body.program.function(body.function).kind
-    return kind == .Main or kind == .Init or kind == .Drop
+    return kind == .Main or kind == .Init or kind == .PreMain or kind == .Drop
 }
 
 private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
@@ -567,6 +567,13 @@ func lowerGuarded(body: *Body, node: NodeId)
         // Nothing follows a failure, so the names of the block are those of the one around.
         lowerList(body, tree.childList(guard.operand, Slot.EmbeddedBlock.Children))
     }
+    else if body.acceptsFailure and guard.word == .KwdCatch
+    {
+        // What a mixin defers runs with the statement.
+        let scoped = openScope(body)
+        lowerStatement(body, guard.operand)
+        closeScope(body, scoped)
+    }
     else
     {
         lowerStatement(body, guard.operand)
@@ -574,6 +581,9 @@ func lowerGuarded(body: *Body, node: NodeId)
 
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
+
+    // As in `swc`, what the operand proves is not known after it.
+    forgetProofs(body, ref facts)
     if isTry
     {
         discard checkTry(body, program.errors != hadErrors, failures, node)

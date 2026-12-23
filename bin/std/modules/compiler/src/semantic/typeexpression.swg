@@ -362,11 +362,16 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
         return Native.Invalid
     }
 
-    // Nothing tells which field a union holds, so none can end with it.
+    // One field can end with a union. Nothing tells which of several to end.
+    var owners: u32
     for i in fields.count / 2 where lifetimeOf(body.program, fields[i * 2 + 1]) != .Zero
     {
-        discard body.unsupported(node, "a union whose fields have a lifetime")
-        return Native.Invalid
+        owners += 1
+        if owners == 2
+        {
+            discard body.unsupported(node, "a union with several fields that have a lifetime")
+            return Native.Invalid
+        }
     }
 
     return body.program.types.recordOf(fields.toSlice(), .Union)

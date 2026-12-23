@@ -10,12 +10,14 @@ private const MathSources: [3] [..] const u8 = [
 
 private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.swg")
 
+private const IterationSource: [..] const u8 = #include("../../../../../runtime/iteration.swg")
+
 private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
 
 private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
 
 // Number of sources a program can receive after its own.
-const LibrarySources = 15_u32
+const LibrarySources = 18_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
@@ -26,14 +28,16 @@ struct Library
     rangeScope:  SymbolId            // Scope of what runs a `parallel for`, once it is read
     threadScope: SymbolId            // Scope of what gives a thread its variables, once it is read
     hasCpu:      bool                // The declarations about the processor are read
+    hasReversed: bool                // The declarations of `reversed` are read
+    hasBuild:    bool                // The declarations of the build configuration are read
     infoUnit:    u32                 // Source of the records that describe types, or zero before it is read
     infoType:    TypeId              // Struct `Swag.TypeInfo`, or `Invalid` before it is known
     contextUnit: u32                 // Source of the context, or zero before it is read
     thread:      ThreadStart         // First thread that the program starts
     count:       u32                 // Number of sources read
     isMerging:   bool                // The source being read also declares types that are already known
-    files:       [15] SourceFile     // Texts
-    syntaxes:    [15] SyntaxUnit     // Tokens and trees
+    files:       [18] SourceFile     // Texts
+    syntaxes:    [18] SyntaxUnit     // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -140,9 +144,40 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
         return loadContext(program)
     }
 
+    if name == "Build" or name == "ICompiler"
+    {
+        return loadBuild(program)
+    }
+
     return name == "hasCpuFeature" or name == "CpuFeature"
            ? loadCpu(program)
            : program.library.infoUnit == 0 and loadReflection(program)
+}
+
+// Reads the views that go through values in reverse, which every source sees, when `name` is one of them.
+func loadReversed(program: *Program, name: NameId)
+{
+    const Names: [?] string = ["reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
+                               "ReversedRange", "ReversedCString"]
+    let library = ref program.library
+    if library.hasReversed or program.hasRuntime or not Slice.contains(Names, program.names.get(name))
+    {
+        return
+    }
+
+    library.hasReversed = true
+    discard loadReflection(program)
+    let outer = enterDeclaration(program, RootSymbol)
+    defer leaveDeclaration(program, outer)
+    let first = program.postponed.count
+    discard addLibrary(program, "iteration", cast(string, IterationSource), RootSymbol)
+    if program.isFlushing
+    {
+        // The statement that is being applied can need the methods of these types.
+        collectBlocks(program, first)
+    }
+
+    flushPostponed(program)
 }
 
 // Reads the declarations that tell what the processor can do, unless they are already known.

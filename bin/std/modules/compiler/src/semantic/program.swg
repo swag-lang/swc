@@ -34,20 +34,22 @@ struct Postponed
     state:  ResolveState     // Whether it was applied
 }
 
-// Lends the names of a scope to another one, for the code of one source.
+// Lends the names of a scope to another one, for the code of a module or of one source.
 struct Using
 {
-    place: SymbolId     // Scope that receives the names
-    unit:  u32          // Source that can use them there
-    from:  SymbolId     // Namespace, struct or enum that has them
+    place:     SymbolId     // Scope that receives the names
+    unit:      u32          // Source that has the declaration
+    from:      SymbolId     // Namespace, struct or enum that has them
+    isPrivate: bool         // Only this source can use them there
 }
 
 // Holds a `using` declaration whose targets are not known yet.
 struct WaitingUsing
 {
-    unit:  u32          // Source
-    place: SymbolId     // Scope that receives the names
-    node:  NodeId       // Declaration
+    unit:      u32          // Source
+    place:     SymbolId     // Scope that receives the names
+    node:      NodeId       // Declaration
+    isPrivate: bool         // The rest of the module does not receive them
 }
 
 // Holds what the declarations of a list inherit.
@@ -82,11 +84,13 @@ struct Program
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
     module:          IrModule                           // Result
+    dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
     depth:           u32                                // Weight of the expressions and declarations under way
     isTooDeep:       bool                               // An expression that nests too deeply was reported
     isPartial:       bool                               // Something unsupported was reported, and left out
+    withheld:        HashTable!{u64, DiagnosticId}      // Errors not reported since then, by the place of each
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
@@ -95,6 +99,8 @@ struct Program
     lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
     openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
+    conditions:      Array!{SymbolId}                   // Scopes of the conditions being evaluated, one inside the other
+    assumed:         u64 = Swag.U64.Max                 // First of them whose outcome was assumed, or the maximum
     openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
@@ -196,6 +202,8 @@ impl Program
         .genericArgs.clear()
         .instances.clear()
         .instanceKeys.clear()
+        .conditions.clear()
+        .assumed             = Swag.U64.Max
         .instance            = 0
         .expansion           = 0
         .lastExpansion       = 0
@@ -208,6 +216,8 @@ impl Program
         .library.rangeScope  = 0
         .library.threadScope = 0
         .library.hasCpu      = false
+        .library.hasBuild    = false
+        .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
         .library.contextUnit = 0
@@ -216,10 +226,12 @@ impl Program
         .literals.clear()
         .literalData.clear()
         .owners.clear()
-        .steps     = TotalSteps
-        .module    = {}
-        .errors    = 0
-        .depth     = 0
+        .steps  = TotalSteps
+        .module = {}
+        .dataMap.clear()
+        .errors = 0
+        .depth  = 0
+        .withheld.clear()
         .isPartial = false
         .isTooDeep = false
         for ref known in .runtimeHosts
@@ -232,6 +244,7 @@ impl Program
 
         // Offset zero is never used, so that no constant has the address of the module data.
         .module.data.resize(16)
+        .dataMap.starts.add(0)
     }
 
     // --------------------------------------------------------------------------------------------
@@ -333,6 +346,19 @@ impl Program
         return WideInteger.fromBits(value.bits, .isNegative(value))
     }
 
+    // Reports a message on a name, or on the start of the node that holds it when it is `_`, which has no token.
+    mtd reportName(unit: u32, id: DiagnosticId, name: u32, node: NodeId, args: Argument...)
+    {
+        if name == NoToken
+        {
+            .reportToken(unit, id, .treeOf(unit).node(node).token, args)
+        }
+        else
+        {
+            .reportToken(unit, id, name, args)
+        }
+    }
+
     // Reports a message over `length` bytes from `start` in a source.
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
@@ -353,6 +379,12 @@ impl Program
         // What was left out can declare a name, use it, or give a meaning to an operation.
         if .isPartial and isConsequence(id)
         {
+            let key = cast(u64, unit) << 32 | start
+            if not .withheld.contains(key)
+            {
+                .withheld.add(key, id)
+            }
+
             return
         }
 
@@ -575,12 +607,14 @@ impl Program
         {
             let offset = Memory.align(.module.data.count, cast(u32, align))
             .module.data.resize(offset + size)
+            .dataMap.starts.add(offset)
             return offset
         }
 
         let start = Memory.align(.module.data.count + 1, cast(u32, Math.max(align, CacheLine)))
         .module.data.resize(start + size + 1)
         .module.variables.add(IrVariable{start, size + 1})
+        .dataMap.starts.add(start)
         return start
     }
 
@@ -617,6 +651,7 @@ impl Program
 
         .module.relocations.add({offset, isFunction, target})
         .relocated.add(offset, cast(u32, .module.relocations.count))
+        .dataMap.noteAddress(offset)
     }
 
     // Forgets the addresses that a plain value of `size` bytes replaces at `offset`. Returns false when it

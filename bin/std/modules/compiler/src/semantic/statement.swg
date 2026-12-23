@@ -464,7 +464,18 @@ private func lowerChosen(body: *Body, branch: NodeId)
     if tree.kindOf(branch) == .EmbeddedBlock
     {
         // The names it declares belong to the block around.
+        let start = body.sectionStart
+        body.sectionStart = body.locals.count
         lowerList(body, tree.childList(branch, Slot.EmbeddedBlock.Children))
+        for i in body.sectionStart until body.locals.count where body.locals[i].name != 0
+        {
+            for j in body.scopeStart until body.sectionStart where body.locals[j].name == body.locals[i].name
+            {
+                body.locals[i].isMany = true
+            }
+        }
+
+        body.sectionStart = start
         return
     }
 
@@ -1003,11 +1014,18 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
         }
 
         // What was proven around the statement is not known in it.
-        forgetProofs(body)
+        forgetProofs(body, null)
         if item.expansion != body.expansion
         {
             enterExpansion(body, item.expansion)
             body.subjects.clear()
+        }
+
+        let isMixin = item.expansion != 0 and body.expansions[item.expansion].isMixin
+        var names: Array!{NameId}
+        if isMixin
+        {
+            swapParamNames(body, ref names)
         }
 
         openView(body, item.localCount, item.view)
@@ -1020,6 +1038,11 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
         let wasDead = body.builder.isDead
         body.builder.isDead = wasDead or isLeftOut
         lowerStatement(body, item.body)
+        if isMixin
+        {
+            swapParamNames(body, ref names)
+        }
+
         body.builder.isDead = body.builder.isDead or wasDead
         if isLeftOut and not wasDead
         {
@@ -1053,7 +1076,7 @@ private func forgetDeferred(body: *Body, items: [..] const Deferred)
         else
         {
             // Its names are not those of this code.
-            forgetProofs(body)
+            forgetProofs(body, null)
         }
     }
 }
@@ -1073,6 +1096,9 @@ private func lowerScope(body: *Body, node: NodeId)
     let inner = tree.child(node, Slot.ScopeStmt.Body)
     lowerStatement(body, inner)
     body.jumps.removeBack()
+
+    // As in `swc`, what the block proves is not known after it.
+    forgetProofs(body, ref facts)
     if body.builder.isReached(after)
     {
         restoreFacts(body, ref facts)
@@ -1097,6 +1123,18 @@ private func lowerWith(body: *Body, node: NodeId)
         local.isUsed  = true
         subject       = local.value
         subject.local = 0
+        if subject.kind == .Data and body.isAggregate(subject.type)
+        {
+            // The block can still set the fields of the value.
+            let place = body.addStorage(subject.type)
+            body.store(place, subject)
+            subject           = place
+            subject.flags     = .Mutable
+            local.value       = place
+            local.value.flags = .Let
+        }
+
+        subject.flags |= subject.kind == .Place ? .Mutable : .Zero
         subject.path  = addPath(body, 0, cast(u32, body.locals.count))
     }
 
@@ -1117,7 +1155,7 @@ private func lowerWith(body: *Body, node: NodeId)
         let isAddress = subject.isValue() and TypeTable.isAddress(body.kindOf(subject.type))
         if subject.isValue() and
            not isAddress and
-           (subject.kind != .Place or subject.flags & .Temporary)
+           (subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
         {
             subject = body.reject(.SemaErrWithNeedsAPlace, what)
         }

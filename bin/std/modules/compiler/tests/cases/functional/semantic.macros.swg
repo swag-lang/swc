@@ -1056,3 +1056,39 @@
            }"""
     expectOutput(source, "6 true false")
 }
+
+// A macro that receives code can name it as the macro that it is written in does.
+#test
+{
+    let source =
+        """struct R { n: u64 }
+           impl R
+           {
+               #[Swag.Macro]
+               mtd const opVisit!{ptr: bool}(stmt: #code(item: u64))
+               {
+                   for i in .n { #inject(stmt, item = i) }
+               }
+           }
+           struct M { r: R }
+           impl M
+           {
+               #[Swag.Macro]
+               mtd const opVisit!{ptr: bool}(stmt: #code(item: u64))
+               {
+                   for k in .r { #inject(stmt, item = k * 2) }
+               }
+           }
+           struct H { v: maybe *u64 }
+           #main
+           {
+               let m = M{R{4}}
+               var x = 5_u64
+               var h: H
+               h.v = ref x
+               var s = 0_u64
+               if h.v != null { for q in m { s += q + deref h.v } }
+               Swag.print(s,)
+           }"""
+    expectOutput(source, "32")
+}

@@ -361,3 +361,45 @@
            }"""
     expectOutput(source, "26\n")
 }
+
+// A plain union ends with the only field that has something to end. With two of them, nothing tells which.
+#test
+{
+    let source =
+        """var trace: u64
+           struct Item { id: u64 = 3 }
+           impl Item
+           {
+               mtd opDrop() { trace = trace * 16 + .id }
+               mtd opPostCopy() { trace = trace * 16 + .id + 8 }
+               mtd opPostMove() { trace = trace * 16 + 7 }
+           }
+           union Only { item: Item, whole: u64 }
+           struct Holder { first: Only, second: union { item: Item, low: u8 } }
+           func show() { while trace != 0 { Swag.print(trace & 15, ","); trace >>= 4 }; Swag.print(" ") }
+           func make(n: u64)->Only => {item: {n}}
+           #main
+           {
+               scope
+               {
+                   var a: Only = {item: {1}}
+                   var b = a
+                   show()
+                   a.item = {2}
+                   show()
+                   b = a
+                   show()
+                   let c = #move b
+                   show()
+                   a = make(6)
+                   show()
+                   let d = Holder{first: c, second: {item: {4}}}
+                   show()
+                   Swag.print(d.second.item.id, " ")
+               }
+               show()
+           }"""
+    expectOutput(source, "9, 7,1, 10,1, 7, 7,2,7, 10, 4 6,2,2,4, ")
+    expectMessages("struct Item { a: s32 }\nimpl Item { mtd opDrop() { } }\nunion Two { a, b: Item }\n#main { var t: Two; discard t }",
+                   "3:16 sema_err_not_supported: a union with several fields that have a lifetime is not supported yet by this compiler")
+}

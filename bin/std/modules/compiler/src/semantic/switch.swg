@@ -31,7 +31,13 @@ func lowerSwitch(body: *Body, node: NodeId)
     state.value = Operand.nothing()
     if valueNode != 0
     {
-        state.value = body.detach(settle(body, evaluateValue(body, valueNode), valueNode))
+        state.value = body.detach(settle(body, valueOfType(body, evaluate(body, valueNode)), valueNode))
+        if isInfoPointer(program, state.value.type) and not program.types.allowsNull(state.value.type)
+        {
+            // The sections can be for types of any kind.
+            state.value = convert(body, state.value, infoPointer(program), valueNode)
+        }
+
         followCase(body, ref state, valueNode)
         if state.value.isValue() and not isSwitchable(body, state.value.type)
         {
@@ -449,7 +455,8 @@ private func checkDuplicate(body: *Body, state: *SwitchState, value: Operand, no
            known.count == value.count and
            known.first == value.first
         {
-            let text = value.kind == .Type ? body.program.typeName(value.type) : body.program.constantText(value)
+            let type = value.kind == .Type ? value.type : typeOfInfo(body.program, value)
+            let text = type != Native.Invalid ? body.program.typeName(type) : body.program.constantText(value)
             body.report(state.isStatic ? .SemaErrStaticSwitchCaseDuplicate : .SemaErrSwitchCaseDuplicate, node, {"value", text})
             body.report(.SemaNotePreviousCaseValue, state.places[i])
             return
@@ -557,6 +564,9 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
         return 0
     }
 
+    // A type is compared with any other one, whatever kind of description each has.
+    let isType          = state.value.kind == .Type or isInfoPointer(program, state.value.type)
+    let expected        = isType ? Native.Invalid : state.value.type
     var selected, other = 0_u32
     for child in tree.childList(node, Slot.CompilerSwitch.Cases)
     {
@@ -578,7 +588,7 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
 
         for label in tree.childList(child, Slot.CompilerSwitchCase.Values)
         {
-            let value = evaluateConstant(outer, label, state.value.type, 0)
+            let value = evaluateConstant(outer, label, expected, 0)
             if value.isError()
             {
                 // Which section was meant is not known.
@@ -587,6 +597,17 @@ func chooseSection(outer: *Body, node: NodeId)->NodeId
             }
 
             checkDuplicate(outer, ref state, value, label)
+
+            // Here, unlike with `==`, a type that allows null is another one.
+            let goal = isType ? typeOfInfo(program, state.value) : Native.Invalid
+            let type = isType ? typeOfInfo(program, value) : Native.Invalid
+            if goal != Native.Invalid and
+               type != Native.Invalid and
+               program.types.allowsNull(goal) != program.types.allowsNull(type)
+            {
+                continue
+            }
+
             var body   = openConstant(outer)
             let test   = compareValues(ref body, .SymEqualEqual, state.value, value, label, valueNode, label)
             let result = requireKnown(ref body, test, label)

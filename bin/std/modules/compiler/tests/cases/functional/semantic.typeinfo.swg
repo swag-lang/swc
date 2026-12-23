@@ -323,3 +323,36 @@
 {
     expectOutput("func f(values: ...)->bool => values[0] is maybe *s32\n#main { Swag.print(f(null)) }", "false")
 }
+
+// `#static switch` tells apart types of any kind, and a type from the one that accepts null.
+#test
+{
+    let source =
+        """struct S { n: u64 }
+           struct T { s: u64 }
+           func name!{V}()->string
+           {
+               #static switch V
+               {
+               case bool:   return "bool "
+               case S:      return "S "
+               case string: return "string "
+               case T:      return "T "
+               default:     return "other "
+               }
+           }
+           func isText!{V}()->bool
+           {
+               switch V
+               {
+               case string: return true
+               default:     return false
+               }
+           }
+           #main
+           {
+               Swag.print(name!{bool}(), name!{S}(), name!{string}(), name!{T}(), name!{maybe string}(), name!{u8}())
+               Swag.print(isText!{string}(), isText!{S}(), maybe string == string)
+           }"""
+    expectOutput(source, "bool S string T other other truefalsetrue")
+}

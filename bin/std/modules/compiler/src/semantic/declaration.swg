@@ -46,28 +46,37 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
             let list = tree.child(child, Slot.CompilerGlobal.What)
             traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
         }
-        else if mode == cast(u32, cast(u8, GlobalMode.Using))
-        {
-            program.waitingUsings.add({unit, parent, tree.child(child, Slot.CompilerGlobal.What)})
-        }
         else if mode == cast(u32, cast(u8, GlobalMode.If))
         {
             isConditional = true
         }
     }
 
-    for child in tree.childList(root, Slot.File.Usings)
-    {
-        program.waitingUsings.add({unit, parent, child})
-    }
-
+    // Its `using` declarations can name what only exists when the conditions are true.
     if isConditional
     {
         program.postponed.add({unit, parent, root, 0, traits})
         return
     }
 
+    collectUsings(program, unit, parent, root, traits)
     collectAll(program, unit, parent, tree.childList(root, Slot.File.Children), 0, traits)
+}
+
+// Adds the `using` declarations at the start of a source.
+private func collectUsings(program: *Program, unit: u32, parent: SymbolId, root: NodeId, traits: Traits)
+{
+    let tree = program.treeOf(unit)
+    let mode = cast(u32, cast(u8, GlobalMode.Using))
+    for child in tree.childList(root, Slot.File.Globals) where tree.child(child, Slot.CompilerGlobal.Mode) == mode
+    {
+        program.waitingUsings.add({unit, parent, tree.child(child, Slot.CompilerGlobal.What), traits.isPrivate})
+    }
+
+    for child in tree.childList(root, Slot.File.Usings)
+    {
+        program.waitingUsings.add({unit, parent, child, traits.isPrivate})
+    }
 }
 
 // Resolves every collected declaration, so that each one is checked even when nothing uses it.
@@ -175,7 +184,11 @@ func flushPostponed(program: *Program)
 private func applyPostponed(program: *Program, index: u64)
 {
     let item = program.postponed[index]
-    if item.state == .Waiting
+    if item.state == .Waiting and isCondition(program, item)
+    {
+        discard applyCondition(program, index)
+    }
+    else if item.state == .Waiting
     {
         program.postponed[index].state = .Running
         applyStatement(program, item)
@@ -183,32 +196,112 @@ private func applyPostponed(program: *Program, index: u64)
     }
 }
 
-// Declares what a condition tells a struct to hold, and returns whether some of it cannot be known yet.
+// Tells what the conditions of a type say about the copy of its values.
+enum CopyVerdict
+{
+    Told       // Its declarations are all known
+    Allows     // It can be copied, if what is still being decided holds
+    Denies     // It cannot be copied, but its declarations are not all known
+}
+
+// Applies a condition, and tells whether its outcome allows the copy of the type around.
+//
+// The outcome can depend on the condition itself, as for a list whose elements hold lists of the same type: it
+// is copyable when nothing else prevents it. What was found with such a guess, for another condition than
+// the outermost one, is not kept.
+private func applyCondition(program: *Program, index: u64)->CopyVerdict
+{
+    let item = program.postponed[index]
+    if item.state == .Done
+    {
+        return .Told
+    }
+
+    if item.state == .Running
+    {
+        for place, i in program.conditions where place == item.parent
+        {
+            program.assumed = Math.min(program.assumed, i)
+            break
+        }
+
+        return .Allows
+    }
+
+    let outer   = enterDeclaration(program, item.parent)
+    let assumed = program.assumed
+    let isBusy  = program.infos.isBusy
+    let place   = program.conditions.count
+    defer leaveDeclaration(program, outer)
+    program.assumed      = Swag.U64.Max
+    program.infos.isBusy = false
+    program.postponed[index].state = .Running
+    program.conditions.add(item.parent)
+    let branch = chooseBranch(program, item)
+    program.conditions.removeBack()
+    program.infos.isBusy = isBusy
+    if program.assumed < place
+    {
+        program.postponed[index].state = .Waiting
+        program.assumed = Math.min(program.assumed, assumed)
+        return declaresCopy(program, item.unit, branch) ? .Allows : .Denies
+    }
+
+    program.assumed = assumed
+    program.postponed[index].state = .Done
+    if branch != 0
+    {
+        collect(program, item.unit, item.parent, branch, item.before, item.traits)
+    }
+
+    return .Told
+}
+
+// Returns whether the declarations that a condition selects hold the function that copies a value.
+private func declaresCopy(program: *Program, unit: u32, branch: NodeId)->bool
+{
+    let tree = program.treeOf(unit)
+    var nodes: Array!{u32}
+    nodes.add(branch)
+    while not nodes.isEmpty()
+    {
+        let node = nodes.popBack()
+        if tree.kindOf(node) == .FunctionDecl
+        {
+            if program.tokenText(unit, tree.child(node, Slot.FunctionDecl.Name)) == "opPostCopy"
+            {
+                return true
+            }
+        }
+        else if node != 0
+        {
+            tree.children(node, ref nodes)
+        }
+    }
+
+    return false
+}
+
+// Declares what a condition tells a struct to hold, and tells what cannot be known yet.
 //
 // A condition can ask whether the struct that holds this one can be copied, before its fields are all known.
-func applyConditions(program: *Program, owner: SymbolId)->bool
+func applyConditions(program: *Program, owner: SymbolId)->CopyVerdict
 {
-    var isOpen = false
+    var result = CopyVerdict.Told
     var i      = 0_u64
     while i < program.postponed.count
     {
         let item = program.postponed[i]
         if item.parent == owner and item.state != .Done and isCondition(program, item)
         {
-            if item.state == .Running or program.openStructs != 0
-            {
-                isOpen = true
-            }
-            else
-            {
-                applyPostponed(program, i)
-            }
+            let told = program.openStructs != 0 ? CopyVerdict.Allows : applyCondition(program, i)
+            result = told == .Told or result == .Allows ? result : told
         }
 
         i += 1
     }
 
-    return isOpen
+    return result
 }
 
 private func isCondition(program: *Program, item: Postponed)->bool
@@ -411,7 +504,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         program.postponed.add({unit, parent, node, before, traits})
 
     case .UsingDecl:
-        program.waitingUsings.add({unit, parent, node})
+        program.waitingUsings.add({unit, parent, node, traits.isPrivate})
 
     case .InterfaceDecl:
         collectInterface(program, item, before, traits)
@@ -767,6 +860,9 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
     case .CompilerFuncInit:
         kind = .Init
 
+    case .CompilerFuncPreMain:
+        kind = .PreMain
+
     case .CompilerFuncDrop:
         kind = .Drop
 
@@ -853,13 +949,24 @@ private func applyStatement(program: *Program, item: Postponed)
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
         checkCompilerDiagnostic(ref body, item.node)
-        return
     }
+    else
+    {
+        collect(program, item.unit, item.parent, item.node, item.before, item.traits)
+    }
+}
 
+// Returns what a top-level `#static if` or `#static switch` selects, or zero.
+private func chooseBranch(program: *Program, item: Postponed)->NodeId
+{
+    let tree = program.treeOf(item.unit)
+    var body = Body.forConstants(program, item.unit, item.parent)
+    body.checks   = item.traits.attributes.checks
+    body.warnings = item.traits.attributes.warnings
     if tree.kindOf(item.node) == .File
     {
         applyFile(ref body, item)
-        return
+        return 0
     }
 
     var branch = item.node
@@ -875,10 +982,7 @@ private func applyStatement(program: *Program, item: Postponed)
         branch = tree.child(branch, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
     }
 
-    if branch != 0
-    {
-        collect(program, item.unit, item.parent, branch, item.before, item.traits)
-    }
+    return branch
 }
 
 // Collects the declarations of a source that starts with conditions, when they are all true.
@@ -896,6 +1000,7 @@ private func applyFile(body: *Body, item: Postponed)
         }
     }
 
+    collectUsings(body.program, item.unit, item.parent, item.node, item.traits)
     let children = tree.childList(item.node, Slot.File.Children)
     collectAll(body.program, item.unit, item.parent, children, 0, item.traits)
 }
@@ -1241,10 +1346,17 @@ private func layoutStruct(program: *Program, index: u32)
 
     if kind != .StructDecl and tag == Native.Invalid
     {
-        // Nothing tells which field it holds, so none can end with it.
+        // One field can end with it. Nothing tells which of several to end.
+        var owners: u32
         for ref field in fields where field.type != Native.Invalid and lifetimeOf(program, field.type) != .Zero
         {
-            program.reportToken(symbol.unit, .SemaErrNotSupported, field.token, {"what", "a union whose fields have a lifetime"})
+            owners += 1
+            if owners == 1
+            {
+                continue
+            }
+
+            program.reportToken(symbol.unit, .SemaErrNotSupported, field.token, {"what", "a union with several fields that have a lifetime"})
             program.types.structs[index].state = .Failed
             return
         }
@@ -1441,7 +1553,7 @@ private func buildDefault(body: *Body, index: u32)
     {
         let field         = deref ref program.types.fields[i]
         let kind          = program.types.kindOf(field.type)
-        let hasOwnDefault = kind == .Struct and program.types.structOf(field.type).defaultValue != NoValue
+        let hasOwnDefault = (kind == .Struct or kind == .Record) and holdsDefaults(body, field.type)
         isZero = isZero and field.init == 0 and not hasOwnDefault and kind != .Array
     }
 
@@ -1503,6 +1615,42 @@ func defaultOf(body: *Body, type: TypeId, token: TokenId)->Operand
     return body.loadData(type, offset)
 }
 
+// Returns where the module data holds the default value of a struct, or `NoValue` when it is all zeros.
+//
+// Nothing declares an unnamed struct, so its default value is made when one is first needed.
+func defaultOf(body: *Body, type: TypeId)->u32
+{
+    let program = body.program
+    let layout  = deref program.types.structOf(type)
+    if layout.defaultValue != NoValue or program.types.kindOf(type) != .Record
+    {
+        return layout.defaultValue
+    }
+
+    var isZero = true
+    for i in layout.fieldCount
+    {
+        isZero = isZero and not holdsDefaults(body, program.types.fields[layout.firstField + i].type)
+    }
+
+    if isZero
+    {
+        return NoValue
+    }
+
+    let record = deref program.types.get(type)
+    let offset = program.addData(record.size, record.align)
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        writeDefault(body, field.type, offset + field.offset, NoToken)
+    }
+
+    let result = offset < NoValue ? cast(u32, offset) : NoValue
+    program.types.structs[program.types.structIndex(type)].defaultValue = result
+    return result
+}
+
 // Writes the default value of a type in zeroed module data.
 //
 // `token` is the declaration to report when the type has none, or `NoToken` to accept zeros.
@@ -1517,7 +1665,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
 
     if record.kind == .Struct or record.kind == .Record
     {
-        let source = program.types.structOf(type).defaultValue
+        let source = defaultOf(body, type)
         if source != NoValue
         {
             program.copyData(offset, source, record.size)

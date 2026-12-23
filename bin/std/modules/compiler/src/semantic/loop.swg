@@ -90,6 +90,12 @@ func lowerForStyle(body: *Body, node: NodeId)
     closeScope(body, mark)
 }
 
+// Reports a loop that names more than an element and its position.
+private func rejectNames(body: *Body, names: [..] const u32, node: NodeId)
+{
+    body.program.reportName(body.unit, .SemaErrForeachTooManyNames, names[2], node, {"value", Format.toString("%", names.count)})
+}
+
 func lowerFor(body: *Body, node: NodeId)
 {
     let tree  = body.tree()
@@ -101,9 +107,11 @@ func lowerFor(body: *Body, node: NodeId)
         return
     }
 
-    if names.count > 2
+    // Only a struct that defines the loop can give more.
+    let isMany = names.count > 2
+    if isMany and tree.kindOf(what) == .RangeExpr
     {
-        body.report(.SemaErrForeachTooManyNames, node, {"value", Format.toString("%", names.count)})
+        rejectNames(body, names, node)
         return
     }
 
@@ -127,6 +135,12 @@ func lowerFor(body: *Body, node: NodeId)
 
     if value.kind == .Type and body.kindOf(value.type) == .Enum
     {
+        if isMany
+        {
+            rejectNames(body, names, node)
+            return
+        }
+
         lowerElements(body, node, names, enumValues(body, value.type))
         return
     }
@@ -139,6 +153,12 @@ func lowerFor(body: *Body, node: NodeId)
 
     if visitSpecial(body, node, value)
     {
+        return
+    }
+
+    if isMany
+    {
+        rejectNames(body, names, node)
         return
     }
 

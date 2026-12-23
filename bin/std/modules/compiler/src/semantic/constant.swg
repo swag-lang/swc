@@ -232,7 +232,7 @@ func parseInteger(text: string, result: *u64)->bool
     var base  = 10_u64
     var value = 0_u64
     var start = 0_u64
-    if text.count > 2 and text[0] == '0' and (text[1] | 0x20 == 'x' or text[1] | 0x20 == 'b')
+    if isBased(text)
     {
         base  = text[1] | 0x20 == 'x' ? 16 : 2
         start = 2
@@ -252,6 +252,12 @@ func parseInteger(text: string, result: *u64)->bool
 
     deref result = value
     return true
+}
+
+// Returns whether an integer literal states its base.
+func isBased(text: string)->bool
+{
+    return text.count > 2 and text[0] == '0' and (text[1] | 0x20 == 'x' or text[1] | 0x20 == 'b')
 }
 
 // Reads a float literal with its `_` separators, and tells whether it is finite.

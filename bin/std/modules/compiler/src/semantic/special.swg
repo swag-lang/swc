@@ -520,7 +520,7 @@ func trySpecial(body: *Body, site: *CallSite, name: string)->Operand
 // Operators
 
 // Returns the member of `Swag.Operator` for an operator.
-private func operatorNumber(program: *Program, operator: TokenKind, isAssigned = false)->Operand
+func operatorNumber(program: *Program, operator: TokenKind, isAssigned = false)->Operand
 {
     var number = 0_u64
     switch operator
@@ -561,6 +561,15 @@ func applySpecialUnary(body: *Body, operator: TokenKind, value: Operand, node: N
     var site   = openSpecial(value, node, operatorMember(body.program, number))
     let choice = chooseSpecial(body, ref site, "opUnary")
     return callSpecial(body, ref site, "opUnary", choice)
+}
+
+// Applies the binary operator of a struct to a literal without a type.
+func applyToLiteral(body: *Body, left, operator: Operand, node, literal: NodeId)->Operand
+{
+    var site = openSpecial(left, node, operator)
+    site.arguments.add(CallArgument{node: literal})
+    let choice = chooseSpecial(body, ref site, "opBinary")
+    return callSpecial(body, ref site, "opBinary", choice)
 }
 
 // Applies a binary operator that one of the operands defines, or returns `Nothing`.
@@ -840,6 +849,15 @@ func findCast(program: *Program, value: Operand, target: TypeId, context: CastCo
             continue
         }
 
+        // Only an explicit cast leaves a strict alias.
+        let isOther = program.types.plainOf(info.returnType) != program.types.withoutFlags(info.returnType, .Maybe)
+        if context.role != .Explicit and
+           isOther and
+           program.types.withoutFlags(info.returnType, .Maybe) != program.types.withoutFlags(target, .Maybe)
+        {
+            continue
+        }
+
         // One that can write its value is only for a variable, for which it is better.
         if program.types.get(program.params[info.firstParam].type).flags & .Const
         {
@@ -924,7 +942,14 @@ private func ownSuffixOf(body: *Body, node: NodeId)->NodeId
     }
 
     let suffix = suffixName(tree, item)
-    return tree.kindOf(suffix) == .Identifier and findSymbol(body, body.nameOf(suffix)) == 0 ? item : 0
+    if tree.kindOf(suffix) != .Identifier
+    {
+        return 0
+    }
+
+    // A function can have the name of a unit, which never names a type.
+    let found = findSymbol(body, body.nameOf(suffix))
+    return found == 0 or body.program.symbols[found].kind == .Function ? item : 0
 }
 
 private func suffixName(tree: *const SyntaxTree, node: NodeId)->NodeId
@@ -997,6 +1022,18 @@ func literalStruct(body: *Body, type: TypeId, node: NodeId)->Operand
 // ------------------------------------------------------------------------------------------------
 // Elements
 
+// Gives a struct in a `let` the functions that write through it, as `swc` does for its elements.
+private func asWritable(value: Operand)->Operand
+{
+    var result = value
+    if isHeldByLet(value)
+    {
+        result.flags |= .Mutable
+    }
+
+    return result
+}
+
 // Returns an element of a struct that defines it, or `Nothing` when it has no function for that.
 //
 // `isPlace` asks for the element itself rather than for its value.
@@ -1012,7 +1049,23 @@ func indexSpecial(body: *Body, value: Operand, indices: [..] const u32, node: No
     for i in 2
     {
         let name   = isPlace == (i == 0) ? "opIndexPtr" : "opIndex"
-        let choice = chooseSpecial(body, ref site, name)
+        var choice = chooseSpecial(body, ref site, name)
+        if isPlace and choice.function != NoValue and name == "opIndexPtr" and isHeldByLet(value)
+        {
+            let program  = body.program
+            let receiver = program.types.get(program.params[program.function(choice.function).firstParam].type)
+            if not (receiver.flags & .Const) and hasSpecial(body, value, "opIndex")
+            {
+                // A value that is only read rather goes to the function that gives a copy.
+                isKnown = true
+                continue
+            }
+
+            // Several of them can tell the place.
+            site.arguments[0].value = asWritable(value)
+            choice                  = chooseSpecial(body, ref site, name)
+        }
+
         isKnown = isKnown or choice.hasAny
         if choice.isWrong
         {
@@ -1025,7 +1078,6 @@ func indexSpecial(body: *Body, value: Operand, indices: [..] const u32, node: No
             return result.isError() or name == "opIndex" ? result : pointedBy(body, result, node)
         }
 
-        site.arguments[0].value = value
     }
 
     if not isKnown
@@ -1161,7 +1213,7 @@ func sliceSpecial(body: *Body, value: Operand, range, node: NodeId)->Operand
                : Operand.value(Native.U64, builder.compute(.Sub, .I64, body.scalar(last), builder.constant(.I64, 1)))
     }
 
-    var site = openSpecial(value, node)
+    var site = openSpecial(asWritable(value), node)
     site.arguments.add(CallArgument{node: range, value: first, isEvaluated: true})
     site.arguments.add(CallArgument{node: range, value: last, isEvaluated: true})
     return callSpecial(body, ref site, "opSlice", chooseSpecial(body, ref site, "opSlice"))
@@ -1195,7 +1247,14 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
 
     let tree  = body.tree()
     let byRef = tree.node(node).flags & NodeFlag.LoopByAddress != 0
-    var site  = openSpecial(value, node, Operand.boolean(byRef))
+    var given = value
+    if value.flags & .Temporary
+    {
+        // The loop is the only one that has it.
+        given.flags |= .Mutable
+    }
+
+    var site = openSpecial(given, node, Operand.boolean(byRef))
     startExpansions(body)
     body.codes.add(CodeValue{
         node: tree.slot(node, 3),

@@ -44,6 +44,14 @@ struct InterpreterOptions
     public trustsAddresses: bool     // Lets the program access any address, as compiled code does
 }
 
+// Gives [[Compiler.Interpreter.load]] only the parts of the module data that the program can reach.
+internal struct InterpreterData
+{
+    bytes: [..] const u8             // The whole data. What follows them is zero
+    size:  u64     // Number of bytes that the program has
+    parts: [..] const IrVariable     // The bytes to copy. The others have no given value
+}
+
 // Holds one call to a host function bound with [[Compiler.Interpreter.bindHost]].
 struct InterpreterHostCall
 {
@@ -204,15 +212,22 @@ impl Interpreter
     // run, and is then empty.
     mtd load(module: *const IrModule, options: InterpreterOptions = {})->IrVerification
     {
+        let whole = [IrVariable{0, module.data.count}]
+        return .loadParts(module, {module.data.toSlice(), module.data.count, whole}, options)
+    }
+
+    // Loads a module whose data is given in parts, and not in the module.
+    internal mtd loadParts(module: *const IrModule, data: InterpreterData, options: InterpreterOptions = {})->IrVerification
+    {
         .release()
-        var check = verifyModule(module)
+        var check = verifyParts(module, data.size)
         if not check.isValid()
         {
             return check
         }
 
         .options = options
-        .allocate(module)
+        .allocate(module, data)
 
         // A call that is refused something goes on after the first instruction, which ends it.
         .code.add(ByteInst{op: .Move})
@@ -260,7 +275,7 @@ impl Interpreter
         }
 
         .relocate(module)
-        if module.interpreted != 0 and module.interpreted <= module.data.count
+        if module.interpreted != 0 and module.interpreted <= data.size
         {
             (unwrap .memory)[.dataStart + module.interpreted - 1] = 1
         }
@@ -398,10 +413,10 @@ private impl Interpreter
 {
     mtd const addressAt(offset: u64)->u64 => cast(u64, .memory) + offset
 
-    mtd allocate(module: *const IrModule)
+    mtd allocate(module: *const IrModule, data: InterpreterData)
     {
         .dataStart  = Memory.align(module.functions.count * FunctionTokenSize, 64)
-        .dataSize   = module.data.count
+        .dataSize   = data.size
         .stackTop   = Memory.align(.dataStart + .dataSize, 16)
         .memorySize = .stackTop + Memory.align(.options.stackSize, 16)
 
@@ -409,8 +424,14 @@ private impl Interpreter
         .memory    = memory
         .registers = cast([*] u64, Memory.alloc(.options.registerCount * 8, alignment: 16))
         .frames    = cast([*] Frame, Memory.alloc(.options.maxDepth * #sizeof(Frame), alignment: 16))
-        Memory.clear(memory, .stackTop)
-        Memory.copy(memory + .dataStart, module.data.storage(), .dataSize)
+        Memory.clear(memory, .dataStart)
+        for ref part in data.parts
+        {
+            let target = memory + .dataStart + part.offset
+            let count  = part.offset < data.bytes.count ? Math.min(part.size, data.bytes.count - part.offset) : 0_u64
+            Memory.copy(target, data.bytes.buffer + part.offset, count)
+            Memory.clear(target + count, part.size - count)
+        }
     }
 
     mtd relocate(module: *const IrModule)

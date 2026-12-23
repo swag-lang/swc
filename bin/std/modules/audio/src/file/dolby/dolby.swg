@@ -67,8 +67,6 @@ private func matchesFileHeader(bytes: [..] const u8,
            next.speakerMask == first.speakerMask
 }
 
-private func isEnhancedFrame(header: [..] const u8)->bool => header[5] >> 3 > 10
-
 // Returns whether a frame belongs to a dependent substream or to another program than the first.
 private func isSideFrame(header: [..] const u8)->bool => header[0] == 0x0B and
                                                          header[1] == 0x77 and

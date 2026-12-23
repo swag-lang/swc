@@ -990,6 +990,9 @@ internal struct FrameInfo
     frames:      u32     // Sample frames the frame decodes to.
 }
 
+// Returns whether a frame is one of E-AC-3. Its version is at the same place in both formats, and `header` needs six bytes.
+internal func isEnhancedFrame(header: [..] const u8)->bool => header[5] >> 3 > 10
+
 // The channels each `acmod` names, before the low frequency effects channel is counted.
 internal const AcmodChannels: [8] u32 = [2, 1, 2, 3, 3, 4, 4, 5]
 

@@ -69,6 +69,12 @@ private func addSamplerLoops(result: *SoundMarkers, chunk: [..] const u8) fail
 // Reads the texts and lengths that a list gives to the points of the cue chunk.
 private func addAssociatedData(result: *SoundMarkers, list: [..] const u8) fail
 {
+    var points: HashTable!{u32, u64}     // Index in `markers` of each identifier.
+    for marker, index in result.markers
+    {
+        points.add(marker.id, index, updateValue: false)
+    }
+
     var offset = 4_u64
     while list.count - offset >= #sizeof(ChunkHeader)
     {
@@ -86,9 +92,9 @@ private func addAssociatedData(result: *SoundMarkers, list: [..] const u8) fail
             continue
         }
 
-        let id = Math.readLittleEndian!{u32}(content, 0)
-        for ref marker in result.markers where marker.id == id
+        if let entry = points.tryFind(Math.readLittleEndian!{u32}(content, 0))
         {
+            let marker = ref result.markers[entry.value]
             switch header.chunkID
             {
             case .SND_WAV_FOURCC_labl:

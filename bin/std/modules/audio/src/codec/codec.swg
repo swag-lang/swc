@@ -225,7 +225,13 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
     case .Eac3:
 
         // A substream other than the first independent one adds channels or another programme to
-        // the frame before it. The first one alone is a complete sound, clause E.2.8.2.
+        // the frame before it. The first one alone is a complete sound, clause E.2.8.2. It can be a frame of AC-3,
+        // which players without the other channels read.
+        if bytes.count >= 6 and not Dolby.isEnhancedFrame(bytes)
+        {
+            return try elementaryFrame(.Ac3, bytes)
+        }
+
         let frame  = try Dolby.eac3FrameInfo(bytes)
         let isMain = (bytes[2] & 0x38) == 0 and (bytes[2] >> 6) != 1
         return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask, (bytes[2] >> 6) == 1}

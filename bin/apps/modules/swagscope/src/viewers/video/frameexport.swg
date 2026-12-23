@@ -62,11 +62,9 @@ impl Panel
 
         .frameExporting  = true
         .frameExportPath = path
-        let width  = .video.displayWidth()
-        let height = .video.displayHeight()
-        .frameExport.submit(func|view = me, index, width, height|()->Image fail
+        .frameExport.submit(func|view = me, index|()->Image fail
         {
-            let image = try decodeShownFrame(view.openFileName, index, width, height)
+            let image = try decodeShownFrame(view.openFileName, index)
             let path  = view.frameExportPath.toString()
             if not path.count
             {

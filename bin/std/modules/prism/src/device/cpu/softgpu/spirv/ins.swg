@@ -182,12 +182,19 @@ enum Ins: u32
     // `[op, d, s, n, kind]`.
     Deriv
 
+    // Instructions of a whole workgroup, see mesh.swg: `[op, x, y, z, payload]`, `[op, vertices, primitives]`.
+    MeshTasks
+    MeshOutputs
+
     // An image instruction, see imageops.swg.
     Img
 
     // 64-bit integers, see int64.swg: `[op, sub, d, a, b, lanes, bStride]` and `[op, kind, d, p, a, b]`.
     Int64
     Atomic64
+
+    // An instruction on a ray query, see rayquery.swg.
+    RayQuery
 
     // Only in a checked program, see checks.swg. A check covers the instruction that follows it.
     // `[op, site]`, `[op, site, index, count]`.
@@ -196,4 +203,21 @@ enum Ins: u32
 
     // `[op, first, words]`: a variable of a function starts without a value.
     Unset
+
+    // 8, 16 and 64-bit types, see typed.swg: `[op, length, family, ...]`.
+    Typed
+
+    // A subgroup operation, see subgroups.swg. The lanes of its subgroup execute it together.
+    Subgroup
+
+    // `[op, d]`: whether the lane is a helper, see helper.swg.
+    IsHelper
+
+    // `[op, d, image, coord, coordWords, sample, type]`: a pointer to a texel, see texelpointer.swg.
+    TexelPtr
+
+    // Pointers by device address, see physical.swg.
+    Resolve     // `[op, d, address, alignment]`: the pointer to the bytes at an address.
+    AddrAdd     // `[op, d, address, bytes]`
+    AddrMad     // `[op, d, address, index, stride]`
 }

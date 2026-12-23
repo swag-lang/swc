@@ -398,6 +398,26 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     Swag.require(track.presentationAt(62.5).text == "Last line.")
 }
 
+// WebVTT cues are the same from WebM, which stores their name and settings in front of the text, and
+// from Matroska, which stores them beside it.
+#test
+{
+    for name in ["ffmpeg-vp8-webvtt.webm", "generated-vp8-webvtt.mkv"]
+    {
+        var reader = expect Reader.open(videoFixturePath(name))
+        waitForMatroskaSubtitles(ref reader, 1)
+        let track = unwrap reader.subtitleTrack(0)
+        Swag.require(track.sourceFormat() == .WebVtt and track.cueCount() == 3, name)
+        Swag.require(track.cueContent(0) == "Hello & you" and track.cueVoice(0, 0) == "Ann", name)
+        Swag.require(track.cueIdentifier(0) == "intro", name)
+        Swag.require(track.cueTimingSettings(0) == "line:10% align:start", name)
+        Swag.require(track.cueContent(1) == "Second" and not track.cueIdentifier(1).count, name)
+        Swag.require(track.cueContent(2) == "Last line\nof two" and track.cueIdentifier(2) == "third", name)
+        Swag.require(Math.abs(track.cueStartTime(0) - 0.2) < 1e-6 and Math.abs(track.cueEndTime(0) - 0.8) < 1e-6, name)
+        Swag.require(track.presentationAt(1.45).text == "Second\nLast line\nof two", name)
+    }
+}
+
 // Matroska maps every native multichannel packet codec to std/audio without copying payloads.
 // The packet duration comes from the codec framing: AAC has 1,024 samples, both Dolby fixtures
 // carry six-block sync frames with 1,536, and a FLAC frame states its own block size, 4,608 here.

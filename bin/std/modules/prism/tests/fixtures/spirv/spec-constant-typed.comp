@@ -1,0 +1,28 @@
+#version 450
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+
+// Constants of 8, 16 and 64 bits computed from specialization constants.
+layout(constant_id = 0) const int16_t  S = int16_t(-300);
+layout(constant_id = 1) const uint8_t  B = uint8_t(250);
+layout(constant_id = 2) const int64_t  L = 5000000000L;
+layout(constant_id = 3) const int      I = 40000;
+layout(local_size_x = 1) in;
+layout(set = 0, binding = 0, std430) buffer Out { int o[]; };
+const int      FromShort = int(S) * 3;
+const int16_t  Product   = S * int16_t(200);
+const uint8_t  Sum       = B + uint8_t(10);
+const bool     Less      = S < int16_t(0);
+const int16_t  Narrowed  = int16_t(I);
+const int64_t  Half      = L / 2L;
+const int      High      = int(L >> 32);
+
+void main()
+{
+    o[0] = FromShort;
+    o[1] = int(Product);
+    o[2] = int(Sum);
+    o[3] = int(Less);
+    o[4] = int(Narrowed);
+    o[5] = int(Half);
+    o[6] = High;
+}

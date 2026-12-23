@@ -1,0 +1,22 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+// Undefined operations on 16-bit floats, each chosen by a push constant.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+layout(push_constant) uniform Push { uint which; float x; } push;
+void main()
+{
+    float16_t x = float16_t(push.x), unset;
+    if (push.x == 77.0) unset = 1.0hf;
+    uint v = 0u;
+    switch (push.which)
+    {
+    case 0u: v = uint(float16BitsToUint16(sqrt(x))); break;
+    case 1u: v = uint(int16_t(x)); break;
+    case 2u: v = uint(float16BitsToUint16(unset + x)); break;
+    case 3u: v = uint(float16BitsToUint16(clamp(x, 1.0hf, float16_t(0.0)))); break;
+    case 4u: if (unset > x) v = 1u; break;
+    case 5u: v = uint(int8_t(x)); break;
+    }
+    outb.r[0] = v;
+}

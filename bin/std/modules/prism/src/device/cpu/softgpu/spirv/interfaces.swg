@@ -56,8 +56,9 @@ struct FragmentQuad
 {
     public
     {
-        inputs:  [4] FragmentInputs      // Inputs of each lane.
-        outputs: [4] FragmentOutputs     // Results of each lane, written by the run.
+        inputs:       [4] FragmentInputs      // Inputs of each lane.
+        outputs:      [4] FragmentOutputs     // Results of each lane, written by the run.
+        interpolator: maybe IInterpolator     // Answers the `InterpolateAt` instructions. Without one, they read the input of the lane as it is.
     }
 }
 

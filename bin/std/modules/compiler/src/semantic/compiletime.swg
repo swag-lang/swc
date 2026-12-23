@@ -29,6 +29,45 @@ private struct Image
     hasHosts: bool            // The functions use those of the host
 }
 
+// Stands for the variables around a constant expression, whose code never runs once it uses one of them.
+private struct StandIn
+{
+    address:   IrValue = NoValue     // Address of a slot as large as the largest of those in memory
+    registers: [7] IrValue           // Register of each machine type plus one, or zero
+}
+
+private impl StandIn
+{
+    // Returns what a variable whose value is `value` is replaced by.
+    mtd valueFor(body: *Body, value: Operand)->Operand
+    {
+        let builder = ref body.builder
+        if value.kind == .Place
+        {
+            let size = cast(u32, Math.max(body.sizeOf(value.type), 1))
+            if .address == NoValue
+            {
+                .address = builder.addSlot(size, 16)
+            }
+
+            let slot = ref builder.target.slots[0]
+            slot.size = Math.max(slot.size, size)
+            return Operand.place(value.type, .address)
+        }
+
+        let isPair = body.isPair(value.type)
+        let type   = isPair ? IrType.I64 : body.irType(value.type)
+        let known  = ref .registers[cast(u8, type)]
+        if deref known == 0
+        {
+            deref known = builder.newValue(type) + 1
+        }
+
+        let register = deref known - 1
+        return Operand.value(value.type, register, isPair ? register : NoValue)
+    }
+}
+
 // Reads the result of an evaluation from the memory of the interpreter.
 private struct ResultReader
 {
@@ -91,24 +130,22 @@ func openConstant(outer: *Body)->Body
     body.codes        = outer.codes
     body.sites        = outer.sites
     body.readsGlobals = outer.readsGlobals
-    for ref known in outer.locals
+    body.locals.reserve(outer.locals.count + 4)
+    body.locals.add(outer.locals.toSlice())
+    var stand: StandIn
+    for ref local in body.locals
     {
-        var copy = deref known
-        copy.isUsed = false
-        if known.known.isKnown()
+        local.isUsed = false
+        if local.known.isKnown()
         {
-            copy.value = known.known
+            local.value = local.known
         }
-        else if known.value.isValue() and not known.value.isKnown()
+        else if local.value.isValue() and not local.value.isKnown()
         {
-            let flags = known.value.flags
-            copy.value = known.value.kind == .Place
-                         ? body.addStorage(known.value.type)
-                         : newRegister(ref body, known.value.type)
-            copy.value.flags = flags
+            let flags = local.value.flags
+            local.value       = stand.valueFor(ref body, local.value)
+            local.value.flags = flags
         }
-
-        body.locals.add(copy)
     }
 
     body.outerCount = body.locals.count

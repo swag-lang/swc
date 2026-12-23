@@ -710,6 +710,18 @@ private impl TableWriter
 // of the table on.
 func tableHtml(table: *const Table, source: string, limit: u64)->String fail
 {
+    // Tags that close in the wrong order can leave a cell outside the projection.
+    var valid = table.startAt <= source.count
+    for ref cell in table.cells
+    {
+        valid = valid and cell.start <= cell.end and cell.end <= source.count
+    }
+
+    if not valid
+    {
+        fail Errors.InvalidFormatError{texts().err_Invalid}
+    }
+
     var writer = TableWriter{table: table, source: source}
     try writer.write(limit)
     return #move writer.html

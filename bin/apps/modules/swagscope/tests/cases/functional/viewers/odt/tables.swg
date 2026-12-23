@@ -216,6 +216,36 @@ private const EdgeStyles = """
     Swag.require(Utf8.contains(cellMarkup(html, "two"), "border-left:1px"), html)
 }
 
+// Table tags that close in the wrong order leave an invalid document.
+#test
+{
+    const Open = """<text:p>Before the table</text:p><table:table><table:table-row><table:table-cell><text:p>a</text:p>"""
+    for ending in ["""<draw:frame><draw:text-box></table:table></draw:text-box></draw:frame></table:table-cell></table:table-row>""",
+                   """<draw:frame><draw:text-box></table:table-cell></table:table-row></table:table></draw:text-box></draw:frame>""",
+                   """</table:table></table:table-cell></table:table-row>""",
+                   """</table:table-row></table:table-cell></table:table>""",
+                   """<table:table></table:table-cell></table:table-row></table:table>"""]
+    {
+        var source: String = Open
+        source += ending
+        let path = odtTestPackage(source.toString())
+        defer discard catch File.delete(path)
+        var error: Swag.Error
+        discard catch Odt.Document.load(path) into error
+        Swag.require(error.value() is Errors.InvalidFormatError, ending)
+    }
+
+    // A cell needs a row, and a row needs a table.
+    for body in ["<table:table><table:table-cell/></table:table>", "<table:table-row></table:table-row>"]
+    {
+        let path = odtTestPackage(body)
+        defer discard catch File.delete(path)
+        var error: Swag.Error
+        discard catch Odt.Document.load(path) into error
+        Swag.require(error.value() is Errors.InvalidFormatError, body)
+    }
+}
+
 // Vertical alignment, turned text, nested tables, and the backgrounds of rows and columns, as Writer 24.2 saved them.
 #test
 {

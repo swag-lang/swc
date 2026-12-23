@@ -190,24 +190,11 @@ namespace
                 vecLoad = ops[2].opBits == MicroOpBits::B128;
                 break;
             case MicroInstrOpcode::VecUnaryRegMem:
-                // Widening reads eight bytes; other packed unary operations read sixteen.
+                // Widening reads the lanes it extends; other packed unary operations read the full width.
                 baseReg = ops[1].reg;
-                size    = K_MICRO_128_BIT_BYTES;
-                switch (ops[4].microOp)
-                {
-                    case MicroOp::VecWidenLoU8:
-                    case MicroOp::VecWidenLoU16:
-                    case MicroOp::VecWidenLoU32:
-                    case MicroOp::VecWidenLoS8:
-                    case MicroOp::VecWidenLoS16:
-                    case MicroOp::VecWidenLoS32:
-                        size = 8;
-                        break;
-                    default:
-                        break;
-                }
-                offset = ops[3].valueU64;
-                isRead = true;
+                size    = getNumBytes(ops[2].opBits) / std::max(vecWidenFactor(ops[4].microOp), 1u);
+                offset  = ops[3].valueU64;
+                isRead  = true;
                 break;
             case MicroInstrOpcode::LoadMemReg:
                 baseReg = ops[0].reg;

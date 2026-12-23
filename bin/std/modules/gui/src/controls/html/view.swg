@@ -1766,28 +1766,8 @@ internal impl HtmlView
     // itself, for a web address, for in-memory content, and for a path outside the resource root.
     public mtd const localLinkFile(url: string)->String
     {
-        if .images.basePath.isEmpty() or
-           Utf8.contains(url, "://") or
-           Utf8.startsWith(url, "//") or
-           Utf8.startsWith(url, "data:")
-        {
-            return {}
-        }
-
-        let path = url[0 until Math.min(url.count, Utf8.indexOf(url, '#'_rune))]
-        if not path.count
-        {
-            return {}
-        }
-
-        var fileName = htmlLocalResourceFile(.images.basePath.toString(), path, .localResourceRoot.toString())
-        if fileName.isEmpty()
-        {
-            return {}
-        }
-
-        Path.normalize(ref fileName)
-        return Directory.exists(fileName.toString()) ? Path.combine(fileName, "index.html") : fileName
+        let fileName = htmlLocalLinkPath(.images.basePath.toString(), url, .localResourceRoot.toString())
+        return not fileName.isEmpty() and Directory.exists(fileName.toString()) ? Path.combine(fileName, "index.html") : fileName
     }
 
     // Follows a fragment or a link to a local page, as activating it in the page does.

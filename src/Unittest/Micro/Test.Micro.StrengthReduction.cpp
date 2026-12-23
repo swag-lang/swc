@@ -802,19 +802,33 @@ SWC_TEST_BEGIN(StrengthReduction_UnsignedModuloMagic)
 }
 SWC_TEST_END()
 
-// A negative signed divisor keeps the hardware divide.
-SWC_TEST_BEGIN(StrengthReduction_SignedDivideNegativeConstantUnchanged)
+// A negative signed divisor divides by its magnitude, and negates the quotient. The divisor -1
+// traps on the lowest dividend, and the lowest divisor has no magnitude: both keep the hardware
+// divide.
+SWC_TEST_BEGIN(StrengthReduction_SignedDivideNegativeConstant)
 {
     constexpr MicroReg v1 = MicroReg::virtualIntReg(1);
-    MicroBuilder       builder(ctx);
 
-    builder.emitOpBinaryRegImm(v1, ApInt(static_cast<uint64_t>(-3), 64), MicroOp::DivideSigned, MicroOpBits::B64);
-    builder.emitRet();
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        const uint64_t lowest = uint64_t{1} << (getNumBits(bits) - 1);
+        for (const uint64_t divisor : {static_cast<uint64_t>(-3), static_cast<uint64_t>(-8), static_cast<uint64_t>(-2), static_cast<uint64_t>(-1), lowest})
+        {
+            for (const MicroOp operation : {MicroOp::DivideSigned, MicroOp::ModuloSigned})
+            {
+                MicroBuilder builder(ctx);
+                builder.emitOpBinaryRegImm(v1, ApInt(divisor & getBitsMask(bits), getNumBits(bits)), operation, bits);
+                builder.emitRet();
 
-    SWC_RESULT(Backend::Unittest::runMicroPass<MicroStrengthReductionPass>(builder));
+                SWC_RESULT(Backend::Unittest::runMicroPass<MicroStrengthReductionPass>(builder));
 
-    if (countBinaryRegImmOp(builder, MicroOp::DivideSigned) != 1)
-        return Result::Error;
+                const bool keeps   = divisor == static_cast<uint64_t>(-1) || divisor == lowest;
+                const bool negates = !keeps && operation == MicroOp::DivideSigned;
+                if (countBinaryRegImmOp(builder, operation) != (keeps ? 1u : 0u) || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpUnaryReg) != (negates ? 1u : 0u))
+                    return Result::Error;
+            }
+        }
+    }
 
     return Result::Continue;
 }

@@ -1,6 +1,6 @@
 //! Format: Descriptive tags of sound files.
-//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, and optional Broadcast Wave fields.
-//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC and MP4 comments, linked pictures, and writing tags.
+//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, Ogg FLAC comments, and optional Broadcast Wave fields.
+//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC pictures, MP4 comments, linked pictures, and writing tags.
 //! Role: This file reads descriptive tags, embedded pictures, and optional source fields.
 //
 #global public
@@ -15,7 +15,7 @@ enum SoundTagReadFlags
     Picture           // Reads embedded picture data.
     OggComments       // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
     BroadcastWave     // Reads the fixed descriptive broadcast extension fields of a RIFF WAVE file.
-    FlacComments      // Keeps the original text comments of a native FLAC stream.
+    FlacComments      // Keeps the original text comments of a FLAC stream, native or in Ogg.
 }
 
 // One original key and value from a Vorbis comment block or packet.
@@ -49,7 +49,7 @@ struct SoundTags
         oggComments:        Array!{SoundTagComment}
         skippedOggComments: u32     // Ogg comments omitted for invalid text or size limits.
 
-        // Native FLAC text comments in block order, including repeated field names. Requested
+        // FLAC text comments in block order, including repeated field names. Requested
         // with [[Audio.SoundTagReadFlags.FlacComments]]. The array owns its names and values.
         flacComments:        Array!{SoundTagComment}
         skippedFlacComments: u32     // FLAC comments omitted for invalid text or size limits.
@@ -95,7 +95,10 @@ impl SoundTags
                                  .disc.isEmpty() and
                                  .genre.isEmpty()
 
-    // Reads descriptive tags from MP3 ID3v2, native FLAC, Ogg Vorbis or Ogg Opus.
+    // Reads descriptive tags from MP3 ID3v2, native FLAC, Ogg Vorbis, Ogg Opus or Ogg FLAC.
+    //
+    // A chained Ogg file gives the tags of its first recording. [[Audio.SoundLink.readTags]] reads
+    // those of the others.
     //
     // With `withPicture`, reads the embedded picture too, favoring a declared front cover.
     // The returned value owns all of its text and picture data.

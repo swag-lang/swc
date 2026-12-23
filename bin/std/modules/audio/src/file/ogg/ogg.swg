@@ -1,6 +1,6 @@
 //! Format: Ogg transport of Vorbis, Opus, and FLAC sound.
-//! Supported: Page checksums, packets spanning pages, multiplexed streams, and indexed page runs.
-//! Not supported: Chained streams beyond the first link, Speex, Theora, and writing Ogg.
+//! Supported: Page checksums, packets spanning pages, multiplexed streams, indexed page runs, and chained links of one shape.
+//! Not supported: Chained links that change codec, sample rate, or channel count, Speex, Theora, and writing Ogg.
 //! Role: This file owns Ogg page syntax, file traversal, and the streamed packet sound it builds; the codecs assemble packets from the pages they are handed.
 //
 #global namespace Ogg
@@ -370,6 +370,45 @@ private impl Walker
         return false
     }
 
+    // Advances to the next page of the requested stream, or returns false at the first page of
+    // another link, which every stream of a chained file starts with.
+    mtd nextLinkPage(serial: u32, header: *PageHeader)->bool fail
+    {
+        while try .next(header)
+        {
+            if header.flags & FirstPage
+            {
+                return false
+            }
+
+            if header.serial == serial
+            {
+                return true
+            }
+
+            .offset += header.totalBytes()
+        }
+
+        return false
+    }
+
+    // Advances to the first page of the next link, or returns false when there is none.
+    mtd nextLink()->bool fail
+    {
+        var header: PageHeader
+        while try .next(ref header)
+        {
+            if header.flags & FirstPage
+            {
+                return true
+            }
+
+            .offset += header.totalBytes()
+        }
+
+        return false
+    }
+
     // Returns the body of the page at `.offset`, whose header was just read.
     //
     // The slice borrows the source's window and is valid until the walk moves on.
@@ -522,19 +561,22 @@ private impl HeaderPageOrder
     }
 }
 
-// Reads the second packet in the same logical stream that playback identifies as sound.
-// Both Vorbis and Opus carry their comments in that packet, before any sound data.
 func readTags(path: string, flags: SoundTagReadFlags)->SoundTags fail
+    => try readTags(try ByteSource.openFile(path, .ReadWrite | .Delete), flags)
+
+// Reads the tags from the header pages of one link.
+func readTags(config: [..] const u8, flags: SoundTagReadFlags)->SoundTags fail
+    => try readTags(ByteSource.openMemory(config), flags)
+
+// Reads the second packet in the same logical stream that playback identifies as sound.
+// Every codec carries its comments in that packet, before any sound data.
+private func readTags(source: #move ByteSource, flags: SoundTagReadFlags)->SoundTags fail
 {
     // Multiplexed pages also use this budget. Leave room for page headers and identification.
     var walker: Walker
-    walker.source    = try ByteSource.openFile(path, .ReadWrite | .Delete)
+    walker.source    = #move source
     walker.readLimit = 2 * TagSizeLimit
     let info = try findStream(ref walker)
-    if info.kind != .Vorbis and info.kind != .Opus
-    {
-        return SoundTags{}
-    }
 
     var order:  HeaderPageOrder
     var identificationDone = false
@@ -582,6 +624,19 @@ func readTags(path: string, flags: SoundTagReadFlags)->SoundTags fail
 
 private func readCommentPacket(packet: [..] const u8, kind: StreamKind, flags: SoundTagReadFlags)->SoundTags
 {
+    if kind == .Flac
+    {
+        var tags: SoundTags
+        if packet.count < 4 or
+           (packet[0] & 0x7F) != 4 or
+           not tags.decodeVorbisComment(packet[4 until], .Flac, flags)
+        {
+            return SoundTags{}
+        }
+
+        return tags
+    }
+
     let prefix = kind == .Vorbis ? "\x03vorbis" : "OpusTags"
     if packet.count < prefix.count or packet[until prefix.count] != cast([..] const u8, prefix)
     {
@@ -692,7 +747,8 @@ private struct RunEnd
 // A run ends on a page that completes at least one packet and whose successor starts a fresh
 // packet, so a codec handed one run never needs a byte from the run before it. The first run and
 // the last one are trimmed by the granule positions as the formats require. A stream that is cut
-// ends its last run with a packet that no page completes; the codecs leave it out.
+// ends its last run with a packet that no page completes; the codecs leave it out. The walk stops
+// at the next link of a chained file.
 private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
 {
     var run:       Run
@@ -783,12 +839,13 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
             }
         }
 
-        // Keep the verified lookahead for the next iteration.
+        // Keep the verified lookahead for the next iteration. What follows the last page belongs to
+        // another link, or to no Ogg stream at all.
         let pageEnd = pageOffset + pageBytes
         walker.offset = pageEnd
-        let more      = try walker.nextStreamPage(info.serial, ref lookahead)
+        let more      = (header.flags & LastPage) == 0 and (try walker.nextLinkPage(info.serial, ref lookahead))
         let continues = more and (lookahead.flags & ContinuedPacket) != 0
-        let last      = (header.flags & LastPage) != 0 or not more
+        let last      = not more
 
         if header.granule != NoGranule
         {
@@ -879,8 +936,6 @@ private func indexRuns(walker: *Walker, info: *const StreamInfo)->u64 fail
     return total
 }
 
-// Opens an Ogg file as a streamed packet sound.
-//
 // FLAC Ogg places its Vorbis comment block in the second packet. The setup pages
 // have already been checked, and a comment contained in one page can be read in place.
 private func readFlacQuadSpeakerMask(config: [..] const u8, serial: u32)->u32 fail
@@ -939,28 +994,89 @@ private func readFlacQuadSpeakerMask(config: [..] const u8, serial: u32)->u32 fa
     return 0
 }
 
+// Reads the link that starts at the current page: its shape, its header pages, and the index of its
+// sound, which replaces the packets of the walker. Returns the sample frames the index covers.
+private func readLink(walker: *Walker, info: *StreamInfo, config: *Array!{u8})->u64 fail
+{
+    let start = walker.offset
+    deref info = try findStream(walker)
+    let headerEnd = try skipHeaders(walker, info)
+    walker.offset = headerEnd.audioStart
+    walker.packets.clear()
+    let frames = try indexRuns(walker, info)
+    if walker.packets.isEmpty()
+    {
+        fail InvalidFormatError{"Ogg stream carries no sound page"}
+    }
+
+    config.resize(headerEnd.configEnd - start)
+    try walker.source.seek(start)
+    try walker.source.readExact(config.toSlice())
+    return frames
+}
+
+// Opens an Ogg file as a streamed packet sound.
+//
 // The audio stays in the file: opening verifies every page and records where each run of pages
 // starts and how many sample frames it completes. The codec receives the header pages as its
-// configuration and the runs as its packets.
+// configuration and the runs as its packets. A chained file goes on with links of the same shape, each
+// with its own header pages.
 #[Swag.Propagate]
 func openFile(path: string)->SoundFile fail
 {
     var walker: Walker
     walker.source = ByteSource.openFile(path)
 
-    var info      = findStream(ref walker)
-    let headerEnd = skipHeaders(ref walker, ref info)
-    walker.offset = headerEnd.audioStart
-    let total = indexRuns(ref walker, ref info)
-    if walker.packets.isEmpty()
+    var info:   StreamInfo
+    var config: Array!{u8}
+    var total      = readLink(ref walker, ref info, ref config)
+    var packets    = #move walker.packets
+    var incomplete = false
+    var links:  Array!{SoundLink}
+    links.add(SoundLink{0, total - Math.min(info.preSkip, total), 0, config})
+
+    // Bytes after the sound that are not a page are no reason to refuse it.
+    while total > info.preSkip and (catch walker.nextLink() orelse false)
     {
-        fail InvalidFormatError{"Ogg stream carries no sound page"}
+        // A link that is cut or damaged, or that another decoder has to read, does not take the
+        // sound before it away.
+        var next:       StreamInfo
+        var nextConfig: Array!{u8}
+        let frames = catch readLink(ref walker, ref next, ref nextConfig) orelse 0
+        if not frames or
+           next.kind != info.kind or
+           next.sampleRate != info.sampleRate or
+           next.channels != info.channels
+        {
+            incomplete = true
+            break
+        }
+
+        if frames > Swag.U64.Max - total
+        {
+            fail OverflowError{"Ogg sound sample count overflows"}
+        }
+
+        if frames <= next.preSkip
+        {
+            continue
+        }
+
+        // Only the priming of the first link comes before the whole sound.
+        var priming = next.preSkip
+        links.add(SoundLink{total - info.preSkip, frames - priming, packets.count, #move nextConfig})
+        total += frames - priming
+        for ref packet in walker.packets
+        {
+            let omitted = cast(u32, Math.min(priming, packet.sampleFrameCount))
+            packet.omittedBefore    = omitted
+            packet.sampleFrameCount -= omitted
+            priming -= omitted
+        }
+
+        packets.add(walker.packets.toSlice())
     }
 
-    var config: Array!{u8}
-    config.resize(headerEnd.configEnd)
-    walker.source.seek(0)
-    walker.source.readExact(config.toSlice())
     walker.source.close()
 
     if info.kind == .Flac and info.channels == 4 and info.headerPackets > 1
@@ -977,7 +1093,12 @@ func openFile(path: string)->SoundFile fail
     default:      unreachable
     }
 
-    var result = SoundFile.openPacketStream(path, encoding, info.sampleRate, info.channels, total, walker.packets.toSlice(), config.toSlice(), {leadingTrimFrames: info.preSkip, speakerMask: info.speakerMask})
-    result.incomplete = walker.isCut
+    var result = SoundFile.openPacketStream(path, encoding, info.sampleRate, info.channels, total, packets.toSlice(), config.toSlice(), {leadingTrimFrames: info.preSkip, speakerMask: info.speakerMask})
+    result.incomplete = incomplete or walker.isCut
+    if links.count > 1
+    {
+        result.linkTable = #move links
+    }
+
     return result
 }

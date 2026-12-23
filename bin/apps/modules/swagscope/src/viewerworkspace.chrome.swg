@@ -1284,6 +1284,14 @@ impl ViewerWorkspace
             return document.runCommand(shortcut)
         }
 
+        // A document with a place to return to answers before the neighbouring view does.
+        let step = Viewer.historyKeyDirection(evt)
+        if step and not .focusOnGrid and not .vacancy and document.canStepReading(step)
+        {
+            document.stepReading(step)
+            return true
+        }
+
         if evt.modifiers == .Alt and .moveView(evt.key, swap: false)
         {
             return true

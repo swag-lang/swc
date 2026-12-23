@@ -313,7 +313,10 @@ impl Volume
         }
 
         let updated      = unwrap .nodeById(id)
-        let indexUpdated = .nodeLookup.changeParent(updated, destinationParentId, name)
+        // The name is a view of 'newPath'. It is read again because the removal above ends every
+        // view 'resolveParent' may have taken from this volume.
+        let nameParts    = splitPath(newPath)
+        let indexUpdated = .nodeLookup.changeParent(updated, destinationParentId, nameParts[nameParts.count - 1])
         Swag.assert(indexUpdated)
         updated.changeTime = volumeTimeNow()
         .touchMetadata(id)

@@ -190,6 +190,7 @@ impl ViewerWindow
         .reloading = preserveReading
         if not preserveReading
         {
+            .linkHistory.clear()
             .readingState = {}
         }
 

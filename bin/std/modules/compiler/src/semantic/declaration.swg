@@ -750,8 +750,14 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         program.owners.add(cast(u32, program.functions.count))
     }
 
+    let index = cast(u32, program.functions.count)
+    if added.hasConstraints
+    {
+        program.constrained.add(index)
+    }
+
     program.functions.add(added)
-    return cast(u32, program.functions.count - 1)
+    return index
 }
 
 private func collectFunction(program: *Program, item: Symbol, before: NodeId, traits: Traits)

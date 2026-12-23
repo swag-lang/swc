@@ -22,17 +22,17 @@ private struct ValueInfo
 // Translates the functions of a verified module to the form the interpreter runs.
 struct Decoder
 {
-    module:       *const IrModule
+    module:       maybe *const IrModule
     dataAddress:  u64     // Address of the module data in the interpreter
     tokenAddress: u64     // Address that stands for function zero
-    code:         *Array!{ByteInst}
-    positions:    *Array!{u32}     // Source position of each instruction
-    lists:        *Array!{u32}     // Registers of the call arguments
-    functions:    *Array!{ByteFunction}
+    code:         Array!{ByteInst}
+    positions:    Array!{u32}     // Source position of each instruction
+    lists:        Array!{u32}     // Registers of the call arguments
+    functions:    Array!{ByteFunction}
     signatures:   HashTable!{String, u32}     // Index of each signature, by its types
-    wideMultiply: u32              // Function that one instruction replaces, or `NoValue`
-    fuses:        bool             // Works on the code to make it run faster
-    shorter:      *Array!{u32}     // Signature without the last parameter of each one, when that is an address
+    shorter:      Array!{u32}     // Signature without the last parameter of each one when that is an address, or `NoValue`
+    wideMultiply: u32             // Function that one instruction replaces, or `NoValue`
+    fuses:        bool            // Works on the code to make it run faster
 
     private
     {
@@ -46,8 +46,33 @@ struct Decoder
     }
 }
 
+// Index of the instruction that decodes a function when it is called.
+private const DecodePlace = 2_u32
+
 impl Decoder
 {
+    // Forgets everything.
+    mtd clear()
+    {
+        .module = null
+        .code.clear()
+        .positions.clear()
+        .lists.clear()
+        .functions.clear()
+        .signatures.clear()
+        .shorter.clear()
+    }
+
+    // Adds the instructions that belong to no function.
+    mtd start()
+    {
+        // A call that is refused something goes on after the first instruction, which ends it.
+        .code.add(ByteInst{op: .Move})
+        .code.add(ByteInst{op: .Stop})
+        .code.add(ByteInst{op: .Decode})
+        .positions.add([0_u32, 0, 0])
+    }
+
     // Returns the index of the signature that takes `params` and returns `returnType`.
     mtd signatureOf(returnType: IrType, params: [..] const IrType)->u32
     {
@@ -82,21 +107,48 @@ impl Decoder
         return .Void
     }
 
-    // Adds function `index` to the decoded code. Returns false when its frame is too large.
-    mtd decodeFunction(index: u32)->bool
+    // Adds function `index`, whose code waits for its first call. Returns false when its frame is too large.
+    mtd addFunction(index: u32)->bool
     {
-        let function = ref .module.functions[index]
-        let first    = cast(u32, .code.count)
-
+        let function = ref .module!.functions[index]
         .function = function
-        .scratch  = cast(u32, function.values.count)
-
         let frame = .placeSlots()
         if frame > MaxFrameSize
         {
             return false
         }
 
+        .functions.add(ByteFunction{
+            code: DecodePlace,
+            registers: cast(u32, function.values.count) + 2,
+            frame: cast(u32, frame),
+            params: function.paramCount,
+            signature: NoValue})
+        return true
+    }
+
+    // Finds the signature of each function, which only the calls by address compare.
+    mtd addSignatures()
+    {
+        if .functions.isEmpty() or .functions[0].signature != NoValue
+        {
+            return
+        }
+
+        for ref function, i in .module!.functions
+        {
+            .functions[i].signature = .signatureOf(function.returnType, rangeOf(ref function.values, 0, function.paramCount))
+        }
+    }
+
+    // Writes the code of function `index`.
+    mtd decodeFunction(index: u32)
+    {
+        let function = ref .module!.functions[index]
+        let first    = cast(u32, .code.count)
+        .function = function
+        .scratch  = cast(u32, function.values.count)
+        discard .placeSlots()
         .inspectValues()
 
         .blockStarts.clear()
@@ -109,7 +161,7 @@ impl Decoder
 
         if .fuses
         {
-            var fuser = ByteFuser{.code, .positions, .lists, ref .fixups, ref .blockStarts}
+            var fuser = ByteFuser{ref .code, ref .positions, ref .lists, ref .fixups, ref .blockStarts}
             fuser.run(first, .scratch + 2)
         }
 
@@ -120,15 +172,8 @@ impl Decoder
             jump.d = .blockStarts[jump.d] - #wrap at - #wrap 1
         }
 
-        var info: ByteFunction
-        info.code      = first
-        info.count     = cast(u32, .code.count) - first
-        info.registers = .scratch + 2
-        info.frame     = cast(u32, frame)
-        info.params    = function.paramCount
-        info.signature = .signatureOf(function.returnType, rangeOf(ref function.values, 0, function.paramCount))
-        .functions.add(info)
-        return true
+        .functions[index].code  = first
+        .functions[index].count = cast(u32, .code.count) - first
     }
 }
 
@@ -177,7 +222,7 @@ private impl Decoder
                 info.bits = .tokenAddress + cast(u64, inst.a) * FunctionTokenSize
 
             case .HostAddress:
-                info.bits = cast(u64, .module.hosts[inst.a].address)
+                info.bits = cast(u64, .module!.hosts[inst.a].address)
 
             case .SlotAddress:
                 info.origin  = .Slot
@@ -695,7 +740,7 @@ private impl Decoder
         {
         case .GlobalAddress: return .dataAddress + inst.imm
         case .FuncAddress:   return .tokenAddress + cast(u64, inst.a) * FunctionTokenSize
-        case .HostAddress:   return cast(u64, .module.hosts[inst.a].address)
+        case .HostAddress:   return cast(u64, .module!.hosts[inst.a].address)
         default: return inst.imm & maskOf(inst.type)
         }
     }
@@ -881,6 +926,7 @@ private impl Decoder
                 types.add(function.values[value])
             }
 
+            .addSignatures()
             .lists.add(.signatureOf(inst.type, types.toSlice()))
         }
 

@@ -68,7 +68,7 @@ private func buildByteTraits()->[#typeof(ByteOp).values.count] ByteTraits
         case .JumpEq, .JumpNe, .JumpLtU, .JumpLeU:                         traits = ByteTraits.ReadsA | ByteTraits.ReadsB
         case .JumpLtS64, .JumpLeS64, .JumpLtS32, .JumpLeS32:               traits = ByteTraits.ReadsA | ByteTraits.ReadsB
         case .StepJumpLtU32, .StepJumpLtU64:                               traits = ByteTraits.ReadsA | ByteTraits.ReadsB
-        case .Nop, .Next, .Jump, .Trap, .Stop:                             traits = .Zero
+        case .Nop, .Next, .Jump, .Trap, .Stop, .Decode:                    traits = .Zero
         }
 
         table[cast(u8, op)] = traits

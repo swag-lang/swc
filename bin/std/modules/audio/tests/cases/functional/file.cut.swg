@@ -23,7 +23,7 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
 
     let pcm      = expect audioDecodeSoundPcm16(cut)
     let expected = expect audioDecodeSoundPcm16(whole)
-    Swag.require(Slice.equals(pcm.toSlice(), expected[until frames * whole.numChannels()]), name)
+    Swag.require(Slice.equals(pcm.toSlice(), expected.toSlice()[until frames * whole.numChannels()]), name)
 }
 
 // Every format plays its complete packets or sample frames before the end of a file that is cut, and
@@ -62,7 +62,7 @@ func requirePrefix(cut, whole: *const SoundFile, frames: u64, name: string)
         requirePrefix(ref cut, ref whole, whole.sampleFrameCount() - lost, sound.name)
 
         let start = whole.isPacketStream() ? (expect whole.packet(0)).sourceOffset : whole.dataOffset
-        requireError(try openBytes(bytes[until start], extension), Errors.InvalidFormatError)
+        requireError(try openBytes(bytes.toSlice()[until start], extension), Errors.InvalidFormatError)
         requireError(try openBytes(bytes[until start + 1], extension), Errors.InvalidFormatError)
     }
 }

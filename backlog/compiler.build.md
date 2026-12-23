@@ -434,18 +434,3 @@ backends are the supported architecture. Refresh measurements before using them 
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
   compiler executables.
 - Related: compiler.build.003, compiler.build.030.
-
-### compiler.build.125 — Detect replaced shader inputs with older modification times
-
-- Evidence: `workspaceInputsDecision` compares each input's write time
-  with the manifest read time. In an isolated Prism workspace, halving
-  the dielectric term in `raytrace.glsl` and giving the file an older
-  timestamp left both the DLL and test executable up to date. Vulkan
-  returned the previous 0.05092958. Rewriting the very same shader
-  with the current time rebuilt both and returned 0.02546479.
-- Next: add a workspace case that changes a file read via `#include`
-  and restores an older write time. Check replacement by a same-size
-  file too. Compare per-input identity checks with the cost of a warm
-  no-change build.
-- Done when: both the library and the test executable observe the new
-  bytes after replacement, while an unchanged repeat reuses both.

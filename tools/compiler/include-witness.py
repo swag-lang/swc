@@ -9,7 +9,8 @@ have arrived, then keeps each one inside the dependency registration for a momen
 that the lock does not keep out meets a held one there and fails the compiler's race check. The
 build has to succeed, its manifest has to list every included file, a second build has to find
 the module up to date, and editing one included file has to rebuild it. The edited file is dated
-after the manifest, so no step waits for the clock.
+after the manifest, so no step waits for the clock. Restoring a file dated before the build has to
+rebuild the module too, whether its size changes or not.
 """
 
 import argparse
@@ -81,7 +82,8 @@ def recorded_inputs(manifest):
     lines = manifest.read_text(errors='replace').splitlines()
     start = lines.index('[inputs]') + 1
     end = next(index for index in range(start, len(lines)) if lines[index].startswith('['))
-    return {os.path.normcase(os.path.realpath(line)) for line in lines[start:end]}
+    # Each line gives the write time, the size and the path of an input.
+    return {os.path.normcase(os.path.realpath(line.split('\t', 2)[2])) for line in lines[start:end]}
 
 
 def fail(message):
@@ -122,6 +124,20 @@ def main():
     os.utime(edited, ns=(later, later))
     if (total := run(args.compiler, workspace, options)) != expected + 1:
         fail(f'editing {edited} did not rebuild the module: it counted {total} bytes instead of {expected + 1}')
+
+    # A backup keeps its own time, which is older than the build that read the edited file.
+    earlier = built - 3_600_000_000_000
+    edited.write_bytes(b'x')
+    os.utime(edited, ns=(earlier, earlier))
+    if (total := run(args.compiler, workspace, options)) != expected:
+        fail(f'restoring {edited} with an older time did not rebuild the module: it counted {total} bytes instead of {expected}')
+    replaced = assets[0]
+    replaced.write_bytes(b'y')
+    os.utime(replaced, ns=(earlier, earlier))
+    built = manifest.stat().st_mtime_ns
+    run(args.compiler, workspace, options)
+    if manifest.stat().st_mtime_ns == built:
+        fail(f'replacing {replaced} by an older file of the same size did not rebuild the module')
     print(f'include-witness: {expected} included files recorded and invalidated', flush=True)
 
 

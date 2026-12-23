@@ -807,3 +807,23 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: build the slice of the array literal before the call, as the initialization of a variable does.
 - Done when: the program prints `12`, and a native case covers an `opSet` for a slice, an array and a string
   in a struct literal.
+
+### compiler.codegen.054 — Choose between a proven `maybe` pointer and a pointer
+
+- Evidence: this program ends with "internal compiler error: job 'CodeGen' returned an error without a
+  diagnostic", in both configurations. The conditional is accepted by the semantic pass.
+
+  ```swag
+  struct B { d: s32 }
+  func go(b: maybe *B, c: *B)
+  {
+      if not b { return; }
+      let a = c.d == 0 ? b : c
+      Swag.print(a.d, #stringof(#typeof(a)), "\n")
+  }
+  #main { var b: B
+   go(ref b, ref b) }
+  ```
+
+- Next: give both branches the type without `maybe` once the first one is proven, before the code is generated.
+- Done when: the program prints `0*B`, and a native case covers the proven value in each branch.

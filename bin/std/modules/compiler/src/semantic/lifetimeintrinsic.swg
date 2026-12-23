@@ -143,6 +143,11 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
     body.locate(node)
     var loop = RangeLoop.start(body, ref range)
     emitHook(body, hook, loop.value)
+    if hook == .Drop
+    {
+        spoil(body, loop.value)
+    }
+
     loop.finish(body)
 }
 

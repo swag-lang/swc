@@ -335,6 +335,15 @@ impl FunctionBuilder
         }
     }
 
+    // Tells the analysis of the values that a variable no longer has the value just copied from `source`.
+    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position: u32, name: string)
+    {
+        if not .isDead
+        {
+            .marks.moves.add(MoveMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, position, name})
+        }
+    }
+
     // Adds an operation that writes a new value of type `type`.
     mtd compute(op: IrOp, type: IrType, a: IrValue = NoValue, b: IrValue = NoValue, imm = 0_u64)->IrValue
     {

@@ -232,10 +232,10 @@ in the `compiler.*` files.
 ### std.compiler.022 — Report the errors that need the values of a program
 
 - Evidence: the C++ compiler has 22 `sanity_err_*` messages, for example a collection that changes while a
-  loop visits it. This module has the six that need the values of one function (null, division, bounds and
-  domains), and 14 of the 64 sources of `bin/unittests/sanity` pass.
-- Next: write the uses of a moved value, then the summaries of the called functions, which the escape,
-  release and invalidation messages need. `docs/design/compiler/README.md` states where the analysis runs.
+  loop visits it. This module has the eight that need the values of one function (null, division, bounds,
+  domains and moved values), and 19 of the 64 sources of `bin/unittests/sanity` pass.
+- Next: write the summaries of the called functions, which the escape, release and invalidation messages
+  need. `docs/design/compiler/README.md` states where the analysis runs.
 - Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
 - Related: std.compiler.004, std.compiler.020
 

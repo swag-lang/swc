@@ -388,6 +388,15 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
         {
             body.builder.keepOrigin(value.first, held.first)
         }
+
+        if held.kind == .Value and
+           value.kind == .Value and
+           TypeTable.isAddress(body.kindOf(type)) and
+           token != NoToken
+        {
+            let position = positionOf(program, body.unit, node)
+            body.builder.marks.views.add(ViewMark{held.first, position, program.names.get(name)})
+        }
     }
 
     held.flags = isLet ? .Let : held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
@@ -869,6 +878,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
     if not isSame
     {
         body.store(keepIdentity(body, target), result)
+        leaveMoved(body, target, result, valueNode)
     }
 }
 

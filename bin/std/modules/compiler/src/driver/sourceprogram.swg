@@ -73,8 +73,7 @@ impl SourceProgram
             .report()
             if not .lowered.addedError.isEmpty()
             {
-                .writer.error("sema_err_not_supported", .lowered.addedError.toString(),
-                              note: "this source belongs to the runtime or to the compiler, which adds it to the program")
+                .writer.error("sema_err_not_supported", .lowered.addedError.toString(), note: "this source belongs to the runtime or to the compiler, which adds it to the program")
             }
         }
 
@@ -128,7 +127,8 @@ impl SourceProgram
             // One module of a workspace can have no test with the tag.
             if not options.testTags.isEmpty() and passed + refused == 0 and options.workspace.isEmpty()
             {
-                .writer.error("cmd_err_test_filter_no_match", "no '#test' function ran with the active test filters",
+                .writer.error("cmd_err_test_filter_no_match",
+                              "no '#test' function ran with the active test filters",
                               help: "check '--test-tag', or run without it")
             }
 
@@ -220,7 +220,66 @@ impl SourceProgram
         .printed.arguments.clear()
         .printed.arguments.append(.sources.isEmpty() ? "" : .sources[0].file.path.toString())
         .printed.arguments.append(0_u8)
+        for ref argument in .runArguments(.sandboxArgument().toString())
+        {
+            .printed.arguments.append(argument.toString())
+            .printed.arguments.append(0_u8)
+        }
+
         .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
+    }
+
+    // Returns what the program receives after its name: what `swc` gives to the tests, and nothing to `#main`.
+    //
+    // They ask the library to keep the tests away from the machine: what these write goes to a directory of their
+    // own, or to the workspace that holds their sources.
+    private mtd const runArguments(sandbox: string)->Array!{String}
+    {
+        var result: #returntype
+        if .options.command != .Test
+        {
+            return result
+        }
+
+        result.add("swag.test")
+        for ref tag in .options.testTags
+        {
+            result.add(String.join("swag.test-tag=", tag.toString()))
+        }
+
+        result.add(sandbox)
+        let corpus = .options.workspace.length ? .options.workspace.toString() : .options.module.toString()
+        if corpus.count
+        {
+            result.add(String.join("swag.sandbox.corpus=", absolutePath(.options.directory, corpus).toString()))
+        }
+
+        return result
+    }
+
+    // Asks for a directory that the program picks from the number of the process.
+    //
+    // It has the number of this one. When this one is isolated too, the directory would be its own, which the
+    // program would empty: it gets one inside.
+    private mtd const sandboxArgument()->String
+    {
+        return Env.isSandboxed() ? String.join("swag.sandbox=", sandboxOfTests().toString()) : "swag.sandbox"
+    }
+
+    // Returns whether the program has the library that isolates it.
+    private mtd const hasSandbox()->bool
+    {
+        if .space == "Core"
+        {
+            return true
+        }
+
+        for ref item in .imports where item.space == "Core"
+        {
+            return true
+        }
+
+        return false
     }
 
     // Returns how to check the sources, for a program whose host functions receive `context`.
@@ -366,12 +425,32 @@ impl SourceProgram
             return
         }
 
+        // The directory that the program makes shows that it is isolated.
+        let isIsolated = isTest and .hasSandbox()
+        let sandbox    = isIsolated ? sandboxOfTests() : String{}
+        if isIsolated and not removeSandbox(sandbox)
+        {
+            .writer.error("cmd_err_program_not_loaded", Format.toString("cannot empty the sandbox of the tests, '%'", sandbox))
+            return
+        }
+
+        defer if isIsolated
+        {
+            discard removeSandbox(sandbox)
+        }
+
         let name         = engine == .Jit ? "jit" : "interpreter"
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
         for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop, EntryKind.Stop] where isReady
         {
+            if kind == .Test and isIsolated and .hasEntry(.Test) and not Directory.exists(sandbox)
+            {
+                .writer.error("cmd_err_program_not_loaded", "the tests do not run: the program is not isolated from the machine")
+                break
+            }
+
             for entry in .lowered.entries where entry.kind == kind and isReady
             {
                 if kind == .Test
@@ -484,8 +563,15 @@ impl SourceProgram
 
         var watch: Time.Stopwatch
         watch.start()
-        let shown   = displayPath(.options.directory, path)
-        let info    = Env.StartInfo{fileName: path, standardOutput: .Pipe, standardError: .Pipe}
+        let shown = displayPath(.options.directory, path)
+        let given = .runArguments("swag.sandbox")
+        var arguments: Array!{string}
+        for ref argument in given
+        {
+            arguments.add(argument.toString())
+        }
+
+        let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe}
         let process = catch Env.runProcess(info)
         {
             .writer.error("cmd_err_native_artifact_start_failed", Format.toString("cannot start '%': the system refuses it", shown))
@@ -656,6 +742,25 @@ impl SourceProgram
             return
         }
     }
+}
+
+// Returns the directory where the tests that this process runs write their files.
+//
+// Outside a sandbox, it is the one that the library picks itself.
+private func sandboxOfTests()->String
+{
+    return Path.combine(Env.getSpecialDirectory(.Temp).toString(), "swag-sandbox", Format.toString("run-%", Env.Process.currentProcessId()).toString())
+}
+
+// Removes the directory of the tests. Returns whether nothing is left.
+private func removeSandbox(path: string)->bool
+{
+    if Directory.exists(path)
+    {
+        discard catch Directory.delete(path, recurse: true)
+    }
+
+    return not Directory.exists(path)
 }
 
 // Returns the directory where the options ask for the files.

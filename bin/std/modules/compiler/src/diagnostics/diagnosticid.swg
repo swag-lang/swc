@@ -287,6 +287,10 @@ enum DiagnosticId: u16
     SanityErrInvalidArgument
     SanityErrNullDeref
     SanityErrNullCall
+    SanityErrUseAfterMove
+    SanityErrWriteAfterMove
+    SanityNoteMoveOrigin
+    SemaNoteBorrowTakenHere
     SemaErrAssertFailed
     SemaNoteSignedUnsigned
     SemaNoteCastExplicit
@@ -826,6 +830,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SanityErrInvalidArgument,                    "sanity_err_invalid_argument",                       .Error,   "argument to 'Swag.{sym}' is outside its domain; [help] pass an argument that satisfies this domain: {what}"},
     {.SanityErrNullDeref,                          "sanity_err_null_deref",                             .Error,   "cannot dereference a null pointer; [help] handle the null case before dereferencing, or obtain a live address on this path"},
     {.SanityErrNullCall,                           "sanity_err_null_call",                              .Error,   "cannot call a null function pointer; [help] handle the null case before calling, or assign a function on this path"},
+    {.SanityErrUseAfterMove,                       "sanity_err_use_after_move",                         .Error,   "cannot read a moved-from value; [help] assign the value before reading it"},
+    {.SanityErrWriteAfterMove,                     "sanity_err_write_after_move",                       .Error,   "cannot write through a pointer into moved-from storage; [help] rebind the pointer before writing through it"},
+    {.SanityNoteMoveOrigin,                        "sanity_note_move_origin",                           .Note,    "move of '{sym}' originates here"},
+    {.SemaNoteBorrowTakenHere,                     "sema_note_borrow_taken_here",                       .Note,    "'{sym}' takes its view here"},
     {.SemaErrAssertFailed,                         "sema_err_assert_failed",                            .Error,   "assertion does not hold"},
     {.SemaNoteSignedUnsigned,                      "sema_note_signed_unsigned",                         .Note,    "value is negative, but the target type is unsigned"},
     {.SemaNoteCastExplicit,                        "sema_note_cast_explicit",                           .Note,    "consider an explicit cast if this conversion is intentional"},

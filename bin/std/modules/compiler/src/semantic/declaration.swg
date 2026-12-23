@@ -386,6 +386,11 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
             continue
         }
 
+        if not program.units[unit].isOwn and isCompilerName(program.names.get(name))
+        {
+            program.reportToken(unit, .SemaErrReservedSwagNs, token, {"tok", program.names.get(name)})
+        }
+
         let known = program.find(result, name)
         if known != 0 and program.symbols[known].kind == .Namespace
         {
@@ -398,6 +403,16 @@ private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, name
     }
 
     return result
+}
+
+// Returns whether only the compiler can open a namespace of this name, in any case.
+private func isCompilerName(name: string)->bool
+{
+    return name.count == 4 and
+           name[0] | 0x20 == 's' and
+           name[1] | 0x20 == 'w' and
+           name[2] | 0x20 == 'a' and
+           name[3] | 0x20 == 'g'
 }
 
 // Adds a declaration whose name must be free in its scope.
@@ -568,6 +583,12 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
         // The driver has read the imports of a script, as those of a `module.swg`.
         break
+
+    case .CompilerImport:
+        program.reportToken(unit, .SemaErrModuleSetupOnlyDirective, tree.node(node).token, {"tok", "#import"})
+
+    case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerLoad:
+        program.reportToken(unit, .SemaErrModuleSetupOnlyDirective, tree.node(node).token, {"tok", "#load"})
 
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
@@ -853,13 +874,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     }
     else if not hasBody and not isShape and not program.units[item.unit].isHost
     {
-        if program.units[item.unit].isOwn and (program.hasRuntime or name[0] == '_')
-        {
-            // The declaration of an operation of the compiler.
-            return
-        }
-
-        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a function without a body"})
+        // It only announces a function that another declaration gives, or an operation of the compiler.
         return
     }
 
@@ -1282,7 +1297,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
     var body     = Body.forConstants(program, symbol.unit, symbol.parent)
     body.checks   = symbol.attributes.checks
     body.openNode = init != 0 ? typeNode : 0
-    var type  = typeNode == 0 ? Native.Invalid : resolveType(ref body, typeNode)
+    var type  = typeNode == 0 ? Native.Invalid : resolveStorage(ref body, typeNode)
     var value = Operand.error()
     if init == 0
     {
@@ -1291,8 +1306,11 @@ private func resolveVariable(program: *Program, id: SymbolId)
         {
             value = defaultOf(ref body, type, symbol.token)
         }
-        else if isConst and type != Native.Invalid
+        else if isConst and
+                type != Native.Invalid and
+                (tree.kindOf(symbol.node) != .MultiVarDecl or tree.listOf(symbol.node, 0)[0] == symbol.token)
         {
+            // Names declared together are missing the same value.
             program.reportToken(symbol.unit, .SemaErrConstMissingInit, symbol.token, {"sym", name})
         }
     }
@@ -1316,6 +1334,13 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     completeType(program, type)
     let record = deref program.types.get(type)
+    if record.align > 64 and not program.isFile
+    {
+        // The memory of a program that runs inside the compiler starts at a multiple of 64.
+        program.reportToken(symbol.unit, .SemaErrNotSupported, symbol.token, {"what", "a global variable aligned on more than 64 bytes outside an executable"})
+        return
+    }
+
     let offset = program.addData(record.size, record.align, isVariable: true)
     let isLate = tree.node(symbol.node).modifiers & NodeModifier.StoreLate != 0 and acceptsLate(ref body, type, typeNode, init)
     if isLate
@@ -1477,14 +1502,21 @@ private func layoutStruct(program: *Program, index: u32)
 // Returns whether a value of `type` holds a struct whose size is being computed.
 private func holdsItself(body: *Body, type: TypeId)->bool
 {
-    let types  = ref body.program.types
-    var record = types.get(type)
-    while record.kind == .Array
+    let types = ref body.program.types
+    let inner = innerOf(types, type)
+    return types.kindOf(inner) == .Struct and types.structOf(inner).state == .Running
+}
+
+// Returns the type of the elements of an array of any number of dimensions.
+private func innerOf(types: *const TypeTable, type: TypeId)->TypeId
+{
+    var result = type
+    while types.kindOf(result) == .Array
     {
-        record = types.get(record.element)
+        result = types.get(result).element
     }
 
-    return record.kind == .Struct and types.structs[record.index].state == .Running
+    return result
 }
 
 // Returns the place of a field plus one, or zero when no name is given.
@@ -1500,7 +1532,7 @@ private func sharedField(body: *Body, fields: *const Array!{Field}, node: NodeId
         return cast(u32, i + 1)
     }
 
-    discard body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
+    discard rejectUnknown(body, node, name)
     return 0
 }
 
@@ -1548,7 +1580,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             field.isUsing = flags & NodeFlag.VarUsing != 0
             field.init    = tree.slot(child, 2)
             body.openNode = field.init != 0 ? typeNode : 0
-            field.type    = typeNode != 0 ? resolveType(body, typeNode) : Native.Invalid
+            field.type    = typeNode != 0 ? resolveStorage(body, typeNode) : Native.Invalid
             field.isLate  = tree.node(child).modifiers & NodeModifier.StoreLate != 0
             if tree.node(child).modifiers & NodeModifier.StoreTls != 0
             {
@@ -1568,6 +1600,15 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             {
                 let token = isSingle ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
                 let name  = program.tokenText(body.unit, token)
+                let outer = deref ref program.symbols[body.parent]
+                if program.types.structOf(innerOf(ref program.types, field.type)).symbol != body.parent and outer.token != NoToken
+                {
+                    // It holds the type through others.
+                    program.reportToken(outer.unit, .SemaErrCyclicDependency, outer.token, {"sym", program.names.get(outer.name)})
+                    field.type = Native.Invalid
+                    continue
+                }
+
                 body.report(.SemaErrStructCircularReference, typeNode, {"value", name}, {"sym", program.typeName(field.type)})
                 field.type = Native.Invalid
             }
@@ -1641,6 +1682,11 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             let locks  = access == .KwdReadOnly or
                          tree.node(child).flags & NodeFlag.AccessReadOnly != 0 or
                          model.isReadOnly
+            if hides and locks
+            {
+                body.report(.SemaErrReadonlyOnPrivate, child)
+            }
+
             var next = model
             next.isPrivate  = hides
             next.isPublic   = access == .KwdPublic or access == .KwdReadOnly and model.isPublic
@@ -1884,6 +1930,11 @@ private func resolveEnum(program: *Program, index: u32)
             isRefused  = true
             underlying = Native.S32
         }
+        else if kind == .Array and program.types.get(underlying).strict != 0
+        {
+            // The values are constants, which the alias does not say.
+            underlying = program.types.withFlags(program.types.plainOf(underlying), .Const)
+        }
     }
 
     let record = deref program.types.get(underlying)
@@ -1901,6 +1952,7 @@ private func resolveEnum(program: *Program, index: u32)
     let children = tree.childList(tree.child(symbol.node, Slot.EnumDecl.Body), Slot.EnumBody.Children)
     var members: Array!{EnumMember}
     var next     = Operand.constant(underlying, layout.isFlags ? 1 : 0)
+    var mixed    = 0_u64     // Last value of a flag enum when it holds several flags, which no value can follow
     if children.count == 0 and not isRefused
     {
         program.reportToken(symbol.unit, .SemaErrEmptyEnum, symbol.token)
@@ -1981,6 +2033,13 @@ private func resolveEnum(program: *Program, index: u32)
             next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)
         }
 
+        else if mixed != 0
+        {
+            // One flag cannot follow several of them.
+            let text = Format.toString("%", mixed)
+            program.reportToken(symbol.unit, .SemaErrFlagEnumPower2, tree.node(item).token, {"value", text})
+            next = Operand.error()
+        }
         else if not isRefused and not TypeTable.isInteger(program.types.kindOf(underlying))
         {
             program.report(symbol.unit,
@@ -2013,7 +2072,8 @@ private func resolveEnum(program: *Program, index: u32)
 
         program.types.members.add(member)
         program.types.enums[index].memberCount += 1
-        next = nextEnumValue(ref body, next, layout.isFlags, item, underlying)
+        mixed = layout.isFlags and not next.isError() and next.bits & (next.bits - #wrap 1) != 0 ? next.bits : 0
+        next  = nextEnumValue(ref body, next, layout.isFlags, underlying)
     }
 
     if program.types.enums[index].state == .Running
@@ -2023,9 +2083,8 @@ private func resolveEnum(program: *Program, index: u32)
 }
 
 // Returns the value of an enum member that states none, from the one before it.
-private func nextEnumValue(body: *Body, value: Operand, isFlags: bool, node: NodeId, type: TypeId)->Operand
+private func nextEnumValue(body: *Body, value: Operand, isFlags: bool, type: TypeId)->Operand
 {
-    discard node
     let kind = body.kindOf(type)
     if value.isError() or not TypeTable.isInteger(kind)
     {
@@ -2199,7 +2258,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             }
             else if typeNode != 0
             {
-                param.type = resolveType(body, typeNode)
+                param.type = resolveStorage(body, typeNode)
             }
             else if isCallerLocation(program, body.unit, param.init)
             {

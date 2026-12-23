@@ -30,7 +30,14 @@ func findName(body: *Body, name: NameId)->Found
             let lent = findLent(program, body.unit, parent, name)
             if own == 0 and (lent.symbol != 0 or lent.owner != Native.Invalid)
             {
-                return lent
+                let near = ownNamespace(program, body.unit, lent.symbol, name)
+                if near == 0
+                {
+                    return lent
+                }
+
+                result.symbol = near
+                return result
             }
 
             let isShared = own != 0 and
@@ -50,6 +57,27 @@ func findName(body: *Body, name: NameId)->Found
     }
 
     return result
+}
+
+// Returns the namespace of the module of a source that comes before `lent`, one of the same name that another
+// module declares, or zero.
+private func ownNamespace(program: *const Program, unit: u32, lent: SymbolId, name: NameId)->SymbolId
+{
+    let module = program.units[unit].module
+    if module == NoModule or lent == 0 or program.symbols[lent].kind != .Namespace
+    {
+        return 0
+    }
+
+    let space = program.modules[module].space
+    var item  = lent
+    while item != 0 and item != space
+    {
+        item = program.symbols[item].parent
+    }
+
+    let own = item != 0 or space == 0 ? 0_u32 : findVisible(program, unit, space, name)
+    return own != 0 and program.symbols[own].kind == .Namespace ? own : 0
 }
 
 // Returns the scope around another one for the code of a source, or zero.

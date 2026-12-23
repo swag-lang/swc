@@ -3,6 +3,14 @@
 
 using Core
 
+// Remembers a name that the code of a function does not use.
+struct UnusedName
+{
+    id:    DiagnosticId     // What it is
+    token: TokenId          // Its declaration
+    name:  NameId           // Itself
+}
+
 // Holds one name declared inside a function body.
 struct Local
 {
@@ -15,6 +23,7 @@ struct Local
     isShared:   bool                         // A closure holds its address
     isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
     isUsed:     bool                         // Read somewhere
+    isConstant: bool                         // Made of the elements of a constant, for a slice declared by `let`
     isUnset:    bool                         // Declared without a value that its type needs
     isOuter:    bool                         // Belongs to the function around, which this one cannot reach
     isExpanded: bool                         // Parameter of a macro or of a mixin
@@ -23,6 +32,7 @@ struct Local
     isMany:     bool                         // Selected code declares another one of the same name in the same block
     isFresh:    bool                         // Nothing can have given a value to its `late` fields yet
     jumpCount:  u32                          // Number of statements that can be left around the declaration
+    offset:     u64                          // Place that `#offsetof` gives it among the variables of the function
     isOwner:    bool                         // Its value ends with its block, and can leave with the function
     unit:       u32                          // Source of the statements of its block
     shared:     SymbolId                     // Declaration of a `global` in a function, which the ones inside can use, or zero
@@ -99,6 +109,11 @@ struct Body
     parent:         SymbolId                     // Innermost scope of declarations
     isFunction:     bool                         // It is the code of a function, not an expression
     hadErrors:      u32                          // Number of errors before the function
+    frameSize:      u64                          // Bytes of the variables declared until now, as `#offsetof` counts them
+    unused:         Array!{UnusedName}           // Names it declares and does not use
+    contracts:      Array!{NullContract}         // Variables it declares `maybe` with a value
+    returnsAny:     bool                         // A `return` gives a value that could be null
+    returnsNull:    bool                         // One of them can be null
     receiver:       TypeId                       // Type whose `impl` holds the code, or `Invalid`
     returnType:     TypeId                       // Type of the result
     isInferring:    bool                         // The first returned value gives the return type
@@ -108,6 +123,7 @@ struct Body
     isLooking:      bool                         // The value of the expression is not needed, only its type
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program
+    runsBlock:      bool                         // The value is the one of a `#run` block, which can return its own variables
     outerCount:     u64                          // Names of the function around a constant expression, which come first
     owner:          TypeId                       // Enum whose values are being computed, or `Invalid`
     bareEnum:       TypeId                       // Enum whose members can be written without a dot, or `Invalid`
@@ -287,6 +303,18 @@ impl Body
         return .reject(.SemaErrNotSupported, node, {"what", what})
     }
 
+    // Gives a variable its place after those declared before it.
+    private mtd placeLocal(local: *Local)
+    {
+        if .isFunction and local.value.isValue()
+        {
+            let record = deref .typeOf(local.value.type)
+            let align  = Math.max(cast(u64, record.align), 1)
+            local.offset = (.frameSize + align - 1) & ~(align - 1)
+            .frameSize   = local.offset + record.size
+        }
+    }
+
     // --------------------------------------------------------------------------------------------
     // Names
 
@@ -321,6 +349,7 @@ impl Body
         .locals.add(Local{name: name, token: token, value: value, isMixed: .expansion != 0})
         let local = .locals.backPtr()
         local.value.local = cast(u32, .locals.count)
+        .placeLocal(local)
         return local
     }
 
@@ -383,8 +412,14 @@ impl Body
             }
 
             let id = local.isCapture ? DiagnosticId.SemaErrUnusedCapture : local.isParam ? DiagnosticId.SemaErrUnusedParameter : DiagnosticId.SemaErrUnusedVariable
+            if .isFunction
+            {
+                // An error that comes later can still hide a use.
+                .unused.add({id, local.token, local.name})
+                continue
+            }
+
             .program.reportToken(.unit, id, local.token, {"sym", .program.names.get(local.name)})
-            .hadErrors += 1
         }
 
         .locals.resize(count)
@@ -394,6 +429,20 @@ impl Body
             {
                 .checked.removeAt(i)
             }
+        }
+    }
+
+    // Reports the names that a whole function does not use, when nothing else is wrong in it.
+    mtd reportUnused()
+    {
+        if .program.errors != .hadErrors
+        {
+            return
+        }
+
+        for item in .unused
+        {
+            .program.reportToken(.unit, item.id, item.token, {"sym", .program.names.get(item.name)})
         }
     }
 

@@ -434,7 +434,13 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
             checkSpecialFunction(program, index)
         }
 
-        if index == NoValue or not acceptsArguments(body, site, index)
+        if index == NoValue
+        {
+            site.rejected.add({item.index, program.lastHushed})
+            continue
+        }
+
+        if not acceptsArguments(body, site, index)
         {
             continue
         }
@@ -621,6 +627,15 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
     if isRight
     {
         return callSpecial(body, ref reversed, "opBinary", third)
+    }
+
+    if first.function == NoValue
+    {
+        for item in onLeft.rejected where item.reason == .SemaErrFunctionWhereFailed
+        {
+            // The type has this operator for other cases.
+            return rejectOperands(body, left, right, node, leftNode, rightNode)
+        }
     }
 
     if first.hasAny
@@ -1168,6 +1183,13 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
 
     site.arguments.add(argument)
     let choice = chooseSpecial(body, ref site, name)
+    if value.flags & .Constant and
+       (choice.function == NoValue or not (body.typeOf(body.program.paramsOf(choice.function)[0].type).flags & .Const))
+    {
+        discard checkTarget(body, value, tree.slot(left, 0))
+        return true
+    }
+
     if choice.function != NoValue or
        choice.isWrong or
        not isPlain or

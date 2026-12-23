@@ -125,6 +125,7 @@ enum IrTrap: u8
     WrongCase        // A tagged union does not hold the case that was read
     Breakpoint       // A `Swag.breakpoint` was reached, where no debugger looks
     Uncaught         // Nothing handled an error
+    BadAddress       // An address that the process does not have was used
 }
 
 // Refers to a value of a function, a register that can be written several times.
@@ -279,6 +280,7 @@ struct IrModule
     public relocations: Array!{IrRelocation}       // Addresses to write in `data`
     public distances:   Array!{u64}                // Offsets in `data` of the 4-byte distances from their own end to other data
     public variables:   Array!{IrVariable}         // The values of `data`, in the order of their offsets, or none when they cannot move
+    public dataAlign:   u32 = 64                   // Power of two that every alignment of `data` divides
     public interpreted: u64                        // Offset plus one in `data` of the word that is one when an interpreter runs the module, or zero
 
     // Function that a trap calls with its number and its position, or `NoValue`. The trap stops the program when

@@ -24,10 +24,10 @@ func placeData(module: *IrModule)->u64
 }
 
 // Makes room for `size` bytes that the program never writes before the module data, and returns how many were
-// added, a multiple of 64. Every address of the module moves by this number.
+// added, a multiple of [[Compiler.IrModule.dataAlign]]. Every address of the module moves by this number.
 internal func addDataBefore(module: *IrModule, size: u64)->u64
 {
-    let shift = Memory.align(size, MaxAlignment)
+    let shift = Memory.align(size, module.dataAlign)
     var data: Array!{u8}
     data.reserve(shift + module.data.count)
     data.resize(shift)
@@ -61,9 +61,6 @@ internal func addDataBefore(module: *IrModule, size: u64)->u64
     module.sources     += module.sources ? shift : 0
     return shift
 }
-
-// Largest alignment of a value.
-private const MaxAlignment = 64
 
 // Order of the values in the data.
 private enum DataPart: u8
@@ -107,7 +104,7 @@ private impl DataPlacer
             if part == .Variable
             {
                 // The file puts the end of the constants at the end of a page: what follows keeps its alignment.
-                data.resize(Memory.align(data.count, MaxAlignment))
+                data.resize(Memory.align(data.count, module.dataAlign))
                 constantSize = data.count
             }
 

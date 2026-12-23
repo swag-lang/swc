@@ -91,6 +91,7 @@ enum TypeFlags: u16
     Default   = 0x1000     // Function type with the default values of its parameters
     Windows   = 0x4000     // Function type that follows the convention of Windows, for a program of another system
     Attribute = 0x2000     // Function type that stands for an attribute, which is also its strict declaration
+    Unsized   = 0x8000     // Array of one element, written `[?] T` without a value that tells its size
 }
 
 // Bytes that a closure can capture.
@@ -817,10 +818,12 @@ impl TypeTable
             var element = record.element
             if record.flags & .Joined
             {
-                element = .get(element).element
+                element = .leafOf(type)
             }
 
-            text.append(record.flags & .Const ? " const " : " ")
+            let next     = .get(element)
+            let isNested = next.kind == .Array and next.strict == 0 and not (next.flags & .Simd)
+            text.append(record.flags & .Const ? " const " : isNested ? "" : " ")
             .appendName(text, element, names, owner)
             return
 
@@ -900,12 +903,20 @@ impl TypeTable
     private mtd const appendDimensions(text: *String, type: TypeId, names: *const NameTable, owner: maybe *const Program)
     {
         let record = .get(type)
+        if record.flags & .Unsized
+        {
+            text.append("[?]")
+            return
+        }
+
         text.append("[")
         .appendDimension(text, record, names, owner)
-        if record.flags & .Joined
+        var next = record
+        while next.flags & .Joined
         {
+            next = .get(next.element)
             text.append(", ")
-            .appendDimension(text, .get(record.element), names, owner)
+            .appendDimension(text, next, names, owner)
         }
 
         text.append("]")

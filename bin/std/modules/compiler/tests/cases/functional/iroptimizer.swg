@@ -664,7 +664,7 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
         let first = b.addBlock()
         let other = b.addBlock()
         let after = b.addBlock()
-        let left = b.op(.Sub, .I64, b.integer(.I64, 32), 0)
+        let left  = b.op(.Sub, .I64, b.integer(.I64, 32), 0)
         b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 100)), first, other)
         b.begin(other)
         b.copy(0, b.integer(.I64, 5))

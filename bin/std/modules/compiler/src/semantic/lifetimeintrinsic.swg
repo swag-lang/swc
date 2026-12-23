@@ -17,7 +17,23 @@ private struct ValueRange
 private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->ValueRange
 {
     let tree   = body.tree()
-    let value  = isWritten ? evaluateTarget(body, what) : evaluate(body, what)
+    let isRef  = tree.kindOf(what) == .UnaryExpr and body.operatorOf(what) == .KwdRef
+
+    // `ref name` only says where the first value goes.
+    let subject = isWritten and isRef ? tree.child(what, Slot.UnaryExpr.Value) : 0_u32
+    let local   = tree.kindOf(subject) == .Identifier ? body.findLocal(body.nameOf(subject)) : 0_u32
+    let isUnset = local != 0 and body.locals[local - 1].isUnset
+    if isUnset
+    {
+        body.locals[local - 1].isUnset = false
+    }
+
+    let value = isWritten ? evaluateTarget(body, what) : evaluate(body, what)
+    if isUnset
+    {
+        body.locals[local - 1].isUnset = true
+    }
+
     let record = deref body.typeOf(value.type)
     if value.isError()
     {
@@ -43,7 +59,6 @@ private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->V
         return {first: Operand.place(element, body.scalar(value), 0, .Mutable)}
     }
 
-    let isRef = tree.kindOf(what) == .UnaryExpr and body.operatorOf(what) == .KwdRef
     if isRef and body.kindOf(element) == .Array
     {
         element = body.typeOf(element).element
@@ -298,5 +313,7 @@ private func fieldTypeOf(body: *Body, type: TypeId, index: u64)->TypeId
 // Remembers that a variable declared without a value received one.
 private func markInitialized(body: *Body, node: NodeId)
 {
-    markAssigned(body, pathOf(body, node))
+    let tree  = body.tree()
+    let isRef = tree.kindOf(node) == .UnaryExpr and body.operatorOf(node) == .KwdRef
+    markAssigned(body, pathOf(body, isRef ? tree.child(node, Slot.UnaryExpr.Value) : node))
 }

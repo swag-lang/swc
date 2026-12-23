@@ -229,13 +229,13 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
 }
 
 // Replaces the empty table of the sources by one that places what can stop the program, once nothing changes the
-// code any more. The table goes before the rest of the data.
-func placeSources(module: *IrModule, sources: [..] const LoweringSource)
+// code any more. The table goes before the rest of the data. With `hasFaults`, any instruction can.
+func placeSources(module: *IrModule, sources: [..] const LoweringSource, hasFaults: bool)
 {
     var positions: Array!{u32}
     for ref function in module.functions
     {
-        for ref inst in function.code where inst.op == .Trap or inst.op == .Breakpoint or traitsOf(inst.op) & .Divides
+        for ref inst in function.code where hasFaults or inst.op == .Trap or inst.op == .Breakpoint or traitsOf(inst.op) & .Divides
         {
             if inst.position != NoValue
             {

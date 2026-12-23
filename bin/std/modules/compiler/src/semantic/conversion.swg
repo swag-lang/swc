@@ -82,9 +82,18 @@ private func planStrict(program: *Program, value: Operand, target: TypeId, conte
     let plain  = types.plainOf(target)
     var opened = value
     opened.type = types.plainOf(value.type)
-    let isKept     = value.type == opened.type and value.type == plain
+    let isProven   = value.flags & .Checked and types.withoutFlags(value.type, .Maybe) == plain
+    let isKept     = value.type == opened.type and (value.type == plain or isProven)
     let isNullable = types.get(value.type).strict == types.get(target).strict
-    let isAllowed  = context.role == .Explicit or isKept or isNullable or value.type == Native.Null
+
+    // `maybe P` is `maybe *X` when `P` is a strict name of `*X`, so it takes a `P`.
+    let isPresent = TypeTable.acceptsMaybe(types.kindOf(target)) and
+                    target == plain and
+                    not types.allowsNull(opened.type) and
+                    types.withFlags(opened.type, .Maybe) == target
+    // As in `swc`, a strict name of `string` is still a `string` for who takes one.
+    let isText    = target == Native.String and opened.type == Native.String
+    let isAllowed = context.role == .Explicit or isKept or isNullable or isPresent or isText or value.type == Native.Null
     return isAllowed ? planCast(program, opened, plain, context) : refuse()
 }
 
@@ -239,6 +248,19 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         return found
     }
 
+    // An `any` with a type of its own is a value like any other, except in a list of arguments, which keeps it.
+    let isOpenAny = context.isOpen and source.kind == .Any and source.strict != 0 and target == Native.Any
+    if isOpenAny
+    {
+        return plan(.Retype)
+    }
+
+    let isNamedAny = source.kind == .Any and source.strict != 0 and target == Native.Any and context.role != .Explicit
+    if isNamedAny
+    {
+        return plan(.Box)
+    }
+
     if result.kind == .Any and source.kind != .Any and (source.kind != .Null or context.isOpen)
     {
         return planToAny(program, value, target, context)
@@ -317,7 +339,7 @@ private func planBasic(program: *Program, value: Operand, target: TypeId, contex
         let decided = planCast(program, value, result.element, context)
         let isKnown = value.isKnown()
         let layout  = types.enumOf(target)
-        return layout.isFlags or layout.isOpen or isKnown ? decided : refuse()
+        return layout.isFlags or layout.isOpen or isKnown or decided.step == .Fail ? decided : refuse()
     }
 
     switch result.kind
@@ -696,7 +718,13 @@ private func planToSlice(program: *Program, value: Operand, target: TypeId, cont
         }
 
         let size = program.types.sizeOf(result.element)
-        return size != 0 and source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
+        if size == 0
+        {
+            // Values without bytes are counted as they are.
+            return source.element == result.element ? plan(.ArrayToSlice) : refuse()
+        }
+
+        return source.size % size == 0 ? plan(.ArrayToSlice) : refuse()
 
     case .CString:
         if not explicit or result.element != Native.U8
@@ -1159,7 +1187,8 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
         return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a namespace"})
 
     case .Functions:
-        return body.reject(.SemaErrFunctionNotCalled, node, {"sym", body.program.names.get(body.program.symbols[value.first].name)})
+        let name = body.program.names.get(body.program.symbols[value.first].name)
+        return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a function, and only a call gives its value"})
 
     default:
         return body.reject(.SemaErrNotValueExpr, node)
@@ -1226,6 +1255,65 @@ private func reportFields(body: *Body, source, target: TypeId, node: NodeId, con
     return false
 }
 
+// Returns whether a value is an address, or holds one, that cannot be null.
+private func isNeverNull(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.kindOf(type)
+    return not program.types.allowsNull(type) and
+           kind != .Variadic and
+           (TypeTable.isAddress(kind) or kind == .Closure or TypeTable.isPair(kind))
+}
+
+// Lists the dimensions of an array that are written together.
+private func dimensionsOf(types: *const TypeTable, type: TypeId, sizes: *Array!{u64})
+{
+    var record = types.get(type)
+    sizes.add(record.count)
+    while record.flags & .Joined
+    {
+        record = types.get(record.element)
+        sizes.add(record.count)
+    }
+}
+
+// Tells what keeps an array from becoming another one. Returns false when it is something else than their shape or
+// the type of their elements.
+private func reportArrays(body: *Body, value: Operand, target: TypeId, node: NodeId)->bool
+{
+    let program = body.program
+    let types   = ref program.types
+    let record  = deref types.get(value.type)
+    if (record.flags | types.get(target).flags) & .Simd or record.flags & .Unnamed or record.index != types.get(target).index
+    {
+        return false
+    }
+
+    var from, into: Array!{u64}
+    dimensionsOf(types, value.type, ref from)
+    dimensionsOf(types, target, ref into)
+    let left  = Argument{"type", program.typeName(value.type)}
+    let right = Argument{"requested-type", program.typeName(target)}
+    if from.count != into.count
+    {
+        let count  = Format.toString("%", from.count)
+        let wanted = Format.toString("%", into.count)
+        body.report(.SemaErrArrayCastNumDims, node, left, right, {"count", count}, {"value", wanted})
+        return true
+    }
+
+    for size, i in from where size != into[i]
+    {
+        let count  = Format.toString("%", size)
+        let wanted = Format.toString("%", into[i])
+        body.report(.SemaErrArrayCastDimMismatch, node, left, right, {"left", count}, {"right", wanted})
+        return true
+    }
+
+    let isRead = value.kind == .Data or value.kind == .Constant
+    body.report(isRead ? .SemaErrArrayCastExpectedAggregateConstant : .SemaErrArrayCastRequiresConstFolding, node, left, right)
+    return true
+}
+
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
@@ -1254,7 +1342,20 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
                : body.reject(.SemaErrFallibleCastRequiresHandler, node)
     }
 
-    let given     = program.types.kindOf(value.type)
+    if problem == .SemaErrCannotCast and target == Native.Bool and context.role == .Explicit and isNeverNull(program, value.type)
+    {
+        return conditionOf(body, value, node)
+    }
+
+    let given = program.types.kindOf(value.type)
+    if problem == .SemaErrCannotCast and
+       given == .Array and
+       program.types.kindOf(target) == .Array and
+       reportArrays(body, value, target, node)
+    {
+        return Operand.error()
+    }
+
     let isStructs = (given == .Struct or given == .Record) and program.types.kindOf(target) == .Struct
     if problem == .SemaErrCannotCast and
        isStructs and
@@ -1263,32 +1364,48 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         return Operand.error()
     }
 
+    var wanted = #move result
+    if source.toString() == wanted.toString() and value.type != target
+    {
+        // Two types with the same short name are told apart by where they are declared.
+        source = fullTypeName(program, value.type)
+        wanted = fullTypeName(program, target)
+    }
+
     let name   = program.names.get(context.name)
     let callee = program.names.get(context.callee)
     if problem == .SemaErrBitCastSize
     {
         let left  = Format.toString("%", program.types.bitsOf(value.type))
         let right = Format.toString("%", program.types.bitsOf(target))
-        return body.reject(problem, node, {"type", source}, {"requested-type", result}, {"left", left}, {"right", right})
+        return body.reject(problem, node, {"type", source}, {"requested-type", wanted}, {"left", left}, {"right", right})
     }
 
     switch context.role
     {
     case .Initial where name.count != 0:
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"init-sym", name})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"init-sym", name})
 
     case .Return where callee.count != 0:
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"return-fn", callee})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"return-fn", callee})
 
     case .Field:
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"value", name}, {"decl-sym", callee})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"value", name}, {"decl-sym", callee})
 
     case .Argument:
         let index = Format.toString("%", context.index)
-        body.report(problem, node, {"type", source}, {"requested-type", result}, {"index", index}, {"sym", callee}, {"param", name})
+        if name.count == 0 and problem == .SemaErrCannotCast
+        {
+            let what = Format.toString("has type '%', but the parameter needs '%'", source, wanted)
+            body.report(problem, node, {"index", index}, {"sym", callee}, {"what", what})
+        }
+        else
+        {
+            body.report(problem, node, {"type", source}, {"requested-type", wanted}, {"index", index}, {"sym", callee}, {"param", name})
+        }
 
     default:
-        body.report(problem, node, {"type", source}, {"requested-type", result})
+        body.report(problem, node, {"type", source}, {"requested-type", wanted})
     }
 
     // An explicit cast is worth suggesting only when it would work.
@@ -1472,7 +1589,10 @@ private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: N
     let program  = body.program
     let text     = program.constantText(value)
     let result   = program.typeName(target)
-    let isSigned = program.isNegative(value) and not TypeTable.isSigned(integerTarget(program, target))
+    let given    = program.types.storageKind(value.type)
+    let isTyped  = TypeTable.isInteger(given) and not TypeTable.isSigned(given)
+    let isInto   = TypeTable.isSigned(integerTarget(program, target))
+    let isSigned = isInto ? isTyped : program.isNegative(value)
     let id       = isSigned ? DiagnosticId.SemaErrSignedUnsigned : DiagnosticId.SemaErrLiteralOverflow
     if context.role == .Argument
     {
@@ -1539,7 +1659,8 @@ private func convertValue(body: *Body, value: Operand, target: TypeId, step: Cas
 
     case .ArrayToSlice:
         let size  = Math.max(body.sizeOf(body.typeOf(target).kind == .String ? Native.U8 : body.typeOf(target).element), 1)
-        let count = body.sizeOf(value.type) / size
+        let whole = body.sizeOf(value.type)
+        let count = whole == 0 ? body.typeOf(value.type).count : whole / size
         if value.kind == .Data
         {
             return Operand.data(target, value.bits, count)

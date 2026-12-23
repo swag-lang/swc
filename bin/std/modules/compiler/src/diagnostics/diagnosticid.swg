@@ -464,6 +464,37 @@ enum DiagnosticId: u16
     SemaErrErasedParamNotStruct
     SemaErrSwitchCaseEnumValueRequiresDot
     SemaErrStructCastFieldType
+    SemaErrArrayCastDimMismatch
+    SemaErrArrayCastExpectedAggregateConstant
+    SemaErrArrayCastNumDims
+    SemaErrArrayCastRequiresConstFolding
+    SemaErrAutoScopeMissingStructMember
+    SemaErrAutoScopeNotInnermost
+    SemaErrIndexTooLarge
+    SemaErrLiteralSuffixNeedsType
+    SemaErrMemberNeedsDeref
+    SemaNoteAutoScopeHint
+    SemaErrBadStorageType
+    SemaErrBadVariadicElementType
+    SemaErrDecompositionDuplicateField
+    SemaErrFlagEnumPower2
+    SemaErrModuleSetupOnlyDirective
+    SemaErrReadonlyOnPrivate
+    SemaErrReservedSwagNs
+    SemaErrReturntypeOutsideFunction
+    SemaErrReturntypeUnknownReturnType
+    SemaErrRunExprVoid
+    SemaErrDynamicCastModifier
+    SemaErrInvalidMkanyPtr
+    SemaErrInvalidType
+    SemaErrLiteralTooBig
+    SemaErrNotnullOperandFunction
+    SemaErrNullableLocalContract
+    SemaErrNullableReturnContract
+    SemaErrCheckFailed
+    SemaErrRecordDuplicateField
+    SemaErrRuntimeUsesCompilerOnlySymbol
+    SemaNoteCompilerOnlySymbol
 }
 
 // Holds the English text of one message.
@@ -1028,4 +1059,40 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSwitchCaseEnumValueRequiresDot, "sema_err_switch_case_enum_value_requires_dot", .Error, "enum value '{sym}' needs a leading '.' in a switch case; [help] write '.{sym}'"},
     {.SemaErrStructCastFieldType, "sema_err_struct_cast_field_type", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; field '{value}' has type '{opt-type}', but '{requested-type}' needs '{field-type}'"},
     {.SemaErrStructCastFieldType, "sema_err_struct_cast_field_type", .Error, "cannot cast from '{type}' to '{requested-type}'; field '{value}' has type '{opt-type}', but '{requested-type}' needs '{field-type}'"},
-    {.SemaErrSwitchBindingHasExpr, "sema_err_switch_binding_has_expr", .Error, "a case binding needs a switch without an expression; [help] put the value in the case condition"}]
+    {.SemaErrSwitchBindingHasExpr, "sema_err_switch_binding_has_expr", .Error, "a case binding needs a switch without an expression; [help] put the value in the case condition"},
+    {.SemaErrArrayCastDimMismatch, "sema_err_array_cast_dim_mismatch", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; source dimension is {left}, destination needs {right}"},
+    {.SemaErrArrayCastDimMismatch, "sema_err_array_cast_dim_mismatch", .Error, "cannot cast from '{type}' to '{requested-type}'; source dimension is {left}, destination needs {right}"},
+    {.SemaErrArrayCastExpectedAggregateConstant, "sema_err_array_cast_expected_aggregate_constant", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}', because element-wise array casts require an aggregate array constant source; [help] pass an aggregate array constant directly"},
+    {.SemaErrArrayCastExpectedAggregateConstant, "sema_err_array_cast_expected_aggregate_constant", .Error, "cannot cast from '{type}' to '{requested-type}', because element-wise array casts require an aggregate array constant source; [help] pass an aggregate array constant directly"},
+    {.SemaErrArrayCastNumDims, "sema_err_array_cast_num_dims", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; source has {count} dimensions, destination needs {value}"},
+    {.SemaErrArrayCastNumDims, "sema_err_array_cast_num_dims", .Error, "cannot cast from '{type}' to '{requested-type}'; source has {count} dimensions, destination needs {value}"},
+    {.SemaErrArrayCastRequiresConstFolding, "sema_err_array_cast_requires_const_folding", .Error, "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; array element cast needs constant folding; [help] make the source a compile-time aggregate constant"},
+    {.SemaErrArrayCastRequiresConstFolding, "sema_err_array_cast_requires_const_folding", .Error, "cannot cast from '{type}' to '{requested-type}'; array element cast needs constant folding; [help] make the source a compile-time aggregate constant"},
+    {.SemaErrAutoScopeMissingStructMember, "sema_err_auto_scope_missing_struct_member", .Error, "struct '{requested-type}' has no field '{value}'"},
+    {.SemaErrAutoScopeNotInnermost, "sema_err_auto_scope_not_innermost", .Error, "'{type}' is the innermost subject here and has no member '{value}'; [help] write the access with the subject that has it"},
+    {.SemaErrIndexTooLarge, "sema_err_index_too_large", .Error, "index does not fit in 64 bits"},
+    {.SemaErrLiteralSuffixNeedsType, "sema_err_literal_suffix_needs_type", .Error, "literal suffix '{value}' needs a target type; [help] declare the type that handles this suffix"},
+    {.SemaErrMemberNeedsDeref, "sema_err_member_needs_deref", .Error, "member '{sym}' cannot be reached through '{type}'; [help] dereference the pointer slot with 'deref' before the member access"},
+    {.SemaNoteAutoScopeHint, "sema_note_auto_scope_hint", .Note, "possible auto scope type: '{type}'"},
+    {.SemaErrBadStorageType, "sema_err_bad_storage_type", .Error, "type '{type}' cannot be used for storage; [help] use a storable type"},
+    {.SemaErrBadVariadicElementType, "sema_err_bad_variadic_element_type", .Error, "type '{type}' cannot be used as a typed variadic element; [help] use a storable element type"},
+    {.SemaErrDecompositionDuplicateField, "sema_err_decomposition_duplicate_field", .Error, "named decomposition binds field '{value}' more than once; [help] remove the duplicate field binding"},
+    {.SemaErrFlagEnumPower2, "sema_err_flag_enum_power_2", .Error, "enum flag value cannot be deduced from non-power-of-two value {value}"},
+    {.SemaErrModuleSetupOnlyDirective, "sema_err_module_setup_only_directive", .Error, "'{tok}' can only be used in the module setup file; [help] move it to the file passed with '--module-file'"},
+    {.SemaErrReadonlyOnPrivate, "sema_err_readonly_on_private", .Error, "'private' already restricts writes to the declaring type; [help] remove 'readonly', or write 'internal readonly' to keep reads inside the module"},
+    {.SemaErrReservedSwagNs, "sema_err_reserved_swag_ns", .Error, "namespace '{tok}' is reserved"},
+    {.SemaErrReturntypeOutsideFunction, "sema_err_returntype_outside_function", .Error, "'#returntype' can only be used inside a function"},
+    {.SemaErrReturntypeUnknownReturnType, "sema_err_returntype_unknown_return_type", .Error, "'#returntype' cannot be used before the function return type is known; [help] add an explicit return type before using '#returntype'"},
+    {.SemaErrRunExprVoid, "sema_err_run_expr_void", .Error, "a '#run' expression cannot have type 'void'; [help] use '#run' as a statement, or make it return a value"},
+    {.SemaErrDynamicCastModifier, "sema_err_dynamic_cast_modifier", .Error, "a dynamic cast does not accept '#bit', '#wrap', or '#unconst'; [help] use 'try cast', 'expect cast', or 'assume cast' to specify how to handle conversion errors"},
+    {.SemaErrInvalidMkanyPtr, "sema_err_invalid_mkany_ptr", .Error, "'Swag.makeAny' needs a pointer to '{requested-type}' or 'void', found '{type}'; [help] pass a matching pointer, or cast it to a void pointer"},
+    {.SemaErrInvalidType, "sema_err_invalid_type", .Error, "expression has type '{type}', but this context needs '{requested-type}'"},
+    {.SemaErrLiteralTooBig, "sema_err_literal_too_big", .Error, "literal '{value}' overflows all native types"},
+    {.SemaErrNotnullOperandFunction, "sema_err_notnull_operand_function", .Error, "'{tok}' needs a value that can be null, but '{value}' is a function; [help] remove '{tok}' to call the function, or write its generic arguments between braces after '!'"},
+    {.SemaErrNullableLocalContract, "sema_err_nullable_local_contract", .Error, "'{sym}' is declared nullable, but it can never hold null; [help] every value it receives is non-null: remove 'maybe'"},
+    {.SemaErrNullableReturnContract, "sema_err_nullable_return_contract", .Error, "the return type is nullable, but no return path can produce null; [help] remove 'maybe' from the return type, or return null where it is meant to happen"},
+    {.SemaErrCheckFailed, "sema_err_check_failed", .Error, "check does not hold: {because}"},
+    {.SemaErrCheckFailed, "sema_err_check_failed", .Error, "check does not hold"},
+    {.SemaErrRecordDuplicateField, "sema_err_record_duplicate_field", .Error, "record construction already initializes field '{value}'; [help] remove the duplicate initializer"},
+    {.SemaErrRuntimeUsesCompilerOnlySymbol, "sema_err_runtime_uses_compiler_only_symbol", .Error, "runtime function '{what}' cannot reference compile-time-only {sym-fam} '{sym}'"},
+    {.SemaNoteCompilerOnlySymbol, "sema_note_compiler_only_symbol", .Note, "compile-time-only {sym-fam} '{sym}' is declared here"}]

@@ -323,7 +323,11 @@ private impl Allocator
         case .MemCopy, .MemZero:
             if inst.imm > MaxInlineBytes
             {
-                return (1_u32 << Rax) | (1_u32 << Rcx) | (1_u32 << Rsi) | (1_u32 << Rdi) | highClobbers(body)
+                return (1_u32 << Rax) |
+                       (1_u32 << Rcx) |
+                       (1_u32 << Rsi) |
+                       (1_u32 << Rdi) |
+                       highClobbers(body)
             }
 
         default:
@@ -667,8 +671,8 @@ private impl Allocator
         case .MulHigh:
             .intervals[inst.a].hintReg = Rdx
 
-        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not,
-             .AddF, .SubF, .MulF, .DivF, .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
+        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not, .AddF, .SubF, .MulF, .DivF,
+             .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
             .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:
@@ -761,9 +765,11 @@ private impl Allocator
             let at = cast(u32, i)
             if not .interferes(source, target, at) and not .interferes(target, source, at)
             {
-                // A parameter stays the owner: the caller may have left it on the stack.
-                let isParam = body.values[source].isParam
-                .merge(isParam ? source : target, isParam ? target : source)
+                // A parameter stays the owner: the caller may have left it on the stack. Of two parameters, it is
+                // the one whose first value is read.
+                let isOwner = body.values[source].isParam and
+                              (.intervals[source].atEntry or not body.values[target].isParam)
+                .merge(isOwner ? source : target, isOwner ? target : source)
             }
         }
     }
@@ -942,8 +948,8 @@ private impl Allocator
             if interval.range != NoValue and interval.merged == NoValue
             {
                 let start = ref .starts[.ranges[interval.range].from / 4]
-                interval.next = deref start
-                deref start   = cast(u32, i)
+                interval.next  = deref start
+                deref start    = cast(u32, i)
                 interval.first = interval.range
                 .measure(interval)
             }
@@ -1311,8 +1317,8 @@ private impl Allocator
             if not isLocal
             {
                 body.values[value].remat = true
-                .places[value]           = NoPlace
-                def.flags                |= .Fused
+                .places[value] = NoPlace
+                def.flags      |= .Fused
             }
         }
     }

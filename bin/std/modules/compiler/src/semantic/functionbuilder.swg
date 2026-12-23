@@ -131,6 +131,13 @@ impl FunctionBuilder
         }
     }
 
+    // Starts a block that is checked like any other, even when nothing jumps to it.
+    mtd beginFree(block: u32)
+    {
+        .reached[block] = true
+        .begin(block)
+    }
+
     // Returns whether something jumps to `block`.
     mtd const isReached(block: u32)->bool => .reached[block]
 

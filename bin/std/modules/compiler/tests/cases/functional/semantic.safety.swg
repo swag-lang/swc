@@ -124,7 +124,7 @@
                var n = cast(N, g)
                tell(Swag.makeAny(ref n, #typeof(n)))
                tell(g) }"""
-    expectOutput(source, "truetruefalsetrue falsefalsetruefalse falsetruefalsetrue ")
+    expectOutput(source, "truetruefalsetrue falsefalsetruefalse truetruefalsetrue ")
 }
 
 // A range that leaves a fixed array stops the program, and so does an `assume` that finds another whole.

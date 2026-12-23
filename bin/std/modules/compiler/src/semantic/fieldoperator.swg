@@ -112,7 +112,7 @@ private func nodeOfName(program: *const Program, owner: Symbol, name: string)->N
 }
 
 // Returns whether the operators of a struct look at a field.
-private func isCompared(program: *const Program, field: Field)->bool => nodeOfUse(program, field.uses, "OperatorIgnore") == 0
+func isCompared(program: *const Program, field: Field)->bool => nodeOfUse(program, field.uses, "OperatorIgnore") == 0
 
 // Returns whether two values of the type of a field can be compared.
 private func isSupported(program: *Program, type: TypeId, name: NameId, flag: AttributeFlags)->bool

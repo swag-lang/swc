@@ -44,6 +44,7 @@ func lifetimeOf(program: *Program, type: TypeId)->LifetimeFlags
 
     completeType(program, type)
     let layout = deref program.types.structOf(type)
+    let open   = program.openLifetimes
     var result = LifetimeFlags.Zero
     for i in layout.fieldCount
     {
@@ -52,13 +53,23 @@ func lifetimeOf(program: *Program, type: TypeId)->LifetimeFlags
 
     if record.kind == .Struct
     {
+        let isOpen = applyConditions(program, layout.symbol)
+        program.openLifetimes += isOpen ? 1 : 0
         result |= hookOf(program, type, .Drop) != 0 ? .Drop : .Zero
         result |= hookOf(program, type, .PostCopy) != 0 ? .PostCopy : .Zero
         result |= hookOf(program, type, .PostMove) != 0 ? .PostMove : .Zero
-        result |= deniesCopy(program, type) ? .Unique : .Zero
+        if isOpen and result & (LifetimeFlags.Drop | .PostCopy) == .Drop
+        {
+            // What is still unknown says how it is copied, unless something else forbids it.
+            result |= program.symbols[layout.symbol].attributes.flags & .NoCopy ? .Unique : .PostCopy
+        }
+        else
+        {
+            result |= deniesCopy(program, type) ? .Unique : .Zero
+        }
     }
 
-    if layout.state == .Done
+    if layout.state == .Done and program.openLifetimes == open
     {
         program.lifetimes.add(type, result)
     }
@@ -224,28 +235,27 @@ func hookTarget(program: *Program, type: TypeId, hook: LifetimeFlags)->u32
 // Writes the function that runs a part of the lifetime of a value, given by its address.
 func lowerHook(program: *Program, index: u32)
 {
-    let info    = deref program.function(index)
-    let hook    = info.hook
-    let record  = deref program.types.get(info.receiver)
-    var body    = Body.forConstants(program, info.unit, info.container)
-    let builder = ref body.builder
-    let name    = Format.toString("%.%", program.typeName(info.receiver).toString(), hookName(hook))
-    builder.start(name.toString(), .Void)
-    let address = builder.newValue(.I64)
-    builder.target.paramCount = 1
+    let info   = deref program.function(index)
+    let hook   = info.hook
+    let record = deref program.types.get(info.receiver)
+    var body   = Body.forConstants(program, info.unit, info.container)
+    let name   = Format.toString("%.%", program.typeName(info.receiver).toString(), hookName(hook))
+    body.builder.start(name.toString(), .Void)
+    let address = body.builder.newValue(.I64)
+    body.builder.target.paramCount = 1
     if record.kind == .Array
     {
         // The elements are handled in order.
-        let next     = builder.addBlock()
-        let after    = builder.addBlock()
-        let position = builder.newValue(.I64)
-        let last     = builder.addressAt(address, record.size)
-        builder.copyTo(position, address)
-        builder.begin(next)
+        let next     = body.builder.addBlock()
+        let after    = body.builder.addBlock()
+        let position = body.builder.newValue(.I64)
+        let last     = body.builder.addressAt(address, record.size)
+        body.builder.copyTo(position, address)
+        body.builder.begin(next)
         emitHook(ref body, hook, Operand.place(record.element, position))
-        builder.copyTo(position, builder.addressAt(position, body.sizeOf(record.element)))
-        builder.branch(builder.compare(.LtU, .I64, position, last), next, after)
-        builder.begin(after)
+        body.builder.copyTo(position, body.builder.addressAt(position, body.sizeOf(record.element)))
+        body.builder.branch(body.builder.compare(.LtU, .I64, position, last), next, after)
+        body.builder.begin(after)
     }
     else
     {
@@ -255,25 +265,41 @@ func lowerHook(program: *Program, index: u32)
         let isEnd  = hook == .Drop
         if own != 0 and isEnd
         {
-            discard builder.call(.Call, .Void, targetOf(program, program.symbols[own].index), [address])
+            discard body.builder.call(.Call, .Void, targetOf(program, program.symbols[own].index), [address])
         }
 
+        let tag = layout.tag != Native.Invalid ? body.scalar(Operand.place(layout.tag, address)) : NoValue
         for i in layout.fieldCount
         {
             let position = isEnd ? layout.fieldCount - 1 - i : i
             let field    = deref ref program.types.fields[layout.firstField + position]
+            if not (lifetimeOf(program, field.type) & hook)
+            {
+                continue
+            }
+
+            // A tagged union only holds one of them.
+            let next = body.builder.addBlock()
+            if tag != NoValue
+            {
+                let held = body.builder.addBlock()
+                body.builder.branch(holdsField(ref body, ref layout, tag, position), held, next)
+                body.builder.begin(held)
+            }
+
             emitHook(ref body, hook, Operand.place(field.type, address, field.offset))
+            body.builder.begin(next)
         }
 
         if own != 0 and not isEnd
         {
-            discard builder.call(.Call, .Void, targetOf(program, program.symbols[own].index), [address])
+            discard body.builder.call(.Call, .Void, targetOf(program, program.symbols[own].index), [address])
         }
     }
 
-    builder.leave()
-    builder.finish()
-    program.module.functions[info.target] = #move builder.target
+    body.builder.leave()
+    body.builder.finish()
+    program.module.functions[info.target] = #move body.builder.target
     program.function(index).bodyState     = .Done
 }
 
@@ -562,7 +588,7 @@ func isForwarded(body: *Body, type: NodeId)->bool
 func splitOwned(body: *Body, value: Operand)->bool
 {
     let program = body.program
-    let isOwn   = body.kindOf(value.type) == .Struct and hookOf(program, value.type, .Drop) != 0
+    let isOwn   = body.kindOf(value.type) == .Struct and (hookOf(program, value.type, .Drop) != 0 or isTagged(program, value.type))
     if not (value.flags & .Owned) or isOwn
     {
         return false
@@ -899,7 +925,7 @@ func replace(body: *Body, target, value: Operand, node: NodeId, isDropped: bool)
     let flags   = lifetimeOf(body.program, target.type)
     let isAlone = isFresh(value)
     let isKept  = not isDropped or not (flags & .Drop)
-    if isAlone or isKept and value.kind == .Place and isDistinct(body, target, value)
+    if isAlone or value.kind == .Place and isDistinct(body, target, value)
     {
         if not isKept
         {

@@ -551,7 +551,11 @@ func lowerAssignment(body: *Body, node: NodeId)
         let given = isPlain ? evaluateWith(body, right, hint, modifiers) : evaluateValue(body, right, hint)
         var value = body.detach(settleMove(body, given, right))
         body.locate(node)
-        if isPlain and value.isValue() and hint != Native.Invalid and value.type != hint and body.kindOf(hint) == .Struct
+        if isPlain and
+           value.isValue() and
+           hint != Native.Invalid and
+           value.type != hint and
+           body.kindOf(hint) == .Struct
         {
             // One conversion serves every place of the same type, unless it cannot be copied.
             var isSame = lifetimeOf(body.program, hint) & .Unique == .Zero
@@ -571,7 +575,7 @@ func lowerAssignment(body: *Body, node: NodeId)
             if isPlain
             {
                 write(body, target, value, child, right)
-                proveTarget(body, child, target, value)
+                proveTarget(body, child, target, value, child)
             }
             else
             {
@@ -633,7 +637,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         body.bareEnum = previous
         body.locate(node)
         write(body, target, value, left, right, isDropped)
-        proveTarget(body, left, target, value)
+        proveTarget(body, left, target, value, right)
         return
     }
 
@@ -701,14 +705,18 @@ private func assign(body: *Body, node: NodeId, value: Operand, valueNode: NodeId
     if not target.isError()
     {
         write(body, target, value, node, valueNode)
-        proveTarget(body, node, target, value)
+        proveTarget(body, node, target, value, valueNode)
     }
 }
 
 // Remembers what a plain assignment tells about the place it writes.
-private func proveTarget(body: *Body, node: NodeId, target, value: Operand)
+private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valueNode: NodeId)
 {
     forgetPath(body, target.path)
+    if body.program.types.kindOf(target.type) == .Struct
+    {
+        proveWritten(body, node, target, value, valueNode)
+    }
 
     // A variable, or one of its fields.
     let path   = pathOf(body, node)

@@ -299,9 +299,9 @@
 #test
 {
     expectMessages("#[Swag.Incomplete]\nenum E { A, B }\nfunc f(x: E)->s32 { switch x {\n case .A: return 1\n case .B: return 2\n } }\n#main { Swag.print(f(.A)) }",
-                   "3:15 sema_err_missing_return: function 'f' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown")
+                   "3:15 sema_err_missing_return: function 'f' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown\n3:21 sema_note_switch_miss_continues: this switch does not guarantee a matching case, so control can reach the end of the function")
     expectMessages("enum E { A = 1, B }\nfunc f(x: E)->s32 { switch x {\n case .A: return 1\n case .B: return 2\n } }\n#main { Swag.print(f(.A)) }",
-                   "2:15 sema_err_missing_return: function 'f' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown")
+                   "2:15 sema_err_missing_return: function 'f' can reach its end without returning a 's32'; [help] return a 's32' value on the path shown\n2:21 sema_note_switch_miss_continues: this switch does not guarantee a matching case, so control can reach the end of the function")
 }
 
 // An open enum may leave values without a section.

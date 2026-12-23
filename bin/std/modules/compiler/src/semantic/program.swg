@@ -26,11 +26,12 @@ struct Argument
 // Holds a top-level statement that can only be looked at once every name is collected.
 struct Postponed
 {
-    unit:   u32          // Source
-    parent: SymbolId     // Scope that holds it
-    node:   NodeId       // Statement
-    before: NodeId       // Node that precedes all of its own
-    traits: Traits       // What the declarations inside inherit
+    unit:   u32              // Source
+    parent: SymbolId         // Scope that holds it
+    node:   NodeId           // Statement
+    before: NodeId           // Node that precedes all of its own
+    traits: Traits           // What the declarations inside inherit
+    state:  ResolveState     // Whether it was applied
 }
 
 // Lends the names of a scope to another one, for the code of one source.
@@ -91,6 +92,9 @@ struct Program
     infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
     lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
+    openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
+    openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
+    unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
     needed:          Array!{u32}                        // Functions that are only written because something calls them
     attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
@@ -456,7 +460,7 @@ impl Program
         // A declaration is shown by its name or its first word, and a value entirely.
         switch kind
         {
-        case .SingleVarDecl, .StructDecl, .EnumDecl, .FunctionDecl, .AliasDecl:
+        case .SingleVarDecl, .StructDecl, .UnionDecl, .EnumDecl, .FunctionDecl, .AliasDecl:
             deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
             deref last  = deref first
 
@@ -611,6 +615,39 @@ impl Program
 
         .module.relocations.add({offset, isFunction, target})
         .relocated.add(offset, cast(u32, .module.relocations.count))
+    }
+
+    // Forgets the addresses that a plain value of `size` bytes replaces at `offset`. Returns false when it
+    // only replaces a part of one.
+    mtd forgetAddresses(offset, size: u64)->bool
+    {
+        var place = offset & ~7_u64
+        while place < offset + size
+        {
+            let known = .relocated.tryFind(place)
+            if known != null
+            {
+                if place < offset or place + 8 > offset + size
+                {
+                    return false
+                }
+
+                // The last one takes its place in the list.
+                let index = known.value
+                let last  = .module.relocations.popBack()
+                if last.offset != place
+                {
+                    .module.relocations[index - 1]     = last
+                    .relocated.find(last.offset).value = index
+                }
+
+                .relocated.remove(place)
+            }
+
+            place += 8
+        }
+
+        return true
     }
 
     // Returns the address to write at `offset`, or null when it holds a plain value.

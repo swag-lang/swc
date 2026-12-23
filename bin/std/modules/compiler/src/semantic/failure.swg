@@ -945,7 +945,12 @@ func lowerTypeTest(body: *Body, node: NodeId, isBound = false)->Operand
     let tree    = body.tree()
     let left    = tree.child(node, Slot.IsTypeExpr.Value)
     let value   = evaluate(body, left)
-    let type    = resolveType(body, tree.child(node, Slot.IsTypeExpr.Type))
+    if tree.kindOf(tree.child(node, Slot.IsTypeExpr.Type)) == .AutoMemberAccessExpr
+    {
+        return testCase(body, node, value)
+    }
+
+    let type = resolveType(body, tree.child(node, Slot.IsTypeExpr.Type))
     if value.isError() or type == Native.Invalid
     {
         return Operand.error()

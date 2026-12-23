@@ -102,8 +102,9 @@ in the `compiler.*` files.
 - Evidence: a function of the program that follows the C convention cannot take or return a structure,
   nor be called by C from the interpreter. The Swag and Windows conventions, the vectors, the foreign
   functions at compile time and the static libraries (`link` and `#foreignlib` name nothing) are missing.
-- Evidence: only an unnamed union without a tag is laid out, and it can neither be built from a literal nor
-  be compared.
+- Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union whose fields have
+  a `opDrop`, `opPostCopy` or `opPostMove` is refused, and so is a constant of a union that replaces only a part of
+  an address (`bin/unittests/native/types/union_constant_relocations.swg`).
 - Evidence: a read of a `late` value is checked each time a path has not proven it, and ends with the message
   of any null address instead of one that names the `late` value. A variable declared `tls` is refused.
 - Evidence: the attributes `Swag.Deprecated`, `Swag.Signal`, `Swag.DynCast`, `Swag.PrintMicro` and

@@ -104,7 +104,7 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .CompilerSwitch:
         lowerChosen(body, chooseSection(body, node))
 
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .UnionDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
 
     case .AttributeList:
@@ -145,7 +145,7 @@ private func lowerAlone(body: *Body, node: NodeId)
     case .ParallelForStmt:
         lowerParallelFor(body, node)
 
-    case .UnionDecl, .CompilerCodeBlock:
+    case .CompilerCodeBlock:
         discard body.unsupported(node, "this statement")
 
     default:
@@ -327,7 +327,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     switch tree.kindOf(what)
     {
-    case .FunctionDecl, .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
+    case .FunctionDecl, .StructDecl, .UnionDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .Impl:
         lowerDeclaration(body, node)
         return
 

@@ -13,6 +13,7 @@ struct SafetyOptions
     public math:     bool = true     // Integer divisions by zero
     public nullness: bool = true     // `!` and `unwrap` applied to `null`
     public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
+    public cases:    bool = true     // `!` and `unwrap` applied to a payload that is not the active one
 }
 
 // Configures [[Compiler.lowerSources]].

@@ -108,7 +108,7 @@ func resolveAll(program: *Program)
 func flushPostponed(program: *Program)
 {
     // An instance that is asked for in the meantime adds its own statements to the others.
-    if program.isFlushing
+    if program.isFlushing or program.openStructs != 0 or program.postponed.isEmpty() and program.waitingUsings.isEmpty()
     {
         return
     }
@@ -142,8 +142,7 @@ func flushPostponed(program: *Program)
         if condition < program.postponed.count
         {
             condition += 1
-            let item = program.postponed[condition - 1]
-            applyStatement(program, item)
+            applyPostponed(program, condition - 1)
             continue
         }
 
@@ -166,12 +165,50 @@ func flushPostponed(program: *Program)
         }
 
         checked += 1
-        let item = program.postponed[checked - 1]
-        applyStatement(program, item)
+        applyPostponed(program, checked - 1)
     }
 
     program.postponed.clear()
     program.isFlushing = false
+}
+
+private func applyPostponed(program: *Program, index: u64)
+{
+    let item = program.postponed[index]
+    if item.state == .Waiting
+    {
+        program.postponed[index].state = .Running
+        applyStatement(program, item)
+        program.postponed[index].state = .Done
+    }
+}
+
+// Declares what a condition tells a struct to hold, and returns whether some of it cannot be known yet.
+//
+// A condition can ask whether the struct that holds this one can be copied, before its fields are all known.
+func applyConditions(program: *Program, owner: SymbolId)->bool
+{
+    var isOpen = false
+    var i      = 0_u64
+    while i < program.postponed.count
+    {
+        let item = program.postponed[i]
+        if item.parent == owner and item.state != .Done and isCondition(program, item)
+        {
+            if item.state == .Running or program.openStructs != 0
+            {
+                isOpen = true
+            }
+            else
+            {
+                applyPostponed(program, i)
+            }
+        }
+
+        i += 1
+    }
+
+    return isOpen
 }
 
 private func isCondition(program: *Program, item: Postponed)->bool
@@ -291,7 +328,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         inner.attributes = readAttributes(program, unit, node, target, traits.attributes, parent)
         collect(program, unit, parent, what, before, inner)
 
-    case .StructDecl:
+    case .StructDecl, .UnionDecl:
         item.token = tree.child(node, Slot.StructDecl.Name)
         item.name  = program.nameOf(unit, item.token)
         if program.units[unit].isOwn and program.find(parent, item.name) != 0
@@ -317,7 +354,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
         item.kind = .Struct
         let id = declareUnique(program, item)
-        program.symbols[id].type = program.types.addStruct(item.name, id)
+        program.symbols[id].type = addStructType(program, item.name, id)
         collectBody(program, id, traits)
 
     case .EnumDecl:
@@ -376,9 +413,6 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .UsingDecl:
         program.waitingUsings.add({unit, parent, node})
 
-    case .UnionDecl:
-        program.report(unit, .SemaErrNotSupported, node, {"what", "a union"})
-
     case .InterfaceDecl:
         collectInterface(program, item, before, traits)
 
@@ -398,12 +432,36 @@ private func readAccess(program: *Program, unit: u32, node: NodeId, traits: *Tra
     }
 }
 
+// Adds the type of the struct or of the union that a symbol declares.
+func addStructType(program: *Program, name: NameId, id: SymbolId)->TypeId
+{
+    let type   = program.types.addStruct(name, id)
+    let symbol = ref program.symbols[id]
+    if program.treeOf(symbol.unit).kindOf(symbol.node) != .StructDecl
+    {
+        program.types.records[type].flags |= .Union
+    }
+
+    return type
+}
+
+// Returns the block that holds the members of a struct or of a union, or zero.
+func membersOf(tree: *const SyntaxTree, node: NodeId)->NodeId
+{
+    switch tree.kindOf(node)
+    {
+    case .UnionDecl: return tree.child(node, Slot.UnionDecl.Body)
+    case .AnonymousUnionDecl: return tree.child(node, Slot.AnonymousUnionDecl.Body)
+    default:         return tree.child(node, Slot.StructDecl.Body)
+    }
+}
+
 // Collects what a struct declares besides its fields.
 func collectBody(program: *Program, id: SymbolId, traits: Traits)
 {
     let symbol  = deref ref program.symbols[id]
     let tree    = program.treeOf(symbol.unit)
-    let content = tree.child(symbol.node, Slot.StructDecl.Body)
+    let content = membersOf(tree, symbol.node)
     if content != 0
     {
         let inner = Traits{traits.isPublic, traits.isPrivate, {flags: traits.attributes.flags & (AttributeFlags.StrictFloat | .Native), checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
@@ -418,7 +476,8 @@ private func collectMembers(program: *Program, unit: u32, parent: SymbolId, chil
     {
         switch tree.kindOf(child)
         {
-        case .StructDecl, .EnumDecl, .AliasDecl, .InterfaceDecl, .AttrDecl, .CompilerDiagnostic:
+        case .StructDecl, .UnionDecl, .EnumDecl, .AliasDecl,
+             .InterfaceDecl, .AttrDecl, .CompilerDiagnostic:
             collect(program, unit, parent, child, before, traits)
 
         case .SingleVarDecl, .MultiVarDecl:
@@ -462,6 +521,7 @@ private func isNested(program: *Program, unit: u32, node: NodeId)->bool
 
     let isField = tree.kindOf(node) == .AttributeList or
                   tree.kindOf(node) == .StructDecl or
+                  tree.kindOf(node) == .UnionDecl or
                   tree.kindOf(node) == .EnumDecl or
                   tree.kindOf(node) == .AliasDecl or
                   tree.kindOf(node) == .SingleVarDecl or
@@ -482,7 +542,7 @@ private func targetOf(program: *Program, unit: u32, node: NodeId)->AttributeTarg
     case .AccessModifier:
         return targetOf(program, unit, tree.child(node, Slot.AccessModifier.What))
 
-    case .StructDecl:
+    case .StructDecl, .UnionDecl:
         return .Struct
 
     case .EnumDecl:
@@ -1124,19 +1184,35 @@ private func resolveStruct(program: *Program, index: u32)
     }
 
     program.types.structs[index].state = .Running
+    layoutStruct(program, index)
+    flushPostponed(program)
+}
+
+private func layoutStruct(program: *Program, index: u32)
+{
+    let layout = deref ref program.types.structs[index]
+    let symbol = deref ref program.symbols[layout.symbol]
+    program.openStructs += 1
+    defer program.openStructs -= 1
     let outer = enterDeclaration(program, layout.symbol)
     defer leaveDeclaration(program, outer)
     let tree = program.treeOf(symbol.unit)
-    let list = tree.child(symbol.node, Slot.StructDecl.Body)
+    let list = membersOf(tree, symbol.node)
+    let kind = tree.kindOf(symbol.node)
     var body = Body.forConstants(program, symbol.unit, layout.symbol)
     body.checks   = symbol.attributes.checks
     body.isNative = cast(bool, symbol.attributes.flags & .Native)
 
     // The types of the fields can lay out other structs, so the fields are gathered on the side.
     var fields: Array!{Field}
-    if list != 0
+    var cases:  Array!{u32}
+    let tagNode = kind == .UnionDecl ? tree.child(symbol.node, Slot.UnionDecl.Tag) :
+                  kind == .AnonymousUnionDecl ? tree.child(symbol.node, Slot.AnonymousUnionDecl.Tag) : 0_u32
+    let tag = tagNode != 0 ? resolveTag(ref body, tagNode) : Native.Invalid
+    if list != 0 and (tagNode == 0 or tag != Native.Invalid)
     {
         collectFields(ref body, tree.childList(list, Slot.AggregateBody.Children), ref fields, {})
+        resolveCases(ref body, ref fields, tag, ref cases)
     }
 
     with program.types.structs[index]
@@ -1146,17 +1222,39 @@ private func resolveStruct(program: *Program, index: u32)
         .align      = symbol.attributes.align
         .pack       = symbol.attributes.pack
         .isDynamic  = symbol.attributes.flags & .DynCast != .Zero
+        .tag        = tag
+        .firstCase  = cast(u32, program.types.cases.count)
     }
 
     program.types.fields.add(fields.toSlice())
+    program.types.cases.add(cases.toSlice())
     program.types.computeLayout(index)
     if program.types.structs[index].state == .Running
     {
         program.types.structs[index].state = .Done
     }
 
+    if kind != .StructDecl and tag == Native.Invalid
+    {
+        // Nothing tells which field it holds, so none can end with it.
+        for ref field in fields where field.type != Native.Invalid and lifetimeOf(program, field.type) != .Zero
+        {
+            program.reportToken(symbol.unit, .SemaErrNotSupported, field.token, {"what", "a union whose fields have a lifetime"})
+            program.types.structs[index].state = .Failed
+            return
+        }
+    }
+
     program.types.structs[index].isUnset = true
-    buildDefault(ref body, index)
+    if tag != Native.Invalid
+    {
+        buildCaseDefaults(ref body, index)
+    }
+    else
+    {
+        buildDefault(ref body, index)
+    }
+
     program.types.structs[index].isUnset = false
     if program.types.structs[index].state == .Done and not (program.types.get(layout.type).flags & .Generic)
     {
@@ -1271,6 +1369,18 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 }
             }
 
+        case .TaggedUnionCase:
+            let member = tree.child(child, Slot.TaggedUnionCase.Member)
+            if tree.kindOf(member) != .SingleVarDecl
+            {
+                body.report(.SemaErrTaggedCaseOneMember, member != 0 ? member : child)
+                continue
+            }
+
+            var next = model
+            next.labels = child
+            collectFields(body, [member], fields, next)
+
         case .VarDeclList:
             collectFields(body, tree.listOf(child, 0), fields, model)
 
@@ -1345,10 +1455,18 @@ private func buildDefault(body: *Body, index: u32)
         }
 
         let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
-        if not value.isError()
+        if value.isError()
         {
-            body.storeData(offset + field.offset, value)
+            continue
         }
+
+        if record.flags & .Union and not program.forgetAddresses(offset + field.offset, body.sizeOf(field.type))
+        {
+            discard body.unsupported(field.init, "a constant that replaces a part of an address")
+            continue
+        }
+
+        body.storeData(offset + field.offset, value)
     }
 
     if layout.isDynamic

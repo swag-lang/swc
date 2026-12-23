@@ -282,6 +282,7 @@ func trapText(trap: IrTrap)->string
     case .NullAddress:  return "value is null"
     case .InvalidCast:  return "dynamic cast does not match the concrete type"
     case .Domain:       return "argument is outside the accepted domain"
+    case .WrongCase:    return "cannot access the payload because a different tagged-union case is active"
     }
 }
 

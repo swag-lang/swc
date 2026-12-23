@@ -353,8 +353,7 @@ private func resolveUnion(body: *Body, node: NodeId)->TypeId
     let list = tree.child(node, Slot.AnonymousUnionDecl.Body)
     if tree.child(node, Slot.AnonymousUnionDecl.Tag) != 0
     {
-        discard body.unsupported(node, "a tagged union")
-        return Native.Invalid
+        return resolveTagged(body, node)
     }
 
     var fields: Array!{u32}

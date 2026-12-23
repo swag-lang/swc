@@ -1093,6 +1093,5 @@
             Swag.print(#sizeof(Packet), " ", #offsetof(Packet.value), " ", #offsetof(Packet.last))
         }
         """, "0 129 24 8 16")
-    expectMessages("struct S { value: union { a: s32; b: f32; } }\n#main { let s: S = {{1}} }",
-                   "2:21 sema_err_not_supported: the value of a union is not supported yet by this compiler")
+    expectOutput("struct S { value: union { a: s32; b: u8; } }\n#main { let s: S = {{258}}; Swag.print(s.value.b) }", "2")
 }

@@ -279,3 +279,23 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   returned an error without a diagnostic".
 - Next: treat a failure on any part of the path as "not defined", as for a single name.
 - Done when: the program prints `false`, and a test covers an unknown first, middle and last part.
+
+### compiler.frontend.038 — Keep the tag of a generic tagged union
+
+- Evidence: a specialization of `union Maybe!{T}(Kind)` is refused with `sema_err_tagged_case_outside_tagged_union`
+  on its own `case`, while the same union without a parameter is accepted.
+
+  ```swag
+  enum Kind { None, Number }
+  union Maybe!{T}(Kind) { case .Number: value: T }
+  func get(v: Maybe!{f64})->f64
+  {
+      Swag.assert(v is .Number)
+      return v.value
+  }
+  #main { Swag.print(get(.Number{1.5}), "\n") }
+  ```
+
+- Next: see whether the copy of the declaration for a specialization keeps the type between parentheses.
+- Done when: the program prints `1.50000000`, and a test covers a generic tagged union with one and with
+  two specializations.

@@ -88,7 +88,7 @@ private func lowerRuntime()->LoweredProgram
     Swag.assert(not systemSyntax.diagnostics.hasErrors() and not nativeSyntax.diagnostics.hasErrors())
 
     // Nothing in them can stop: a check would only report a place that is not in the program.
-    let options = LoweringOptions{safety: {overflow: false, bounds: false, math: false, nullness: false, asserts: false}}
+    let options = LoweringOptions{safety: {overflow: false, bounds: false, math: false, nullness: false, asserts: false, cases: false}}
     let sources = [LoweringSource{ref system, ref systemSyntax, true}, LoweringSource{ref native, ref nativeSyntax}]
     var program = lowerSources(sources, options)
     Swag.assert(program.errorCount == 0)

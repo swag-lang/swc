@@ -105,6 +105,7 @@ enum IrTrap: u8
     NullAddress      // A null address was used
     InvalidCast      // A cast lost information
     Domain           // A mathematical function does not accept its argument
+    WrongCase        // A tagged union does not hold the case that was read
 }
 
 // Refers to a value of a function, a register that can be written several times.

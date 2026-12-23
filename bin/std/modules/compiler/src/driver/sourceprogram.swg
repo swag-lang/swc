@@ -169,7 +169,8 @@ impl SourceProgram
             bounds: isChecked or .guards & .BoundCheck,
             math: isChecked or .guards & .Math,
             nullness: isChecked or .guards & .Expect,
-            asserts: isChecked or isTest or .guards & .Assert}
+            asserts: isChecked or isTest or .guards & .Assert,
+            cases: isChecked or .guards & .Switch}
     }
 
     private mtd lower()
@@ -720,7 +721,7 @@ func testText(passed, refused: u32)->String
 func safetyOf(configuration: BuildConfiguration, isTest: bool)->SafetyOptions
 {
     let isChecked = configuration != .Release
-    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest}
+    return {isChecked, isChecked, isChecked, isChecked, isChecked or isTest, isChecked}
 }
 
 // Returns the optimizations of a configuration.

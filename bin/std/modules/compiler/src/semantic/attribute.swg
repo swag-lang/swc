@@ -27,7 +27,7 @@ enum SafetyChecks: u16
 }
 
 // The checks this compiler never generates, which a source cannot ask for.
-private const MissingChecks: SafetyChecks = .DynCast | .Switch | .Bool | .NaN | .Memory | .Lifecycle | .ValueBorrow
+private const MissingChecks: SafetyChecks = .DynCast | .Bool | .NaN | .Memory | .Lifecycle | .ValueBorrow
 
 // States what the attributes of a declaration change.
 #[Swag.EnumFlags]
@@ -214,6 +214,7 @@ func checksOf(options: SafetyOptions)->SafetyChecks
     result |= options.math ? .Math : .Zero
     result |= options.nullness ? SafetyChecks.Null | .Expect | .Assume : .Zero
     result |= options.asserts ? .Assert : .Zero
+    result |= options.cases ? .Switch : .Zero
     return result
 }
 

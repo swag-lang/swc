@@ -530,6 +530,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
         case .NullAddress:  reason = "it uses a null address"
         case .InvalidCast:  reason = "a dynamic cast does not match the concrete type"
         case .Domain:       reason = "an argument is outside the domain of a mathematical function"
+        case .WrongCase:    reason = "it reads a tagged union as another case than the active one"
         }
 
     case .OutOfBudget:

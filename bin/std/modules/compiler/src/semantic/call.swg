@@ -141,6 +141,9 @@ func evaluateQuietly(body: *Body, node: NodeId)->Operand
     case .AutoMemberAccessExpr:
         return Operand.error()
 
+    case .StructInitializerList where isCase(body.tree(), node):
+        return Operand.error()
+
     case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr,
          .CompilerCodeBlock, .CompilerCodeExpr, .EmbeddedBlock:
         markNames(body, node)
@@ -645,8 +648,8 @@ private func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->
     var hasTaken = false
     for index in functions
     {
-        let params = program.paramsOf(index)
-        let unit   = program.function(index).unit
+        let params  = program.paramsOf(index)
+        let unit    = program.function(index).unit
         var hasCode = false
         for ref param in params
         {
@@ -771,6 +774,9 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
             break
 
+        case .StructInitializerList where isCase(body.tree(), insideParens(body.tree(), argument.node)):
+            break
+
         default:
             argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
@@ -880,7 +886,7 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
         // The shape of a literal rules out most types.
         return isLambda(body, argument.node)
                ? fitsLambda(body, argument.node, type)
-               : switchContextual(body, insideParens(body.tree(), argument.node), body.kindOf(type))
+               : switchContextual(body, insideParens(body.tree(), argument.node), type)
     }
 
     if index == 0 and site.hasReceiver
@@ -891,8 +897,14 @@ private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, typ
     return accepts(body.program, argument.value, type, {role: .Argument, isOpen: isOpen})
 }
 
-private func switchContextual(body: *Body, node: NodeId, kind: TypeKind)->bool
+private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
 {
+    let kind = body.kindOf(type)
+    if kind == .Struct and isTagged(body.program, type)
+    {
+        return fitsCase(body, node, type)
+    }
+
     switch body.tree().kindOf(node)
     {
     case .AutoMemberAccessExpr: return kind == .Enum or kind == .Struct

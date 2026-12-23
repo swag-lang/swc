@@ -137,8 +137,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .IsTypeExpr:
         return evaluateIs(body, node)
 
-    case .BuiltinType, .NamedType, .QualifiedType, .ValuePointerType, .BlockPointerType,
-         .SliceType, .ArrayType, .TupleType, .LambdaType, .CompilerTypeExpr, .AnonymousStructDecl:
+    case .BuiltinType, .NamedType, .QualifiedType, .ValuePointerType,
+         .BlockPointerType, .SliceType, .ArrayType, .TupleType, .LambdaType,
+         .CompilerTypeExpr, .AnonymousStructDecl, .AnonymousUnionDecl:
         return evaluateTypeName(body, node)
 
     default:
@@ -844,7 +845,9 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
                 continue
             }
 
-            let inner = followPointer(body, readLate(body, placeOfField(body, subject, ref field), 0), node)
+            var part = readLate(body, placeOfField(body, subject, ref field), 0)
+            part.path = subject.path == 0 ? 0 : findPath(body, subject.path, field.name)
+            let inner = followPointer(body, part, node)
             let kind  = inner.isError() ? TypeKind.Invalid : body.kindOf(inner.type)
             if kind == .Struct or kind == .Record
             {
@@ -874,7 +877,13 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return body.unsupported(node, "this field of the context")
         }
 
+        if layout.tag != Native.Invalid and not requireCase(body, subject, ref layout, i, node)
+        {
+            return Operand.error()
+        }
+
         var result = placeOfField(body, subject, ref field)
+        result.flags |= field.isUsing ? .Lending : .Zero
         if field.isReadOnly and not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
@@ -913,6 +922,13 @@ private func partOf(whole, part: Operand)->Operand
     return result
 }
 
+// Returns whether a number would be read where the module data holds an address.
+private func readsAddress(body: *Body, type: TypeId, offset: u64)->bool
+{
+    let kind = body.program.types.storageKind(type)
+    return TypeTable.isNumeric(kind) and body.program.relocationAt(offset & ~7_u64) != null
+}
+
 // Returns the place, or the constant, of a field of `subject`.
 func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 {
@@ -926,12 +942,18 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
     let mark = field.isLate ? OperandFlags.Late : .Zero
     if subject.kind == .Data
     {
+        if body.typeOf(subject.type).flags & .Union and readsAddress(body, type, subject.bits + field.offset)
+        {
+            // Another field put there an address, which only the program knows.
+            return Operand.place(type, body.builder.compute(.GlobalAddress, .I64, imm: subject.bits), field.offset)
+        }
+
         var part = partOf(subject, body.loadData(type, subject.bits + field.offset))
         part.flags |= mark
         return part
     }
 
-    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded)
+    let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded | .Lending)
     return Operand.place(type, subject.first, subject.bits + field.offset, flags | mark)
 }
 
@@ -1026,6 +1048,11 @@ private func evaluateAutoMember(body: *Body, node: NodeId, expected: TypeId)->Op
     let program = body.program
     let name    = body.tree().child(node, Slot.AutoMemberAccessExpr.Name)
     let id      = body.nameOf(name)
+    if isTagged(program, expected) and namesCase(program, expected, id)
+    {
+        return buildCase(body, node, expected, id, 0)
+    }
+
     if body.owner != Native.Invalid and enumValue(program, body.owner, id).kind != .Nothing
     {
         return enumValue(program, body.owner, id)
@@ -1739,10 +1766,21 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
         return evaluateGuarded(body, node, expected)
     }
 
-    let value = evaluateValue(body, tree.child(node, Slot.ErrorManagementExpr.Value), expected)
-    if value.isError()
+    let operand = tree.child(node, Slot.ErrorManagementExpr.Value)
+    let outer   = body.asserted
+    body.asserted = {node: memberName(tree, operand)}
+    let value = evaluateValue(body, operand, expected)
+    let given = body.asserted
+    body.asserted = outer
+    if value.isError() or given.state == .Tested
     {
         return value
+    }
+
+    if given.state == .Proven
+    {
+        let word = body.program.tokenText(body.unit, tree.node(node).token)
+        return body.reject(.SemaErrTaggedCaseAlreadyProven, node, {"tok", word}, {"sym", body.program.names.get(body.nameOf(given.node))})
     }
 
     let record = body.typeOf(value.type)
@@ -2380,6 +2418,32 @@ private func lookQuietly(body: *Body, node: NodeId)->Operand
     return value
 }
 
+// Returns the offset of a field that others lend in place plus one, or zero.
+private func lentOffset(body: *Body, type: TypeId, name: NameId)->u64
+{
+    let types = ref body.program.types
+    completeType(body.program, type)
+    let layout = deref types.structOf(type)
+    for i in layout.fieldCount
+    {
+        let field = deref ref types.fields[layout.firstField + i]
+        if field.name == name
+        {
+            return field.offset + 1
+        }
+
+        let kind  = types.kindOf(field.type)
+        let isIn  = field.isUsing and (kind == .Struct or kind == .Record)
+        let inner = isIn ? lentOffset(body, field.type, name) : 0_u64
+        if inner != 0
+        {
+            return field.offset + inner
+        }
+    }
+
+    return 0
+}
+
 private func offsetOf(body: *Body, node: NodeId)->Operand
 {
     let tree = body.tree()
@@ -2408,6 +2472,12 @@ private func offsetOf(body: *Body, node: NodeId)->Operand
     let name  = tree.child(node, Slot.MemberAccessExpr.Name)
     let types = ref body.program.types
     let index = findField(types, deref types.structOf(owner.type), body.nameOf(name))
+    let lent  = index == NoValue ? lentOffset(body, owner.type, body.nameOf(name)) : 0_u64
+    if lent != 0
+    {
+        return Operand.constant(Native.U64, lent - 1)
+    }
+
     return index == NoValue
            ? body.reject(.SemaErrInvalidOffsetof, node)
            : Operand.constant(Native.U64, types.fields[index].offset)

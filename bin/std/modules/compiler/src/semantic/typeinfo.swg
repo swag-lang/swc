@@ -402,11 +402,31 @@ func completeInfos(program: *Program)
         }
         else
         {
+            settleLifetime(program, key)
             completeInfo(program, key)
         }
     }
 
     table.isBusy = false
+}
+
+// Applies the conditions that the lifetime of a type depends on, before its description is written.
+//
+// They can read other descriptions, and this one too: until they agree, it tells that a value can be copied.
+private func settleLifetime(program: *Program, key: u64)
+{
+    let type = cast #wrap (u32, key)
+    if key >= ReadOnlyKey or
+       not TypeTable.isAggregate(program.types.kindOf(type)) or
+       program.postponed.isEmpty()
+    {
+        return
+    }
+
+    program.writeData(describe(program, type) + #offsetof(Swag.TypeInfo.flags), 4, cast(u32, Swag.TypeInfoFlags.CanCopy))
+    program.infos.isBusy = false
+    discard lifetimeOf(program, type)
+    program.infos.isBusy = true
 }
 
 // Completes the descriptions that waited for the fields of their type, once every type is known. Returns
@@ -623,7 +643,10 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
         writeMethods(program, offset, layout.symbol)
     }
 
-    if layout.symbol != 0 and not (types.get(type).flags & .Generic) and not needsDefault(program, type)
+    if layout.symbol != 0 and
+       not (types.get(type).flags & .Generic) and
+       not needsDefault(program, type) and
+       not (types.get(type).flags & .Union and layout.defaultValue == NoValue)
     {
         // It takes the address of the value to set.
         let index = addFunction(program, {kind: .Preset, signatureState: .Done, container: RootSymbol, receiver: type})
@@ -1196,12 +1219,23 @@ func boxWhole(body: *Body, value: Operand, node: NodeId)->Operand
 }
 
 // Evaluates `Swag.kindOf(value)`.
-func lowerKindOf(body: *Body, value: Operand, node: NodeId)->Operand
+func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 {
     let program = body.program
     if value.isError()
     {
         return value
+    }
+
+    if value.isValue() and isTaggedSubject(program, value.type)
+    {
+        let subject = followPointer(body, value, node)
+        if not subject.isError()
+        {
+            noteCase(body, call, pathOf(body, node), subject.type, NoValue)
+        }
+
+        return subject.isError() ? subject : tagOf(body, subject)
     }
 
     if body.kindOf(value.type) == .Interface

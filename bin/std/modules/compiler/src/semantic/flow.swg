@@ -343,6 +343,13 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool)
         {
             addFact(body, isLeft ? left : right)
         }
+        else if operator == .SymEqualEqual or operator == .SymBangEqual
+        {
+            proveCompared(body, left, right, (operator == .SymEqualEqual) == isTrue)
+        }
+
+    case .IsTypeExpr:
+        proveTested(body, node, isTrue)
 
     case .Identifier, .MemberAccessExpr, .AutoMemberAccessExpr:
         if isTrue
@@ -423,6 +430,11 @@ func hasValueAt(body: *Body, index: u32)->bool
 
     let layout  = deref body.program.types.structOf(local.value.type)
     let isTuple = body.typeOf(local.value.type).flags & .Tuple
+    if layout.tag != Native.Invalid
+    {
+        return false
+    }
+
     for i in layout.fieldCount
     {
         let field = isTuple

@@ -86,7 +86,7 @@ enum TypeFlags: u16
     Generic   = 0x100      // Struct that waits for its generic arguments, which only has a description
     Named     = 0x80       // Type of a declared function, with the names of its parameters
     Native    = 0x200      // Function type that follows the C convention
-    Union     = 0x400      // Record whose fields all start at the same place
+    Union     = 0x400      // Struct or record whose fields all start at the same place
     Fail      = 0x800      // Function type whose calls can fail
     Default   = 0x1000     // Function type with the default values of its parameters
     Attribute = 0x2000     // Function type that stands for an attribute, which is also its strict declaration
@@ -113,19 +113,21 @@ struct TypeRecord
 // Holds one field of a struct.
 struct Field
 {
-    name:       NameId      // Name, or zero for a tuple field
-    type:       TypeId      // Type
-    offset:     u64         // Byte offset in the struct
-    token:      TokenId     // Name in the source
-    init:       NodeId      // Default value, or zero
-    isUsing:    bool        // Lends its own fields to the struct
-    isPrivate:  bool        // Only its type can use it
-    isPublic:   bool        // The other modules can use it
-    isReadOnly: bool        // Only its type can write it
-    uses:       u32         // Its attributes, as in [[Compiler.Semantic.Attributes]]
-    isLate:     bool        // Starts without a value, and is checked when it is read
-    align:      u32         // Least alignment asked for, or zero
-    shares:     u32         // Field of the struct whose place it takes plus one, or zero
+    name:       NameId            // Name, or zero for a tuple field
+    type:       TypeId            // Type
+    offset:     u64               // Byte offset in the struct
+    token:      TokenId           // Name in the source
+    init:       NodeId            // Default value, or zero
+    isUsing:    bool              // Lends its own fields to the struct
+    isPrivate:  bool              // Only its type can use it
+    isPublic:   bool              // The other modules can use it
+    isReadOnly: bool              // Only its type can write it
+    uses:       u32               // Its attributes, as in [[Compiler.Semantic.Attributes]]
+    isLate:     bool              // Starts without a value, and is checked when it is read
+    align:      u32               // Least alignment asked for, or zero
+    shares:     u32               // Field of the struct whose place it takes plus one, or zero
+    labels:     NodeId            // The `case` that names the tag values which select it, or zero
+    start:      u32 = NoValue     // Offset in the module data of the value a `case` without braces gives it, or `NoValue` for zeros
 }
 
 // States how far the resolution of a declaration went.
@@ -152,6 +154,8 @@ struct StructLayout
     isUnset:      bool              // Its default value is being computed
     isDynamic:    bool              // Its values tell the type of the whole they are in
     identity:     u32               // Offset of the word that tells it
+    tag:          TypeId            // Enum that tells which field a tagged union holds, or `Invalid`
+    firstCase:    u32               // First of its cases in [[Compiler.Semantic.TypeTable.cases]], one for each value of the tag
 }
 
 // Holds one value of an enum.
@@ -197,6 +201,7 @@ struct TypeTable
     lists:           Array!{u32}                 // Parameters of function types, and names and types of records
     structs:         Array!{StructLayout}        // Structs, records included
     fields:          Array!{Field}               // Fields of every struct
+    cases:           Array!{u32}                 // Field plus one that each value of the tag of a union selects, or zero
     enums:           Array!{EnumLayout}          // Enums
     members:         Array!{EnumMember}          // Values of every enum
     interfaces:      Array!{InterfaceLayout}     // Interfaces
@@ -469,9 +474,17 @@ impl TypeTable
     // Places the fields of a struct one after the other and sets the size of its type.
     mtd computeLayout(index: u32)
     {
-        let layout = deref ref .structs[index]
-        var size   = 0_u64
-        var align  = Math.max(layout.align, 1)
+        let layout  = deref ref .structs[index]
+        let isUnion = .records[layout.type].flags & .Union
+        let base    = isUnion ? .unionBase(ref layout) : 0_u64
+        var size    = 0_u64
+        var align   = Math.max(layout.align, 1)
+        if layout.tag != Native.Invalid
+        {
+            size  = .sizeOf(layout.tag)
+            align = Math.max(align, .get(layout.tag).align)
+        }
+
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let record    = deref .get(.fields[i].type)
@@ -485,7 +498,7 @@ impl TypeTable
             let shares = .fields[i].shares
             let offset = shares != 0
                          ? .fields[layout.firstField + shares - 1].offset
-                         : Memory.align(size, alignment)
+                         : isUnion ? base : Memory.align(size, alignment)
             .fields[i].offset = offset
             size  = Math.max(size, offset + record.size)
             align = Math.max(align, alignment)
@@ -518,6 +531,24 @@ impl TypeTable
             .align = cast(u16, align)
             .size  = Memory.align(size, align)
         }
+    }
+
+    // Returns the offset of the fields of a union, which come after its tag.
+    private mtd const unionBase(layout: *const StructLayout)->u64
+    {
+        if layout.tag == Native.Invalid
+        {
+            return 0
+        }
+
+        var align = 1_u32
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let own = Math.max(cast(u32, .get(.fields[i].type).align), 1)
+            align = Math.max(align, Math.max(layout.pack != 0 ? Math.min(own, layout.pack) : own, .fields[i].align))
+        }
+
+        return Memory.align(.sizeOf(layout.tag), align)
     }
 
     // Returns the index of the layout of a struct or of a record.

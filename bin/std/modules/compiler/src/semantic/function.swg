@@ -381,6 +381,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 
         let isLent = local.value.kind == .Place and local.value.flags & .Parameter
         if isLent and
+           content != 0 and
            info.attributes.flags & .Inline and
            local.name != 0 and
            lifetimeOf(program, local.value.type) == .Zero and
@@ -448,14 +449,43 @@ private func closeFunction(body: *Body, info: FunctionInfo)
             return
         }
 
-        let type    = resultNodeOf(program, info)
-        let name    = program.names.get(program.symbols[info.symbol].name)
+        let type = resultNodeOf(program, info)
+        let name = program.names.get(program.symbols[info.symbol].name)
         body.report(.SemaErrMissingReturn, type != 0 ? type : info.isLambda ? bodyOf(program, info) : info.node, {"sym", name}, {"requested-type", program.typeName(body.returnType)})
+        noteLastSwitch(body, bodyOf(program, info))
         body.builder.trap(.Unreachable)
         return
     }
 
     body.builder.leave()
+}
+
+// Tells that the switch which ends a function can match nothing.
+private func noteLastSwitch(body: *Body, node: NodeId)
+{
+    let tree = body.tree()
+    if node == 0 or tree.kindOf(node) != .EmbeddedBlock
+    {
+        return
+    }
+
+    let list = tree.listOf(node, 0)
+    if list.count == 0 or tree.kindOf(list[list.count - 1]) != .SwitchStmt
+    {
+        return
+    }
+
+    let last  = list[list.count - 1]
+    let cases = tree.childList(last, Slot.SwitchStmt.Cases)
+    for child in cases
+    {
+        if body.operatorOf(child) == .KwdDefault or tree.childList(child, Slot.SwitchCaseStmt.Values).count == 0
+        {
+            return
+        }
+    }
+
+    body.report(.SemaNoteSwitchMissContinues, last)
 }
 
 // Finds the names whose address the function takes, so that they are given one.

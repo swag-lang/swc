@@ -252,6 +252,8 @@ The semantic layer differs on purpose in these cases:
 - The `panic` hook of the context runs for `Swag.panic` only. A failed check stops the program at once.
 - `Swag.jit()` is true in what runs at compile time, and false in a program that the driver runs.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
+- The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc`
+  shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.
 
 ## Defects not to repeat
 

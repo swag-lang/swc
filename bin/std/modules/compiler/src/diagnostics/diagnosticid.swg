@@ -228,6 +228,22 @@ enum DiagnosticId: u16
     SemaErrContinueInScope
     SemaErrOrelseNotNullableType
     SemaErrUnknownScopeName
+    SemaErrTaggedUnionTagNotEnum
+    SemaErrTaggedUnionTagFlags
+    SemaErrTaggedUnionTagNotInteger
+    SemaErrTaggedCaseOutsideTaggedUnion
+    SemaErrTaggedCaseOneMember
+    SemaErrTaggedCaseNotConst
+    SemaErrTaggedCaseDuplicate
+    SemaErrTaggedMemberWithoutCase
+    SemaErrTaggedPayloadUnproven
+    SemaErrTaggedCaseAlreadyProven
+    SemaErrTaggedCaseNoPayload
+    SemaErrTaggedCaseNeedsPayload
+    SemaErrTaggedUnionLiteral
+    SemaErrTaggedConstantCase
+    SemaErrTaggedIsSubject
+    SemaErrTaggedCaseScalarPayload
     SemaErrSwitchInvalidType
     SemaErrSwitchCaseNotConst
     SemaErrSwitchCaseDuplicate
@@ -267,6 +283,7 @@ enum DiagnosticId: u16
     SemaNoteOtherDefinition
     SemaNotePreviousCaseValue
     SemaNotePreviousDefaultCase
+    SemaNoteSwitchMissContinues
     SemaNoteSwitchMissingEnumValue
     SemaNoteCyclicInferredReturn
     SemaNoteConstantDeclaredHere
@@ -713,6 +730,22 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrContinueInScope,                      "sema_err_continue_in_scope",                        .Error,   "cannot restart a 'scope' with 'continue'; [help] use a 'for' or 'while' loop when the block needs to repeat"},
     {.SemaErrOrelseNotNullableType,                "sema_err_orelse_not_nullable_type",                 .Error,   "'orelse' substitutes a missing value, but '{type}' can never be null; [help] write an explicit condition for the fallback, for example 'value != 0 ? value : fallback' for a number"},
     {.SemaErrUnknownScopeName,                     "sema_err_unknown_scope_name",                       .Error,   "cannot find an enclosing 'scope' named '{sym}'; [help] check the name, or add the matching enclosing scope"},
+    {.SemaErrTaggedUnionTagNotEnum,                "sema_err_tagged_union_tag_not_enum",                .Error,   "a tagged union needs an enum as its tag, found '{type}'"},
+    {.SemaErrTaggedUnionTagFlags,                  "sema_err_tagged_union_tag_flags",                   .Error,   "a tagged union needs mutually exclusive tag values, but '{type}' is a flags enum; [help] tag the union with an enum declared without '#[Swag.EnumFlags]'"},
+    {.SemaErrTaggedUnionTagNotInteger,             "sema_err_tagged_union_tag_not_integer",             .Error,   "a tagged union needs an enum backed by an integer type, found '{type}'"},
+    {.SemaErrTaggedCaseOutsideTaggedUnion,         "sema_err_tagged_case_outside_tagged_union",         .Error,   "'case' can only label a member of a tagged union; [help] give the union its tag type, as in 'union(Kind)'"},
+    {.SemaErrTaggedCaseOneMember,                  "sema_err_tagged_case_one_member",                   .Error,   "a 'case' label selects one member; [help] declare each member under its own 'case'"},
+    {.SemaErrTaggedCaseNotConst,                   "sema_err_tagged_case_not_const",                    .Error,   "a 'case' label needs a constant value of the tag '{type}'"},
+    {.SemaErrTaggedCaseDuplicate,                  "sema_err_tagged_case_duplicate",                    .Error,   "tag value '{value}' already selects a member of this union"},
+    {.SemaErrTaggedMemberWithoutCase,              "sema_err_tagged_member_without_case",               .Error,   "member '{sym}' of a tagged union needs a 'case' label naming the tag values that select it"},
+    {.SemaErrTaggedPayloadUnproven,                "sema_err_tagged_payload_unproven",                  .Error,   "access to payload '{sym}' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant"},
+    {.SemaErrTaggedCaseAlreadyProven,              "sema_err_tagged_case_already_proven",               .Error,   "'{tok}' asserts the active case of payload '{sym}', which is already proven here; [help] remove '{tok}'"},
+    {.SemaErrTaggedCaseNoPayload,                  "sema_err_tagged_case_no_payload",                   .Error,   "case '{value}' has no payload to initialize; [help] write the case without braces"},
+    {.SemaErrTaggedCaseNeedsPayload,               "sema_err_tagged_case_needs_payload",                .Error,   "case '{value}' needs a payload, because '{sym}' has no default value; [help] initialize it with braces after the case"},
+    {.SemaErrTaggedUnionLiteral,                   "sema_err_tagged_union_literal",                     .Error,   "a tagged union is built from one of its cases; [help] name the case with a leading dot, followed by its payload in braces when it has one"},
+    {.SemaErrTaggedConstantCase,                   "sema_err_tagged_constant_case",                     .Error,   "this constant tagged union holds case '{value}', so payload '{sym}' is not active"},
+    {.SemaErrTaggedIsSubject,                      "sema_err_tagged_is_subject",                        .Error,   "'is' followed by a leading-dot case needs a tagged union, found '{type}'"},
+    {.SemaErrTaggedCaseScalarPayload,              "sema_err_tagged_case_scalar_payload",               .Error,   "case '{value}' holds a single value in its braces, found {count}"},
     {.SemaErrSwitchInvalidType,                    "sema_err_switch_invalid_type",                      .Error,   "cannot switch on values of type '{type}'"},
     {.SemaErrSwitchCaseNotConst,                   "sema_err_switch_case_not_const",                    .Error,   "switch case value is not constant; [help] use a compile-time constant case value"},
     {.SemaErrSwitchDynamicCase,                    "sema_err_switch_dynamic_case",                      .Error,   "dynamic case needs a type, optionally followed by 'as <identifier>'"},
@@ -761,6 +794,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteOtherDefinition,                     "sema_note_other_definition",                        .Note,    "previous definition of '{tok}' is here"},
     {.SemaNotePreviousCaseValue,                   "sema_note_previous_case_value",                     .Note,    "previous case value is here"},
     {.SemaNotePreviousDefaultCase,                 "sema_note_previous_default_case",                   .Note,    "previous default case is here"},
+    {.SemaNoteSwitchMissContinues,                 "sema_note_switch_miss_continues",                   .Note,    "this switch does not guarantee a matching case, so control can reach the end of the function"},
     {.SemaNoteSwitchMissingEnumValue,              "sema_note_switch_missing_enum_value",               .Note,    "missing enum value '{value}'"},
     {.SemaNoteCyclicInferredReturn,                "sema_note_cyclic_inferred_return",                  .Note,    "the return type of '{tok}' is inferred from its expression body, which depends on '{tok}' itself; [help] declare the return type of '{tok}'"},
     {.SemaNoteConstantDeclaredHere,                "sema_note_constant_declared_here",                  .Note,    "constant '{sym}' is declared here"},

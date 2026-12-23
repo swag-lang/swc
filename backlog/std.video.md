@@ -371,33 +371,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
 - Done when: a file with one of the refused codecs that people still have plays, or the codec is declined here.
 
-### std.video.067 — Open long FLV and MXF files without reading every packet header
-
-- Evidence: `flv/index.swg` and `mxf/index.swg` read the header of each tag or KLV packet when the file opens.
-  An hour of recording holds some 260,000 of them, each one a small read of the file.
-- Next: measure the opening of a one-hour file of each format from a cold cache. Then read the `keyframes`
-  table of FLV and the index table segments of MXF, and index the packets in between when a seek needs them.
-- Done when: the two files open in less than a second, and a file whose table lies still plays.
-
-### std.video.068 — Play the remaining content of MXF files
-
-- Evidence: `mxf/mxf.swg` leaves out AES3 sound (SMPTE ST 331, in IMX files), and shows the vertical blanking lines
-  that the pictures of these files carry above the image. It exposes each mono track by itself, though a
-  camera writes the two sides of a stereo recording in two tracks. It shows the first picture track alone.
-- Next: give the audio module a packet layout for AES3 samples, and crop to the display rectangle of the
-  picture descriptor. Expose two mono tracks as one stereo pair if Swag Scope cannot mix them.
-- Done when: FATE `mxf/C0023S01.mxf` and an IMX file play with their picture area and every sound.
-- Related: std.video.059
-
-### std.video.070 — Play VC-1 pictures of MXF files and of reduced size
-
-- Evidence: `mxf/mxf.swg` refuses the VC-1 essence of SMPTE ST 2037 by name, as no sample was at hand. `vc1/decoder.swg`
-  refuses pictures coded at half the width or height (`RESPIC`, section 7.1.1.10), which the `rcv` encoders of 2003 could
-  write at low rates.
-- Next: find or write an MXF file with VC-1 and map its container label to the track. Then predict from reference
-  pictures scaled as annex B states.
-- Done when: such an MXF file and a stream with each value of `RESPIC` show their pictures.
-
 ### std.video.072 — Show the opacity of a film in players that draw planes
 
 - Evidence: `Reader.decodeFrame` gives the alpha of ProRes 4444 in its image and `DeepFrame` gives it

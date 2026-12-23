@@ -651,3 +651,40 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
         }
     }
 }
+
+#test
+{
+    // `(32 - x) & 31` is `-x & 31` only while something holds what `x` was.
+    for isWritten in [false, true]
+    {
+        var module: IrModule
+        var b     = IrWriter.start(ref module, "masked", .I64, [.I64])
+        let first = b.addBlock()
+        let other = b.addBlock()
+        let after = b.addBlock()
+        let left = b.op(.Sub, .I64, b.integer(.I64, 32), 0)
+        b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 100)), first, other)
+        b.begin(other)
+        b.copy(0, b.integer(.I64, 5))
+        b.jump(first)
+        b.begin(first)
+        if isWritten
+        {
+            b.copy(0, b.integer(.I64, 7))
+        }
+
+        b.jump(after)
+        b.begin(after)
+        b.ret(b.op(.Add, .I64, b.op(.And, .I64, left, b.integer(.I64, 31)), 0))
+        let source = module
+        for level in [OptimizationLevel.Fast, .Full]
+        {
+            var copy = source
+            optimizeModule(ref copy, level)
+            for input in [0_u64, 3, 5, 100, 1000]
+            {
+                Swag.require(runOnce(ref copy, 0, [input]).value == runOnce(ref source, 0, [input]).value)
+            }
+        }
+    }
+}

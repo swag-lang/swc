@@ -271,7 +271,7 @@ private func reaches(program: *Program, function, index: u32, names: [..] const 
 
                 let isWhole = tree.kindOf(argument) == .Identifier
                 let type    = program.params[info.firstParam + index].type
-                if not isWhole or givesReach(program, info.unit, node, cast(u32, i), type, names, seen)
+                if not isWhole or givesReach(program, ref info, node, cast(u32, i), type, names, seen)
                 {
                     return true
                 }
@@ -286,7 +286,7 @@ private func reaches(program: *Program, function, index: u32, names: [..] const 
                 callee = tree.child(callee, Slot.MemberAccessExpr.Name)
                 isOwn  = mentions(program, info.unit, left, self)
                 if tree.kindOf(callee) == .Identifier and
-                   methodReaches(program, info.unit, left, program.nameOf(info.unit, tree.node(callee).token), self, names, seen)
+                   methodReaches(program, ref info, left, program.nameOf(info.unit, tree.node(callee).token), self, names, seen)
                 {
                     return true
                 }
@@ -314,10 +314,19 @@ private func reaches(program: *Program, function, index: u32, names: [..] const 
     return false
 }
 
+// Returns whether the code of a function can call another one by its name, whatever the types.
+//
+// The runtime knows nothing of the program, except through the arguments of its generic functions.
+private func isCallable(program: *const Program, from: *const FunctionInfo, symbol: SymbolId)->bool
+{
+    return from.bindings != 0 or not program.units[from.unit].isOwn or program.units[program.symbols[symbol].unit].isOwn
+}
+
 // Returns whether the function that a call names reaches the fields `names` of what its argument `position`
 // points to.
-private func givesReach(program: *Program, unit: u32, call: NodeId, position: u32, type: TypeId, names: [..] const NameId, seen: *Array!{u32})->bool
+private func givesReach(program: *Program, info: *const FunctionInfo, call: NodeId, position: u32, type: TypeId, names: [..] const NameId, seen: *Array!{u32})->bool
 {
+    let unit   = info.unit
     let tree   = program.treeOf(unit)
     var callee = tree.child(call, Slot.CallExpr.Callee)
     var isOn   = false
@@ -333,20 +342,23 @@ private func givesReach(program: *Program, unit: u32, call: NodeId, position: u3
     }
 
     let name = tree.kindOf(callee) == .Identifier ? program.nameOf(unit, tree.node(callee).token) : 0_u32
-    return name == 0 or anyReaches(program, name, position, program.types.get(type).element, names, seen, isOn)
+    return name == 0 or anyReaches(program, info, name, position, program.types.get(type).element, names, seen, isOn)
 }
 
 // Returns whether a function `name` reaches the fields `names` of what its argument `position` points to.
 //
-// The types around are not known here, so every function of this name counts. With `isOn`, a method takes its
+// The types around are not known here, so every function of this name that `from` can call counts. With `isOn`, a method takes its
 // receiver before these arguments. `target` is the type pointed to, or `Invalid` when it is not known.
-private func anyReaches(program: *Program, name: NameId, position: u32, target: TypeId, names: [..] const NameId, seen: *Array!{u32}, isOn = false)->bool
+private func anyReaches(program: *Program, from: *const FunctionInfo, name: NameId, position: u32, target: TypeId, names: [..] const NameId, seen: *Array!{u32}, isOn = false)->bool
 {
     var isKnown = false
-    for i in cast(u32, program.functions.count)
+    var link    = program.firstNamed(name)
+    while link != 0
     {
-        let symbol = program.function(i).symbol
-        if symbol == 0 or program.symbols[symbol].name != name
+        let symbol = program.named[link - 1].symbol
+        let i      = program.symbols[symbol].index
+        link = program.named[link - 1].next
+        if not isCallable(program, from, symbol)
         {
             continue
         }
@@ -429,12 +441,12 @@ private func writesName(program: *Program, unit: u32, root: NodeId, self: NameId
 }
 
 // Returns whether a method called on `left` reaches one of the fields `names`.
-private func methodReaches(program: *Program, unit: u32, left: NodeId, method, self: NameId, names: [..] const NameId, seen: *Array!{u32})->bool
+private func methodReaches(program: *Program, info: *const FunctionInfo, left: NodeId, method, self: NameId, names: [..] const NameId, seen: *Array!{u32})->bool
 {
-    let field = outerField(program, unit, left, self)
+    let field = outerField(program, info.unit, left, self)
     for name, i in names[0 until names.count - 1] where name == field.name
     {
-        return anyReaches(program, method, 0, Native.Invalid, names[i + 1 to], seen)
+        return anyReaches(program, info, method, 0, Native.Invalid, names[i + 1 to], seen)
     }
 
     return false

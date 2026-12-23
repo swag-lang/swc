@@ -72,6 +72,7 @@ struct Options
         outputDirectory: String                          // Directory of the file, or nothing for `.output`
         configuration:   BuildConfiguration              // Choices about the generated code
         engines:         Array!{Engine}                  // What executes the program, one after the other; the JIT when empty
+        testTags:        Array!{String}                  // Tags of the tests to run, or of those to leave out after `!`
         stage:           Stage            = .All         // Last layer of `test` and `suite`
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
@@ -110,6 +111,7 @@ private enum OptionKind: u8
     OutDir
     NumCores
     Engine
+    TestTag
     FormatStyle
     TargetOs
     PageDir
@@ -137,7 +139,7 @@ private const CommandHelps = [
     "Compile and run each source alone, and report it as passed, refused, rejected or wrong",
     "Write the documentation pages that the modules ask for, and the page of the runtime"]
 
-private const Specs: [23] OptionSpec = [
+private const Specs: [24] OptionSpec = [
     {"--directory",        "-d",  .Directory,       "",                                         "",                        "Take every source of a directory and of the directories inside; repeat the option to add more"},
     {"--file",             "-f",  .File,            "",                                         "",                        "Take one source; repeat the option to add more"},
     {"--file-filter",      "-ff", .FileFilter,      "",                                         "",                        "Keep the sources of the directories whose path contains this text"},
@@ -150,6 +152,7 @@ private const Specs: [23] OptionSpec = [
     {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite", "Set the directory of the written files"},
     {"--num-cores",        "-j",  .NumCores,        "",                                         "",                        "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",        "Execute the program with this engine; repeat the option to use several"},
+    {"--test-tag",         "",    .TestTag,         "",                                         "test",                    "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
     {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                  "Set the layout that the .swc-format files change; preserve rewrites nothing"},
     {"--os",               "",    .TargetOs,        "windows, linux",                           "doc, sema, build",        "Set the system that the program is made for, or that the documentation describes"},
     {"--doc-output-dir",   "",    .PageDir,         "",                                         "doc",                     "Write the documentation to this directory"},
@@ -308,6 +311,9 @@ private impl ArgumentReader
 
         case .FileFilter:
             options.fileFilters.add(value)
+
+        case .TestTag:
+            options.testTags.add(value)
 
         case .Module:
             options.module = value

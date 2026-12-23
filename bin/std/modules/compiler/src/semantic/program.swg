@@ -90,6 +90,7 @@ struct Program
     library:         Library                            // Sources of the runtime that something needed
     isFile:          bool                               // The program does not run inside the compiler
     hasTests:        bool                               // `#test` functions are checked and written
+    testTags:        Array!{String}                     // Tags of the tests to keep, or of those to leave out after `!`
     configuration:   String                             // Value of `#cfg`
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
     hasRuntime:      bool                               // Its sources include those of the runtime

@@ -24,11 +24,13 @@ struct LoweringOptions
     public hasTests:      bool          = true               // Check the `#test` functions; they are left out without it
     public needsStart:    bool                               // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:       [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public testTags:      [..] const String = []            // Tags of the tests to keep, or of those to leave out after `!`
     public isDevmode:     bool                               // The allocator of the program looks for its mistakes
     public configuration: string        = "devmode"          // Value of `#cfg`
     public skipsValues:   bool                               // Leave out the analysis of the values, which only finds more mistakes
     public isFile:        bool                               // The program has a process of its own, or shares one that expects it
     public isRuntime:     bool                               // The sources are those of the runtime, which declare all that others find in it
+    public tellsAdded:    bool                               // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
     public context:       u64                                // First argument given to the host functions behind `Swag.print`
 }
 
@@ -75,6 +77,10 @@ struct LoweredProgram
     public module:     IrModule     // Code and data, only usable without errors
     public entries:    Array!{LoweredEntry}     // Functions that run without being called by name
     public errorCount: u32          // Number of errors added to the sources
+
+    // Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty
+    // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
+    public addedError: String
 
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
@@ -315,6 +321,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.context       = options.context
     program.system        = options.system
     program.hasTests      = options.hasTests
+    program.testTags.add(options.testTags)
     program.isFile        = options.isFile
     program.hasRuntime    = options.isRuntime
     program.isDevmode     = options.isDevmode
@@ -353,7 +360,15 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         let what  = ref unit.syntax.diagnostics.items[0]
         let place = (cast #unconst (*SourceFile, unit.source)).locationOf(what.start)
-        program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", Format.toString("%:%: %", unit.source.path, place.line, what.message)})
+        let text  = Format.toString("%:%:%: %", unit.source.path, place.line, place.column, what.message)
+        if options.tellsAdded and result.addedError.isEmpty()
+        {
+            result.addedError = text
+        }
+        else if not options.tellsAdded
+        {
+            program.reportAt(1, .SemaErrNotSupported, 0, 1, {"what", text})
+        }
     }
 
     if program.library.contextUnit != 0
@@ -365,9 +380,9 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         switch info.kind
         {
-        case .Test where Semantic.isIntegration(program, info.attributes.uses):
+        case .Test where not Semantic.isSelected(program, info.attributes.uses):
 
-            // Its code is checked, but it needs something that only a chosen run gives, such as a display.
+            // Its code is checked all the same.
             break
 
         case .Test:
@@ -420,6 +435,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(ref program, program.isFile ? "__stopProgram" : "__stopHosted")})
     }
 
+    result.errorCount = result.addedError.isEmpty() ? 0 : 1
     for ref source in sources
     {
         result.errorCount += source.syntax.diagnostics.errorCount

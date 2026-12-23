@@ -33,6 +33,15 @@ private const RuntimeSources: [24] [..] const u8 = [
     #include("../../../../../runtime/work.swg"),
     #include("../../../../../runtime/workpressure.swg")]
 
+// Their names, for the errors.
+private const RuntimeNames: [24] string = [
+    "atomic.swg", "bootstrapallocator.swg", "commandline.swg", "core.swg",
+    "error.swg", "executor.swg", "memory.swg", "os.linux.exception.swg",
+    "os.linux.pressure.swg", "os.linux.process.swg", "os.linux.swg", "os.linux.symbols.swg",
+    "parallel.swg", "print.swg", "scratchallocator.swg", "symbols.swg",
+    "sync.swg", "task.swg", "tests.swg", "thread.swg",
+    "tls.swg", "valueborrow.swg", "work.swg", "workpressure.swg"]
+
 private const MemorySource    = #include("../../../../../runtime/os.linux.memory.swg")
 private const PagesSource     = #include("../../../../../runtime/allocator.pages.swg")
 private const AllocatorSource = #include("../../../../../runtime/allocator.swg")
@@ -107,27 +116,29 @@ private const RuntimeTestSources: [4] [..] const u8 = [
     #include("../../../../../runtime/allocator.testing.swg"), #include("../../../../../runtime/core.testing.swg"),
     #include("../../../../../runtime/error.testing.swg"), #include("../../../../../runtime/print.testing.swg")]
 
+private const RuntimeTestNames: [4] string = ["allocator.testing.swg", "core.testing.swg", "error.testing.swg", "print.testing.swg"]
+
 // Adds these sources to a program, inside the namespace of the runtime.
 func addRuntime(program: *Program)
 {
     let space = runtimeScope(program)
-    for source in RuntimeSources
+    for source, i in RuntimeSources
     {
-        discard addLibrary(program, "runtime", cast(string, source), space)
+        discard addLibrary(program, RuntimeNames[i], cast(string, source), space)
     }
 
-    addWithText(program, space, MemorySource, RegistryText)
-    addWithText(program, space, PagesSource, PagesText)
-    addWithText(program, space, AllocatorSource, AllocatorText)
-    addWithText(program, space, SchedulerSource, SchedulerText)
-    for source in RuntimeTestSources where program.hasTests
+    addWithText(program, space, "os.linux.memory.swg", MemorySource, RegistryText)
+    addWithText(program, space, "allocator.pages.swg", PagesSource, PagesText)
+    addWithText(program, space, "allocator.swg", AllocatorSource, AllocatorText)
+    addWithText(program, space, "scheduler.swg", SchedulerSource, SchedulerText)
+    for source, i in RuntimeTestSources where program.hasTests
     {
-        discard addLibrary(program, "runtime", cast(string, source), space)
+        discard addLibrary(program, RuntimeTestNames[i], cast(string, source), space)
     }
 }
 
 // Adds a source with more functions at its end.
-private func addWithText(program: *Program, space: SymbolId, source: [..] const u8, last: string)
+private func addWithText(program: *Program, space: SymbolId, name: string, source: [..] const u8, last: string)
 {
     var text = String.from(cast(string, source))
     if last == RegistryText
@@ -141,7 +152,7 @@ private func addWithText(program: *Program, space: SymbolId, source: [..] const 
     }
 
     text.append(last)
-    discard addLibrary(program, "runtime", text.toString(), space)
+    discard addLibrary(program, name, text.toString(), space)
 }
 
 // Returns whether the sources of the runtime declare a name that programs can use.

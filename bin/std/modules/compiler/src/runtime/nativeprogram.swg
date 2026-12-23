@@ -82,7 +82,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var result: CompiledProgram
     let module    = ref program.module
     let isWindows = options.native.format == .Pe
-    var runtime   = addNativeRuntime(module, sources, isWindows ? .Windows : .Linux)
+    var runtime   = addNativeRuntime(module, [], isWindows ? .Windows : .Linux)
     for i in runtime.imports.count
     {
         for ref it in options.hosts where module.hosts[i].name == it.name
@@ -171,9 +171,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         break
     }
 
-    dropUnused(module, ref native, ref exports)
-    moveZeros(module)
     dropInterpreter(module)
+    dropUnused(module, ref native, ref exports, dropsData: true)
+    native.constantSize = placeData(module)
     optimizeModule(module, options.level, options.workers)
     if options.level != .None
     {
@@ -181,6 +181,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         dropUnused(module, ref native, ref exports)
     }
 
+    let size = module.data.count
+    Semantic.placeSources(module, sources)
+    native.constantSize += module.data.count - size
     result.bytes = try buildNative(module, native, options.workers)
     return result
 }
@@ -217,10 +220,12 @@ private func dropInterpreter(module: *IrModule)
             }
         }
     }
+
+    module.interpreted = 0
 }
 
 // Removes the functions that the program cannot reach, and translates the indices of the others.
-private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport})
+private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Array!{NativeExport}, dropsData = false)
 {
     let entries = [ref native.entry, ref native.initialize, ref native.finalize, ref native.trap]
     var kept: Array!{u32}
@@ -234,7 +239,7 @@ private func dropUnused(module: *IrModule, native: *NativeOptions, exports: *Arr
         kept.add(it.function)
     }
 
-    let moved = removeUnusedFunctions(module, kept.toSlice())
+    let moved = removeUnusedFunctions(module, kept.toSlice(), dropsData)
     for entry in entries where deref entry != NoValue
     {
         deref entry = moved[deref entry]

@@ -18,6 +18,17 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
     Swag.require(false, message)
 }
 
+func repeated(text: string, count: u32)->String
+{
+    var result: String
+    for count
+    {
+        result.append(text)
+    }
+
+    return result
+}
+
 // A program prints what the interpreter prints, and needs no library.
 #test
 {
@@ -71,6 +82,38 @@ func requireRefused(sources: [..] const LoweringSource, options: ProgramOptions,
     Swag.require(process.exitCode() == 102)
     Swag.require(process.standardOutput() == "start")
     Swag.require(process.standardError() == "b.swg:5:14: error: assertion does not hold\n", process.standardError())
+}
+
+// The table of the lines only has the ones that can stop: the place is still right at both ends of a source, after
+// many lines without any, and in a source that follows one without any.
+#test
+{
+    let lines = repeated("\n", 300)
+    let first = String.join("func a(x: s32) { Swag.assert(x != 1) }", lines.toString(), "func unused() {}\n")
+    var other = String.join("func b(x: s32)\n{\n    Swag.assert(x != 2)\n", lines.toString(), repeated(" ", 200).toString())
+    other.append("Swag.assert(x != 3)\n}")
+    other.append(lines.toString())
+    other.append("func c(x: s32) { Swag.assert(x != 4) }")
+    for level in OptimizationLevel
+    {
+        for place, i in ["a.swg:1:23", "c.swg:3:10", "c.swg:304:206", "c.swg:605:23"]
+        {
+            let main = Format.toString("#main\n{\n    var x = %\n    a(x)\n    b(x)\n    c(x)\n}\n", i + 1)
+            requireStop([first.toString(), "// Nothing\n", other.toString(), main.toString()], level, place)
+        }
+    }
+}
+
+// Requires that an assertion stops the program at `place`.
+func requireStop(texts: [..] const string, level: OptimizationLevel, place: string)
+{
+    let parsed    = ParsedSources.from(texts)
+    let program   = expect compileProgram(parsed.sources.toSlice(), {level: level})
+    let directory = ElfDirectory.create()
+    let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+    let wanted    = Format.toString("%: error: assertion does not hold\n", place)
+    Swag.require(process.exitCode() == 102)
+    Swag.require(process.standardError() == wanted.toString(), process.standardError())
 }
 
 // The tests run in place of `#main`, and the functions of the host come from where the options say.

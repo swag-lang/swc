@@ -398,8 +398,8 @@ private func parsePage(file: FileLayout, directory: *const Directory, options: D
     {
         .width        = width
         .height       = height
-        .planar       = planar == 2 and samples > 1
         .compression  = try directory.readScalar(file, TAG_COMPRESSION, COMPRESSION_NONE)
+        .planar       = planar == 2 and samples > 1 and .compression != COMPRESSION_OLD_JPEG     // Its planes become scans.
         .faxOptions   = try directory.readScalar(file, TAG_T4_OPTIONS, 0)
         .fillReversed = try directory.readScalar(file, TAG_FILL_ORDER, 1) == 2
         .samples      = {storage, bits, samples, channels, predictor, photometric, file.littleEndian,
@@ -545,15 +545,24 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
         reader.jpegTables = tables
     }
 
+    var interchange: [..] const u8 = []
     if reader.compression == COMPRESSION_OLD_JPEG and directory.find(TAG_JPEG_OFFSET)
     {
-        // The byte count can cover only the headers, with the scan stored right after them.
-        let offset = try directory.readScalar(reader.file, TAG_JPEG_OFFSET, 0)
+        let offset = cast(u64, try directory.readScalar(reader.file, TAG_JPEG_OFFSET, 0))
         let bytes  = try reader.file.view(offset, 4)
         if bytes[0] == 0xFF and bytes[1] == 0xD8
         {
-            reader.embedded = reader.file.bytes[offset until]
-            return
+            let available = reader.file.bytes[offset until]
+            let count     = cast(u64, try directory.readScalar(reader.file, TAG_JPEG_BYTE_COUNT, 0))
+            interchange = count and count < available.count ? available[until count] : available
+
+            // The stream either holds the whole page, or only the headers of the strips.
+            if not directory.find(TAG_STRIP_OFFSETS) or try holdsJpegScan(interchange)
+            {
+                reader.embedded = available
+                try reader.readJpegLevels(directory)
+                return
+            }
         }
     }
 
@@ -570,7 +579,12 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
 
     reader.offsets = try reader.file.readValues(offsetEntry)
     reader.counts  = try reader.file.readValues(countEntry)
-    let planes = reader.planar ? cast(u64, reader.samples.samples) : 1
+    var planes = reader.planar ? reader.samples.samples : 1_u32
+    if reader.compression == COMPRESSION_OLD_JPEG and try directory.readScalar(reader.file, TAG_PLANAR_CONFIG, 1) == 2
+    {
+        planes = reader.samples.samples
+    }
+
     let blocks = reader.blockCount() * planes
     if reader.offsets.count != reader.counts.count or
        reader.offsets.count < blocks or
@@ -581,12 +595,9 @@ private func parseBlocks(reader: *BlockReader, directory: *const Directory) fail
 
     if reader.compression == COMPRESSION_OLD_JPEG
     {
-        let stream = try reader.file.view(reader.offsets.read(0), reader.counts.read(0))
-        if reader.offsets.count != 1 or stream.count < 4 or stream[0] != 0xFF or stream[1] != 0xD8
-        {
-            let rowsPerStrip = try directory.readScalar(reader.file, TAG_ROWS_PER_STRIP, cast(u32, reader.height))
-            try reader.rebuildOldJpeg(directory, Math.clamp(rowsPerStrip, 1_u32, cast(u32, reader.height)))
-        }
+        let rowsPerStrip = try directory.readScalar(reader.file, TAG_ROWS_PER_STRIP, cast(u32, reader.height))
+        try reader.openOldJpeg(directory, interchange, Math.clamp(rowsPerStrip, 1_u32, cast(u32, reader.height)), planes)
+        try reader.readJpegLevels(directory)
     }
 }
 

@@ -230,6 +230,15 @@ impl NurbsSurface
             }
         }
 
+        // Faces around a point that is not finite have no direction, and the caller refuses the result.
+        for position in .positions
+        {
+            if not position.isFinite()
+            {
+                return
+            }
+        }
+
         .completeNormals()
     }
 
@@ -312,13 +321,16 @@ private func crossDirection(a, b: [3] f64)->Vector3
     let x      = a[1] * b[2] - a[2] * b[1]
     let y      = a[2] * b[0] - a[0] * b[2]
     let z      = a[0] * b[1] - a[1] * b[0]
-    let length = Math.sqrt(x * x + y * y + z * z)
-    let sides  = Math.sqrt((a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) * (b[0] * b[0] + b[1] * b[1] + b[2] * b[2]))
-    if not (length > sides * 1e-6)
+    let square = x * x + y * y + z * z
+    let sides  = (a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) * (b[0] * b[0] + b[1] * b[1] + b[2] * b[2])
+
+    // A damaged surface gives directions that are no numbers, which fail this comparison too.
+    if not (square > sides * 1e-12)
     {
         return {}
     }
 
+    let length = Math.sqrt(square)
     return {cast(f32, x / length), cast(f32, y / length), cast(f32, z / length)}
 }
 

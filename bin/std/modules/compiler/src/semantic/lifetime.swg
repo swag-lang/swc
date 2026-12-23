@@ -334,19 +334,25 @@ func dropGlobals(program: *Program)->bool
         return false
     }
 
-    if program.droppedGlobals == 0
+    program.droppedGlobals = count
+    writeGlobalDrop(program)
+    return true
+}
+
+// Writes the function that ends the variables of the program, even when none of those that are known needs it.
+func writeGlobalDrop(program: *Program)
+{
+    if program.globalDrop == 0
     {
-        program.globalDrop = addFunction(program, {
+        program.globalDrop = 1 + addFunction(program, {
             kind: .Globals,
             signatureState: .Done,
             container: RootSymbol,
             returnType: Native.Void})
-        discard targetOf(program, program.globalDrop)
+        discard targetOf(program, program.globalDrop - 1)
     }
 
-    program.droppedGlobals = count
-    lowerGlobalDrops(program, program.globalDrop)
-    return true
+    lowerGlobalDrops(program, program.globalDrop - 1)
 }
 
 // Writes the function that ends the variables of the program, the last declared first.

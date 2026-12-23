@@ -26,6 +26,11 @@ impl FunctionUse
     {
         .key  = cache.modulesKey()
         .path = cache.modulesPath()
+        .read()
+    }
+
+    private mtd read()
+    {
         if .path.isEmpty() or not isOwned(.path)
         {
             return
@@ -98,11 +103,19 @@ impl FunctionUse
     mtd const isNew(key: u64)->bool => key != 0 and not .used.contains(key)
 
     // Writes the file. The next script does without it when this is not possible.
-    mtd const save()
+    mtd save()
     {
         if .path.isEmpty()
         {
             return
+        }
+
+        // Another script can have written it since then.
+        var last = FunctionUse{key: .key, path: .path}
+        last.read()
+        for key in last.used
+        {
+            .add(key, true)
         }
 
         var writer: CacheWriter

@@ -39,6 +39,7 @@ func lowerNeeded(program: *Program)
 {
     // A body can declare other functions, which are added at the end, and use other variables.
     while program.lowered < program.functions.count or
+          program.loweredNeeded < program.needed.count or
           completeWaiting(program) or
           checkAttributes(program) or
           dropGlobals(program)

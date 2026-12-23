@@ -186,7 +186,7 @@ struct Program
     constrained:     Array!{u32}                        // Functions that have a `where`
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
-    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    globalDrop:      u32                                // Function that ends the global variables plus one, once one of them can need it, or zero
     droppedGlobals:  u32                                // Number of variables that it ends
 
     private

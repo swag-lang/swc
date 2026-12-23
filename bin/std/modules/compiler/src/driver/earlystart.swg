@@ -25,6 +25,7 @@ struct EarlyStart
         runner:  ProgramRunner
         rest:    JitImage         // Second part
         awaited: Array!{bool}     // Slots that the program waited for
+        traces:  u64              // Place in the data of the calls of the second part, or zero when they are not noted
         ready:   Sync.Event       // The first part is in memory, or cannot be
         done:    Sync.Event       // The second part is there, or `failure` tells why it cannot
         ended:   Sync.Event       // The program returned
@@ -62,7 +63,7 @@ impl EarlyStart
         .done.init(manual: true)
         .ended.init(manual: true)
         let isStarted = .startThread()
-        .traceCalls(ref lowered.module)
+        .traceCalls(ref lowered.module, .split.keys.toSlice(), .split.calls)
         .moved = .removeUnused(lowered, .split.count)
         optimizeModule(ref lowered.module, level, workers)
         let reason = .load(ref lowered.module)
@@ -90,11 +91,11 @@ impl EarlyStart
         }
     }
 
-    // Makes each function whose use is not known note that it runs, before the optimizer copies its code elsewhere.
-    private mtd const traceCalls(module: *IrModule)
+    // Makes each function whose use is not known note that it runs in the byte of its index after the place `calls` of
+    // the data, before the optimizer copies its code elsewhere.
+    private mtd const traceCalls(module: *IrModule, keys: [..] const u64, calls: u64)
     {
-        for ref function, i in module.functions where .use.isNew(.split.keys[i]) and
-                                                      not .split.isAbsent[i] and
+        for ref function, i in module.functions where .use.isNew(keys[i]) and
                                                       function.blocks.count != 0 and
                                                       function.blocks[0].count != 0
         {
@@ -103,7 +104,7 @@ impl EarlyStart
             let value    = cast(u32, function.values.count)
             function.values.add(IrType.I64)
             function.values.add(IrType.I8)
-            let added = [IrInst{op: .GlobalAddress, type: .I64, dst: value, imm: .split.calls + i, position: position},
+            let added = [IrInst{op: .GlobalAddress, type: .I64, dst: value, imm: calls + i, position: position},
                          IrInst{op: .Const, type: .I8, dst: value + 1, imm: 1, position: position},
                          IrInst{op: .Store, type: .I8, dst: NoValue, a: value, b: value + 1, position: position}]
             function.code.insertAt(entry, added)
@@ -205,6 +206,15 @@ impl EarlyStart
             return
         }
 
+        // The program waits once for all the functions that it lacks. It then notes the others that it needs, so that
+        // the next one does not wait for each of them in turn.
+        if .hasWaited()
+        {
+            .traces = program.module.data.count
+            program.module.data.resize(.traces + keys.count)
+            .traceCalls(ref program.module, keys.toSlice(), .traces)
+        }
+
         let changes = JitChanges.between(ref .before, ref program.module)
         let moved   = .removeUnused(ref program, .split.count)
         optimizeModule(ref program.module, levelOf(owner.options.configuration), workers)
@@ -225,6 +235,16 @@ impl EarlyStart
         .done.signal()
         owner.keepImage(ref program, workers)
         .noteUse(keys.toSlice())
+    }
+
+    private mtd const hasWaited()->bool
+    {
+        for isAwaited in .awaited where isAwaited
+        {
+            return true
+        }
+
+        return false
     }
 
     private mtd refuse(reason: string)
@@ -270,11 +290,13 @@ impl EarlyStart
     private mtd noteUse(keys: [..] const u64)
     {
         discard expect .ended.waitFor(2_s)
-        let calls = cast([*] const u8, .runner.program().dataAddress(.split.calls))
+        let calls  = cast([*] const u8, .runner.program().dataAddress(.split.calls))
+        let traces = cast([*] const u8, .runner.program().dataAddress(.traces))
         for key, i in keys
         {
-            let slot = i < .split.slots.count ? .split.slots[i] : 0
-            .use.add(key, i < .split.keys.count and calls[i] != 0 or slot != 0 and .awaited[slot - 1])
+            let slot     = i < .split.slots.count ? .split.slots[i] : 0
+            let isCalled = i < .split.keys.count and calls[i] != 0 or .traces != 0 and traces[i] != 0
+            .use.add(key, isCalled or slot != 0 and .awaited[slot - 1])
         }
 
         .use.save()

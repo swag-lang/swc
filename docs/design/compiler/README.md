@@ -229,7 +229,7 @@ it, so discuss the contract before the code.
 - A large script runs before all of it is compiled. `modules` also remembers which functions of the modules the
   scripts used at their start, in `FunctionUse`. When a script changes, `EarlyStart` first compiles its own code, the
   functions that were used and those that nothing knows yet, and runs it. The other ones had no error in another
-  program: another thread compiles them meanwhile, then writes the cache. The window of `chess.swgs` is drawn 0.7 s
+  program: another thread compiles them meanwhile, then writes the cache. The window of `chess.swgs` is drawn 0.8 s
   after a change instead of 2 s, and 0.3 s without one.
 - `Lowering` checks the program in two steps, `start` and `finish`, and `split` copies what is between them. The
   indexes of the functions and the places of the data stay the same. An absent function reads the address of its body

@@ -434,8 +434,14 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
-        var result  = .conclude()
-        let count   = program.module.functions.count
+        if .isSplit()
+        {
+            // The functions left for later can use a variable that this part does not know.
+            Semantic.writeGlobalDrop(program)
+        }
+
+        var result = .conclude()
+        let count  = program.module.functions.count
         split.slots.resize(count)
         split.isAbsent.resize(count)
         split.keys.resize(count)

@@ -29,6 +29,9 @@ const Library = """
     func read(address: u64)->s32 => deref cast(*const s32, address)
     """
 
+// Names functions that the script does not run, which others then leave for later.
+const Unused = "if Lib.g_Total == 1 { Swag.print(Lib.half(2), Lib.mix(1, 1, 1, 1, 1, 1, 1, 1, 1, 1), Lib.grow(1), Lib.read(0), Lib.chosen(true)(1)); Lib.keep(1) }\n"
+
 func prepare(work: *DriverWorkspace)
 {
     work.add("compiler", "1")
@@ -53,7 +56,7 @@ func requireScript(work: *DriverWorkspace, name, body, expected: string, before 
 {
     var work: DriverWorkspace
     prepare(ref work)
-    requireScript(ref work, "a.swgs", "Swag.print(Lib.twice(21), \"\\n\")", "42\nexit 0\n")
+    requireScript(ref work, "a.swgs", String.join(Unused, "Swag.print(Lib.twice(21), \"\\n\")"), "42\nexit 0\n")
     let files = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/modules"))
     var count: u32
     for ref file in files where Path.hasExtension(file.fullName, ".use")
@@ -82,12 +85,66 @@ func requireScript(work: *DriverWorkspace, name, body, expected: string, before 
     requireScript(ref work, "e.swgs", "var c: Lib.Counter\nSwag.print(Lib.largest(3, 7), \" \", c.add(2), \"\\n\")", "7 2\nexit 0\n")
 }
 
+// Returns how many functions of the modules no script needed yet.
+func countUnused(work: *const DriverWorkspace)->u64
+{
+    let files = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/modules"))
+    for ref file in files where Path.hasExtension(file.fullName, ".use")
+    {
+        let bytes  = expect File.readAllBytes(file.fullName)
+        var reader = Driver.CacheReader{bytes: bytes.toSlice()}
+        discard reader.text()
+        var unused: Array!{u64}
+        reader.items(ref unused)
+        return unused.count
+    }
+
+    return 0
+}
+
+// A script that waits once tells about every function that it lacked, and not only about the first one.
+#test
+{
+    const Pairs     = 8
+    const StepCount = 2000     // Enough for the second part to come after the first call
+    const All       = "if Lib.g_Total == 1 { Lib.all() }\n"
+    var work: DriverWorkspace
+    prepare(ref work)
+    var library = String.from(Library)
+    var all     = String.from("func all()\n{\n")
+    for i in StepCount
+    {
+        library.append(Format.toString("\nfunc step%(x: s32)->s32 { g_Total += x * %; return g_Total }", i, i + 1))
+        all.append(Format.toString("discard step%(1)\n", i))
+    }
+
+    library.append("\n")
+    library.append(all)
+    library.append("}\n")
+    work.add("modules/lib/src/lib.swg", library)
+    requireScript(ref work, "a.swgs", String.join(All, "Swag.print(Lib.twice(1), \"\\n\")"), "2\nexit 0\n")
+
+    // The second part can still be there before the program calls it, which then tells nothing.
+    var best: u64
+    for i in Pairs where best < 2
+    {
+        let before = countUnused(ref work)
+        requireScript(ref work,
+                      Format.toString("b%.swgs", i),
+                      Format.toString("%discard Lib.step%(1)\nSwag.print(Lib.step%(0) != 0, \"\\n\")", All, i * 2, i * 2 + 1),
+                      "true\nexit 0\n")
+        best = Math.max(best, before - countUnused(ref work))
+    }
+
+    Swag.require(best >= 2)
+}
+
 // The program finds what only the second part describes, and ends what only this part used.
 #test
 {
     var work: DriverWorkspace
     prepare(ref work)
-    requireScript(ref work, "a.swgs", "Swag.print(Lib.twice(1), \"\\n\")", "2\nexit 0\n")
+    requireScript(ref work, "a.swgs", String.join(Unused, "Swag.print(Lib.twice(1), \"\\n\")"), "2\nexit 0\n")
     requireScript(ref work,
                   "b.swgs",
                   """
@@ -106,7 +163,7 @@ func requireScript(work: *DriverWorkspace, name, body, expected: string, before 
 {
     var work: DriverWorkspace
     prepare(ref work)
-    requireScript(ref work, "a.swgs", "Swag.print(Lib.twice(1), \"\\n\")", "2\nexit 0\n")
+    requireScript(ref work, "a.swgs", String.join(Unused, "Swag.print(Lib.twice(1), \"\\n\")"), "2\nexit 0\n")
     work.add("b.swgs", "#import(\"lib\", location: \"modules\")\n#main\n{\n    Swag.print(Lib.twice(1))\n    Lib.unknown()\n}\n")
     let wrong = work.run("b.swgs")
     Swag.require(Utf8.contains(cast([..] const u8, wrong), "b.swgs:5:") and not Utf8.contains(cast([..] const u8, wrong), "2\n"))

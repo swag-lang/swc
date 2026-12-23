@@ -45,6 +45,12 @@ The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian P
 - `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
 - License: same as this repository.
 
+`aac-lc-stereo-48000-noise.aac` has bands that hold noise in place of coded lines. FFmpeg 6.1.1 encoded it
+(`-c:a aac -aac_coder twoloop -b:a 64k -aac_pns 1 -bitexact`) from half a second of seeded white noise with a tone of 400 Hz
+on the left and 600 Hz on the right.
+
+- `aac-lc-stereo-48000-noise.aac` (4,224 bytes) SHA-256: `a0eb07e992222040a65a97322a0f9ece078eba158780e84255916f45eee438cb`; same license as this repository.
+
 `ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
 configuration comes once every eight. FFmpeg 6.1.1 generated it with
 `-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"

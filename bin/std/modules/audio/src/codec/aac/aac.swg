@@ -652,6 +652,13 @@ private var g_RightTransitionWindows: [2, 1024] f32
 private var g_ShortWindows:           [2, 128] f32
 private var g_QuantizedPowers:        [1024] f64
 
+// Codebook of the bands that hold noise instead of coded lines.
+private const NoiseBook = 13_s32
+
+// Limits of the noise scales, past which a stream is damaged.
+private const MinNoiseScale = -100_s32
+private const MaxNoiseScale = 155_s32
+
 private const BandGainBias = 256
 private var g_BandGains: [2 * BandGainBias] f64
 
@@ -1013,6 +1020,7 @@ internal impl AacCodec
         return cast(f64, (.pnsState >> 8)) * (2.0 / 16777216.0) - 1.0
     }
 
+    // Fills the lines of one band of one window with noise whose energy the scale states.
     mtd synthesizeNoiseBand(channel, scale, first, last: s32)
     {
         var energy = 0_f64
@@ -1023,44 +1031,65 @@ internal impl AacCodec
             energy += noise * noise
         }
 
-        let width  = last - first
-        let target = bandGain(scale - 100)
-        let norm   = energy > 0 ? target * Math.sqrt(cast(f64, width) / energy) : 0.0
+        // The scale is the energy of the whole band, without the offset of the scales of coded lines.
+        let gain = energy > 0 ? bandGain(scale) / Math.sqrt(energy) : 0.0
         for index in first until last
         {
-            .coefficients[channel, index] = cast(f32, cast(f64, .coefficients[channel, index]) * norm)
+            .coefficients[channel, index] = cast(f32, cast(f64, .coefficients[channel, index]) * gain)
         }
     }
 
-    mtd synthesizeNoise(channel: s32)
+    // Repeats the noise of the left channel of a pair at the level of the right one.
+    mtd repeatNoiseBand(right, scale, leftScale, first, last: s32)
     {
-        let value = ref .ics[channel]
-        if value.windowSequence == 2
+        let gain = cast(f32, bandGain(scale - leftScale))
+        for index in first until last
         {
-            let offsets   = swbShort(.sampleRateIndex)
-            var bandIndex = 0_s32
-            var line      = 0_s32
-            for group in value.numWindowGroups
-            {
-                for band in value.maxSfb
-                {
-                    let width = cast(s32, (offsets[band + 1] - offsets[band])) * value.groupLength[group]
-                    if .books[channel, bandIndex] == 13
-                    {
-                        .synthesizeNoiseBand(channel, .scaleFactors[channel, bandIndex], line, line + width)
-                    }
-
-                    line      += width
-                    bandIndex += 1
-                }
-            }
+            .coefficients[right, index] = .coefficients[right - 1, index] * gain
         }
-        else
+
+        // The generator moves on as for any noise, since the packets decoded beside this one count its lines.
+        .pnsState = advanceNoise(.pnsState, cast(u32, last - first))
+    }
+
+    // Fills the bands that hold noise. `isRight` tells the second channel of a pair, whose left one is filled.
+    mtd synthesizeNoise(channel: s32, isRight: bool)
+    {
+        let value     = ref .ics[channel]
+        let isShort   = value.windowSequence == 2
+        let offsets   = isShort ? swbShort(.sampleRateIndex) : swbLong(.sampleRateIndex)
+        var bandIndex = 0_s32
+        var line      = 0_s32
+        for group in value.numWindowGroups
         {
-            let offsets = swbLong(.sampleRateIndex)
-            for band in value.maxSfb where .books[channel, band] == 13
+            let windows = value.groupLength[group]
+            for band in value.maxSfb
             {
-                .synthesizeNoiseBand(channel, .scaleFactors[channel, band], offsets[band], offsets[band + 1])
+                let width = cast(s32, offsets[band + 1] - offsets[band])
+                if .books[channel, bandIndex] == NoiseBook
+                {
+                    // Joint stereo between two bands of noise means that both have the same one.
+                    let scale      = .scaleFactors[channel, bandIndex]
+                    let isRepeated = isRight and
+                                     .usesMs[channel - 1] and
+                                     .msUsed[channel - 1, bandIndex] != 0 and
+                                     .books[channel - 1, bandIndex] == NoiseBook
+                    for window in windows
+                    {
+                        let first = line + window * width
+                        if isRepeated
+                        {
+                            .repeatNoiseBand(channel, scale, .scaleFactors[channel - 1, bandIndex], first, first + width)
+                        }
+                        else
+                        {
+                            .synthesizeNoiseBand(channel, scale, first, first + width)
+                        }
+                    }
+                }
+
+                line      += width * windows
+                bandIndex += 1
             }
         }
     }
@@ -1243,7 +1272,7 @@ internal impl AacCodec
                 intensity += index - 60
                 .scaleFactors[channel, band] = intensity
             }
-            else if book == 13
+            else if book == NoiseBook
             {
                 if firstNoise
                 {
@@ -1261,7 +1290,7 @@ internal impl AacCodec
                     noiseEnergy += index - 60
                 }
 
-                .scaleFactors[channel, band] = noiseEnergy
+                .scaleFactors[channel, band] = Math.clamp(noiseEnergy, MinNoiseScale, MaxNoiseScale)
             }
             else
             {
@@ -1436,7 +1465,7 @@ internal impl AacCodec
             {
                 let book  = .books[channel, band]
                 let width = cast(s32, offsets[scaleBand + 1] - offsets[scaleBand]) * windows
-                if book == 13
+                if book == NoiseBook
                 {
                     .noiseSamples += cast(u32, width)
                 }
@@ -1578,7 +1607,8 @@ internal impl AacCodec
 
             let rightBook = .books[right, band]
             let intensity = rightBook == 14 or rightBook == 15
-            if .usesMs[left] and .msUsed[left, band] and not intensity
+            let hasNoise  = .books[left, band] == NoiseBook or rightBook == NoiseBook
+            if .usesMs[left] and .msUsed[left, band] and not intensity and not hasNoise
             {
                 // AAC scalefactor band widths are multiples of four.
                 let middleBand = cast([*] f32, ref .coefficients[left, line])
@@ -1675,7 +1705,7 @@ internal impl AacCodec
         // Advance the noise generator only after the complete access unit has been validated.
         for channel in .channels
         {
-            .synthesizeNoise(channel)
+            .synthesizeNoise(channel, channel > 0 and .pairStart[channel - 1])
         }
 
         for channel in .channels where .pairStart[channel]
@@ -2618,4 +2648,69 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
             Swag.require(g_EscapePrefixes[firstEntry & ~SecondaryEscape, prefix & EscapeSuffixMask] == expected)
         }
     }
+}
+
+// The scale of a band of noise is its energy in each window, and joint stereo gives both channels the same noise.
+#test
+{
+    const Scale = 40_s32
+    let decoder = Memory.new!{AacCodec}()
+    defer Memory.delete(decoder)
+    decoder.resetState()
+    decoder.channels        = 2
+    decoder.sampleRateIndex = 3
+    decoder.pairStart[0]    = true
+    decoder.usesMs[0]       = true
+    decoder.msUsed[0, 1]    = 1
+    for channel in 2
+    {
+        with ref decoder.ics[channel]
+        {
+            .windowSequence  = 2
+            .numWindowGroups = 1
+            .groupLength[0]  = 8
+            .maxSfb          = 2
+        }
+
+        decoder.books[channel, 0]        = NoiseBook
+        decoder.books[channel, 1]        = NoiseBook
+        decoder.scaleFactors[channel, 0] = Scale
+        decoder.scaleFactors[channel, 1] = Scale + 4 * channel
+    }
+
+    decoder.prepareSpectrum()
+    let offsets = swbShort(3)
+    let width   = cast(u64, offsets[1])
+    for channel in 2
+    {
+        for window in 16
+        {
+            var energy = 0_f64
+            for index in width
+            {
+                let line = cast(f64, decoder.coefficients[channel, window * width + index])
+                energy += line * line
+            }
+
+            let level = bandGain(decoder.scaleFactors[channel, window / 8])
+            Swag.require(Math.abs(Math.sqrt(energy) / level - 1) < 0.0001)
+        }
+    }
+
+    var differences = 0_u64
+    for index in 16 * width
+    {
+        let left  = decoder.coefficients[0, index]
+        let right = decoder.coefficients[1, index]
+        if index >= 8 * width
+        {
+            Swag.require(Math.abs(right - 2 * left) <= 0.0001 * Math.abs(left))
+        }
+        else if left != right
+        {
+            differences += 1
+        }
+    }
+
+    Swag.require(differences == 8 * width)
 }

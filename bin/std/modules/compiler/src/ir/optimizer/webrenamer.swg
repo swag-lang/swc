@@ -9,10 +9,11 @@ using Core
 // which every other pass handles best. The definitions that reach a common read keep one value.
 struct WebRenamer
 {
+    definitions: Definitions     // Describes the function that `run` leaves
+
     private
     {
-        definitions: Definitions
-        placer:      MergePlacer
+        placer: MergePlacer
 
         // A version is one definition of a variable, or one merge. An operand holds `values.count`
         // plus its version while the function is walked.
@@ -40,7 +41,7 @@ impl WebRenamer
     mtd run(function: *IrFunction, graph: *FlowGraph)
     {
         .definitions.build(function, graph)
-        if not .placeVariables(function, graph)
+        if not .definitions.hasVariables or not .placeVariables(function, graph)
         {
             return
         }
@@ -61,7 +62,10 @@ impl WebRenamer
         }
 
         .joinInputs()
-        .rename(function, base)
+        if .rename(function, base)
+        {
+            .definitions.build(function, graph)
+        }
     }
 }
 
@@ -267,9 +271,11 @@ private impl WebRenamer
         .versions[keepsB ? a : b].parent = keepsB ? b : a
     }
 
-    // Replaces the versions by values.
-    mtd rename(function: *IrFunction, base: u32)
+    // Replaces the versions by values, and tells whether a variable was split.
+    mtd rename(function: *IrFunction, base: u32)->bool
     {
+        let valueCount = function.values.count
+
         // The first union of a variable that is not a parameter keeps its value.
         reset(ref .current, base, NoValue)
         for i in function.paramCount
@@ -292,6 +298,9 @@ private impl WebRenamer
                 inst.dst = .valueOf(function, inst.dst - base)
             }
         }
+
+        // Without a new value, every version went back to its variable.
+        return function.values.count != valueCount
     }
 
     mtd valueOf(function: *IrFunction, version: u32)->u32

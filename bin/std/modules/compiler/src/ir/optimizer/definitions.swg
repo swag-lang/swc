@@ -13,6 +13,8 @@ struct Definitions
     writes:     Array!{u32}     // Number of definitions of each value, a parameter having one
     at:         Array!{u32}     // Index of the last definition in the code, `NoValue` for a parameter
     block:      Array!{u32}     // Block of that definition
+
+    hasVariables: bool     // Tells whether a value is a variable
 }
 
 impl Definitions
@@ -25,6 +27,7 @@ impl Definitions
         reset(ref .writes, count, 0)
         reset(ref .at, count, NoValue)
         reset(ref .block, count, 0)
+        .hasVariables = false
         for i in function.paramCount
         {
             .writes[i] = 1
@@ -47,6 +50,7 @@ impl Definitions
         for value in count where .writes[value] > 1
         {
             .isVariable[value] = true
+            .hasVariables      = true
         }
 
         for ref block, i in function.blocks
@@ -58,6 +62,7 @@ impl Definitions
                     if not .isAvailable(graph, deref operand, cast(u32, i), at)
                     {
                         .isVariable[deref operand] = true
+                        .hasVariables = true
                     }
                 }
             }

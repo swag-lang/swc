@@ -14,11 +14,11 @@ struct ValueNumbering
 {
     private
     {
-        function:    maybe *IrFunction
-        module:      maybe *const IrModule
-        definitions: Definitions
-        placer:      MergePlacer
-        walk:        TreeWalk
+        function:  maybe *IrFunction
+        module:    maybe *const IrModule
+        variables: [..] const bool = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
+        placer:    MergePlacer
+        walk:      TreeWalk
 
         facts:       Array!{Fact}     // What is known of each number
         current:     Array!{u32}      // Number each value holds at this point
@@ -73,12 +73,13 @@ private const RecentLoadCount = 8
 
 impl ValueNumbering
 {
-    // Rewrites `function`, a function of `module`. `graph` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)
+    // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions)
     {
-        .module   = module
-        .function = function
-        .prepare(function, graph)
+        .module    = module
+        .function  = function
+        .variables = definitions.isVariable.toSlice()
+        .prepare(function, graph, definitions.hasVariables)
         .walk.start()
         while .walk.next(graph)
         {
@@ -108,19 +109,18 @@ impl ValueNumbering
 
 private impl ValueNumbering
 {
-    mtd prepare(function: *IrFunction, graph: *FlowGraph)
+    mtd prepare(function: *IrFunction, graph: *FlowGraph, hasVariables: bool)
     {
-        .definitions.build(function, graph)
-
         // The content of the memory is a variable of its own, after the values.
         let memoryVariable = cast(u32, function.values.count)
         .placer.start(function.blocks.count, function.values.count + 1)
-        for ref block, i in function.blocks
+        graph.findFrontiers()
+        for ref block, i in function.blocks where graph.hasMerges()
         {
-            for at in block.first until block.first + block.count
+            for at in block.first until block.first + block.count where hasVariables
             {
                 let inst = ref function.code[at]
-                if writesValue(inst) and .definitions.isVariable[inst.dst]
+                if writesValue(inst) and .variables[inst.dst]
                 {
                     .placer.addDefinition(inst.dst, cast(u32, i))
                 }
@@ -136,7 +136,6 @@ private impl ValueNumbering
             }
         }
 
-        graph.findFrontiers()
         .placer.place(graph, onlyLive: false)
 
         var bucketCount = 64_u64
@@ -199,7 +198,7 @@ private impl ValueNumbering
         return number
     }
 
-    mtd isVariable(value: u32)->bool => value < .definitions.isVariable.count and .definitions.isVariable[value]
+    mtd isVariable(value: u32)->bool => value < .variables.count and .variables[value]
 
     // Makes `value` hold `number` from now on.
     mtd setCurrent(value, number: u32)
@@ -299,11 +298,11 @@ private impl ValueNumbering
     {
         switch op
         {
-        case .Const:          return imm <= 1
-        case .And:            return .facts[a].isBool or .facts[b].isBool
-        case .Or, .Xor:       return .facts[a].isBool and .facts[b].isBool
-        case .ExtendU:        return .facts[a].isBool
-        default:              return traitsOf(op) & .Compares != .Zero
+        case .Const:    return imm <= 1
+        case .And:      return .facts[a].isBool or .facts[b].isBool
+        case .Or, .Xor: return .facts[a].isBool and .facts[b].isBool
+        case .ExtendU:  return .facts[a].isBool
+        default:        return traitsOf(op) & .Compares != .Zero
         }
     }
 
@@ -358,7 +357,7 @@ private impl ValueNumbering
         while merge != NoValue
         {
             let variable = .placer.merges[merge].value
-            if variable == .definitions.isVariable.count
+            if variable == .variables.count
             {
                 .changeMemory()
             }

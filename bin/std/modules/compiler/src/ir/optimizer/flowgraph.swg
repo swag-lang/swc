@@ -233,6 +233,9 @@ impl FlowGraph
         }
     }
 
+    // Tells whether a definition can meet another one somewhere. The frontiers must be known.
+    mtd const hasMerges()->bool => .frontier.count != 0
+
     // Visits the frontier of `block`.
     #[Swag.Macro]
     mtd const visitFrontier(block: u32, stmt: #code(target: u32))

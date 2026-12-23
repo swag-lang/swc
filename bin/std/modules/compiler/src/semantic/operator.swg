@@ -1094,7 +1094,7 @@ private func shift(body: *Body, isLeft: bool, modifiers: u16, left, right: Opera
             var bits = 0_u64
             discard foldShift(kind, isLeft, value.bits, amount.magnitude, false, wraps, ref bits)
             var result = Operand.constant(value.type, bits)
-            result.count = kind == .IntegerLiteral ? bits >> 63 : 0
+            result.count = kind == .IntegerLiteral and value.count != 0 ? bits >> 63 : 0
             return result
         }
     }
@@ -1187,7 +1187,7 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     let leftNode  = tree.child(node, Slot.RelationalExpr.Left)
     let rightNode = tree.child(node, Slot.RelationalExpr.Right)
 
-    // A side without a type of its own takes it from the other one.
+    // A side without a type of its own takes it from the other one, which `null` does not have.
     let isBare = tree.kindOf(leftNode) == .AutoMemberAccessExpr
     if isBare and
        tree.kindOf(rightNode) != .AutoMemberAccessExpr and

@@ -87,6 +87,7 @@ enum FixupKind: u8
     Context      // A field of the program context, by byte offset
     Data         // A byte of the module data
     Host         // The slot that holds the address of a host function, by index
+    Site         // Not a displacement: the number of a trap site, which counts from the first one of the function
     CodeSize     // Not a displacement: the size of the code
 }
 

@@ -162,7 +162,8 @@ private impl StandIn
 private struct ResultReader
 {
     program: *Program              // Receives the constants
-    run:     *Interpreter          // Ran the evaluation
+    run:     *Interpreter          // Ran the evaluation, without `native`
+    native:  maybe *NativeRun      // Ran it as machine code
     image:   *const Image          // What it ran
     start:   u64                   // Address of the module data
     keeps:   bool                  // The variables of what ran still hold their values
@@ -473,6 +474,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     var memory: CompilerMemory
+    memory.canPrint = canPrint(body, code)
     defer memory.release()
     bindHosts(program, ref image, ref interpreter, ref memory)
     let limit = Math.min(StepLimit, program.steps)
@@ -513,9 +515,31 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     program.steps -= used
+    if result.status == .HostMissing and program.system == #os and callsForeign(program, ref image)
+    {
+        if not body.readsGlobals and callsRuntimeOnly(program, code)
+        {
+            return body.reject(.SemaErrExprNotConst, node)
+        }
+
+        if image.isPart
+        {
+            deref needsWhole = true
+            return Operand.error()
+        }
+
+        memory.release()
+        return runNative(body, value, node, ref image, ref interpreter, ref memory)
+    }
+
     if not result.isFinished() and image.isPart and image.isAbsent
     {
         deref needsWhole = true
+        return Operand.error()
+    }
+
+    if not tellPrinted(body, ref memory, node)
+    {
         return Operand.error()
     }
 
@@ -529,7 +553,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return result.status == .HostStopped and memory.hasPanic ? reportPanic(body, ref memory, node) : reportStop(body, result, node)
     }
 
-    var reader = ResultReader{program, ref interpreter, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
+    var reader = ResultReader{program, ref interpreter, null, ref image, cast(u64, interpreter.dataAddress()), body.runsBlock}
     let offset = program.addData(record.size, record.align)
     interpreter.touch(moved, record.size)
     if not reader.read(value.type, reader.start + moved, offset)
@@ -538,6 +562,156 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     }
 
     return body.loadData(value.type, offset)
+}
+
+// Keeps what an evaluation printed, for whoever compiles the program. Only `#run` and a function with `Swag.ConstExpr`
+// can print: this reports the others and returns false.
+private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bool
+{
+    if memory.printed.isEmpty()
+    {
+        return true
+    }
+
+    if not memory.canPrint
+    {
+        discard body.reject(.SemaErrExprNotConst, node)
+        return false
+    }
+
+    body.program.printed.append(memory.printed.toString())
+    memory.printed.clear()
+    return true
+}
+
+// Returns whether an evaluation can print: it is a `#run`, or it calls itself a function with `Swag.ConstExpr`.
+private func canPrint(body: *const Body, code: *const IrFunction)->bool
+{
+    let program = body.program
+    for ref inst in code.code where inst.op == .Call
+    {
+        if program.functions[program.owners[inst.a]].attributes.flags & .ConstExpr
+        {
+            return true
+        }
+    }
+
+    return body.readsGlobals
+}
+
+// Returns whether the code of an image calls a function of a shared library.
+private func callsForeign(program: *const Program, image: *const Image)->bool
+{
+    for i in cast(u32, image.sources.count)
+    {
+        for ref inst in image.functionAt(program, i).code where inst.op == .CallHost
+        {
+            if program.module.hosts[inst.a].library.length != 0
+            {
+                return true
+            }
+        }
+    }
+
+    return false
+}
+
+// Returns whether an expression outside of `#run` calls itself a foreign function without `Swag.ConstExpr`.
+private func callsRuntimeOnly(program: *const Program, code: *const IrFunction)->bool
+{
+    for ref inst in code.code where inst.op == .CallHost
+    {
+        for ref known in program.foreignHosts where known.host == inst.a and not (program.functions[known.function].attributes.flags & .ConstExpr)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Runs an image that is whole as machine code, and returns the result. Nothing outside of the image has changed yet.
+private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image, interpreter: *Interpreter, memory: *CompilerMemory)->Operand
+{
+    let program = body.program
+    let record  = deref body.typeOf(value.type)
+    let module  = ref image.module
+    if module.functions.isEmpty()
+    {
+        for i in cast(u32, image.sources.count)
+        {
+            module.functions.add(renamed(image, image.functionAt(program, i)))
+        }
+    }
+
+    // Stands for the functions that cannot run yet, whose address the data can hold.
+    let absent = cast(u32, module.functions.count)
+    module.functions.add(#copy module.functions[0])
+    disable(ref module.functions[absent])
+    module.data = program.module.data
+    module.data.resize(image.size)
+    for ref item in program.module.relocations where program.relocationAt(item.offset) != null
+    {
+        var copy = item
+        if item.isFunction
+        {
+            let known = image.places.tryFind(cast(u32, item.target))
+            copy.target = known != null and not image.isStopped(known.value) ? known.value : absent
+        }
+
+        module.relocations.add(copy)
+    }
+
+    for place in [contextPlace(program, "__isCompiler"), module.interpreted - #wrap 1] where place != Swag.U64.Max
+    {
+        module.data[place] = 1
+    }
+
+    var native = NativeRun{memory: memory, dataSize: image.size}
+    native.begin()
+    defer native.end()
+    let trap = native.run(module)
+    if not tellPrinted(body, memory, node)
+    {
+        return Operand.error()
+    }
+
+    for ref message in memory.messages
+    {
+        reportMessage(body, message, node)
+    }
+
+    if native.why.length
+    {
+        return body.reject(.SemaErrCompilerError, node, {"because", native.why})
+    }
+
+    switch trap.reason
+    {
+    case .None: break
+    case .Trap: return reportTrap(body, trap.code, trap.position, node)
+    case .Host where memory.hasPanic: return reportPanic(body, memory, node)
+    case .Host: return reportStop(body, {status: .HostMissing, position: NoValue}, node)
+    case .StackOverflow: return reportStop(body, {status: .StackOverflow, position: trap.position}, node)
+    }
+
+    var reader = ResultReader{program, interpreter, ref native, image, cast(u64, native.dataAddress(0)), body.runsBlock}
+    let offset = program.addData(record.size, record.align)
+    return reader.read(value.type, reader.start + image.place, offset)
+           ? body.loadData(value.type, offset)
+           : body.reject(.SemaErrConstantStorageNotStatic, node)
+}
+
+// Returns a copy of the code of a function that names the others by their place in the image.
+private func renamed(image: *const Image, source: *const IrFunction)->IrFunction
+{
+    var function = #copy deref source
+    for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
+    {
+        inst.a = image.places.find(inst.a).value
+    }
+
+    return function
 }
 
 // Checks the functions of an image that no evaluation has checked yet.
@@ -591,12 +765,7 @@ private func optimizeImage(program: *Program, image: *Image, options: *Interpret
     for source, i in image.sources
     {
         let place    = cast(u32, i)
-        var function = isShared and isDone[i] ? #copy known.functions[known.places.find(source).value] : #copy deref image.functionAt(program, place)
-        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
-        {
-            inst.a = image.places.find(inst.a).value
-        }
-
+        var function = renamed(image, isShared and isDone[i] ? ref known.functions[known.places.find(source).value] : image.functionAt(program, place))
         if function.name == "Swag.multiplyWide"
         {
             function.isKept      = true
@@ -661,44 +830,34 @@ private func findOptimized(program: *const Program, known: *const OptimizedFunct
     }
 }
 
-// Returns the address of a function of a library of this machine, which only code that runs here can call.
-private func findForeign(program: *Program, index: u32)->maybe *const void
-{
-    let host = ref program.module.hosts[index]
-    if not host.library.length
-    {
-        return null
-    }
-
-    switch host.name.toString()
-    {
-    // A compile-time program has one thread, and does not end the compiler.
-    case "pthread_create", "siglongjmp", "exit", "_exit", "abort", "fork": return null
-    default: break
-    }
-
-    for ref known in program.libraries where known.name == host.library
-    {
-        return known.handle.symbol(host.name)
-    }
-
-    var handle = catch NativeLibrary.load(host.library) { return null }
-    program.libraries.add(LoadedLibrary{host.library, #move handle})
-    return program.libraries.backPtr().handle.symbol(host.name)
-}
-
 // Gives the interpreter the functions of the host that compute at compile time.
 private func bindHosts(program: *Program, image: *const Image, interpreter: *Interpreter, memory: *CompilerMemory)
 {
     markInterpreter(program, interpreter)
-    if image.hasHosts
+    if not image.hasHosts
     {
-        bindContext(program, interpreter, memory)
+        return
     }
 
-    if program.system == #os
+    bindContext(program, interpreter, memory)
+    for i in program.module.hosts.count where memory.canPrint
     {
-        interpreter.findHosts(func|program|(index) => findForeign(program, index))
+        let call = runtimeCallOf(program, cast(u32, i))
+        if call == Swag.U8.Max or call == cast(u8, RuntimeCall.Context)
+        {
+            continue
+        }
+
+        if call == cast(u8, RuntimeCall.PrintText)
+        {
+            interpreter.bindHost(cast(u32, i), func|memory|(request) { memory.printed.append(readText(request, 1).toString()) })
+        }
+        else
+        {
+            const Kinds: [?] RuntimeCall = [.PrintText, .PrintSigned, .PrintUnsigned, .PrintFloat, .PrintBool, .PrintAddress]
+            let kind = Kinds[call]
+            interpreter.bindHost(cast(u32, i), func|memory, kind|(request) { appendPrinted(ref memory.printed, kind, request.arguments[1]) })
+        }
     }
 }
 
@@ -1116,6 +1275,17 @@ private func fillData(program: *Program, image: *Image, running: *Interpreter, t
     }
 }
 
+// Returns the number of the compiler function a host stands for, or `U8.Max`.
+private func runtimeCallOf(program: *const Program, host: u32)->u8
+{
+    for call in RuntimeCall where program.runtimeHosts[call] == host + 1
+    {
+        return cast(u8, call)
+    }
+
+    return Swag.U8.Max
+}
+
 // Reports why an evaluation did not end by itself.
 private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->Operand
 {
@@ -1131,7 +1301,15 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
     default:             reason = "it was stopped"
     }
 
-    body.report(.SemaErrCompilerError, node, {"because", reason})
+    if result.status == .HostMissing and not body.readsGlobals
+    {
+        body.report(.SemaErrExprNotConst, node)
+    }
+    else
+    {
+        body.report(.SemaErrCompilerError, node, {"because", reason})
+    }
+
     let place = stopPlace(body.program, result.position)
     if place.token != NoToken
     {
@@ -1329,6 +1507,23 @@ impl ResultReader
 
     private
     {
+        mtd const functionAt(address: u64)->u32 => .native ? .native.functionAt(address) : .run.functionAt(address)
+        mtd const owns(address: u64)->bool      => .native ? .native.owns(address) : .run.readable(address, 0) != null
+
+        mtd const isAllowed(address, size: u64)->bool
+        {
+            return .native ? .native.isAllowed(address, size) : .run.isAllowed(address, size)
+        }
+
+        // Loads a part of the data. Machine code has all of it from the start.
+        mtd touch(offset, size: u64)
+        {
+            if not .native
+            {
+                .run.touch(offset, size)
+            }
+        }
+
         mtd const word(address: u64)->u64 => deref cast(*const u64, address)
 
         // Copies a dynamic value with the value it refers to.
@@ -1351,7 +1546,7 @@ impl ResultReader
             }
 
             .room -= size
-            .run.touch(address - #wrap .start, size)
+            .touch(address - #wrap .start, size)
             let place = .program.addData(Math.max(size, 1), Math.max(cast(u64, types.get(type).align), 1), isVariable: true)
             if not .read(type, address, place)
             {
@@ -1366,10 +1561,10 @@ impl ResultReader
         // Copies an address, which keeps its meaning only in the data of the program.
         mtd readAddress(address, target: u64)->bool
         {
-            let function = .run.functionAt(address)
+            let function = .functionAt(address)
             if function != NoValue
             {
-                if .image.sources[function] == NoValue
+                if function >= .image.sources.count or .image.sources[function] == NoValue
                 {
                     return false
                 }
@@ -1394,7 +1589,7 @@ impl ResultReader
             }
 
             // What is not an address of the evaluation is a plain number.
-            if .run.readable(address, 0) != null
+            if .owns(address)
             {
                 return false
             }
@@ -1406,7 +1601,7 @@ impl ResultReader
         // Tells whether what the evaluation reached can be copied. The memory of a function that returned cannot.
         mtd canRead(address, size: u64)->bool
         {
-            return .keeps ? .run.readable(address, size) != null : .run.isAllowed(address, size)
+            return .keeps and not .native ? .run.readable(address, size) != null : .isAllowed(address, size)
         }
 
         // Copies a string or a slice with its elements.
@@ -1439,7 +1634,7 @@ impl ResultReader
                 }
 
                 .room -= count * size
-                .run.touch(offset, count * size)
+                .touch(offset, count * size)
                 if isText
                 {
                     place = .program.addText(Swag.makeString(cast([*] const u8, address), count))

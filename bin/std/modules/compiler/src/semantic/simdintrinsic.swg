@@ -768,8 +768,8 @@ private func moveLanes(code: *VectorCode, shape: VectorShape, value, places: IrV
 private func shuffleKnown(code: *VectorCode, shape: VectorShape, first, second: IrValue, lanes: [16] u64)->IrValue
 {
     // Bytes from 32 on are the ones of `second`.
-    let size = cast(u64, shape.bits / 8)
-    let all  = code.size()
+    let size       = cast(u64, shape.bits / 8)
+    let all        = code.size()
     var lefts, rights: [32] u64
     var usesFirst  = false
     var usesSecond = false
@@ -778,10 +778,10 @@ private func shuffleKnown(code: *VectorCode, shape: VectorShape, first, second: 
         let lane     = lanes[i / size]
         let isSecond = lane >= shape.count
         let place    = lane % shape.count * size + i % size
-        lefts[i]     = isSecond ? NoPlace : place
-        rights[i]    = isSecond ? place : NoPlace
-        usesFirst    = usesFirst or not isSecond
-        usesSecond   = usesSecond or isSecond
+        lefts[i]   = isSecond ? NoPlace : place
+        rights[i]  = isSecond ? place : NoPlace
+        usesFirst  = usesFirst or not isSecond
+        usesSecond = usesSecond or isSecond
     }
 
     if not usesFirst or not usesSecond
@@ -832,7 +832,9 @@ private func joinBytes(code: *VectorCode, one, two: IrValue, lefts, rights: [32]
             let isRight = lefts[i] == NoPlace
             let place   = isRight ? rights[i] : lefts[i]
             let half    = cast(u8, place / 16) + (isRight ? 2 : 0)
-            isWhole  = isWhole and place % 16 == i % 16 and (i % 16 == 0 or (selector >> cast(u32, i / 16 * 4) & 3) == half)
+            isWhole = isWhole and
+                      place % 16 == i % 16 and
+                      (i % 16 == 0 or (selector >> cast(u32, i / 16 * 4) & 3) == half)
             selector |= i % 16 == 0 ? half << cast(u32, i / 16 * 4) : 0
         }
 
@@ -851,9 +853,9 @@ private func joinBytes(code: *VectorCode, one, two: IrValue, lefts, rights: [32]
             var holds = true
             for i in all
             {
-                let half    = i % 16
-                let lane    = half / size
-                let place   = i / 16 * 16 + (isHigh ? 8_u64 : 0) + lane / 2 * size + half % size
+                let half  = i % 16
+                let lane  = half / size
+                let place = i / 16 * 16 + (isHigh ? 8_u64 : 0) + lane / 2 * size + half % size
                 holds = holds and (lane % 2 ? rights[i] : lefts[i]) == place
             }
 
@@ -887,10 +889,10 @@ private func joinBytes(code: *VectorCode, one, two: IrValue, lefts, rights: [32]
 // Moves the bytes of one vector. Nothing reads the ones of the result that have no place.
 private func moveBytesOf(code: *VectorCode, value: IrValue, places: [32] u64)->IrValue
 {
-    let all = code.size()
+    let all     = code.size()
     var isSame  = true
-    var isNear  = true      // Each byte stays in its half
-    var isLanes = true      // Lanes of 32 bits move as a whole
+    var isNear  = true     // Each byte stays in its half
+    var isLanes = true     // Lanes of 32 bits move as a whole
     for i in all where places[i] != NoPlace
     {
         isSame  = isSame and places[i] == i

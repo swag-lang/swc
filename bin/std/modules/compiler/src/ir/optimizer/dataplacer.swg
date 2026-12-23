@@ -65,27 +65,27 @@ internal func addDataBefore(module: *IrModule, size: u64)->u64
 // Order of the values in the data.
 private enum DataPart: u8
 {
-    Linked       // Constants that hold an address
+    Linked     // Constants that hold an address
     Constant
-    Text         // Constants that can start anywhere
+    Text     // Constants that can start anywhere
     Variable
     Zero
 }
 
 private struct DataPlacer
 {
-    owners:   Array!{u32}           // The value that each address leads to, in the order of [[visit]]
-    parts:    Array!{DataPart}      // Part of each value
-    isFixed:  Array!{bool}          // The value holds a distance
-    places:   Array!{u64}           // New offset of each value
-    shared:   Array!{u32}           // Equal constant that each value gives its place to, or its own index
+    owners:   Array!{u32}              // The value that each address leads to, in the order of [[visit]]
+    parts:    Array!{DataPart}         // Part of each value
+    isFixed:  Array!{bool}             // The value holds a distance
+    places:   Array!{u64}              // New offset of each value
+    shared:   Array!{u32}              // Equal constant that each value gives its place to, or its own index
     known:    HashTable!{u64, u32}     // By hash, the first constant that has it
-    links:    Array!{u32}           // First address that each value holds, among the relocations, or `NoValue`
-    nextLink: Array!{u32}           // For each relocation, the next one of the same value
-    linkOf:   Array!{u64}           // For each relocation, its place in `owners`
-    next:     u64                   // Address to move next
-    isMoving: bool                  // The values have their places
-    isWhole:  bool                  // An address belongs to no value
+    links:    Array!{u32}              // First address that each value holds, among the relocations, or `NoValue`
+    nextLink: Array!{u32}              // For each relocation, the next one of the same value
+    linkOf:   Array!{u64}              // For each relocation, its place in `owners`
+    next:     u64                      // Address to move next
+    isMoving: bool                     // The values have their places
+    isWhole:  bool                     // An address belongs to no value
 }
 
 private impl DataPlacer
@@ -198,7 +198,7 @@ private impl DataPlacer
         }
 
         let owner = .owners[.next]
-        .next += 1
+        .next         += 1
         deref address = .places[owner] + (deref address - module.variables[owner].offset)
     }
 
@@ -209,7 +209,7 @@ private impl DataPlacer
 
         for ref it in module.variables
         {
-            let isZeros = (it.size > Block or not it.isConstant) and isZero(module, it)
+            let isZeros = (it.size > Block or not it.isConstant) and isZero(module.data.toSlice()[it.offset until it.offset + it.size - 1])
             .shared.add(cast(u32, .shared.count))
             .parts.add(isZeros ? DataPart.Zero : not it.isConstant ? DataPart.Variable : it.align < 8 ? DataPart.Text : DataPart.Constant)
         }
@@ -413,13 +413,12 @@ internal func isZeroBlock(bytes: [*] const u8)->bool
     return Simd.allTrue(all == Simd.splat(0_u8))
 }
 
-// Tells whether the bytes of a value are all zero.
-private func isZero(module: *const IrModule, variable: *const IrVariable)->bool
+// Tells whether bytes are all zero.
+internal func isZero(bytes: [..] const u8)->bool
 {
-    let bytes = module.data.storage()
-    let end   = variable.offset + variable.size - 1
-    var at    = variable.offset
-    while end - at >= ZeroBlockSize and isZeroBlock(bytes + at)
+    let end = bytes.count
+    var at  = 0_u64
+    while end - at >= ZeroBlockSize and isZeroBlock(bytes.buffer + at)
     {
         at += ZeroBlockSize
     }

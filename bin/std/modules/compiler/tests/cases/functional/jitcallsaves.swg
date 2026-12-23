@@ -61,7 +61,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
             var allocator: X64.Allocator
             let abi = X64.abiOf(.SystemV)
             body.build(ref module, 1)
-            allocator.run(ref body, ref abi)
+            allocator.run(ref body, ref abi, ref abi)
             var stores, loads: u32
             for ref move in allocator.moves
             {
@@ -114,7 +114,7 @@ func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
     var allocator: X64.Allocator
     let abi = X64.abiOf(.SystemV)
     body.build(ref module, 1)
-    allocator.run(ref body, ref abi)
+    allocator.run(ref body, ref abi, ref abi)
     Swag.require(allocator.saved.isEmpty() and allocator.moves.isEmpty())
     Swag.require(checkModule(ref module))
 }

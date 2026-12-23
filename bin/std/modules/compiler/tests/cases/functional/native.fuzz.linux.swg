@@ -60,7 +60,7 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
 
 #test
 {
-    // The optimized program and its file do not depend on the number of threads.
+    // The optimized program, its file and its image do not depend on the number of threads.
     var batch: ElfBatch
     batch.begin()
     for seed in 120_u64
@@ -73,6 +73,7 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
     var alone   = batch.module
     optimizeModule(ref alone, .Full, workers: 1)
     let wanted = expect buildNative(ref alone, options, workers: 1)
+    let placed = expect JitImage.make(ref alone, {})
     for workers in [2_u32, 3, 8]
     {
         var shared = batch.module
@@ -80,5 +81,9 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
         Swag.require(printModule(ref shared) == printModule(ref alone))
         let bytes = expect buildNative(ref shared, options, workers)
         Swag.require(bytes.toSlice() == wanted.toSlice())
+
+        let image = expect JitImage.make(ref shared, {workers: workers})
+        Swag.require(image.code.toSlice() == placed.code.toSlice() and image.pool.toSlice() == placed.pool.toSlice())
+        Swag.require(image.entries.toSlice() == placed.entries.toSlice() and image.sites.count == placed.sites.count)
     }
 }

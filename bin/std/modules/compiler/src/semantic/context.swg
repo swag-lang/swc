@@ -469,6 +469,9 @@ namespace Swag
     func __startHosted()
     {
         __startProgram()
+
+        // The command line of the process, which the runtime reads on Windows, is not that of the program.
+        __process.arguments = null
     }
 
     // A test can stop inside a `catchPanic`, whose frame is no longer there for the panics of the next one.
@@ -641,7 +644,7 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
         discard loadProcess(program)
     }
 
-    let host = Operand.constant(Native.U64, program.context)
+    let host = Operand.value(Native.U64, hostContext(body))
     switch kind
     {
     case .GetContext where program.hasRuntime:
@@ -728,6 +731,8 @@ struct CompilerMemory
     stop:     CompilerMessage             // What stopped it
     messages: Array!{CompilerMessage}     // What it said before it went on
     hasPanic: bool
+    printed:  String     // What it printed
+    canPrint: bool
 }
 
 // Holds a message of the program at compile time and its place.
@@ -750,6 +755,7 @@ impl CompilerMemory
         }
 
         .messages.clear()
+        .printed.clear()
         .blocks.clear()
         .size = 0
     }
@@ -861,7 +867,7 @@ func bindContext(program: *Program, interpreter: *Interpreter, memory: *Compiler
 }
 
 // Copies the text that starts at one argument and has the size in the next one.
-private func readText(call: *const InterpreterHostCall, first: u64)->String
+func readText(call: *const InterpreterHostCall, first: u64)->String
 {
     let count = call.arguments[first + 1]
     let text  = call.interpreter.readable(call.arguments[first], count)

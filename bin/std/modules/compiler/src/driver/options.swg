@@ -14,6 +14,7 @@ enum Command: u8
     Format     // Compare the layout of the sources with the canonical one
     Suite      // Compile and run each source alone, and tell what became of it
     Doc        // Write the documentation pages
+    Clean      // Remove what the other commands wrote
 }
 
 // Selects what executes a program.
@@ -65,7 +66,7 @@ struct Options
         module:          String             // Directory of a module, or nothing
         workspace:       String             // Directory of a workspace, or nothing
         script:          String             // Source with its own imports, as `name.swgs`, or nothing
-        arguments:       Array!{String}     // Arguments of the script
+        arguments:       Array!{String}     // Arguments of the program
         workspaceModule: String             // Module of the workspace, with those that it imports from it; all of them when empty
         directory:       String             // Absolute directory that the other paths start from, also left out of the shown ones
 
@@ -81,13 +82,33 @@ struct Options
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
         root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
+        cacheDirectory:  String                          // Absolute directory that keeps the code of scripts for their next run, or nothing
+        compiler:        String                          // Path of the running program, whose change makes this code useless, or nothing
         os:              Swag.TargetOs    = #os          // System that the sources are read for, which must be the running one to run a program
         pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
         styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module
         hasPages:        bool             = true         // Write the documentation, and not only check that it can be made
-        isDryRun:        bool                            // Do everything but write the sources, for `format`
+        isDryRun:        bool                            // Do everything but write the sources, for `format`, or remove the files, for `clean`
+        cleansCache:     bool                            // Remove the content of `cacheDirectory` too, for `clean`
+        cacheDays:       u32                             // Only remove from there what has not been used for this number of days, or everything when zero
+        isRebuild:       bool                            // Compile everything again, whatever `cacheDirectory` holds
+        earlyStartSize:  u64              = 4000         // Functions from which a script runs before all of them are compiled
         isSilent:        bool                            // Leave out the lines of the stages
         hasDurations:    bool             = true         // End these lines with a duration
+    }
+}
+
+impl Options
+{
+    // Returns whether an argument of the program can be a request for the sandbox of the library.
+    internal mtd const asksSandbox()->bool
+    {
+        for ref argument in .arguments where Utf8.startsWith(argument.toString(), "swag.sandbox")
+        {
+            return true
+        }
+
+        return false
     }
 }
 
@@ -97,7 +118,7 @@ private struct OptionSpec
     short:    string
     kind:     OptionKind
     choices:  string     // Accepted values of a choice, in the order of the enum
-    commands: string     // Commands that accept it, or nothing for all of them
+    commands: string     // Commands that accept it, nothing for all of them, or the one that does not after `!`
     help:     string
 }
 
@@ -125,15 +146,19 @@ private enum OptionKind: u8
     PageOutput
     NoPageOutput
     DryRun
+    Cache
+    CacheDays
+    Rebuild
+    RunArg
     Silent
     LexOnly
     SyntaxOnly
     SemaOnly
 }
 
-private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc"]
+private const CommandNames = ["syntax", "sema", "run", "test", "build", "format", "suite", "doc", "clean"]
 
-private const Commands: [8] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc]
+private const Commands: [9] Command = [.Syntax, .Sema, .Run, .Test, .Build, .Format, .Suite, .Doc, .Clean]
 
 private const CommandHelps = [
     "Check source syntax without checking its meaning",
@@ -143,20 +168,21 @@ private const CommandHelps = [
     "Write an executable, a shared library, an object or a test executable",
     "Write the canonical layout of the sources back to their files",
     "Compile and run each source alone, and report it as passed, refused, rejected or wrong",
-    "Write the documentation pages that the modules ask for, and the page of the runtime"]
+    "Write the documentation pages that the modules ask for, and the page of the runtime",
+    "Remove the written files of a workspace or a module, and the kept code of the scripts"]
 
-private const Specs: [26] OptionSpec = [
-    {"--directory",        "-d",  .Directory,       "",                                         "",                                   "Take every source of a directory and of the directories inside; repeat the option to add more"},
-    {"--file",             "-f",  .File,            "",                                         "",                                   "Take one source; repeat the option to add more"},
-    {"--file-filter",      "-ff", .FileFilter,      "",                                         "",                                   "Keep the sources of the directories whose path contains this text"},
+private const Specs: [30] OptionSpec = [
+    {"--directory",        "-d",  .Directory,       "",                                         "!clean",                             "Take every source of a directory and of the directories inside; repeat the option to add more"},
+    {"--file",             "-f",  .File,            "",                                         "!clean",                             "Take one source; repeat the option to add more"},
+    {"--file-filter",      "-ff", .FileFilter,      "",                                         "!clean",                             "Keep the sources of the directories whose path contains this text"},
     {"--module",           "-mf", .Module,          "",                                         "",                                   "Take the sources of this module directory: module.swg, src, and tests for the test command"},
     {"--workspace",        "-w",  .Workspace,       "",                                         "",                                   "Take the modules of this workspace directory, each one after those it imports"},
     {"--workspace-module", "-m",  .WorkspaceModule, "",                                         "",                                   "With --workspace, take this module and those that it imports from the workspace"},
     {"--artifact-kind",    "-ak", .ArtifactKind,    "executable, shared-library, object, test", "build",                              "Set the kind of file to write"},
     {"--artifact-name",    "-n",  .ArtifactName,    "",                                         "build",                              "Set the name of the file, without its extension"},
-    {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "",                                   "Set the checks and the optimizations of the generated code"},
-    {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite",            "Set the directory of the written files"},
-    {"--num-cores",        "-j",  .NumCores,        "",                                         "",                                   "Set the largest number of threads; use 0 for one per processor"},
+    {"--build-cfg",        "-bc", .BuildCfg,        "devmode, release-safe, release",           "!clean",                             "Set the checks and the optimizations of the generated code"},
+    {"--out-dir",          "-od", .OutDir,          "",                                         "build, run, test, suite, clean",     "Set the directory of the written files"},
+    {"--num-cores",        "-j",  .NumCores,        "",                                         "!clean",                             "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",                   "Execute the program with this engine; repeat the option to use several"},
     {"--test-file",        "",    .TestFile,        "",                                         "test",                               "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
     {"--test-tag",         "",    .TestTag,         "",                                         "test",                               "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
@@ -167,7 +193,11 @@ private const Specs: [26] OptionSpec = [
     {"--css",              "",    .StyleSheet,      "",                                         "doc",                                "Set the path of the style sheet in the directory of the documentation"},
     {"--output-doc",       "",    .PageOutput,      "",                                         "doc",                                "Write the documentation, which is the default"},
     {"--no-output-doc",    "",    .NoPageOutput,    "",                                         "doc",                                "Make the documentation without writing it"},
-    {"--dry-run",          "-dr", .DryRun,          "",                                         "format",                             "Count the sources to rewrite without writing them"},
+    {"--dry-run",          "-dr", .DryRun,          "",                                         "format, clean",                      "Count the sources to rewrite, or the files to remove, and change nothing"},
+    {"--cache",            "",    .Cache,           "",                                         "clean",                              "Remove the code that is kept for the next run of the scripts"},
+    {"--cache-days",       "",    .CacheDays,       "",                                         "clean",                              "Restrict --cache to what no run has used for at least this many days"},
+    {"--rebuild",          "",    .Rebuild,         "",                                         "sema, doc, test, build, run",        "Compile everything again, and replace the code that is kept for the scripts"},
+    {"--run-arg",          "",    .RunArg,          "",                                         "run, test",                          "Append one argument to those of the program; repeat the option to append more"},
     {"--silent",           "-s",  .Silent,          "",                                         "",                                   "Leave out the lines of the stages"},
     {"--lex-only",         "",    .LexOnly,         "",                                         "test, suite",                        "Stop after the lexer"},
     {"--syntax-only",      "",    .SyntaxOnly,      "",                                         "test, suite",                        "Stop after the parser"},
@@ -324,7 +354,8 @@ private impl ArgumentReader
 
         switch spec.kind
         {
-        case .PageOutput, .NoPageOutput, .DryRun, .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
+        case .PageOutput, .NoPageOutput, .DryRun, .Cache,
+             .Rebuild, .Silent, .LexOnly, .SyntaxOnly, .SemaOnly:
             if value
             {
                 return .refuse("cmd_err_unexpected_value", "argument '%' does not accept a value", argument)
@@ -334,9 +365,12 @@ private impl ArgumentReader
             return true
 
         default:
+
+            // An argument of the program can be an option of its own.
             if not value and
                .next < .arguments.count and
-               not Utf8.startsWith(cast([..] const u8, .arguments[.next]), "-")
+               (spec.kind == .RunArg or
+                not Utf8.startsWith(cast([..] const u8, .arguments[.next]), "-"))
             {
                 value = .arguments[.next]
                 .next += 1
@@ -357,6 +391,8 @@ private impl ArgumentReader
         {
         case .PageOutput, .NoPageOutput: .options.hasPages = kind == .PageOutput
         case .DryRun:     .options.isDryRun = true
+        case .Cache:      .options.cleansCache = true
+        case .Rebuild:    .options.isRebuild = true
         case .Silent:     .options.isSilent = true
         case .LexOnly:    .options.stage = .Lex
         case .SyntaxOnly: .options.stage = .Syntax
@@ -381,6 +417,9 @@ private impl ArgumentReader
 
         case .TestFile:
             options.testFiles.add(value)
+
+        case .RunArg:
+            options.arguments.add(value)
 
         case .TestTag:
             options.testTags.add(value)
@@ -418,7 +457,7 @@ private impl ArgumentReader
         case .OutDir:
             options.outputDirectory = value
 
-        case .NumCores:
+        case .NumCores, .CacheDays:
             var count = 0_u64
             for c in value
             {
@@ -431,7 +470,7 @@ private impl ArgumentReader
                 count = count * 10 + (c - '0')
             }
 
-            options.workers = cast(u32, count)
+            deref (spec.kind == .NumCores ? ref options.workers : ref options.cacheDays) = cast(u32, count)
 
         case .ArtifactKind, .BuildCfg, .Engine, .FormatStyle, .TargetOs:
             let choices = Tokenize.split(spec.choices, ','_u8)
@@ -491,6 +530,11 @@ private func acceptsCommand(spec: *const OptionSpec, command: string)->bool
     if not spec.commands.count
     {
         return true
+    }
+
+    if spec.commands[0] == '!'
+    {
+        return spec.commands[1 to ] != command
     }
 
     for name in Tokenize.split(spec.commands, ','_u8) where Latin1.trim(name) == command

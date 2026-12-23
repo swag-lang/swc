@@ -149,7 +149,7 @@
            const A = f()
            #main { Swag.print(A) }"""
     let expected =
-        """2:11 sema_err_compiler_error: compile-time error: it calls a function that only the running program has
+        """2:11 sema_err_expr_not_const: expression needs a compile-time value
            1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
     expectMessages(source, expected)
 }
@@ -159,11 +159,11 @@
     let source =
         """func f()->s32 { Swag.print("ct\\n"); return 1 }
            const A = #run f()
-           #main { Swag.print(A) }"""
-    let expected =
-        """2:16 sema_err_compiler_error: compile-time error: it calls a function that only the running program has
-           1:28 sema_note_not_constant: this subexpression is not a compile-time constant"""
-    expectMessages(source, expected)
+           #[Swag.ConstExpr]
+           func g()->s32 { Swag.print("ct\\n"); return 2 }
+           const B = g()
+           #main { Swag.print(A, B) }"""
+    expectOutput(source, "12")
 }
 
 #test

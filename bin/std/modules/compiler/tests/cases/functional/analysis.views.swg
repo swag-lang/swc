@@ -293,3 +293,29 @@ private func expectEscape(source: string, id: DiagnosticId, caller = #callerloca
                     }
                     #main { var a: maybe any; keep(ref a) }""", .SanityErrBorrowEscape)
 }
+
+// The address of a variable that becomes a number is no longer a view, wherever the number goes.
+#test
+{
+    let source = """struct Mark { top: u64; seen: [2] u64 }
+                    impl Mark
+                    {
+                        mtd note(value: *s32) { .top = cast(u64, ref value) }
+                        mtd see(place: u64)   { .seen[1] = place }
+                    }
+                    func fill(mark: *Mark)
+                    {
+                        var v = 1
+                        mark.note(ref v)
+                        mark.see(cast(u64, ref v))
+                        discard Swag.atomicExchange(ref mark.seen[0], cast(u64, ref v))
+                        Swag.atomicStore(ref mark.top, cast(u64, ref v))
+                    }
+                    #main
+                    {
+                        var mark: Mark
+                        fill(ref mark)
+                        Swag.print(mark.top != 0, mark.seen[0] != 0, mark.seen[1] != 0)
+                    }"""
+    expectOutput(source, "truetruetrue")
+}

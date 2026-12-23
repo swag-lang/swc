@@ -532,6 +532,12 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
         }
     }
 
+    // Both names mean the same thing for a program that runs on this system.
+    if origin.convention == .Windows and program.system == .Windows
+    {
+        origin.convention = .C
+    }
+
     program.origins.add(origin)
     result.foreign = cast(u32, program.origins.count)
     return true

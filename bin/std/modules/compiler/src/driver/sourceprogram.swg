@@ -20,33 +20,42 @@ struct SourceProgram
     name:     String     // Name of the files to write, without extension
     artifact: Artifact = .Executable     // Kind of file that `build` writes
 
-    space:   String     // Namespace that holds the declarations, or nothing
+    space:   String                             // Namespace that holds the declarations, or nothing
     config:  maybe *const Swag.Build.Config     // What the setup of the module chose, or null for sources without one
+    home:    String                             // Directory of the module, or nothing for sources without one
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
 
+    cache:  maybe *ScriptCache = null     // Keeps the code of the script that the command runs
     passed: u32     // Number of tests that passed
 
     private
     {
-        set:       SourceSet
-        isRuntime: bool                        // The sources are those of the runtime
-        sources:   Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
-        modules:   Array!{LoweringModule}      // The imports, then the module of the sources
-        needs:     Array!{u32}                 // Index of every import
-        expected:  Array!{ExpectationList}     // What each source expects, for the test command
-        reported:  Array!{u64}                 // Number of diagnostics of each source already written
-        lowered:   LoweredProgram
-        printed:   Printed
-        watch:     Time.Stopwatch     // Time of the two parts of the command
-        isReady:   bool               // The second part has something to do
-        made:      Array!{u8}         // Bytes of the file to write
-        madeCount: u64                // Number of functions of the program it holds
-        making:    Time.Stopwatch     // Time that this file takes
+        set:         SourceSet
+        isRuntime:   bool                        // The sources are those of the runtime
+        sources:     Array!{LoweringSource}      // Sources without a syntax error, those of the imports first
+        modules:     Array!{LoweringModule}      // The imports, then the module of the sources
+        needs:       Array!{u32}                 // Index of every import
+        expected:    Array!{ExpectationList}     // What each source expects, for the test command
+        reported:    Array!{u64}                 // Number of diagnostics of each source already written
+        lowered:     LoweredProgram
+        paths:       Array!{String}     // Sources of a script that an earlier command compiled
+        printed:     Printed
+        hasPrinted:  bool                  // What ran at compile time printed something
+        early:       maybe *EarlyStart     // Set when the program runs before all of it is compiled
+        watch:       Time.Stopwatch        // Time of the two parts of the command
+        isReady:     bool                  // The second part has something to do
+        made:        Array!{u8}            // Bytes of the file to write
+        madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
+        madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
+        madeCount:   u64                   // Number of functions of the program it holds
+        making:      Time.Stopwatch        // Time that this file takes
     }
 }
 
 impl SourceProgram
 {
+    mtd opDrop() { Memory.delete(.early) }
+
     // Frees the sources and the code. Only the counts are left.
     mtd release()
     {
@@ -253,29 +262,51 @@ impl SourceProgram
             .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i], module: cast(u32, .imports.count)})
         }
 
+        .prepareContext(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
+        let options = .loweringOptions(cast(u64, ref .printed))
+        if .cache == null or .options.workers == 1 or .imports.isEmpty()
+        {
+            .lowered = lowerSources(.sources.toSlice(), options)
+            return
+        }
+
+        let early = Memory.new!{EarlyStart}()
+        early.owner = me
+        var isSplit: bool
+        .lowered = early.lower(.sources.toSlice(), options, ref isSplit)
+        if isSplit
+        {
+            .early = early
+        }
+        else
+        {
+            Memory.delete(early)
+        }
+    }
+
+    private mtd prepareContext(path: string)
+    {
         .printed.write = .writer.output
         .printed.arguments.clear()
-        .printed.arguments.append(.set.files.isEmpty() ? "" : .set.files[0].path.toString())
+        .printed.arguments.append(path)
         .printed.arguments.append(0_u8)
         for ref argument in .runArguments(.sandboxArgument().toString())
         {
             .printed.arguments.append(argument.toString())
             .printed.arguments.append(0_u8)
         }
-
-        .lowered = lowerSources(.sources.toSlice(), .loweringOptions(cast(u64, ref .printed)))
     }
 
-    // Returns what the program receives after its name: what `swc` gives to the tests, or the arguments of a script.
+    // Returns what the program receives after its name: the arguments of the options, then what `swc` gives to tests.
     //
     // They ask the library to keep the tests away from the machine: what these write goes to a directory of their
     // own, or to the workspace that holds their sources.
     private mtd const runArguments(sandbox: string)->Array!{String}
     {
-        var result: #returntype
+        var result = .options.arguments
         if .options.command != .Test
         {
-            return .options.arguments
+            return result
         }
 
         result.add("swag.test")
@@ -335,10 +366,11 @@ impl SourceProgram
             tags: .options.tags.toSlice(),
             config: .config,
             modules: .modules.toSlice(),
+            workers: .options.workers,
+            hasNoSandbox: .options.command == .Run and not .options.asksSandbox(),
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
-            workers: .options.workers,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
@@ -350,6 +382,10 @@ impl SourceProgram
     // Writes the diagnostics that are new and that no source expects.
     private mtd report()
     {
+        // What ran at compile time printed before the compiler found the rest.
+        .hasPrinted = .hasPrinted or not .lowered.printed.isEmpty()
+        .writer.write(.lowered.printed)
+        .lowered.printed.clear()
         for ref item in .imports
         {
             // A warning is for the one who compiles the module itself.
@@ -427,6 +463,129 @@ impl SourceProgram
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Execution
 
+    // Runs a script that an earlier command compiled, whose path is `script`.
+    mtd runImage(image: *ScriptImage, script: string)
+    {
+        if .printed.arguments.isEmpty()
+        {
+            .prepareContext(script)
+        }
+
+        var runner: ProgramRunner
+        let reason = runner.loadImage(image, ref .printed)
+        if reason.length
+        {
+            .writer.error("cmd_err_program_not_loaded", reason)
+            return
+        }
+
+        .paths = #move image.sources
+        for function in image.entries
+        {
+            if not .finishes(runner.call(function))
+            {
+                break
+            }
+        }
+    }
+
+    // Runs what starts, makes and ends a program, until something stops it.
+    mtd runEntries(runner: *ProgramRunner, entries: *const Array!{LoweredEntry})
+    {
+        for kind in entryOrder(false)
+        {
+            for entry in deref entries where entry.kind == kind
+            {
+                if not .finishes(runner.call(entry.function))
+                {
+                    return
+                }
+            }
+        }
+    }
+
+    // Compiles the code of the script for this command and the next ones, and runs it.
+    private mtd runAndKeep()
+    {
+        var image: ScriptImage
+        if not .makeImage(ref image, ref .lowered, .options.workers)
+        {
+            .writer.error("cmd_err_program_not_loaded", "the program is too large")
+            return
+        }
+
+        .saveImage(ref image, ref .lowered)
+        .runImage(ref image, .set.files[0].path)
+    }
+
+    // Compiles the code of the script for the next commands. Another thread can run it meanwhile.
+    mtd keepImage(program: *const LoweredProgram, workers: u32)
+    {
+        var image: ScriptImage
+        if .makeImage(ref image, program, workers)
+        {
+            .saveImage(ref image, program)
+        }
+    }
+
+    private mtd const makeImage(image: *ScriptImage, program: *const LoweredProgram, workers: u32)->bool
+    {
+        let module = ref program.module
+        image.code = catch JitImage.make(module, engineOptions(workers, .contractsInMemory()))
+        {
+            return false
+        }
+
+        for ref host in module.hosts
+        {
+            image.hosts.add({host.name, host.library, host.isIndirect or host.isWindows})
+        }
+
+        for kind in entryOrder(false)
+        {
+            for entry in program.entries where entry.kind == kind
+            {
+                image.entries.add(entry.function)
+            }
+        }
+
+        for ref source in .sources
+        {
+            image.sources.add(source.file.path)
+        }
+
+        return true
+    }
+
+    // Keeps the code, unless the next command would not repeat what the compiler says about the script.
+    private mtd saveImage(image: *const ScriptImage, program: *const LoweredProgram)
+    {
+        let cache = unwrap .cache
+        if .set.units[0].diagnostics.items.isEmpty() and not .hasPrinted and program.printed.isEmpty()
+        {
+            cache.watchIncluded(program.included.toSlice())
+            cache.save(image)
+        }
+    }
+
+    // Reads the sources of a program that was compiled earlier, to find a place in them.
+    // Returns whether the JIT can round a product and the sum that follows once.
+    mtd const contractsInMemory()->bool => .config != null and .config.backend.math.fma
+
+    private mtd readPlaces()
+    {
+        if not .sources.isEmpty()
+        {
+            return
+        }
+
+        .set.load(.paths.toSlice(), .options.workers, isLexed: true)
+        for i in .set.files.count
+        {
+            .sources.add(LoweringSource{ref .set.files[i], ref .set.units[i]})
+        }
+    }
+
     // Runs `#main`, or the tests, and counts the tests.
     private mtd execute(engine: Engine, passed, refused: *u32)
     {
@@ -446,6 +605,12 @@ impl SourceProgram
             return
         }
 
+        if let early = .early
+        {
+            early.run(ref .lowered, ref .printed)
+            return
+        }
+
         // What nothing runs is not worth compiling.
         let other = isTest ? EntryKind.Main : .Test
         var kept: Array!{u32}
@@ -461,8 +626,14 @@ impl SourceProgram
         }
 
         optimizeModule(ref .lowered.module, levelOf(.options.configuration), .options.workers)
+        if .cache != null and engine == .Jit and not isTest
+        {
+            .runAndKeep()
+            return
+        }
+
         var runner: ProgramRunner
-        let reason = runner.load(ref .lowered.module, engine, ref .printed, .config != null and .config.backend.math.fma)
+        let reason = runner.load(ref .lowered.module, engine, ref .printed, .options.workers, .contractsInMemory())
         if reason.length
         {
             .writer.error("cmd_err_program_not_loaded", reason)
@@ -487,7 +658,7 @@ impl SourceProgram
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
-        for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, isTest ? EntryKind.Test : .Main, EntryKind.Drop, EntryKind.Stop] where isReady
+        for kind in entryOrder(isTest) where isReady
         {
             if kind == .Test and isIsolated and .hasEntry(.Test) and not Directory.exists(sandbox)
             {
@@ -559,6 +730,7 @@ impl SourceProgram
             return true
         }
 
+        .readPlaces()
         reportStop(.writer, .options.directory, .sources.toSlice(), stop)
         return false
     }
@@ -682,6 +854,34 @@ impl SourceProgram
         case .Object:        native.output = .Object
         }
 
+        let debugName = isWindows and artifact != .Object ? String.join(.name, artifact == .Test ? ".test.pdb" : ".pdb") : String{}
+        native.debugName = debugName.toString()
+
+        var icon: Array!{u8}
+        if isWindows and native.output == .Executable and .config != null
+        {
+            let config = .config
+            native.hasWindow = config.backendSubKind != .Console
+            if artifact != .Test
+            {
+                if not .readIcon(ref icon, config.resAppIcoFileName orelse "")
+                {
+                    return false
+                }
+
+                native.resources = NativeResources{
+                    icon: icon.toSlice(),
+                    name: config.resAppName orelse "",
+                    description: config.resAppDescription orelse "",
+                    company: config.resAppCompany orelse "",
+                    copyright: config.resAppCopyright orelse "",
+                    fileName: file.toString(),
+                    version: config.moduleVersion,
+                    revision: config.moduleRevision,
+                    build: config.moduleBuildNum}
+            }
+        }
+
         let choices = ProgramOptions{
             lowering: .loweringOptions(0),
             level: levelOf(.options.configuration),
@@ -714,7 +914,45 @@ impl SourceProgram
             return false
         }
 
-        .made = #move program.bytes
+        .made      = #move program.bytes
+        .madeDebug = #move program.debugFile
+        if isWindows and artifact == .SharedLibrary
+        {
+            var symbols: Array!{string}
+            for ref name in names
+            {
+                symbols.add(lastPart(name.toString()))
+            }
+
+            .madeLibrary = buildImportLibrary(file, symbols.toSlice())
+        }
+
+        return true
+    }
+
+    // Reads the icon of the program, and returns false after an error. Its path starts at the directory of the module.
+    private mtd readIcon(icon: *Array!{u8}, name: string)->bool
+    {
+        if not name.count
+        {
+            return true
+        }
+
+        let path  = absolutePath(absolutePath(.options.directory, .home), name)
+        let shown = displayPath(.options.directory, path)
+        deref icon = catch File.readAllBytes(path)
+        {
+            .writer.error("cmd_err_link_resource_read_failed", Format.toString("cannot read resource '%': %", shown, File.exists(path) ? "the system refuses it" : "path does not exist"))
+            return false
+        }
+
+        let fault = Pe.faultOfIcon(icon.toSlice())
+        if fault.count
+        {
+            .writer.error("cmd_err_link_resource_invalid", Format.toString("cannot use resource '%': %", shown, fault))
+            return false
+        }
+
         return true
     }
 
@@ -725,7 +963,11 @@ impl SourceProgram
         let file  = .fileNameOf(artifact)
         let path  = Path.combine(outputDirectoryOf(.options), file)
         let bytes = #move .made
-        if not writeProgram(path, bytes.toSlice(), artifact != .Object)
+        let extra = #move .madeLibrary
+        let debug = #move .madeDebug
+        if not writeProgram(path, bytes.toSlice(), artifact != .Object) or
+           not writeBeside(path, ".lib", extra.toSlice()) or
+           not writeBeside(path, ".pdb", debug.toSlice())
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
             return {}
@@ -875,6 +1117,21 @@ func writeProgram(path: string, bytes: [..] const u8, isProgram: bool)->bool
     }
 
     return true
+}
+
+// Returns the order in which the functions of a program run.
+private func entryOrder(isTest: bool)->[6] EntryKind => [.Need, .Run, .Init, isTest ? .Test : .Main, .Drop, .Stop]
+
+// Writes what goes with a program, under the same name with another extension, unless there is nothing.
+private func writeBeside(path, extension: string, bytes: [..] const u8)->bool
+{
+    if bytes.count == 0
+    {
+        return true
+    }
+
+    let name = String.join(Path.fileNameWithoutExtension(path) orelse "", extension)
+    return writeProgram(Path.combine(Path.directoryName(path) orelse "", name), bytes, false)
 }
 
 // Locates a position of a program in one of its sources.

@@ -41,6 +41,7 @@ enum Routine: u8
     Trap       // Stops with trap `eax`
     Unwind     // Goes back to the innermost call from the host
     Raise      // Tells the program about a trap, whose number, position and site are the arguments, then stops
+    Await      // Waits for the function of slot `r11`, and keeps the arguments
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -108,6 +109,9 @@ struct MoveList
     count: u32
 }
 
+// Place in the pool of the address of the first host function, after the masks. Those of the others follow.
+const FirstHost = 4_u32
+
 // Writes the machine code of the functions of a module, one after the other.
 //
 // The code is for this process by default: it stops through the routines, and shares a [[Context]]
@@ -121,16 +125,18 @@ struct Emitter
     isPart:         bool            // The constants are only listed in `requests`, for whoever joins the parts
     requests:       Array!{PoolRequest}
     sites:          Array!{TrapSite}
-    functions:      Array!{u32}     // Offset of the body of each function
-    sizes:          Array!{u32}     // Bytes of the body of each function
-    routines:       [4] u32         // Offset of each [[Routine]]
+    functions:      Array!{u32}                       // Offset of the body of each function
+    sizes:          Array!{u32}                       // Bytes of the body of each function
+    split:          maybe *const JitSplit  = null     // How the program finds the functions that come later
+    outer:          maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
+    routines:       [5] u32                           // Offset of each [[Routine]]
     checkStack:     bool
     contractFloats: bool     // A product and a sum can be rounded once instead of twice
     isNative:       bool
-    hasLines:       bool               // Fill the lines of `map` for this process too
+    hasPlaces:      bool               // Records in `map` where the code comes from
     isOpen:         bool               // Code for this process that foreign functions can call on other threads
     trap:           u32 = NoValue      // Function that native code calls to stop, if any
-    map:            Native.CodeMap     // Describes native code to a debugger
+    map:            Native.CodeMap     // Describes native code to a debugger, and the lines of any code
 
     private
     {
@@ -157,6 +163,8 @@ struct Emitter
         regionLocal: u32     // First of these values
         regionSlots: Array!{Place}     // Their places outside the loop
 
+        firstConstant: u32     // Place in the pool of the first constant of the functions
+
         isHalfStep: bool     // The step of a vector loop works on half registers
         isFewer:    bool     // That step rather works on half of the registers of each wide value
         hasCalls:   bool
@@ -170,14 +178,14 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
-        heldValue:  u32          // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
+        heldValue:  u32     // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
         heldReg:    Reg
         heldEnd:    u32
-        carryAt:    u32          // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
+        carryAt:    u32     // Sum or difference whose carry the flags tell, up to offset `carryEnd` of the code
         carryEnd:   u32
-        isSum:      bool         // The instruction being written leaves the carry of its sum or difference
-        current:    u32          // Index of that instruction
-        lowDone:    u32          // Product that the instruction before it has written, or `NoValue`
+        isSum:      bool     // The instruction being written leaves the carry of its sum or difference
+        current:    u32      // Index of that instruction
+        lowDone:    u32      // Product that the instruction before it has written, or `NoValue`
         zeroSize:   u8
     }
 }
@@ -193,6 +201,13 @@ impl Emitter
         .pool.add(0_u64)
         .pool.add(0x8000_0000_0000_0000_u64)
         .pool.add(0_u64)
+        .firstConstant = FirstHost
+        if not .isNative
+        {
+            .firstConstant += cast(u32, .module.hosts.count)
+            .pool.resize(.firstConstant)
+        }
+
         .sites.clear()
         .map.clear()
         .functions.clear()
@@ -222,7 +237,8 @@ impl Emitter
         .function = index
         .body.contractFloats = .contractFloats and not .module.functions[index].isStrictFloat
         .body.build(.module, index)
-        .allocator.run(ref .body, ref .abi)
+        let entry = .ownAbi()
+        .allocator.run(ref .body, ref .abi, ref entry)
     }
 
     // Writes the function that was prepared. It can be written several times.
@@ -230,12 +246,20 @@ impl Emitter
     {
         .emitStub()
 
+        let entry = .asm.size()
+        .functions[.function] = entry
+        if .split != null and .emitLead()
+        {
+            .sizes[.function] = .asm.size() - entry
+            .map.endFunction(.asm.size())
+            return
+        }
+
         let start  = .asm.size()
         let fixups = .asm.fixups.count
         let sites  = .sites.count
         let frames = .map.frames.count
         let lines  = .map.lines.count
-        .functions[.function] = start
         .longJumps = false
         .farJumps.clear()
         .guessSizes()
@@ -252,7 +276,7 @@ impl Emitter
             .emitBody()
         }
 
-        .sizes[.function] = .asm.size() - start
+        .sizes[.function] = .asm.size() - entry
         .map.endFunction(.asm.size())
     }
 
@@ -270,9 +294,9 @@ impl Emitter
     // Returns the offset of a constant in the pool, where it is added if needed.
     mtd poolOffset(bits: u64)->s32
     {
-        // The first entries are the masks. Only the recent ones are worth searching.
+        // Only the recent entries are worth searching.
         var i = .pool.count
-        while i > 4 and i + 64 > .pool.count
+        while i > .firstConstant and i + 64 > .pool.count
         {
             i -= 1
             if .pool[i] == bits
@@ -289,7 +313,7 @@ impl Emitter
     mtd poolOffset(parts: [4] u64)->s32
     {
         var i = .pool.count
-        while i >= 8 and i + 64 > .pool.count
+        while i > .firstConstant and i + 64 > .pool.count
         {
             i -= 1
             if i + 4 <= .pool.count and
@@ -304,6 +328,19 @@ impl Emitter
 
         .pool.add(parts)
         return cast(s32, (.pool.count - 4) * 8)
+    }
+
+    // Returns the size of what comes before the body of a function.
+    mtd const leadSize()->u32 => .isNative ? 0 : StubSize
+
+    // Fills the code up to a place where the body of a function starts at a multiple of 16.
+    mtd alignFunction()
+    {
+        .asm.need(64)
+        while (.asm.size() + .leadSize()) & 15
+        {
+            .asm.byte(0xCC)
+        }
     }
 
     // Returns the offset of the entry of `function` that any code can call.
@@ -409,6 +446,11 @@ private impl Emitter
         asm.clearFloat(Xmm0)
         asm.byte(0xE9)
         asm.dword(leave - #wrap (asm.size() + 4))
+        if .split != null
+        {
+            .emitAwait()
+        }
+
         if not .isOpen
         {
             return
@@ -545,22 +587,23 @@ private impl Emitter
     {
         if .isNative
         {
-            .asm.alignCode()
+            .alignFunction()
             return
         }
 
         let function = ref .module.functions[.function]
+        let abi      = .ownAbi()
         var cursor: ArgumentCursor
         for i in function.paramCount
         {
-            discard cursor.next(ref .abi, function.values[i])
+            discard cursor.next(ref abi, function.values[i])
         }
 
-        .asm.need(64)
-        while (.asm.size() + StubSize) & 15
-        {
-            .asm.byte(0xCC)
-        }
+        // The bytes that the caller reserves are below its arguments.
+        let isOther = cursor.stack != 0 and abi.kind != .abi.kind
+        cursor.stack += isOther ? abi.shadow / 8 : 0
+
+        .alignFunction()
 
         // lea rax, [body]; mov r11d, count; jmp Enter
         .asm.byte(0x48)
@@ -828,7 +871,8 @@ private impl Emitter
             }
         }
 
-        .saved = .allocator.used & .abi.calleeSaved
+        let own = .ownAbi()
+        .saved = .allocator.used & .abi.calleeSaved | own.calleeSaved & .abi.callerSaved
         size   = (size + 7) & ~7_s32
         if .abi.kind == .Windows and .saved >> 16 != 0
         {
@@ -860,8 +904,11 @@ private impl Emitter
             }
         }
 
-        .incoming = (.moved ? size : 0) + above + cast(s32, .abi.shadow)
+        .incoming = (.moved ? size : 0) + above + cast(s32, own.shadow)
     }
+
+    // Returns the convention that the callers of the function follow, which its own calls can differ from.
+    mtd const ownAbi()->Abi => .module.functions[.function].isWindows ? abiOf(.Windows) : .abi
 
     mtd emitPrologue()
     {
@@ -974,7 +1021,7 @@ private impl Emitter
     // the front end added, which goes with the instructions before it.
     mtd noteLine(position: u32)
     {
-        if (.isNative or .hasLines) and position
+        if .hasPlaces and position
         {
             .map.addLine(Native.LineRow{.asm.size(), position, .atBody})
             .atBody = false
@@ -1021,13 +1068,14 @@ private impl Emitter
     mtd receiveParameters()
     {
         let function = ref .module.functions[.function]
+        let abi      = .ownAbi()
         var cursor: ArgumentCursor
         var moves:  MoveList
         .asm.need(64 * MaxInstruction + function.paramCount * 2 * MaxInstruction)
         for i in function.paramCount
         {
             let type  = function.values[i]
-            let reg   = cursor.next(ref .abi, type)
+            let reg   = cursor.next(ref abi, type)
             let place = .allocator.places[i]
             if reg == NoReg or place == NoPlace or not .allocator.isLiveAtEntry(i)
             {
@@ -1050,7 +1098,7 @@ private impl Emitter
         for i in function.paramCount
         {
             let type  = function.values[i]
-            let reg   = cursor.next(ref .abi, type)
+            let reg   = cursor.next(ref abi, type)
             let place = .allocator.places[i]
             if reg == NoReg and place < 32 and .allocator.isLiveAtEntry(i)
             {
@@ -1182,20 +1230,38 @@ private impl Emitter
         }
     }
 
+    // Puts the number of a trap site in `target`. The parts of a module count from their own first site.
+    mtd loadSite(target: Reg, site: u32)
+    {
+        .asm.movImm(target, site)
+        if .isPart
+        {
+            .asm.fixups.add(Fixup{.asm.size() - 4, 0, 0, .Site})
+        }
+    }
+
     // Stops the program at trap site `site`, counted from one.
     mtd emitStop(site: u32)
     {
         let from = ref .sites[site - 1]
         if not .isNative and (.module.trapped == NoValue or from.reason == .StackOverflow)
         {
-            .asm.movImm(Rax, site)
+            .loadSite(Rax, site)
             .asm.jumpTo(.Label, cast(u8, Routine.Trap))
             return
         }
 
         .asm.movImm(.abi.intArgs[0], from.code)
         .asm.movImm(.abi.intArgs[1], from.position)
-        .asm.movImm(.abi.intArgs[2], .isNative ? from.function : site)
+        if .isNative
+        {
+            .asm.movImm(.abi.intArgs[2], from.function)
+        }
+        else
+        {
+            .loadSite(.abi.intArgs[2], site)
+        }
+
         if not .isNative
         {
             .asm.jumpTo(.Label, cast(u8, Routine.Raise))
@@ -1330,7 +1396,7 @@ private impl Emitter
     // Returns the place that holds the address of a host function.
     mtd hostMem(index: u32)->Mem
     {
-        return .isNative ? Mem{fix: .Host, target: index} : .poolMem(cast(u64, .module.hosts[index].address))
+        return Mem{fix: .Host, target: index}
     }
 
     // Returns the place of a constant in the pool.
@@ -1542,7 +1608,7 @@ private impl Emitter
         else if hasCarry and .carryEnd != .asm.size() and .body.keepsFlags(inst)
         {
             // What it was computed from must stay too.
-            let sum = ref .body.insts[.carryAt]
+            let sum    = ref .body.insts[.carryAt]
             let isLost = inst.dst != NoValue and (inst.dst == sum.dst or inst.dst == sum.a or inst.dst == sum.b)
             .carryEnd = isLost ? 0_u32 : .asm.size()
         }
@@ -1562,7 +1628,10 @@ private impl Emitter
 
     mtd const testsCarry(inst, sum: *const Inst)->bool
     {
-        if inst.op != .LtU or inst.form != .None or inst.type != sum.type or inst.flags & (.MemA | .MemB)
+        if inst.op != .LtU or
+           inst.form != .None or
+           inst.type != sum.type or
+           inst.flags & (.MemA | .MemB)
         {
             return false
         }
@@ -1571,7 +1640,11 @@ private impl Emitter
         let isSwapped = inst.flags & .Swapped != .Zero
         if inst.flags & .ImmB
         {
-            return not isSwapped and sum.op == .Add and inst.a == sum.dst and sum.flags & .ImmB != .Zero and inst.imm == sum.imm
+            return not isSwapped and
+                   sum.op == .Add and
+                   inst.a == sum.dst and
+                   sum.flags & .ImmB != .Zero and
+                   inst.imm == sum.imm
         }
 
         let less = isSwapped ? inst.b : inst.a
@@ -1908,6 +1981,7 @@ private impl Emitter
             .emitAtomic(inst)
 
         case .Call, .CallHost, .CallIndirect:
+
             // A jump can end with a copy of the block it goes to, so `at` is not the place of the call.
             let index = cast(u32, cast([*] const Inst, inst) - .body.insts.storage())
             .moveSaved(index, false)
@@ -1944,6 +2018,7 @@ private impl Emitter
                 .load(isFloat(.typeOf(inst.a)) ? Xmm0 : Rax, inst.a)
             }
 
+            .loadWords()
             .emitEpilogue()
 
         case .Trap:
@@ -2103,7 +2178,7 @@ private impl Emitter
         let left  = .regOf(inst.a)
         let place = .allocator.places[inst.dst]
         .isSum = (what == .Add or what == .Sub) and inst.type >= .I32
-        let same  = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
+        let same = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
@@ -2151,7 +2226,12 @@ private impl Emitter
             return
         }
 
-        if what == .Add and dst != NoReg and left != NoReg and right.reg != NoReg and not same and not .wantsCarry(inst, .current)
+        if what == .Add and
+           dst != NoReg and
+           left != NoReg and
+           right.reg != NoReg and
+           not same and
+           not .wantsCarry(inst, .current)
         {
             .isSum = false
             .asm.lea(wide, dst, Mem{base: left, index: right.reg})
@@ -2183,9 +2263,15 @@ private impl Emitter
         var low    = target
         if at + 1 < .body.insts.count
         {
-            let next    = ref .body.insts[at + 1]
-            let isProduct = next.op == .Mul and next.type == .I64 and next.flags == inst.flags and next.dst != NoValue
-            if isProduct and (next.a == inst.a and next.b == inst.b or next.a == inst.b and next.b == inst.a) and not isMemory and .regOf(next.dst) != target
+            let next      = ref .body.insts[at + 1]
+            let isProduct = next.op == .Mul and
+                            next.type == .I64 and
+                            next.flags == inst.flags and
+                            next.dst != NoValue
+            if isProduct and
+               (next.a == inst.a and next.b == inst.b or next.a == inst.b and next.b == inst.a) and
+               not isMemory and
+               .regOf(next.dst) != target
             {
                 low      = .regOf(next.dst) != NoReg ? .regOf(next.dst) : R11
                 .lowDone = at + 1
@@ -2830,7 +2916,10 @@ private impl Emitter
     mtd emitTruth(inst: *const Inst)
     {
         let dst = .regOf(inst.dst)
-        if dst != NoReg and not .readsPlace(inst, dst) and not (traits(inst.op) & .Float) and not .isCarryTest(inst)
+        if dst != NoReg and
+           not .readsPlace(inst, dst) and
+           not (traits(inst.op) & .Float) and
+           not .isCarryTest(inst)
         {
             .asm.movImm(dst, 0)
             .flags = .emitCompare(inst)
@@ -4260,6 +4349,34 @@ private impl Emitter
             else
             {
                 .asm.store(3, mem, ints ? Rdx : Rax)
+                ints += 1
+            }
+        }
+    }
+
+    // Puts the structure whose address is in `rax` in the two registers where C expects it.
+    mtd loadWords()
+    {
+        let words = .module.functions[.function].words
+        if words[0] == .Void
+        {
+            return
+        }
+
+        .asm.need(3 * MaxInstruction)
+        .asm.mov(true, R10, Rax)
+        var ints, floats: u8
+        for type, i in words
+        {
+            let mem = Mem{base: R10, disp: cast(s32, i * 8)}
+            if type == .F64
+            {
+                .asm.movFloat(true, Xmm0 + floats, memOperand(mem))
+                floats += 1
+            }
+            else
+            {
+                .asm.loadZero(3, ints ? Rdx : Rax, mem)
                 ints += 1
             }
         }

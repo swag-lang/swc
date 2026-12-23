@@ -334,7 +334,7 @@ func lowerMessage(body: *Body, node: NodeId, list: [..] const u32, kind: Message
         let at = given.place != 0 ? given.place : node
         place = convert(body, given.place != 0 ? place : expressionLocation(body, node), locationType(program), at)
         body.locate(node)
-        let host = Operand.constant(Native.U64, program.context)
+        let host = Operand.value(Native.U64, hostContext(body))
         let rank = Operand.constant(Native.U32, cast(u64, kind))
         if not place.isError()
         {
@@ -416,7 +416,12 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
 // Calls one of the native functions of the engine.
 private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, params: [..] const IrType, arguments: [..] const IrValue)->IrValue
 {
-    let program = body.program
+    return body.builder.call(.CallHost, returnType, runtimeHost(body.program, call, returnType, params), arguments)
+}
+
+// Returns the place in the hosts of what the engine provides.
+private func runtimeHost(program: *Program, call: RuntimeCall, returnType: IrType, params: [..] const IrType)->u32
+{
     if program.runtimeHosts[call] == 0
     {
         var host: IrHostFunction
@@ -427,7 +432,23 @@ private func callRuntime(body: *Body, call: RuntimeCall, returnType: IrType, par
         program.runtimeHosts[call] = cast(u32, program.module.hosts.count)
     }
 
-    return body.builder.call(.CallHost, returnType, program.runtimeHosts[call] - 1, arguments)
+    return program.runtimeHosts[call] - 1
+}
+
+// Returns the first argument of the host functions, which is zero in a file.
+//
+// The code asks the engine for it, so that it holds no address of this process.
+func hostContext(body: *Body)->IrValue
+{
+    let program = body.program
+    if program.context == 0
+    {
+        return body.builder.constant(.I64, 0)
+    }
+
+    let host = runtimeHost(program, .Context, .Void, [])
+    program.module.hosts[host].address = cast(*const void, program.context)
+    return body.builder.compute(.HostAddress, .I64, host)
 }
 
 private func lowerPrint(body: *Body, node: NodeId, value: Operand)
@@ -439,6 +460,12 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
     }
 
     body.locate(node)
+    if isBoxedAsPointed(body, value)
+    {
+        lowerPrint(body, node, pointedBy(body, value, node))
+        return
+    }
+
     let family = body.kindOf(value.type)
     if family == .Any or isInfoPointer(body.program, value.type)
     {
@@ -455,14 +482,14 @@ private func lowerPrint(body: *Body, node: NodeId, value: Operand)
         return
     }
 
-    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice
+    if family == .Enum or TypeTable.isAggregate(family) or family == .Slice or family == .Void
     {
         lowerPrint(body, node, body.program.stringOperand("?"))
         return
     }
 
     let kind    = body.program.types.storageKind(value.type)
-    let context = builder.constant(.I64, body.program.context)
+    let context = hostContext(body)
     if kind == .String
     {
         let parts = body.pair(value)

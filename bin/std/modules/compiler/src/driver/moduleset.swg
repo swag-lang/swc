@@ -7,7 +7,8 @@ using Core
 struct ModuleSet
 {
     modules: Array!{ModuleSetup}
-    order:   Array!{u32}     // Indices of the modules to compile, each one after those that it imports
+    order:   Array!{u32}        // Indices of the modules to compile, each one after those that it imports
+    missing: Array!{String}     // Files that would have given another module to an import
 }
 
 impl ModuleSet
@@ -261,11 +262,14 @@ impl ModuleSet
                 return cast(u32, i)
             }
 
-            if File.exists(Path.combine(directory, "module.swg"))
+            let setup = Path.combine(directory, "module.swg")
+            if File.exists(setup)
             {
                 .addModule(directory, true)
                 return cast(u32, .modules.count - 1)
             }
+
+            .missing.add(setup)
         }
 
         if isReadOnly(options.command)

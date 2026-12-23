@@ -110,7 +110,6 @@ struct Program
     askedMember:     NameId                             // The member asked of the name looked for, or zero
     around:          maybe *Body                        // The function being lowered, whose variables the signatures inside can name
     namesAttribute:  bool                               // The name looked for is the one of an attribute
-    libraries:       Array!{LoadedLibrary}              // Those whose functions were called at compile time
     postponed:       Array!{Postponed}                  // Declarations that need the others to be known
     named:           Array!{NamedFunction}              // Functions, linked by name
     receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
@@ -143,6 +142,8 @@ struct Program
     marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
+    printed:         String                             // What the code that ran at compile time printed, until someone takes it
+    included:        Array!{String}                     // Paths of the files that `#include` read
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
@@ -154,7 +155,6 @@ struct Program
     errors:          u32                                // Number of errors reported by the analysis
     equalities:      HashTable!{u32, u32}               // Function that compares two values of each type that needs one
     identities:      HashTable!{TypeId, u64}            // Records of each struct whose values tell the whole they are in
-    adapters:        HashTable!{u32, u32}               // Function that C calls in place of one that takes or returns structures
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
     interfaces:      InterfaceTable                     // Implementations of the interfaces
     infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
@@ -167,6 +167,9 @@ struct Program
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
     unchecked:       Array!{UncheckedForm}              // Inline functions written again without checks that their callers do not make
+    lowered:         u64                                // Functions already looked at by [[Compiler.Semantic.lowerNeeded]]
+    loweredNeeded:   u64                                // The same in `needed`
+    later:           LaterFunctions                     // Functions left for later
     needed:          Array!{u32}                        // Functions that are only written because something calls them
     attributeUses:   Array!{AttributeUse}               // Attributes, in the order they were met
     attributeValues: Array!{AttributeValue}             // Values they give to their parameters
@@ -201,7 +204,7 @@ struct Program
     constrained:     Array!{u32}                        // Functions that have a `where`
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
-    globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
+    globalDrop:      u32                                // Function that ends the global variables plus one, once one of them can need it, or zero
     droppedGlobals:  u32                                // Number of variables that it ends
     judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail
     isJudged:        bool                               // They are written
@@ -252,6 +255,9 @@ impl Program
         .pending.clear()
         .postponed.clear()
         .usings.clear()
+        .lowered       = 0
+        .loweredNeeded = 0
+        .later         = {}
         .firstShared.clear()
         .lastShared.clear()
         .constrained.clear()
@@ -259,6 +265,8 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
+        .included.clear()
+        .printed.clear()
         .lookup.clear()
         .nameHeads.clear()
         .optimized.clear()
@@ -267,7 +275,6 @@ impl Program
         .relocated.clear()
         .equalities.clear()
         .identities.clear()
-        .adapters.clear()
         .views.clear()
         .infos.clear()
         .interfaces.clear()
@@ -320,7 +327,7 @@ impl Program
         .library.infoType    = Native.Invalid
         .library.processUnit = 0
         .library.contextUnit = 0
-        .library.names.clear()
+        .library.runtime.clear()
         .library.count = 0
         .literals.clear()
         .literalData.clear()
@@ -937,7 +944,7 @@ impl Program
     // Tells whether bytes of the module data are all zeros, and hold no address.
     mtd isZeroData(offset, size: u64)->bool
     {
-        for i in size where .module.data[offset + i] != 0
+        if not isZero(.module.data.toSlice()[offset until offset + size])
         {
             return false
         }

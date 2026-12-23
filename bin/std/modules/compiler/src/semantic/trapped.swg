@@ -88,8 +88,9 @@ namespace Swag
 // previous one and to its place in the source, by groups of 7 bits, the lowest first, where the highest bit of a byte
 // tells that another one follows.
 //
-// Unless it is null, `positions` holds in ascending order the only ones that can be asked for.
-func packSources(sources: [..] const LoweringSource, positions: maybe [..] const u32 = null)->Array!{u8}
+// Unless it is null, `positions` holds in ascending order the only ones that can be asked for. Without it, `isUsed`
+// tells which sources they can be in, or is empty for all.
+func packSources(sources: [..] const LoweringSource, positions: maybe [..] const u32 = null, isUsed: [..] const bool = [])->Array!{u8}
 {
     const HeadSize   = 8_u64
     const RecordSize = 20_u64
@@ -108,7 +109,7 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
     }
 
     // Finds the sources first, since the places depend on their number.
-    var known: Array!{u32}     // Index of each source to write
+    var known:         Array!{u32}     // Index of each source to write
     var firsts, asked: Array!{u32}     // The position of its first byte, and its first position asked for
     var first = 0_u32
     var next  = 0_u32
@@ -124,7 +125,8 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
             }
         }
 
-        if positions == null or next != start
+        let isKept = positions == null ? isUsed.count == 0 or isUsed[i] : next != start
+        if isKept
         {
             known.add(cast(u32, i))
             firsts.add(first)
@@ -150,7 +152,7 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
         {
             if positions != null
             {
-                let end = k + 1 < lines.count ? firsts[i] + lines[k + 1] : firsts[i] + cast(u32, source.file.count()) + 1
+                let end   = k + 1 < lines.count ? firsts[i] + lines[k + 1] : firsts[i] + cast(u32, source.file.count()) + 1
                 let start = next
                 while next < positions.count and positions[next] < end
                 {
@@ -178,6 +180,51 @@ func packSources(sources: [..] const LoweringSource, positions: maybe [..] const
     }
 
     result.add(rest.toSlice())
+    return result
+}
+
+// Tells which sources the code of a module comes from.
+private func findUsedSources(module: *const IrModule, sources: [..] const LoweringSource)->Array!{bool}
+{
+    var result: #returntype
+    var starts: Array!{u32}
+    var next = 0_u32
+    for ref source in sources
+    {
+        starts.add(next)
+        next += cast(u32, source.file.count()) + 1
+    }
+
+    starts.add(next)
+    result.resize(sources.count)
+
+    // The code of a function comes from one source, with a few exceptions.
+    var first, last = 0_u32
+    for ref function in module.functions
+    {
+        for ref inst in function.code where (inst.position < first or inst.position >= last) and inst.position < next
+        {
+            var low  = 0_u64
+            var high = sources.count
+            while high - low > 1
+            {
+                let middle = (low + high) / 2
+                if starts[middle] <= inst.position
+                {
+                    low = middle
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            result[low] = true
+            first       = starts[low]
+            last        = starts[low + 1]
+        }
+    }
+
     return result
 }
 
@@ -229,12 +276,15 @@ func linkTraps(program: *Program, sources: [..] const LoweringSource)
     let table = program.symbols[symbol].value.bits
 
     // A file gets its table from [[placeSources]]. The empty one is a variable, to be equal to nothing else.
-    let bytes = packSources(program.isFile ? [] : sources)
-    let first = program.addData(bytes.count, 8, isVariable: true)
-    for byte, i in bytes
+    var isUsed: Array!{bool}
+    if not program.isFile
     {
-        program.module.data[first + i] = byte
+        isUsed = findUsedSources(ref program.module, sources)
     }
+
+    let bytes = packSources(program.isFile ? [] : sources, isUsed: isUsed.toSlice())
+    let first = program.addData(bytes.count, 8, isVariable: true)
+    Memory.copy(program.module.data.storage() + first, bytes.storage(), bytes.count)
 
     program.module.sources = first + 1
     program.relocate(table, first)

@@ -122,8 +122,8 @@ in the `compiler.*` files.
   first in the module data.
 - Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
   print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
-  Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
-  with (`.lib`).
+  A Windows executable has an icon, a version and a manifest, which the functions of Windows read there, and
+  MinGW and `lld-link` link C with the `.lib` of a shared library.
 - Evidence: `swcs suite -d bin/unittests/native` passes 1209 sources under Wine and 1205 on Linux. The only
   difference caused by Windows is a call of a foreign function at compile time.
 - Next: run the same suites on a real Windows.
@@ -136,8 +136,11 @@ in the `compiler.*` files.
 
 - Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
   It shows no variable, because the IR keeps neither their names nor their types.
-- Next: carry the variables of a function and their types from the semantic pass to `debug.swg`, then
-  write the CodeView equivalent.
+- Evidence: a Windows program built in `devmode` comes with a `.pdb`. Under Wine 9, `winedbg` breaks on a function,
+  steps and shows a source backtrace, and `llvm-pdbutil` reads the file of `swcs` without an error. Visual Studio
+  has not opened one. A COFF object has no debug information.
+- Next: open a program in Visual Studio. Carry the variables of a function and their types from the semantic pass to
+  `debug.swg` and `pdb.swg`. Then describe the COFF objects.
 - Done when: a debugger shows the variables of every type of the language on both hosts.
 - Related: std.compiler.010
 
@@ -195,8 +198,7 @@ in the `compiler.*` files.
 
 - Evidence: under Wine 9, `swcs.exe` runs programs with the JIT, which call C with structures, extra arguments and
   callbacks from other threads, and report a trap or a stack overflow. 395 sources of `bin/unittests/jit` pass, and
-  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`), and an access to a bad address ends the
-  compiler itself, on both systems.
+  399 on Linux. Its code has no unwind table (`RtlAddFunctionTable`).
 - Evidence: on 2026-12-23, on Windows 11, the 2398 tests of the module pass in Release and in `devmode`. They
   had never linked there. One fault was in the module: the text of the Windows runtime had an unused parameter,
   which the analysis refuses. `lowerRuntime` only asserts that its text has no error, so `swcs` in Release hid it.
@@ -205,16 +207,11 @@ in the `compiler.*` files.
 - Evidence: on 2026-12-23, Windows 11 and Ubuntu 24.04 compared on the same sources. Four sources pass on Linux
   only, and none on Windows only. All four hold `#global if #os == Swag.TargetOs.Windows`, so Linux passes them
   without reading them. No source that both systems compile gives two results.
-- Evidence: `functions/call_constexpr_foreign.swg:10:15`, `callback_windows.swg:60:27` and `foreign_link.swg:9:20`
-  give `sema_err_compiler_error`, `it calls a function that only the running program has`: each calls a foreign
-  function at compile time. `foreign.swg:34:20` is refused with `the call of a foreign function that does not follow
-  the C convention is not supported yet by this compiler`: the default convention of `Swag.Foreign`, at compile time.
-- Next: turn a fault inside JIT code into a stop of the program. The Linux form is being written; it leaves a
-  file for the vectored handler and `RtlAddFunctionTable` of Windows.
-- Next: load the library of a foreign function when the compile-time evaluation calls it, on both systems. Then
-  let the suite count apart a source that its `#global if` leaves out.
+- Evidence: under Wine 9, all of them pass since an evaluation at compile time can call a foreign function, and the
+  two systems pass the same 405 sources.
+- Next: confirm it on Windows 11. Then let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
-  systems, and a trap in JIT code returns to the host.
+  systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010
 
 ### std.compiler.019 — Build the compiler with itself
@@ -253,10 +250,10 @@ in the `compiler.*` files.
 
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
-- Evidence: `swcs` has no `new`, `clean`, `fix`, `info` and `smoke`, and does not run a script from its path
-  (`swc hello.swgs`).
-- Next: write the script form first, with its imports, as the tools of the repository use it. Then
-  compare the options of the shared commands with `swc help <command>`.
+- Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--module-file`,
+  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--debug`, `--config-file` and the
+  `--no-test-jit` of `test`, which `--engine` replaces.
+- Next: add the options that the scripts of `tools/` give, `--no-test-jit` and `--work-dir` first.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.
 - Related: std.compiler.009, std.compiler.015, std.compiler.020
 
@@ -302,16 +299,19 @@ in the `compiler.*` files.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the same place as swc.
 
-### std.compiler.028 — Account for the two wrong sources of `bin/unittests/native`
+### std.compiler.028 — Account for the three wrong sources of `bin/unittests/native`
 
-- Evidence: `swcs suite -d bin/unittests/native` reports two sources whose assertion does not hold, on Linux and on
+- Evidence: `swcs suite -d bin/unittests/native` reports three sources whose assertion does not hold, on Linux and on
   Windows alike, so neither comes from the system.
 - Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
   difference is intended and described in `docs/design/compiler/README.md`.
 - Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
   move where `swc` makes none, for locals of separate scopes and for a local that a closure captures by `ref`.
   In one other case it makes none and `swc` makes one. The values are right.
-- Next: build the returned local in the storage of the caller in these cases. Then let the suite know an intended
+- Evidence: `runtime/error_storage.swg:261` counts the blocks that hold the errors of a thread after each level of
+  handling. It expects 1 each time, as `swc` gives back an arena at each level, and finds 4, 6 then 7.
+- Next: give back the storage of an error with the level that handled it. Build the returned local in the storage
+  of the caller in the cases above. Then let the suite know an intended
   difference, so that it reports no wrong source.
 - Done when: the suite reports no wrong source on both systems, without an assertion removed.
 - Related: std.compiler.017
@@ -328,3 +328,14 @@ in the `compiler.*` files.
   one summary.
 - Done when: the analysis adds less than 10 % on `core`, `pixel` and `gui`, with the same reports.
 - Related: std.compiler.021, std.compiler.022.
+
+### std.compiler.030 — Shorten the first run of a script
+
+- Evidence: on four threads, the first run of a script that imports `core` and prints one line takes 32 ms once
+  the syntax of the modules is in the cache. A script that opens a window starts with the functions that others
+  used, while the rest is compiled. After a change, `bin/examples/scripts/chess.swgs` runs after 0.45 s and draws
+  its window after 0.8 s; 0.25 s of this are its own work. The lowering of the first part takes 0.33 s on one
+  thread. The very first script of a set of modules still waits for all of them: 2 s for `chess.swgs`.
+- Next: make the lowering of the first part cheaper.
+- Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
+- Related: std.compiler.022, std.compiler.023, std.compiler.024

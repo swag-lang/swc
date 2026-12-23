@@ -45,7 +45,8 @@ struct Library
     space:       SymbolId             // Namespace `Swag`, once a source declares it and something asks for it
     spaceName:   NameId               // Its name, once something asks for it
     names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
-    count:       u32                  // Number of sources read
+    runtime:     RuntimeFiles         // Those of the rest of the runtime
+    count:       u32                  // Number of other sources read
     isMerging:   bool                 // The source being read also declares types that are already known
     files:       [64] SourceFile      // Texts
     syntaxes:    [64] SyntaxUnit      // Tokens and trees
@@ -60,15 +61,26 @@ func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost =
     let i       = library.count
     library.count    += 1
     library.files[i] = SourceFile.fromText(name, text)
-    library.syntaxes[i].parse(ref library.files[i], {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true})
+    library.syntaxes[i].parse(ref library.files[i], libraryOptions(program))
+    return addParsed(program, ref library.files[i], ref library.syntaxes[i], space, isHost)
+}
 
+// Returns how to parse the sources of the compiler.
+func libraryOptions(program: *const Program)->LexOptions
+{
+    return {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, os: program.system, allowReserved: true}
+}
+
+// Adds a source of the compiler that is parsed already.
+func addParsed(program: *Program, file: *const SourceFile, syntax: *SyntaxUnit, space: SymbolId, isHost = false)->u32
+{
     // The place of the array was reserved: what reads a source keeps its address.
     Swag.assert(program.units.count < program.units.capacity)
     let last = program.units.back()
     let base = Math.max(last.base, program.units[0].base)
     let from = base == last.base ? last.source.count() : program.units[0].source.count()
     let unit = cast(u32, program.units.count)
-    program.units.add({ref library.files[i], ref library.syntaxes[i], base + cast(u32, from) + 1, isHost, true, true})
+    program.units.add({file, syntax, base + cast(u32, from) + 1, isHost, true, true})
     collectUnit(program, unit, space)
     return unit
 }

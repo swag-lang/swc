@@ -769,6 +769,43 @@
 
 #test
 {
+    // A field of the current value is looked at in the same way.
+    let source =
+        """struct Box { late item: *s32 }
+           impl Box
+           {
+             mtd isSet()->bool => .item != null
+             mtd isBig()->bool { if .item != null and deref .item > 3 { return true }; return false }
+           }
+           #main
+           {
+             var it = 4
+             var b: Box
+             Swag.print(b.isSet(), b.isBig())
+             b.item = ref it
+             Swag.print(b.isSet(), b.isBig())
+           }"""
+    expectOutput(source, "falsefalsetruetrue")
+}
+
+#test
+{
+    // A type names its fields for what does not read them.
+    let source =
+        """struct Q { deep: s16 }
+           struct P { plain: s32; q: Q; free = 2.5 }
+           alias A = P
+           #main
+           {
+             Swag.print(#nameof(P.plain), #nameof(P.q.deep), #nameof(A.q), #nameof(P.free), " ")
+             Swag.print(#nameof(#typeof(P.free)), #sizeof(P.q), #defined(P.plain), #defined(P.none))
+           }"""
+    expectOutput(source, "plaindeepqfree f322truefalse")
+    expectMessages("struct P { x: s32 }\n#main { let a = P.x; Swag.print(a) }", "2:19 sema_err_unknown_symbol: struct 'P' has no member 'x'")
+}
+
+#test
+{
     let source =
         """struct Box { late item: *s32 }
            func read(ok: bool)->s32

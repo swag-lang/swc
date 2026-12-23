@@ -52,6 +52,15 @@ pages when the program first reads them. A short evaluation runs the code as it 
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
 instruction of several ones. Both forms of the decoded code must give the same result.
 
+The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
+evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
+guard as a program. One evaluation at a time does so in the process. Outside of `#run`, the function needs
+`Swag.ConstExpr`. This is only possible when the program is made for the system that compiles it.
+
+Under the same condition, an evaluation can print. The text waits until the evaluation has a value, because one
+that starts again would print twice, and comes out before the program runs. The code of a script that prints
+while it is compiled is not kept, so that each run says the same.
+
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
 thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
 these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the
@@ -166,7 +175,18 @@ it, so discuss the contract before the code.
 - The convention of C is that of the target system. The IR has no structure, so `foreign.swg` turns each one into
   words: on Linux in the registers that its parts choose, on Windows in one integer register for 1, 2, 4 or 8
   bytes and by the address of a copy for the rest. The backend only sees integers and floats.
+- C can call a function of the program by its address. When its signature has a structure or a small integer,
+  the address is that of an entry, a function that turns the words of C into the arguments of Swag. An entry can
+  have the convention of Windows in a program of Linux.
 - A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
+- A Windows executable always has a manifest, which asks for the rights of the user and for the real pixels of each
+  screen. Its icon and the texts of its properties come from the setup of the module, and nothing is written for
+  what the setup leaves empty.
+- A shared library for Windows comes with a `.lib`, the archive that linkers of other languages read. It holds the
+  three objects that end and describe the table of the imports, so no other tool has to know our file.
+- The debug information of a Windows program is in a `.pdb` beside it. A number links the two, and it comes from the
+  content of the `.pdb`: the same program always gives the same two files, and a debugger refuses the file of
+  another build.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
@@ -259,6 +279,43 @@ it, so discuss the contract before the code.
 - The nodes of a list or a tree have no end. When more than 16 regions are behind one variable, they are put
   together by the word of the variable that leads to them, then above 48 into one. The function is judged again
   from the start with this known.
+
+### Scripts
+
+- `swcs name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
+- The first run keeps the machine code of the script, and the next ones start it without reading a source.
+  With `core`, a run takes 3 to 4 ms instead of 45 ms. Each script and configuration has one file, in
+  `~/.cache/swag/scripts` or `%LOCALAPPDATA%\swag\scripts`.
+- The code does not depend on its address. What does is listed beside it: the addresses that the data holds,
+  and the functions of the host, whose addresses the constants start with. The first argument of the
+  functions of the engine is one of these entries, so that no constant of the IR is an address of the process.
+- The file states what the compilation read: the text of the script and of each `module.swg`, the names, sizes
+  and dates of the sources of the modules, the files that the sources include, the places where an import was
+  searched without success, and the compiler itself. A run that finds one of them changed compiles again.
+  `--rebuild` does so in any case, and `clean --cache` removes the files, or those that no run has used for some
+  days with `--cache-days`.
+- The first run of another script, or of one that changed, does not parse the modules again: their tokens and
+  their trees are kept in `modules`, beside the code, in one file for each module. It takes 32 ms with `core`,
+  where a run without any cache takes 45 ms. The files of the modules of `bin/std` have 90 MB.
+- A large script runs before all of it is compiled. `modules` also remembers which functions of the modules the
+  scripts used at their start, in `FunctionUse`. When a script changes, `EarlyStart` first compiles its own code, the
+  functions that were used and those that nothing knows yet, and runs it. The other ones had no error in another
+  program: another thread compiles them meanwhile, then writes the cache. The window of `chess.swgs` is drawn 0.8 s
+  after a change instead of 2 s, and 0.3 s without one.
+- `Lowering` checks the program in two steps, `start` and `finish`, and `split` copies what is between them. The
+  indexes of the functions and the places of the data stay the same. An absent function reads the address of its body
+  in a slot of the data; while the slot is null, it waits for the other thread. What depends on the whole program,
+  such as the search of a type, reads a slot too, and goes on with its first code while it is null.
+- `JitProgram.extend` puts the second part after the first one, in the same memory. Both have the same data and the
+  same addresses of functions: the second part takes the entries of the first one when there is one.
+- A function tells that it runs only while nothing knows yet whether scripts use it, so that the others lose no time.
+- What `core` prepares when a program starts is compiled with every program. A table is therefore filled when
+  something uses it, and `Swag.NoSandboxArgument` tells `core` that no argument asks for its sandbox.
+- The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads
+  its sources again to show the place.
+- A program that uses memory that it does not own stops at the place of the mistake, and `swcs` goes on. When a
+  function of a library made it, the place is the call of the program that led there.
+- The file is code that the process runs. On Linux, one that another user owns or can write is not read.
 
 ### Documentation
 
@@ -426,6 +483,7 @@ the semantic pass accepts:
 ```text
 bin/swc build --module tools/compiler/swcs -bc release -od <output>
 <output>/swcs run -f hello.swg
+<output>/swcs hello.swgs arguments
 ```
 
 ## Validation

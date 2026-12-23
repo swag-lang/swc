@@ -423,6 +423,16 @@ impl FunctionBuilder
         return value
     }
 
+    // Tells the analysis of the views that the store just written puts a number in its place, even when it comes from
+    // an address.
+    mtd markNumberStore()
+    {
+        if not .isDead
+        {
+            .marks.numbers.add(cast(u32, .target.code.count) - 1)
+        }
+    }
+
     // Tells the analysis of the views that the call just written puts right a value that was copied or moved.
     mtd markRenewal()
     {

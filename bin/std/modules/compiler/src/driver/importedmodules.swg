@@ -25,15 +25,28 @@ struct ImportedSources
     set:      *const ModuleSet
     isShared: bool     // Several programs use the sources at once
 
+    // Directory that keeps the syntax of the modules for the next command, or nothing.
+    cache: String
+
+    // What is known of the script that imports them.
+    script: maybe *const ScriptCache
+
     private
     {
-        read:   Array!{SourceSet}     // One for each module of the set
-        isRead: Array!{bool}
+        read:    Array!{SourceSet}     // One for each module of the set
+        isRead:  Array!{bool}
+        caches:  Array!{SyntaxCache}
+        writing: Swag.TaskGroup     // Fills the cache
     }
 }
 
 impl ImportedSources
 {
+    mtd opDrop()
+    {
+        .writing.wait()
+    }
+
     // Returns the modules that a module needs, each one after those that it needs itself. It reads the
     // sources of those that no other module needed, and changes nothing of the others, which programs can use.
     mtd importsOf(index: u32, writer: *RecordWriter)->Array!{ImportedModule}
@@ -67,15 +80,26 @@ impl ImportedSources
         {
             .read.resize(.set.modules.count)
             .isRead.resize(.set.modules.count)
+            .caches.resize(.set.modules.count)
         }
 
         if not .isRead[index]
         {
             .isRead[index] = true
+            let source = Path.combine(.set.modules[index].directory, "src")
+            let cached = ref .caches[index]
+            if .cache.length and Directory.exists(source)
+            {
+                cached.open(.cache, .options, source, .script != null ? .script.stampOfSources(source) : 0)
+                if not .options.isRebuild and cached.load(ref .read[index], .options.workers)
+                {
+                    return ref .read[index]
+                }
+            }
+
             var everything: Options     // Selects every source
             var paths:      Array!{String}
             everything.directory = .options.directory
-            let source = Path.combine(.set.modules[index].directory, "src")
             if Directory.exists(source)
             {
                 appendDirectory(ref paths, ref everything, source, writer)
@@ -92,8 +116,28 @@ impl ImportedSources
                     discard read.files[i].locationOf(0)
                 })
             }
+
+            .keep(read, cached)
         }
 
         return ref .read[index]
+    }
+
+    // Writes the syntax of a module for the next command. What the program reports later is not a part of it.
+    private mtd keep(sources: *const SourceSet, cached: *const SyntaxCache)
+    {
+        if not cached.isOpen() or not SyntaxCache.accepts(sources)
+        {
+            return
+        }
+
+        if .options.workers == 1
+        {
+            cached.save(sources)
+            return
+        }
+
+        let write: func||() = func|sources, cached|() { cached.save(sources) }
+        .writing.spawn(write)
     }
 }

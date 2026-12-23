@@ -908,10 +908,40 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if unbeaten != 1
     {
+        // The function that the source keeps for itself comes before one of the module that takes the same.
+        best = ownedBy(program, body.unit, accepted.toSlice())
+    }
+
+    if best == NoValue
+    {
         return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
     }
 
     return callFunction(body, best, site)
+}
+
+// Returns the only one of the functions that is private to a source, or `NoValue`.
+private func ownedBy(program: *const Program, unit: u32, functions: [..] const u32)->u32
+{
+    var result = NoValue
+    for index in functions
+    {
+        let info   = ref program.functions[index]
+        let symbol = ref program.symbols[info.symbol]
+        if not symbol.isPrivate or symbol.unit != unit
+        {
+            continue
+        }
+
+        if result != NoValue
+        {
+            return NoValue
+        }
+
+        result = index
+    }
+
+    return result
 }
 
 // Finds the arguments that a function receives as code, which are not evaluated.
@@ -1856,7 +1886,7 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
 // Returns whether a value is a whole `let` variable that has a place of its own.
 func isHeldByLet(value: Operand)->bool
 {
-    return value.kind == .Place and value.local != 0 and cast(bool, value.flags & .Let)
+    return value.kind == .Place and cast(bool, value.flags & .Let)
 }
 
 // Converts the value written before the dot to the first parameter of a function, taking its address
@@ -2058,6 +2088,8 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             value = info.shared != 0 ? fitErased(program, value, param.type) : value
             value = param.isMove and lendsAddress(body, value, param.type)
                     ? rejectLent(body, value, param.type, argument.node, context)
+                    : isOpen and isBoxedAsPointed(body, value)
+                    ? boxPointed(body, value, param.type)
                     : convert(body, value, param.type, argument.node, context)
             if param.type != base and value.isValue()
             {
@@ -2098,7 +2130,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             value = ownCopy(body, value, argument.node)
         }
-        else if not (info.attributes.flags & .Inline) and isRegisterStruct(body, value)
+        else if not (info.attributes.flags & .Inline) and isPassedByCopy(body, value, info.attributes.flags & .Native != .Zero)
         {
             // It travels as a number does: what the function changes elsewhere does not reach it. An
             // inline function makes this copy itself when it needs one.
@@ -2205,7 +2237,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         let place   = body.kindOf(site.target.type) == .Closure ? body.placeOf(site.target) : Operand.nothing()
         let isKnown = site.target.kind == .Function
         op      = isKnown ? .Call : .CallIndirect
-        callee  = isKnown ? withoutAdapter(program, site.target.first) : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
+        callee  = isKnown ? withoutEntry(program, site.target.first) : place.kind == .Place ? body.builder.load(.I64, place.first, place.bits) : body.scalar(site.target)
         capture = place.kind == .Place ? body.builder.addressAt(place.first, place.bits + 8) : NoValue
         canFail = canFail and (not isKnown or program.function(program.owners[site.target.first]).isFallible)
         if info.isFallible and not canFail
@@ -2429,12 +2461,14 @@ func isLentStruct(program: *Program, type: TypeId)->bool
     return kind == .Closure or (kind == .Struct or kind == .Record) and not fitsRegister(program.types.sizeOf(type))
 }
 
-// Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes.
-private func isRegisterStruct(body: *Body, value: Operand)->bool
+// Returns whether a value is a variable whose type is a plain struct of 1, 2, 4 or 8 bytes, or any plain struct for a
+// function with the C convention, which receives a copy.
+private func isPassedByCopy(body: *Body, value: Operand, isNative: bool)->bool
 {
     let kind = value.kind == .Place ? body.kindOf(value.type) : TypeKind.Invalid
-    return (kind == .Struct or kind == .Record) and
-           fitsRegister(body.program.types.sizeOf(value.type)) and
+    let size = kind == .Struct or kind == .Record ? body.program.types.sizeOf(value.type) : 0
+    return size != 0 and
+           (isNative or fitsRegister(size)) and
            not (value.flags & (OperandFlags.Temporary | .Owned)) and
            cast(bool, value.flags & .Mutable) and
            lifetimeOf(body.program, value.type) == .Zero
@@ -2662,7 +2696,8 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
     // The extra arguments of a C function are not packed.
     let last       = record.count != 0 ? program.types.paramOf(target.type, record.count - 1) : Native.Void
     let isVariadic = body.typeOf(last).flags & .Open != .Zero
-    let isNative   = record.flags & .Native != .Zero and target.kind != .Function
+    let isEntry    = target.kind == .Function and program.function(program.owners[target.first]).kind == .Entry
+    let isNative   = record.flags & .Native != .Zero and (target.kind != .Function or isEntry)
     if not isNative or not isVariadic
     {
         site.target = body.detach(target)
@@ -2913,18 +2948,17 @@ func referFunction(body: *Body, value: Operand, node: NodeId, expected: TypeId)-
         return Operand.value(type, body.builder.compute(.HostAddress, .I64, host))
     }
 
-    if program.function(found).attributes.flags & .Native and not hasPlainSignature(program, found)
+    // Calls by name do not depend on the convention, but C expects it.
+    let flags = program.function(found).attributes.flags
+    if flags & .Native and (flags & .Windows or not hasPlainSignature(program, found))
     {
-        let adapter = adapterOf(program, found)
-        return adapter != NoValue
-               ? {kind: .Function, type: type, first: adapter}
-               : body.unsupported(node, "the address of a C function that receives or returns such a structure")
-    }
+        if program.function(found).isFallible
+        {
+            return body.unsupported(node, "the address of a C function that takes or returns a structure and that can fail")
+        }
 
-    // Calls by name do not depend on the convention.
-    if program.function(found).attributes.flags & .Windows
-    {
-        return body.unsupported(node, "the address of a function with the convention of Windows in a program for another system")
+        checkForeignVectors(program, found)
+        return {kind: .Function, type: type, first: targetOf(program, entryOf(program, found))}
     }
 
     return {kind: .Function, type: type, first: targetOf(program, found)}

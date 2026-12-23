@@ -105,7 +105,6 @@ struct Interpreter
         decoder:      Decoder            // Holds the code
         paramTypes:   Array!{IrType}     // Types of the parameters of the hosts
         hosts:        Array!{Host}
-        finder:       maybe func||(u32)->maybe *const void     // Gives the address of a host that has none
         foreignHosts: u32     // First of the ones that `addForeignHosts` made
         ranges:       Array!{MemoryRange}
 
@@ -338,9 +337,6 @@ impl Interpreter
     {
         .ranges.add(MemoryRange{cast(u64, address), size})
     }
-
-    // Tells how to find the address of a host that has none when it is called.
-    internal mtd findHosts(finder: func||(u32)->maybe *const void) { .finder = finder; }
 
     // Forbids every address given to [[Compiler.Interpreter.allowMemory]].
     mtd forbidMemory()
@@ -638,19 +634,16 @@ private impl Interpreter
         }
 
         let place   = host.isWindows ? count - 1 : count - 2
-        var address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
-        if not address and .finder
-        {
-            // What it is given can lead to any data, and what it returns to any memory of the process.
-            .touch(0, .dataSize)
-            address      = .finder(index)
-            host.address = address
-            .options.trustsAddresses = .options.trustsAddresses or address != null
-        }
-
+        let address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
         if not address
         {
             return .HostMissing
+        }
+
+        let known = host.isIndirect or host.isWindows ? .functionAt(cast(u64, address)) : NoValue
+        if known != NoValue
+        {
+            return .callEntry(known, arguments, place, host.isWindows ? result : null)
         }
 
         // The address of an interpreted function means nothing outside of the interpreter.
@@ -670,12 +663,46 @@ private impl Interpreter
         return callNative(address, host.returnType, host.words, params, arguments, result) ? .Finished : .HostMissing
     }
 
+    // Runs a function of the program that a call gives the address of, after its `count` arguments. It can take fewer.
+    //
+    // Without a place for its result, it returns the address of two words, and the address of their copy follows its own.
+    mtd callEntry(index: u32, arguments: [*] const u64, count: u64, value: maybe *u64)->InterpreterStatus
+    {
+        let params = cast(u64, .decoder.functions[index].params)
+        if params > count
+        {
+            return .BadCall
+        }
+
+        let result = .call(index, Swag.makeSlice(arguments, params))
+        if not result.isFinished()
+        {
+            return result.status
+        }
+
+        if value != null
+        {
+            deref value = result.value
+            return .Finished
+        }
+
+        const WordsSize = 16_u64
+        let target = arguments[count + 1]
+        if .readable(result.value, WordsSize) == null or .readable(target, WordsSize) == null
+        {
+            return .BadAddress
+        }
+
+        Memory.copy(cast([*] u8, target), cast([*] const u8, result.value), WordsSize)
+        return .Finished
+    }
+
     // Runs `entry`, whose arguments are in `firstRegisters`, until it returns.
     //
     // The state of the running function lives in locals and its callers wait in `frames`.
     mtd run(entry: u32, firstRegisters: [*] u64)->InterpreterResult
     {
-        let functions     = .decoder.functions.storage()
+        var functions     = .decoder.functions.storage()
         let frames        = unwrap .frames
         let firstDepth    = .depth
         let memoryStart   = .addressAt(0)
@@ -685,7 +712,8 @@ private impl Interpreter
 
         // Decoding a function can move them.
         var code: [*] const ByteInst = .decoder.code.storage()
-        var lists = .decoder.lists.storage()
+        var lists  = .decoder.lists.storage()
+        var before = cast(u64, code)
 
         var function  = entry
         var inst      = code + functions[entry].code
@@ -788,6 +816,22 @@ private impl Interpreter
             }
         }
 
+        // Gives the callers the code where it is now, which decoding a function can move.
+        #[Swag.Mixin]
+        func follow()
+        {
+            let now = cast(u64, code)
+            if now != before
+            {
+                for i in firstDepth until depth
+                {
+                    frames[i].code = code + (cast(u64, frames[i].code) - before) / #sizeof(ByteInst)
+                }
+
+                before = now
+            }
+        }
+
         // The function to call, and the registers of its arguments.
         var callee = 0_u32
         var list   = lists
@@ -846,8 +890,17 @@ private impl Interpreter
                 .depth       = depth
                 .stackTop    = stack + caller.frame - memoryStart
                 .registerTop = cast(u64, arguments + count - registerStart)
-                status       = .callHost(callee, arguments, ref registers[inst.d])
-                budget       = .budget
+                let at = inst - code
+                status = .callHost(callee, arguments, ref registers[inst.d])
+                budget = .budget
+
+                // A function of the program can have run, and been decoded.
+                functions = .decoder.functions.storage()
+                code      = .decoder.code.storage()
+                lists     = .decoder.lists.storage()
+                follow()
+                inst      = code + at
+                stoppedAt = inst
             }
 
             if status != .Finished
@@ -1565,15 +1618,11 @@ private impl Interpreter
                 return .stop(reason, stoppedAt, function)
 
             case .Decode:
-                let before = cast(u64, code)
                 .decoder.decodeFunction(function)
-                code = .decoder.code.storage()
-                for i in firstDepth until depth
-                {
-                    frames[i].code = code + (cast(u64, frames[i].code) - before) / #sizeof(ByteInst)
-                }
-
-                lists  = .decoder.lists.storage()
+                functions = .decoder.functions.storage()
+                code      = .decoder.code.storage()
+                lists     = .decoder.lists.storage()
+                follow()
                 inst   = code + functions[function].code - 1
                 budget -= functions[function].count
                 if budget < 0

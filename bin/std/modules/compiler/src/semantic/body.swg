@@ -506,14 +506,24 @@ impl Body
         let type = .irType(value.type)
         switch value.kind
         {
-        case .Constant: return .builder.constant(type, .machineBits(value))
-        case .Data:     return .builder.compute(.GlobalAddress, .I64, imm: value.bits)
-        case .Value:    return value.first
+        case .Constant:
+            return .builder.constant(type, .machineBits(value))
+
+        case .Data:
+            return .builder.compute(.GlobalAddress, .I64, imm: value.bits)
+
+        case .Value:
+            return value.first
+
         case .Place:
             let read = .builder.load(type, value.first, value.bits)
             return type == .I64 and isNumber(.program, value.type) ? .builder.markCount(read) : read
-        case .Function: return .builder.compute(.FuncAddress, .I64, value.first)
-        default:        return .builder.newValue(type)
+
+        case .Function:
+            return .builder.compute(.FuncAddress, .I64, value.first)
+
+        default:
+            return .builder.newValue(type)
         }
     }
 
@@ -538,7 +548,7 @@ impl Body
             return {first: value.first, second: value.second}
 
         case .Place:
-            let first = .builder.load(.I64, value.first, value.bits)
+            let first  = .builder.load(.I64, value.first, value.bits)
             let second = .builder.load(.I64, value.first, value.bits + 8)
             if not TypeTable.isDynamic(.program.types.storageKind(value.type))
             {
@@ -682,7 +692,12 @@ impl Body
             return
         }
 
-        .builder.store(.irType(target.type), target.first, target.bits, .scalar(value))
+        let type = .irType(target.type)
+        .builder.store(type, target.first, target.bits, .scalar(value))
+        if type == .I64 and value.kind == .Value and isNumber(.program, target.type)
+        {
+            .builder.markNumberStore()
+        }
     }
 
     // Writes a constant, already of the type of the place, in the module data.

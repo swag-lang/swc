@@ -1638,7 +1638,8 @@ private impl BorrowAnalyzer
 
         case .Store, .AtomicStore:
             let offset = inst.op == .Store ? inst.imm : 0_u64
-            .store(.table.moved(.factOf(inst.a), offset), sizeOf(inst.type), .factOf(inst.b), inst.position)
+            let set    = isMarked(ref (unwrap .marks).numbers, .at) ? NoPlace : .factOf(inst.b)
+            .store(.table.moved(.factOf(inst.a), offset), sizeOf(inst.type), set, inst.position)
 
         case .MemZero:
             .pieces.clear()
@@ -1668,7 +1669,7 @@ private impl BorrowAnalyzer
         case .AtomicLoad, .AtomicExchange, .AtomicCompare:
             .setNumber(inst.dst, {0, 1})
             let result  = inst.type == .I64 ? .read(.factOf(inst.a), false) : NoPlace
-            let written = inst.op == .AtomicLoad ? NoPlace : .factOf(inst.b)
+            let written = inst.op == .AtomicLoad or isMarked(ref (unwrap .marks).numbers, .at) ? NoPlace : .factOf(inst.b)
             if inst.type == .I64 and written != NoPlace
             {
                 .pieces.clear()

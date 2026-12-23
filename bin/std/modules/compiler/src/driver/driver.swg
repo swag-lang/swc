@@ -45,6 +45,7 @@ func run(options: *const Options, writer: *RecordWriter)->s32
         let hasCode  = options.command != .Syntax and
                        options.command != .Sema and
                        options.command != .Format and
+                       options.command != .Clean and
                        options.command != .Doc
         let shownOptions = hasCode ? configurationName(options.configuration) : ""
         writer.stage("command", outcome, [title.toString(), shownOptions, errors.toString(), warnings.toString()], watch.elapsedMicroseconds())
@@ -95,6 +96,11 @@ private impl Session
 {
     mtd run()->s32
     {
+        if .options.command == .Clean
+        {
+            return Cleaner{.options, .writer}.run()
+        }
+
         if .options.module.length or .options.workspace.length
         {
             return .runModules()
@@ -144,15 +150,44 @@ private impl Session
             return ExitCode.CommandLine
         }
 
+        // Without the lines of the stages, a run shows only what the script writes.
+        let isKept = .options.command == .Run and
+                     .options.isSilent and
+                     (.options.engines.isEmpty() or .options.engines.count == 1 and .options.engines[0] == .Jit)
+        var cache: ScriptCache
+        if isKept
+        {
+            cache.open(.options, path)
+            var image: ScriptImage
+            if not .options.isRebuild and cache.load(ref image)
+            {
+                var kept = SourceProgram{options: .options, writer: .writer}
+                kept.runImage(ref image, path)
+                return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
+            }
+        }
+
         var set: ModuleSet
         if not set.load(.options, .writer)
         {
             return ExitCode.CompileError
         }
 
+        if cache.isOpen()
+        {
+            cache.watchModules(ref set)
+        }
+
         var imported = ImportedSources{.options, ref set}
-        let name     = .options.artifactName.length ? .options.artifactName : set.modules[0].name
-        var program  = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0, .writer)}
+        if .options.cacheDirectory.length and .options.compiler.length
+        {
+            imported.cache  = Path.combine(.options.cacheDirectory, "modules")
+            imported.script = ref cache
+        }
+
+        let name    = .options.artifactName.length ? .options.artifactName : set.modules[0].name
+        var program = SourceProgram{options: .options, writer: .writer, name: name, imports: imported.importsOf(0, .writer)}
+        program.cache = cache.isOpen() ? ref cache : null
         .runSources(ref program, [path], .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
@@ -356,6 +391,7 @@ private impl ModuleRun
         .program.writer  = ref .writer
         .program.space   = setup.space
         .program.config  = ref setup.config
+        .program.home    = setup.directory
         if .options.workspace.length
         {
             let isAsked = .options.workspaceModule.isEmpty() or .options.workspaceModule == setup.name

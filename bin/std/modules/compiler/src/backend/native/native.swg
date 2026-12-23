@@ -43,6 +43,32 @@ struct NativeExport
     public symbol:   maybe string     // Name for the linker, or null for [[Compiler.IrFunction.name]]
 }
 
+// Describes a program to Windows, which shows these texts with the properties of its file.
+struct NativeResources
+{
+    public icon:        [..] const u8 = []     // Content of an `.ico` file, or nothing
+    public name:        string        = ""     // Name of the application
+    public description: string        = ""
+    public company:     string        = ""
+    public copyright:   string        = ""
+    public fileName:    string        = ""     // Name that the file has at first
+    public version:     u32
+    public revision:    u32
+    public build:       u32
+}
+
+impl NativeResources
+{
+    // Returns whether something other than the name of the file describes the program.
+    mtd const hasVersion()->bool
+    {
+        return .version != 0 or
+               .revision != 0 or
+               .build != 0 or
+               .name.count + .description.count + .company.count + .copyright.count != 0
+    }
+}
+
 // Selects how [[Compiler.buildNative]] turns a module into a file.
 struct NativeOptions
 {
@@ -109,11 +135,19 @@ struct NativeOptions
     public loader:    string = "/lib64/ld-linux-x86-64.so.2"     // Program that loads the libraries of a Linux executable
     public hasWindow: bool     // Windows gives no console to the executable
 
+    public resources: NativeResources     // What Windows shows about an executable
+
     // Sources of the module, for a debugger to show their lines, or none for no debug information.
     //
     // They are the ones that [[Compiler.IrInst.position]] counts from: the first byte of the first one
     // is zero, and one byte follows each of them. An instruction at position zero has no line of its own.
+    // Windows keeps this information in another file: [[Compiler.NativeOptions.debugName]] is needed too.
     public sources: [..] const NativeSource = []
+
+    // Name of the file that receives the debug information of a Windows program or library, such as `scene.pdb`.
+    //
+    // A debugger looks for it beside the program. An object has no debug information.
+    public debugName: string = ""
 
     // Lets a multiplication and the addition that follows round once instead of twice, except in the functions
     // with [[Compiler.IrFunction.isStrictFloat]]. It is faster, but the result depends on it.
@@ -143,6 +177,8 @@ struct NativeOptions
 // symbols have the same name, when an executable has no entry or imports a function from no library,
 // or when the program does not fit in two gigabytes.
 //
+// With [[Compiler.NativeOptions.debugName]], `debugFile` receives the content of the file of this name.
+//
 // At most `workers` threads take part, or one per processor when it is zero. The bytes do not depend on
 // their number.
 //
@@ -151,7 +187,7 @@ struct NativeOptions
 // let bytes   = try buildNative(ref module, options)
 // discard try File.writeAllBytes("program", bytes.toSlice())
 // ```
-func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32)->Array!{u8} fail
+func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u32, debugFile: maybe *Array!{u8} = null)->Array!{u8} fail
 {
     try checkOptions(module, options)
 
@@ -166,7 +202,9 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
         finalize: options.finalize,
         isRelocatable: isRelocatable,
         hasUnwind: options.hasUnwind,
-        sources: options.sources}
+        sources: options.sources,
+        debugName: options.debugName,
+        debugFile: options.debugName.count and options.sources.count ? debugFile : null}
     let systemCalls = try collectSystemCalls(module, options)
     let isWindows   = options.format == .Pe
     let hasStart    = options.entry != NoValue or (isWindows and options.output == .SharedLibrary)
@@ -174,6 +212,13 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     program.constantSize = options.constantSize
     program.hasSymbols   = options.hasSymbols
     program.hasWindow    = options.hasWindow
+    program.resources    = ref options.resources
+    let fault = Pe.faultOfIcon(options.resources.icon)
+    if fault.count and options.resources.icon.count
+    {
+        try refuse(Format.toString("the icon cannot be used: %", fault))
+    }
+
     try collectSymbols(ref program, options)
     if options.output == .Object
     {
@@ -182,6 +227,11 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
 
     return isWindows ? try Pe.writeImage(ref program) : try Elf.writeImage(ref program)
 }
+
+// Writes the archive that lets a linker of Windows use a shared library, which [[buildNative]] wrote with these names.
+//
+// `library` is the name of the file of the library, and `symbols` lists the functions that it exports.
+func buildImportLibrary(library: string, symbols: [..] const string)->Array!{u8} => Pe.writeImportLibrary(library, symbols)
 
 private func refuse(message: String) fail
 {

@@ -43,29 +43,6 @@ impl Printed
         }
     }
 
-    // Writes a float that is too large for its whole part to be an integer.
-    mtd appendScientific(value: f64)
-    {
-        var mantissa = Math.abs(value)
-        var exponent = 0_u64
-        while mantissa >= 10
-        {
-            mantissa /= 10
-            exponent += 1
-        }
-
-        .text.append(value < 0 ? "-" : "")
-        for i in 17
-        {
-            let digit = cast(u8, mantissa)
-            .text.append(cast(u8, '0' + digit))
-            .text.append(i ? "" : ".")
-            mantissa = (mantissa - cast(f64, digit)) * 10
-        }
-
-        .text.appendFormat("e+%", exponent)
-    }
-
     // Writes what is left.
     mtd flush()
     {
@@ -89,6 +66,13 @@ struct ProgramStop
     isLimit:  bool     // The program is right, and asks for what this engine does not have
 }
 
+// Commands run on the main thread, whose stack has 8 MB on Linux. The JIT can round a product and the sum that follows
+// once when `contractFloats` is set.
+func engineOptions(workers: u32, contractFloats: bool)->JitOptions
+{
+    return {stackSize: 7 * 1024 * 1024, contractFloats: contractFloats, workers: workers}
+}
+
 // Runs the functions of a program in the process of the driver.
 //
 // The global variables keep their values from one call to the next.
@@ -107,11 +91,106 @@ struct ProgramRunner
 
 impl ProgramRunner
 {
+    // Loads the code of a script, and returns why it cannot. It is then an engine for these functions only.
+    mtd loadImage(image: *const ScriptImage, printed: *Printed)->String
+    {
+        .printed    = printed
+        .isCompiled = true
+        printed.releaseMemory()
+        var addresses: Array!{maybe *const void}
+        for ref item in image.hosts
+        {
+            var host = IrHostFunction{name: item.name, library: item.library}
+            let why  = item.isFree ? String{} : .findHost(ref host)
+            if why.length
+            {
+                return why
+            }
+
+            addresses.add(host.address)
+        }
+
+        var compiled = catch JitProgram.load(ref image.code, addresses.toSlice())
+        {
+            return "the system does not give the memory of the program"
+        }
+
+        .compiled = #move compiled
+        return {}
+    }
+
+    // Loads the code of a module, whose host functions it chooses, and returns why it cannot.
+    mtd loadCode(image: *const JitImage, module: *IrModule, printed: *Printed)->String
+    {
+        .printed    = printed
+        .isCompiled = true
+        printed.releaseMemory()
+        var addresses: Array!{maybe *const void}
+        let why = .findHosts(module, ref addresses)
+        if why.length
+        {
+            return why
+        }
+
+        var compiled = catch JitProgram.load(image, addresses.toSlice())
+        {
+            return "the system does not give the memory of the program"
+        }
+
+        .compiled = #move compiled
+        return {}
+    }
+
+    // Adds the second part of the program, which must stay alive as long as it, and returns why it cannot.
+    mtd extend(image: *JitImage, module: *IrModule, changes: *const JitChanges)->String
+    {
+        var addresses: Array!{maybe *const void}
+        let why = .findHosts(module, ref addresses)
+        if why.length
+        {
+            return why
+        }
+
+        catch .compiled.extend(image, addresses.toSlice(), module.data.toSlice(), changes)
+        {
+            return "the rest of the program is too large"
+        }
+
+        return {}
+    }
+
+    // Returns the compiled code.
+    mtd program()->*JitProgram => ref .compiled
+
+    // Stops the program from a host function that it calls.
+    mtd stop(reason: string)
+    {
+        let printed = unwrap .printed
+        printed.panic = {message: reason}
+        .compiled.stop(.Unreachable)
+    }
+
+    private mtd findHosts(module: *IrModule, addresses: *Array!{maybe *const void})->String
+    {
+        for ref host in module.hosts
+        {
+            let why = host.isIndirect or host.isWindows ? String{} : .findHost(host)
+            if why.length
+            {
+                return why
+            }
+
+            addresses.add(host.address)
+        }
+
+        return {}
+    }
+
     // Loads a module, whose host functions it chooses, and returns why it cannot.
     //
     // `printed` is the context of the program. It must not move, and is of no use to two programs at once.
     // `contractFloats` lets the JIT round a product and the sum that follows once.
-    mtd load(module: *IrModule, engine: Engine, printed: *Printed, contractFloats = false)->String
+    mtd load(module: *IrModule, engine: Engine, printed: *Printed, workers = 1_u32, contractFloats = false)->String
     {
         .printed = printed
         printed.releaseMemory()
@@ -122,21 +201,10 @@ impl ProgramRunner
                 continue
             }
 
-            if host.library.length
+            let why = .findHost(host)
+            if why.length
             {
-                let why = .findForeign(host)
-                if why.length
-                {
-                    return why
-                }
-
-                continue
-            }
-
-            host.address = hostFunction(host.name)
-            if host.address == null
-            {
-                return Format.toString("the function '%' has no body and the driver does not provide it", host.name)
+                return why
             }
         }
 
@@ -149,8 +217,7 @@ impl ProgramRunner
         .isCompiled = engine == .Jit
         if .isCompiled
         {
-            // Commands run on the main thread, whose stack has 8 MB on Linux.
-            var compiled = catch JitProgram.compile(module, {stackSize: 7 * 1024 * 1024, contractFloats: contractFloats})
+            var compiled = catch JitProgram.compile(module, engineOptions(workers, contractFloats))
             {
                 return "the system does not give the memory of the program"
             }
@@ -216,6 +283,23 @@ impl ProgramRunner
             default: break
             }
         }
+    }
+
+    // Finds the address of a function that a program needs, and returns why it cannot.
+    private mtd findHost(host: *IrHostFunction)->String
+    {
+        if host.library.length
+        {
+            return .findForeign(host)
+        }
+
+        host.address = host.name == "Swag.Context" ? cast(*const void, unwrap .printed) : hostFunction(host.name)
+        if host.address == null
+        {
+            return Format.toString("the function '%' has no body and the driver does not provide it", host.name)
+        }
+
+        return {}
     }
 
     // Finds a foreign function in its library, and returns why it cannot.
@@ -421,39 +505,5 @@ private func hostFunction(name: string)->maybe *const void
     private func printUnsigned(printed: *Printed, value: u64) { printed.text.appendFormat("%", value) }
     private func printBool(printed: *Printed, value: bool) { printed.text.append(value ? "true" : "false") }
 
-    // Writes a float as `Swag.print` does: a single zero after a whole number, or eight decimals.
-    private func printFloat(printed: *Printed, value: f64)
-    {
-        if not Math.isFinite(value)
-        {
-            printed.text.append(value != value ? "nan" : value < 0 ? "-inf" : "inf")
-            return
-        }
-
-        let size = Math.abs(value)
-        if size >= 9.2e18
-        {
-            printed.appendScientific(value)
-            return
-        }
-
-        var integer = cast(u64, size)
-        var decimal = cast(u64, (size - cast(f64, integer)) * 1e8 + 0.5)
-        if decimal >= 100_000_000
-        {
-            integer += 1
-            decimal = 0
-        }
-
-        printed.text.append(value < 0 ? "-" : "")
-        printed.text.appendFormat("%.", integer)
-        var place = 10_000_000_u64
-        while decimal != 0 and decimal < place
-        {
-            printed.text.append("0")
-            place /= 10
-        }
-
-        printed.text.appendFormat("%", decimal)
-    }
+    private func printFloat(printed: *Printed, value: f64) { Semantic.appendPrinted(ref printed.text, value) }
 }

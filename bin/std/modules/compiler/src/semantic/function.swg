@@ -32,9 +32,18 @@ func lowerProgram(program: *Program)
         program.testGuard = addTestGuard(program)
     }
 
+    lowerNeeded(program)
+    checkEntryPoints(program)
+}
+
+// Writes the functions that the code written so far needs, except those that can wait.
+//
+// It can be called again when something new is needed.
+func lowerNeeded(program: *Program)
+{
     // A body can declare other functions, which are added at the end, and use other variables.
-    var i, next = 0_u64
-    while i < program.functions.count or
+    while program.lowered < program.functions.count or
+          program.loweredNeeded < program.needed.count or
           completeWaiting(program) or
           checkAttributes(program) or
           dropGlobals(program) or
@@ -45,29 +54,26 @@ func lowerProgram(program: *Program)
             return
         }
 
-        if i < program.functions.count
+        if program.lowered < program.functions.count
         {
-            if program.functions[i].target != NoValue and program.functions[i].kind != .View
+            let index = cast(u32, program.lowered)
+            program.lowered += 1
+            if program.function(index).target != NoValue
             {
-                lowerFunction(program, cast(u32, i))
+                lowerUnlessLater(program, index)
             }
-
-            i += 1
         }
 
-        if i < program.functions.count
+        if program.lowered < program.functions.count
         {
             continue
         }
 
         // Those before it can have been called since.
-        while next < program.needed.count
+        while program.loweredNeeded < program.needed.count
         {
-            next += 1
-            if program.function(program.needed[next - 1]).kind != .View
-            {
-                lowerFunction(program, program.needed[next - 1])
-            }
+            program.loweredNeeded += 1
+            lowerUnlessLater(program, program.needed[program.loweredNeeded - 1])
         }
     }
 
@@ -84,8 +90,14 @@ func lowerProgram(program: *Program)
     {
         lowerTexts(program, program.texts - 1)
     }
+}
 
-    checkEntryPoints(program)
+private func lowerUnlessLater(program: *Program, index: u32)
+{
+    if program.function(index).kind != .View and not leaveForLater(program, index)
+    {
+        lowerFunction(program, index)
+    }
 }
 
 private func checkEntryPoints(program: *Program)
@@ -181,12 +193,6 @@ func lowerFunction(program: *Program, index: u32)
         return
     }
 
-    if info.kind == .Adapter
-    {
-        lowerAdapter(program, index)
-        return
-    }
-
     if info.kind == .Fields
     {
         lowerFields(program, index)
@@ -196,6 +202,12 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Preset
     {
         lowerPreset(program, index)
+        return
+    }
+
+    if info.kind == .Entry
+    {
+        lowerEntry(program, index)
         return
     }
 
@@ -418,7 +430,7 @@ private func isNeverCalled(program: *Program, info: FunctionInfo)->bool
 }
 
 // Starts the machine function and declares its parameters, which `content` uses.
-private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
+func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 {
     let program  = body.program
     let result   = body.returnType

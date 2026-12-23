@@ -137,6 +137,7 @@ struct FunctionMarks
     ends:       Array!{u32}               // Calls that run what a value does at its end, by index
     failures:   Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:     Array!{IrValue}           // Words that are numbers for the program, and never addresses
+    numbers:    Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
     expansions: Array!{ExpansionMark}     // In the order of the instructions
     scopes:     Array!{u32}               // Scope around each one, which comes before it
     errorValue: IrValue                   // Parameter that shows where an error goes, or `NoValue`
@@ -173,6 +174,7 @@ impl FunctionMarks
         .ends.clear()
         .failures.clear()
         .counts.clear()
+        .numbers.clear()
         .expansions.clear()
         .scopes.clear()
         .scopes.add(CallerScope)
@@ -203,6 +205,11 @@ impl FunctionMarks
         while .counts.count != 0 and .counts.back() >= values
         {
             .counts.removeBack()
+        }
+
+        while .numbers.count != 0 and .numbers.back() >= count
+        {
+            .numbers.removeBack()
         }
 
         while .renewals.count != 0 and .renewals.back() >= count

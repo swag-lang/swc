@@ -1390,6 +1390,17 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
         return place
     }
 
+    // What only looks at an expression can name a field without a value that holds it.
+    if body.isLooking and kind == .Struct
+    {
+        completeType(program, type)
+        let field = fieldOf(body, Operand.place(type, body.builder.constant(.I64, 0)), name, node)
+        if field.kind != .Nothing
+        {
+            return field
+        }
+    }
+
     let lent = kind == .Struct ? lentMember(body, type, name) : 0_u32
     if lent != 0
     {
@@ -3278,6 +3289,7 @@ private func includeFile(body: *Body, argument: NodeId)->Operand
         return body.reject(.SemaErrCompilerError, argument, {"because", Format.toString("cannot read file '%'", path)})
     }
 
+    program.included.add(path)
     let start = program.addData(bytes.count, 16)
     if bytes.count != 0
     {
@@ -3561,7 +3573,7 @@ private func nameOfExpression(body: *Body, node: NodeId)->Operand
 
     case .MemberAccessExpr:
         let field = fieldOfType(body, node)
-        let value = field.kind == .Nothing ? evaluate(body, node) : field
+        let value = field.kind == .Nothing ? evaluateItemQuietly(body, node) : field
         return value.isError()
                ? value
                : body.program.stringOperand(body.program.names.get(body.nameOf(tree.slot(node, 1))))

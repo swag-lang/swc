@@ -38,6 +38,7 @@ struct ProgramOptions
 struct CompiledProgram
 {
     public bytes:      Array!{u8}     // The file, empty when the sources have an error
+    public debugFile:  Array!{u8}     // Content of [[Compiler.NativeOptions.debugName]], or nothing
     public errorCount: u32            // Number of errors added to the sources
 }
 
@@ -195,7 +196,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     let size = module.data.count
     Semantic.placeSources(module, sources, native.fault != NoValue)
     native.constantSize += module.data.count - size
-    result.bytes = try buildNative(module, native, options.workers)
+    result.bytes        = try buildNative(module, native, options.workers, ref result.debugFile)
     return result
 }
 
@@ -276,7 +277,7 @@ private func isCLibrary(name: string)->bool
 }
 
 // Returns what follows the last dot of a full name.
-private func lastPart(name: string)->string
+internal func lastPart(name: string)->string
 {
     let dot = Utf8.lastIndexOf(cast([..] const u8, name), '.')
     return dot == Swag.U64.Max ? name : name[dot + 1 until name.count]

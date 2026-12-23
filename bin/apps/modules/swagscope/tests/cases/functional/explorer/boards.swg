@@ -250,6 +250,32 @@ internal func showBoard(host: *Testing.HeadlessHost, window: *ViewerWindow, pare
     Swag.require(not probeEntry(ref other))
 }
 
+// A wide folder hands its reader only the bounded files it can describe, wherever they stand, and
+// writes the paths a viewer steps through once one asks for them.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window   = boardWindow(ref host, false, films: false)
+    let explorer = unwrap window.explorer
+    explorer.details.wait()
+    explorer.entries.clear()
+    for index in 2_000
+    {
+        let name = Format.toString("%.%", index, index < 1_000 ? "bin" : "txt")
+        explorer.entries.add({name: name, path: Path.combine("missing", name)})
+    }
+
+    explorer.details.start(explorer)
+    explorer.details.task.wait()
+    Swag.require(explorer.details.source.count == ExplorerListingDetails.MaxFiles)
+    Swag.require(explorer.details.source[0].index == 1_000)
+    host.pump()
+
+    explorer.fill()
+    Swag.require(explorer.readerFilesDirty and explorer.shown.count == 2_000)
+    Swag.require(explorer.visibleFiles().count == 2_000 and not explorer.readerFilesDirty)
+}
+
 // The listing counts pages, tracks, cells, table lines, and archive members.
 #test
 {

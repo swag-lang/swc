@@ -99,7 +99,7 @@ func zoomWorkbook(view: string)->String
 
     // The wheel without Ctrl still scrolls, and the selection survives a change of scale.
     grid.selectAddress({1, 0})
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=75"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["percent: 75"])
     Swag.require(sheet.zoom == 75 and grid.zoom == 0.75 and grid.selected == Xlsx.Address{1, 0})
     var reset = KeyEvent{kind: .Pressed, key: .D0, modifiers: .Control}
     grid.sendEvent(ref reset)
@@ -107,7 +107,7 @@ func zoomWorkbook(view: string)->String
     Swag.require(grid.cellRect({0, 0}, {0, 0}).height == 40)
 
     // The zoom of a sheet is the sheet's own: leaving and returning keeps it.
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=200"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["percent: 200"])
     panel.showSheet(0)
     Swag.require(panel.grid.zoom == 2)
 }
@@ -135,7 +135,7 @@ func zoomWorkbook(view: string)->String
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
     Swag.require(grid.headerWidth() == 64 and grid.headerHeight() == 28)
-    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["--percent=150"])
+    window.sendCommandEvent(Xlsx.WorkbookCommands.Zoom, ["percent: 150"])
     Swag.require(grid.headerWidth() == 96 and grid.headerHeight() == 42)
     Swag.require(grid.dataRect().x == 96 and grid.dataRect().y == 42)
     let a1 = grid.cellRect({0, 0}, {0, 0})

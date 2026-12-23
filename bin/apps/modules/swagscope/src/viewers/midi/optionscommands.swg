@@ -5,7 +5,7 @@ using Core, Gui
 
 const Configure = "scope.midi.configure"
 
-private struct MidiOptions
+struct MidiOptions
 {
     #[CommandLine.ArgParams(help: "Number of the track to show, from 1, or all.")]
     track: String
@@ -28,7 +28,7 @@ impl Panel
     mtd setNamedOptions(arguments: [..] const string)
     {
         var options: MidiOptions
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.track) or parsed.isSet(ref options.mode)
         {
             if not .hasRoll()
@@ -87,7 +87,7 @@ impl Panel
                                    .Options,
                                    func|view = me|(args) { view.setNamedOptions(args) },
                                    list: false,
-                                   argumentHelp: "Use --track (one-based or all), --mode (Pitches or Tracks), --pitch-labels (Scientific or MidiNumber), --keyboard-width (zero-based choice), or --scale-highlight (boolean).",
+                                   argumentHelp: "Use track: with a one-based number or all, mode: with Pitches or Tracks, pitchLabels: with Scientific or MidiNumber, keyboardWidth: with a zero-based choice, or scaleHighlight: true or false.",
                                    argumentType: MidiOptions)
         if entries.query.isEmpty() and entries.prefix == .None
         {
@@ -97,15 +97,15 @@ impl Panel
         let local = texts()
         if .hasRoll()
         {
-            entries.addInvocation(Configure, ["--track=all"], local.ui_AllTracks, .AudioTracks, checked: .roll.selectedTrack == Swag.U32.Max)
+            entries.addInvocation(Configure, ["track: all"], local.ui_AllTracks, .AudioTracks, checked: .roll.selectedTrack == Swag.U32.Max)
             for track, index in .roll.document.tracks
             {
                 let title = Format.toString("% · %", local.ui_Track, track.name)
                 entries.addOptionInvocation(Configure, "track", Format.toString("%", index + 1), title, .AudioTracks, checked: .roll.selectedTrack == index)
             }
 
-            entries.addInvocation(Configure, ["--mode=Tracks"], local.ui_ByTrack, .Outline, checked: .roll.mode == .Tracks)
-            entries.addInvocation(Configure, ["--mode=Pitches"], local.ui_ByPitch, .Outline, checked: .roll.mode == .Pitches)
+            entries.addInvocation(Configure, ["mode: Tracks"], local.ui_ByTrack, .Outline, checked: .roll.mode == .Tracks)
+            entries.addInvocation(Configure, ["mode: Pitches"], local.ui_ByPitch, .Outline, checked: .roll.mode == .Pitches)
         }
 
         for mode in [PitchLabelMode.Scientific, .MidiNumber]
@@ -121,7 +121,7 @@ impl Panel
             entries.addOptionInvocation(Configure, "keyboardWidth", Format.toString("%", index), title, .FitWidth, checked: .keyboardWidthMode == index)
         }
 
-        entries.addInvocation(Configure, ["--scaleHighlight=true"], Format.toString("% · %", local.ui_ScaleHighlight, local.ui_On), .Appearance, checked: .scaleHighlight)
-        entries.addInvocation(Configure, ["--scaleHighlight=false"], Format.toString("% · %", local.ui_ScaleHighlight, local.ui_Off), .Appearance, checked: not .scaleHighlight)
+        entries.addInvocation(Configure, ["scaleHighlight: true"], Format.toString("% · %", local.ui_ScaleHighlight, local.ui_On), .Appearance, checked: .scaleHighlight)
+        entries.addInvocation(Configure, ["scaleHighlight: false"], Format.toString("% · %", local.ui_ScaleHighlight, local.ui_Off), .Appearance, checked: not .scaleHighlight)
     }
 }

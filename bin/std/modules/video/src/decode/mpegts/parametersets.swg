@@ -1,6 +1,5 @@
 //! Format: Parameter sets repeated inside a start-code-delimited H.264 or H.265 stream.
-//! Supported: Several sets, their repetition, and one picture parameter set redefined at random access points.
-//! Not supported: Redefinition of a sequence, or of several picture parameter sets.
+//! Supported: Several sets, their repetition, and their redefinition, that of a sequence included.
 //! Role: This file gathers the decoder configuration of a stream that carries it between pictures.
 //
 #global namespace MpegTs
@@ -21,19 +20,20 @@ struct ParameterSet
     id:       u32
     sequence: u32            // Sequence a picture parameter set refers to.
     bytes:    Array!{u8}     // Latest definition, with its unit header.
-    opening:  Array!{u8}     // Definition the first picture used, once another one replaced it.
-    source:   AnnexPictureSet
+    isStale:  bool           // The sequence it refers to was redefined after it.
 }
 
 struct ParameterSets
 {
-    sets:       Array!{ParameterSet}
-    changes:    Array!{AnnexPictureSet}     // Opening definition of the changing set, then the later ones.
-    changedId:  u32
-    isPending:  bool     // The last definition waits for its random access point.
-    isInUse:    bool     // A picture was indexed.
-    sequence:   u32      // Sequence of every indexed picture.
-    headerSize: u64      // Bytes of a unit header.
+    sets:            Array!{ParameterSet}
+    opening:         Array!{ParameterSet}        // Those in force at the first picture.
+    openingSequence: u32                         // Sequence of that picture.
+    history:         Array!{AnnexPictureSet}     // Every definition, in stream order.
+    hasChanged:      bool                        // Some came after the first picture.
+    isRenewed:       bool                        // The sequence in use was redefined since the last picture.
+    isInUse:         bool                        // A picture was indexed.
+    sequence:        u32                         // Sequence of the last indexed picture.
+    headerSize:      u64                         // Bytes of a unit header.
 }
 
 impl ParameterSets
@@ -51,79 +51,80 @@ impl ParameterSets
     // Records a definition and reports whether the decoder has yet to read it.
     mtd define(kind: ParameterSetKind, id, sequence: u32, unit: *const CodedUnit, sample: u32)->bool fail
     {
+        // Sequence and picture sets each have at most this many identifiers.
+        const KeySpan = 256_u32
+
         if unit.size > unit.head.count
         {
             fail UnsupportedFormatError{"MPEG transport stream video parameter set exceeds the size limit"}
         }
 
-        let bytes  = unit.head
-        let source = AnnexPictureSet{unit.payload, sample, cast(u16, unit.size)}
-        let known  = .find(kind, id)
-        if not known
+        let bytes = unit.head
+        var known = .find(kind, id)
+        if known
         {
-            var entry: ParameterSet
-            entry.kind     = kind
-            entry.id       = id
-            entry.sequence = sequence
-            entry.source   = source
-            entry.bytes.add(bytes)
-            .sets.add(#move entry)
+            // The unit header can differ in fields that say nothing about the set.
+            let isSame = known.bytes.count == bytes.count and
+                         Memory.compare(known.bytes.storage() + .headerSize, bytes.buffer + .headerSize, bytes.count - .headerSize) == 0
+            if isSame
+            {
+                let isStale = known.isStale
+                known.isStale = false
+                return isStale
+            }
+        }
+        else
+        {
+            .sets.add({kind: kind, id: id})
+            known = .sets.backPtr()
+        }
+
+        let entry = known
+        entry.sequence = sequence
+        entry.isStale  = false
+        entry.bytes.clear()
+        entry.bytes.add(bytes)
+        if kind == .Video
+        {
             return true
         }
 
-        // The unit header can differ in fields that say nothing about the set.
-        let isSame = known.bytes.count == bytes.count and
-                     Memory.compare(known.bytes.storage() + .headerSize, bytes.buffer + .headerSize, bytes.count - .headerSize) == 0
-        if isSame
+        let isSequence = kind == .Sequence
+        .hasChanged = .hasChanged or .isInUse
+        .history.add({
+            offset: unit.payload,
+            sample: sample,
+            size: cast(u16, unit.size),
+            key: cast(u16, 1 + id + (isSequence ? 0 : KeySpan))})
+        if isSequence
         {
-            return false
+            .isRenewed = .isRenewed or (.isInUse and id == .sequence)
+            for ref other in .sets where other.kind == .Picture and other.sequence == id
+            {
+                other.isStale = true
+            }
         }
 
-        if .isInUse
-        {
-            let isRenewable = kind == .Picture and
-                              sequence == known.sequence and
-                              (not .changes.count or .changedId == id)
-            if not isRenewable
-            {
-                fail UnsupportedFormatError{"MPEG transport stream changes its video parameter sets"}
-            }
-
-            if not .changes.count
-            {
-                known.source.sample = 0
-                known.opening.add(known.bytes.toSlice())
-                .changes.add(known.source)
-                .changedId = id
-            }
-
-            .changes.add(source)
-            .isPending = true
-        }
-
-        known.sequence = sequence
-        known.source   = source
-        known.bytes.clear()
-        known.bytes.add(bytes)
         return true
     }
 
-    // Checks that a picture entering the index decodes with the sets in force.
-    mtd accept(sequence: u32, isSync: bool) fail
+    // Reports whether a picture of `sequence` cannot follow those already indexed.
+    mtd const changesSequence(sequence: u32)->bool => .isInUse and (.isRenewed or sequence != .sequence)
+
+    // Records that a picture of `sequence` enters the index.
+    mtd accept(sequence: u32)
     {
-        if .isInUse and (sequence != .sequence or (.isPending and not isSync))
+        if not .isInUse
         {
-            fail UnsupportedFormatError{"MPEG transport stream changes its video parameter sets"}
+            .isInUse         = true
+            .opening         = .sets
+            .openingSequence = sequence
         }
 
-        .isInUse   = true
-        .isPending = false
+        .isRenewed = false
         .sequence  = sequence
     }
-}
 
-impl ParameterSet
-{
-    // Returns the definition in force at the first picture.
-    mtd const openingBytes()->[..] const u8 => .opening.count ? .opening.toSlice() : .bytes.toSlice()
+    // Returns the definitions a decoder installs along the stream, or nothing when none changes.
+    mtd const changes()->[..] const AnnexPictureSet => .hasChanged ? .history.toSlice() : []
 }

@@ -1,0 +1,34 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+
+// Four invocations fill a payload together and launch a grid of mesh workgroups: see spirv.mesh.swg.
+layout(local_size_x = 2, local_size_y = 2) in;
+layout(push_constant) uniform Push { uvec3 grid; uint late; } push;
+
+struct Work
+{
+    uint cells[4];
+    vec2 offset;
+    uvec3 origin;
+};
+
+taskPayloadSharedEXT Work work;
+shared uint total;
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    if (lane == 0u)
+        total = 0u;
+    barrier();
+    atomicAdd(total, lane + 1u);
+    work.cells[lane] = 100u * gl_WorkGroupID.x + 10u * gl_WorkGroupID.y + lane;
+    if (lane == 3u)
+        work.offset = vec2(0.5, -2.0);
+    barrier();
+    if (lane == 1u)
+        work.origin = uvec3(total, gl_NumWorkGroups.x, uint(gl_DrawID));
+
+    // The first invocation gives the grid, whatever the others ask for.
+    EmitMeshTasksEXT(push.grid.x + lane * push.late, push.grid.y, push.grid.z);
+}

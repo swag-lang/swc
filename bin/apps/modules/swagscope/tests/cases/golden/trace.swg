@@ -25,7 +25,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 
     frameGoldenTrace(window)
     let view = assume cast(*Panel, window.currentView)
-    expect view.runCommand(TraceCommands.Measure, ["--start-us=101000", "--end-us=112800"])
+    expect view.runCommand(TraceCommands.Measure, ["startUs: 101000", "endUs: 112800"])
     let timeline = unwrap view.timeline
     timeline.selectTrack(0, .None)
     timeline.selectTrack(timeline.selection.track, .Control)
@@ -108,7 +108,7 @@ func frameGoldenTrace(window: *ViewerWindow)
     let view     = assume cast(*Panel, window.currentView)
     let timeline = unwrap view.timeline
     expect view.runCommand(TraceCommands.ToggleFrameAnalysis, [])
-    expect view.runCommand(TraceCommands.SetFrameBudget, ["--budget-ms=13"])
+    expect view.runCommand(TraceCommands.SetFrameBudget, ["budgetMs: 13"])
     let sample = unwrap timeline.document.timing(11)
     sendSelection(view, sample.location, true)
     var image = host.renderSettled(window)
@@ -124,7 +124,7 @@ func frameGoldenTrace(window: *ViewerWindow)
     completeQueuedViewerFile(ref host, window)
 
     let view = assume cast(*Panel, window.currentView)
-    expect view.runCommand(TraceCommands.Measure, ["--start-us=9000", "--end-us=45000"])
+    expect view.runCommand(TraceCommands.Measure, ["startUs: 9000", "endUs: 45000"])
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "trace.counters.encre")
 }
@@ -165,7 +165,7 @@ func frameGoldenTrace(window: *ViewerWindow)
     defer expect host.app.setLanguage(ReferenceLanguage)
 
     let view = assume cast(*Panel, window.currentView)
-    expect view.runCommand(TraceCommands.Range, ["--start-us=18000", "--end-us=52000"])
+    expect view.runCommand(TraceCommands.Range, ["startUs: 18000", "endUs: 52000"])
     var captured = false
     host.app.sigFrame += func|host = ref host, window, view, captured = ref captured|(_)
     {

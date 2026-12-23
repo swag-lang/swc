@@ -83,6 +83,12 @@ internal impl IBackend for NoSoundBackend
             }
 
             handle.isPlaying = size != 0
+
+            // A range that repeats has no end to reach: each call plays one buffer of it.
+            if voice.isBeforeLoopEnd()
+            {
+                return handle.isPlaying
+            }
         }
 
         return false

@@ -63,7 +63,7 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
     let cameras = expect window.lens.runMcpCommand(#raw """{"name":"scope.model.camera.get"}""")
     Swag.require(Utf8.contains(cameras, "Plan"), cameras)
     Swag.require(Utf8.contains(cameras, #raw """"orthographic":true"""), cameras)
-    discard expect window.lens.runMcpCommand(#raw """{"name":"scope.model.camera.select","arguments":["--camera=1"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"scope.model.camera.select","arguments":{"camera":1}}""")
     host.pump()
     Swag.require(view.selectedCamera == 1 and view.camera.isOrthographic())
 
@@ -78,7 +78,7 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
     Swag.require(Utf8.contains(variants, "Red") and Utf8.contains(variants, "Blue"), variants)
     Swag.require(view.selectedVariant() == 0)
     let own = showCurrentCamera(ref host, window, view)
-    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":["--variant=2"]}""")
+    discard expect window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":{"variant":2}}""")
     host.pump()
     Swag.require(view.selectedVariant() == 2 and view.variantLabel(2) == "Blue")
     let blue = showCurrentCamera(ref host, window, view)
@@ -91,7 +91,7 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
     Swag.require(now.b > now.r + 60, "the variant does not show")
 
     // A number beyond the variants changes nothing.
-    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":["--variant=3"]}""")
+    discard catch window.lens.runMcpCommand(#raw """{"name":"prism.scene.variant.set","arguments":{"variant":3}}""")
     host.pump()
     Swag.require(view.selectedVariant() == 2)
 }

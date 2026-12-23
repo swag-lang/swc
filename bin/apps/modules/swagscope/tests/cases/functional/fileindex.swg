@@ -19,7 +19,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
 
     var catalog: Commands.Catalog
     expect registerFileIndexCommands(ref catalog)
-    expect catalog.run("scope.files", "scope.files.index", ["--root", root, "--refresh"])
+    expect catalog.run("scope.files", "scope.files.index", ["root:", root, "refresh: true"])
 
     var status: IndexStatus
     let deadline = Time.monotonicMicroseconds() + 10_000_000
@@ -44,7 +44,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     var results: SearchResults
     expect catalog.run("scope.files",
                        "scope.files.search",
-                       ["--text", ".txt", "--limit", "1"],
+                       ["text:", ".txt", "limit:", "1"],
                        receive: func|result = ref results|(value) fail
                        {
                            deref result = try cast(SearchResults, value)
@@ -77,7 +77,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
 
     // An unverifiable saved index is served while a fresh scan runs.
     expect File.writeAllText(Path.combine(root, "newest.dat"), "new")
-    expect catalog.run("scope.files", "scope.files.index", ["--root", root])
+    expect catalog.run("scope.files", "scope.files.index", ["root:", root])
     let reloadDeadline = Time.monotonicMicroseconds() + 10_000_000
     while Time.monotonicMicroseconds() < reloadDeadline
     {
@@ -99,7 +99,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     results = {}
     expect catalog.run("scope.files",
                        "scope.files.search",
-                       ["--text", "newest"],
+                       ["text:", "newest"],
                        receive: func|result = ref results|(value) fail
                        {
                            deref result = try cast(SearchResults, value)
@@ -153,9 +153,9 @@ using Core, Gui, Swag, Viewers.DiskUsage
     expect registerFileIndexCommands(ref catalog)
     for folder in [first, second]
     {
-        expect catalog.run("scope.files", "scope.files.index", ["--root", folder.toString(), "--refresh"])
+        expect catalog.run("scope.files", "scope.files.index", ["root:", folder.toString(), "refresh: true"])
         var status: IndexStatus
-        expect catalog.run("scope.files", "scope.files.indexStatus", ["--root", folder.toString()], receive: func|result = ref status|(value) fail { deref result = try cast(IndexStatus, value) })
+        expect catalog.run("scope.files", "scope.files.indexStatus", ["root:", folder.toString()], receive: func|result = ref status|(value) fail { deref result = try cast(IndexStatus, value) })
         Swag.require(status.paused and status.running and status.entries == 0)
     }
 
@@ -180,7 +180,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
         var results: SearchResults
         expect catalog.run("scope.files",
                            "scope.files.search",
-                           ["--root", folder.toString(), "--text", ".txt"],
+                           ["root:", folder.toString(), "text:", ".txt"],
                            receive: func|result = ref results|(value) fail { deref result = try cast(SearchResults, value) })
         Swag.require(results.count == 1 and results.paths.count == 1)
         Swag.require(Path.equals(results.paths[0], Path.combine(folder.toString(), index == 0 ? FirstName : SecondName)))

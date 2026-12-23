@@ -551,7 +551,7 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     registerAppStrings(ref host.app.resources)
     defer expect host.app.setLanguage(ReferenceLanguage)
     expect host.app.setLanguage("fr")
-    window.lens.open(">scope.markdown.configure --zoom 120 --width ")
+    window.lens.open(">scope.markdown.configure zoom: 120 width: ")
     Swag.require(window.lens.chosenEntry()!.title == "Narrow")
     host.finishAnimations()
 

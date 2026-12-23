@@ -13,24 +13,30 @@ public struct Module
 {
     public entryPoints: Array!{EntryPoint}     // The entry points, in declaration order.
 
-    code:        Array!{u32}
-    moves:       Array!{u32}
-    template:    Array!{u32}
-    sharedWords: u32
-    sideEffects: bool     // Some instruction writes memory that other invocations can see.
-    types:       Array!{TypeInfo}
-    members:     Array!{MemberInfo}
-    resources:   Array!{ResourceVar}
-    functions:   Array!{FunctionInfo}
-    machine:     Machine
+    code:         Array!{u32}
+    moves:        Array!{u32}
+    template:     Array!{u32}
+    sharedWords:  u32
+    resets:       Array!{SlotRange}     // Words that an invocation needs back in their initial state, see lanestart.swg.
+    variableEnds: Array!{u32}           // For each word of a variable, the end of the variables around it, else zero.
+    sideEffects:  bool                  // Some instruction writes memory that other invocations can see.
+    types:        Array!{TypeInfo}
+    members:      Array!{MemberInfo}
+    resources:    Array!{ResourceVar}
+    functions:    Array!{FunctionInfo}
+    machine:      Machine
+    scratchWords: u32 = 256            // Words that the largest copy through `Machine.tmp` needs.
+    tangled:      bool                 // The module uses subgroups, see subgroups.swg.
+    loops:        Array!{LoopInfo}     // Loops of a module that uses subgroups.
 
     // Only for a checked module, see checks.swg.
     checked:     bool
-    unset:       Array!{u32}        // The bits of `template` that hold no value.
-    sharedUnset: Array!{u32}        // The bits of the workgroup memory that hold no value when a group starts.
-    sites:       Array!{Site}       // Instructions that the checks name.
-    files:       Array!{String}     // Source files that the sites name.
-    source:      String             // Text of the source file `sourceFile`.
+    unset:       Array!{u32}           // The bits of `template` that hold no value.
+    sharedUnset: Array!{u32}           // The bits of the workgroup memory that hold no value when a group starts.
+    meshRanges:  Array!{MeshRange}     // The outputs of the mesh shaders in the workgroup memory.
+    sites:       Array!{Site}          // Instructions that the checks name.
+    files:       Array!{String}        // Source files that the sites name.
+    source:      String                // Text of the source file `sourceFile`.
     sourceFile:  u32 = NoValue
 }
 
@@ -40,8 +46,10 @@ public impl Module
     //
     // Parsing fails with a message that names the unsupported opcode, capability or feature, so a
     // module never fails while it runs. Only the instructions of GLSL 4.50 shaders compiled for
-    // Vulkan are decoded: 32-bit scalars, vectors, matrices, arrays and structs, the Shader
-    // capability and the GLSL.std.450 extended instructions.
+    // Vulkan are decoded: integers of 8 to 64 bits and floats of 16 to 64 bits, their vectors,
+    // matrices, arrays and structs, the Shader capability, the GLSL.std.450 extended instructions,
+    // the subgroup operations, on subgroups of 4 invocations, and the ray queries of
+    // `GL_EXT_ray_query`.
     //
     // A `checked` module reports the undefined operations that it runs in
     // [[Prism.SoftGpu.Spirv.Module.faults]]. Its results are the same, and it runs several times slower.
@@ -136,6 +144,11 @@ impl Machine
                 break
             }
 
+            if mod.tangled
+            {
+                best = .selectTangle(mod)
+            }
+
             if mod.checked
             {
                 .checkQuad(mod, best)
@@ -166,6 +179,13 @@ impl Machine
                     }
                 }
 
+            case Ins.Subgroup:
+                length = SubgroupLen
+                .execSubgroups(mod, best)
+
+            case Ins.MeshTasks, Ins.MeshOutputs:
+                length = .declareMesh(mod, best)
+
             default:
                 break
             }
@@ -178,6 +198,11 @@ impl Machine
                     lane.pc      = best + length
                     lane.blocked = false
                 }
+            }
+
+            if mod.tangled
+            {
+                .unpark()
             }
         }
     }
@@ -293,7 +318,7 @@ public impl Module
                     case SpvBuiltIn.NumWorkgroups:        value = [groupCounts[0], groupCounts[1], groupCounts[2], 0]
                     case SpvBuiltIn.LocalInvocationIndex: value = [li, 0, 0, 0]
                     case SpvBuiltIn.WorkgroupSize:        value = [size[0], size[1], size[2], 0]
-                    default: break
+                    default: subgroupBuiltIn(leaf.builtIn, li, invocations, value.buffer)
                     }
 
                     .setLeaf(lane, leaf, value.buffer)
@@ -328,7 +353,7 @@ public impl Module
                 continue
             }
 
-            var value: [1] u32
+            var value: [4] u32
             switch cast(SpvBuiltIn, leaf.builtIn)
             {
             case SpvBuiltIn.VertexIndex, SpvBuiltIn.VertexId:     value[0] = inputs.vertexIndex
@@ -337,7 +362,7 @@ public impl Module
             case SpvBuiltIn.BaseInstance:                         value[0] = inputs.baseInstance
             case SpvBuiltIn.DrawIndex:                            value[0] = inputs.drawIndex
             case SpvBuiltIn.ViewIndex:                            value[0] = inputs.viewIndex
-            default: break
+            default: subgroupBuiltIn(leaf.builtIn, 0, 1, value.buffer)
             }
 
             .setLeaf(lane, leaf, value.buffer)
@@ -405,7 +430,9 @@ public impl Module
     mtd runFragmentQuad(entry: *const EntryPoint, bindings: IBindings, quad: *FragmentQuad)
     {
         .machine.begin(me, bindings, 4, true)
-        .machine.stage = .Fragment
+        .machine.stage        = .Fragment
+        .machine.interpolator = quad.interpolator
+        .machine.entry        = entry
         for l in 4
         {
             let lane   = ref .machine.lanes[l]
@@ -463,7 +490,7 @@ public impl Module
                     value[0] = inputs.viewportIndex
 
                 default:
-                    break
+                    subgroupBuiltIn(leaf.builtIn, cast(u32, l), 4, value.buffer)
                 }
 
                 .setLeaf(lane, leaf, value.buffer)

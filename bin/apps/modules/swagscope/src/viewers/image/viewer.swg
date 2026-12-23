@@ -83,6 +83,9 @@ private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32
     case .Layer:
         result += Format.toString(" · %", Format.toString(texts().ui_ItemLayer, info.layer))
 
+    case .Mask:
+        result += Format.toString(" · %", Format.toString(texts().ui_ItemMask, info.layer))
+
     case .Texture:
         result += Format.toString(" · %", Format.toString(texts().ui_ItemLevel, info.level))
         if info.layer
@@ -106,6 +109,7 @@ private func imageItemDescription(info: *const ImageFrameInfo, index, count: s32
         result += Format.toString(" · %", info.name)
     }
 
+    result += layerStateText(info)
     return result
 }
 
@@ -130,9 +134,23 @@ struct EarlyPictureReadyEvent
 
 impl IEvent for EarlyPictureReadyEvent {}
 
+// The limits of one picture. A decoded picture costs what its pixels take, so a share of the memory
+// that is free now bounds it, and a panorama opens wherever it fits.
+private func pictureOptions()->DecodeOptions
+{
+    let memory = Swag.availablePhysicalMemory()
+    let budget = memory.valid ? Math.clamp(memory.bytes / 2, 512 * 1024 * 1024_u64, 4 * 1024 * 1024 * 1024_u64) : 512 * 1024 * 1024_u64
+    return {maxPixels: budget, maxDecodedBytes: budget, maxInputBytes: budget, maxRetainedBytes: 2 * budget,
+            useExrDisplayWindow: true, useDisplayRange: true}
+}
+
+// The limits of a picture read by regions. Only the mapping follows the size of the file: every
+// region that is decoded has the size of a part of the screen.
+private func regionalOptions()->DecodeOptions => {maxPixels: 0, maxDecodedBytes: 0, maxInputBytes: 0, maxRetainedBytes: 0}
+
 private func readRegionalThumbnail(fileName: string, index: u32, width, height: f32)->Image fail
 {
-    let reader = try ImageReader.map(fileName)
+    let reader = try ImageReader.map(fileName, regionalOptions())
     if not reader.canReadRegion(index)
     {
         return {}
@@ -232,6 +250,16 @@ private func loadHeifPreview(fileName: string, preferredSide: u32, options: Deco
     return #move preview
 }
 
+// Reads a picture above the usual pixel limit at a fraction of its size.
+private func loadHugeThumbnail(fileName: string, side: u32)->Image fail
+{
+    const Limit = 1024 * 1024 * 1024_u64
+    var reader  = try ImageReader.map(fileName, {maxFrames: 1, maxPixels: Limit, maxDecodedBytes: Limit, maxRetainedBytes: Limit})
+    var preview = try reader.readPreview(0, cast(s32, Math.min(side, 4096)) * 2)
+    preview.image.orient(Exif.orientationOf(preview.image.metadata.toSlice()))
+    return #move preview.image
+}
+
 // Produces a thumbnail whose longest side is at most `maxSide`.
 //
 // A drawing is rasterized straight at that size: filling its pixels is the whole cost, and
@@ -275,7 +303,12 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 
             if not image.isValid()
             {
-                image = try loadViewerImage(fileName)
+                var failure: Swag.Error
+                catch { image = try loadViewerImage(fileName) } into failure
+                if not failure.isEmpty()
+                {
+                    image = try loadHugeThumbnail(fileName, side)
+                }
             }
         }
 
@@ -347,7 +380,9 @@ private func loadRegionalPicture(fileName: string, size: Math.Point, content: *V
         return
     }
 
-    var reader = try ImageReader.map(fileName, {maxFrames: 1})
+    var options = regionalOptions()
+    options.maxFrames = 1
+    var reader = try ImageReader.map(fileName, options)
     if not reader.canReadRegion(0)
     {
         return
@@ -479,7 +514,12 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         else if still
         {
             var decodeError: Swag.Error
-            catch { result.image = try Image.load(fileName) } into decodeError
+            catch
+            {
+                var file   = try File.MappedFile.open(fileName)
+                let region = try file.mapAll()
+                result.image = try Image.decode(fileName, region.bytes(), pictureOptions())
+            } into decodeError
             if not decodeError.isEmpty()
             {
                 if not heif or not (decodeError.value() is UnsupportedFormatError)
@@ -506,12 +546,12 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
         else
         {
-            let options = DecodeOptions{useExrDisplayWindow: true, useDisplayRange: true}
-            try result.movie.load(fileName, options)
+            try result.movie.load(fileName, pictureOptions())
             try result.movie.prepareCache()
             if result.movie.frameCount == 1
             {
-                result.image = result.movie.frame
+                originalMetadata = result.movie.frame.metadata
+                result.image     = #move result.movie.frame
                 result.image.orient(Exif.orientationOf(result.image.metadata.toSlice()))
             }
         }
@@ -548,7 +588,7 @@ private func loadViewerContentWithProgress(fileName: string, progress: Raw.Senso
         }
 
         var metadata = result.movie.frame.metadata.toSlice()
-        if raw or still
+        if raw or still or not animated
         {
             metadata = originalMetadata.isEmpty() ? result.image.metadata.toSlice() : originalMetadata.toSlice()
         }
@@ -862,11 +902,17 @@ impl Panel
             }
         }
 
+        if info.kind == .Mask
+        {
+            result += Format.toString(" · %", Format.toString(texts().ui_ItemMask, info.layer))
+        }
+
         if not info.name.isEmpty()
         {
             result += Format.toString(" · %", info.name)
         }
 
+        result += layerStateText(info)
         return result
     }
 

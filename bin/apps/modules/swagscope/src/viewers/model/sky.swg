@@ -74,10 +74,10 @@ impl ModelView
         }
 
         var input: SkyRequest
-        discard try CommandLine.parse(ref input, arguments)
+        discard try Commands.parse(ref input, arguments)
         if input.file.isEmpty()
         {
-            fail BadParameterError{"Choose a sky with --file"}
+            fail BadParameterError{"Choose a sky with file"}
         }
 
         let path = try Path.absolute(input.file)
@@ -109,7 +109,7 @@ impl ModelView
         if dialog.doModal() == Dialog.BtnOk
         {
             let path = dialog.selectedPath()
-            catch .loadSkyCommand(["--file", path]) as error
+            catch .loadSkyCommand(["file:", path]) as error
             {
                 .showSkyFailure(Errors.message(error))
             }
@@ -219,7 +219,7 @@ impl ModelView
         let recent = ref g_ModelMemory.recentSkies
         if index < recent.count and not Path.equals(.skyPath, recent[index])
         {
-            .sendCommandEvent(ModelCommands.LoadSky, ["--file", recent[index]])
+            .sendCommand!{SkyRequest}(ModelCommands.LoadSky, {file: recent[index]})
         }
     }
 

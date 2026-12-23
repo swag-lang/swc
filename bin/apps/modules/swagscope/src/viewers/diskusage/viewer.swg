@@ -392,8 +392,7 @@ impl Panel
                 let columns = ["Extension", "Size", "Files"]
                 if column < columns.count
                 {
-                    let option = Format.toString("--column=%", columns[column])
-                    panel.sendCommandEvent(TypeSortAction, [option.toString()])
+                    panel.sendCommand!{TypeSortOptions}(TypeSortAction, {column: columns[column]})
                 }
             }
 
@@ -404,8 +403,7 @@ impl Panel
                    index < panel.projected.types.count and
                    list.isLineSelected(index)
                 {
-                    let option = Format.toString("--extension=%", panel.projected.types[index].name)
-                    panel.sendCommandEvent(FilterTypeAction, [option.toString()])
+                    panel.sendCommand!{TypeFilterOptions}(FilterTypeAction, {extension: panel.projected.types[index].name})
                 }
             }
         }
@@ -596,8 +594,7 @@ impl Panel
 
         if .selected.directory or not .selected.link
         {
-            let option = Format.toString("--path=%", .selected.path)
-            .sendCommandEvent(.selected.directory ? ViewerCommands.OpenPlace : ViewerCommands.Open, [option.toString()])
+            .sendCommand!{PathOptions}(.selected.directory ? ViewerCommands.OpenPlace : ViewerCommands.Open, {path: .selected.path})
         }
     }
 

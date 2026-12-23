@@ -259,8 +259,15 @@ enum SpvOp: u32
     ReadPipe                           = 274
     WritePipe                          = 275
     NoLine                             = 317
+    ExecutionModeId                    = 331
     ImageSparseSampleImplicitLod       = 305
+    ImageSparseSampleExplicitLod       = 306
+    ImageSparseSampleDrefImplicitLod   = 307
+    ImageSparseSampleDrefExplicitLod   = 308
     ImageSparseFetch                   = 313
+    ImageSparseGather                  = 314
+    ImageSparseDrefGather              = 315
+    ImageSparseTexelsResident          = 316
     ImageSparseRead                    = 320
     SizeOf                             = 321
     ModuleProcessed                    = 330
@@ -298,8 +305,34 @@ enum SpvOp: u32
     GroupNonUniformBroadcast           = 337
     GroupNonUniformBroadcastFirst      = 338
     GroupNonUniformBallot              = 339
+    GroupNonUniformInverseBallot       = 340
+    GroupNonUniformBallotBitExtract    = 341
+    GroupNonUniformBallotBitCount      = 342
+    GroupNonUniformBallotFindLSB       = 343
+    GroupNonUniformBallotFindMSB       = 344
+    GroupNonUniformShuffle             = 345
+    GroupNonUniformShuffleXor          = 346
+    GroupNonUniformShuffleUp           = 347
+    GroupNonUniformShuffleDown         = 348
     GroupNonUniformIAdd                = 349
     GroupNonUniformFAdd                = 350
+    GroupNonUniformIMul                = 351
+    GroupNonUniformFMul                = 352
+    GroupNonUniformSMin                = 353
+    GroupNonUniformUMin                = 354
+    GroupNonUniformFMin                = 355
+    GroupNonUniformSMax                = 356
+    GroupNonUniformUMax                = 357
+    GroupNonUniformFMax                = 358
+    GroupNonUniformBitwiseAnd          = 359
+    GroupNonUniformBitwiseOr           = 360
+    GroupNonUniformBitwiseXor          = 361
+    GroupNonUniformLogicalAnd          = 362
+    GroupNonUniformLogicalOr           = 363
+    GroupNonUniformLogicalXor          = 364
+    GroupNonUniformQuadBroadcast       = 365
+    GroupNonUniformQuadSwap            = 366
+    GroupNonUniformRotateKHR           = 4431
     DemoteToHelperInvocation           = 5380
     IsHelperInvocationEXT              = 5381
     FragmentMaskFetchAMD               = 5011
@@ -308,6 +341,26 @@ enum SpvOp: u32
     AtomicFAddEXT                      = 6035
     AtomicFMinEXT                      = 5614
     AtomicFMaxEXT                      = 5615
+    EmitMeshTasksEXT                   = 5294
+    SetMeshOutputsEXT                  = 5295
+
+    RayQueryGetRayTMinKHR                         = 6016
+    RayQueryGetRayFlagsKHR                        = 6017
+    RayQueryGetIntersectionTKHR                   = 6018
+    RayQueryGetIntersectionInstanceCustomIndexKHR = 6019
+    RayQueryGetIntersectionInstanceIdKHR          = 6020
+    RayQueryGetIntersectionInstanceShaderBindingTableRecordOffsetKHR = 6021
+    RayQueryGetIntersectionGeometryIndexKHR       = 6022
+    RayQueryGetIntersectionPrimitiveIndexKHR      = 6023
+    RayQueryGetIntersectionBarycentricsKHR        = 6024
+    RayQueryGetIntersectionFrontFaceKHR           = 6025
+    RayQueryGetIntersectionCandidateAABBOpaqueKHR = 6026
+    RayQueryGetIntersectionObjectRayDirectionKHR  = 6027
+    RayQueryGetIntersectionObjectRayOriginKHR     = 6028
+    RayQueryGetWorldRayDirectionKHR               = 6029
+    RayQueryGetWorldRayOriginKHR                  = 6030
+    RayQueryGetIntersectionObjectToWorldKHR       = 6031
+    RayQueryGetIntersectionWorldToObjectKHR       = 6032
 }
 
 // Storage classes of a pointer type.
@@ -327,6 +380,58 @@ enum SpvStorage: u32
     AtomicCounter   = 10
     Image           = 11
     StorageBuffer   = 12
+
+    PhysicalStorageBuffer   = 5349
+    TaskPayloadWorkgroupEXT = 5402
+}
+
+// Capabilities that the decoder accepts for a reason or refuses.
+#[Swag.Incomplete]
+enum SpvCapability: u32
+{
+    Tessellation             = 3
+    Addresses                = 4
+    Linkage                  = 5
+    Kernel                   = 6
+    GroupNonUniform          = 61
+    GroupNonUniformQuad      = 68
+    WorkgroupLayout8Bit      = 4429
+    WorkgroupLayout16Bit     = 4430
+    StorageInputOutput16     = 4436
+    VulkanMemoryModel        = 5345
+    GroupNonUniformRotateKHR = 6026
+}
+
+// Execution models of an entry point.
+#[Swag.Incomplete]
+enum SpvModel: u32
+{
+    Vertex    = 0
+    Geometry  = 3
+    Fragment  = 4
+    GLCompute = 5
+    TaskEXT   = 5364
+    MeshEXT   = 5365
+}
+
+// Execution modes of an entry point.
+#[Swag.Incomplete]
+enum SpvMode: u32
+{
+    OriginUpperLeft     = 7
+    EarlyFragmentTests  = 9
+    DepthReplacing      = 12
+    DepthGreater        = 14
+    DepthLess           = 15
+    LocalSize           = 17
+    OutputVertices      = 26
+    OutputPoints        = 27
+    LocalSizeId         = 38
+    DenormFlushToZero   = 4460
+    RoundingModeRTZ     = 4463
+    OutputLinesEXT      = 5269
+    OutputPrimitivesEXT = 5270
+    OutputTrianglesEXT  = 5298
 }
 
 // Decorations the decoder reads.
@@ -363,7 +468,9 @@ enum SpvDeco: u32
     Binding          = 33
     DescriptorSet    = 34
     Offset           = 35
+    FPRoundingMode   = 39
     NonUniform       = 5300
+    PerPrimitiveEXT  = 5271
 }
 
 // Built-in variable kinds.
@@ -399,13 +506,25 @@ enum SpvBuiltIn: u32
     GlobalInvocationId   = 28
     LocalInvocationIndex = 29
     SubgroupSize         = 36
+    NumSubgroups         = 38
+    SubgroupId           = 40
     SubgroupInvocationId = 41
     VertexIndex          = 42
     InstanceIndex        = 43
+    SubgroupEqMask       = 4416
+    SubgroupGeMask       = 4417
+    SubgroupGtMask       = 4418
+    SubgroupLeMask       = 4419
+    SubgroupLtMask       = 4420
     BaseVertex           = 4424
     BaseInstance         = 4425
     DrawIndex            = 4426
     ViewIndex            = 4440
+
+    PrimitivePointIndicesEXT    = 5294
+    PrimitiveLineIndicesEXT     = 5295
+    PrimitiveTriangleIndicesEXT = 5296
+    CullPrimitiveEXT            = 5299
 }
 
 // GLSL.std.450 extended instruction numbers.

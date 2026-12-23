@@ -883,7 +883,7 @@ impl Grid
         if dialog.doModal() == Dialog.BtnOk
         {
             var arguments = filterArguments(header)
-            arguments.add(Format.toString("--value=%", dialog.text()))
+            arguments.add(Format.toString("value: %", dialog.text()))
             let tokens = CommandLine.argumentViews(arguments.toSlice())
             .sendCommandEvent(WorkbookCommands.Filter, tokens.toSlice())
         }

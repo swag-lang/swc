@@ -96,7 +96,7 @@ impl ComicInfo
                 depth += 1
                 if depth == 2
                 {
-                    field = #move token.name
+                    field = token.name
                 }
 
             case .End:

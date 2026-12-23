@@ -17,27 +17,28 @@ private const ReflectionSource: [..] const u8 = #include("../../../../../runtime
 private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
 
 // Number of sources a program can receive after its own.
-const LibrarySources = 18_u32
+const LibrarySources = 64_u32
 
 // Holds the sources of the runtime a program uses. They are only read when something needs them.
 struct Library
 {
-    mathScope:   SymbolId            // Scope of the mathematical functions, once they are read
-    memoryScope: SymbolId            // Scope of what works on ranges of bytes, once it is read
-    vectorScope: SymbolId            // Scope of what works on ranges of vectors, once it is read
-    rangeScope:  SymbolId            // Scope of what runs a `parallel for`, once it is read
-    threadScope: SymbolId            // Scope of what gives a thread its variables, once it is read
-    hasCpu:      bool                // The declarations about the processor are read
-    hasReversed: bool                // The declarations of `reversed` are read
-    hasBuild:    bool                // The declarations of the build configuration are read
-    infoUnit:    u32                 // Source of the records that describe types, or zero before it is read
-    infoType:    TypeId              // Struct `Swag.TypeInfo`, or `Invalid` before it is known
-    contextUnit: u32                 // Source of the context, or zero before it is read
-    thread:      ThreadStart         // First thread that the program starts
-    count:       u32                 // Number of sources read
-    isMerging:   bool                // The source being read also declares types that are already known
-    files:       [18] SourceFile     // Texts
-    syntaxes:    [18] SyntaxUnit     // Tokens and trees
+    mathScope:   SymbolId             // Scope of the mathematical functions, once they are read
+    memoryScope: SymbolId             // Scope of what works on ranges of bytes, once it is read
+    vectorScope: SymbolId             // Scope of what works on ranges of vectors, once it is read
+    rangeScope:  SymbolId             // Scope of what runs a `parallel for`, once it is read
+    threadScope: SymbolId             // Scope of what gives a thread its variables, once it is read
+    hasCpu:      bool                 // The declarations about the processor are read
+    hasReversed: bool                 // The declarations of `reversed` are read
+    hasBuild:    bool                 // The declarations of the build configuration are read
+    infoUnit:    u32                  // Source of the records that describe types, or zero before it is read
+    infoType:    TypeId               // Struct `Swag.TypeInfo`, or `Invalid` before it is known
+    processUnit: u32                  // Source of the context and of what a program knows about its process, or zero before it is read
+    contextUnit: u32                  // First source of the rest of the runtime, or zero before it is read
+    names:       HashSet!{string}     // What the rest of the runtime declares, once something asks
+    count:       u32                  // Number of sources read
+    isMerging:   bool                 // The source being read also declares types that are already known
+    files:       [64] SourceFile      // Texts
+    syntaxes:    [64] SyntaxUnit      // Tokens and trees
 }
 
 // Adds a source of the compiler to the program, and returns its number.
@@ -49,7 +50,7 @@ func addLibrary(program: *Program, name, text: string, space: SymbolId, isHost =
     let i       = library.count
     library.count    += 1
     library.files[i] = SourceFile.fromText(name, text)
-    library.syntaxes[i].parse(ref library.files[i], {allowReserved: true})
+    library.syntaxes[i].parse(ref library.files[i], {command: program.hasTests ? Swag.CompilerCommand.Test : .Build, allowReserved: true})
 
     // The place of the array was reserved: what reads a source keeps its address.
     Swag.assert(program.units.count < program.units.capacity)
@@ -68,7 +69,7 @@ private func mathScope(program: *Program)->SymbolId
     let library = ref program.library
     if program.hasRuntime
     {
-        return RootSymbol
+        return runtimeScope(program)
     }
 
     if library.mathScope != 0
@@ -139,14 +140,19 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
         return false
     }
 
-    if isContextName(name)
-    {
-        return loadContext(program)
-    }
-
     if name == "Build" or name == "ICompiler"
     {
         return loadBuild(program)
+    }
+
+    if Slice.contains(ReversedNames, name)
+    {
+        return loadReversed(program)
+    }
+
+    if isRuntimeName(program, name)
+    {
+        return loadProcess(program) and program.find(place, program.names.intern(name)) != 0 or loadContext(program)
     }
 
     return name == "hasCpuFeature" or name == "CpuFeature"
@@ -154,15 +160,24 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
            : program.library.infoUnit == 0 and loadReflection(program)
 }
 
-// Reads the views that go through values in reverse, which every source sees, when `name` is one of them.
-func loadReversed(program: *Program, name: NameId)
+// What `iteration.swg` declares.
+private const ReversedNames: [?] string = ["reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
+                                           "ReversedRange", "ReversedCString"]
+
+// Returns whether the runtime has functions of a name, as far as it can be told without reading it.
+func isSharedName(program: *Program, name: NameId)->bool
 {
-    const Names: [?] string = ["reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
-                               "ReversedRange", "ReversedCString"]
+    let text = program.names.get(name)
+    return Slice.contains(ReversedNames, text) or program.library.contextUnit != 0 and isRuntimeName(program, text)
+}
+
+// Reads the views that go through values in reverse, unless they are already known. Returns whether it did.
+func loadReversed(program: *Program)->bool
+{
     let library = ref program.library
-    if library.hasReversed or program.hasRuntime or not Slice.contains(Names, program.names.get(name))
+    if library.hasReversed or program.hasRuntime
     {
-        return
+        return false
     }
 
     library.hasReversed = true
@@ -170,7 +185,7 @@ func loadReversed(program: *Program, name: NameId)
     let outer = enterDeclaration(program, RootSymbol)
     defer leaveDeclaration(program, outer)
     let first = program.postponed.count
-    discard addLibrary(program, "iteration", cast(string, IterationSource), RootSymbol)
+    discard addLibrary(program, "iteration", cast(string, IterationSource), runtimeScope(program))
     if program.isFlushing
     {
         // The statement that is being applied can need the methods of these types.
@@ -178,6 +193,7 @@ func loadReversed(program: *Program, name: NameId)
     }
 
     flushPostponed(program)
+    return true
 }
 
 // Reads the declarations that tell what the processor can do, unless they are already known.
@@ -274,7 +290,9 @@ func runtimeOr(program: *Program, space: *SymbolId, title, text, name: string)->
 {
     let runtime = runtimeScope(program)
     let known   = runtime != 0 ? program.find(runtime, program.names.intern(name)) : 0_u32
-    if known != 0 and program.symbols[known].kind == .Function
+    if known != 0 and
+       program.symbols[known].kind == .Function and
+       (program.hasRuntime or not program.units[program.symbols[known].unit].isOwn)
     {
         let index = program.symbols[known].index
         resolveSignature(program, index)

@@ -430,14 +430,15 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 {
     var result:    SuiteResult
     var functions: Array!{u32}
-    var hasMain:   bool
-    for kind in [EntryKind.Run, EntryKind.Init, EntryKind.Test, EntryKind.Main, EntryKind.Drop]
+    var hasMain, hasContext: bool
+    for kind in [EntryKind.Need, EntryKind.Run, EntryKind.Init, EntryKind.Test, EntryKind.Main, EntryKind.Drop, EntryKind.Stop]
     {
         for entry in lowered.entries where entry.kind == kind
         {
             functions.add(entry.function)
             result.tests += kind == .Test ? 1 : 0
             hasMain      = hasMain or kind == .Main
+            hasContext   = hasContext or kind == .Stop
         }
     }
 
@@ -473,9 +474,18 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
         }
 
         expected.restartStops()
+        var isPassedOn: bool
         for function in functions
         {
-            let stop = runner.call(function)
+            let stop    = runner.call(function)
+            let isLimit = stop.isLimit or hasContext and engine == .Interpreter and stop.message.length != 0
+            if isLimit and options.engines.isEmpty()
+            {
+                // The context of an interpreter is not the one of the runtime: the other engine tells.
+                isPassedOn = true
+                break
+            }
+
             if stop.message.length
             {
                 let place = placeOfStop(sources, ref stop)
@@ -495,7 +505,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
             }
         }
 
-        for ref item in expected.items where item.isLate and not item.isMet
+        for ref item in expected.items where item.isLate and not item.isMet and not isPassedOn
         {
             let cause = Format.toString("%: expected '%' did not come", name, item.text)
             return {.Wrong, placed(cast #unconst (*SourceFile, sources[0].file), item.start, item.length, cause), cause, 0}

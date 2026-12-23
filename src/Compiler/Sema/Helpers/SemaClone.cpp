@@ -511,6 +511,20 @@ namespace
         return newRef;
     }
 
+    // The code forwarded from one macro to another keeps the expansion it was written in, however
+    // many bodies it is cloned through: '#inject' resolves its names there.
+    void copyCodeOrigin(Sema& sema, const AstNode& source, AstNodeRef clonedRef, const SemaClone::CloneContext& cloneContext)
+    {
+        if (&cloneSourceAst(sema, cloneContext) != &sema.ast())
+            return;
+
+        const AstNodeRef sourceRef = sema.ast().tryFindNodeRef(&source);
+        if (sourceRef.isInvalid())
+            return;
+        if (auto* overridePayload = sema.inlineContextOverride<SemaInlineContextOverride>(sourceRef))
+            sema.setInlineContextOverride(clonedRef, overridePayload);
+    }
+
     AstNodeRef cloneNodeRef(Sema& sema, AstNodeRef nodeRef, const SemaClone::CloneContext& cloneContext)
     {
         if (nodeRef.isInvalid())
@@ -602,7 +616,8 @@ namespace
 
     void setCallerInlineContextOverride(Sema& sema, AstNodeRef targetRef, const SemaClone::ParamBinding& binding)
     {
-        if (targetRef.isInvalid())
+        // Cloned code already carries the expansion it was written in.
+        if (targetRef.isInvalid() || sema.inlineContextOverride<SemaInlineContextOverride>(targetRef))
             return;
 
         const SemaInlinePayload* targetInlinePayload = nullptr;
@@ -2045,6 +2060,7 @@ AstNodeRef AstCompilerCodeBlock::semaClone(Sema& sema, const CloneContext& clone
     cloned.nodeBodyRef        = cloneNodeRefWithoutReplacements(sema, nodeBodyRef, cloneContextAsInline(cloneContext));
     cloned.payloadTypeRef     = payloadTypeRef;
     cloned.spanBinderNamesRef = cloneTokenSpan(sema, spanBinderNamesRef, cloneContextAsInline(cloneContext));
+    copyCodeOrigin(sema, *this, newRef, cloneContextAsInline(cloneContext));
     return newRef;
 }
 
@@ -2762,6 +2778,7 @@ AstNodeRef AstCompilerCodeExpr::semaClone(Sema& sema, const CloneContext& cloneC
     newPtr->nodeExprRef        = cloneNodeRefWithoutReplacements(sema, nodeExprRef, cloneContextAsInline(cloneContext));
     newPtr->payloadTypeRef     = payloadTypeRef;
     newPtr->spanBinderNamesRef = cloneTokenSpan(sema, spanBinderNamesRef, cloneContextAsInline(cloneContext));
+    copyCodeOrigin(sema, *this, newRef, cloneContextAsInline(cloneContext));
     return newRef;
 }
 

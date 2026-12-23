@@ -1453,14 +1453,16 @@ bool CodeGenFunctionHelpers::tryUseDirectVarInitStorage(CodeGen& codeGen, AstNod
     if (!resolvedNodeRef.isValid() || !typeRef.isValid())
         return false;
 
+    bool isHandled = false;
     for (size_t parentIndex = 0;; ++parentIndex)
     {
         const AstNodeRef parentRef = codeGen.visit().parentNodeRef(parentIndex);
         if (parentRef.isInvalid())
             return false;
 
-        const AstNode& parent              = codeGen.node(parentRef);
-        const bool     isTransparentParent = (SemaHelpers::isTransparentExprNode(parent) && parent.isNot(AstNodeId::AsCastExpr)) || parent.is(AstNodeId::InitializerExpr) || parent.is(AstNodeId::ErrorManagementExpr);
+        const AstNode& parent = codeGen.node(parentRef);
+        isHandled |= parent.is(AstNodeId::ErrorManagementExpr);
+        const bool isTransparentParent = (SemaHelpers::isTransparentExprNode(parent) && parent.isNot(AstNodeId::AsCastExpr)) || parent.is(AstNodeId::InitializerExpr) || parent.is(AstNodeId::ErrorManagementExpr);
         if (isTransparentParent)
             continue;
 
@@ -1494,7 +1496,9 @@ bool CodeGenFunctionHelpers::tryUseDirectVarInitStorage(CodeGen& codeGen, AstNod
         if (!codeGen.localStackBaseReg().isValid() || !symVar.hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack))
             return false;
 
-        const CodeGenNodePayload storagePayload = codeGen.resolveLocalStackPayload(symVar);
+        // The operand of a handler can fail before it reaches this address: a cached definition
+        // would then be missing where both paths join.
+        const CodeGenNodePayload storagePayload = codeGen.resolveLocalStackPayload(symVar, !isHandled);
         SWC_ASSERT(storagePayload.isAddress());
         outStorageReg = storagePayload.reg;
         outStorageSym = &symVar;
@@ -1629,14 +1633,43 @@ bool CodeGenFunctionHelpers::isFreshAggregateLiteral(CodeGen& codeGen, AstNodeRe
     return false;
 }
 
+namespace
+{
+    // The call whose result an expression forwards through parentheses and error management.
+    AstNodeRef ownedCallRef(const CodeGen& codeGen, AstNodeRef nodeRef)
+    {
+        AstNodeRef resolvedRef = codeGen.resolvedNodeRef(nodeRef);
+        while (resolvedRef.isValid())
+        {
+            if (const auto* wrapper = codeGen.node(resolvedRef).safeCast<AstErrorManagementExpr>())
+                resolvedRef = codeGen.resolvedNodeRef(wrapper->nodeExprRef);
+            else if (const auto* paren = codeGen.node(resolvedRef).safeCast<AstParenExpr>())
+                resolvedRef = codeGen.resolvedNodeRef(paren->nodeExprRef);
+            else
+                break;
+        }
+
+        return resolvedRef;
+    }
+}
+
+// Whether 'storage' is the temporary that receives the value of an expression, and not the place
+// a declaration or a return gives it.
+bool CodeGenFunctionHelpers::isValueTemporary(CodeGen& codeGen, AstNodeRef nodeRef, const SymbolVariable& storage)
+{
+    if (storage.hasExtraFlag(SymbolVariableFlagsE::RuntimeStorage))
+        return !storage.hasExtraFlag(SymbolVariableFlagsE::RetVal);
+
+    const AstNodeRef         callRef       = ownedCallRef(codeGen, nodeRef);
+    const SemaInlinePayload* inlinePayload = callRef.isValid() ? codeGen.sema().inlinePayload(callRef) : nullptr;
+    return inlinePayload && inlinePayload->inlineRootRef == callRef && inlinePayload->resultVar == &storage;
+}
+
 // Emitted and inlined calls own their results through error-management wrappers.
 // Reference-returning calls instead borrow the referenced object.
 bool CodeGenFunctionHelpers::isOwnedCallResult(CodeGen& codeGen, AstNodeRef nodeRef)
 {
-    AstNodeRef resolvedRef = codeGen.resolvedNodeRef(nodeRef);
-    while (resolvedRef.isValid() && codeGen.node(resolvedRef).is(AstNodeId::ErrorManagementExpr))
-        resolvedRef = codeGen.resolvedNodeRef(codeGen.node(resolvedRef).cast<AstErrorManagementExpr>().nodeExprRef);
-
+    const AstNodeRef resolvedRef = ownedCallRef(codeGen, nodeRef);
     if (resolvedRef.isInvalid())
         return false;
 

@@ -1635,8 +1635,9 @@ namespace
                 codeGen.cancelTemporaryDrop(*sourceStorage);
 
             CodeGenNodePayload& result = codeGen.setPayloadAddressReg(codeGen.curNodeRef(), destination, dstTypeRef);
-            if (usesTrackedSource)
-                result.setRuntimeStorageSymbol(castPayload->runtimeStorageSym);
+            // The value moved here even when it was built in place in another storage: the
+            // consumer that adopts it cancels the drop registered below.
+            result.setRuntimeStorageSymbol(castPayload->runtimeStorageSym);
             result.ownsValue = true;
             if (codeGen.hasLifecycle(dstTypeRef, CodeGen::LifecycleKind::Drop))
                 codeGen.registerTemporaryDrop(codeGen.curNodeRef(), dstTypeRef, *castPayload->runtimeStorageSym);

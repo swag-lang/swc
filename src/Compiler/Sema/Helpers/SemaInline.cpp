@@ -448,10 +448,11 @@ namespace
         appendLoadedGenericBindings(sema, fn, outBindings, SemaGeneric::Internal::loadOwnerStructGenericArgs);
     }
 
+    // A null target is the function itself, outside every expansion.
     bool directInlineContextOverrideTarget(const Sema& sema, const SemaInlinePayload*& outTarget, AstNodeRef nodeRef)
     {
         const auto* overridePayload = sema.inlineContextOverride<SemaInlineContextOverride>(nodeRef);
-        if (!overridePayload || !overridePayload->targetInlinePayload)
+        if (!overridePayload)
             return false;
 
         outTarget = overridePayload->targetInlinePayload;
@@ -591,33 +592,49 @@ namespace
         return resolvedRef;
     }
 
-    AstNodeRef castInlinedValueSourceRef(Sema& sema, const AstCastExpr& castNode)
+    // A cast around an expanded call reads the call again, so that its clone expands on its own.
+    // The implicit casts met on the way are left out: the clone is converted to the parameter type.
+    // A cast written in the source changes the value, by its type or by a modifier such as '#bit',
+    // and stays around the call.
+    AstNodeRef castInlinedValueSourceRef(Sema& sema, AstNodeRef castRef, uint32_t depth = 0)
     {
-        AstNodeRef exprRef = castNode.nodeExprRef;
-        for (uint32_t depth = 0; depth < 8 && exprRef.isValid(); ++depth)
+        constexpr uint32_t MAX_NESTED_CASTS = 8;
+
+        const AstCastExpr& castNode = sema.node(castRef).cast<AstCastExpr>();
+        const AstNodeRef   exprRef  = castNode.nodeExprRef;
+        if (exprRef.isInvalid() || depth == MAX_NESTED_CASTS)
+            return AstNodeRef::invalid();
+
+        AstNodeRef sourceRef = AstNodeRef::invalid();
+        if (const auto* inlinePayload = SemaInline::expansionPayload(sema, exprRef))
         {
-            const AstNode& exprNode = sema.node(exprRef);
-            if (const auto* inlinePayload = SemaInline::expansionPayload(sema, exprRef))
-            {
-                if (inlinePayload->callRef.isValid())
-                    return inlinePayload->callRef;
-                return AstNodeRef::invalid();
-            }
-
-            if (SemaReexpandExpr::isReexpandableExpr(exprNode))
-            {
-                const AstNodeRef resolvedRef = sema.resolvedNodeRef(exprRef);
-                if (resolvedRef.isValid() && resolvedRef != exprRef && SemaInline::expansionPayload(sema, resolvedRef))
-                    return exprRef;
-            }
-
-            const auto* nestedCast = exprNode.safeCast<AstCastExpr>();
-            if (!nestedCast)
-                break;
-            exprRef = nestedCast->nodeExprRef;
+            sourceRef = inlinePayload->callRef;
+        }
+        else if (SemaReexpandExpr::isReexpandableExpr(sema.node(exprRef)))
+        {
+            const AstNodeRef resolvedRef = sema.resolvedNodeRef(exprRef);
+            if (resolvedRef.isValid() && resolvedRef != exprRef && SemaInline::expansionPayload(sema, resolvedRef))
+                sourceRef = exprRef;
+        }
+        else if (sema.node(exprRef).is(AstNodeId::CastExpr))
+        {
+            sourceRef = castInlinedValueSourceRef(sema, exprRef, depth + 1);
         }
 
-        return AstNodeRef::invalid();
+        if (sourceRef.isInvalid() || castNode.nodeTypeRef.isInvalid())
+            return sourceRef;
+        if (sourceRef == exprRef)
+            return castRef;
+
+        auto [sourceCastRef, sourceCastPtr] = sema.ast().makeNode<AstNodeId::CastExpr>(castNode.tokRef());
+        sourceCastPtr->setCodeRef(castNode.codeRef());
+        sourceCastPtr->flags()       = castNode.flags();
+        sourceCastPtr->modifierFlags = castNode.modifierFlags;
+        sourceCastPtr->nodeTypeRef   = castNode.nodeTypeRef;
+        sourceCastPtr->nodeExprRef   = sourceRef;
+        sema.setType(sourceCastRef, sema.viewType(castRef).typeRef());
+        sema.setIsValue(*sourceCastPtr);
+        return sourceCastRef;
     }
 
     AstNodeRef referenceBindingArgumentRef(Sema& sema, AstNodeRef argRef)
@@ -760,9 +777,9 @@ namespace
             const AstNodeRef resolvedArgRef = bindingResolvedArgumentRef(sema, param, context.resolvedArgs, paramIndex, argRef);
             if (resolvedArgRef.isValid())
             {
-                if (const auto* castNode = sema.node(resolvedArgRef).safeCast<AstCastExpr>())
+                if (sema.node(resolvedArgRef).is(AstNodeId::CastExpr))
                 {
-                    const AstNodeRef inlinedSourceRef = castInlinedValueSourceRef(sema, *castNode);
+                    const AstNodeRef inlinedSourceRef = castInlinedValueSourceRef(sema, resolvedArgRef);
                     if (inlinedSourceRef.isValid() && param.typeRef().isValid())
                         argValueRef = Cast::createCastNode(sema, param.typeRef(), inlinedSourceRef);
                     else

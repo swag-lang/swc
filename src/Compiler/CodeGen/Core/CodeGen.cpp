@@ -944,7 +944,7 @@ const CodeGenLoweringPayload* CodeGen::loweringPayload(AstNodeRef nodeRef) const
     return sema().loweringPayload<CodeGenLoweringPayload>(nodeRef);
 }
 
-const SymbolVariable* CodeGen::runtimeStorageSymbol(AstNodeRef nodeRef) const
+SymbolVariable* CodeGen::runtimeStorageSymbol(AstNodeRef nodeRef) const
 {
     const auto* exactPayload = loweringPayload(nodeRef);
     if (exactPayload && exactPayload->runtimeStorageSym != nullptr)
@@ -1490,7 +1490,7 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
         if (const auto* wrapper = parent.safeCast<AstErrorManagementExpr>())
         {
             const TokenId kind = token(wrapper->codeRef()).id;
-            if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect)
+            if (kind == TokenId::KwdTry || kind == TokenId::KwdExpect || kind == TokenId::KwdAssume)
             {
                 // On failure the enclosing expression is abandoned and unwinds its drops, so
                 // the value always exists past the wrapper.
@@ -1531,7 +1531,9 @@ void CodeGen::registerTemporaryDrop(AstNodeRef valueRef, TypeRef typeRef, const 
 
             if (parent.is(AstNodeId::ErrorManagementStmt))
                 break;
-            if (!ownsValue)
+
+            // 'catch' joins the operand and the fallback in a slot of its own, and drops that slot.
+            if (!ownsValue || parent.is(AstNodeId::ErrorManagementExpr))
                 return;
 
             if (parent.is(AstNodeId::ConditionalExpr))
@@ -2846,6 +2848,7 @@ Result CodeGen::postNode(AstNode& node)
     if (result == Result::Pause || result == Result::Error)
         return result;
 
+    const SymbolVariable* inlineResultTemporary = nullptr;
     if (frame().hasCurrentInlineBoundary() && frame().currentInlineBoundaryRootRef() == curNodeRef())
     {
         if (frame().hasCurrentInlineContext() && frame().currentInlineContext().rootNodeRef == curNodeRef())
@@ -2873,6 +2876,7 @@ Result CodeGen::postNode(AstNode& node)
                     // This undeclared result temporary needs a fresh address at the join;
                     // a cached return-branch definition would not dominate every path.
                     inlineNodePayload.reg = resolveLocalStackPayload(*resultStorageSym, false).reg;
+                    inlineResultTemporary = resultStorageSym;
                 }
             }
         }
@@ -2890,6 +2894,10 @@ Result CodeGen::postNode(AstNode& node)
         popFrame();
         setCurrentInlineMetadata();
     }
+
+    // The statement owns what the expansion built, as it owns the result of an emitted call.
+    if (inlineResultTemporary && CodeGenFunctionHelpers::isOwnedCallResult(*this, curNodeRef()) && hasLifecycle(inlineResultTemporary->typeRef(), LifecycleKind::Drop))
+        registerTemporaryDrop(curNodeRef(), inlineResultTemporary->typeRef(), *inlineResultTemporary);
 
     if (valueBorrowValueScopeRefs.contains(curNodeRef()))
         SWC_RESULT(popDeferScope());

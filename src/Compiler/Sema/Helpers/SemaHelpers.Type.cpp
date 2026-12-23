@@ -532,6 +532,10 @@ namespace
             resultTypeRef = typeMgr.promote(resultTypeRef, elemTypeRef, false);
         }
 
+        // As in a binary operation, an unsuffixed float literal takes the type of a typed float beside
+        // it, whether or not that type holds its value exactly.
+        const bool hasTypedFloat = resultTypeRef.isValid() && typeMgr.get(resultTypeRef).isFloat();
+
         if (!resultTypeRef.isValid() && !concreteElemTypes.empty())
             resultTypeRef = concreteElemTypes[0];
 
@@ -550,6 +554,8 @@ namespace
             }
 
             if (elemTypeRef == resultTypeRef)
+                continue;
+            if (hasTypedFloat && typeMgr.get(elemTypes[i]).isFloatUnsized())
                 continue;
 
             const TypeInfo& resultType = typeMgr.get(resultTypeRef);

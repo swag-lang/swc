@@ -2,6 +2,7 @@
 #include "Compiler/Sema/Cast/Cast.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Cast/CastConstant.h"
+#include "Compiler/Sema/Cast/CastElementHelpers.h"
 #include "Compiler/Sema/Constant/ConstantHelpers.h"
 #include "Compiler/Sema/Constant/ConstantLower.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
@@ -246,6 +247,9 @@ namespace
             size_t sourceIndex = i;
             if (!dstType.isPositionalTuple())
             {
+                if (dstAggregate.names[i].isInvalid())
+                    return castRequest.fail(DiagnosticId::sema_err_record_needs_field_name, srcTypeRef, dstTypeRef);
+
                 const bool found = srcType.isStruct() ? srcType.payloadSymStruct().tryGetFieldIndexByName(sourceIndex, dstAggregate.names[i]) : srcType.tryGetAggregateMemberIndexByName(sourceIndex, sema.ctx(), dstAggregate.names[i]);
                 if (!found)
                     return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
@@ -289,18 +293,22 @@ namespace
         return Result::Continue;
     }
 
-    Result tryCastRuntimeTupleLiteral(Sema& sema, bool& handled, SemaNodeView& view, TypeRef dstTypeRef, CastKind kind, CastFlags flags)
+    // Convert the fields of a tuple or record literal in place. The literal keeps its own field
+    // order: 'outHandled' tells whether it now has the destination type.
+    Result castRuntimeRecordLiteralFields(Sema& sema, bool& outHandled, SemaNodeView& view, TypeRef dstTypeRef, CastKind kind, CastFlags flags)
     {
-        handled = false;
-        if (view.hasConstant() || view.typeRef() == dstTypeRef || !view.type()->isPositionalTuple() || flags.hasAny({CastFlagsE::BitCast, CastFlagsE::ForceConstEval}))
+        outHandled = false;
+        if (view.hasConstant() || view.typeRef() == dstTypeRef || !view.type()->isAggregateStruct() || flags.hasAny({CastFlagsE::BitCast, CastFlagsE::ForceConstEval}))
             return Result::Continue;
 
+        const TypeInfo& source = *view.type();
         const TypeInfo& target = sema.typeMgr().get(dstTypeRef);
-        if (!target.isPositionalTuple())
+        if (!target.isAggregateStruct())
             return Result::Continue;
 
+        const bool isExplicit = flags.has(CastFlagsE::FromExplicitNode);
         AstNodeRef literalRef = view.nodeRef();
-        if (flags.has(CastFlagsE::FromExplicitNode))
+        if (isExplicit)
             literalRef = sema.resolvedNodeRef(sema.node(literalRef).cast<AstCastExpr>().nodeExprRef);
         SmallVector<AstNodeRef> wrappers;
         while (const auto* paren = sema.node(literalRef).safeCast<AstParenExpr>())
@@ -315,30 +323,49 @@ namespace
 
         SmallVector<AstNodeRef> fields;
         literal->collectChildren(fields, sema.ast());
-        const auto& fieldTypes = target.payloadAggregate().types;
-        SWC_ASSERT(fields.size() == fieldTypes.size());
+        const auto& targetTypes = target.payloadAggregate().types;
+        const auto& fieldNames  = source.payloadAggregate().names;
+        SWC_ASSERT(fields.size() == targetTypes.size());
 
-        // An unsized constant has no slot in the inferred tuple. Convert the field
+        SmallVector<TypeRef> fieldTypes;
+        for (size_t i = 0; i < fields.size(); ++i)
+        {
+            size_t targetIndex = i;
+            if (!target.isPositionalTuple())
+            {
+                const bool found = target.tryGetAggregateMemberIndexByName(targetIndex, sema.ctx(), fieldNames[i]);
+                SWC_ASSERT(found);
+            }
+            fieldTypes.push_back(targetTypes[targetIndex]);
+        }
+
+        // An unsized constant has no slot in the inferred record. Convert the field
         // expressions before materializing the literal so every store uses its final layout.
         flags.remove(CastFlagsE::FromExplicitNode | CastFlagsE::ConstSource);
         for (size_t i = 0; i < fields.size(); ++i)
         {
-            SemaNodeView field = sema.viewNodeTypeConstant(fields[i]);
+            SemaNodeView field = sema.viewNodeTypeConstant(CastElementHelpers::fieldValueNodeRef(sema, fields[i]));
             SWC_RESULT(Cast::castIfNeeded(sema, field, fieldTypes[i], kind, flags));
+            CastElementHelpers::refreshNamedArgumentPayload(sema, fields[i]);
         }
+
+        const TypeRef   literalTypeRef = sema.typeMgr().addType(TypeInfo::makeAggregateStruct(fieldNames, fieldTypes.span()));
+        const TypeInfo& literalType    = sema.typeMgr().get(literalTypeRef);
 
         auto* lowering = sema.loweringPayload<CodeGenLoweringPayload>(literalRef);
         if (lowering && lowering->runtimeStorageSym)
         {
-            SWC_RESULT(sema.waitSemaCompleted(&target, literalRef));
-            lowering->runtimeStorageSym->setTypeRef(dstTypeRef);
+            SWC_RESULT(sema.waitSemaCompleted(&literalType, literalRef));
+            lowering->runtimeStorageSym->setTypeRef(literalTypeRef);
         }
-        sema.setType(literalRef, dstTypeRef);
+        sema.setType(literalRef, literalTypeRef);
         for (const AstNodeRef wrapper : wrappers)
-            sema.setType(wrapper, dstTypeRef);
-        sema.setType(view.nodeRef(), dstTypeRef);
+            sema.setType(wrapper, literalTypeRef);
+
+        outHandled = literalTypeRef == dstTypeRef;
+        if (outHandled || isExplicit)
+            sema.setType(view.nodeRef(), dstTypeRef);
         view.recompute(sema);
-        handled = true;
         return Result::Continue;
     }
 
@@ -2052,9 +2079,9 @@ Result Cast::cast(Sema& sema, SemaNodeView& view, TypeRef dstTypeRef, CastKind c
 
     if (result == Result::Continue)
     {
-        bool typedTupleLiteral = false;
-        SWC_RESULT(tryCastRuntimeTupleLiteral(sema, typedTupleLiteral, view, dstTypeRef, castKind, effectiveFlags));
-        if (typedTupleLiteral)
+        bool hasTargetType = false;
+        SWC_RESULT(castRuntimeRecordLiteralFields(sema, hasTargetType, view, dstTypeRef, castKind, effectiveFlags));
+        if (hasTargetType)
             return Result::Continue;
 
         StructOpCastData structOpCastData;

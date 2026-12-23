@@ -345,7 +345,7 @@ public:
     SemaNodeView curViewSymbol() { return curView(SemaNodeViewPartE::Symbol); }
 
     const CodeGenLoweringPayload* loweringPayload(AstNodeRef nodeRef) const;
-    const SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;
+    SymbolVariable*         runtimeStorageSymbol(AstNodeRef nodeRef) const;
     TypeRef                       transparentPayloadTypeRef();
     void                          appendResolvedCallArguments(AstNodeRef nodeRef, SmallVector<ResolvedCallArgument>& out) const;
 

@@ -1005,7 +1005,7 @@ impl SoundFile
         // A container can describe the core alone, while the access units have more channels or a higher rate.
         else if encoding == .Dts
         {
-            let format = catch Dts.extendedFormat(ref source, packets) orelse {}
+            let format = try Dts.extendedFormat(ref source, packets)
             var stated: u64
             for packet in packets where packet.byteSize
             {

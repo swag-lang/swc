@@ -336,3 +336,15 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Next: compare the clusters that `lodHierarchy` builds on each host, and find the first operation whose
   bits differ.
 - Done when: the four cases share one reference and `windowsGoldenName` is gone.
+
+### std.prism.validation.014 — Explain a cook lookup that misses a shared result
+
+- Evidence: on 2026-12-23, `cook/tiers.swg` failed twice in full devmode passes on Windows, at
+  `missing.tier == 1`: a pack evicted from the local tier was not found in the shared one. The second time,
+  the lookup already waited 60 seconds, so its timeout is not the cause.
+- Evidence: under load, 3147 runs of the file and 636 runs of its batch did not fail. Both failures came
+  within a minute of a build of the test executable.
+- Unverified lead: `writeReplacing` renames a file that was just written, and its callers ignore a refusal.
+  Another process that holds the new file for a moment would lose the shared copy or the local one.
+- Next: read the counters that the test now prints when it fails.
+- Done when: the cause is known, and the test passes in every full pass.

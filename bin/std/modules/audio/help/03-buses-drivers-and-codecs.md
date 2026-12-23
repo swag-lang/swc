@@ -45,7 +45,9 @@ its band, drops the pre-skip its header states, and applies the header's output 
 WAVE file is indexed by its blocks and decodes to sixteen-bit PCM with the reference nibble
 expansion, so it seeks and plays like any other packetized sound. A DTS-HD Master Audio access unit gives the lossless
 sound of its extension substream, with up to eight channels, whether it completes a Core or stands alone. Above
-96 kHz it plays the lower half of its bandwidth, at 96 or 88.2 kHz.
+96 kHz it plays the lower half of its bandwidth, at 96 or 88.2 kHz. DTS-HD High Resolution and DTS 96/24 units give the
+channels, the finer samples, and the bands above 24 kHz that their extensions add. The low bit-rate coder of
+DTS Express has no decoder: such a sound fails when it opens.
 Core frames using high-frequency vector quantization retain their scalar-coded bands and omit the
 VQ-coded highest bands, as the format permits for a constrained decoder. A lossless sound that completes such a Core
 differs from its source in these bands. Four-tap ADPCM prediction

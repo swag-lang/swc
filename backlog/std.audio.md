@@ -260,3 +260,14 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   "E-AC-3 destination buffer is too small". The MP4 reader divides such samples (`addEnhancedPackets`).
 - Next: divide the blocks of an E-AC-3 track in the same way, compressed ones too.
 - Done when: that file decodes to the 4,608 sample frames of its source.
+
+### std.audio.038 — Decode DTS Express (LBR) sound
+
+- Evidence: a DTS-HD substream with the LBR coder and no Core fails when it opens, with "DTS low bit-rate sound is not
+  supported". Clause 9 of ETSI TS 102 114 V1.6.1 describes the coder, but its pseudo-code contradicts itself: the
+  second scale-factor grid covers subbands 4 to 9, 10 to 17 and 18 to 31 in clause 9.6.3.3.3, and 4 to 7, 8 to 15 and
+  16 to 31 in clause 9.6.3.3.5, the third one has 26 and 28 bands, and the eight-level samples of table 9-32 are never
+  read. No reference stream or encoder was at hand to settle these: the FATE suite has none.
+- Next: obtain a stream of DTS Express with its decoded sound, then implement clause 9 against it.
+- Done when: such a stream decodes within a declared tolerance of its reference.
+- Related: std.audio.024

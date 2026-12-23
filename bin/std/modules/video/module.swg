@@ -241,8 +241,8 @@ The built-in formats cover these streams.
   The index holds up to 1,048,576 pictures with access units of at most 64 MiB. The nominal VUI rate, or
   25 frames per second when that timing is absent, gives the display timeline.
 
-- H.265 Annex B (`.hevc` and `.h265`) reads progressive H.265 streams in a file or
-  memory. It indexes up to 1,048,576 pictures at open, with access units
+- H.265 Annex B (`.hevc` and `.h265`) reads H.265 streams in a file or
+  memory. The two fields of a frame are shown together. It indexes up to 1,048,576 pictures at open, with access units
   up to 64 MiB. The stream begins with an IDR, BLA or CRA. Parameter sets may be sent again and
   may change anywhere the standard permits, picture dimensions and depth included, and seeking
   directly to a picture decodes it with the sets in force there.
@@ -261,11 +261,12 @@ The built-in formats cover these streams.
   display timeline.
 
 H.265 readers for MP4, Matroska, and Annex B support progressive YCbCr pictures
-with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits with
-matching luma and chroma depths. This covers the Main, Main 10 and format range extension
+with 4:2:0, 4:2:2, or 4:4:4 sampling, and monochrome pictures, at 8, 9, 10, or 12 bits, which can
+differ between luma and chroma. This covers the Main, Main 10 and format range extension
 profiles up to 12 bits, with PCM and lossless units, transform skip at every size, residual DPCM,
-cross-component prediction, chroma quantizer offsets and high-precision weighting. Field
-pictures, extended precision, and the screen content and scalable extensions are not decoded.
+cross-component prediction, chroma quantizer offsets and high-precision weighting. The fields
+of MP4, Matroska and transport streams are shown one by one. Extended precision, separate color planes, and
+the screen content and scalable extensions are not decoded.
 [[Video.PlanarFrame]] retains full-height chroma at half width for 4:2:2 and full width
 for 4:4:4. It rounds samples wider than eight bits to eight bits.
 The planar output of a monochrome picture retains the decoded luma and supplies neutral 4:2:0

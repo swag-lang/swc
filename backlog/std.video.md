@@ -59,12 +59,12 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 ### std.video.009 — Decode the H.265 formats left outside the common range extensions
 
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
-  pictures here. Refused: luma and chroma of different depths (`TSUNEQBD_A`), separate colour
-  planes, extended precision and sixteen-bit samples, field pictures, and the screen content
-  extension.
-- Next: unequal depths need a second depth through prediction, both filters and the planar export;
-  a field needs its own display pairing, as H.264 fields have. Settle the output contract of
-  std.video.046 before adding sixteen-bit planes.
+  pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
+  samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
+  and no known stream uses. The fields of an Annex B file are shown as whole pictures; those of a transport
+  stream, MP4 or Matroska file are still shown one by one.
+- Next: pair the fields of the containers from their picture timing messages, as `hevc/stream.swg` does
+  for Annex B files. Settle the output contract of std.video.046 before adding sixteen-bit planes.
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005, std.video.046
 

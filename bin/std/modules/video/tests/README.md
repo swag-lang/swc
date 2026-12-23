@@ -39,6 +39,7 @@ The corpus has three origins, and each file states which one it has.
 | `hevc-adjust-ipred-angle-a-rext-mitsubishi-1.bit` | JCT-VC `ADJUST_IPRED_ANGLE_A_RExt_Mitsubishi_1`, unmodified | Intra 4:2:2 chroma angle adjustment, ten bits, 3 pictures | 180 029 | `6063fb81c57d8596af226960f17b8dea06eb0661f97d76509ce331fa99e1ba46` |
 | `hevc-qmatrix-a-rext-sony-1.bit` | JCT-VC `QMATRIX_A_RExt_Sony_1`, unmodified | Scaling lists over 4:4:4 transforms, 32x32 chroma included, 20 pictures | 236 915 | `74847e07f3298923da0e9b68b1f861930d227bd5ad83a834a8280cf042a7e78f` |
 | `hevc-ext-a-ericsson-4.bit` | JCT-VC `EXT_A_ericsson_4`, unmodified | Extension data and flags a decoder has to skip, 3 pictures | 27 554 | `1322c36a7c283f258fed90fc15f6f8dfe40bd621b090716dde9cce5c06f71e05` |
+| `hevc-tsuneqbd-a-main10-technicolor-2.bit` | JCT-VC `TSUNEQBD_A_MAIN10_Technicolor_2`, unmodified | Ten-bit luma beside nine-bit chroma, 8 pictures | 209 282 | `a0b12cc3b180a410614931c94a693852c34aa89587a934aa5af9dbaa10cd7dfc` |
 
 `hevc-rap-b-bossen-1.sha256`, 2,560 bytes, SHA-256 `142d87aa9b5b11dd697446fa74db5cb27cec777e22e89a1fad69d0a3b54b3695`, holds one SHA-256 per
 picture that FFmpeg 6.1 shows of that stream, over its three planes.
@@ -3946,6 +3947,29 @@ ffmpeg -f lavfi -i testsrc=s=96x64:r=25 -frames:v 3 -pix_fmt yuv420p -c:v libx26
 - License: same as this repository.
 
 The digests in the test come from FFmpeg with `-autoscale 0`.
+## H.265 fields
+
+FFmpeg 6.1.1 encoded the fields of an interlaced picture one by one:
+
+```sh
+ffmpeg -f lavfi -i "testsrc2=s=64x96:r=50:d=0.44,tinterlace=interleave_top,separatefields" \
+  -c:v libx265 -pix_fmt yuv420p -crf 30 \
+  -x265-params pools=1:frame-threads=1:interlace=tff:keyint=12:bframes=3:info=0 \
+  -f hevc ffmpeg-hevc-fields.hevc
+```
+
+A script made `generated-hevc-fields-bottom.hevc` from it. The picture timing messages say that the bottom
+field comes first and that each field goes with the next or the previous one, and one second field that
+nothing predicts from is gone. Each `.sha256` file holds one digest a frame, of its three planes: the
+fields that FFmpeg decodes, on alternate rows, and both times the same one where the other is gone.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `ffmpeg-hevc-fields.hevc` | 3,224 | `1123f9434f971d9db03754b42a0744e94c86c3e222c7ce9b5b24a549d680affd` |
+| `generated-hevc-fields-bottom.hevc` | 3,121 | `0778736fb9305d6674d36e97d5614de436db69f9e7745b34c94d02e9d85979ca` |
+
+License: same as this repository.
+
 ## Matroska pictures compressed with zlib
 
 Generated for this repository. FFmpeg 6.1.1 codes six pictures, and a script then writes them in two clusters,

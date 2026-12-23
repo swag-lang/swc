@@ -422,7 +422,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
   E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
   and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
-  sample frame, and the 1,048,576-entry limit refuses them. QuickTime version 2 entries are refused.
+  sample frame, and the 1,048,576-entry limit refuses them.
 - Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
   entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
   esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,

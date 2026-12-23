@@ -38,8 +38,6 @@ struct XAudio2DriverNative
     xAudio2:        maybe *IXAudio2
     masteringVoice: maybe *IXAudio2MasteringVoice
     hasInitCOM:     bool
-    speakerMask:    u32
-    x3DInstance:    X3DAUDIO_HANDLE
 }
 
 impl XAudio2DriverNative
@@ -78,22 +76,11 @@ impl XAudio2DriverNative
             fail SystemError{"cannot create xaudio2 mastering voice", errorID: hresultErrorId(result)}
         }
 
-        let safeMasteringVoice = unwrap .masteringVoice
-
         var debug: XAUDIO2_DEBUG_CONFIGURATION
         debug.traceMask = XAUDIO2_LOG_ERRORS | XAUDIO2_LOG_WARNINGS
 
         // debug.breakMask = XAUDIO2_LOG_ERRORS | XAUDIO2_LOG_WARNINGS
         safeXAudio2.vtbl.setDebugConfiguration(safeXAudio2, ref debug, null)
-
-        let getChannelMask = safeMasteringVoice.vtbl.getChannelMask
-        result = getChannelMask(safeMasteringVoice, ref .speakerMask)
-        if result != S_OK
-        {
-            fail SystemError{"cannot get xaudio2 channel mask", errorID: hresultErrorId(result)}
-        }
-
-        X3DAudioInitialize(.speakerMask, X3DAUDIO_SPEED_OF_SOUND, .x3DInstance)
 
         // Context for xaudio2 threads: the application's settings, with scratch and error
         // storage of its own instead of the creating thread's.

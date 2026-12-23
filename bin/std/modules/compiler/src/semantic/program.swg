@@ -43,6 +43,7 @@ struct Using
     from:      SymbolId     // Namespace, struct or enum that has them
     isPrivate: bool         // Only this source can use them there
     next:      u32          // Next one of the same source plus one, or zero
+    nextShared: u32         // Next one that the module shares in the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -92,7 +93,8 @@ struct Program
     named:           Array!{NamedFunction}              // Functions, linked by name
     receivers:       HashTable!{u32, bool}              // Whether each function read for it writes its receiver
     usings:          Array!{Using}                      // Scopes whose names can be used from another one
-    sharedUsings:    Array!{u32}                        // Those that the other sources of their module can use too, once each
+    firstShared:     Array!{u32}                        // For each scope, the first one that the other sources of its module can use too plus one, or zero
+    lastShared:      Array!{u32}                        // For each scope, the last of those
     waitingUsings:   Array!{WaitingUsing}               // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                 // Modules of the sources, or nothing when they have no name
     library:         Library                            // Sources of the runtime that something needed
@@ -163,6 +165,8 @@ struct Program
     provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
     firstActs:       Array!{u32}                        // Place in `acts` of the first one of each function plus one, or zero
     compared:        WrittenPlace                       // Storage of the last place compared with another one
+    constrained:     Array!{u32}                        // Functions that have a `where`
+    optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
 
     private
@@ -173,7 +177,7 @@ struct Program
         lastByName:   Array!{u32}                      // For each name, its last function
         nextByName:   Array!{u32}                      // For each function, the next one of the same name plus one, or zero
         lookup:      HashTable!{u64, SymbolId}        // First declaration of a scope and a name
-        relocated:   HashTable!{u64, u32}             // Relocation of each patched data offset, plus one
+        relocated:   Array!{u32}                      // For each 8 bytes of the data, the relocation of the address that starts there plus one, or zero
         literals:    NameTable                        // Texts of the string constants
         literalData: Array!{u64}                      // Data offset of each text, plus one
         lists:       Array!{Array!{u32}}              // Empty lists that nothing uses, which keep their storage for the next ones
@@ -214,7 +218,9 @@ impl Program
         .pending.clear()
         .postponed.clear()
         .usings.clear()
-        .sharedUsings.clear()
+        .firstShared.clear()
+        .lastShared.clear()
+        .constrained.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
@@ -227,6 +233,7 @@ impl Program
         .messages.clear()
         .lookup.clear()
         .nameHeads.clear()
+        .optimized.clear()
         .named.clear()
         .receivers.clear()
         .relocated.clear()
@@ -845,15 +852,16 @@ impl Program
     // Asks for the address of `target` to be written at `offset`.
     mtd relocate(offset, target: u64, isFunction = false)
     {
-        let known = .relocated.tryFind(offset)
-        if known != null
+        let known = .relocatedAt(offset)
+        if known != 0
         {
-            .module.relocations[known.value - 1] = {offset, isFunction, target}
+            .module.relocations[known - 1] = {offset, isFunction, target}
             return
         }
 
         .module.relocations.add({offset, isFunction, target})
-        .relocated.add(offset, cast(u32, .module.relocations.count))
+        .relocated.growResize(offset / 8 + 1)
+        .relocated[offset / 8] = cast(u32, .module.relocations.count)
         .dataMap.noteAddress(offset)
     }
 
@@ -864,8 +872,8 @@ impl Program
         var place = offset & ~7_u64
         while place < offset + size
         {
-            let known = .relocated.tryFind(place)
-            if known != null
+            let index = .relocatedAt(place)
+            if index != 0
             {
                 if place < offset or place + 8 > offset + size
                 {
@@ -873,15 +881,14 @@ impl Program
                 }
 
                 // The last one takes its place in the list.
-                let index = known.value
-                let last  = .module.relocations.popBack()
+                let last = .module.relocations.popBack()
                 if last.offset != place
                 {
-                    .module.relocations[index - 1]     = last
-                    .relocated.find(last.offset).value = index
+                    .module.relocations[index - 1] = last
+                    .relocated[last.offset / 8]    = index
                 }
 
-                .relocated.remove(place)
+                .relocated[place / 8] = 0
             }
 
             place += 8
@@ -893,8 +900,16 @@ impl Program
     // Returns the address to write at `offset`, or null when it holds a plain value.
     mtd const relocationAt(offset: u64)->maybe *const IrRelocation
     {
-        let known = .relocated.tryFind(offset)
-        return known == null ? null : ref .module.relocations[known.value - 1]
+        let known = .relocatedAt(offset)
+        return known == 0 ? null : ref .module.relocations[known - 1]
+    }
+
+    // Returns the place in the relocations plus one of the address at `offset`, or zero.
+    private mtd const relocatedAt(offset: u64)->u32
+    {
+        // Two addresses never start in the same 8 bytes.
+        let index = offset / 8 < .relocated.count ? .relocated[offset / 8] : 0_u32
+        return index != 0 and .module.relocations[index - 1].offset == offset ? index : 0_u32
     }
 
     // Returns the characters of a string constant.
@@ -912,16 +927,12 @@ impl Program
     // Tells whether bytes of the module data are all zeros, and hold no address.
     mtd isZeroData(offset, size: u64)->bool
     {
-        // An address is always aligned.
-        for i in size
+        for i in size where .module.data[offset + i] != 0
         {
-            if .module.data[offset + i] != 0 or i % 8 == 0 and .relocated.tryFind(offset + i) != null
-            {
-                return false
-            }
+            return false
         }
 
-        return true
+        return .nextAddress(offset, offset + size) == offset + size
     }
 
     // Copies bytes of the module data with the addresses they hold.
@@ -933,15 +944,12 @@ impl Program
             .module.data[target + i] = byte
         }
 
-        // An address is always aligned.
-        for i in size / 8
+        var place = .nextAddress(source, source + size)
+        while place < source + size
         {
-            let known = .relocated.tryFind(source + i * 8)
-            if known != null
-            {
-                let relocation = deref ref .module.relocations[known.value - 1]
-                .relocate(target + i * 8, relocation.target, relocation.isFunction)
-            }
+            let relocation = deref unwrap .relocationAt(place)
+            .relocate(target + (place - source), relocation.target, relocation.isFunction)
+            place = .nextAddress(place + 1, source + size)
         }
     }
 

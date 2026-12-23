@@ -28,7 +28,10 @@ enum OptimizationLevel: u8
 //
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
-func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32)
+//
+// `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
+// call must be among them.
+func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -38,13 +41,14 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var size = 0_u64
-    for ref function in module.functions
+    for ref function, i in module.functions where isDone.count == 0 or not isDone[i]
     {
         size += function.code.count
     }
 
     var plan: OptimizationPlan
     plan.start(module, level)
+    plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
@@ -61,6 +65,7 @@ internal struct OptimizationPlan
     kept:       KeptFunctions
     signatures: Signatures
     queue:      FunctionQueue
+    isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
 
 internal impl OptimizationPlan
@@ -135,7 +140,11 @@ internal impl Optimizer
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {
-            .optimizeFunction(module, function, level)
+            if plan.isDone.count == 0 or not plan.isDone[function]
+            {
+                .optimizeFunction(module, function, level)
+            }
+
             function = plan.queue.next(function)
         }
     }

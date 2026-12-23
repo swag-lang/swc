@@ -6,22 +6,20 @@ using Core, Gui, Audio
 // Visible strings of the video viewer.
 struct Texts
 {
-    ui_TipPlay:                string = "Play (Space)"                                            // Tooltip while playback is stopped or paused.
-    ui_TipPause:               string = "Pause (Space)"                                           // Tooltip while playback is running.
-    ui_TipStop:                string = "Stop"                                                    // Tooltip of the stop button.
-    ui_TipBackward:            string = "Back 10 Seconds (Left) · Ctrl Left: previous frame"      // Tooltip of the backward seek button.
-    ui_TipForward:             string = "Forward 10 Seconds (Right) · Ctrl Right: next frame"     // Tooltip of the forward seek button.
-    ui_TipSeek:                string = "Seek"                                                    // Tooltip of the playback timeline.
-    ui_TipTracks:              string = "Audio and Subtitles"                                     // Tooltip of the track settings button.
-    ui_TipOptions:             string = "Playback Options"                                        // Tooltip of the playback options button.
-    cmd_Subtitles:             string = "Subtitles…"                                              // Lens command opening the subtitle choices.
-    cmd_AudioTrack:            string = "Audio Track…"                                            // Lens command opening the sound track choices.
-    cmd_Tracks:                string = "Audio and Subtitles…"                                    // Lens command opening the track settings.
-    cmd_Speed:                 string = "Speed…"                                                  // Lens command opening the speeds on their chip.
+    ui_TipPlay:                string = "Play"                     // Tooltip while playback is stopped or paused.
+    ui_TipPause:               string = "Pause"                    // Tooltip while playback is running.
+    ui_TipStop:                string = "Stop"                     // Tooltip of the stop button.
+    ui_TipSeek:                string = "Seek"                     // Tooltip of the playback timeline.
+    ui_TipTracks:              string = "Audio and Subtitles"      // Tooltip of the track settings button.
+    ui_TipOptions:             string = "Playback Options"         // Tooltip of the playback options button.
+    cmd_Subtitles:             string = "Subtitles…"               // Lens command opening the subtitle choices.
+    cmd_AudioTrack:            string = "Audio Track…"             // Lens command opening the sound track choices.
+    cmd_Tracks:                string = "Audio and Subtitles…"     // Lens command opening the track settings.
+    cmd_Speed:                 string = "Speed…"                   // Lens command opening the speeds on their chip.
     cmd_LoadSubtitles:         string = "Load Subtitles…"
     cmd_GoToTime:              string = "Go to Time…"
     cmd_GoToFrame:             string = "Go to Frame…"
-    ui_TipTime:                string = "Go to Time… (Ctrl G)"
+    ui_TipTime:                string = "Go to Time…"
     cmd_CopyFrame:             string = "Copy Frame"
     cmd_SaveFrame:             string = "Save Frame…"
     cmd_InspectFrame:          string = "Inspect Displayed Frame…"
@@ -74,6 +72,7 @@ struct Texts
     ui_ChapterCount:           string = "Count"
     ui_ChaptersSkipped:        string = "Chapters past the end were left out."
     ui_ChaptersOverlap:        string = "Some chapters overlap."
+    ui_ChapterElsewhere:       string = "In another file: %"
     cmd_PlaybackHelp:          string = "Show Playback Shortcuts"
     ui_Go:                     string = "Go"
     ui_TimeHelp:               string = "Enter mm:ss or hh:mm:ss, or +30 / -10 seconds."
@@ -85,7 +84,6 @@ struct Texts
     ui_FrameSaved:             string = "Frame saved."
     ui_FramePng:               string = "PNG Image"
     hint_Pause:                string = "play or pause"
-    hint_Arrows:               string = "← →"
     hint_Seek:                 string = "10 seconds"
     ui_OptionSpeed:            string = "Speed"                    // Option choosing the playback rate.
     ui_OptionAudio:            string = "Audio Track"              // Option choosing the sound track.
@@ -179,6 +177,19 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
     case .MicroDvd:        return "MicroDVD"
     case .MatroskaText:    return "Matroska"
     case .TimedText:       return "MP4 timed text"
+    case .Ttml:            return "TTML"
+    case .ClosedCaption:   return "Closed captions"
+    case .Teletext:        return "Teletext"
+    }
+}
+
+func subtitleFormatText(format: Video.Subtitle.PictureFormat)->string
+{
+    switch #complete format
+    {
+    case .Pgs:    return "PGS"
+    case .VobSub: return "VobSub"
+    case .Dvb:    return "DVB"
     }
 }
 
@@ -186,29 +197,28 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
 func audioDetailsText(sound: *const Audio.SoundFile)->String => Format.toString(texts().ui_AudioDetails, Sound.encodingText(sound.sampleEncoding()), sound.numChannels(), cast(f64, sound.sampleRateHz()) / 1_000.0)
 
 // Names one embedded or sidecar subtitle track, with its language when it declares one.
-func subtitleTrackName(index: u32, track: *const Video.Subtitle.Track)->String
+func subtitleTrackName(index: u32, name, language: string)->String
 {
-    var result = subtitleTrackTitle(index, track)
-    result += subtitleTrackLanguage(track)
+    var result = subtitleTrackTitle(index, name)
+    result += subtitleTrackLanguage(language)
     return result
 }
 
 // Returns the name of a subtitle track without its language: the one it carries, or its number.
-func subtitleTrackTitle(index: u32, track: *const Video.Subtitle.Track)->String
+func subtitleTrackTitle(index: u32, name: string)->String
 {
-    if track.displayName().count
+    if name.count
     {
-        return String.from(track.displayName())
+        return String.from(name)
     }
 
     return Format.toString(texts().ui_SubtitleTrackNumber, index + 1)
 }
 
 // Returns the language of a subtitle track as it is written after its name, or empty for none.
-func subtitleTrackLanguage(track: *const Video.Subtitle.Track)->String
+func subtitleTrackLanguage(language: string)->String
 {
     var result: #returntype
-    let language = track.languageTag()
     if language.count and language != "und"
     {
         result += " "

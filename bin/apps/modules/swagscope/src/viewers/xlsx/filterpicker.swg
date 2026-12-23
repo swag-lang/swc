@@ -196,7 +196,7 @@ impl Grid
         var options = pivotArguments(index)
         if action == ClearFilterAction
         {
-            options.add("--restore")
+            options.add("restore: true")
         }
         else if action == Dialog.BtnOk
         {
@@ -224,11 +224,11 @@ impl Grid
         var options = filterArguments(header)
         if action == ClearFilterAction
         {
-            options.add("--clear")
+            options.add("clear: true")
         }
         else if action == Dialog.BtnOk
         {
-            options.add("--select")
+            options.add("select: true")
             let selected = picker.selectedIndices()
             addChoiceArguments(ref options, selected.toSlice())
         }

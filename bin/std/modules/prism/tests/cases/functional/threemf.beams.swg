@@ -104,17 +104,84 @@ func isUnder(volume, exact: f32)->bool => volume < exact and volume > exact * 0.
     Swag.require(part.colors[part.colors.count - 1] == Vector4{1, 0, 0, 1})
 }
 
-// A lattice shows its representation mesh when it has one. Its clipping mesh is not applied.
+// A lattice shows its representation mesh when it has one.
 #test
 {
     let mesh    = Format.toString("<object id=\"5\">%</object>", TriangleMesh3mf)
     let content = "<b:beams><b:beam v1=\"0\" v2=\"1\"/></b:beams>"
     let shown   = expect loadLattice("representationmesh=\"5\"", content, Format.toString("<m:colorgroup id=\"9\"><m:color color=\"#ff0000\"/></m:colorgroup>%", mesh))
     Swag.require(shown.triangleCount() == 1 and shown.bounds().max.x == 10 and shown.meshes.count == 1)
+}
 
-    let clipped = expect loadLattice("clippingmode=\"inside\" clippingmesh=\"5\"", content)
-    Swag.require(clipped.triangleCount() > 1 and clipped.ignoredExtensions.count == 1)
-    Swag.require(Utf8.indexOf(clipped.ignoredExtensions[0], "clippingmesh") != Swag.U64.Max)
+const RedToBlue = "<m:colorgroup id=\"9\"><m:color color=\"#ff0000\"/><m:color color=\"#0000ff\"/></m:colorgroup>"
+
+// A box from `min` to `max`, as the object 5, and the colors from red to blue as the group 9.
+func boxObject(min, max: Vector3)->String
+{
+    var vertices: String
+    for corner in 8
+    {
+        vertices += Format.toString("<vertex x=\"%\" y=\"%\" z=\"%\"/>", corner & 1 ? max.x : min.x, corner & 2 ? max.y : min.y, corner & 4 ? max.z : min.z)
+    }
+
+    var triangles: String
+    for face in [[0_u32, 2, 3, 1], [4, 5, 7, 6], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5]]
+    {
+        triangles += Format.toString("<triangle v1=\"%\" v2=\"%\" v3=\"%\"/><triangle v1=\"%\" v2=\"%\" v3=\"%\"/>", face[0], face[1], face[2], face[0], face[2], face[3])
+    }
+
+    return Format.toString("%<object id=\"5\"><mesh><vertices>%</vertices><triangles>%</triangles></mesh></object>", RedToBlue, vertices, triangles)
+}
+
+// The clipping mesh of a lattice cuts its beams and its balls, and closes what it cuts. Both sides
+// have together the volume of the whole.
+#test
+{
+    let box  = boxObject({-0.3, -5, -5}, {4.1, 0.35, 5})
+    let clip = "clippingmesh=\"5\" clippingmode=\"%\" ballmode=\"%\" ballradius=\"2\" cap=\"%\""
+    for balls in ["none", "all"]
+    {
+        for cap in ["butt", "sphere"]
+        {
+            let beams  = "<b:beams><b:beam v1=\"0\" v2=\"1\" r1=\"1.5\" r2=\"0.5\"/></b:beams>"
+            let whole  = expect loadLattice(Format.toString(clip, "none", balls, cap), beams, box)
+            let inside = expect loadLattice(Format.toString(clip, "inside", balls, cap), beams, box)
+            let rest   = expect loadLattice(Format.toString(clip, "outside", balls, cap), beams, box)
+            Swag.require(inside.ignoredExtensions.isEmpty() and rest.ignoredExtensions.isEmpty())
+            let bounds = inside.meshes[0].primitives[0].bounds()
+            Swag.require(Math.abs(bounds.min.x + (balls == "all" or cap == "sphere" ? 0.3 : 0)) < 1e-4)
+            Swag.require(Math.abs(bounds.max.x - 4.1) < 1e-4 and Math.abs(bounds.max.y - 0.35) < 1e-4)
+
+            let total = enclosedVolume(ref whole.meshes[0].primitives[0])
+            let sum   = enclosedVolume(ref inside.meshes[0].primitives[0]) + enclosedVolume(ref rest.meshes[0].primitives[0])
+            Swag.require(Math.abs(sum - total) < total * 1e-3, Format.toString("% % % %", balls, cap, sum, total))
+        }
+    }
+
+    // Nothing is left of a lattice that is not in the box, and nothing is cut from one that is.
+    let beam = "<b:beams><b:beam v1=\"0\" v2=\"1\"/></b:beams>"
+    let far  = boxObject({20, 20, 20}, {30, 30, 30})
+    let near = boxObject({-20, -20, -20}, {30, 30, 30})
+    let all  = expect loadLattice("", beam)
+    requireError(try loadLattice("clippingmesh=\"5\" clippingmode=\"inside\"", beam, far), Errors.InvalidFormatError)
+    Swag.require((expect loadLattice("clippingmesh=\"5\" clippingmode=\"outside\"", beam, far)).triangleCount() == all.triangleCount())
+    Swag.require((expect loadLattice("clippingmesh=\"5\" clippingmode=\"inside\"", beam, near)).triangleCount() == all.triangleCount())
+}
+
+// The color of a cut is the one of the beam there.
+#test
+{
+    let box   = boxObject({-5, -5, -5}, {4, 5, 5})
+    let scene = expect loadLattice("clippingmesh=\"5\" clippingmode=\"inside\"", "<b:beams><b:beam v1=\"0\" v2=\"1\" p1=\"0\" p2=\"1\"/></b:beams>", box)
+    let part  = ref scene.meshes[0].primitives[0]
+    var cuts  = 0_u32
+    for position, index in part.positions where Math.abs(position.x - 4) < 1e-4
+    {
+        cuts += 1
+        Swag.require(Math.abs(part.colors[index].x - 0.6) < 1e-3 and Math.abs(part.colors[index].z - 0.4) < 1e-3)
+    }
+
+    Swag.require(cuts > 16)
 }
 
 // A lattice is refused before it is built when it exceeds the limits, and when it is malformed.

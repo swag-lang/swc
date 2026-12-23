@@ -5,7 +5,7 @@
 // a rounding, 'Swag.fusedMulAdd' fuses where the algorithm says so, and 'Swag.NoInline' keeps the policy of
 // this file when the caller has another one.
 //
-// An 'f64' result is within 0.75 units in the last place, and an 'f32' result, computed with 'f64' operations,
+// An 'f64' result is within 0.52 units in the last place, and an 'f32' result, computed with 'f64' operations,
 // within 0.501. The usual scheme is followed everywhere: reduce the argument with a table or a multiple of a
 // constant, evaluate a short minimax polynomial, and add the small parts before the large one so that a single
 // rounding matters. The constants come from 'math.tables.swg', which tools/std/math/generate-tables.py writes.
@@ -21,12 +21,12 @@ namespace __Math
         low:  f64
     }
 
-    // The large and small part of an angle in [-pi / 4, pi / 4], and how many times pi / 2 was removed.
+    // What is left of an angle after 'step' steps of pi / 128 around the circle, in two parts.
     struct Angle
     {
-        high:    f64
-        low:     f64
-        quarter: u64
+        high: f64
+        low:  f64
+        step: u64
     }
 
     const SignBit   = 0x8000_0000_0000_0000_u64
@@ -43,6 +43,11 @@ namespace __Math
     #[Swag.Inline]
     func toFloat(value: u64)->f64 => cast #bit (f64, value)
 
+    // The value with the sign bit added: a product, as the result of a computation is slow to reach the integer
+    // registers and to come back.
+    #[Swag.Inline]
+    func withSign(value: f64, sign: u64)->f64 => value * toFloat(One | sign)
+
     #[Swag.Inline]
     func toBits32(value: f32)->u32 => cast #bit (u32, value)
 
@@ -57,26 +62,25 @@ namespace __Math
 
     // TRIGONOMETRY
 
-    // Removes the closest multiple of pi / 2 from a number below 2^28.
+    // Removes the closest multiple of pi / 128 from a number below 2^28.
     //
     // The first product and subtraction are exact together. The second multiple is subtracted with its rounding
     // error, and the third covers the arguments closest to a multiple of pi / 2.
     #[Swag.Inline]
     func reduceSmall(x: f64)->Angle
     {
-        let shifted = fma(x, TwoOverPi, Rounder)
+        let shifted = fma(x, AngleInvStep, Rounder)
         let count   = shifted - Rounder
-        let first   = fma(-count, HalfPi1, x)
-        let second  = count * HalfPi2
-        let error   = fma(count, HalfPi2, -second)
+        let first   = fma(-count, AngleStep1, x)
+        let second  = count * AngleStep2
+        let error   = fma(count, AngleStep2, -second)
         let high    = first - second
         let back    = high - first
-        let low     = (first - (high - back)) - (second + back) - error - count * HalfPi3
-        let sum     = high + low
-        return Angle{sum, (high - sum) + low, toBits(shifted)}
+        let low     = (first - (high - back)) - (second + back) - error - count * AngleStep3
+        return Angle{high, low, toBits(shifted)}
     }
 
-    // Removes the closest multiple of pi / 2 from any finite number of at least 2^28.
+    // The same for any finite number of at least 2^28.
     //
     // The number is an integer times a power of two: only the bits of 2 / pi that give the quotient modulo four
     // and enough of its fraction are multiplied by it.
@@ -124,64 +128,115 @@ namespace __Math
         let fractionLow  = cast(f64, ((high & 0x7FF) << 42) | (low >> 22)) * scale * toFloat((1023_u64 - 42) << 52)
         let angle        = fractionHigh * HalfPi1
         let rest         = fma(fractionHigh, HalfPi1, -angle) + fma(fractionHigh, HalfPi2, fractionLow * HalfPi1)
-        if negative != (bits >= SignBit)
-        {
-            return Angle{-angle, -rest, bits >= SignBit ? 0_u64 - #wrap quarter : quarter}
-        }
-
-        return Angle{angle, rest, bits >= SignBit ? 0_u64 - #wrap quarter : quarter}
+        let opposite     = negative != (bits >= SignBit)
+        let near         = opposite ? -angle : angle
+        let shifted      = fma(near, AngleInvStep, Rounder)
+        let count        = shifted - Rounder
+        let turned       = (bits >= SignBit ? 0_u64 - #wrap quarter : quarter) * #wrap 64
+        let left         = normalize(fma(-count, AngleStep1, near), fma(-count, AngleStep2, opposite ? -rest : rest))
+        return Angle{left.high, left.low, toBits(shifted) + #wrap turned}
     }
 
     // Numbers below 2^28, for 'reduceSmall'.
     const LargeAngle = 0x41B0_0000_0000_0000_u64
 
-    // The part of sin(high + low) after 'high'.
-    #[Swag.Inline]
-    func sinRest(high, low: f64)->f64
+    // The sine and the cosine of the part of an angle within a step.
+    struct Fraction
     {
-        let square = high * high
+        cube: f64     // sin(high + low) - high
+        fall: f64     // cos(high) - 1
+    }
+
+    #[Swag.Inline]
+    func fractionOf(angle: Angle)->Fraction
+    {
+        let square = angle.high * angle.high
+        let sine   = fma(fma(Sin2, square, Sin1), square, Sin0)
+        let cosine = fma(fma(Cos2, square, Cos1), square, Cos0)
+        return Fraction{fma(angle.high * square, sine, angle.low), square * cosine}
+    }
+
+    // The sine of an angle 'turn' steps further, from the addition formula. The product that counts most keeps
+    // its rounding error.
+    #[Swag.Inline]
+    func sinPair(angle: Angle, fraction: Fraction, turn: u64)->Pair
+    {
+        let index  = angle.step + #wrap turn
+        let entry  = 2 * (index & 255)
+        let mirror = 2 * ((index + #wrap 64) & 255)
+        let sine   = SinTable[entry]
+        let cosine = SinTable[mirror]
+        let high   = fma(cosine, angle.high, sine)
+        let main   = fma(cosine, angle.high, sine - high)
+        let table  = fma(SinTable[mirror + 1], angle.high, SinTable[entry + 1])
+        return Pair{high, main + fma(sine, fraction.fall, fma(cosine, fraction.cube, table))}
+    }
+
+    #[Swag.Inline]
+    func sinTurned(angle: Angle, turn: u64)->f64
+    {
+        let sine = sinPair(angle, fractionOf(angle), turn)
+        return sine.high + sine.low
+    }
+
+    #[Swag.Inline]
+    func tanTurned(angle: Angle)->f64
+    {
+        let fraction = fractionOf(angle)
+        let sine     = sinPair(angle, fraction, 0)
+        let cosine   = sinPair(angle, fraction, 64)
+
+        // The second parts are too large for 'dividePairs', and the quotient of the sums has a small remainder.
+        let inverse   = 1 / (cosine.high + cosine.low)
+        let quotient  = (sine.high + sine.low) * inverse
+        let remainder = fma(-quotient, cosine.high, sine.high) + fma(-quotient, cosine.low, sine.low)
+        return fma(remainder, inverse, quotient)
+    }
+
+    // The uncommon arguments of the trigonometric functions: the common ones then need no memory for the angle.
+    #[Swag.NoInline]
+    func sinLarge(x: f64, turn: u64)->f64 => sinTurned(reduceLarge(x), turn)
+
+    #[Swag.NoInline]
+    func tanLarge(x: f64)->f64 => tanTurned(reduceLarge(x))
+
+    // x + x^3 * (first + tail), for the 'x + low' whose square is 'square + squareError'. The cube and its first
+    // coefficient count most: they keep their rounding errors.
+    #[Swag.Inline]
+    func addCube(x, low, square, squareError, first, tail: f64)->Pair
+    {
+        let cube  = x * square
+        let error = fma(x, square, -cube) + fma(x, squareError, low * square)
+        let high  = fma(first, cube, x)
+        return Pair{high, fma(first, cube, x - high) + fma(cube, tail, fma(first, error, low))}
+    }
+
+    // The same sum for an exact number, rounded.
+    #[Swag.Inline]
+    func addExactCube(x, square, first, tail: f64)->f64
+    {
+        let sum = addCube(x, 0, square, fma(x, x, -square), first, tail)
+        return sum.high + sum.low
+    }
+
+    // The arcsine of 'x + low' whose square is 'square + squareError', up to 1 / 2.
+    #[Swag.Inline]
+    func asinPair(x, low, square, squareError: f64)->Pair
+    {
         let fourth = square * square
-        let tail   = fma(fma(Sin5, square, Sin4), fourth, fma(Sin3, square, Sin2))
-        let cubic  = fma(tail, fourth, fma(Sin1, square, Sin0))
-
-        // The rounding errors of the square and of the cube count for a tenth of the last place each.
-        let cube        = high * square
-        let squareError = fma(high, high, -square)
-        let cubeError   = fma(high, square, -cube)
-        let correction  = fma(Sin0, fma(high, squareError, cubeError), low * fma(square, -0.5, 1))
-        return fma(cube, cubic, correction)
+        let eighth = fourth * fourth
+        let first  = fma(fma(Asin4, square, Asin3), fourth, fma(Asin2, square, Asin1))
+        let second = fma(fma(Asin8, square, Asin7), fourth, fma(Asin6, square, Asin5))
+        let third  = fma(fma(Asin13, fourth, fma(Asin12, square, Asin11)), fourth, fma(Asin10, square, Asin9))
+        return addCube(x, low, square, squareError, Asin0, fma(fma(third, eighth, second), eighth, first) * square)
     }
 
-    // cos(high + low), whose first part is the rounding of 1 - high^2 / 2.
+    // asin(sqrt(square)) for a number up to 1 / 4, with the error of the root.
     #[Swag.Inline]
-    func cosPair(high, low: f64)->Pair
+    func asinOfRoot(square: f64)->Pair
     {
-        let square  = high * high
-        let fourth  = square * square
-        let half    = 0.5 * square
-        let main    = 1 - half
-        let tail    = fma(fma(Cos5, square, Cos4), fourth, fma(Cos3, square, Cos2))
-        let quartic = fma(tail, fourth, fma(Cos1, square, Cos0))
-        let error   = fma(high, high, -square)
-        return Pair{main, ((1 - main) - half) + fma(fourth, quartic, fma(-high, low, -0.5 * error))}
-    }
-
-    // sin(x + quarter * pi / 2).
-    #[Swag.Inline]
-    func sinQuarter(angle: Angle, quarter: u64)->f64
-    {
-        var result: f64
-        if quarter & 1
-        {
-            let cosine = cosPair(angle.high, angle.low)
-            result = cosine.high + cosine.low
-        }
-        else
-        {
-            result = angle.high + sinRest(angle.high, angle.low)
-        }
-
-        return toFloat(toBits(result) ^ ((quarter & 2) << 62))
+        let root = Swag.sqrt(square)
+        return asinPair(root, fma(-root, root, square) * 0.5 / root, square, 0)
     }
 
     // The same sum with a second part below half a unit in the last place of the first.
@@ -190,84 +245,6 @@ namespace __Math
     {
         let sum = high + low
         return Pair{sum, (high - sum) + low}
-    }
-
-    // tan(high + low + quarter * pi / 2) below 1 / 8: the series, or the opposite of its inverse.
-    #[Swag.Inline]
-    func tanSmall(high, low: f64, quarter: u64)->f64
-    {
-        let square = high * high
-        let fourth = square * square
-        let tail   = fma(fma(Tan5, square, Tan4), fourth, fma(Tan3, square, Tan2))
-        let rest   = fma(high * square, fma(tail, fourth, fma(Tan1, square, Tan0)), low)
-        if not (quarter & 1)
-        {
-            return high + rest
-        }
-
-        let tangent = normalize(high, rest)
-        let inverse = -1 / tangent.high
-        return fma(inverse, fma(inverse, tangent.low, fma(inverse, tangent.high, 1)), inverse)
-    }
-
-    // tan(high + low + quarter * pi / 2), up to pi / 4.
-    //
-    // With t = tan(c) of a table and h what is left, tan(c + h) is t + tan(h) * (1 + t^2) / (1 - t * tan(h)), and the
-    // tangent of c + pi / 2 follows the same rule: one entry serves both parities, and the quotient is small.
-    #[Swag.Inline]
-    func tanQuarter(high, low: f64, quarter: u64)->f64
-    {
-        let sign = toBits(high) & SignBit
-        let size = toFloat(toBits(high) ^ sign)
-        if size < 0.125
-        {
-            return tanSmall(high, low, quarter)
-        }
-
-        let shifted  = size + Rounder / 64
-        let left     = (size - (shifted - Rounder / 64)) + toFloat(toBits(low) ^ sign)
-        let entry    = ((toBits(shifted) & 63) - 8 + (quarter & 1) * 44) * 3
-        let square   = left * left
-        let step     = fma(left * square, fma(fma(TanStep2, square, TanStep1), square, TanStep0), left)
-        let tangent  = TanTable[entry]
-        let quotient = step * TanTable[entry + 2] / fma(-tangent, step, 1)
-        return toFloat(toBits(tangent + (TanTable[entry + 1] + quotient)) ^ sign)
-    }
-
-    // The uncommon arguments of the trigonometric functions: the common ones then need no memory for the angle.
-    #[Swag.NoInline]
-    func sinLarge(x: f64, quarter: u64)->f64
-    {
-        let angle = reduceLarge(x)
-        return sinQuarter(angle, angle.quarter + #wrap quarter)
-    }
-
-    #[Swag.NoInline]
-    func tanLarge(x: f64)->f64
-    {
-        let angle = reduceLarge(x)
-        return tanQuarter(angle.high, angle.low, angle.quarter)
-    }
-
-    // (asin(x) - x) / x^3 for x^2.
-    #[Swag.Inline]
-    func asinCubic(square: f64)->f64
-    {
-        let fourth = square * square
-        let eighth = fourth * fourth
-        let first  = fma(fma(Asin3, square, Asin2), fourth, fma(Asin1, square, Asin0))
-        let second = fma(fma(Asin7, square, Asin6), fourth, fma(Asin5, square, Asin4))
-        let third  = fma(fma(Asin12, fourth, fma(Asin11, square, Asin10)), fourth, fma(Asin9, square, Asin8))
-        return fma(fma(third, eighth, second), eighth, first)
-    }
-
-    // asin(sqrt(square)) for a number up to 1 / 4: the root, then the rest with the error of the root.
-    #[Swag.Inline]
-    func asinOfRoot(square: f64)->Pair
-    {
-        let root  = Swag.sqrt(square)
-        let error = fma(-root, root, square) * 0.5 / root
-        return Pair{root, fma(root * square, asinCubic(square), error)}
     }
 
     // base - 2 * asin, where the base is a multiple of pi / 2 in two parts.
@@ -289,6 +266,19 @@ namespace __Math
         return x * square * fma(tail, fourth, fma(Atan1, square, Atan0))
     }
 
+    // base + atan((numerator + numeratorLow) / (denominator + denominatorLow)), where the quotient is up to 1 / 16
+    // and the smaller part. It keeps the rounding error of the division.
+    #[Swag.Inline]
+    func addAtan(base, baseLow: f64, numerator, denominator: Pair)->Pair
+    {
+        let inverse   = 1 / denominator.high
+        let quotient  = numerator.high * inverse
+        let remainder = fma(-quotient, denominator.high, numerator.high) + fma(-quotient, denominator.low, numerator.low)
+        let high      = base + quotient
+        let low       = (base - high) + quotient
+        return Pair{high, low + (fma(remainder, inverse, baseLow) + atanRest(quotient))}
+    }
+
     // Index in 'AtanTable' of the interval of a number from 1 / 16 to 16.
     #[Swag.Inline]
     func atanInterval(size: u64)->u64 => ((size >> 49) - (0x3FB0_0000_0000_0000_u64 >> 49)) * 3
@@ -307,14 +297,8 @@ namespace __Math
     }
 
     #[Swag.Inline]
-    func reduceLog(x: f64)->Reduced
+    func reduceLog(bits: u64)->Reduced
     {
-        var bits = toBits(x)
-        if bits < 0x0010_0000_0000_0000
-        {
-            bits = toBits(x * 4503599627370496) - (52_u64 << 52)
-        }
-
         let offset   = bits - #wrap 0x3FE6_9555_0000_0000
         let interval = ((offset >> 45) & 127) * 3
         let reduced  = toFloat(bits - #wrap (offset & 0xFFF0_0000_0000_0000))
@@ -334,9 +318,20 @@ namespace __Math
 
     // ln(x) with about 60 bits, for the logarithms.
     #[Swag.Inline]
-    func logPair(x: f64)->Pair
+    func logPair(bits: u64)->Pair => logSeries(reduceLog(bits))
+
+    // ln(x * (1 + rest)) for a rest around a rounding error, with the same precision.
+    #[Swag.Inline]
+    func logCorrected(x, rest: f64)->Pair
     {
-        let part   = reduceLog(x)
+        var part = reduceLog(toBits(x))
+        part.low += rest
+        return logSeries(part)
+    }
+
+    #[Swag.Inline]
+    func logSeries(part: Reduced)->Pair
+    {
         let r      = part.r
         let square = r * r
         let high   = part.high + r
@@ -346,9 +341,9 @@ namespace __Math
 
     // ln(x) with about 68 bits, for the powers: r - r^2 / 2 keeps every rounding error.
     #[Swag.Inline]
-    func logPrecise(x: f64)->Pair
+    func logPrecise(bits: u64)->Pair
     {
-        let part      = reduceLog(x)
+        let part      = reduceLog(bits)
         let r         = part.r
         let square    = r * r
         let half      = -0.5 * r
@@ -357,6 +352,33 @@ namespace __Math
         let high      = sum + quadratic
         let low       = (sum - high) + quadratic + fma(half, r, -quadratic)
         return Pair{high, fma(r * square, logCubic(r, square), (part.high - sum) + r + part.low + low)}
+    }
+
+    // ln(x + sqrt(x^2 + one)) for a number from 1 / 4 to 2^28, where 'one' is 1 or -1: the inverse hyperbolic sine and
+    // cosine. The sum under the root is normalized, as nothing but the error of the square may be left of it.
+    #[Swag.Inline]
+    func logOfRoot(x, one: f64)->Pair
+    {
+        let square    = x * x
+        let sum       = square + one
+        let back      = sum - square
+        let under     = normalize(sum, (square - (sum - back)) + (one - back) + fma(x, x, -square))
+        let root      = Swag.sqrt(under.high)
+        let rootError = fma(-root, root, under.high) + under.low
+        let total     = x + root
+        let totalBack = total - x
+        let lost      = (x - (total - totalBack)) + (root - totalBack)
+
+        // One division for the error of the root, half of 'rootError / root', and for the relative error of the total.
+        return logCorrected(total, fma(lost, root, 0.5 * rootError) / (root * total))
+    }
+
+    // ln(2 * x), which both functions are above 2^28.
+    #[Swag.Inline]
+    func logOfDouble(bits: u64)->f64
+    {
+        let value = logPair(bits + #wrap (1_u64 << 52))
+        return value.high + value.low
     }
 
     // What a logarithm returns for a number that is not positive and finite.
@@ -371,8 +393,19 @@ namespace __Math
         return bits == Infinity or (bits & ~SignBit) > Infinity ? x + x : invalid()
     }
 
+    // The bits of the smallest normal number: below it, the exponent has to be found first.
+    const Normal = 0x0010_0000_0000_0000_u64
+
+    // One comparison leaves the common numbers alone: normal, positive and finite.
     #[Swag.Inline]
-    func isPositiveFinite(x: f64)->bool => toBits(x) - #wrap 1 < Infinity - 1
+    func isNormal(bits: u64)->bool => bits - #wrap Normal < Infinity - Normal
+
+    #[Swag.Inline]
+    func isPositiveFinite(bits: u64)->bool => bits - #wrap 1 < Infinity - 1
+
+    // The bits of a positive subnormal number as if its exponent had no limit.
+    #[Swag.Inline]
+    func normalizeBits(bits: u64)->u64 => toBits(toFloat(bits) * 4503599627370496) - #wrap (52_u64 << 52)
 
     // The product of a pair and a constant in two parts, rounded once.
     #[Swag.Inline]
@@ -408,13 +441,14 @@ namespace __Math
         return result * toFloat(1_u64 << 52)
     }
 
-    // exp(x + low), for |x| below 800 and a small second part.
+    // What is left of a number below 800 after 'count' steps of ln(2) / 128.
     #[Swag.Inline]
-    func expReduced(x, low: f64)->f64
+    func reduceExp(x, count: f64)->f64 => fma(count, -ExpStepLow, fma(count, -ExpStep, x))
+
+    // exp(x) from the remainder 'r' of its reduction, whose count is still shifted.
+    #[Swag.Inline]
+    func expReduced(x, r, shifted: f64)->f64
     {
-        let shifted   = fma(x, ExpInvStep, Rounder)
-        let count     = shifted - Rounder
-        let r         = fma(count, -ExpStepLow, fma(count, -ExpStep, x)) + low
         let index     = toBits(shifted)
         let entry     = 2 * (index & 127)
         let square    = r * r
@@ -423,7 +457,7 @@ namespace __Math
         let scaleBits = ExpTable[entry + 1] + #wrap (index << 45)
         if (toBits(x) & ~SignBit) >= 0x4086_1800_0000_0000
         {
-            return scaleSpecial(scaleBits, rest, cast #bit (u64, count))
+            return scaleSpecial(scaleBits, rest, cast #bit (u64, shifted - Rounder))
         }
 
         let scale = toFloat(scaleBits)
@@ -569,20 +603,14 @@ func sin(x: f64)->f64
 {
     using __Math
 
+    // Below 2^-27 the cube is lost, and the result keeps the sign of zero.
     let size = toBits(x) & ~SignBit
-    if size < 0x3FE9_21FB_5444_2D18
+    if size - #wrap 0x3E40_0000_0000_0000 >= LargeAngle - 0x3E40_0000_0000_0000
     {
-        // Below 2^-27 the cube is lost, and the sum keeps the sign of zero.
-        return size < 0x3E40_0000_0000_0000 ? x : x + sinRest(x, 0)
+        return size < LargeAngle ? x : size < Infinity ? sinLarge(x, 0) : size == Infinity ? invalid() : x + x
     }
 
-    if size >= LargeAngle
-    {
-        return size < Infinity ? sinLarge(x, 0) : size == Infinity ? invalid() : x + x
-    }
-
-    let angle = reduceSmall(x)
-    return sinQuarter(angle, angle.quarter)
+    return sinTurned(reduceSmall(x), 0)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -591,19 +619,12 @@ func cos(x: f64)->f64
     using __Math
 
     let size = toBits(x) & ~SignBit
-    if size < 0x3FE9_21FB_5444_2D18
-    {
-        let cosine = cosPair(x, 0)
-        return cosine.high + cosine.low
-    }
-
     if size >= LargeAngle
     {
-        return size < Infinity ? sinLarge(x, 1) : size == Infinity ? invalid() : x + x
+        return size < Infinity ? sinLarge(x, 64) : size == Infinity ? invalid() : x + x
     }
 
-    let angle = reduceSmall(x)
-    return sinQuarter(angle, angle.quarter + #wrap 1)
+    return sinTurned(reduceSmall(x), 64)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -612,23 +633,12 @@ func tan(x: f64)->f64
     using __Math
 
     let size = toBits(x) & ~SignBit
-    if size < 0x3E40_0000_0000_0000
+    if size - #wrap 0x3E40_0000_0000_0000 >= LargeAngle - 0x3E40_0000_0000_0000
     {
-        return x
+        return size < LargeAngle ? x : size < Infinity ? tanLarge(x) : size == Infinity ? invalid() : x + x
     }
 
-    if size < 0x3FE9_21FB_5444_2D18
-    {
-        return tanQuarter(x, 0, 0)
-    }
-
-    if size >= LargeAngle
-    {
-        return size < Infinity ? tanLarge(x) : size == Infinity ? invalid() : x + x
-    }
-
-    let angle = reduceSmall(x)
-    return tanQuarter(angle.high, angle.low, angle.quarter)
+    return tanTurned(reduceSmall(x))
 }
 
 // INVERSE TRIGONOMETRY
@@ -643,7 +653,8 @@ func asin(x: f64)->f64
     if size < 0x3FE0_0000_0000_0000
     {
         let square = x * x
-        return size < 0x3E40_0000_0000_0000 ? x : fma(x * square, asinCubic(square), x)
+        let angle  = asinPair(x, 0, square, fma(x, x, -square))
+        return size < 0x3E40_0000_0000_0000 ? x : angle.high + angle.low
     }
 
     if size >= One
@@ -657,7 +668,7 @@ func asin(x: f64)->f64
     }
 
     let result = subtractTwice(HalfPi1, HalfPi2, asinOfRoot((1 - toFloat(size)) * 0.5))
-    return toFloat(toBits(result) | (bits & SignBit))
+    return withSign(result, bits & SignBit)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -670,8 +681,9 @@ func acos(x: f64)->f64
     if size < 0x3FE0_0000_0000_0000
     {
         let square = x * x
-        let main   = HalfPi1 - x
-        return main + (((HalfPi1 - main) - x) + (HalfPi2 - x * square * asinCubic(square)))
+        let angle  = asinPair(x, 0, square, fma(x, x, -square))
+        let main   = HalfPi1 - angle.high
+        return main + (((HalfPi1 - main) - angle.high) + (HalfPi2 - angle.low))
     }
 
     if size >= One
@@ -700,30 +712,29 @@ func atan(x: f64)->f64
         return size < 0x3E40_0000_0000_0000 ? x : x + atanRest(x)
     }
 
-    if size > Infinity
+    if size >= Infinity
     {
-        return x + x
+        return size > Infinity ? x + x : toFloat(toBits(HalfPi1) | (bits & SignBit))
     }
 
-    let value   = toFloat(size)
-    var base    = HalfPi1
-    var baseLow = HalfPi2
-    var argument: f64
+    let value       = toFloat(size)
+    var base        = HalfPi1
+    var baseLow     = HalfPi2
+    var numerator   = Pair{-1, 0}
+    var denominator = Pair{value, 0}
     if size < 0x4030_0000_0000_0000
     {
         let interval = atanInterval(size)
         let center   = AtanTable[interval]
-        base     = AtanTable[interval + 1]
-        baseLow  = AtanTable[interval + 2]
-        argument = (value - center) / fma(value, center, 1)
-    }
-    else
-    {
-        argument = -1 / value
+        base    = AtanTable[interval + 1]
+        baseLow = AtanTable[interval + 2]
+        let divisor = fma(value, center, 1)
+        numerator   = Pair{value - center, 0}
+        denominator = Pair{divisor, fma(value, center, 1 - divisor)}
     }
 
-    let result = base + (argument + (baseLow + atanRest(argument)))
-    return toFloat(toBits(result) | (bits & SignBit))
+    let angle = addAtan(base, baseLow, numerator, denominator)
+    return withSign(angle.high + angle.low, bits & SignBit)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -776,50 +787,39 @@ func atan2(y, x: f64)->f64
         width  *= scale
     }
 
-    // The angle is base + argument + rest.
     let quotient = height / width
     let size     = toBits(quotient)
-    var base, baseLow, argument, rest: f64
+    var angle: Pair
     if size < 0x3FB0_0000_0000_0000
     {
-        argument = quotient
-        rest     = fma(-quotient, width, height) / width + atanRest(quotient)
+        angle = Pair{quotient, fma(-quotient, width, height) / width + atanRest(quotient)}
+    }
+    else if size < 0x4030_0000_0000_0000
+    {
+        // The numerator is exact, and the denominator keeps the error of its product and of its sum.
+        let interval = atanInterval(size)
+        let center   = AtanTable[interval]
+        let near     = center * width
+        let far      = center * height
+        let divisor  = far + width
+        let back     = divisor - far
+        let error    = (far - (divisor - back)) + (width - back) + fma(center, height, -far)
+        angle = addAtan(AtanTable[interval + 1], AtanTable[interval + 2], Pair{height - near, -fma(center, width, -near)}, Pair{divisor, error})
     }
     else
     {
-        if size < 0x4030_0000_0000_0000
-        {
-            let interval = atanInterval(size)
-            let center   = AtanTable[interval]
-            base     = AtanTable[interval + 1]
-            baseLow  = AtanTable[interval + 2]
-            argument = fma(-center, width, height) / fma(center, height, width)
-        }
-        else
-        {
-            base     = HalfPi1
-            baseLow  = HalfPi2
-            argument = -width / height
-        }
-
-        rest = atanRest(argument)
+        angle = addAtan(HalfPi1, HalfPi2, Pair{-width, 0}, Pair{height, 0})
     }
 
-    var result: f64
+    var result = angle.high + angle.low
     if left
     {
         const Pi = 2 * HalfPi1
-        let near = base ? base : argument
-        let main = Pi - near
-        let tail = base ? argument + (baseLow + rest) : rest
-        result = main + (((Pi - main) - near) + (2 * HalfPi2 - tail))
-    }
-    else
-    {
-        result = base ? base + (argument + (baseLow + rest)) : argument + rest
+        let main = Pi - angle.high
+        result = main + (((Pi - main) - angle.high) + (2 * HalfPi2 - angle.low))
     }
 
-    return toFloat(toBits(result) | ySign)
+    return withSign(result, ySign)
 }
 
 // LOGARITHMS
@@ -829,12 +829,18 @@ func log(x: f64)->f64
 {
     using __Math
 
-    if not isPositiveFinite(x)
+    var bits = toBits(x)
+    if not isNormal(bits)
     {
-        return logSpecial(x)
+        if not isPositiveFinite(bits)
+        {
+            return logSpecial(x)
+        }
+
+        bits = normalizeBits(bits)
     }
 
-    let value = logPair(x)
+    let value = logPair(bits)
     return value.high + value.low
 }
 
@@ -843,12 +849,18 @@ func log2(x: f64)->f64
 {
     using __Math
 
-    if not isPositiveFinite(x)
+    var bits = toBits(x)
+    if not isNormal(bits)
     {
-        return logSpecial(x)
+        if not isPositiveFinite(bits)
+        {
+            return logSpecial(x)
+        }
+
+        bits = normalizeBits(bits)
     }
 
-    return scalePair(logPair(x), InvLn2, InvLn2Low)
+    return scalePair(logPair(bits), InvLn2, InvLn2Low)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -856,12 +868,18 @@ func log10(x: f64)->f64
 {
     using __Math
 
-    if not isPositiveFinite(x)
+    var bits = toBits(x)
+    if not isNormal(bits)
     {
-        return logSpecial(x)
+        if not isPositiveFinite(bits)
+        {
+            return logSpecial(x)
+        }
+
+        bits = normalizeBits(bits)
     }
 
-    return scalePair(logPair(x), InvLn10, InvLn10Low)
+    return scalePair(logPair(bits), InvLn10, InvLn10Low)
 }
 
 // EXPONENTIALS
@@ -896,7 +914,8 @@ func exp(x: f64)->f64
         }
     }
 
-    return expReduced(x, 0)
+    let shifted = fma(x, ExpInvStep, Rounder)
+    return expReduced(x, reduceExp(x, shifted - Rounder), shifted)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -954,11 +973,16 @@ func pow(x, y: f64)->f64
 {
     using __Math
 
+    // Exponents below the first bound send every number to one, and those from the second one send all but one to
+    // infinity or to zero.
+    const TinyPower = 0x3BE0_0000_0000_0000_u64
+    const HugePower = 0x43F0_0000_0000_0000_u64
+
     var base  = toBits(x)
     let yBits = toBits(y)
     let ySize = yBits & ~SignBit
     var sign  = 0_u64
-    if base - #wrap 1 >= Infinity - 1 or ySize - #wrap 1 >= Infinity - 1
+    if not isNormal(base) or ySize - #wrap TinyPower >= HugePower - TinyPower
     {
         let size = base & ~SignBit
         if size == 0 or size >= Infinity or ySize == 0 or ySize >= Infinity
@@ -966,34 +990,32 @@ func pow(x, y: f64)->f64
             return powSpecial(x, y)
         }
 
-        // A negative number has a real power only for an integer.
-        let kind = parity(yBits)
-        if kind == 0
+        if base >= SignBit
         {
-            return invalid()
+            // A negative number has a real power only for an integer.
+            let kind = parity(yBits)
+            if kind == 0
+            {
+                return invalid()
+            }
+
+            sign = kind == 1 ? SignBit : 0
         }
 
-        sign = kind == 1 ? SignBit : 0
-        base = size
+        if size == One or ySize < TinyPower
+        {
+            return toFloat(One | sign)
+        }
+
+        if ySize >= HugePower
+        {
+            return toFloat(((size > One) == (yBits < SignBit) ? Infinity : 0_u64) | sign)
+        }
+
+        base = size < Normal ? normalizeBits(size) : size
     }
 
-    // The powers of one, then exponents that send every other number to one, to infinity or to zero.
-    if base == One
-    {
-        return toFloat(One | sign)
-    }
-
-    if ySize < 0x3BE0_0000_0000_0000
-    {
-        return toFloat(One | sign)
-    }
-
-    if ySize >= 0x43F0_0000_0000_0000
-    {
-        return toFloat(((base > One) == (yBits < SignBit) ? Infinity : 0_u64) | sign)
-    }
-
-    let logarithm   = logPrecise(toFloat(base))
+    let logarithm   = logPrecise(base)
     let precise     = normalize(logarithm.high, logarithm.low)
     let product     = y * precise.high
     let productLow  = fma(y, precise.high, -product) + y * precise.low
@@ -1003,17 +1025,9 @@ func pow(x, y: f64)->f64
         return toFloat((product > 0 ? Infinity : 0_u64) | sign)
     }
 
-    var result: f64
-    if productSize < 0x3C90_0000_0000_0000
-    {
-        result = 1 + product
-    }
-    else
-    {
-        result = expReduced(product, productLow)
-    }
-
-    return toFloat(toBits(result) | sign)
+    let shifted = fma(product, ExpInvStep, Rounder)
+    let result  = expReduced(product, reduceExp(product, shifted - Rounder) + productLow, shifted)
+    return sign ? -result : result
 }
 
 // HYPERBOLIC FUNCTIONS
@@ -1025,7 +1039,7 @@ func sinh(x: f64)->f64
 
     let bits = toBits(x)
     let size = bits & ~SignBit
-    if size < 0x3FD0_0000_0000_0000
+    if size < One
     {
         if size < 0x3E40_0000_0000_0000
         {
@@ -1034,8 +1048,8 @@ func sinh(x: f64)->f64
 
         let square = x * x
         let fourth = square * square
-        let tail   = fma(Sinh4, fourth, fma(Sinh3, square, Sinh2))
-        return fma(x * square, fma(tail, fourth, fma(Sinh1, square, Sinh0)), x)
+        let tail   = fma(fma(Sinh6, square, Sinh5), fourth, fma(Sinh4, square, Sinh3))
+        return addExactCube(x, square, Sinh0, fma(tail, fourth, fma(Sinh2, square, Sinh1)) * square)
     }
 
     let value = toFloat(size)
@@ -1046,11 +1060,11 @@ func sinh(x: f64)->f64
 
     if value >= 40
     {
-        return toFloat(toBits(expHalf(value)) | (bits & SignBit))
+        return withSign(expHalf(value), bits & SignBit)
     }
 
     let pair = sinhPair(expBoth(value))
-    return toFloat(toBits(pair.high + pair.low) | (bits & SignBit))
+    return withSign(pair.high + pair.low, bits & SignBit)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -1090,9 +1104,9 @@ func tanh(x: f64)->f64
 
         let square = x * x
         let fourth = square * square
-        let first  = fma(fma(Tanh3, square, Tanh2), fourth, fma(Tanh1, square, Tanh0))
-        let second = fma(Tanh6, fourth, fma(Tanh5, square, Tanh4))
-        return fma(x * square, fma(second, fourth * fourth, first), x)
+        let first  = fma(fma(Tanh4, square, Tanh3), fourth, fma(Tanh2, square, Tanh1))
+        let second = fma(fma(Tanh8, square, Tanh7), fourth, fma(Tanh6, square, Tanh5))
+        return addExactCube(x, square, Tanh0, fma(second, fourth * fourth, first) * square)
     }
 
     let value = toFloat(size)
@@ -1105,5 +1119,5 @@ func tanh(x: f64)->f64
     let numerator   = sinhPair(both)
     let denominator = coshPair(both)
     let result      = dividePairs(normalize(numerator.high, numerator.low), normalize(denominator.high, denominator.low))
-    return toFloat(toBits(result) | (bits & SignBit))
+    return withSign(result, bits & SignBit)
 }

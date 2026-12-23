@@ -766,7 +766,7 @@ private impl Panel
                                        }
                                    },
                                    list: false,
-                                   argumentHelp: "Use --column with a one-based column number. Use --descending=true or --descending=false to specify the direction.",
+                                   argumentHelp: "Use column: with a one-based column number. Use descending: true or descending: false to specify the direction.",
                                    argumentType: Viewer.SortOptions)
 
         if entries.prefix == .Action or entries.query.count
@@ -912,8 +912,7 @@ private impl Panel
             .header.setSortIndicator(0, .Ascending)
             .header.sigColumnClicked += func|viewer = me|(_, column)
             {
-                let option = Format.toString("--column=%", cast(u64, column) + 1)
-                viewer.sendCommandEvent("scope.archive.sortColumn", [option.toString()])
+                viewer.sendCommand!{Viewer.SortOptions}("scope.archive.sortColumn", {column: cast(u64, column) + 1})
             }
 
             .sigLeftDoubleClicked += func|viewer = me|(_, _)

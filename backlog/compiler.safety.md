@@ -277,3 +277,36 @@ is the current scorecard.
 - Next: record the origins of each field from `collectAggregateBorrows` on the returned literal, and use
   them where a destructuring or a field access reads the result.
 - Done when: the second `splitPath` in the move of a node is gone and a sanity test covers the shape.
+
+### compiler.safety.048 — A view loaded through a local pointer is judged as the slot that holds it
+
+- Evidence: on 2026-12-23, with `let text = "string"` and `let r: *const string = ref text`, the correct
+  `return deref r` is refused with `sanity_err_borrow_escape` on `text`. So is `return (deref r)[1 to 3]`
+  when `r` points to a local `[..] const u8` that holds a caller's view.
+- Lead: `unaryEscapeInfo` in `SemaEscape.cpp` returns the borrow of the pointer for `deref`. Only an
+  aggregate goes through `aggregatePointeeBorrowInfo`, which reads what the slot itself borrows.
+- Lead: `indexReadsElementByValue` leaves out the part of a string read this way, because
+  `bin/unittests/jit/types/const_slice.swg` returns one. A part of a temporary string behind a pointer
+  is therefore not tracked.
+- Impact: a correct program is rejected, and the exception for strings hides a stale view.
+- Next: load the borrow of the pointed slot for a string or a slice too, then remove the exception.
+- Done when: both functions compile, and the same shapes over a dropped owner are rejected.
+
+### compiler.safety.049 — Free the temporaries behind expect, orelse and conditional views early
+
+- Evidence: 29a2bb7d68 dropped the owner behind `try`, `expect`, `orelse` and a conditional at the end of
+  its statement, and relied on `SemaEscape` to refuse every view kept longer. On 2026-12-23 the views it
+  missed read freed memory: wrong bytes in the TagBin tests of Core, and failures in Prism, Swag Capture
+  and Swag Scope. The code generation part of the commit is reverted; the semantic rule stays.
+- Evidence: these forms were missed and are now refused: `let v = try make().view()`,
+  `let v = tail(make())` where `tail` returns `text[1 to]`, `let v = make().view()[1 to]`, and
+  `let v = make().viewInline()` inside a method. The last one hid faults in the property grid of `gui`.
+- Evidence: a container of views is still missed. The smoke test of `aoc2017` crashed on
+  `let slice = Tokenize.split(expect File.readAllText(path), ",")`, whose array names the freed text.
+- Impact: with the revert, such an owner is kept, and leaks, whenever a stored value can hold a view.
+- Next: carry the borrow of an argument into a returned container, then cross each kind of view (called,
+  expanded, field, part, container) with each wrapper (`try`, `expect`, `orelse`, conditional, cast) and
+  each place (free function, method, closure). Reapply the change of `CodeGen::registerTemporaryDrop`,
+  and of its two tests in `managedoperand.swg` and `lifecycle_return_narrow.swg`, once all are refused.
+- Done when: the whole table is in `borrow_escape_temporary.swg` and no such owner leaks.
+- Related: compiler.safety.044, compiler.safety.048.

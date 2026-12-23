@@ -100,6 +100,12 @@ impl ShaderGraph
     {
         if first.isTextured() and second.isTextured()
         {
+            if .factors and not .other.isAuthored and Utf8.startsWith(node, "multiply")
+            {
+                .other = second
+                return first
+            }
+
             .ignore(Format.toString("ND_% of two textures", node))
             return first
         }

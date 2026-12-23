@@ -48,7 +48,7 @@ impl View
         let button = .noticeButton
         button.setText(.results.notice.action)
         button.show()
-        let font = .escapeLabel().font
+        let font = .theme().createDefaultFont(.themeMetrics().defaultFontSize)
         .noticeTextWidth   = Math.ceil(Painter.measureString(.results.notice.text, font).width)
         .noticeActionWidth = button.measure({}).preferred.x
     }
@@ -145,6 +145,6 @@ impl View
         icon.paint(painter, left, centerY - icon.sizeY * 0.5)
         let textX = left + icon.sizeX + metrics.iconText_Margin
         let limit = body.right() - metrics.lens_TextInset - (stacked ? 0 : .noticeActionWidth + metrics.hintLine_GroupGap)
-        discard paintTextLine(painter, textX, centerY, .results.notice.text, .escapeLabel().font, colors.text, Math.max(limit - textX, 0))
+        discard paintTextLine(painter, textX, centerY, .results.notice.text, .theme().createDefaultFont(.themeMetrics().defaultFontSize), colors.text, Math.max(limit - textX, 0))
     }
 }

@@ -1,5 +1,5 @@
 //! Format: MPEG-4 low overhead audio transport multiplex (LATM) of AAC packets.
-//! Supported: Multiplex elements of one program, one layer and one AAC Low Complexity access unit, in versions 0 and 1 of the multiplex.
+//! Supported: Multiplex elements of one program, one layer and one AAC Low Complexity or HE-AAC access unit, in versions 0 and 1 of the multiplex.
 //! Not supported: Other AAC profiles, several programs, layers or access units in one element, and scalable or non-AAC frame lengths.
 //! Role: This file reads multiplex elements, the configuration they carry, and the access unit inside them.
 //
@@ -8,25 +8,15 @@
 
 using Core, Core.Errors
 
-private const LowComplexity     = 2_u32
-private const SpectralBandCodec = 5_u32
-private const ParametricStereo  = 29_u32
-
 // The access units a multiplex configuration describes.
 struct LatmConfig
 {
-    rateIndex:    u32
-    channelIndex: u32
-    hasLengths:   bool     // Version 1 of the multiplex states the lengths of its fields.
+    audio:      AudioConfig
+    hasLengths: bool     // Version 1 of the multiplex states the lengths of its fields.
 }
 
 impl LatmConfig
 {
-    mtd const sampleRate()->u32 => AdtsRates[.rateIndex]
-
-    // Channel configurations 1 through 6 have as many channels as their number.
-    mtd const channels()->u32 => .channelIndex
-
     // Reads the fields a multiplex element puts in front of its access unit, table 1.42 of
     // ISO/IEC 14496-3.
     mtd parse(reader: *BitReader) fail
@@ -59,7 +49,7 @@ impl LatmConfig
 
         let configBits = hasLengths ? cast(u64, readLatmValue(reader)) : 0
         let before     = reader.left()
-        try .parseAudioConfig(reader)
+        .audio = try AudioConfig.read(reader)
         if hasLengths
         {
             // Extensions of the audio configuration may follow what is decoded.
@@ -71,47 +61,6 @@ impl LatmConfig
 
             skipBits(reader, configBits - used)
         }
-    }
-
-    // Reads the `AudioSpecificConfig` of the one layer.
-    private mtd parseAudioConfig(reader: *BitReader) fail
-    {
-        let objectType    = reader.get(5)
-        let rateIndex     = reader.get(4)
-        let channelIndex  = reader.get(4)
-        let hasExtensions = reader.get(3) != 0
-        if reader.overrun
-        {
-            fail InvalidFormatError{"LATM audio configuration is truncated"}
-        }
-
-        if objectType == SpectralBandCodec or objectType == ParametricStereo
-        {
-            fail UnsupportedFormatError{"audio decoder does not support HE-AAC (SBR or parametric stereo)"}
-        }
-
-        if objectType != LowComplexity
-        {
-            fail UnsupportedFormatError{"audio decoder reads AAC Low Complexity only"}
-        }
-
-        if rateIndex >= 12
-        {
-            fail UnsupportedFormatError{"AAC explicit and reserved sample rates are not supported"}
-        }
-
-        if not channelIndex or channelIndex > MaxChannels
-        {
-            fail UnsupportedFormatError{"audio decoder supports AAC channel configurations 1 through 6"}
-        }
-
-        if hasExtensions
-        {
-            fail UnsupportedFormatError{"AAC 960-sample frames, core-coder dependencies, and extension flags are not supported"}
-        }
-
-        .rateIndex    = rateIndex
-        .channelIndex = channelIndex
     }
 }
 
@@ -179,7 +128,7 @@ func readLatmAccessUnit(element: [..] const u8, rateIndex, channelIndex: u32)->A
     {
         var config: LatmConfig
         try config.parse(ref reader)
-        if config.rateIndex != rateIndex or config.channelIndex != channelIndex
+        if config.audio.rateIndex != rateIndex or config.audio.channelIndex != channelIndex
         {
             fail InvalidFormatError{"LATM stream changes its audio configuration"}
         }

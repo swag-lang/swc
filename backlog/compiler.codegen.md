@@ -634,37 +634,42 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the System V path has, or refuse the signature with a diagnostic.
 - Done when: a Windows case holds the count of such a result, or the declaration is rejected.
 
-### compiler.codegen.046 — Leave a local alone when the `catch` that initializes it returns
+### compiler.codegen.047 — Keep `defer #fail` quiet when a call made by an error handler succeeds
 
-- Evidence: a local that is initialized by `catch` and returned later is dropped on the path where the
-  handler returns, although it was never initialized. `opDrop` then reads garbage and can free a random
-  address: Swag Scope crashed on every workbook with an EMF or WMF picture. Reproduced on Linux in
-  release and devmode; it was not run on Windows. The first line that this script prints is
-  `drop <garbage>`, where only the last one, `drop 0`, is expected:
+- Evidence: a function whose `defer #fail` resets an output runs that deferred statement although it
+  succeeds, when it is called with `try` from the handler of a `catch { ... } { ... }` block:
 
   ```swag
-  struct Res { ptr: u64; on: bool }
-  impl Res { mtd opDrop() { Console.print("drop ", .ptr, "\n") } }
-  func bad(p: string)->Res fail { if p.count { fail Errors.InvalidFormatError{"x"} }
-   return {} }
-  func load(p: string)->Res { var image = catch bad(p) { return {} }
-   return image }
-  func smash(n: u64)->u64 { var a: [64] u64
-   for i in 64 { a[i] = i + n }
-   return a[n % 64] }
-  #main { discard smash(3)
-   let i = load("a.emf")
-   Console.print("got ", i.ptr, "\n") }
+  func inner(count: *u64) fail { defer #fail deref count = 0; deref count = 5; }
+  func outer(count: *u64) fail { catch { try bad() } { try inner(count) } }
   ```
-- Evidence: the likely cause, not confirmed, is that the local shares the caller's return storage
-  (`CodeGenMoveElision::selectReturnStorageLocals`) while its drop is already scheduled. `catch …
-  orelse` is not affected; Scope's `decodeWorksheetImage` and `ImageCatalog.encoded` and core's
-  `fileindex.win32.swg` use it to avoid the defect.
-- Next: schedule the drop only once the initializer has completed, then cover a handler that returns a
-  value, `break` and `continue` in a handler, a local moved out by its `return`, and an inlined function.
-- Done when: no handler drops the local it was meant to initialize, in JIT and native code.
 
-### compiler.codegen.047 — Accept an integer literal cast to a pointer as a field default
+  `expect inner(ref a)` leaves 5 and `expect outer(ref b)` leaves 0. With `catch inner(count) orelse`
+  in the handler the deferred statement stays quiet, and so it does without an error being handled.
+- Evidence: this made the zlib inflater return an empty output with no error, so the image viewer
+  reads its fallback after `catch { ... } into failure` instead of inside a handler.
+- Next: find how the end of a function decides that it failed: the error of the handled block seems
+  to be read as its own. Save it before the handler runs, or decide from the call's own state.
+- Done when: a native and a JIT case hold the example above, with `#fail` and `#nofail`.
+
+### compiler.codegen.048 — Keep every lane when a 256-bit product meets a reloaded operand
+
+- Evidence: `ReloadedAccumulation::match` in `Pass.PostRAPeephole.FloatThreeOperand.cpp` refuses
+  accumulations of `B128` but not of `B256`. The two rewrites that use it build scalar fused
+  operations only, so `x * splat(a) + splat(b)` on `#simd [8] f32`, with a spilled splat reloaded
+  between the product and the addition, becomes `vfmadd231ss`. Lane 0 is right, lanes 1 to 7 are
+  wrong, and nothing is reported.
+- Evidence: seen natively in Release on Linux, in a function of eight-lane floats with many live
+  splats. The same expression alone in a function compiles correctly: it takes register pressure.
+  Refusing `B256` in `match` as well made every lane of that function correct. No other test ran
+  with that change.
+- Next: write a native case with enough register pressure to fail, for `f32` and `f64`, then refuse
+  `B256` or emit the packed fused operations under the `noNaN` condition of `tryFuseFloatProduct`.
+  Check whether the bootstrapped compiler carries the same rewrite.
+- Done when: the case checks every lane, fails without the fix and passes with it, and the SIMD
+  tests still pass.
+
+### compiler.codegen.049 — Accept an integer literal cast to a pointer as a field default
 
 - Evidence: the program below ends with "internal compiler error: job 'CodeGen' returned an error
   without a diagnostic".
@@ -678,7 +683,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   without a relocation.
 - Done when: the program runs, and a native case covers it beside a null default.
 
-### compiler.codegen.048 — Copy a five-byte struct chosen by a conditional without writing past it
+### compiler.codegen.050 — Copy a five-byte struct chosen by a conditional without writing past it
 
 - Evidence: this program prints `bad` with `-bc release` and `ok` with `-bc devmode`. `known` takes five
   bytes, the release code copies eight, and the write reaches the saved return address.
@@ -716,7 +721,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the program prints `ok` in both configurations, and a native case covers each size.
 - Related: compiler.optimization.181
 
-### compiler.codegen.049 — Keep the width of an atomic addition whose result is converted
+### compiler.codegen.051 — Keep the width of an atomic addition whose result is converted
 
 - Evidence: `func f(p: *u8, v: u8)->u64 { return Swag.atomicAdd(p, v) }` also changes the byte after `p`.
   With the bytes 250 and 1 and `v` equal to 10, the memory becomes 4 and 2 in place of 4 and 1, in devmode
@@ -725,7 +730,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   converted to. Check the other atomic intrinsics and the widths 16 and 32.
 - Done when: a native case checks the bytes around the target for every atomic intrinsic and width.
 
-### compiler.codegen.050 — Keep the length of a string that a closure captures by value
+### compiler.codegen.052 — Keep the length of a string that a closure captures by value
 
 - Evidence: this program prints `[] 0 [0]` in place of `[abc] 3 [4]`, in devmode and in release.
 
@@ -744,7 +749,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a native case captures a value of each of these types, constant and not constant, by value and
   by `name = expression`.
 
-### compiler.codegen.051 — Call an operator through a `using` field that is not the only field
+### compiler.codegen.053 — Call an operator through a `using` field that is not the only field
 
 - Evidence: the executable of this program stops on an access violation (exit code 139). With a single field
   in `D`, it prints `true`.
@@ -769,7 +774,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the program prints `true`, and a native case covers a comparison, an arithmetic operator and an
   assignment through a `using` field at an offset other than zero.
 
-### compiler.codegen.052 — Negate the lanes of a vector as a float is negated
+### compiler.codegen.054 — Negate the lanes of a vector as a float is negated
 
 - Evidence: the unary minus on a float lane that holds +0 gives +0, while the same operator on a scalar
   gives -0. This program prints `0 2147483648`.
@@ -788,7 +793,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: flip the sign bit of each lane in place of a subtraction from zero, for `f32` and `f64`.
 - Done when: both numbers are equal, and a native case covers zero, infinity and a NaN in each lane type.
 
-### compiler.codegen.053 — Give a field of a struct literal its value through `opSet`
+### compiler.codegen.055 — Give a field of a struct literal its value through `opSet`
 
 - Evidence: this program stops the compiler with an internal error (`CodeGen.Constant.cpp:895`, `hasLayout`).
   With `var b: A = [1, 2]` the same conversion works.
@@ -808,7 +813,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the program prints `12`, and a native case covers an `opSet` for a slice, an array and a string
   in a struct literal.
 
-### compiler.codegen.054 — Choose between a proven `maybe` pointer and a pointer
+### compiler.codegen.056 — Choose between a proven `maybe` pointer and a pointer
 
 - Evidence: this program ends with "internal compiler error: job 'CodeGen' returned an error without a
   diagnostic", in both configurations. The conditional is accepted by the semantic pass.
@@ -828,7 +833,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: give both branches the type without `maybe` once the first one is proven, before the code is generated.
 - Done when: the program prints `0*B`, and a native case covers the proven value in each branch.
 
-### compiler.codegen.055 — Keep a constant moved out of a loop
+### compiler.codegen.057 — Keep a constant moved out of a loop
 
 - Evidence: this program prints a wrong second number with `-bc release`, on x64 Linux. It is right in
   `devmode`. The loop loads the constant once, then writes each product in the register that holds it, so
@@ -861,7 +866,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the program prints `16948292469834600339 15449840865959649062` in both configurations, and a
   native case covers a constant of 64 bits that a loop multiplies by.
 
-### compiler.codegen.056 — Index an array chosen by a conditional
+### compiler.codegen.058 — Index an array chosen by a conditional
 
 - Evidence: this program stops with a segmentation fault in both configurations: the value of the first
   element is used as the address of the array.
@@ -880,7 +885,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: give the conditional the address of the array literal of each branch, as for a struct.
 - Done when: the program prints `150 2`, and a native case covers array literals in both branches.
 
-### compiler.codegen.057 — Keep the definition of a value that folds to zero
+### compiler.codegen.059 — Keep the definition of a value that folds to zero
 
 - Evidence: this program prints `falsetrue 0.0 0.0` with `-bc release`, on x64 Linux, and `truetrue 0.0 0.0` in
   `devmode`, which is right. `#main` begins with `test ecx, 8; sete cl; test eax, 8; sete al`: both products

@@ -4,14 +4,15 @@ The read-only reader for Jupyter notebooks and their stored outputs.
 
 Reference product: Jupyter notebook format. It is feature evidence for this viewer, not a code or runtime dependency.
 
-### app.scope.notebook.001 — Search and navigate notebook cells and outputs independently
+### app.scope.notebook.001 — Address and collapse notebook cells and outputs independently
 
 - Evidence: the reader creates one Markdown document from the parsed notebook. Its outline
   addresses rendered headings, and each cell source and output is truncated at 64 KiB for
-  rendering. The parser caps complete input at 16 MiB. There is no cell/output search or
+  rendering. The parser caps complete input at 256 MiB. Shared search reads the rendered text, so
+  a match names a block of that text and the bytes past the cut are not searched. There is no
   independently collapsible source and output area.
 - Next: give each cell and output a stable address, preferring valid authored cell IDs, and
-  connect a bounded source/output search to those addresses.
+  resolve a search match to those addresses.
 - Done when: readers can reveal a hit by cell and output, collapse or expand those regions,
   restore the selected cell and see when unrendered or unindexed bytes remain. Raw and future
   cell kinds retain an inert source view.
@@ -65,14 +66,3 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
 - Done when: supported inline markup has a readable inert equivalent, unknown markup remains
   readable in context, and literal code preserves its original characters.
 - Related: app.scope.notebook.003
-
-### app.scope.notebook.005 — Lay out only the visible cells of a long notebook
-
-- Evidence: opening a notebook of 2,000 cells holds the interface thread for about 0.3 s to build
-  its views, then 0.1 s to lay them out and 0.1 s for the first paint, in a headless Release run.
-  Parsing takes 4 ms of it. A notebook of a few dozen cells takes about 50 ms in all.
-- Next: create the views of the cells near the viewport first and the others in slices, with an
-  estimated height that a measured one replaces without moving the reading position.
-- Done when: the first cells of a long notebook show without a pause that grows with the number of
-  cells, and search, the outline and printing still reach every cell.
-- Related: app.scope.docx.011

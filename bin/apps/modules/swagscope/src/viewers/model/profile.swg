@@ -59,7 +59,7 @@ impl ModelView
                         fail BadParameterError{"A saved trace is required and this command takes no arguments"}
                     }
 
-                    view.postCommandEvent(TabCommands.OpenItem, ["--path", view.profileTimeline])
+                    view.postCommand!{PathOptions}(TabCommands.OpenItem, {path: view.profileTimeline})
                 }}
     }
 
@@ -96,7 +96,7 @@ impl ModelView
                         fail BadParameterError{"A saved report is required and this command takes no arguments"}
                     }
 
-                    view.postCommandEvent(TabCommands.OpenItem, ["--path", view.profileReport])
+                    view.postCommand!{PathOptions}(TabCommands.OpenItem, {path: view.profileReport})
                 }}
     }
 

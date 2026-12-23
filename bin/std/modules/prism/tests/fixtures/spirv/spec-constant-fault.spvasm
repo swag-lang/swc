@@ -1,0 +1,32 @@
+; Divides by a specialization constant that is zero, and by one that is not.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %buffer
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %zero SpecId 0
+               OpDecorate %two SpecId 1
+               OpDecorate %block Block
+               OpMemberDecorate %block 0 Offset 0
+               OpDecorate %array ArrayStride 4
+               OpDecorate %buffer DescriptorSet 0
+               OpDecorate %buffer Binding 0
+       %void = OpTypeVoid
+       %proc = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+       %zero = OpSpecConstant %int 0
+        %two = OpSpecConstant %int 2
+      %index = OpConstant %int 0
+       %nine = OpConstant %int 9
+        %bad = OpSpecConstantOp %int SDiv %nine %zero
+       %good = OpSpecConstantOp %int SDiv %nine %two
+      %array = OpTypeRuntimeArray %int
+      %block = OpTypeStruct %array
+     %ptrblk = OpTypePointer StorageBuffer %block
+     %ptrint = OpTypePointer StorageBuffer %int
+     %buffer = OpVariable %ptrblk StorageBuffer
+       %main = OpFunction %void None %proc
+      %label = OpLabel
+         %at = OpAccessChain %ptrint %buffer %index %index
+               OpStore %at %good
+               OpReturn
+               OpFunctionEnd

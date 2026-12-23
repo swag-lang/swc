@@ -441,12 +441,12 @@ private func aacTestSound51()->SoundFile fail
     requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
 }
 
-// The reader rejects a channel configuration that the packet decoder cannot initialize.
+// The reader rejects frames that leave their channels to the packets.
 #test
 {
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
-    bytes[2] = bytes[2] | 1
-    bytes[3] = (bytes[3] & 0x3F) | 0xC0
+    bytes[2] = bytes[2] & 0xFE
+    bytes[3] = bytes[3] & 0x3F
     let temporary = audioTempPath("aac-channel-config", "aac")
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
@@ -533,4 +533,27 @@ private func aacTestSound51()->SoundFile fail
     }) into error
     Swag.require(error.value() is InvalidFormatError)
     Swag.require(delivered == Damaged)
+}
+
+// Eight channels come out in WAVE order, the back pair before the side one. Configuration 12 names the same
+// channels as the 7 of the file, and a configuration with more channels than its packets fails.
+#test
+{
+    const Frequencies: [8] f64 = [300, 400, 500, 60, 700, 800, 900, 1100]
+    const Amplitudes:  [8] f64 = [0.1, 0.2, 0.3, 0.3, 0.1, 0.2, 0.3, 0.15]
+    let source = expect SoundFile.load(audioGetTestFixturePath("aac-7.1-48000.aac"))
+    Swag.require(source.numChannels() == 8 and source.speakerChannelMask() == 0x063F)
+    Swag.require(source.decoderConfig.toSlice() == [0x11_u8, 0xB8])
+    let samples = expect audioDecodeSoundPcm16(ref source)
+    for channel in 8
+    {
+        // The encoder changed the levels by up to 11 percent, which a reference decoder shows too.
+        audioRequireTone(samples.toSlice(), 2048, 8, channel, Frequencies[channel], Amplitudes[channel], 0.12)
+    }
+
+    let named = expect SoundFile.openPacketStream(source.path, .AacLc, 48_000, 8, source.sampleFrameCount(), source.packets.toSlice(), [0x11_u8, 0xE0])
+    Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref named)).toSlice(), samples.toSlice()))
+
+    let fewer = expect SoundFile.openPacketStream(source.path, .AacLc, 48_000, 7, source.sampleFrameCount(), source.packets.toSlice(), [0x11_u8, 0xD8])
+    requireError(try audioDecodeSoundPcm16(ref fewer), Errors.UnsupportedFormatError)
 }

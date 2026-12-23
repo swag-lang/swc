@@ -426,14 +426,14 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   `shaderDirectory` and `shaderSources` with three tiers: the local one under `cacheDirectory`
   (`shaders`), the baked set (`bakedShaders`, else `SWAG_PRISM_SHADERS`, else `prism-shaders`
   beside the executable, read-only) and an optional shared one (`sharedShaders`);
-  `compileShaders` still turns shaderc off. `PipelineDesc.fallback` names stages drawn while
+  `compileShaders` still turns the compiler off. `PipelineDesc.fallback` names stages drawn while
   those of `shaders` cook: when no tier holds the stages and a tier holds the fallback's, the
   device builds the pipeline from the fallback at once, queues the real stages on its cook
   thread (an `Executor` of its own, so the cook never runs on the frame), which compiles them
   and builds the pipeline with the format variants the handle gained meanwhile (it reads only
   state the device never changes after opening), and the next `submit` swaps it in under the
   same handle; a variant drawn after the cook started sends it back for that variant first.
-  Destroying the pipeline cancels its cook; closing the device waits for them. Without shaderc
+  Destroying the pipeline cancels its cook; closing the device waits for them. With the compiler off
   the fallback stays. `shaderFallbacks` (on `VulkanDeviceOptions`, `DeviceOptions` and
   `View.open`) off compiles at once instead: a frame read back must be exact, so the tests'
   devices and views, and the benchmark's scored frames, turn it off. With it on, a test drew a
@@ -451,33 +451,32 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
   neutral permutations (`Renderer.bakeFallbacks`, every pass, alpha mode, deformation, flat
   normal and coverage combination) and an empty frame at one and four samples, then draws the
   glTF scenes of an optional directory; its output is that local tier, with the toolchain list
-  that lets a build without shaderc key its lookups. Without scenes it holds about 120 shaders,
+  that lets a device without a compiler key its lookups. Without scenes it holds about 120 shaders,
   3 MB, baked in 7 s on lavapipe. Sync is kept by a test rather than by review: `shaders.swg`
   bakes the set in the test itself and requires that a device without a compiler draw a textured
   material from it with zero compiles, so a renderer change that leaves a pass outside the bake
-  fails there. A stale shipped set degrades instead of breaking: lookups miss, and a build with
-  shaderc compiles, one without fails the pipeline with the reason.
+  fails there. A stale shipped set degrades instead of breaking: lookups miss, and a device that
+  compiles compiles, one that does not fails the pipeline with the reason.
 - Measured (stage 4b shaders, prismbench `-load Decoded` 640x480 on lavapipe, 4 shared cores,
   median of three; the renderer's own cook cache warm; the first frame excludes the upload):
   | Scene | Run | Device and renderer | First frame | Compiles (blocking) | Fallback, swapped |
   | --- | --- | --- | --- | --- | --- |
   | FlightHelmet | cold, empty tiers | 236 ms | 867 ms | 24 (24) | 0 |
   | FlightHelmet | warm local tier | 123 ms | 924 ms | 0 | 0 |
-  | FlightHelmet | baked set, no shaderc | 46 ms | 900 ms | 0 | 4, 0 |
-  | FlightHelmet | baked set, shaderc | 120 ms | 802 ms | 8 (0) | 4, 4 after 483 ms |
+  | FlightHelmet | baked set, compiler off | 46 ms | 900 ms | 0 | 4, 0 |
+  | FlightHelmet | baked set, compiler on | 120 ms | 802 ms | 8 (0) | 4, 4 after 483 ms |
   | Sponza | cold, empty tiers | 255 ms | 1002 ms | 24 (24) | 0 |
   | Sponza | warm local tier | 124 ms | 1073 ms | 0 | 0 |
-  | Sponza | baked set, no shaderc | 48 ms | 1001 ms | 0 | 4, 0 |
-  | Sponza | baked set, shaderc | 124 ms | 1072 ms | 8 (0) | 4, 4 after 718 ms |
-  shaderc compiles a Prism stage in about 4 ms, so on lavapipe the compiles move the device and
-  renderer creation by about 110 ms and the first frame by less than its noise: the frame is
-  lavapipe's pipeline creation and the texture work. Loading the shaderc library costs about
-  75 ms of the device opening even when nothing compiles (warm against no shaderc). Each scene
+  | Sponza | baked set, compiler off | 48 ms | 1001 ms | 0 | 4, 0 |
+  | Sponza | baked set, compiler on | 124 ms | 1072 ms | 8 (0) | 4, 4 after 718 ms |
+  With the external compiler measured here, on lavapipe the compiles move the device and renderer
+  creation by about 110 ms, 75 ms of which loaded its library, and the first frame by less than its
+  noise: the frame is lavapipe's pipeline creation and the texture work. Each scene
   draws 4 material permutations: cold, they compile on the frame; with the baked set, none
   does, they draw neutral (untextured) for 0.5 to 0.7 s, then swap.
 - Stage 4b remaining: a scene cooked ahead of time by a tool through `Cook.Graph`; a cold start
-  could stream the source while hashing it instead of hashing before the lookup; load shaderc
-  only at the first compile, which would take its 75 ms out of a warm start; the pipeline cook
+  could stream the source while hashing it instead of hashing before the lookup; the
+  pipeline cook
   layer (`VkPipelineCache` by device identity, design in std.assets.001); compute pipelines and
   the renderer's fixed passes have no fallback, so a cold start without the baked set still
   compiles them where they are created.

@@ -1141,16 +1141,16 @@ impl IAllocator for LibraryRejectAllocator
 
     Swag.require(chromeCommand.id == ActionLibFilter.Application and
                  chromeCommand.arguments.count == 1 and
-                 chromeCommand.arguments[0] == "--name=Chrome")
+                 chromeCommand.arguments[0] == "name: Chrome")
     registerLibraryActions(f.main)
     f.main.libraryMode = true
     let arguments = CommandLine.argumentViews(chromeCommand.arguments.toSlice())
     f.main.sendCommandEvent(chromeCommand.id, arguments.toSlice())
     Swag.require(lib.applicationFilter == "Chrome")
     Swag.require(f.main.sendComputeCommandStateEvent(ActionLibFilter.Menu).accepted)
-    f.main.sendCommandEvent(ActionLibFilter.Tag, ["--name", "docs"])
+    f.main.sendCommandEvent(ActionLibFilter.Tag, ["name:", "docs"])
     Swag.require(lib.tagFilter == "docs")
-    f.main.sendCommandEvent(ActionLibFilter.Tag, ["--name="])
+    f.main.sendCommandEvent(ActionLibFilter.Tag, ["name: "])
     Swag.require(lib.tagFilter.isEmpty())
 }
 
@@ -1212,8 +1212,8 @@ impl IAllocator for LibraryRejectAllocator
         Swag.require(actions.entries[i].title == title)
     }
 
-    Swag.require(actions.entries[0].glyph.isValid() and actions.entries[0].detail == Input.formatKeyShortcut(.None, .Return))
-    Swag.require(actions.entries[5].glyph.isValid() and actions.entries[5].detail == Input.formatKeyShortcut(.None, .Delete))
+    Swag.require(actions.entries[0].glyph.isValid() and actions.entries[0].shortcut == Input.formatKeyShortcut(.None, .Return))
+    Swag.require(actions.entries[5].glyph.isValid() and actions.entries[5].shortcut == Input.formatKeyShortcut(.None, .Delete))
 
     let rating = unwrap chosen.sections[1]
     Swag.require(rating.label == texts.act_Rating and rating.inline and rating.entries.count == 6)
@@ -1222,7 +1222,7 @@ impl IAllocator for LibraryRejectAllocator
         Swag.require(entry.checked == (i == 3))
     }
 
-    Swag.require(rating.entries[0].paint == null and rating.entries[0].detail == "0")
+    Swag.require(rating.entries[0].paint == null and rating.entries[0].shortcut == "0")
     Swag.require(rating.entries[1].paint != null and rating.entries[1].paintWidth == RatingStarSize)
     Swag.require(rating.entries[5].paint != null and rating.entries[5].paintWidth == 5 * RatingStarSize + 4 * RatingStarGap)
     Swag.require(chosen.sections[2]!.label == texts.ui_BarFilter)

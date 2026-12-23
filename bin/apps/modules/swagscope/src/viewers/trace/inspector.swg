@@ -575,8 +575,7 @@ private impl IWnd for InspectorReadings
                 let reading = ref view.rows[row]
                 if reading.flow != NoIndex
                 {
-                    let argument = Format.toString("--link=%", reading.flow)
-                    .sendCommandEvent(TraceCommands.FollowFlow, [argument.toString()])
+                    .sendCommand!{FollowFlowRequest}(TraceCommands.FollowFlow, {link: reading.flow})
                 }
                 else
                 {

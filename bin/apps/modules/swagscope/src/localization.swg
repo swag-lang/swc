@@ -26,7 +26,9 @@ struct AppStrings
     scene_Scenes:               string = "Tabs · %"
     scene_SceneList:            string = "Tabs"
     scene_Current:              string = "current tab"
-    scene_SwitchHint:           string = "Ctrl Tab next · Ctrl Shift Tab previous · release to open"
+    scene_SwitchNext: string = "next"     // What Ctrl Tab does while the list of views is open.
+    scene_SwitchPrevious: string = "previous"     // What Ctrl Shift Tab does there.
+    scene_SwitchOpen: string = "release to open"     // What letting go of Ctrl does there.
     scene_Files:                string = "% Files"
     scene_Videos:               string = "% Videos"
     scene_Layout:               string = "Layout"
@@ -357,7 +359,7 @@ struct AppStrings
     ui_Viewer:                          string = "Viewer"                                      // Tooltip of the viewer selector.
     ui_SameKind:                        string = "Only Files of the Same Kind"                 // Tooltip of the folder-navigation filter toggle.
     ui_Options:                         string = "Options"                                     // Tooltip of the button opening the options of a viewer.
-    ui_TipMute:                         string = "Mute or Unmute (M)"                          // Tooltip of the mute button of a player.
+    ui_TipMute:                         string = "Mute or Unmute"                          // Tooltip of the mute button of a player.
     ui_Volume:                          string = "Volume"                                      // Tooltip of the volume slider of a player, and its row among the options.
     ui_PlayMode:                        string = "Play Mode"                                   // Tooltip of the play-mode button, and its row among the options.
     ui_PlayOnce:                        string = "Stop at the End"                             // Play-mode entry leaving a played file where it ended.
@@ -394,10 +396,10 @@ struct AppStrings
     ui_PreviousPage:                    string = "Previous Page"
     ui_NextPage:                        string = "Next Page"
     ui_SpeedNormal:                     string = "Normal"     // The source playback rate of a medium.
-    ui_CloseSearch:                     string = "Close Search (Esc)"
+    ui_CloseSearch:                     string = "Close Search"
     ui_Search:                          string = "Find in document"                                                   // Placeholder of the search field.
-    ui_SearchPrevious:                  string = "Previous Match (Shift F3)"                                          // Tooltip of the previous-match button.
-    ui_SearchNext:                      string = "Next Match (F3)"                                                    // Tooltip of the next-match button.
+    ui_SearchPrevious:                  string = "Previous Match"                                          // Tooltip of the previous-match button.
+    ui_SearchNext:                      string = "Next Match"                                                    // Tooltip of the next-match button.
     ui_SearchCancel:                    string = "Cancel Search"                                                      // Tooltip of the button that stops a running file scan.
     ui_SearchOptions:                   string = "Search Options"                                                     // Tooltip of the search-options menu button.
     ui_SearchMode:                      string = "Search"                                                             // Shared query mode that finds occurrences.
@@ -554,8 +556,8 @@ struct AppStrings
     help_OpenViewerRecent:         string = "Reopen a file in the viewer that recorded it."
     help_ClearViewerRecent:        string = "Forget the recent files of the active viewer."
     help_KeepViewerRecent:         string = "Keep viewer history on this device for 30 days."
-    help_KeepViewerRecentArgument: string = "Use --enabled true or --enabled false to set retention."
-    help_OpenViewerRecentArgument: string = "Use --path with a file in the active viewer’s recent list."
+    help_KeepViewerRecentArgument: string = "Use enabled: true or enabled: false to set retention."
+    help_OpenViewerRecentArgument: string = "Use path: with a file in the active viewer’s recent list."
     cmd_ClearHistory:              string = "Clear History…"        // Command emptying the list of recent files, after a confirmation.
     cmd_ClearCaches:               string = "Clear Caches"          // Command removing stored previews and media lookup caches.
     cmd_Find:                      string = "Find in Document"      // Command showing the find bar.
@@ -718,6 +720,7 @@ struct AppStrings
     arg_SelectEventEvent:                   string = "Index of the event in its track, from 0."
     arg_SelectEventReveal:                  string = "Bring the event into view."
     arg_SelectEventFrame:                   string = "Fit the view to the event."
+    arg_PlayLoopLoop:                       string = "Number of the loop, from 1. Without it, the loop at the playhead starts or stops."
     arg_ChapterChapter:                     string = "Number of the chapter, from 1."
     arg_EditionEdition:                     string = "Number of the edition, from 1."
     arg_AudioTrack:                         string = "Number of the audio track, from 1."
@@ -948,6 +951,8 @@ struct AppStrings
     help_SoundCopyTime:                string = "Copy the current time to the clipboard."
     help_SoundLoopStart:               string = "Start a loop at the current time."
     help_SoundLoopEnd:                 string = "End the loop at the current time."
+    help_SoundLoopClear:               string = "Stop repeating, and play on to the end."
+    help_SoundPlayLoop:                string = "Repeat a loop stored in the sound file."
     help_SubtitleGoToTime:             string = "Go to the cue shown at a given time."
     help_SubtitleGoToCue:              string = "Go to a cue by its number."
     help_SubtitleCopyCue:              string = "Copy the selected cue to the clipboard."
@@ -1355,6 +1360,7 @@ private func resolveArgumentText(key: string)->maybe string
     case "Index of the event in its track, from 0.": return texts.arg_SelectEventEvent
     case "Bring the event into view.": return texts.arg_SelectEventReveal
     case "Fit the view to the event.": return texts.arg_SelectEventFrame
+    case "Number of the loop, from 1. Without it, the loop at the playhead starts or stops.": return texts.arg_PlayLoopLoop
     case "Number of the chapter, from 1.": return texts.arg_ChapterChapter
     case "Number of the edition, from 1.": return texts.arg_EditionEdition
     case "Number of the audio track, from 1.": return texts.arg_AudioTrack

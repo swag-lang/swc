@@ -1053,8 +1053,7 @@ impl PropWnd
             button.sigPressed += func|prop = me|(btn)
             {
                 let kind   = enumFromUserData!{FormImageKind}(btn.userData)
-                let option = Format.toString("--kind=%", Reflection.enumName(FormImageKind, ref kind, fullyQualified: false))
-                prop.main.sendCommandEvent(ActionProperties.ImageKind, [option.toString()])
+                prop.main.sendCommand!{ImageKindOptions}(ActionProperties.ImageKind, {kind: kind})
             }
         }
     }

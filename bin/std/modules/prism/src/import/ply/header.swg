@@ -96,6 +96,10 @@ struct Property
     countType: ScalarType     // Type of the item count of a list.
     values:    u64            // Scalars of the run.
     bytes:     u64            // Binary size of the run.
+
+    // Whether a text row can end before this list: it is unused, and nothing follows it. Tools that
+    // declare a list for a vertex and then write none leave such rows.
+    canBeMissing: bool
 }
 
 struct Element
@@ -242,6 +246,12 @@ impl Element
 
     mtd const hasColors()->bool => .has(.Red) and .has(.Green) and .has(.Blue)
 
+    // Returns the fewest values of a text row.
+    mtd const textRowValues()->u64
+    {
+        return not .properties.isEmpty() and .properties.back().canBeMissing ? .rowValues - 1 : .rowValues
+    }
+
     // Appends a property. The first one wins when two of them name the same value.
     private mtd addProperty(name: string, type, countType: ScalarType)
     {
@@ -262,6 +272,12 @@ impl Element
         if property.role != .None
         {
             .types[cast(u32, property.role)] = type
+        }
+
+        if not .properties.isEmpty()
+        {
+            .properties.backPtr().canBeMissing = false
+            property.canBeMissing = property.isList and property.role == .None
         }
 
         .declared  += 1

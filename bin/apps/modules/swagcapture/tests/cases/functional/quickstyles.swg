@@ -550,7 +550,7 @@ using Swag, Core
     }
 
     Swag.require(quick.qsShape.forms.back().borderColor == Argb.Magenta)
-    quick.sendCommandEvent(ActionQuickStyle.Rename, ["--preset=1", "--name", "Named preset"])
+    quick.sendCommandEvent(ActionQuickStyle.Rename, ["preset: 1", "name:", "Named preset"])
     Swag.require(quick.qsShape.nameOf(0) == "Named preset")
 }
 

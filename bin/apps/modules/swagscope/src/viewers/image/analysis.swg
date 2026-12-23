@@ -56,13 +56,13 @@ private struct ZoomRequest
     percent: f32
 }
 
-private struct ChannelRequest
+struct ChannelRequest
 {
     #[CommandLine.ArgParams(help: "Channel to show alone, or the whole picture.")]
     channel: ImageRendition
 }
 
-private struct InspectionRequest
+struct InspectionRequest
 {
     #[CommandLine.ArgParams(help: "Part of the picture that is measured.")]
     area: HistogramArea
@@ -422,7 +422,7 @@ impl Panel
         }
 
         var options: ZoomRequest
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.percent) and isZoomPercent(options.percent)
         {
             .imageView.setZoom(options.percent / 100)
@@ -456,8 +456,7 @@ impl Panel
                 return false
             }
 
-            let option = Format.toString("--percent=%", percent)
-            view.sendCommandEvent(PictureCommands.SetZoom, [option.toString()])
+            view.sendCommand!{ZoomRequest}(PictureCommands.SetZoom, {percent: percent})
             return true
         }
 
@@ -475,7 +474,7 @@ impl Panel
     mtd setNamedChannel(arguments: [..] const string)
     {
         var options: ChannelRequest
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.channel) and .renditions().contains(options.channel)
         {
             .setRendition(options.channel)
@@ -485,7 +484,7 @@ impl Panel
     mtd configureInspection(arguments: [..] const string)
     {
         var options: InspectionRequest
-        let parsed = catch CommandLine.parse(ref options, arguments) { return; }
+        let parsed = catch Commands.parse(ref options, arguments) { return; }
         if parsed.isSet(ref options.gridZoom) and
            options.gridZoom >= 100 and
            options.gridZoom <= ImageView.MaxZoom * 100
@@ -597,13 +596,13 @@ impl Panel
         let read = Commands.Binding{
             spec: {name: PictureCommands.ReadHistogram, title: texts().cmd_ReadHistogram,
                    description: "Return the channel statistics of the picture. When ready is false the count has just started: ask again.",
-                   argumentHelp: "Use --bins with up to 1024 groups to return the distribution of each channel too.",
+                   argumentHelp: "Use bins: with up to 1024 groups to return the distribution of each channel too.",
                    argumentType: ReadHistogramRequest},
             disabled: not .canAnalyze(),
             invoke: func|view = me|(_, arguments, receive) fail
             {
                 var input: ReadHistogramRequest
-                discard try CommandLine.parse(ref input, arguments)
+                discard try Commands.parse(ref input, arguments)
                 if input.bins > 1024
                 {
                     fail BadParameterError{"A histogram is returned in at most 1024 groups"}
@@ -635,7 +634,7 @@ impl Panel
             entries.addCommand(PictureCommands.Clipping, me)
         }
 
-        entries.addArgumentCommand(PictureCommands.SetChannel, local.ui_ShowChannel, .Filter, func|view = me|(arguments) { view.setNamedChannel(arguments) }, disabled: not .canAnalyze(), list: false, argumentHelp: "Use --channel with Composite, Opaque, Luminance, Red, Green, Blue or Alpha.", argumentType: ChannelRequest)
+        entries.addArgumentCommand(PictureCommands.SetChannel, local.ui_ShowChannel, .Filter, func|view = me|(arguments) { view.setNamedChannel(arguments) }, disabled: not .canAnalyze(), list: false, argumentHelp: "Use channel: with Composite, Opaque, Luminance, Red, Green, Blue or Alpha.", argumentType: ChannelRequest)
         for rendition in .renditions()
         {
             let option = Viewer.enumOption("channel", rendition)
@@ -651,14 +650,14 @@ impl Panel
                                    .Options,
                                    func|view = me|(arguments) { view.configureInspection(arguments) },
                                    list: false,
-                                   argumentHelp: "Use --area with Image or Visible, --shadow and --highlight with a percentage of full scale, or --grid-zoom with the smallest zoom percentage that shows the pixel grid.",
+                                   argumentHelp: "Use area: with Image or Visible, shadow and highlight: with a percentage of full scale, or gridZoom: with the smallest zoom percentage that shows the pixel grid.",
                                    argumentType: InspectionRequest)
         for id in PictureCommands.Fits
         {
             entries.addCommand(id, me)
         }
 
-        entries.addArgumentCommand(PictureCommands.SetZoom, local.ui_ZoomTo, .ZoomLevels, func|view = me|(arguments) { view.setNamedZoom(arguments) }, argumentHelp: "Use --percent with a zoom percentage from 2 to 6400. Without it a prompt opens.", argumentType: ZoomRequest)
+        entries.addArgumentCommand(PictureCommands.SetZoom, local.ui_ZoomTo, .ZoomLevels, func|view = me|(arguments) { view.setNamedZoom(arguments) }, argumentHelp: "Use percent: with a zoom percentage from 2 to 6400. Without it a prompt opens.", argumentType: ZoomRequest)
 
         // A percentage typed in the lens is a zoom of its own.
         let query = Latin1.trim(entries.query)
@@ -667,7 +666,7 @@ impl Panel
             let percent = typedZoom(query)
             if percent
             {
-                let option = Format.toString("--percent=%", percent)
+                let option = Format.toString("percent: %", percent)
                 entries.addInvocation(PictureCommands.SetZoom,
                                       [option.toString()],
                                       Viewer.jumpRowText(local.ui_ZoomToValue, Viewer.zoomText(cast(u32, Math.round(percent))), ""),

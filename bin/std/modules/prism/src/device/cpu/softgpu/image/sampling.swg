@@ -14,22 +14,23 @@ enum LodMode
 // One sampling operation: where to read a texture and how to choose the mip level.
 //
 // The coordinate is `(coord.x, coord.y)` for a 2D image or array, `coord` for a 3D texture, and a
-// direction `coord` for a cube. Coordinates and derivatives are normalized: the texture size is
+// direction `coord` for a cube or an array of cubes. Coordinates and derivatives are normalized: the texture size is
 // applied by the sampler. Unused fields stay zero.
 struct SampleRequest
 {
     public
     {
-        coord:     Math.Vector3            // Normalized coordinates, or the direction for a cube.
-        layer:     f32                     // Layer of an array texture, rounded to nearest even and clamped.
-        lodMode:   LodMode = .Implicit     // How the level of detail is chosen.
-        lod:       f32                     // Level of detail of the `Explicit` mode.
-        bias:      f32                     // Level of detail bias of the `Implicit` mode.
-        dPdx:      Math.Vector3            // Derivative of `coord` along screen x, for `Implicit` and `Gradient`.
-        dPdy:      Math.Vector3            // Derivative of `coord` along screen y, for `Implicit` and `Gradient`.
-        reference: f32                     // Depth reference of a comparing sampler.
-        offset:    [3] s32                 // Constant texel offset added to every tap; not for a cube.
-        component: u32                     // Channel `gather` returns, from zero to three.
+        coord:     Math.Vector3                  // Normalized coordinates, or the direction for a cube.
+        layer:     f32                           // Layer of an array texture, or cube of a cube array, rounded to nearest even and clamped.
+        lodMode:   LodMode = .Implicit           // How the level of detail is chosen.
+        lod:       f32                           // Level of detail of the `Explicit` mode.
+        bias:      f32                           // Level of detail bias of the `Implicit` mode.
+        minLod:    f32     = Swag.F32.NegInf     // Smallest level of detail that the operation uses, besides the one of the sampler.
+        dPdx:      Math.Vector3                  // Derivative of `coord` along screen x, for `Implicit` and `Gradient`.
+        dPdy:      Math.Vector3                  // Derivative of `coord` along screen y, for `Implicit` and `Gradient`.
+        reference: f32                           // Depth reference of a comparing sampler.
+        offset:    [3] s32                       // Constant texel offset added to every tap; not for a cube.
+        component: u32                           // Channel `gather` returns, from zero to three.
     }
 }
 
@@ -89,14 +90,14 @@ namespace Sampling
         var level = 0
         if request.lodMode == .Explicit and last > 0 and plan.lod > 0.5
         {
-            level = Math.clamp(-Math.floorS32(-(plan.lod + 0.5)) - 1, 0, last)
+            level = Math.clamp(-floorIndex(-(plan.lod + 0.5)) - 1, 0, last)
         }
 
         let ul = cast(u32, level)
         let fx = Math.mulAdd(plan.u, cast(f32, texture.levelWidth(ul)), -0.5)
         let fy = Math.mulAdd(plan.v, cast(f32, texture.levelHeight(ul)), -0.5)
-        let i0 = Math.floorS32(fx) + plan.probe.offsetX
-        let j0 = Math.floorS32(fy) + plan.probe.offsetY
+        let i0 = floorIndex(fx) + plan.probe.offsetX
+        let j0 = floorIndex(fy) + plan.probe.offsetY
         let taps: [4] Math.Vector4 = [
             plan.probe.gatherTap(ul, i0, j0 + 1),
             plan.probe.gatherTap(ul, i0 + 1, j0 + 1),
@@ -127,7 +128,7 @@ namespace Sampling
 
     // Returns the size of a level as width, height and depth or layer count, with the fourth value zero.
     //
-    // A 3D texture gives its slices in the third value, an array its layers, and a plain image or
+    // A 3D texture gives its slices in the third value, an array its layers or cubes, and a plain image or
     // a cube one. A level that does not exist gives all zeros.
     func size(texture: *const Texture, level: u32)->[4] u32
     {
@@ -144,6 +145,10 @@ namespace Sampling
         else if texture.dimension == .Array2D
         {
             third = texture.layers
+        }
+        else if texture.dimension == .CubeArray
+        {
+            third = texture.layers / 6
         }
 
         return [texture.levelWidth(level), texture.levelHeight(level), third, 0]
@@ -167,7 +172,7 @@ namespace Sampling
         var level: f32 = 0
         if sampler.mipFilter == .Nearest and plan.lod > 0.5
         {
-            level = cast(f32, Math.clamp(-Math.floorS32(-(plan.lod + 0.5)) - 1, 0, cast(s32, last)))
+            level = cast(f32, Math.clamp(-floorIndex(-(plan.lod + 0.5)) - 1, 0, cast(s32, last)))
         }
         else if sampler.mipFilter == .Linear
         {

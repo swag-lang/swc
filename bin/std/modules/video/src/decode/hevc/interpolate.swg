@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns the luma and chroma sample interpolation filters.
 //
 #global namespace Hevc
@@ -515,6 +515,15 @@ impl Decoder
         let usesL1     = (motion.predFlags & 2) != 0
         let weighted   = .header.hasWeights and ((.header.sliceType == SliceTypeP and .activePps!.weightedPred) or (.header.sliceType == SliceTypeB and .activePps!.weightedBipred))
         let components = sps.chromaArrayType ? 3_u32 : 1_u32
+
+        for list in ListCount where (cast(u32, motion.predFlags) & (1_u32 << list)) != 0
+        {
+            if not .refList.frames[list, cast(u32, motion.refIdx[list])]
+            {
+                .usesMissingReference = true
+                return
+            }
+        }
 
         // A picture decoded beside its references waits here for the rows this block reads: the
         // last line the luma filter touches is four below the block, and the chroma filter stays

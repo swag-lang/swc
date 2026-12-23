@@ -14,7 +14,7 @@ using Core, Core.Math
 
     let dark   = checkGiCase(gpu, {fixture: "uplink-dark", golden: "uplink-dark", exposure: 6, environment: 0})
     let gold   = checkGiCase(gpu, {fixture: "uplink-gold", golden: "uplink-gold", exposure: 6, environment: 0})
-    let silver = checkGiCase(gpu, {fixture: "uplink-silver", golden: "uplink-silver", exposure: 6, environment: 0, hostImage: true})
+    let silver = checkGiCase(gpu, {fixture: "uplink-silver", golden: "uplink-silver", exposure: 6, environment: 0})
 
     Swag.check(dark != gold and gold != silver and dark != silver)
 }

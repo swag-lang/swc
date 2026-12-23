@@ -397,9 +397,9 @@ private func isBypassed(codingStyle: u8, plane, bitPlanes, pass: u32)->bool
     return (codingStyle & Bypass) != 0 and pass != 2 and bitPlanes > 4 and plane <= bitPlanes - 4
 }
 
-// Writes signed raster-order coefficients in half-coefficient units, before ROI or dequantization.
+// Writes signed raster-order coefficients in half-coefficient units, before dequantization or the region-of-interest shift.
 // This includes the midpoint of the quantization interval for a truncated sequence of passes.
-internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Orientation, bitPlanes: u32, codingStyle: u8, segments: [..] const Segment, roiShift = 0_u32) fail
+internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Orientation, bitPlanes: u32, codingStyle: u8, segments: [..] const Segment) fail
 {
     let samples = cast(u64, width) * height
     if not width or
@@ -413,13 +413,12 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
         fail InvalidFormatError{"invalid JPEG 2000 code block geometry"}
     }
 
-    if (codingStyle & 0xC0) or bitPlanes > 30 or roiShift > 30 - bitPlanes
+    if (codingStyle & 0xC0) or bitPlanes > 30
     {
         fail UnsupportedFormatError{"unsupported JPEG 2000 code block style or precision"}
     }
 
-    let planes    = bitPlanes + roiShift
-    let maxPasses = planes ? 3 * planes - 2 : 0
+    let maxPasses = bitPlanes ? 3 * bitPlanes - 2 : 0
     var remaining = maxPasses
     for segment in segments
     {
@@ -445,18 +444,18 @@ internal func decodeBlock(output: [..] s32, width, height: u32, orientation: Ori
         stride: (width + 2) * 4, orientation: orientation, verticalCausal: (codingStyle & Vertical) != 0, coder: {bytes: segments[0].bytes}}
     if width == 64 and height == 64
     {
-        try decodeSegments!{true}(ref block, codingStyle, bitPlanes, planes, segments)
+        try decodeSegments!{true}(ref block, codingStyle, bitPlanes, segments)
     }
     else
     {
-        try decodeSegments!{false}(ref block, codingStyle, bitPlanes, planes, segments)
+        try decodeSegments!{false}(ref block, codingStyle, bitPlanes, segments)
     }
 }
 
-private func decodeSegments!{BLOCK64: bool}(block: *Block, codingStyle: u8, bitPlanes, planes: u32, segments: [..] const Segment) fail
+private func decodeSegments!{BLOCK64: bool}(block: *Block, codingStyle: u8, bitPlanes: u32, segments: [..] const Segment) fail
 {
     block.coder.resetContexts()
-    var plane = planes
+    var plane = bitPlanes
     var pass  = 2_u32
     for segment in segments
     {

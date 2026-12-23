@@ -90,7 +90,7 @@ impl Launcher
         }
 
         .padding         = metrics.btnIcon_Padding
-        .toolTip         = .menuLens ? strings().lens_Commands : Format.toString("% (Ctrl Space)", strings().lens_Commands)
+        .setToolTip(strings().lens_Commands, Input.formatKeyShortcut(.Control, .Space))
         .preferredSize.x = Math.ceil(.itf.measureContent({}).x)
         .parent?.sendResizeEvent()
     }

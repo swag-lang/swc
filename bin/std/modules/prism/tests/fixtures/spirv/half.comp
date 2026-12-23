@@ -1,0 +1,63 @@
+#version 460
+#extension GL_EXT_shader_explicit_arithmetic_types : require
+// 16-bit floats: each operation on the bits of three operands, with every rounding visible.
+layout(local_size_x = 8) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uvec4 v[]; } inb;    // a, b, c and a 32-bit float.
+layout(std430, set = 0, binding = 1) buffer Out { uint r[]; } outb;
+const uint PerCase = 71u;
+uint at;
+void put(uint v) { outb.r[at++] = v; }
+void put(int v) { put(uint(v)); }
+void put(bool v) { put(v ? 1u : 0u); }
+void put(float16_t v) { put(uint(float16BitsToUint16(v))); }
+void put(float v) { put(floatBitsToUint(v)); }
+
+void main()
+{
+    at = gl_GlobalInvocationID.x * PerCase;
+    uvec4 raw = inb.v[gl_GlobalInvocationID.x];
+    float16_t a = uint16BitsToFloat16(uint16_t(raw.x)), b = uint16BitsToFloat16(uint16_t(raw.y));
+    float16_t c = uint16BitsToFloat16(uint16_t(raw.z));
+    float f = uintBitsToFloat(raw.w);
+
+    put(a + b); put(a - b); put(a * b); put(a / b); put(-a); put(fma(a, b, c)); put(sqrt(abs(a)));
+    put(a < b); put(a <= b); put(a > b); put(a >= b); put(a == b); put(a != b);
+    put(isnan(a)); put(isinf(a));
+    put(abs(a)); put(sign(a)); put(floor(a)); put(ceil(a)); put(trunc(a)); put(roundEven(a)); put(fract(a));
+    put(min(a, b)); put(max(a, b)); put(step(a, b));
+
+    // Conversions both ways.
+    put(float(a)); put(float16_t(f)); put(float16_t(int(raw.w))); put(float16_t(raw.w));
+    put(float16_t(int16_t(raw.w))); put(float16_t(uint8_t(raw.w)));
+    put(float16_t(int64_t(int(raw.w)) * 3L));
+    bool fits = abs(a) < 128.0hf;
+    float16_t s = fits ? a : 1.0hf;
+    put(int(s)); put(int(int8_t(s))); put(int(int16_t(s))); put(uint(abs(s))); put(unpack32(int64_t(s)).y);
+
+    // Packing, and vectors.
+    put(packFloat2x16(f16vec2(a, b))); f16vec2 u = unpackFloat2x16(raw.w); put(u.x); put(u.y);
+    put(packHalf2x16(vec2(f)));
+    f16vec3 v = f16vec3(a, b, c) * b; put(v.x); put(v.y); put(v.z);
+    f16vec4 w = f16vec4(v.zyx, 1.0hf); w[raw.x & 3u] += 1.0hf; put(w[raw.y & 3u]); put(w.w);
+
+    // Results with two parts.
+    float16_t whole; put(modf(s, whole)); put(whole);
+    int e; put(frexp(s, e)); put(e); put(ldexp(s, int(raw.x & 15u) - 8));
+
+    // Functions computed with 32 bits, then rounded once.
+    float x = float(s);
+    #define SAME(h, f32) put(float16BitsToUint16(h) == float16BitsToUint16(float16_t(f32)))
+    SAME(sin(s), sin(x)); SAME(exp2(s), exp2(x)); SAME(pow(abs(s), 0.5hf), pow(abs(x), 0.5)); SAME(log2(abs(s) + 1.0hf), log2(float(abs(s) + 1.0hf)));
+    SAME(atan(s, 2.0hf), atan(x, 2.0)); SAME(inversesqrt(abs(s) + 1.0hf), inversesqrt(float(abs(s) + 1.0hf)));
+    SAME(mix(s, 3.0hf, 0.25hf), mix(x, 3.0, 0.25)); SAME(smoothstep(-2.0hf, 2.0hf, s), smoothstep(-2.0, 2.0, x));
+    SAME(clamp(s, -1.0hf, 1.0hf), clamp(x, -1.0, 1.0)); SAME(length(f16vec2(s, 1.0hf)), length(vec2(x, 1.0)));
+
+    // Small whole numbers, whose products and sums are exact.
+    float16_t k = float16_t(gl_LocalInvocationIndex);
+    f16mat2x3 m = f16mat2x3(k, 1.0hf, 2.0hf, 3.0hf, k, 5.0hf);
+    f16vec3 p = m * f16vec2(2.0hf, 3.0hf); put(p.x); put(p.y); put(p.z);
+    put((f16vec3(1.0hf, 2.0hf, 3.0hf) * m).y); put((transpose(m) * m)[1][0]);
+    put(outerProduct(f16vec2(k, 2.0hf), f16vec2(4.0hf, 5.0hf))[1][0]);
+    put(determinant(f16mat2(k, 1.0hf, 2.0hf, 3.0hf))); put(inverse(f16mat2(2.0hf, 0.0hf, 0.0hf, 4.0hf))[1][1]);
+    put(dot(p, f16vec3(1.0hf, 2.0hf, 4.0hf))); put(cross(p, f16vec3(0.0hf, 0.0hf, 1.0hf)).x);
+}

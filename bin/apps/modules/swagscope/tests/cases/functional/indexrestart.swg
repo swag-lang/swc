@@ -17,7 +17,7 @@ using Core, Gui
     let path = Testing.tempFilePath("scope-index-restart-", ".tagbin")
     defer discard catch File.delete(path)
     var state = IndexRestartSession{bounds: {80, 90, 1080, 640}, query: "/report", page: 64,
-                                    command: ViewerCommands.Open, selection: "--path=report.md"}
+                                    command: ViewerCommands.Open, selection: "path: report.md"}
     expect state.save(workspace, path)
     let restored = expect IndexRestartSession.load(path)
     Swag.require(restored.active and restored.tab == 1 and restored.scenes.count == 2)
@@ -25,7 +25,7 @@ using Core, Gui
     Swag.require(restored.scenes[1].layout == .SideBySide and restored.scenes[1].views.count == 2)
     Swag.require(restored.scenes[1].views[0].path == second and restored.scenes[1].views[1].path == third)
     Swag.require(restored.bounds == state.bounds and restored.query == "/report")
-    Swag.require(restored.page == 64 and restored.selection == "--path=report.md")
+    Swag.require(restored.page == 64 and restored.selection == "path: report.md")
     Swag.require(indexRestartArgument(["swagscope", "--resume-ntfs=example"]) == "example")
 
     host.shutdown()

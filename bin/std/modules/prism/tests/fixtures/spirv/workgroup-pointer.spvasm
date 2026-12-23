@@ -1,0 +1,48 @@
+; Moves a pointer among the elements of workgroup memory by the push constant, and reads there.
+               OpCapability Shader
+               OpCapability VariablePointers
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %out %shared %push
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %block Block
+               OpMemberDecorate %block 0 Offset 0
+               OpDecorate %pushblock Block
+               OpMemberDecorate %pushblock 0 Offset 0
+               OpDecorate %out DescriptorSet 0
+               OpDecorate %out Binding 0
+       %void = OpTypeVoid
+       %proc = OpTypeFunction %void
+        %int = OpTypeInt 32 1
+       %uint = OpTypeInt 32 0
+         %c0 = OpConstant %int 0
+         %c1 = OpConstant %int 1
+         %c2 = OpConstant %int 2
+        %c10 = OpConstant %int 10
+        %c20 = OpConstant %int 20
+         %u4 = OpConstant %uint 4
+      %block = OpTypeStruct %int
+  %pushblock = OpTypeStruct %int
+     %table  = OpTypeArray %int %u4
+     %ptrblk = OpTypePointer StorageBuffer %block
+     %ptrint = OpTypePointer StorageBuffer %int
+     %ptrtab = OpTypePointer Workgroup %table
+     %ptrwrk = OpTypePointer Workgroup %int
+     %ptrpsh = OpTypePointer PushConstant %pushblock
+     %ptrpin = OpTypePointer PushConstant %int
+        %out = OpVariable %ptrblk StorageBuffer
+     %shared = OpVariable %ptrtab Workgroup
+       %push = OpVariable %ptrpsh PushConstant
+       %main = OpFunction %void None %proc
+      %entry = OpLabel
+         %kp = OpAccessChain %ptrpin %push %c0
+          %k = OpLoad %int %kp
+         %w1 = OpAccessChain %ptrwrk %shared %c1
+         %w2 = OpAccessChain %ptrwrk %shared %c2
+               OpStore %w1 %c10
+               OpStore %w2 %c20
+         %wk = OpPtrAccessChain %ptrwrk %w1 %k
+          %v = OpLoad %int %wk
+          %o = OpAccessChain %ptrint %out %c0
+               OpStore %o %v
+               OpReturn
+               OpFunctionEnd

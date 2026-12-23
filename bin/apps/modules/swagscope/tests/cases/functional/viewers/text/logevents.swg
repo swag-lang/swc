@@ -96,7 +96,7 @@ func cellText(list: *ListCtrl, row, column: u32)->String
     Swag.require(events.group == .Errors and events.rows.count == 2)
     Swag.require(cellText(events.list, 0, 2) == "failed" and cellText(events.list, 1, 1) == "FATAL")
     Swag.require(view.editor.selectedText() == "2024-05-01 10:00:01,000 WARN d\u00e9lai")
-    runCommand(window, "scope.text.log.show", "--severity=Warnings")
+    runCommand(window, "scope.text.log.show", "severity: Warnings")
     Swag.require(events.group == .Warnings and events.rows.count == 1 and events.list.selectedLineCount() == 1)
     runCommand(window, "scope.text.log.show")
     Swag.require(events.group == .All and events.rows.count == 6)
@@ -106,11 +106,11 @@ func cellText(list: *ListCtrl, row, column: u32)->String
     completeTextReads(ref host, view)
     Swag.require(events.list.focusIndex == 2 and events.list.isLineSelected(2))
 
-    let option = Format.toString("--offset=%", 3 + Utf8.indexOf(Source, "DEBUG"))
+    let option = Format.toString("offset: %", 3 + Utf8.indexOf(Source, "DEBUG"))
     runCommand(window, "scope.text.log.goToEvent", option)
     completeTextReads(ref host, view)
     Swag.require(view.editor.selectedText() == "DEBUG tail")
-    runCommand(window, "scope.text.log.goToEvent", "--offset=1")
+    runCommand(window, "scope.text.log.goToEvent", "offset: 1")
     Swag.require(view.editor.selectedText() == "DEBUG tail")
 
     // A changed file is reported instead of being read through stale positions.

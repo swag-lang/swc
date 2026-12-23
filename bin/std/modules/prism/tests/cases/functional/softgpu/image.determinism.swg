@@ -42,7 +42,7 @@ private impl Fnv
         }
     }
 
-    mtd addFloat(value: f32) => .add(bitsOf(value))
+    mtd addFloat(value: f32) => .add(bits(value))
 
     // Quantize sampled values to tolerate small rounding and FMA differences.
     mtd addSample(value: f32) => .add(cast(u32, cast(s32, Math.roundEven(value * 16))))

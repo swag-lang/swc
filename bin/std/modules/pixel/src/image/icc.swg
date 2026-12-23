@@ -22,13 +22,13 @@ internal struct Profile
     gamma:  [3] f32
 }
 
-private const XyzD50ToSrgb = Math.Matrix3x3{m: [
+internal const XyzD50ToSrgb = Math.Matrix3x3{m: [
     [3.13385618, -0.97876835, 0.07194526],
     [-1.61686665, 1.91614144, -0.22899141],
     [-0.49061463, 0.03345396, 1.40524272]]}
 
 #[Swag.Inline]
-private func readProfileWord(data: [*] const u8, offset: u64)->u32
+internal func readProfileWord(data: [*] const u8, offset: u64)->u32
 {
     return cast(u32, data[offset]) << 24 |
            cast(u32, data[offset + 1]) << 16 |

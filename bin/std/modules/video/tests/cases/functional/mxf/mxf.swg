@@ -1,0 +1,155 @@
+#global private
+
+using Core, Core.Errors, Audio
+
+func fixturePath(name: string)->String => videoFixturePath(Format.toString("%.mxf", name))
+
+// Checks that a tenth of a second of the sound at `first` is a 440 Hz tone.
+func requireToneAt(sound: *const SoundFile, first: u64)
+{
+    var samples: Array!{s16}
+    samples.resize(4800)
+    expect sound.decodePcm16(first, samples.toSlice())
+    var crossings = 0_u32
+    for index in 1_u64 until samples.count where samples[index - 1] < 0 and samples[index] >= 0
+    {
+        crossings += 1
+    }
+
+    Swag.require(crossings >= 43 and crossings <= 45)
+}
+
+// Operational pattern 1a: MPEG-2 pictures that are not shown in the order they are stored, and PCM.
+#test
+{
+    const Name = "ffmpeg-mxf-mpeg2"
+    var reader = expect Reader.open(fixturePath(Name))
+    let info   = reader.streamInfo()
+    Swag.require(info.codecName == "MPEG-2 Video" and info.width == 96 and info.height == 64)
+    Swag.require(info.frameRate.numerator() == 25 and info.frameRate.denominator() == 1)
+    for index in reader.frameCount()
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0001)
+    }
+
+    videoRequirePictures(ref reader, Name)
+
+    Swag.require(reader.trackCount() == 2 and reader.audioTrackCount() == 1)
+    Swag.require(reader.track(1)!.kind == .Sound and
+                 reader.track(1)!.isPlayable and
+                 reader.track(1)!.codecId == "PCM")
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Pcm16 and sound.sampleRateHz() == 48_000 and sound.numChannels() == 1)
+    Swag.require(sound.sampleFrameCount() == 19_200 and sound.timelineStartSeconds() == 0)
+    requireToneAt(sound, 0)
+    requireToneAt(sound, 14_000)
+
+    let silent = expect Reader.open(fixturePath(Name), pictureOnly: true)
+    Swag.require(silent.frameCount() == 10 and silent.audioTrackCount() == 0)
+}
+
+// ProRes pictures with 24-bit sound, and operational pattern Atom with DNxHR in one clip.
+#test
+{
+    var prores = expect Reader.open(fixturePath("ffmpeg-mxf-prores"))
+    Swag.require(prores.streamInfo().codecName == "Apple ProRes")
+    videoRequirePictures(ref prores, "ffmpeg-mxf-prores")
+    let sound = unwrap prores.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .Pcm24 and sound.sampleFrameCount() == 5760)
+    requireToneAt(sound, 960)
+
+    var atom = expect Reader.open(fixturePath("ffmpeg-mxf-opatom-dnxhr"))
+    Swag.require(atom.streamInfo().codecName == "Avid DNxHR" and atom.audioTrackCount() == 0)
+    Swag.require(Math.abs(atom.frameTimestamp(2) - 0.08) < 0.0001 and atom.frameAtTime(0.05) == 1)
+    videoRequirePictures(ref atom, "ffmpeg-mxf-opatom-dnxhr")
+}
+
+// H.264 fields of several slices each. The second field predicts from the first one, and the picture
+// still starts a decode.
+#test
+{
+    var reader   = expect Reader.open(fixturePath("ffmpeg-mxf-h264-field-slices"))
+    var original = expect Reader.open(videoFixturePath("fate-slice2-field-aurora4.h264"))
+    Swag.require(reader.frameCount() == 2 and reader.streamInfo().codecName == "H.264 / AVC")
+
+    // The stream stores fifteen pictures between these two.
+    for index in 2_u64
+    {
+        var expected, picture: PlanarFrame
+        expect reader.decodeFramePlanesInto(ref picture, index)
+        expect original.decodeFramePlanesInto(ref expected, index * 16)
+        Swag.require(Slice.equals(picture.luma.toSlice(), expected.luma.toSlice()))
+        Swag.require(Slice.equals(picture.chromaB.toSlice(), expected.chromaB.toSlice()))
+        Swag.require(Slice.equals(picture.chromaR.toSlice(), expected.chromaR.toSlice()))
+    }
+}
+
+// A file that lost its end, and with it its footer, keeps the pictures before. A lost picture costs
+// itself and what predicts from it.
+#test
+{
+    const Name = "ffmpeg-mxf-prores"
+    let bytes = expect File.readAllBytes(fixturePath(Name))
+    var whole = expect Reader.openMemory("clip.mxf", bytes.toSlice())
+    var expected, picture: PlanarFrame
+    expect whole.decodeFramePlanesInto(ref expected, 0)
+
+    var last = 0_u64
+    for index in bytes.count - 4 where Utf8.startsWith(bytes.toSlice()[index to], "icpf")
+    {
+        last = index
+    }
+
+    var cut = expect Reader.openMemory("clip.mxf", bytes.toSlice()[until last + 100])
+    Swag.require(cut.frameCount() == 2)
+    expect cut.decodeFramePlanesInto(ref picture, 0)
+    Swag.require(Slice.equals(picture.luma.toSlice(), expected.luma.toSlice()))
+}
+
+// Essence that has no decoder is named.
+#test
+{
+    var bytes = expect File.readAllBytes(fixturePath("ffmpeg-mxf-prores"))
+    for index in bytes.count - 4 where Utf8.startsWith(bytes.toSlice()[index to], "icpf")
+    {
+        bytes[index] = 'x'
+    }
+
+    var rejected: Swag.Error
+    discard catch Reader.openMemory("clip.mxf", bytes.toSlice()) into rejected
+    Swag.require(rejected.value() != null)
+    let message = String.from(Core.Errors.message(rejected.value()))
+    Swag.require(Utf8.startsWith(message.toSlice(), "video decoder does not support the '"))
+    Swag.require(Utf8.endsWith(message.toSlice(), "' pictures of this MXF file"))
+}
+
+// No damage makes the reader leave its buffers.
+#test
+{
+    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices"]
+    {
+        let bytes = expect File.readAllBytes(fixturePath(name))
+        var random: Random.Generator!{Random.MersenneTwister64}
+        random.seedU64(47)
+        for turn in 60_u64
+        {
+            var damaged: Array!{u8}
+            damaged.add(bytes.toSlice()[until turn % 5 ? bytes.count : random.nextU64() % bytes.count + 1])
+            for 1 + turn % 16
+            {
+                // The header metadata takes the first eight kilobytes, and only a part of the file.
+                let range = turn & 1 ? Math.min(damaged.count, 8192) : damaged.count
+                damaged[random.nextU64() % range] = cast(u8, random.nextU64() & 255)
+            }
+
+            var rejected: Swag.Error
+            var reader = catch Reader.openMemory("clip.mxf", damaged.toSlice()) into rejected orelse {}
+            if rejected.isEmpty()
+            {
+                var picture: PlanarFrame
+                catch reader.decodeFramePlanesInto(ref picture, 0)
+                catch reader.decodeFramePlanesInto(ref picture, reader.frameCount() / 2)
+            }
+        }
+    }
+}

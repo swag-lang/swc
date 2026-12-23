@@ -1,0 +1,25 @@
+#version 450
+
+// Everything here depends on the initial state of an invocation: see spirv.lanestart.swg.
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { int at; uint value; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uint sum; uint counted; uint table; uint far; } outb;
+
+uint counter = 7u;
+
+void main()
+{
+    // Never set, except at `at`.
+    uint cells[8];
+    cells[inb.at] = inb.value;
+    uint sum = 0u;
+    for (int i = 0; i < 8; i++)
+        sum += cells[i];
+
+    const uint primes[4] = uint[4](2u, 3u, 5u, 7u);
+    counter += inb.value;
+    outb.sum     = sum;
+    outb.counted = counter;
+    outb.table   = primes[inb.value & 3u];
+    outb.far     = cells[inb.at];
+}

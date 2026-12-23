@@ -160,3 +160,72 @@ func imageFiles()->ImageFiles
     Swag.require(scene.imageFiles[0].size == bytes.count and scene.images[0].width == 0)
     Swag.require(decodeFailure(json, {maxInputBytes: json.count}, files.directory) == Format.toString("glTF input exceeds the limit of % bytes", json.count))
 }
+
+// A specular-glossiness material is a surface without metalness that keeps its reflectance, and its
+// glossiness becomes a roughness image, one per factor, even when image files are left undecoded.
+#test
+{
+    var files = imageFiles()
+    var gloss = Pixel.Image.create(2, 1, .RGBA8)
+    let texels: [8] u8 = [200, 100, 50, 255, 200, 100, 50, 51]
+    Memory.copy(gloss.pixels.storage(), texels.buffer, texels.count)
+    files.write("gloss.png", (expect gloss.encodeToBytes("gloss.png")).toSlice())
+    files.write("color.png", (expect patternImage(4, 4, 1).encodeToBytes("color.png")).toSlice())
+
+    let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_materials_pbrSpecularGlossiness"],
+"extensionsRequired": ["KHR_materials_pbrSpecularGlossiness"],
+"images": [{"uri": "color.png"}, {"uri": "gloss.png"}],
+"samplers": [{"wrapS": 33071}],
+"textures": [{"source": 0}, {"source": 1, "sampler": 0}],
+"materials": [
+ {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 1], "baseColorTexture": {"index": 1}},
+  "extensions": {"KHR_materials_pbrSpecularGlossiness": {
+   "diffuseFactor": [0.5, 0.25, 1, 0.75], "diffuseTexture": {"index": 0, "texCoord": 1},
+   "specularFactor": [1, 0.5, 0], "specularGlossinessTexture": {"index": 1, "texCoord": 2}}}},
+ {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"specularFactor": [0.04, 0.04, 0.04], "glossinessFactor": 0.25}}},
+ {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.5, "specularGlossinessTexture": {"index": 1}}}},
+ {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.5, "specularGlossinessTexture": {"index": 1}}}},
+ {"extensions": {"KHR_materials_pbrSpecularGlossiness": {}}}]}"""
+    for isDeferred in [false, true]
+    {
+        let scene = expect Scene.decode(json, "", files.directory, {deferImageFiles: isDeferred})
+        Swag.require(scene.ignoredExtensions.isEmpty())
+
+        let first = ref scene.materials[0]
+        Swag.require(first.metallic == 0 and
+                     first.roughness == 1 and
+                     first.baseColor == Vector4{0.5, 0.25, 1, 0.75})
+        Swag.require(first.specular.color.isEqualEpsilon({25, 12.5, 0}, 1e-3))
+        Swag.require(first.texture(.BaseColor).texture == 0 and first.texture(.BaseColor).texCoord == 1)
+        Swag.require(first.texture(.SpecularColor).texture == 1 and first.texture(.MetallicRoughness).texCoord == 2)
+
+        // Without an image, the factors alone give a plain dielectric.
+        let plain = ref scene.materials[1]
+        Swag.require(plain.roughness == 0.75 and
+                     plain.specular.color.isEqualEpsilon({1, 1, 1}, 1e-5) and
+                     plain.textureMask() == 0)
+        Swag.require(scene.materials[4].roughness == 0 and scene.materials[4].baseColor == Vector4{1, 1, 1, 1})
+
+        // The images made from the glossiness follow those of the document.
+        Swag.require(scene.images.count == 4 and scene.textures.count == 4 and scene.compressedImages.count == 4)
+        Swag.require(scene.images[0].isValid() != isDeferred and scene.images[1].isValid())
+        Swag.require(not isDeferred or scene.imageFiles.count == 4)
+
+        func roughnessAt(scene: *const Scene, material: u64, column: s32)->u8
+        {
+            let texture = ref scene.textures[scene.materials[material].texture(.MetallicRoughness).texture]
+            Swag.require(texture.sampler == 0)
+            return scene.images[texture.image].pixelColor(column, 0).g
+        }
+
+        Swag.require(roughnessAt(ref scene, 0, 0) == 0 and roughnessAt(ref scene, 0, 1) == 204)
+        Swag.require(roughnessAt(ref scene, 2, 0) == 128 and roughnessAt(ref scene, 2, 1) == 230)
+        Swag.require(scene.materials[2].texture(.MetallicRoughness).texture == scene.materials[3].texture(.MetallicRoughness).texture)
+    }
+
+    // The images made count against a limit of their own, since a small file can ask for many.
+    const Many = #raw """{"asset": {"version": "2.0"}, "images": [{"uri": "gloss.png"}], "textures": [{"source": 0}], "materials": [
+ {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.1, "specularGlossinessTexture": {"index": 0}}}},
+ {"extensions": {"KHR_materials_pbrSpecularGlossiness": {"glossinessFactor": 0.2, "specularGlossinessTexture": {"index": 0}}}}]}"""
+    requireError(try Scene.decode(Many, "", files.directory, {maxImageBytes: 8}), Errors.OverflowError)
+}

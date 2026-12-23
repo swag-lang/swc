@@ -64,6 +64,8 @@ impl Panel
             .produceFrom   = index
             .generation    += 1
             .hasFailure    = false
+            .awaitsIndex   = false
+            .provisional   = {}
             .awaitingFrame = true
             .anchorPending = true
         }
@@ -101,20 +103,81 @@ impl Panel
         .decodeWake.signal()
     }
 
+    // Decodes the planes of frame `index` into `target`.
+    //
+    // A jump past the indexed part of a long recording shows its picture at once, under a provisional
+    // position. Every other picture is reached by its rank.
+    private mtd decodePlanes(target: *PlanarFrame, position: *FramePosition, index: u64, isJump: bool) fail
+    {
+        if isJump and not .video.frameCount()
+        {
+            let interval = .video.frameTimestamp(index + 1) - .video.frameTimestamp(index)
+            deref position = try .video.decodeFramePlanesNear(target, .video.frameTimestamp(index) + interval * 0.25)
+            if position.isProvisional or position.index == index
+            {
+                return
+            }
+        }
+
+        try .video.decodeFramePlanesInto(target, index)
+    }
+
+    // Goes on from the provisional picture on screen as soon as the index gives it a rank. Reports
+    // whether it still has none.
+    private mtd awaitsRank()->bool
+    {
+        if not .provisional.isProvisional or .awaitingFrame
+        {
+            return false
+        }
+
+        var failure: Swag.Error
+        let position = catch .video.resolvePosition(.provisional) into failure orelse {}
+        if position.isProvisional
+        {
+            return true
+        }
+
+        if not failure.isEmpty()
+        {
+            // The film cannot be read that far. Its picture stays, and playback ends there.
+            .provisional = {}
+            .playing     = false
+            .clock.reset()
+            .refreshTransport()
+            .services.failed(me, Viewer.failureText(failure.value()))
+            return true
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref .queueLock)
+            .provisional = {}
+            .awaitsIndex = false
+        }
+
+        .seekFrame(position.index)
+        .decodeWake.signal()
+        return false
+    }
+
     // Decodes one picture into a slot, propagating any failure to the producer.
     //
     // A codec that reconstructs planes hands them over as they are; one that does not produces the
     // packed picture itself. Only the queue knows which of the two a slot holds.
-    private mtd decodeIntoSlot(slot: u32, index: u64, viewport: Math.Point) fail
+    private mtd decodeIntoSlot(slot: u32, index: u64, isJump: bool, viewport: Math.Point) fail
     {
+        let position = ref .slots[cast(u64, slot)].position
+        deref position = {}
         let sourceWidth  = .video.width()
         let sourceHeight = .video.height()
         let fit          = viewport.x > 0 and viewport.y > 0 ?
                            Math.min(viewport.x / cast(f32, sourceWidth), viewport.y / cast(f32, sourceHeight), 1) : 1
         if .planar and fit < 1
         {
-            try .video.decodeFramePlanesInto(ref .sceneScratch, index)
+            try .decodePlanes(ref .sceneScratch, position, index, isJump)
             let source = .sceneScratch.view()
+            .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, source.width, source.height)
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
             let height = Math.max(1, cast(s32, Math.round(cast(f32, source.height) * fit)))
             let target = ref .slots[cast(u64, slot)].planes
@@ -143,18 +206,52 @@ impl Panel
 
         if .planar
         {
-            try .video.decodeFramePlanesInto(ref .slots[cast(u64, slot)].planes, index)
+            with ref .slots[cast(u64, slot)]
+            {
+                try me.decodePlanes(ref .planes, position, index, isJump)
+                .shown = shownPictureSize(ref me.video, .planes.width, .planes.height)
+            }
+
             return
         }
 
         let image = ref .slots[cast(u64, slot)].image
         try .video.decodeFrameInto(image, index)
+        .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, image.width, image.height)
         if fit < 1
         {
             image.resize(Math.max(1, cast(s32, Math.round(cast(f32, image.width) * fit))),
                          Math.max(1, cast(s32, Math.round(cast(f32, image.height) * fit))),
                          .Bilinear)
         }
+    }
+
+    // Moves the producer past the damaged pictures at `index`, under `queueLock`. The previous
+    // picture stays on screen for their time, and the sound goes on.
+    //
+    // Returns false when the error has to be shown: it is not about a picture, or nothing is left
+    // to go on with, or the film does not decode at all.
+    private mtd passDamage(index: u64)->bool
+    {
+        let range = .video.missingFramesAt(index)
+        let count = .video.frameCount()
+        .damagedRuns += 1
+        if range.isEmpty() or
+           (count and range.end >= count) or
+           (not .hasDecoded and .damagedRuns > MaxDamagedStart)
+        {
+            return false
+        }
+
+        // A paused viewer waits for the picture it asked for, and takes the next one instead.
+        if .produceFrom == index
+        {
+            .produceFrom = range.end
+        }
+
+        .damaged    = range
+        .nextDecode = range.end
+        return true
     }
 
     // Decodes one queued picture, and reports whether the producer can immediately do more.
@@ -164,10 +261,11 @@ impl Panel
         var index      = 0_u64
         var generation = 0_u32
         var viewport: Math.Point
+        var isJump:   bool
         scope
         {
             Sync.scopedLock(ref .queueLock)
-            if .hasFailure or .freeSlots.isEmpty()
+            if .hasFailure or .awaitsIndex or .freeSlots.isEmpty()
             {
                 return false
             }
@@ -188,12 +286,13 @@ impl Panel
             index       = .nextDecode
             generation  = .generation
             viewport    = .sceneViewport
+            isJump      = index == .produceFrom
             .nextDecode += 1
             .inFlight   += 1
         }
 
         var decodeErrorOutcome: Swag.Error
-        catch .decodeIntoSlot(slot, index, viewport) into decodeErrorOutcome
+        catch .decodeIntoSlot(slot, index, isJump, viewport) into decodeErrorOutcome
         let decodeError = decodeErrorOutcome.value()
 
         Sync.scopedLock(ref .queueLock)
@@ -206,13 +305,21 @@ impl Panel
 
         if decodeError != null
         {
+            .freeSlots.add(slot)
+            if .passDamage(index)
+            {
+                return true
+            }
+
             .failureText = Viewer.failureText(decodeError)
             .hasFailure  = true
-            .freeSlots.add(slot)
             return false
         }
 
+        .hasDecoded  = true
+        .damagedRuns = 0
         .slots[cast(u64, slot)].index = index
+        .awaitsIndex = .slots[cast(u64, slot)].position.isProvisional
         .ready.add(slot)
         return true
     }
@@ -281,6 +388,7 @@ impl Panel
         .frameIndex    = .slots[cast(u64, chosen)].index
         .hasFrame      = true
         .awaitingFrame = false
+        .provisional   = .slots[cast(u64, chosen)].position
         catch .finishMetadata() as e
         {
             .services.failed(me, Viewer.failureText(e))
@@ -309,13 +417,15 @@ impl Panel
             if .playing
             {
                 .elapsed = .frameSeconds(.frameIndex)
-                if not .voice
+                if not .voice and not .provisional.isProvisional
                 {
                     .clock.restart()
                 }
             }
         }
 
+        let shown = .slots[cast(u64, chosen)].shown
+        .imageView.setDisplaySize(shown.width, shown.height)
         if .planar
         {
             let picture = .slots[cast(u64, chosen)].planes.view()
@@ -355,7 +465,7 @@ impl Panel
 
         // A transport seek holds the audio clock until its target picture is on screen. This
         // avoids showing the previous picture while sound has already jumped to the new time.
-        if .resumeAudioAfterSeek
+        if .resumeAudioAfterSeek and not .provisional.isProvisional
         {
             .resumeAudio()
         }
@@ -474,7 +584,22 @@ impl Panel
                 return true
             }
 
-            .seekFrame(.frameIndex - 1)
+            var target = .frameIndex - 1
+            scope
+            {
+                Sync.scopedLock(ref .queueLock)
+                if .damaged.first <= target and target < .damaged.end
+                {
+                    if not .damaged.first
+                    {
+                        return true
+                    }
+
+                    target = .damaged.first - 1
+                }
+            }
+
+            .seekFrame(target)
         }
 
         return true
@@ -718,6 +843,11 @@ impl Panel
             return
         }
 
+        if .awaitsRank()
+        {
+            return
+        }
+
         // Compile-time execution has no executor thread. Produce only the bounded
         // run-ahead queue here, then let the next timer tick continue after publication.
         if Swag.jit()
@@ -822,6 +952,12 @@ impl Panel
                 let catchUp = .sceneSeconds >= 0 or
                               (.voice != null and .currentSeconds() - .frameSeconds(head) > AudioCatchUpSeconds * .playbackRate)
                 discard .publishHead(clock, catchUp and not .anchorPending)
+            }
+            // The silent clock was parked for a picture that is damaged. The next one has its turn
+            // when its time comes.
+            else if not synchronized and not .clock.isRunning()
+            {
+                .clock.restart()
             }
 
             return

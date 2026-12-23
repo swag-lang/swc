@@ -442,7 +442,7 @@ impl Application
     internal mtd specialDirectoryIcon(what: Env.SpecialDirectory, small = true)->Icon
     {
         var val  = what
-        let name = Reflection.enumName(Env.SpecialDirectory, ref val).toString()
+        let name = Reflection.enumName(Env.SpecialDirectory, ref val)
 
         if small
         {

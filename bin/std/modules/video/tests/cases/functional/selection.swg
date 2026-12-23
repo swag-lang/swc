@@ -25,13 +25,28 @@ func requireFormat(name, stated, extension: string)
         {name: "ffmpeg-h264-opus.mkv",       extension: ".mkv"},
         {name: "ffmpeg-mjpeg-420.avi",       extension: ".avi"},
         {name: "ffmpeg-mpeg2-ac3.vob",       extension: ".vob"},
-        {name: "ffmpeg-ts-mpeg2-ac3.ts",     extension: ".ts"}]
+        {name: "ffmpeg-ts-mpeg2-ac3.ts",     extension: ".ts"},
+        {name: "ffmpeg-flv-hevc-mp3.flv",    extension: ".flv"},
+        {name: "ffmpeg-mxf-prores.mxf",      extension: ".mxf"}]
     for fixture in Fixtures
     {
         for stated in ["clip", "clip.download", "clip.mp4", "clip.mkv", "clip.avi", "clip.h264", "clip.mjpeg"]
         {
             requireFormat(fixture.name, stated, fixture.extension)
         }
+    }
+}
+
+// A container without a decoder is named.
+#test
+{
+    for sample in [{name: "Ogg", bytes: "OggS"}, {name: "RealMedia", bytes: ".RMF"}, {name: "NUT", bytes: "nut/multimedia container"}]
+    {
+        var rejected: Swag.Error
+        discard catch Reader.openMemory("clip", sample.bytes) into rejected
+        Swag.require(rejected.value() != null)
+        let message = Format.toString("video reader does not support the '%' container", sample.name)
+        Swag.require(Core.Errors.message(rejected.value()) == message.toString())
     }
 }
 

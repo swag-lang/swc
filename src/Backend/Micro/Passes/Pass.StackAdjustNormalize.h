@@ -12,15 +12,20 @@ public:
     {
         MicroInstrRef instRef;
         uint64_t      depth = 0;
+
+        // Bytes at the stack pointer that belong to the outgoing area of a call which takes
+        // the function-wide frame. They move to the bottom of that frame with the call.
+        uint64_t callFrameSize = 0;
     };
 
     // A call below the frame depth can still take the function-wide frame when its
-    // own reservation is only shadow space and alignment padding: the callee then
-    // reads nothing at its entry stack pointer, and the move keeps the alignment.
+    // outgoing area moves with it: either the area holds only shadow space and alignment
+    // padding, or every access to it sits in the straight line that reserves and
+    // releases it.
     struct CallDepth
     {
-        uint64_t depth            = 0;
-        bool     paddingOnlyFrame = false;
+        uint64_t depth   = 0;
+        bool     movable = false;
     };
 
     struct AnalyzeResult

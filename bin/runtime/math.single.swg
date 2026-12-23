@@ -14,6 +14,9 @@ namespace __Math
     func single(value: f64)->f32 => cast(f32, value)
 
     #[Swag.Inline]
+    func withSign32(value: f32, sign: u32)->f32 => value * toFloat32(0x3F80_0000 | sign)
+
+    #[Swag.Inline]
     func invalid32()->f32 => toFloat32(0x7FC0_0000)
 
     // Removes the closest multiple of pi / 128 from a number below 2^28.
@@ -98,6 +101,29 @@ namespace __Math
         return fma(square, fma(square, fma(LogF2, r, LogF1), fma(LogF0, r, -0.5)), base + r)
     }
 
+    // log2(x) with the same steps. The factor is in the coefficients: a last product would delay the result.
+    #[Swag.Inline]
+    func log2Single(bits: u32)->f64
+    {
+        let offset   = bits - #wrap 0x3F34_AAA8
+        let interval = cast(u64, (offset >> 16) & 127) * 2
+        let reduced  = cast(f64, toFloat32(bits - #wrap (offset & 0xFF80_0000)))
+        let r        = fma(reduced, Log2Table[interval], -1)
+        let base     = cast(f64, cast #bit (s32, offset) >> 23) + Log2Table[interval + 1]
+        let tail     = fma(LogF2 * InvLn2, r, LogF1 * InvLn2)
+        let square   = r * r
+        return fma(square, fma(square, tail, fma(LogF0 * InvLn2, r, -0.5 * InvLn2)), fma(r, InvLn2, base))
+    }
+
+    // ln(x) with the same steps, for a positive normal 'f64'.
+    #[Swag.Inline]
+    func logDouble(x: f64)->f64
+    {
+        let part   = reduceLog(toBits(x))
+        let square = part.r * part.r
+        return fma(square, fma(square, fma(LogF2, part.r, LogF1), fma(LogF0, part.r, -0.5)), part.high + part.low + part.r)
+    }
+
     // What a logarithm returns for a number that is not positive and finite.
     func logSpecial32(x: f32)->f32
     {
@@ -121,7 +147,7 @@ namespace __Math
         let r       = fma(x, ExpInvStep, Rounder - shifted)
         let index   = toBits(shifted)
         let scale   = toFloat(ExpTable[2 * (index & 127) + 1] + #wrap (index << 45))
-        return fma(scale * r, fma(fma(ExpF2, r, ExpF1), r, ExpF0), scale)
+        return scale * fma(fma(ExpF2, r, ExpF1), r * r, fma(ExpF0, r, 1))
     }
 
     // 2^x, for a result in the range of an 'f64'. The steps of 'expSingle' have an exact first product here: the
@@ -133,7 +159,7 @@ namespace __Math
         let r       = x - (shifted - Rounder / 128)
         let index   = toBits(shifted)
         let scale   = toFloat(ExpTable[2 * (index & 127) + 1] + #wrap (index << 45))
-        return fma(scale * r, fma(fma(ExpF2 * 128 * 128 * 128, r, ExpF1 * 128 * 128), r, ExpF0 * 128), scale)
+        return scale * fma(fma(ExpF2 * 128 * 128 * 128, r, ExpF1 * 128 * 128), r * r, fma(ExpF0 * 128, r, 1))
     }
 
     // exp(x) and exp(-x), for a positive number: a larger one than 200 counts as 200.
@@ -235,7 +261,7 @@ func asin(x: f32)->f32
     let square = (1 - cast(f64, toFloat32(size))) * 0.5
     let root   = Swag.sqrt(square)
     let result = single(HalfPi1 - 2 * fma(root * square, asinCubic32(square), root))
-    return toFloat32(toBits32(result) | (bits & SignBit32))
+    return withSign32(result, bits & SignBit32)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -293,7 +319,7 @@ func atan(x: f32)->f32
         result = HalfPi1 + atanSmall32(-1 / value)
     }
 
-    return toFloat32(toBits32(single(result)) | (bits & SignBit32))
+    return withSign32(single(result), bits & SignBit32)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -340,7 +366,7 @@ func atan2(y, x: f32)->f32
     }
 
     let result = single(left ? 2 * HalfPi1 - angle : angle)
-    return toFloat32(toBits32(result) | sign)
+    return withSign32(result, sign)
 }
 
 // LOGARITHMS
@@ -380,7 +406,7 @@ func log2(x: f32)->f32
         bits = normalizeBits32(bits)
     }
 
-    return single(logSingle(bits) * InvLn2)
+    return single(log2Single(bits))
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -462,13 +488,14 @@ func pow(x, y: f32)->f32
         base = size < Normal32 ? normalizeBits32(size) : size
     }
 
-    let exponent = (cast(f64, y) * InvLn2) * logSingle(base)
+    let exponent = cast(f64, y) * log2Single(base)
     if Swag.abs(exponent) >= 200
     {
         return toFloat32((exponent > 0 ? Infinity32 : 0_u32) | sign)
     }
 
-    return toFloat32(toBits32(single(exp2Single(exponent))) | sign)
+    let result = single(exp2Single(exponent))
+    return sign ? -result : result
 }
 
 // HYPERBOLIC FUNCTIONS
@@ -495,7 +522,7 @@ func sinh(x: f32)->f32
     }
 
     let both = expBoth32(size)
-    return toFloat32(toBits32(single(0.5 * (both.high - both.low))) | (bits & SignBit32))
+    return withSign32(single(0.5 * (both.high - both.low)), bits & SignBit32)
 }
 
 #[Swag.ConstExpr, Swag.NoInline]
@@ -535,5 +562,5 @@ func tanh(x: f32)->f32
     }
 
     let growth = expSingle(2 * Swag.min(cast(f64, toFloat32(size)), 20))
-    return toFloat32(toBits32(single((growth - 1) / (growth + 1))) | (bits & SignBit32))
+    return withSign32(single((growth - 1) / (growth + 1)), bits & SignBit32)
 }

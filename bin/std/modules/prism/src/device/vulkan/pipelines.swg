@@ -13,6 +13,7 @@ private const ProbeStageCount = 3_u32
 // Mark the assembled sampler non-uniform as well as its indices. SPIR-V requires the decoration
 // on the sampled image consumed by the sampling instruction, including when both inputs vary.
 const VulkanPrelude = """
+                      #extension GL_EXT_demote_to_helper_invocation : require
                       #extension GL_EXT_nonuniform_qualifier : require
                       #extension GL_EXT_samplerless_texture_functions : require
                       #define PRISM_VULKAN 1

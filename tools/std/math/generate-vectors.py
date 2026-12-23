@@ -55,7 +55,7 @@ def rounded(value, size):
 
 FUNCTIONS = {
     'sin': m.sin, 'cos': m.cos, 'tan': m.tan, 'sinh': m.sinh, 'cosh': m.cosh, 'tanh': m.tanh,
-    'asin': m.asin, 'acos': m.acos, 'atan': m.atan,
+    'asin': m.asin, 'acos': m.acos, 'atan': m.atan, 'asinh': m.asinh, 'acosh': m.acosh, 'atanh': m.atanh,
     'log': m.log, 'log2': lambda x: m.log(x) / m.log(2), 'log10': lambda x: m.log(x) / m.log(10),
     'exp': m.exp, 'exp2': lambda x: mpf(2) ** x, 'pow': lambda x, y: x ** y, 'atan2': m.atan2,
 }
@@ -90,6 +90,14 @@ def arguments(name, size, source):
     elif name in ('asin', 'acos'):
         found = list(neighbours([0.5, 2 ** -27, 2 ** -12], size)) + [1.0, -1.0, number(bits(1.0, size) - 1, size)]
         found += between(-1, 1, 40) + between(0.99, 1, 8) + powers(first, -1, 8)
+    elif name == 'asinh':
+        found = list(neighbours([0.25, 1, 2 ** -27, 2 ** 28], size)) + between(-10, 10, 30) + powers(first, last, 24)
+    elif name == 'acosh':
+        found = list(neighbours([1.25, 2, 2 ** 28], size)) + [number(bits(1.0, size) + i, size) for i in (0, 1, 2, 5)]
+        found += between(1, 1.01, 12) + between(1, 10, 24) + powers(3, last, 16)
+    elif name == 'atanh':
+        found = list(neighbours([0.25, 0.5, 2 ** -27], size)) + [number(bits(1.0, size) - 1, size), number(bits(-1.0, size) - 1, size)]
+        found += between(-1, 1, 40) + between(0.99, 1, 8) + powers(first, -3, 8)
     elif name == 'atan':
         found = list(neighbours([0.0625, 1, 16, 2 ** -27, 2 ** 60], size)) + between(-10, 10, 30) + powers(first, last, 24)
     elif name in ('log', 'log2', 'log10'):

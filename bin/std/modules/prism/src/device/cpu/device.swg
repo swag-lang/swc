@@ -32,11 +32,22 @@ struct CpuDeviceOptions
         sharedShaders:  string = ""       // Shared tier of cooked shaders, read and written; empty for none.
         compileShaders: bool   = true     // Whether a shader that no tier holds is compiled with shaderc, when the library is installed.
 
+        // Whether [[Prism.IDevice.submit]] fails with a [[Prism.ShaderFaultError]] when a shader it
+        // ran did something undefined, which gives a result here and may give another on a GPU:
+        // see [[Prism.SoftGpu.Spirv.FaultKind]]. Shaders run several times slower.
+        checkShaders: bool = false
+
         // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
         heapSize: u64 = 4 * 1024 * 1024 * 1024_u64
     }
+}
+
+// A shader that a [[Prism.CpuDevice]] ran did something undefined.
+struct ShaderFaultError
+{
+    public using base: Swag.BaseError     // Error state; the message holds the pipeline and one line for each fault.
 }
 
 // Counters a [[Prism.CpuDevice]] keeps for tests and diagnostics.
@@ -297,6 +308,7 @@ struct CpuDevice
         shaderFeatures: String          // Device features in every shader key.
         threads:        bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
         prelude:        String          // Version line and prelude inserted in every stage.
+        checkShaders:   bool            // Whether the modules of the pipelines report what is undefined.
     }
 }
 
@@ -310,15 +322,16 @@ impl CpuDevice
     {
         let result = Memory.new!{CpuDevice}()
         defer #fail CpuDevice.close(result)
-        result.heapSize = options.heapSize
+        result.heapSize     = options.heapSize
+        result.checkShaders = options.checkShaders
         try result.createCaches(options)
         try result.createDefaults()
         result.describe()
         return result
     }
 
-    // Creates a CPU device with the default options, as the tests of the repository open it.
-    func openTest()->*CpuDevice fail => try CpuDevice.open({})
+    // Creates a CPU device that checks its shaders, as the tests of the repository open it.
+    func openTest()->*CpuDevice fail => try CpuDevice.open({checkShaders: true})
 
     // Releases a device and every resource it owns.
     func close(device: *CpuDevice)

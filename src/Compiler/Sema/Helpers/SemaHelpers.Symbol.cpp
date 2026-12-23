@@ -1282,8 +1282,9 @@ namespace
             return Result::Continue;
 
         MatchContext lookUpCxt;
-        lookUpCxt.codeRef       = SourceCodeRef{node.srcViewRef(), tokNameRef};
-        lookUpCxt.noWaitOnEmpty = true;
+        lookUpCxt.codeRef              = SourceCodeRef{node.srcViewRef(), tokNameRef};
+        lookUpCxt.noWaitOnEmpty        = true;
+        lookUpCxt.keepOutrankedSymbols = true;
         SWC_RESULT(Match::match(sema, lookUpCxt, idRef));
 
         SmallVector<const Symbol*> callableSymbols;

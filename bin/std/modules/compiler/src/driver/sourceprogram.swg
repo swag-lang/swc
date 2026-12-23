@@ -20,10 +20,9 @@ struct SourceProgram
     name:     String     // Name of the files to write, without extension
     artifact: Artifact = .Executable     // Kind of file that `build` writes
 
-    space:       String                     // Namespace that holds the declarations, or nothing
-    guards:      Swag.SafetyWhat            // Checks to make besides those of the configuration
-    isUnguarded: bool                       // The checks of the configuration are left out
-    imports:     Array!{ImportedModule}     // Modules that the sources need, each one after those that it needs itself
+    space:   String     // Namespace that holds the declarations, or nothing
+    config:  maybe *const Swag.Build.Config     // What the setup of the module chose, or null for sources without one
+    imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
 
     passed: u32     // Number of tests that passed
 
@@ -213,17 +212,17 @@ impl SourceProgram
         return count
     }
 
-    // Returns the checks of the program: those of the configuration, changed by the setup of the module.
+    // Returns the checks of the program, which the setup of the module chose from those of the configuration.
     private mtd const safety(isTest: bool)->SafetyOptions
     {
-        let isChecked = .options.configuration != .Release and not .isUnguarded
+        let guards = .config ? .config.safetyGuards : guardsOf(.options.configuration)
         return {
-            overflow: isChecked or .guards & .Overflow,
-            bounds: isChecked or .guards & .BoundCheck,
-            math: isChecked or .guards & .Math,
-            nullness: isChecked or .guards & .Expect,
-            asserts: isChecked or isTest or .guards & .Assert,
-            cases: isChecked or .guards & .Switch}
+            overflow: guards.has(.Overflow),
+            bounds: guards.has(.BoundCheck),
+            math: guards.has(.Math),
+            nullness: guards.has(.Expect),
+            asserts: isTest or guards.has(.Assert),
+            cases: guards.has(.Switch)}
     }
 
     private mtd lower()
@@ -333,6 +332,8 @@ impl SourceProgram
             testTags: .options.testTags.toSlice(),
             needsStart: .options.command == .Test,
             testFiles: .options.testFiles.toSlice(),
+            tags: .options.tags.toSlice(),
+            config: .config,
             modules: .modules.toSlice(),
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
@@ -461,7 +462,7 @@ impl SourceProgram
 
         optimizeModule(ref .lowered.module, levelOf(.options.configuration), .options.workers)
         var runner: ProgramRunner
-        let reason = runner.load(ref .lowered.module, engine, ref .printed)
+        let reason = runner.load(ref .lowered.module, engine, ref .printed, .config != null and .config.backend.math.fma)
         if reason.length
         {
             .writer.error("cmd_err_program_not_loaded", reason)
@@ -546,19 +547,7 @@ impl SourceProgram
             return true
         }
 
-        let id    = stop.id.name()
-        let place = placeOfStop(.sources.toSlice(), ref stop)
-        if not place.source
-        {
-            .writer.error(id, stop.message)
-            return false
-        }
-
-        var text: String
-        let file = cast #unconst (*SourceFile, place.source.file)
-        appendError(ref text, .options.directory, file, place.start, place.length, id, stop.message)
-        .writer.errorCount += 1
-        .writer.write(text)
+        reportStop(.writer, .options.directory, .sources.toSlice(), stop)
         return false
     }
 
@@ -676,8 +665,9 @@ impl SourceProgram
             exports.add(FunctionExport{name.toString()})
         }
 
-        let file   = .fileNameOf(artifact)
-        var native = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contractsFloats(.options.configuration)}
+        let file      = .fileNameOf(artifact)
+        let contracts = .config ? .config.backend.math.fma : contractsFloats(.options.configuration)
+        var native    = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contracts}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
@@ -954,5 +944,24 @@ func levelOf(configuration: BuildConfiguration)->OptimizationLevel => configurat
 
 // Tells whether the executables and libraries of a configuration can round a product and a sum once.
 //
-// The programs that the driver runs itself never do: they give the results of the interpreter.
+// The setup of a module decides for its own ones. The programs without a setup that the driver runs itself never do:
+// they give the results of the interpreter.
 func contractsFloats(configuration: BuildConfiguration)->bool => configuration == .Release
+
+// Tells why a program stopped, where it did.
+func reportStop(writer: *RecordWriter, directory: string, sources: [..] const LoweringSource, stop: ProgramStop)
+{
+    let id    = stop.id.name()
+    let place = placeOfStop(sources, ref stop)
+    if not place.source
+    {
+        writer.error(id, stop.message)
+        return
+    }
+
+    var text: String
+    let file = cast #unconst (*SourceFile, place.source.file)
+    appendError(ref text, directory, file, place.start, place.length, id, stop.message)
+    writer.errorCount += 1
+    writer.write(text)
+}

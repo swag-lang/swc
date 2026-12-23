@@ -28,6 +28,10 @@ struct LoweringOptions
     public testTags:      [..] const String         = []            // Tags of the tests to keep, or of those to leave out after `!`
     public isDevmode:     bool                                      // The allocator of the program looks for its mistakes
     public configuration: string                    = "devmode"     // Value of `#cfg`
+    public config:        maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
+    public tags:          [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
+    public isSetup:       bool                                      // The source is the `module.swg` of a module, which can import others
+    public target:        Swag.TargetOs             = #os           // Value of `#os` in a setup, whose own code runs on `system`
     public skipsValues:   bool                                      // Leave out the analysis of the values, which only finds more mistakes
     public workers:       u32                                       // Largest number of threads, or zero for one per processor
     public isFile:        bool                                      // The program has a process of its own, or shares one that expects it
@@ -93,6 +97,10 @@ struct LoweredProgram
     public errorCount: u32                      // Number of errors added to the sources
     public testGuard:  u32 = NoValue            // Function that tells whether to run the tests, or none to run them always
 
+    // What the setup of a module imports, and where its configuration is in the data once its functions ran, or [[Compiler.NoSetup]].
+    public imports:     Array!{LoweredImport}
+    public configPlace: u64 = NoSetup
+
     // Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty
     // without one, or without [[Compiler.LoweringOptions.tellsAdded]].
     public addedError: String
@@ -100,6 +108,36 @@ struct LoweredProgram
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
 }
+
+// A value given to the program by its name, for `#hastag` and `#gettag`.
+struct CompilerTag
+{
+    public name: String     // Its name
+    public kind: CompilerTagKind     // What its value is
+    public text: String     // A text
+    public bits: u64        // Any other value; a float has 64 bits
+}
+
+enum CompilerTagKind: u8
+{
+    Bool
+    Integer      // An integer, negative when its last bit is set
+    Unsigned     // An integer that needs 64 bits without a sign
+    Float
+    Text
+}
+
+// Refers to an `#import` of the setup of a module.
+struct LoweredImport
+{
+    public name:     String     // Name of the module
+    public location: String     // Where to find it, or nothing for the same workspace
+    public start:    u32        // Range of the import in the source
+    public length:   u32
+}
+
+// Stands for a setup that does not ask for the configuration of its module.
+const NoSetup = Swag.U64.Max
 
 // Names the functions the host provides for what the IR has no operation for.
 //
@@ -260,7 +298,12 @@ namespace Swag
             let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }
             let text = cast([*] const u8, fields[i])
-            Swag.require(count <= 760 - used)
+            if count > 760 - used
+            {
+                // A longer text stays where it was made.
+                target.texts &= ~(1_u64 << cast(u32, i))
+                continue
+            }
             for j in count { target.text[used + j] = text[j] }
             fields[i] = cast(u64, ref target.text[used])
             used += count
@@ -378,6 +421,10 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     program.isFile        = options.isFile
     program.canStop       = options.canStop
     program.guardsTests   = options.isFile and options.guardsTests and not options.isRuntime
+    program.isSetup       = options.isSetup
+    program.config        = cast(u64, options.config)
+    program.target        = options.target
+    program.tags          = tagsOf(options)
     program.hasRuntime    = options.isRuntime
     program.isDevmode     = options.isDevmode
     program.configuration = options.configuration
@@ -437,7 +484,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
     }
 
-    for ref info in program.functions
+    for ref info, i in program.functions
     {
         switch info.kind
         {
@@ -447,7 +494,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
             break
 
         case .Test:
-            result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
+            result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(ref program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node)})
 
         case .Main:
             result.entries.add(LoweredEntry{.Main, info.target})
@@ -459,7 +506,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
             result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
         case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
-             .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+             .View, .Hook, .Globals, .Judged, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }
@@ -514,7 +561,46 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         }
     }
 
+    for ref item in program.imports
+    {
+        result.imports.add(LoweredImport{String.from(item.name.toString()), String.from(item.location.toString()), item.start, item.length})
+    }
+
+    result.configPlace    = Semantic.setupPlace(ref program)
     result.testGuard      = program.testGuard
     result.module         = #move program.module
+    return result
+}
+
+// Returns the tags of a program: those of the compiler, then those that were asked for.
+private func tagsOf(options: LoweringOptions)->Array!{CompilerTag}
+{
+    var result: #returntype
+    result.add(CompilerTag{name: "Swag.Endian", kind: .Text, text: "little"})
+    if options.hasTests
+    {
+        result.add(CompilerTag{name: "swag.test", kind: .Bool, bits: 1})
+    }
+
+    // The allocator of the program looks for its mistakes, unless the tags say otherwise.
+    for name in ["Swag.AllocatorSafety", "Swag.AllocatorDiagnostics"]
+    {
+        var isKept = options.isDevmode
+        for ref tag in options.tags where tag.name == name
+        {
+            isKept = tag.bits != 0
+        }
+
+        if isKept
+        {
+            result.add(CompilerTag{name: name, kind: .Bool, bits: 1})
+        }
+    }
+
+    for ref tag in options.tags where tag.name != "Swag.AllocatorSafety" and tag.name != "Swag.AllocatorDiagnostics"
+    {
+        result.add(tag)
+    }
+
     return result
 }

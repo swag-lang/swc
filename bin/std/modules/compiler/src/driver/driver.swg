@@ -348,15 +348,14 @@ private impl ModuleRun
         let run     = me
         let setup   = .setup
         let command = .options.command
-        .errors              = .writer.errorCount
-        .warnings            = .writer.warningCount
-        .output              = output
-        .writer.output       = func|run|(text: string) { run.write(text) }
-        .program.options     = ref .options
-        .program.writer      = ref .writer
-        .program.space       = setup.space
-        .program.guards      = setup.guards
-        .program.isUnguarded = setup.isUnguarded
+        .errors          = .writer.errorCount
+        .warnings        = .writer.warningCount
+        .output          = output
+        .writer.output   = func|run|(text: string) { run.write(text) }
+        .program.options = ref .options
+        .program.writer  = ref .writer
+        .program.space   = setup.space
+        .program.config  = ref setup.config
         if .options.workspace.length
         {
             let isAsked = .options.workspaceModule.isEmpty() or .options.workspaceModule == setup.name
@@ -393,8 +392,8 @@ private impl ModuleRun
             return
         }
 
-        .program.name     = .options.artifactName.length ? .options.artifactName : setup.output.length ? setup.output : setup.name
-        .program.artifact = .options.artifact != .Default ? .options.artifact : setup.artifact == .Default ? Artifact.Object : setup.artifact
+        .program.name     = .options.artifactName.length ? .options.artifactName : (setup.config.name orelse "").count ? setup.config.name orelse "" : setup.name
+        .program.artifact = .options.artifact != .Default ? .options.artifact : setup.artifact
         switch .options.command
         {
         case .Suite:  discard runSuite(ref .options, paths.toSlice(), ref .writer)

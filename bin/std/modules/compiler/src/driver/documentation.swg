@@ -107,7 +107,7 @@ impl DocumentationWriter
             }
             else
             {
-                .writePages(ref setup.pages, result)
+                .writePages(ref setup.config.genDoc, result)
             }
 
             let isDone = .writer.errorCount == errors
@@ -120,7 +120,7 @@ impl DocumentationWriter
 
             if .options.workspace.length
             {
-                let first = isDone and result.pages.count and setup.pages.kind != .None ? result.pages[0].name.toString() : ""
+                let first = isDone and result.pages.count and setup.config.genDoc.kind != .None ? result.pages[0].name.toString() : ""
                 .writer.stage("module", isDone ? .Ok : .Error, [setup.name.toString(), files.toString(), first], result.elapsed)
             }
         }
@@ -223,7 +223,7 @@ impl DocumentationWriter
         let result  = ref .results[index]
         let setup   = ref .set.modules[.set.order[index]]
         let sources = ref .read[.set.order[index]]
-        var options = Doc.Options{settings: setup.pages, artifactName: setup.name}
+        var options = Doc.Options{settings: setup.config.genDoc, artifactName: setup.name}
         if .options.styleSheet.length
         {
             options.settings.css = .options.styleSheet.toString()
@@ -242,7 +242,7 @@ impl DocumentationWriter
             return
         }
 
-        switch setup.pages.kind
+        switch setup.config.genDoc.kind
         {
         case .None:     break
         case .Api:      .makeApi(result, setup, sources, ref options)
@@ -270,7 +270,7 @@ impl DocumentationWriter
         input.imports = result.imports.toSlice()
         input.guides  = guides.toSlice()
         input.header  = ref setup.file
-        input.address = setup.address
+        input.address = setup.config.repoPath orelse ""
         input.os      = .options.os
         let model = Doc.makeModel(ref input)
         result.pages.add(Doc.makeApiPage(ref model, ref input, options))
@@ -320,7 +320,7 @@ impl DocumentationWriter
         }
 
         paths.sort(func(a, b) => Utf8.compare(a, b))
-        for part in Tokenize.split(setup.pages.morePages orelse "", ';'_u8) where Latin1.trim(part).count
+        for part in Tokenize.split(setup.config.genDoc.morePages orelse "", ';'_u8) where Latin1.trim(part).count
         {
             paths.add(absolutePath(setup.directory, Latin1.trim(part)))
         }

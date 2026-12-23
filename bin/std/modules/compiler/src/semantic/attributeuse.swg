@@ -293,7 +293,9 @@ private func resolveUse(program: *Program, index: u32)
             return
         }
 
+        program.namesAttribute = program.treeOf(use.unit).kindOf(use.name) == .Identifier
         let found = evaluate(ref body, use.name)
+        program.namesAttribute = false
         if found.isError()
         {
             return

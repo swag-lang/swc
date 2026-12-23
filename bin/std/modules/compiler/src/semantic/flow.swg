@@ -739,11 +739,19 @@ func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
 }
 
 // Forgets what was proven since `facts` were saved, and keeps which places have a value.
-func forgetNewProofs(body: *Body, facts: *const Array!{u32})
+//
+// `isFieldOnly` keeps what is known about whole variables.
+func forgetNewProofs(body: *Body, facts: *const Array!{u32}, isFieldOnly = false)
 {
-    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name != AssignedName and not facts.contains(body.checked[i])
+    for i in reversed(body.checked.count)
     {
-        body.checked.removeAt(i)
+        let path   = body.checked[i]
+        let record = ref body.paths[path - 1]
+        let isKept = record.name == AssignedName or isFieldOnly and record.parent == 0
+        if not isKept and not facts.contains(path)
+        {
+            body.checked.removeAt(i)
+        }
     }
 }
 

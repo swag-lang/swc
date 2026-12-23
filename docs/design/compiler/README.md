@@ -121,6 +121,14 @@ it, so discuss the contract before the code.
 - The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
   `#test`, `#main` and `#run` belong to their own program and are left out.
 - `ImportedSources` parses the sources of a module once for all the programs of a command.
+- `module.swg` is a program of its own, compiled and run before its module like any other `#run`. The driver
+  writes the preset of the configuration in the data of that program, and reads there what the setup left.
+  Nothing reads the meaning of a setup from its text, except the commands that only read sources.
+- The code of a setup runs on this machine: `#os` is the system of the module, and `system` the one that runs.
+- `#hastag` and `#gettag` read the same tags in a setup and in the sources: those of `--tag`, then those
+  that the compiler gives.
+- `publishDependencies` and `embeddedImports` have no effect: a program holds the code of all its modules
+  and needs none of their files. The icon and the texts of an executable stay in `ModuleSetup.config` for the writer.
 
 ### IR
 

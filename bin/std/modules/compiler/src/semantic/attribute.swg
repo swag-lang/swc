@@ -70,6 +70,7 @@ enum AttributeFlags: u32
     Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
     Compiler     = 0x2000000     // `Swag.Compiler`
+    ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
 }
 
 // Names a calling convention.
@@ -169,7 +170,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
         {"Inline", .Function, .Flag, .Inline},
         {"NoInline", .Function, .Flag, .NoInline},
-        {"ConstExpr", .Function | .Struct, .None},
+        {"ConstExpr", .Function | .Struct, .Flag, .ConstExpr},
         {"ReadOnly", .Function, .None},
         {"Implicit", .Function, .Flag, .Implicit},
         {"Commutative", .Function, .Commutes, .Commutative},
@@ -333,6 +334,13 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     if known.targets & target == .Zero and target != .List
     {
+        if not isPrefixed
+        {
+            // The program can have one of the same name.
+            recordUse(program, use, true, result)
+            return
+        }
+
         program.report(unit, .SemaErrAttributeUsage, item, {"sym", full}, {"what", nameOfTarget(target)})
         return
     }

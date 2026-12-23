@@ -228,12 +228,46 @@ func addGeneric(program: *Program, item: Symbol, before: NodeId, traits: Traits,
 func addGenericImpl(program: *Program, symbol: SymbolId, item: Postponed)
 {
     let index = program.symbols[symbol].index
+    let tree  = program.treeOf(item.unit)
     program.generics[index].impls.add(item)
+    if tree.child(item.node, Slot.Impl.For) == 0
+    {
+        // A generic function that needs no value is called on the name of the struct, without arguments.
+        for child in tree.childList(item.node, Slot.Impl.Children)
+        {
+            let isOwn = tree.kindOf(child) == .FunctionDecl and tree.child(child, Slot.FunctionDecl.GenericParams) != 0
+            if isOwn and not takesReceiver(tree, child)
+            {
+                var only: [1] u32
+                only[0] = child
+                collectAll(program, item.unit, symbol, only, item.before, item.traits)
+            }
+        }
+    }
+
     for i in program.generics[index].instances.count
     {
         let instance = program.instances[program.generics[index].instances[i]]
         collectInto(program, program.types.structOf(instance.type).symbol, item)
     }
+}
+
+// Returns whether a function is called on a value.
+private func takesReceiver(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    if tree.node(node).flags & NodeFlag.FuncMethod
+    {
+        return true
+    }
+
+    let list = tree.child(node, Slot.FunctionDecl.Params)
+    if list == 0
+    {
+        return false
+    }
+
+    let params = tree.listOf(list, 0)
+    return params.count != 0 and tree.kindOf(params[0]) == .FunctionParamMe
 }
 
 private func collectInto(program: *Program, owner: SymbolId, item: Postponed)
@@ -1442,9 +1476,11 @@ func lookAt(body: *Body, node: NodeId)->Operand
     let tried  = isName ? beginAttempt(body.program) : 0_u32
     let mark   = body.builder.mark()
     let ends   = body.defers.count
+    let facts  = saveFacts(body)
     let result = evaluate(body, node)
     body.builder.rewind(mark)
     body.defers.resize(ends)
+    restoreFacts(body, ref facts)
     if not isName
     {
         return result

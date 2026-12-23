@@ -238,13 +238,6 @@ func checkIdentities(program: *Program, unit, index: u32)->bool
         }
     }
 
-    if layout.isDynamic and (layout.identity & 7 or types.get(layout.type).align < 8)
-    {
-        // Every address of the module data is aligned.
-        program.reportToken(unit, .SemaErrNotSupported, program.symbols[layout.symbol].token, {"what", "'Swag.DynCast' in a packed struct"})
-        return false
-    }
-
     return true
 }
 

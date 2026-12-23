@@ -37,7 +37,8 @@ func lowerProgram(program: *Program)
     while i < program.functions.count or
           completeWaiting(program) or
           checkAttributes(program) or
-          dropGlobals(program)
+          dropGlobals(program) or
+          judgeTests(program)
     {
         if program.canStop and Swag.isCancelled()
         {
@@ -297,10 +298,22 @@ func lowerFunction(program: *Program, index: u32)
     body.hadErrors  = hadErrors
     let start = body
     lowerCode(ref body, info, node, isShort, program.errors != hadErrors)
-    if program.errors == hadErrors and (body.lendsLets or not body.boxed.isEmpty() or not body.written.isEmpty())
+    var failures = 0_u64
+    var isAgain: bool
+    while program.errors == hadErrors
     {
+        let isLent = body.lendsLets or not body.boxed.isEmpty() or not body.written.isEmpty()
+        if body.failed.count == failures and (isAgain or not isLent)
+        {
+            break
+        }
+
         // An `any` refers to variables that were in registers, or something can write in an array
-        // that was taken for a constant.
+        // that was taken for a constant, or a turn of a loop does not prove what its start needs.
+        isAgain  = true
+        failures = body.failed.count
+        let addressed = body.addressed
+        let failed    = body.failed
         let names     = body.boxed
         let written   = body.written
         let lendsLets = body.lendsLets
@@ -308,6 +321,8 @@ func lowerFunction(program: *Program, index: u32)
         body           = start
         body.lendsLets = lendsLets
         body.written   = written
+        body.failed    = failed
+        body.addressed = addressed
         for name in names
         {
             body.addressed.add(name)
@@ -357,6 +372,10 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
 // Writes the code of a function, which can be done again with other variables in memory.
 private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, isWrong: bool)
 {
+    let program = body.program
+    let before  = program.around
+    program.around = body
+    defer program.around = before
     openFunction(body, info, node)
     if isWrong and info.isInferred
     {

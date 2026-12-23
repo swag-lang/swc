@@ -392,3 +392,16 @@
     expectOutput(source, "false3")
     expectOutput(source, "true3", {isDevmode: true})
 }
+
+// An attribute without parentheses can lack an argument.
+#test
+{
+    let source =
+        """attr Named(v: s32)
+           #[Named]
+           struct S { n: s32 = 1 }
+           #main { Swag.print(#typeof(S).attributes.count) }"""
+    let expected =
+        """2:3 sema_err_too_few_arguments: call to 'Named' is missing required parameter 'v'; it needs 1 argument, found 0"""
+    expectMessages(source, expected)
+}

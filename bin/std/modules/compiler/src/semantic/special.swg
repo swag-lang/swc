@@ -836,9 +836,11 @@ func findSet(program: *Program, value: Operand, target: TypeId, context: CastCon
             return item.index
         }
 
+        // A struct can only convert itself to something else than a struct.
+        let isPart = program.types.storageKind(value.type) == .Struct and program.types.storageKind(type) != .Struct
         if best == NoValue and
            type != target and
-           planCast(program, value, type, {role: .Argument, isAlone: true}).step != .Fail
+           planCast(program, value, type, {role: .Argument, isAlone: not isPart}).step != .Fail
         {
             best = item.index
         }
@@ -1292,7 +1294,14 @@ func tellSpecial(body: *Body, value: Operand, name: string, node: NodeId)->Opera
         return Operand.nothing()
     }
 
-    var site = openSpecial(value, node)
+    // One that is not `const` is accepted when nothing proves that it writes, as for a `let`.
+    var subject = value
+    if not (value.flags & .Mutable)
+    {
+        subject.flags |= .Dotted
+    }
+
+    var site = openSpecial(subject, node)
     return callSpecial(body, ref site, name, chooseSpecial(body, ref site, name))
 }
 

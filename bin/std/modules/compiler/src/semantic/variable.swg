@@ -364,7 +364,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     // What never changes needs no storage when it is known.
     let lifetime = lifetimeOf(program, type)
     var known: Operand
-    if isLet and value.isKnown() and not body.addressed.contains(name) and not (lifetime & .Drop)
+    if isLet and value.isKnown() and not (lifetime & .Drop)
     {
         var held = value
         held.flags = held.flags & ~OperandFlags.Constant | .Let
@@ -373,7 +373,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     }
 
     // Its elements can still be written through a slice.
-    if known.isKnown() and not (body.lendsLets and holdsArray(program, type))
+    if known.isKnown() and not body.addressed.contains(name) and not (body.lendsLets and holdsArray(program, type))
     {
         var held = known
         discard body.declareLocal(name, token, held)
@@ -776,9 +776,9 @@ func lowerAssignment(body: *Body, node: NodeId)
         return
     }
 
-    let kind     = tree.kindOf(insideParens(tree, right))
-    let isLambda = kind == .FunctionExpr or kind == .ClosureExpr
-    if isLambda and
+    let kind   = tree.kindOf(insideParens(tree, right))
+    let isOpen = kind == .FunctionExpr or kind == .ClosureExpr or kind == .ArrayLiteral
+    if isOpen and
        modifiers == 0 and
        setSpecial(body, target, Operand.nothing(), plainOperator(operator), node, right)
     {
@@ -810,6 +810,21 @@ private func plainOperator(operator: TokenKind)->TokenKind
 // Applies `target operator= value`, computed in the type of the target.
 private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, target, value: Operand, node, left, right: NodeId)
 {
+    // The address of a struct stands for the struct, since nothing else can be added to it.
+    let owner = body.typeOf(target.type)
+    if owner.kind == .Pointer and
+       not (owner.flags & .Maybe) and
+       body.program.types.storageKind(owner.element) == .Struct and
+       modifiers == 0 and
+       value.isValue()
+    {
+        let place = followPointer(body, target, left)
+        if hasSpecial(body, place, "opAssign") and setSpecial(body, checkTarget(body, place, left), value, operator, node, right)
+        {
+            return
+        }
+    }
+
     let isShift   = operator == .SymLowerLower or operator == .SymGreaterGreater
     let isAddress = TypeTable.isAddress(body.kindOf(target.type))
     var other     = value

@@ -105,6 +105,7 @@ struct Interpreter
         decoder:      Decoder            // Holds the code
         paramTypes:   Array!{IrType}     // Types of the parameters of the hosts
         hosts:        Array!{Host}
+        finder:       maybe func||(u32)->maybe *const void     // Gives the address of a host that has none
         foreignHosts: u32     // First of the ones that `addForeignHosts` made
         ranges:       Array!{MemoryRange}
 
@@ -337,6 +338,9 @@ impl Interpreter
     {
         .ranges.add(MemoryRange{cast(u64, address), size})
     }
+
+    // Tells how to find the address of a host that has none when it is called.
+    internal mtd findHosts(finder: func||(u32)->maybe *const void) { .finder = finder; }
 
     // Forbids every address given to [[Compiler.Interpreter.allowMemory]].
     mtd forbidMemory()
@@ -634,7 +638,16 @@ private impl Interpreter
         }
 
         let place   = host.isWindows ? count - 1 : count - 2
-        let address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
+        var address = host.isIndirect or host.isWindows ? cast(*const void, arguments[place]) : host.address
+        if not address and .finder
+        {
+            // What it is given can lead to any data, and what it returns to any memory of the process.
+            .touch(0, .dataSize)
+            address      = .finder(index)
+            host.address = address
+            .options.trustsAddresses = .options.trustsAddresses or address != null
+        }
+
         if not address
         {
             return .HostMissing

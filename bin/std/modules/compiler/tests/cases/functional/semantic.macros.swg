@@ -1093,3 +1093,32 @@
            }"""
     expectOutput(source, "32")
 }
+
+// The constant of a generic macro hides the variable of that name where it is called.
+#test
+{
+    let source =
+        """struct A { n: s32 }
+           impl A
+           {
+               #[Swag.Macro]
+               mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+               {
+                   for i in 2_u64
+                   {
+                       #static if ptr { #inject(stmt, item = i, index = i); }
+                       else { #inject(stmt, item = i + 10, index = i); }
+                   }
+               }
+           }
+           func g(n: u32)->u32
+           {
+               let ptr = n
+               var a: A
+               var t = ptr
+               for x in a { t += cast(u32, x); }
+               return t
+           }
+           #main { Swag.print(g(3)) }"""
+    expectOutput(source, "24")
+}

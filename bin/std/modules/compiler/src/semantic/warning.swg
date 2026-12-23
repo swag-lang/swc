@@ -191,7 +191,9 @@ private func findExit(body: *Body, node: NodeId)->FlowExit
             }
         }
 
-        return {.SemaNoteSwitchMissContinues, node, 0}
+        // A `default` can go on in the tests that follow it, which can all fail.
+        let resumed = isCompleteSwitch(body, node) ? lastFallThrough(body, node) : 0_u32
+        return resumed != 0 ? {.SemaNoteFunctionContinues, resumed, 0} : {.SemaNoteSwitchMissContinues, node, 0}
 
     case .WhileStmt where not isTrueLiteral(body, tree.child(node, Slot.WhileStmt.Condition)):
         return {.SemaNoteConditionFalseContinues, tree.child(node, Slot.WhileStmt.Condition), 0}
@@ -316,6 +318,30 @@ private func callsNoReturn(body: *Body, callee: NodeId)->bool
     return symbol != 0 and
            body.program.symbols[symbol].kind == .Function and
            body.program.function(body.program.symbols[symbol].index).attributes.flags & .NoReturn != .Zero
+}
+
+// Returns the last `fallthrough` of the sections of a `switch`, or zero.
+private func lastFallThrough(body: *Body, node: NodeId)->NodeId
+{
+    let tree  = body.tree()
+    var found = 0_u32
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children
+    {
+        let kind = tree.kindOf(child)
+        if kind == .FallThroughStmt
+        {
+            found = child
+        }
+        else if kind != .SwitchStmt
+        {
+            let inner = lastFallThrough(body, child)
+            found = inner != 0 ? inner : found
+        }
+    }
+
+    return found
 }
 
 // Returns the first `break` that leaves the loop around `node`, or the scope `name`, or zero.

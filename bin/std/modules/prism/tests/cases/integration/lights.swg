@@ -297,7 +297,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     let sun:   [1] Light     = [Light{kind: .Directional, intensity: 1}]
     let place: [1] Matrix4x4 = [Matrix4x4.createLookAt({0, 0, 0}, {1, -1, 0}, {0, 1, 0}).inverted()]
-    let scene                = litGround(sun, place, occluder: true)
+    var scene                = litGround(sun, place, occluder: true)
     let camera               = overhead({0, 0, 0})
 
     // The pixels where the ground at x = 1 and x = -1 shows.
@@ -383,7 +383,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
 
     // See the illuminated back of a horizontal red sheet from above, with the sun below.
     let below: [1] Matrix4x4 = [Matrix4x4.createLookAt({}, {0, 1, 0}, {0, 0, 1}).inverted()]
-    let cloth = litGround(sun, below)
+    var cloth = litGround(sun, below)
     cloth.materials[0] = scene.materials[1]
     let backlit = expect renderLinear(gpu, ref cloth, camera)
     let back    = backlit.pixelColor(cast(s32, LitSize / 2), cast(s32, LitSize / 2))
@@ -401,7 +401,7 @@ func whiteRough(n, v, l: Vector3, illuminance: f32)->f32
     let lights: [2] Light     = [{kind: .Directional, intensity: 1}, {kind: .Point, intensity: 8, range: 20}]
     let places: [2] Matrix4x4 = [Matrix4x4.createLookAt({}, {1, -1, 0}, {0, 1, 0}).inverted(),
                                  Matrix4x4.createTranslation({-2, 3, 0})]
-    let scene = litGround(lights, places, occluder: true)
+    var scene = litGround(lights, places, occluder: true)
     scene.materials.add(Material{metallic: 0, diffuseTransmission: {factor: 0.3, color: {0.1, 0.3, 1}}})
     scene.meshes[0].primitives[1].material = 1
     var world: RenderWorld

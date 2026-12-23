@@ -640,3 +640,28 @@
            #main { show(0xF7, 8, 77); show(1, 8, 77); show(2, 5, 78); show(3, 4, 79) }"""
     expectOutput(source, "256 77 -512 9 5 256\n0 256 -256 257 256 7\n0 78 -64 128 5 32\n0 79 -32 9 5 16\n")
 }
+
+// A literal without fields takes the type of the other choice, which converts to the expected type.
+#test
+{
+    let source =
+        #raw """struct Rich { text: string = "x", count: s32 }
+           impl Rich { mtd opSet(v: string) { .text = v; } }
+           struct Word { text: string = "w" }
+           impl Word
+           {
+               #[Swag.Implicit]
+               mtd const opCast()->string => .text
+           }
+           func say(s: string)->string => s
+           func made(n: string)->Word => {n}
+           #main
+           {
+               let w: Word
+               let k = w.text == "w"
+               Swag.print(say(k ? made("a") : {}), say(not k ? {} : made("b")), say(k ? {} : made("c")), " ")
+               var r: Rich = made("rich")
+               Swag.print(r.text, "\n")
+           }"""
+    expectOutput(source, "abw rich\n")
+}

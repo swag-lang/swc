@@ -1,0 +1,45 @@
+#version 460
+#extension GL_EXT_mesh_shader : require
+
+// Each of four invocations emits one vertex, and each of the first two one triangle, from the payload
+// of mesh-launch.task: see spirv.mesh.swg.
+layout(local_size_x = 4) in;
+layout(triangles, max_vertices = 6, max_primitives = 3) out;
+
+struct Work
+{
+    uint cells[4];
+    vec2 offset;
+    uvec3 origin;
+};
+
+taskPayloadSharedEXT Work work;
+
+layout(location = 0) out vec4 color[];
+layout(location = 1) flat out ivec2 cell[];
+layout(location = 2) out Surface { vec3 normal; vec2 coords[2]; } surface[];
+layout(location = 6) perprimitiveEXT flat out uvec2 tag[];
+layout(location = 7) perprimitiveEXT out Face { vec3 tint; float weight; } face[];
+
+void main()
+{
+    uint lane = gl_LocalInvocationIndex;
+    SetMeshOutputsEXT(4u, 2u);
+    gl_MeshVerticesEXT[lane].gl_Position = vec4(work.offset, float(lane), 1.0);
+    color[lane] = vec4(float(work.cells[lane]), float(work.origin.x), float(gl_WorkGroupID.y), 0.25);
+    cell[lane] = ivec2(-int(lane), int(gl_WorkGroupID.x));
+    surface[lane].normal = vec3(work.origin);
+    surface[lane].coords[0] = vec2(float(lane), 0.5);
+
+    // One invocation writes for another.
+    surface[lane ^ 1u].coords[1] = vec2(float(lane), 1.5);
+    if (lane < 2u)
+    {
+        gl_PrimitiveTriangleIndicesEXT[lane] = uvec3(lane, lane + 1u, lane + 2u);
+        gl_MeshPrimitivesEXT[lane].gl_PrimitiveID = int(40u + 2u * gl_WorkGroupID.x + lane);
+        gl_MeshPrimitivesEXT[lane].gl_CullPrimitiveEXT = lane == 1u && gl_WorkGroupID.y == 1u;
+        tag[lane] = uvec2(lane + 7u, gl_GlobalInvocationID.x);
+        face[lane].tint = vec3(float(lane), 2.0, 3.0);
+        face[lane].weight = float(gl_NumWorkGroups.x);
+    }
+}

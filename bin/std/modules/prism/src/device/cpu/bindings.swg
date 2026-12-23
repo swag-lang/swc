@@ -10,6 +10,7 @@ const CpuTextureBinding        = 0_u32
 const CpuSamplerBinding        = 1_u32
 const CpuBufferBinding         = 2_u32
 const CpuStorageTextureBinding = 3_u32
+const CpuStructureBinding      = 4_u32
 
 // Resolves the descriptor slots of a shader to the resources of a [[Prism.CpuDevice]].
 //
@@ -183,5 +184,18 @@ impl SoftGpu.Spirv.IBindings for CpuBindings
         return .device.entrySampler(index)
     }
 
+    mtd impl accelerationStructure(set, binding, index: u32)->maybe *const SoftGpu.Ray.TopLevel
+    {
+        if set != CpuTableSet or binding != CpuStructureBinding
+        {
+            return null
+        }
+
+        return .device.entryScene(index)
+    }
+
+    mtd impl accelerationStructureAt(address: u64)->maybe *const SoftGpu.Ray.TopLevel => CpuDevice.sceneOf(.device.structureAt(address))
+
+    mtd impl memory(address: u64, first: *u64)->[..] u8 => .device.addressedBuffer(address, first)
     mtd impl pushConstants()->[..] const u8 => Swag.makeSlice(.push.buffer, .pushSize)
 }

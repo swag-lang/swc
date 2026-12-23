@@ -59,6 +59,15 @@ struct CpuPipeline
     mayDiscard:        bool
     earlyTests:        bool
     sampleShading:     bool
+
+    // The task and mesh stages of a mesh pipeline, which has no vertex stage, see mesh.swg.
+    meshed:       bool
+    tasked:       bool     // The pipeline has a task stage.
+    task:         SoftGpu.Spirv.Module
+    taskEntry:    u32
+    mesh:         SoftGpu.Spirv.Module
+    meshEntry:    u32
+    primitiveIds: Array!{u32}     // `gl_PrimitiveID` of the primitives that the mesh draw in progress hands to the rasterizer.
 }
 
 // What a stage does besides computing its outputs, read from its SPIR-V.
@@ -138,6 +147,8 @@ impl CpuDevice
             takeFaults(ref text, pipeline.name, ref pipeline.vertex)
             takeFaults(ref text, pipeline.name, ref pipeline.fragment)
             takeFaults(ref text, pipeline.name, ref pipeline.compiled)
+            takeFaults(ref text, pipeline.name, ref pipeline.task)
+            takeFaults(ref text, pipeline.name, ref pipeline.mesh)
             for ref module in pipeline.vertexCopies
             {
                 takeFaults(ref text, pipeline.name, module)
@@ -217,8 +228,11 @@ impl CpuDevice
             }
 
             // Extended instructions, the atomics and the image pointers they use: nothing a stage may
-            // rely on running once, or in a given order.
-            if opcode >= 4000 or
+            // rely on running once, or in a given order. A ray query only changes its own variable.
+            let ray = SoftGpu.Spirv.isRayOp(opcode) or
+                      opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeRayQueryKHR) or
+                      opcode == cast(u32, SoftGpu.Spirv.SpvOp.TypeAccelerationStructureKHR)
+            if (opcode >= 4000 and not ray) or
                (opcode >= 227 and opcode <= 242) or
                opcode == 318 or
                opcode == 319 or
@@ -235,7 +249,7 @@ impl CpuDevice
                 // OpTypePointer: result id, storage class.
                 if words[at + 1] < typeClass.count
                 {
-                    typeClass[words[at + 1]] = cast(u8, words[at + 2])
+                    typeClass[words[at + 1]] = cast(u8, Math.min(words[at + 2], 254))
                 }
 
             case 59, 65, 66, 67, 70, 55, 83, 169, 245:
@@ -361,6 +375,11 @@ impl CpuDevice
 
         if desc.shaders.glslMesh.count
         {
+            if .caps.meshShaders
+            {
+                return try .createMesh(desc)
+            }
+
             fail Errors.BadParameterError{"the CPU device has no mesh shaders"}
         }
 

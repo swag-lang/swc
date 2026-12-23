@@ -544,10 +544,12 @@ impl TypeTable
 
         .structs[index].holdsIdentity = .structs[index].holdsIdentity or .structs[index].isDynamic
 
+        // Two structs without fields still have two addresses.
+        let least = .records[layout.type].kind == .Struct ? 1_u64 : 0
         with .records[layout.type]
         {
             .align = cast(u16, align)
-            .size  = Memory.align(size, align)
+            .size  = Math.max(Memory.align(size, align), least)
         }
     }
 

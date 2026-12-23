@@ -12,9 +12,10 @@ private enum Between
     Written       // A store at another address
     Call
     Copy
-    Division      // It can stop the program
-    Constant      // A division that cannot
-    Block         // Another block starts
+    Division     // It can stop the program
+    Zero         // It always does
+    Constant     // A division that cannot
+    Block        // Another block starts
 }
 
 // Writes twice the element that the first parameter is the address of, and `between` in the meantime.
@@ -28,16 +29,39 @@ private func buildStores(module: *IrModule, between: Between, first, second: IrT
     b.store(first, 0, first == .I32 ? 2_u32 : b.op(.Truncate, first, 2))
     switch between
     {
-    case .Nothing:   break
-    case .Forwarded: sum = b.op(.Load, .I32, 0)
-    case .Apart:     sum = b.op(.Load, .I32, b.op(.Add, .I64, 0, b.integer(.I64, 4)))
-    case .Part:      sum = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, b.integer(.I64, 3))))
-    case .Unknown:   sum = b.op(.Load, .I32, 1)
-    case .Written:   b.store(.I32, 1, 3)
-    case .Call:      discard b.call(.Call, .Void, 0, [])
-    case .Copy:      b.emit(IrInst{op: .MemCopy, dst: NoValue, a: 0, b: 1, imm: 64})
-    case .Division:  sum = b.op(.DivU, .I32, 2, 3)
-    case .Constant:  sum = b.op(.DivU, .I32, 2, b.integer(.I32, 7))
+    case .Nothing:
+        break
+
+    case .Forwarded:
+        sum = b.op(.Load, .I32, 0)
+
+    case .Apart:
+        sum = b.op(.Load, .I32, b.op(.Add, .I64, 0, b.integer(.I64, 4)))
+
+    case .Part:
+        sum = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Add, .I64, 0, b.integer(.I64, 3))))
+
+    case .Unknown:
+        sum = b.op(.Load, .I32, 1)
+
+    case .Written:
+        b.store(.I32, 1, 3)
+
+    case .Call:
+        discard b.call(.Call, .Void, 0, [])
+
+    case .Copy:
+        b.emit(IrInst{op: .MemCopy, dst: NoValue, a: 0, b: 1, imm: 64})
+
+    case .Division:
+        sum = b.op(.DivU, .I32, 2, 3)
+
+    case .Zero:
+        sum = b.op(.DivU, .I32, 2, b.integer(.I32, 0))
+
+    case .Constant:
+        sum = b.op(.DivU, .I32, 2, b.integer(.I32, 7))
+
     case .Block:
         let next = b.addBlock()
         let skip = b.addBlock()

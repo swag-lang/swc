@@ -486,6 +486,12 @@ private impl ValueNumbering
             {
                 deref operand = holder
             }
+            else if .facts[number].op == .Const
+            {
+                // A merge gives its constant to a variable that one of the ways may not have written, and the
+                // operands of a selection are read whatever its condition: the constant itself is always there.
+                deref operand = .materialize(number)
+            }
             else
             {
                 .offerHolder(number, deref operand)
@@ -655,14 +661,10 @@ private impl ValueNumbering
     // Makes `value` hold `number`, which another value may already hold.
     mtd define(value, number: u32)
     {
+        // Every read of a variable that only a merge gives this constant to reads the constant instead.
         if .current[value] == number and .isVariable(value)
         {
-            // A merge gives its constant to a variable that one of the ways may not have written, so only
-            // a variable that can be read here has no need of this definition.
-            if not .definitions!.isConstant[value] or .holderOf(number) == value
-            {
-                return
-            }
+            return
         }
 
         let holder = .materialize(number)
@@ -694,9 +696,13 @@ private impl ValueNumbering
         }
 
         // A division can stop the program, and what it wrote before must be there.
-        if traitsOf(inst.op) & .Divides and not .constantOf(.numberOf(inst.b)).isKnown
+        if traitsOf(inst.op) & .Divides
         {
-            .unreadCount = 0
+            let divisor = .constantOf(.numberOf(inst.b))
+            if not divisor.isKnown or divisor.bits == 0
+            {
+                .unreadCount = 0
+            }
         }
 
         .emit(deref inst)
@@ -830,7 +836,7 @@ private impl ValueNumbering
             if .areDisjoint(store.base, store.offset, store.size, address.base, address.offset, size)
             {
                 .unread[kept] = store
-                kept          += 1
+                kept += 1
             }
         }
 
@@ -855,7 +861,7 @@ private impl ValueNumbering
         if .unreadCount < RecentStoreCount
         {
             .unread[.unreadCount] = store
-            .unreadCount          += 1
+            .unreadCount += 1
         }
     }
 

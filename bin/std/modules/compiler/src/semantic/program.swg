@@ -93,6 +93,9 @@ struct Program
     implementers:  HashTable!{u64, bool}              // Sources that implement each type
     needed:        Array!{u32}                        // Functions that are only written because something calls them
     generics:      Array!{GenericDecl}                // Generic declarations
+    mixins:        Array!{MixinName}                  // Macros and mixins
+    captures:      Array!{Capture}                    // Names around the functions declared in others
+    expansionCalls: Array!{ExpansionCall}             // Calls replaced by the code of a macro, by number
     genericParams: Array!{GenericParam}               // Parameters of every generic declaration
     genericArgs:   Array!{Operand}                    // Arguments of every instance
     instances:     Array!{GenericInstance}            // Instances, in the order they were asked for
@@ -104,6 +107,8 @@ struct Program
     wasReported:   bool                               // The last error was added to the messages
     isFlushing:    bool                               // The statements that wait for every name are being handled
     isApplying:    bool                               // The `using` declarations that wait are being applied
+    expansion:     u32                                // Number of the macro being expanded, for its `#uniq` names
+    lastExpansion: u32                                // Number of the last one
     texts:         u32                                // Function that finds the texts of an error plus one, or zero
 
     private
@@ -156,11 +161,16 @@ impl Program
         .implementers.clear()
         .needed.clear()
         .generics.clear()
+        .mixins.clear()
+        .captures.clear()
+        .expansionCalls.clear()
         .genericParams.clear()
         .genericArgs.clear()
         .instances.clear()
         .instanceKeys.clear()
         .instance            = 0
+        .expansion         = 0
+        .lastExpansion     = 0
         .quiet               = 0
         .hushed              = 0
         .texts               = 0
@@ -218,7 +228,18 @@ impl Program
     // Returns the name a token spells.
     mtd nameOf(unit: u32, token: TokenId)->NameId
     {
-        return token == NoToken ? 0 : .names.intern(.tokenText(unit, token))
+        if token == NoToken
+        {
+            return 0
+        }
+
+        let text = .tokenText(unit, token)
+        if text.count != 0 and text[0] == '#' and .tokenKind(unit, token).isCompilerUniq()
+        {
+            return .names.intern(Format.toString("%:%", text, .expansion))
+        }
+
+        return .names.intern(text)
     }
 
     // Returns the name of a type as the source would write it.
@@ -336,9 +357,10 @@ impl Program
 
         .errors      += list.errorCount - count
         .wasReported = true
-        if .instance != 0 and list.errorCount != count
+        if (.instance != 0 or .expansion != 0) and list.errorCount != count
         {
             noteInstances(me)
+            noteExpansions(me)
         }
     }
 

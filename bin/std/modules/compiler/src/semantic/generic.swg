@@ -1037,6 +1037,22 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
                 }
             }
 
+            let shape = codeResult(program.treeOf(info.unit), pattern)
+            if shape != NoValue
+            {
+                // Code gives the type of its value.
+                if shape != 0 and mentions(ref deduction, program, shape)
+                {
+                    let known = lookAtCode(body, node)
+                    if known.isError() or known.isValue() and not deduceValue(body, ref deduction, shape, known, node)
+                    {
+                        return false
+                    }
+                }
+
+                continue
+            }
+
             if value.kind == .Nothing and mentions(ref deduction, program, pattern)
             {
                 value = lookAt(body, node)
@@ -1061,6 +1077,40 @@ private func deduceAll(body: *Body, index: u32, binding: *Binding, request: *con
     }
 
     return true
+}
+
+// Returns the type of the value that a parameter takes as code, zero when it has none, or `NoValue`
+// when the parameter takes no code.
+private func codeResult(tree: *const SyntaxTree, pattern: NodeId)->NodeId
+{
+    var item = pattern
+    while tree.kindOf(item) == .NamedType
+    {
+        item = tree.slot(item, 0)
+    }
+
+    return tree.kindOf(item) == .CodeType ? tree.child(item, Slot.CodeType.Type) : NoValue
+}
+
+// Returns the value that code has by itself, or `Nothing`.
+private func lookAtCode(body: *Body, node: NodeId)->Operand
+{
+    let tree = body.tree()
+    if namesCode(body, node)
+    {
+        let code = ref body.codes[useLocal(body, body.findLocal(body.nameOf(node))).first]
+        return code.result == Native.Void ? Operand.nothing() : Operand.value(code.result, 0)
+    }
+
+    let kind = tree.kindOf(node)
+    if kind == .CompilerCodeBlock or kind == .EmbeddedBlock
+    {
+        return Operand.nothing()
+    }
+
+    // The names that the caller gives to the parameters of the code have no type yet.
+    let hasNames = kind == .CompilerCodeExpr and tree.slot(node, 0) != 0
+    return hasNames ? Operand.nothing() : lookAt(body, kind == .CompilerCodeExpr ? tree.slot(node, 1) : node)
 }
 
 // Returns the value a contextual argument has by itself, or `Nothing`.

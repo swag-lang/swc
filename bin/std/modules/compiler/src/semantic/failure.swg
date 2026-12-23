@@ -596,11 +596,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     if guard.word == .KwdExpect and not body.acceptsFailure
     {
         // Nothing follows a failure, so the names of the block are those of the one around.
-        for child in tree.childList(guard.operand, Slot.EmbeddedBlock.Children)
-        {
-            lowerStatement(body, child)
-            body.before = child
-        }
+        lowerList(body, tree.childList(guard.operand, Slot.EmbeddedBlock.Children))
     }
     else
     {

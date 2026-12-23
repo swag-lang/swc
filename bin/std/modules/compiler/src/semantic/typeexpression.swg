@@ -134,6 +134,17 @@ func resolveType(body: *Body, node: NodeId)->TypeId
         body.report(.SemaErrNotType, node)
         return Native.Invalid
 
+    case .CodeType:
+        if not body.takesCode
+        {
+            body.report(.SemaErrCodeTypeRestricted, node, {"type", "#code"})
+            return Native.Invalid
+        }
+
+        let given  = tree.child(node, Slot.CodeType.Type)
+        let result = given == 0 ? Native.Void : resolveType(body, given)
+        return result == Native.Invalid ? result : types.codeOf(result)
+
     case .MoveRefType:
         let element = resolveType(body, tree.slot(node, 0))
         if element != Native.Invalid

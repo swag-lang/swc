@@ -76,8 +76,12 @@ func openConstant(outer: *Body)->Body
     body.subjects     = outer.subjects
     body.openNode     = outer.openNode
     body.before       = outer.before
-    body.hiddenFirst  = outer.hiddenFirst
-    body.hiddenLast   = outer.hiddenLast
+    body.views        = outer.views
+    body.view         = outer.view
+    body.expansions   = outer.expansions
+    body.expansion    = outer.expansion
+    body.codes        = outer.codes
+    body.sites        = outer.sites
     body.readsGlobals = outer.readsGlobals
     for ref known in outer.locals
     {

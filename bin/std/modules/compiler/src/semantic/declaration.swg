@@ -570,6 +570,13 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     added.state = .Done
     added.token = tree.child(item.node, Slot.FunctionDecl.Name)
     added.name  = program.nameOf(item.unit, added.token)
+    if item.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    {
+        // Its code only exists where it is called.
+        info.isLazy = true
+        program.mixins.add({added.name, cast(u32, program.functions.count)})
+    }
+
     if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
     {
         // Only its instances have code.
@@ -1408,12 +1415,16 @@ func resolveSignature(program: *Program, index: u32)
         program.quiet = outer.quiet
     }
 
+    let expansion = program.expansion
+    defer program.expansion = expansion
+    program.expansion = expansionAround(program, info)
     let hadErrors = program.errors
     let tree      = program.treeOf(info.unit)
     let flags     = tree.node(info.node).flags
     var body      = Body.forConstants(program, info.unit, info.container)
     body.receiver  = info.receiver
     body.isPattern = info.generic != 0
+    body.takesCode = info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     var params: Array!{Parameter}
     if info.isMethod
     {
@@ -1529,7 +1540,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             {
                 hasDefault = true
             }
-            else if hasDefault and not param.isVariadic
+            else if hasDefault and not param.isVariadic and not isCodeParam(program, body.unit, ref param)
             {
                 body.report(.SemaErrParameterDefaultValueNotLast, child)
             }

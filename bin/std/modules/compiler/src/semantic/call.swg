@@ -11,6 +11,8 @@ private struct CallArgument
     nameNode:    NodeId      // Where the name is written
     value:       Operand     // Its value, once evaluated
     isEvaluated: bool        // `value` is known
+    isCode:      bool        // One of the functions receives it as code
+    isTrailing:  bool        // Block written after the call
 }
 
 // Tells why a function that is generic or has constraints cannot take a call.
@@ -37,6 +39,8 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
     let tree   = body.tree()
     var callee = tree.child(node, Slot.CallExpr.Callee)
     var site   = CallSite{node: node, calleeNode: callee}
+    let after  = body.trailingCall == node ? body.trailing : 0_u32
+    body.trailing = after != 0 ? 0 : body.trailing
     site.destination = body.destination
     body.destination = {}
     if tree.kindOf(callee) == .GenericArgListExpr
@@ -65,6 +69,11 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
     }
 
+    if after != 0
+    {
+        site.arguments.add(CallArgument{node: after, isTrailing: true})
+    }
+
     if target.isError()
     {
         // The arguments are still checked, and count as used.
@@ -90,6 +99,11 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         return callFunctions(body, target.first, target.second, ref site)
     }
 
+    if after != 0
+    {
+        return body.reject(.SemaErrBlockAfterCallNotCode, after)
+    }
+
     if target.isValue() and body.kindOf(target.type) == .Function
     {
         return callValue(body, target, ref site)
@@ -112,7 +126,32 @@ func evaluateQuietly(body: *Body, node: NodeId)->Operand
     switch body.tree().kindOf(node)
     {
     case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr: return Operand.error()
+    case .CompilerCodeBlock, .CompilerCodeExpr, .EmbeddedBlock:
+        markNames(body, node)
+        return Operand.error()
+
     default: return evaluate(body, node)
+    }
+}
+
+// Counts the variables that a node names as used, whatever it does with them.
+func markNames(body: *Body, node: NodeId, depth = 0_u32)
+{
+    let tree = body.tree()
+    if tree.kindOf(node) == .Identifier
+    {
+        let local = body.findLocal(body.nameOf(node))
+        if local != 0
+        {
+            body.locals[local - 1].isUsed = true
+        }
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where depth < DepthLimit
+    {
+        markNames(body, child, depth + 1)
     }
 }
 
@@ -299,8 +338,14 @@ private func matchArguments(body: *Body, site: *const CallSite, function: u32, o
         }
         else
         {
-            isOk     = isOk and not hasNames
+            isOk     = isOk and (not hasNames or argument.isTrailing)
             position += 1
+        }
+
+        if argument.isTrailing and params.count != 0
+        {
+            // The block is for the last parameter, whatever those before it are given.
+            index = params.count - 1
         }
 
         if isOpen and argument.name == 0 and index >= params.count - 1
@@ -374,6 +419,11 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
     if candidates.count == 0 and site.explicit != null
     {
         return body.unsupported(site.calleeNode, "generic arguments for a function without generic parameters")
+    }
+
+    if not markCode(body, site, candidates.toSlice())
+    {
+        return Operand.error()
     }
 
     // A function of a type without receiver ignores the value it is called on. The others come first.
@@ -490,6 +540,39 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
     return callFunction(body, best, site)
 }
 
+// Finds the arguments that a function receives as code, which are not evaluated.
+private func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->bool
+{
+    let program  = body.program
+    var hasTaken = false
+    for index in functions
+    {
+        let params = program.paramsOf(index)
+        let unit   = program.function(index).unit
+        if params.count == 0 or not isCodeParam(program, unit, ref params[params.count - 1])
+        {
+            continue
+        }
+
+        hasTaken = true
+        var order: Array!{u32}
+        discard matchArguments(body, site, index, ref order)
+        for ref param, i in params where order[i] != NoValue and isCodeParam(program, unit, param)
+        {
+            site.arguments[order[i]].isCode = true
+        }
+    }
+
+    for ref argument in site.arguments where argument.isTrailing and not hasTaken
+    {
+        body.report(.SemaErrBlockAfterCallNotCode, argument.node)
+        markNames(body, argument.node)
+        return false
+    }
+
+    return true
+}
+
 // Replaces the generic functions by the instance that the call asks for, and removes those that
 // refuse it. Returns whether one of them is generic or has constraints.
 //
@@ -567,6 +650,11 @@ private func evaluateArguments(body: *Body, site: *CallSite)->bool
         if argument.isEvaluated
         {
             isRight = isRight and not argument.value.isError()
+            continue
+        }
+
+        if argument.isCode or isCodeNode(body.tree(), argument.node)
+        {
             continue
         }
 
@@ -662,6 +750,16 @@ private func isForwarded(site: *const CallSite, first: u32, param: Parameter)->b
 private func acceptsArgument(body: *Body, site: *const CallSite, index: u32, type: TypeId, isOpen: bool)->bool
 {
     let argument = ref site.arguments[index]
+    if body.kindOf(type) == .Code or isCodeNode(body.tree(), argument.node)
+    {
+        return body.kindOf(type) == .Code and not argument.isEvaluated
+    }
+
+    if argument.isCode and not argument.isEvaluated
+    {
+        return true
+    }
+
     if not argument.isEvaluated
     {
         // The shape of a literal rules out most types.
@@ -1018,6 +1116,11 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return isKnown ? reportMismatch(body, index, site, ref order) : Operand.error()
     }
 
+    if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+    {
+        return expandCall(body, index, site, ref order)
+    }
+
     var values, rest: Array!{Operand}
     var isWrong = false
     let count   = info.paramCount
@@ -1152,6 +1255,83 @@ private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     return state == NoValue
            ? Operand.error()
            : emitCall(body, op, targetOf(program, index), values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state)
+}
+
+// Evaluates the arguments of a call to a macro or to a mixin, then writes its code.
+//
+// A variable is given as it is, so that both sides see its changes.
+private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const Array!{u32})->Operand
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    let symbol  = deref ref program.symbols[info.symbol]
+    let count   = info.paramCount
+    var values:  Array!{Operand}
+    var isWrong = false
+    values.resize(count)
+    for ref argument, i in site.arguments
+    {
+        var place = 0_u32
+        while place + 1 < count and order[place] != i
+        {
+            place += 1
+        }
+
+        let param = deref ref program.params[info.firstParam + place]
+        if body.kindOf(param.type) == .Code
+        {
+            values[place] = captureCode(body, argument.node, ref param)
+            isWrong       = isWrong or values[place].isError()
+            continue
+        }
+
+        if param.isVariadic
+        {
+            return body.unsupported(site.node, "a macro with a variable number of arguments")
+        }
+
+        var value = argument.isEvaluated ? argument.value : evaluateGiven(body, argument.node, param.type)
+        if i == 0 and site.hasReceiver
+        {
+            value = convertReceiver(body, value, param.type, site.calleeNode, symbol.name)
+        }
+        else
+        {
+            let isMoved = cast(bool, value.flags & .Moved)
+            if value.isValue() and isMoved != param.isMove and body.kindOf(value.type) == .Struct
+            {
+                value = body.reject(isMoved ? .SemaErrMoveArgMacroValue : .SemaErrMoveArgMacro, argument.node)
+            }
+
+            let number = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
+            value = convert(body, value, param.type, argument.node, {role: .Argument, name: param.name, callee: symbol.name, index: number})
+        }
+
+        // A value that is no variable is computed once.
+        values[place] = lendArray(body, value)
+        isWrong       = isWrong or value.isError()
+    }
+
+    if isWrong
+    {
+        return Operand.error()
+    }
+
+    for i in count
+    {
+        let param = deref ref program.params[info.firstParam + i]
+        if order[i] == NoValue
+        {
+            values[i] = defaultArgument(program, info, param)
+            isWrong   = isWrong or values[i].isError()
+        }
+    }
+
+    body.isDiscardable = info.attributes.flags & .Discardable != .Zero
+    let isHandled = not info.isFallible or requireHandler(body, info, site.node)
+    return isWrong or not isHandled
+           ? Operand.error()
+           : expand(body, index, values.toSlice(), site.destination, site.node)
 }
 
 // Puts the last arguments of a call side by side, and returns the slice that views them.
@@ -1306,7 +1486,7 @@ private func reportMismatch(body: *Body, index: u32, site: *const CallSite, orde
     for ref argument in site.arguments
     {
         hasNames = hasNames or argument.name != 0
-        if hasNames and argument.name == 0
+        if hasNames and argument.name == 0 and not argument.isTrailing
         {
             return body.reject(.SemaErrUnnamedParameter, argument.node, {"sym", name})
         }

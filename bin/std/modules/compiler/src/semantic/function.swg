@@ -159,7 +159,11 @@ func lowerFunction(program: *Program, index: u32)
         warnings: info.attributes.warnings,
         before: info.before}
 
+    let expansion = program.expansion
+    defer program.expansion = expansion
+    program.expansion = 0
     checkDefaults(program, info)
+    openCapture(ref body, info)
 
     // Without a declared type, a choice between float literals is the widest one.
     body.looseFloat = info.isInferred ? Native.F64 : Native.Invalid
@@ -198,14 +202,14 @@ func lowerFunction(program: *Program, index: u32)
 
         program.function(index).returnType = body.returnType
         checkLifetimeFunction(program, index)
-        body.locals.clear()
+        body.locals.resize(body.captured)
         body.defers.clear()
     }
 
     if isNeverCalled(program, info)
     {
         openFunction(ref body, info, node)
-        body.dropLocals(0)
+        body.dropLocals(body.captured)
         body.locals.clear()
         body.builder.trap(.Unreachable)
         body.builder.finish()
@@ -234,7 +238,7 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     closeFunction(ref body, info)
-    body.dropLocals(0)
+    body.dropLocals(body.captured)
     body.builder.finish()
     let target = targetOf(program, index)
     body.builder.target.isKept = info.attributes.flags & .NoInline != .Zero
@@ -253,7 +257,9 @@ private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, i
     openFunction(body, info, node)
     if isWrong and info.isInferred
     {
-        body.locals.clear()
+        body.locals.resize(body.captured)
+        body.builder.trap(.Unreachable)
+        body.builder.isDead = true
     }
     else if isShort
     {
@@ -388,7 +394,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
 // Finds the names whose address the function takes, so that they are given one.
 //
 // The nodes of a function are all between the one that precedes it and its body.
-private func findAddressed(body: *Body, before, last: NodeId)
+func findAddressed(body: *Body, before, last: NodeId, depth = 0_u32)
 {
     func add(body: *Body, node: NodeId)
     {
@@ -415,6 +421,22 @@ private func findAddressed(body: *Body, before, last: NodeId)
     for i in before + 1 until last
     {
         let node = tree.node(i)
+        var next = depth < 8 ? nextMixin(body, i, 0) : Swag.U64.Max
+        while next != Swag.U64.Max
+        {
+            // A mixin takes the address of the variables of its caller.
+            let unit = body.unit
+            let info = deref body.program.function(body.program.mixins[next].function)
+            if info.attributes.flags & .Mixin
+            {
+                body.unit = info.unit
+                findAddressed(body, info.before, info.node, depth + 1)
+                body.unit = unit
+            }
+
+            next = nextMixin(body, i, next + 1)
+        }
+
         if node.kind == .UnaryExpr and body.program.tokenKind(body.unit, node.token) == .KwdRef
         {
             add(body, tree.slot(i, 0))

@@ -17,6 +17,7 @@ enum OperandKind: u8
     Scope         // Not a value: the namespace `first`
     Functions     // Not a value yet: the functions named by symbol `first`
     Generic       // Not a value: the generic struct `first`, without its arguments
+    Code          // Not a value: the code `first` given to a macro
 }
 
 // States what an expression accepts, for the checks and the messages that depend on it.

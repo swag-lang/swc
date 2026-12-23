@@ -331,6 +331,18 @@ enum DiagnosticId: u16
     SemaErrMoveRefTypeContext
     SemaErrSpecOpOutsideImpl
     SemaErrFieldReadonly
+    SemaErrAttributeInlineMacroMixinConflict
+    SemaErrBlockAfterCallNotCode
+    SemaErrCodeTypeRestricted
+    SemaErrInjectBindingUnknown
+    SemaErrMoveArgMacro
+    SemaErrMoveArgMacroValue
+    SemaErrTooManyAliases
+    SemaErrInjectRequiresCode
+    SemaErrLocalFunctionExpansionParameter
+    SemaErrLocalFunctionOuterScopeVariable
+    SemaNoteExpansionInvokedHere
+    SemaErrAttributePropagateMacroMixinConflict
 }
 
 // Holds the English text of one message.
@@ -752,4 +764,16 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrMoveRefTypeContext,                 "sema_err_move_ref_type_context",                 .Error,   "move type '{type}' is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
     {.SemaErrMoveRefTypeContext,                 "sema_err_move_ref_type_context",                 .Error,   "a '#move' type is only allowed as a function parameter type; [help] declare the parameter type with '#move', and pass the value with '#move' at the call site"},
     {.SemaErrSpecOpOutsideImpl,                  "sema_err_spec_op_outside_impl",                  .Error,   "operator overload '{tok}' is outside a struct implementation block; [help] declare it inside the struct's 'impl' block"},
-    {.SemaErrFieldReadonly, "sema_err_field_readonly", .Error, "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method"}]
+    {.SemaErrFieldReadonly, "sema_err_field_readonly", .Error, "field '{sym}' of '{type}' is read-only outside the type that declares it; [help] read it here, and write it from an 'impl {type}' or through a public method"},
+    {.SemaErrAttributeInlineMacroMixinConflict, "sema_err_attribute_inline_macro_mixin_conflict", .Error, "'Swag.Inline', 'Swag.Macro', and 'Swag.Mixin' are mutually exclusive"},
+    {.SemaErrBlockAfterCallNotCode, "sema_err_block_after_call_not_code", .Error, "cannot pass this block to the preceding call, because the call takes no trailing code block; [help] write 'scope { ... }' to open a scope"},
+    {.SemaErrCodeTypeRestricted, "sema_err_code_type_restricted", .Error, "type '{type}' can only be used as a parameter of a #[Swag.Macro] or #[Swag.Mixin] function; [help] move it to a macro or mixin parameter"},
+    {.SemaErrInjectBindingUnknown, "sema_err_inject_binding_unknown", .Error, "unknown '#inject' binding '{sym}': the injected code declares no matching '#code' parameter; [help] declare the parameter in the '#code(...)' signature, or fix the binding name"},
+    {.SemaErrMoveArgMacro, "sema_err_move_arg_macro", .Error, "a '#move' parameter of a macro or mixin needs an explicit '#move' argument; [help] pass the value with '#move'"},
+    {.SemaErrMoveArgMacroValue, "sema_err_move_arg_macro_value", .Error, "a '#move' argument to a macro or mixin needs a '#move' parameter; [help] remove '#move' from the argument, or declare the parameter type with '#move'"},
+    {.SemaErrTooManyAliases, "sema_err_too_many_aliases", .Error, "too many call-site aliases: expected at most {count}, found {value}; [help] remove the extra aliases, or declare more alias slots"},
+    {.SemaErrInjectRequiresCode, "sema_err_inject_requires_code", .Error, "'#inject' needs a value of type '#code', found '{type}'; [help] pass a '#code' value or captured code fragment"},
+    {.SemaErrLocalFunctionExpansionParameter, "sema_err_local_function_expansion_parameter", .Error, "local function cannot reference parameter '{sym}' of the function being expanded; [help] pass the value as an argument of the local function"},
+    {.SemaErrLocalFunctionOuterScopeVariable, "sema_err_local_function_outer_scope_variable", .Error, "local function cannot reference outer-scope variable '{sym}'; [help] use a closure expression if you need to capture outer locals"},
+    {.SemaNoteExpansionInvokedHere, "sema_note_expansion_invoked_here", .Note, "{what} '{sym}' was expanded from this call"},
+    {.SemaErrAttributePropagateMacroMixinConflict, "sema_err_attribute_propagate_macro_mixin_conflict", .Error, "'Swag.Propagate' conflicts with 'Swag.Macro' and 'Swag.Mixin'; [help] remove 'Swag.Propagate': a macro or mixin body follows the error handling of the code it expands into"}]

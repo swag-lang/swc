@@ -13,6 +13,8 @@ struct Local
     isParam: bool        // Declared by the parameter list
     isUsed:  bool        // Read somewhere
     isUnset: bool        // Declared without a value that its type needs
+    isOuter: bool        // Belongs to the function around, which this one cannot reach
+    isExpanded: bool     // Parameter of a macro or of a mixin
     isOwner: bool        // Its value ends with its block, and can leave with the function
     hasEnd:  IrValue = NoValue     // Whether it received a value, when only the execution tells
 }
@@ -23,6 +25,7 @@ enum JumpScopeKind: u8
     Loop       // A loop
     Switch     // A `switch`
     Named      // A `scope`
+    Replaced   // Code given to a macro, whose `break` and `continue` mean something else
 }
 
 // Holds a statement that `break` or `continue` can leave.
@@ -32,6 +35,7 @@ struct JumpScope
     name:       NameId            // Name of a `scope`
     onBreak:    u32               // Block after the statement
     onContinue: u32               // Block of the next iteration
+    site:       u32               // Place of what replaces them, whose statements stand for the blocks
     onNext:     u32 = NoValue     // Block of the next section of a `switch`, or `NoValue`
     defers:     u64               // Number of `defer` statements active outside
 }
@@ -49,6 +53,8 @@ struct Deferred
     local:       u32           // Variable that ends plus one, or zero
     localCount:  u64           // Number of names the statement can see
     place:       Operand       // Value that ends
+    expansion:   u32           // Macro that holds the statement, or zero for the function itself
+    view:        u32           // Names the statement can see
 }
 
 // Checks and lowers one function body, or evaluates a constant expression outside of any.
@@ -98,8 +104,16 @@ struct Body
     lendsLets:      bool                    // The arrays declared with `let` need a place, since something can write in one
     returnedName:   NameId                  // Variable that every `return` names, or zero
     destination:    Operand                 // Place the next expression can build its result in
-    hiddenFirst:    u64                     // First name a running `defer` cannot see
-    hiddenLast:     u64                     // Name after the last one it cannot see
+    views:          Array!{NameView}        // Names that the code lowered away from its place cannot see
+    view:           u32                     // View of the current code plus one, or zero when it sees every name
+    expansions:     Array!{Expansion}       // Macros expanded so far, after the function itself
+    expansion:      u32                     // Macro that holds the current code, or zero for the function itself
+    codes:          Array!{CodeValue}       // Code given to them
+    sites:          Array!{CodeSite}        // Places of the statements that replace `break` and `continue`
+    trailing:       NodeId                  // Block given to the next call to `trailingCall`, or zero
+    trailingCall:   NodeId                  // Call that the block follows
+    captured:       u64                     // Number of names that belong to the function around, which come first
+    takesCode:      bool                    // The signature is that of a macro, which can receive code
     scopeStart:     u64                     // First name of the current block
     jumpStart:      u64                     // First statement the current code can leave
     isDeferring:    bool                    // The body of a `defer` is being lowered
@@ -247,14 +261,27 @@ impl Body
     // Returns the index of a name in scope plus one, or zero.
     mtd const findLocal(name: NameId)->u32
     {
-        var i = .locals.count
-        while i != 0
+        var i       = .locals.count
+        var current = .view
+        while true
         {
-            i -= 1
-            if .locals[i].name == name and (i < .hiddenFirst or i >= .hiddenLast)
+            let first = current == 0 ? 0_u64 : .views[current - 1].first
+            while i > first
             {
-                return cast(u32, i + 1)
+                i -= 1
+                if .locals[i].name == name
+                {
+                    return cast(u32, i + 1)
+                }
             }
+
+            if current == 0
+            {
+                return 0
+            }
+
+            i       = .views[current - 1].resume
+            current = .views[current - 1].parent
         }
 
         return 0
@@ -268,7 +295,7 @@ impl Body
             let local = ref .locals[i]
 
             // What an instance does not use can depend on its arguments.
-            if local.isUsed or local.name == 0 or .program.instance != 0
+            if local.isUsed or local.name == 0 or .program.instance != 0 or .expansion != 0
             {
                 continue
             }

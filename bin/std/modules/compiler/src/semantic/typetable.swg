@@ -37,6 +37,7 @@ enum TypeKind: u8
     Record               // A tuple or a record without a name
     Enum                 // A declared enum
     Function             // `func(A)->B`
+    Code                 // `#code->T`, which only a macro can receive
     Variadic             // `T...`, an address and a count; the elements of `...` are any values
 }
 
@@ -265,6 +266,9 @@ impl TypeTable
     {
         return .intern({kind: .Slice, flags: flags, element: element, size: 16, align: 8})
     }
+
+    // Returns the type of the code that gives a value of type `result`, or that gives nothing.
+    mtd codeOf(result: TypeId)->TypeId => .intern({kind: .Code, element: result})
 
     // Returns the type of the remaining arguments of a function.
     mtd variadicOf(element: TypeId, flags: TypeFlags = .Zero)->TypeId
@@ -628,6 +632,15 @@ impl TypeTable
 
         switch record.kind
         {
+        case .Code:
+            text.append(record.element == Native.Void ? "#code" : "#code->")
+            if record.element != Native.Void
+            {
+                .appendName(text, record.element, names, owner)
+            }
+
+            return
+
         case .Pointer:
             if record.element == .infoType and .infoType != Native.Invalid and record.flags & .Const
             {

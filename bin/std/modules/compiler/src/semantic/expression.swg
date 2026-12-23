@@ -117,6 +117,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .ErrorManagementExpr:
         return evaluateUnwrap(body, node, expected)
 
+    case .CompilerInject:
+        return evaluateInject(body, node, expected)
+
     case .CompilerRunExpr, .CompilerRunBlock:
         return evaluateRun(body, node, expected)
 
@@ -252,8 +255,8 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
     let local = body.findLocal(name)
     if local != 0
     {
-        let value = useLocal(body, local)
-        return requireAssigned(body, local, 0, node) ? value : Operand.error()
+        let value = useLocal(body, local, node)
+        return value.isError() or requireAssigned(body, local, 0, node) ? value : Operand.error()
     }
 
     if body.owner != Native.Invalid
@@ -282,13 +285,21 @@ private func evaluateName(body: *Body, node: NodeId)->Operand
         return foundOperand(body, found, node)
     }
 
-    return body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
+    let outside = evaluateOutside(body, node)
+    return outside.kind != .Nothing
+           ? outside
+           : body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
 }
 
-func useLocal(body: *Body, index: u32)->Operand
+func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
 {
     let local = ref body.locals[index - 1]
     local.isUsed = true
+    if local.isOuter and node != 0
+    {
+        return rejectOuter(body, index, node)
+    }
+
     var result = local.value
     result.local = index
     return body.checked.count == 0 ? result : withPath(body, result, findPath(body, 0, index))
@@ -1807,6 +1818,9 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     case .CompilerSizeOf, .CompilerAlignOf, .CompilerTypeOf,
          .CompilerDeclType, .CompilerNameOf, .CompilerIsConstExpr:
         break
+
+    case .CompilerInject:
+        return evaluateInject(body, node, 0)
 
     case .CompilerSafety:
         var checks: SafetyChecks

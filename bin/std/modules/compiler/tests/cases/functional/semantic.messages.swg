@@ -82,11 +82,11 @@
 #test
 {
     let source =
-        """#[Swag.Macro]
+        """#[Swag.PrintAst]
            func f(x: s32) { discard x }
            #main { f(1) }"""
     let expected =
-        """1:3 sema_err_not_supported: the attribute 'Swag.Macro' is not supported yet by this compiler"""
+        """1:3 sema_err_not_supported: the attribute 'Swag.PrintAst' is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

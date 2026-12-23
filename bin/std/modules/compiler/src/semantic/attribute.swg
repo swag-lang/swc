@@ -47,6 +47,9 @@ enum AttributeFlags: u16
     DynCast     = 0x400     // `Swag.DynCast`
     Methods     = 0x800     // `Swag.ExportType` with the methods
     Reflect     = 0x1000    // `Swag.ReflectPublic`
+    Macro       = 0x2000    // `Swag.Macro`
+    Mixin       = 0x4000    // `Swag.Mixin`
+    CalleeReturn = 0x8000   // `Swag.CalleeReturn`
 }
 
 // Holds the attributes of a declaration.
@@ -136,9 +139,9 @@ private const KnownAttributes: [?] KnownAttribute =
         {"Compiler", .Function | .Constant, .None},
         {"Named", .Other, .Unsupported},
         {"Compiler", .Global, .Unsupported},
-        {"Macro", .Function, .Unsupported},
-        {"Mixin", .Function, .Unsupported},
-        {"CalleeReturn", .Function, .Unsupported},
+        {"Macro", .Function, .Flag, .Macro},
+        {"Mixin", .Function, .Flag, .Mixin},
+        {"CalleeReturn", .Function, .Flag, .CalleeReturn},
         {"NoReturn", .Function, .Unsupported},
         {"Foreign", .Function, .Unsupported},
         {"BorrowSummary", .Function, .Unsupported},
@@ -270,6 +273,18 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
     case .Flag:
         result.flags |= known.flag
+        const Expanded = AttributeFlags.Inline | .Macro | .Mixin
+        let modes      = result.flags & Expanded
+        if known.flag & Expanded != .Zero and modes != known.flag
+        {
+            program.report(unit, .SemaErrAttributeInlineMacroMixinConflict, item)
+        }
+
+        const Written = AttributeFlags.Macro | .Mixin | .Propagate
+        if known.flag & Written != .Zero and result.flags & .Propagate and result.flags & (AttributeFlags.Macro | .Mixin) != .Zero
+        {
+            program.report(unit, .SemaErrAttributePropagateMacroMixinConflict, item)
+        }
 
     case .Switch:
         if list.count == 1

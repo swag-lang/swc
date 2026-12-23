@@ -36,6 +36,12 @@ func changesName(body: *Body, node: NodeId, name: NameId, isWhole = false, depth
     }
 
     let kind = tree.kindOf(node)
+    if kind == .CompilerInject or namesCode(body, node) or nextMixin(body, node, 0) != Swag.U64.Max
+    {
+        // What it writes is somewhere else.
+        return true
+    }
+
     if kind == .AssignStmt and namesTarget(body, tree.child(node, Slot.AssignStmt.Left), name, isWhole)
     {
         return true

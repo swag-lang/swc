@@ -236,18 +236,21 @@ func variableStorage(body: *Body, name: NameId, type: TypeId)->Operand
 // Declares a name that holds `value`. `place` is where the value was meant to be built.
 func declareVariable(body: *Body, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
 {
-    if token == NoToken
+    if token != NoToken
     {
-        return
+        declareNamed(body, body.program.nameOf(body.unit, token), token, value, flags, place, node)
     }
+}
 
+// Declares the variable `name`, whose token can belong to another source.
+func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, flags: u8, place: Operand, node: NodeId = 0)
+{
     let program = body.program
-    let name    = program.nameOf(body.unit, token)
     let type    = value.type
     let isLet   = flags & NodeFlag.VarLet != 0
     if value.isError()
     {
-        declareErrors(body, [token])
+        body.declareLocal(name, token, value).isUsed = true
         return
     }
 

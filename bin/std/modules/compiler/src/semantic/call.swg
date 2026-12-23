@@ -257,9 +257,11 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
         return findMethod(body, site, withPath(body, body.locals[self - 1].value, findPath(body, 0, self)), name)
     }
 
-    if body.kindOf(expected) == .Struct
+    let record = body.typeOf(expected)
+    let owner  = record.kind == .Pointer ? record.element : expected
+    if body.kindOf(owner) == .Struct
     {
-        return memberOf(body, Operand.typeName(expected), name)
+        return memberOf(body, Operand.typeName(owner), name)
     }
 
     return body.reject(.SemaErrCannotComputeAutoScope, name, {"value", program.names.get(id)})
@@ -609,22 +611,33 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     if site.hasReceiver and fitting.count == 0
     {
         var isPlain = false
+        var plain: Array!{u32}
         for index in candidates
         {
+            let info = program.function(index)
             isPlain = isPlain or not takesReceiver(program, index, site)
+            if not takesReceiver(program, index, site) or info.receiver == Native.Invalid
+            {
+                plain.add(index)
+            }
         }
 
-        if isPlain
+        // A plain function that has no parameter for the value is called without it.
+        let receiver = site.arguments[0]
+        site.arguments.removeAtOrdered(0)
+        site.hasReceiver = false
+        for index in plain
         {
-            site.arguments.removeAtOrdered(0)
-            site.hasReceiver = false
-            for index in candidates where not takesReceiver(program, index, site)
+            if matchArguments(body, site, index, ref order)
             {
-                if matchArguments(body, site, index, ref order)
-                {
-                    fitting.add(index)
-                }
+                fitting.add(index)
             }
+        }
+
+        if not isPlain and fitting.count == 0
+        {
+            site.arguments.insertAt(0, receiver)
+            site.hasReceiver = true
         }
     }
 
@@ -669,7 +682,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if candidates.count == 1
     {
-        return callFunction(body, candidates[0], site)
+        return callFunction(body, fitting.count == 1 ? fitting[0] : candidates[0], site)
     }
 
     if fitting.count == 1
@@ -879,7 +892,7 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
 
     for ref argument in site.arguments
     {
-        request.values.add(argument.isEvaluated ? argument.value : Operand.nothing())
+        request.values.add(argument.value.isValue() ? argument.value : Operand.nothing())
         request.nodes.add(argument.node)
     }
 
@@ -920,6 +933,15 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
         case .StructInitializerList where isCase(body.tree(), insideParens(body.tree(), argument.node)):
             break
 
+        case .ConditionalExpr where choosesMembers(body, argument.node):
+            break
+
+        case .ConditionalExpr where isLooseChoice(body, insideParens(body.tree(), argument.node)):
+
+            // What it is given to decides the type of the literals.
+            argument.value = evaluateItemQuietly(body, argument.node)
+            isRight        = isRight and not argument.value.isError()
+
         default:
             argument.value       = body.detach(evaluateGivenItem(body, argument.node))
             argument.isEvaluated = true
@@ -928,6 +950,20 @@ func evaluateArguments(body: *Body, site: *CallSite)->bool
     }
 
     return isRight
+}
+
+// Returns whether an expression chooses between names whose enum is not told.
+private func choosesMembers(body: *Body, node: NodeId)->bool
+{
+    let tree = body.tree()
+    let item = insideParens(tree, node)
+    if tree.kindOf(item) != .ConditionalExpr
+    {
+        return joinsMembers(body, item)
+    }
+
+    return choosesMembers(body, tree.child(item, Slot.ConditionalExpr.Then)) and
+           choosesMembers(body, tree.child(item, Slot.ConditionalExpr.Else))
 }
 
 // Returns whether an expression only joins the values of an enum that is not named, as `.Read | .Write`.
@@ -1158,10 +1194,31 @@ private func switchContextual(body: *Body, node: NodeId, type: TypeId)->bool
     {
     case .AutoMemberAccessExpr: return (kind == .Enum or kind == .Struct) and hasShortName(body, node, type)
     case .BinaryExpr:           return kind == .Enum
+    case .ConditionalExpr:      return fitsChoice(body, node, type)
     case .StructLiteral:        return fitsStruct(body, node, type)
     case .ArrayLiteral:         return kind == .Array or kind == .Slice
     default: return kind == .Function
     }
+}
+
+// Returns whether both arms of `?:` can be given to a type.
+private func fitsChoice(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let tree = body.tree()
+    for slot in [Slot.ConditionalExpr.Then, Slot.ConditionalExpr.Else]
+    {
+        let arm    = insideParens(tree, tree.child(node, slot))
+        let isKept = tree.kindOf(arm) == .ConditionalExpr or joinsMembers(body, arm)
+        let isTold = isKept
+                     ? switchContextual(body, arm, type)
+                     : accepts(body.program, evaluateItemQuietly(body, arm), type, {role: .Argument})
+        if not isTold
+        {
+            return false
+        }
+    }
+
+    return true
 }
 
 // Tells which of two functions fits a call better: above zero for `left`, below for `right`.
@@ -1335,6 +1392,8 @@ private func fitOf(body: *Body, argument: *const CallArgument, param: Parameter)
     let isAsked = param.isMove == isTaken
     let isSame  = argument.isEvaluated
                   ? isExact(body, value, param.type)
+                  : value.isValue()
+                  ? value.type == param.type
                   : argument.isLiteral
                   ? isExact(body, argument.element, body.typeOf(param.type).element)
                   : isExactLambda(body, argument.node, param.type)
@@ -1686,7 +1745,8 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         else
         {
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
-            let context   = CastContext{role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number}
+            let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
+            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
             let hadErrors = program.errors
             value = param.isMove and lendsAddress(body, value, param.type)
                     ? rejectLent(body, value, param.type, argument.node, context)
@@ -2277,9 +2337,10 @@ private func callValue(body: *Body, target: Operand, site: *CallSite)->Operand
         }
 
         let type  = program.types.paramOf(target.type, i)
-        let value = lendArray(body, settleMove(body, convert(body, evaluateGiven(body, argument.node, type), type, argument.node), argument.node))
+        let given = evaluateGiven(body, argument.node, type)
+        let value = convert(body, given, type, argument.node, {isNative: isNative})
         isWrong = isWrong or value.isError()
-        values.add(value)
+        values.add(lendArray(body, settleMove(body, value, argument.node)))
     }
 
     if isWrong

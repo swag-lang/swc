@@ -425,8 +425,8 @@ private impl RenderOgl
             text.replace("#include base", shaderSource(BaseVertexShader))
             let shader = glCreateShader(GL_VERTEX_SHADER)
             defer #fail glDeleteShader(shader)
-            var pointer = text.buffer
-            var length  = cast(GLint, text.length)
+            var pointer: maybe *const u8 = text.buffer
+            var length = cast(GLint, text.length)
             glShaderSource(shader, 1, ref pointer, ref length)
             glCompileShader(shader)
             try checkShaderCompiled(shader)
@@ -4112,8 +4112,8 @@ impl RenderOgl
 
         let fragmentShaderID = glCreateShader(GL_FRAGMENT_SHADER)
         defer glDeleteShader(fragmentShaderID)
-        var pixelSourcePointer = buf.buffer
-        var pixelSourceLength  = cast(GLint, buf.length)
+        var pixelSourcePointer: maybe *const u8 = buf.buffer
+        var pixelSourceLength = cast(GLint, buf.length)
         glShaderSource(fragmentShaderID, 1, ref pixelSourcePointer, ref pixelSourceLength)
         glCompileShader(fragmentShaderID)
         try checkShaderCompiled(fragmentShaderID)

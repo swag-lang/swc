@@ -128,7 +128,7 @@ struct Field
     align:      u32               // Least alignment asked for, or zero
     shares:     u32               // Field of the struct whose place it takes plus one, or zero
     labels:     NodeId            // The `case` that names the tag values which select it, or zero
-    start:      u32 = NoValue     // Offset in the module data of the value a `case` without braces gives it, or `NoValue` for zeros
+    start:      u32 = NoValue     // Offset in the module data of its default value, or of the one a `case` without braces gives it, or `NoValue`
 }
 
 // States how far the resolution of a declaration went.
@@ -413,12 +413,21 @@ impl TypeTable
     //
     // `namesAndTypes` holds the name and the type of each field in turn. The sizes of the types
     // must be known.
-    mtd recordOf(namesAndTypes: [..] const u32, flags: TypeFlags = .Zero)->TypeId
+    //
+    // `starts` holds the offset in the module data of the default value of each field, or `NoValue`, when one has any.
+    // Such a type is a new one.
+    mtd recordOf(namesAndTypes: [..] const u32, flags: TypeFlags = .Zero, starts: [..] const u32 = [])->TypeId
     {
         let first = cast(u32, .lists.count)
         let count = namesAndTypes.count / 2
         .lists.add(namesAndTypes)
-        let result = .internList({kind: .Record, flags: flags, index: first, count: count, align: 1})
+        let shape  = TypeRecord{kind: .Record, flags: flags, index: first, count: count, align: 1}
+        let result = starts.count != 0 ? cast(u32, .records.count) : .internList(shape)
+        if starts.count != 0
+        {
+            .records.add(shape)
+        }
+
         if .records[result].element != 0
         {
             return result
@@ -433,7 +442,7 @@ impl TypeTable
         for i in count
         {
             let shares = i != 0 and flags & .Union != .Zero ? 1_u32 : 0
-            .fields.add(Field{name: .lists[first + i * 2], type: .lists[first + i * 2 + 1], shares: shares})
+            .fields.add(Field{name: .lists[first + i * 2], type: .lists[first + i * 2 + 1], shares: shares, start: starts.count != 0 ? starts[i] : NoValue})
         }
 
         .structs.add(layout)

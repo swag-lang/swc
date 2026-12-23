@@ -23,6 +23,7 @@ struct Local
     jumpCount:  u32                          // Number of statements that can be left around the declaration
     isOwner:    bool                         // Its value ends with its block, and can leave with the function
     unit:       u32                          // Source of the statements of its block
+    shared:     SymbolId                     // Declaration of a `global` in a function, which the ones inside can use, or zero
     siblings:   [..] const u32 = []          // Statements of its block
     hasEnd:     IrValue        = NoValue     // Whether it received a value, when only the execution tells
 }

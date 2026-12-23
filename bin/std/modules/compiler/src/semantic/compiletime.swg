@@ -185,13 +185,16 @@ func evaluateConstant(outer: *Body, node: NodeId, type: TypeId, name: NameId)->O
 {
     if type == Native.Invalid and isLiteral(outer.tree().kindOf(node))
     {
-        // It needs neither code nor names.
-        return evaluate(outer, node)
+        // It needs neither code nor names. A name gives it the type that a variable would have.
+        let value = evaluate(outer, node)
+        return name != 0 ? settle(outer, value, node) : value
     }
 
-    var body   = openConstant(outer)
-    let value  = evaluateInitial(ref body, node, type, name)
-    let result = requireKnown(ref body, value, node)
+    var body  = openConstant(outer)
+    let value = evaluateInitial(ref body, node, type, name)
+
+    // A name gives a literal the type that a variable would have.
+    let result = requireKnown(ref body, name != 0 ? settle(ref body, value, node) : value, node)
     closeConstant(outer, ref body)
     return result
 }

@@ -506,3 +506,83 @@
             add([M.Off, .Fast]) }"""
     expectOutput(source, "2")
 }
+
+// The other arm gives a type to one that has none of its own.
+#test
+{
+    let source =
+        """struct Point
+           {
+               x, y: f32
+           }
+           enum Rule
+           {
+               Even
+               Odd
+           }
+           func rule(isOdd: bool)->bool => isOdd
+           #main
+           {
+               var isGiven = rule(true)
+               let point = Point{1, 2}
+               let first = isGiven ? {} : point
+               let second = isGiven ? point : {}
+               let third = isGiven ? .Odd : Rule.Even
+               let number = 3_f32
+               let step = isGiven ? (number > 4 ? -1e-7 : 1e-7) : number
+               Swag.print(first.y, second.y, third == .Odd, #stringof(#typeof(step)), "\\n")
+           }"""
+    expectOutput(source, "0.02.0truef32\n")
+}
+
+// What takes `?:` as an argument gives a type to the literals and to the names between which it chooses.
+#test
+{
+    let source =
+        """enum Rule
+           {
+               Even
+               Odd
+           }
+           func scale!{N: s32}(weight: s16)->s16 => weight * cast(s16, N)
+           func fill(size: s32, rule: Rule)->s32 => rule == .Odd ? size : -size
+           func fill(text: string, rule: Rule)->u64 => rule == .Odd ? text.count : 0
+           func plain!{T}(value: T)->string => #stringof(T)
+           func isHeavy()->bool => true
+           #main
+           {
+               Swag.print(scale!{2}(isHeavy() ? 3 : 4), fill(7, isHeavy() ? .Odd : .Even), fill("abc", isHeavy() ? .Even : .Odd), plain(isHeavy() ? 1 : 2), "\\n")
+           }"""
+    expectOutput(source, "670s32\n")
+}
+
+// Two arms of different integer types have the type of the second one when the first one converts to it.
+#test
+{
+    let source =
+        """func one()->u32 => 1
+           #main
+           {
+               var a = one()
+               var b = 1_s32
+               var c = 1_u8
+               var d = 1_s64
+               let isOne = one() == 1
+               Swag.print(#stringof(#typeof(isOne ? a : b)), #stringof(#typeof(isOne ? b : a)), #stringof(#typeof(isOne ? c : b)), #stringof(#typeof(isOne ? b : c)), " ")
+               Swag.print(#stringof(#typeof(isOne ? a : d)), #stringof(#typeof(isOne ? d : a)), "\\n")
+           }"""
+    expectOutput(source, "s32u32s32s32 s64s64\n")
+}
+
+// The arm that never runs does not have to fit.
+#test
+{
+    let source =
+        """func limit!{T}()->T
+           {
+               const Last = cast(T, #sizeof(T) == 1 ? 255 : (#sizeof(T) == 2 ? 65535 : 1))
+               return Last
+           }
+           #main { Swag.print(limit!{u8}(), " ", limit!{u16}(), " ", limit!{u32}(), "\\n") }"""
+    expectOutput(source, "255 65535 1\n")
+}

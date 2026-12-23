@@ -61,3 +61,49 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
         Swag.require(program.call(0, 4, 0, 0, 0) == Swag.U64.Max)
     }
 }
+
+#test
+{
+    // Functions that reach each other, by calls and by addresses, give one result whatever the threads do.
+    const Count = 600_u32
+    var wanted: String
+    for workers in [1_u32, 4, 8]
+    {
+        var module: IrModule
+        for i in Count
+        {
+            // Two functions out of three call the others of the ring; the third is small, and takes an address.
+            var b = IrWriter.start(ref module, "ring", .I64, [.I64])
+            let next = (i + 1) % Count
+            if i % 3 == 0
+            {
+                b.ret(b.op(.Add, .I64, b.op(.FuncAddress, .I64, next), 0))
+                continue
+            }
+
+            let more = b.addBlock()
+            let done = b.addBlock()
+            b.branch(b.op(.Ne, .I64, 0, b.integer(.I64, 0)), more, done)
+            b.begin(more)
+            let less  = b.op(.Sub, .I64, 0, b.integer(.I64, 1))
+            let one   = b.call(.Call, .I64, next, [less])
+            let two   = b.call(.Call, .I64, (i * 7 + 2) % Count, [b.integer(.I64, i % 5)])
+            let three = b.call(.CallIndirect, .I64, b.op(.FuncAddress, .I64, (i * 5 + 1) % Count), [less])
+            b.ret(b.op(.Xor, .I64, b.op(.Mul, .I64, one, two), three))
+            b.begin(done)
+            b.ret(b.integer(.I64, i))
+        }
+
+        let check = verifyModule(ref module)
+        Swag.require(check.isValid(), check.message.toString())
+        optimizeModule(ref module, .Full, workers)
+        Swag.require(verifyModule(ref module).isValid())
+        let text = printModule(ref module)
+        if workers == 1
+        {
+            wanted = text
+        }
+
+        Swag.require(text == wanted)
+    }
+}

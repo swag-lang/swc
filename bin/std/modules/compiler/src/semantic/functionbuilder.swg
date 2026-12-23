@@ -162,6 +162,17 @@ impl FunctionBuilder
 
     private mtd sortBlocks()
     {
+        var isSorted = true
+        for i in 1 until .target.blocks.count
+        {
+            isSorted = isSorted and .target.blocks[i - 1].first <= .target.blocks[i].first
+        }
+
+        if isSorted
+        {
+            return
+        }
+
         // Each key holds the start of a block, then its number.
         let count = .target.blocks.count
         var order:  Array!{u64}
@@ -321,7 +332,10 @@ impl FunctionBuilder
             }
 
             // One that is aligned more than a slot takes the instructions that [[addSlot]] writes.
-            if inst.op == .And and inst.dst == address and i >= 4 and .target.code[i - 4].op == .SlotAddress
+            if inst.op == .And and
+               inst.dst == address and
+               i >= 4 and
+               .target.code[i - 4].op == .SlotAddress
             {
                 for j in 5
                 {

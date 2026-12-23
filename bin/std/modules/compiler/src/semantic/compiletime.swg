@@ -215,7 +215,7 @@ func evaluateRun(outer: *Body, node: NodeId, expected: TypeId)->Operand
     builder.start("#run", .Void)
     builder.trap(.Unreachable)
     builder.finish()
-    program.module.functions[program.function(index).target] = #move builder.target
+    deref ref program.module.functions[program.function(index).target] = #move builder.target
     return result
 }
 

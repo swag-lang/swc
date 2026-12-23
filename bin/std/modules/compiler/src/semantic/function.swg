@@ -257,7 +257,7 @@ func lowerFunction(program: *Program, index: u32)
         body.locals.clear()
         body.builder.trap(.Unreachable)
         body.builder.finish()
-        program.module.functions[targetOf(program, index)] = #move body.builder.target
+        deref ref program.module.functions[targetOf(program, index)] = #move body.builder.target
         program.function(index).bodyState = .Done
         return
     }
@@ -294,7 +294,7 @@ func lowerFunction(program: *Program, index: u32)
         body.builder.target.isStrictFloat = true
     }
 
-    program.module.functions[target]  = #move body.builder.target
+    deref ref program.module.functions[target] = #move body.builder.target
     program.function(index).bodyState = program.errors == hadErrors ? .Done : .Failed
 }
 

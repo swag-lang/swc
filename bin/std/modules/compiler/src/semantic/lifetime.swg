@@ -312,8 +312,8 @@ func lowerHook(program: *Program, index: u32)
 
     body.builder.leave()
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Adds a function that ends the variables of the program, when one of them needs it.
@@ -349,8 +349,8 @@ func lowerGlobalDrops(program: *Program, index: u32)
 
     builder.leave()
     builder.finish()
-    program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move builder.target
+    program.function(index).bodyState = .Done
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -847,7 +847,9 @@ func leavingLocal(body: *Body, value: Operand)->u32
 
     for ref item in body.defers
     {
-        if item.kind == .Statement and item.modifiers != NodeModifier.Fail and mentions(body, item.before + 1, item.body, local.name)
+        if item.kind == .Statement and
+           item.modifiers != NodeModifier.Fail and
+           mentions(body, item.before + 1, item.body, local.name)
         {
             return 0
         }

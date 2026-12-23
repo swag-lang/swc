@@ -581,6 +581,17 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
 }
 
 // Returns the first declaration of `name` visible from the scopes around the code, or zero.
+// Returns whether an expression whose type accepts null is known when compiling, and is not null.
+private func isPresent(body: *Body, node: NodeId)->bool
+{
+    let facts = saveFacts(body)
+    let tried = beginAttempt(body.program)
+    let value = evaluateConstant(body, node, Native.Invalid, 0)
+    endAttempt(body.program, tried)
+    restoreFacts(body, ref facts)
+    return value.kind == .Data
+}
+
 func findSymbol(body: *Body, name: NameId)->SymbolId => findName(body, name).symbol
 
 // Returns the first declaration of `name` in one scope that the source `unit` can see, or zero.
@@ -989,6 +1000,12 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         return left.first != 0 ? memberOfInfo(body, left.type, node, access) : typeMember(body, left.type, node)
 
     case .Generic:
+        let shared = findVisible(program, body.unit, left.first, name)
+        if shared != 0
+        {
+            return symbolOperand(body, shared, node)
+        }
+
         let type = bareStruct(body, left.first, access != 0 ? access : node)
         return type == Native.Invalid ? Operand.error() : typeMember(body, type, node)
 
@@ -1892,7 +1909,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
 
     switch record.kind
     {
-    case .BlockPointer where record.element == Native.Void:
+    case .BlockPointer where program.types.plainOf(record.element) == Native.Void:
         return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
 
     case .Array, .Slice, .String, .BlockPointer, .CString, .Variadic:
@@ -1909,7 +1926,8 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return body.reject(.SemaErrTypeNotIndexable, place, {"type", program.typeName(value.type)})
     }
 
-    if record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    let isLost = record.flags & .Maybe and not (value.flags & .Checked) and value.kind != .Data
+    if isLost and not isPresent(body, body.tree().slot(node, 0))
     {
         return body.reject(.SemaErrNullableIndex, body.tree().slot(node, 0), {"type", program.typeName(value.type)})
     }
@@ -2067,7 +2085,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let types   = ref program.types
     let tree    = body.tree()
     let record  = deref types.get(value.type)
-    if record.kind == .BlockPointer and record.element == Native.Void
+    if record.kind == .BlockPointer and types.plainOf(record.element) == Native.Void
     {
         return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
     }

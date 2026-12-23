@@ -61,6 +61,8 @@ struct JumpScope
     defers:     u64               // Number of `defer` statements active outside
     merged:     Array!{u32}       // What every way out of a `switch` agrees on
     isMerged:   bool              // `merged` is set
+    node:       NodeId            // The loop, for `assumed`
+    assumed:    Array!{u32}       // Proofs that every turn of a loop must make again
 }
 
 // Holds a test of a chain with `?.`, which gives null when the value is.
@@ -172,8 +174,11 @@ struct Body
     written:        Array!{NameId}               // Parameters that something can write, which need their own copy
     isCapturing:    bool                         // A closure takes the value, which can still be none
     compared:       NodeId                       // Place whose address is only compared
+    failed:         Array!{u64}                  // Loops, each with a proof that a turn does not make again
     lendsLets:      bool                         // The arrays declared with `let` need a place, since something can write in one
     statements:     [..] const u32 = []          // Statements of the current block
+    openRecord:     NodeId                       // Last tuple or record literal that got its type from its fields
+    openFields:     Array!{u32}                  // The name and the type of each one, before a number without type gets one
     returnedName:   NameId                       // Variable that every `return` names, or zero
     destination:    Operand                      // Place the next expression can build its result in
     views:          Array!{NameView}             // Names that the code lowered away from its place cannot see
@@ -194,6 +199,7 @@ struct Body
     wholeSwitches:  Array!{NodeId}               // Those over an enum that have a section for every value
     lastElement:    ElementOrigin                // Element of an array the last index named, its address being its place
     side:           ConditionSide                // Last side of `and` or `or` that was evaluated
+    isBeforeMore:   bool                         // A statement comes after the one around in the same section of a `switch`
     isFollowed:     bool                         // Another statement comes after the current one in its block
     isPast:         bool                         // The current statement goes on where nothing should, without its guard
 }
@@ -401,9 +407,20 @@ impl Body
     // Forgets the names declared since there were `count` of them, and reports the unused ones.
     mtd dropLocals(count: u64)
     {
+        // Nothing more is told about the parameters of a function when one of them is wrong.
+        var isBroken = false
+        for i in count until .locals.count where .locals[i].isParam and .locals[i].value.type == Native.Invalid
+        {
+            isBroken = true
+        }
+
         for i in count until .locals.count
         {
             let local = ref .locals[i]
+            if isBroken and local.isParam
+            {
+                continue
+            }
 
             // What an instance does not use can depend on its arguments.
             // An error can hide a use. The runtime leaves names unused in some configurations.

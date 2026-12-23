@@ -364,7 +364,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     // What never changes needs no storage when it is known.
     let lifetime = lifetimeOf(program, type)
     var known: Operand
-    if isLet and value.isKnown() and not body.addressed.contains(name) and not (lifetime & .Drop)
+    if isLet and value.isKnown() and not (lifetime & .Drop)
     {
         var held = value
         held.flags = held.flags & ~OperandFlags.Constant | .Let
@@ -373,7 +373,7 @@ func declareNamed(body: *Body, name: NameId, token: TokenId, value: Operand, fla
     }
 
     // Its elements can still be written through a slice.
-    if known.isKnown() and not (body.lendsLets and holdsArray(program, type))
+    if known.isKnown() and not body.addressed.contains(name) and not (body.lendsLets and holdsArray(program, type))
     {
         var held = known
         discard body.declareLocal(name, token, held)

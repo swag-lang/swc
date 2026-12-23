@@ -302,7 +302,12 @@ namespace Swag
             let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
             if count == 0 { continue }
             let text = cast([*] const u8, fields[i])
-            Swag.require(count <= 760 - used)
+            if count > 760 - used
+            {
+                // A longer text stays where it was made.
+                target.texts &= ~(1_u64 << cast(u32, i))
+                continue
+            }
             for j in count { target.text[used + j] = text[j] }
             fields[i] = cast(u64, ref target.text[used])
             used += count
@@ -483,7 +488,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(ref program, program.isFile ? "__startProgram" : "__startHosted")})
     }
 
-    for ref info in program.functions
+    for ref info, i in program.functions
     {
         switch info.kind
         {
@@ -493,7 +498,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
             break
 
         case .Test:
-            result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
+            result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(ref program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node)})
 
         case .Main:
             result.entries.add(LoweredEntry{.Main, info.target})
@@ -505,7 +510,7 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
             result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
         case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
-             .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+             .View, .Hook, .Globals, .Judged, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }

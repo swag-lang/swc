@@ -70,6 +70,7 @@ enum AttributeFlags: u32
     Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
     Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
     Compiler     = 0x2000000     // `Swag.Compiler`
+    ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
 }
 
 // Names a calling convention.
@@ -169,7 +170,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"CallingConvention", .Function | .Struct | .Field | .Alias | .File | .Block, .Convention},
         {"Inline", .Function, .Flag, .Inline},
         {"NoInline", .Function, .Flag, .NoInline},
-        {"ConstExpr", .Function | .Struct, .None},
+        {"ConstExpr", .Function | .Struct, .Flag, .ConstExpr},
         {"ReadOnly", .Function, .None},
         {"Implicit", .Function, .Flag, .Implicit},
         {"Commutative", .Function, .Commutes, .Commutative},

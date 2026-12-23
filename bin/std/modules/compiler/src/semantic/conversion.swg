@@ -1345,11 +1345,42 @@ private func reportArrays(body: *Body, value: Operand, target: TypeId, node: Nod
     return true
 }
 
+// Returns the name of the type of a value for a message. The numbers of a tuple or of a record that is written
+// there have no type yet.
+private func givenName(body: *Body, value: Operand, node: NodeId)->String
+{
+    let program = body.program
+    let count   = body.openFields.count
+    if node == 0 or insideParens(body.tree(), node) != body.openRecord or
+       program.types.kindOf(value.type) != .Record or
+       program.types.get(value.type).count * 2 != count
+    {
+        return program.typeName(value.type)
+    }
+
+    let isTuple = cast(bool, program.types.get(value.type).flags & .Tuple)
+    var result  = String.from(isTuple ? "(" : "{")
+    for i in count / 2
+    {
+        result.append(i == 0 ? "" : ", ")
+        if not isTuple
+        {
+            result.append(program.names.get(body.openFields[i * 2]))
+            result.append(": ")
+        }
+
+        result.append(program.typeName(body.openFields[i * 2 + 1]))
+    }
+
+    result.append(isTuple ? ")" : "}")
+    return result
+}
+
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
     let result  = program.typeName(target)
-    var source  = program.typeName(value.type)
+    var source  = givenName(body, value, node)
     if problem == .SemaErrCannotCastConst and
        program.types.kindOf(target) == .Interface and
        program.types.kindOf(value.type) == .Struct and

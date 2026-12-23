@@ -71,6 +71,49 @@ namespace Swag
         if Swag.getContext().panicCatch { Swag.panic(message, loc) }
     }
 
+    // Where the messages made from now on go, for `__closeMessages`.
+    func __messagePlace()->u64
+    {
+        let arena = ref Swag.getContext().errorAllocator
+        return arena.block == null ? Swag.U64.Max : arena.used
+    }
+    func __messageBlock()->u64 => cast(u64, Swag.getContext().errorAllocator.firstLeak)
+
+    // Frees the messages made since then: they are copied with the error, unless one was too long.
+    #[Swag.NoInline]
+    func __closeMessages(target: *Error, place, block: u64)
+    {
+        if textsOf(target.kind) != target.texts { return; }
+        let arena = ref Swag.getContext().errorAllocator
+        if arena.capacity == 0 { return; }
+        let allocator = Swag.makeInterface(arena, ScratchAllocator, IAllocator)
+        while cast(u64, arena.firstLeak) != block and arena.firstLeak != null
+        {
+            let leak = cast([*] ScratchAllocator.LeakHeader, arena.firstLeak)
+            var request: AllocatorRequest
+            request.address = cast(*void, leak + 1)
+            request.size    = leak.userSize
+            allocator.free(ref request)
+        }
+        if place == Swag.U64.Max and arena.block != null and arena.releaseHook == null
+        {
+            // It had no memory before.
+            let capacity = arena.capacity
+            let source   = arena.allocator
+            arena.release()
+            arena.setCapacity(capacity, unwrap source)
+            return
+        }
+
+        if arena.used <= place { return; }
+
+        // What goes from there to the end is freed as one block.
+        var request: AllocatorRequest
+        request.address = cast(*void, cast(u64, arena.block) + place)
+        request.size    = arena.used - place
+        allocator.free(ref request)
+    }
+
     func __errorOfRecord(record: *ErrorRecord)->any => unwrap record.value
 
     // Copies an error, whose texts are beside it on the stack. They go first where the runtime keeps those of

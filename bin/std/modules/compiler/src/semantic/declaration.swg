@@ -371,7 +371,8 @@ func collectBlocks(program: *Program, first: u64)
 
 private func isBlock(program: *Program, item: Postponed)->bool
 {
-    return program.treeOf(item.unit).kindOf(item.node) == .Impl
+    let kind = program.treeOf(item.unit).kindOf(item.node)
+    return kind == .Impl or kind == .CallExpr
 }
 
 private func openNamespaces(program: *Program, unit: u32, parent: SymbolId, names: [..] const u32)->SymbolId
@@ -565,10 +566,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     case .CompilerFunc, .CompilerShortFunc:
         collectEntry(program, item, before)
 
-    case .CallExpr where tree.childList(node, Slot.CallExpr.Arguments).count == 0:
-        program.postponed.add({unit, parent, node, before, traits})
-
-    case .Impl, .CompilerIf, .CompilerSwitch, .CompilerDiagnostic:
+    case .Impl, .CompilerIf, .CompilerSwitch, .CompilerDiagnostic, .CallExpr:
         program.postponed.add({unit, parent, node, before, traits})
 
     case .UsingDecl:
@@ -991,6 +989,12 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
 private func collectImpl(program: *Program, item: Postponed)
 {
     let tree = program.treeOf(item.unit)
+    if tree.kindOf(item.node) == .CallExpr
+    {
+        collectMixin(program, item)
+        return
+    }
+
     let last = tree.child(item.node, Slot.Impl.For)
     let name = last != 0 ? last : tree.child(item.node, Slot.Impl.Name)
 
@@ -1050,30 +1054,109 @@ private func collectImpl(program: *Program, item: Postponed)
     collectAll(program, item.unit, place, tree.childList(item.node, Slot.Impl.Children), item.before, item.traits)
 }
 
-// Declares what a mixin called outside of a function holds, as if it was written there.
-private func declareWithMixin(body: *Body, item: Postponed)
+// Declares what a mixin called among declarations holds, as if it was written there.
+private func collectMixin(program: *Program, item: Postponed)
 {
-    let program = body.program
-    let found   = evaluate(body, program.treeOf(item.unit).child(item.node, Slot.CallExpr.Callee))
+    let tree  = program.treeOf(item.unit)
+    var body  = Body.forConstants(program, item.unit, item.parent)
+    let found = evaluate(ref body, tree.child(item.node, Slot.CallExpr.Callee))
     if found.isError()
     {
         return
     }
 
     let index = found.kind == .Functions ? program.symbols[found.first].index : 0_u32
-    let info  = found.kind == .Functions ? deref program.function(index) : FunctionInfo{}
-    if not (info.attributes.flags & .Mixin) or program.treeOf(info.unit).kindOf(info.node) != .FunctionDecl
+    if found.kind != .Functions or
+       not (program.function(index).attributes.flags & .Mixin) or
+       program.function(index).generic != 0
     {
-        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "this declaration"})
+        discard body.unsupported(item.node, "this declaration")
         return
     }
 
-    let tree  = program.treeOf(info.unit)
-    let block = tree.child(info.node, Slot.FunctionDecl.Body)
-    if tree.kindOf(block) == .EmbeddedBlock
+    resolveSignature(program, index)
+    let info   = deref program.function(index)
+    let list   = tree.childList(item.node, Slot.CallExpr.Arguments)
+    let source = program.treeOf(info.unit)
+    var names: Array!{NameId}
+    if list.count != info.paramCount
     {
-        collectAll(program, info.unit, item.parent, tree.childList(block, Slot.EmbeddedBlock.Children), firstNode(tree, block) - 1, item.traits)
+        discard body.unsupported(item.node, "the default arguments of a mixin that declares")
+        return
     }
+
+    // What the mixin checks sees the arguments.
+    var place = item.parent
+    if list.count != 0
+    {
+        place = program.declare({kind: .Block, state: .Done, parent: item.parent, unit: info.unit, type: program.symbols[item.parent].type})
+    }
+
+    for node, i in list
+    {
+        let param = deref ref program.params[info.firstParam + i]
+        if tree.kindOf(node) == .NamedArgument or program.types.kindOf(param.type) == .Code
+        {
+            discard body.unsupported(node, "this argument of a mixin that declares")
+            return
+        }
+
+        var value = requireKnown(ref body, evaluateInitial(ref body, node, param.type, param.name), node)
+        if value.isError()
+        {
+            return
+        }
+
+        value.flags |= .Constant
+        names.add(param.name)
+        discard program.declare({
+            kind: .Constant,
+            state: .Done,
+            name: param.name,
+            parent: place,
+            unit: info.unit,
+            token: param.token,
+            type: value.type,
+            value: value})
+    }
+
+    var previous = item.before
+    for child in source.listOf(bodyOf(program, info), 0)
+    {
+        let isCheck = source.kindOf(child) == .CompilerDiagnostic
+        if not isCheck and namesOne(program, info.unit, child, ref names)
+        {
+            discard body.unsupported(item.node, "a mixin that declares with its arguments")
+            return
+        }
+
+        collect(program, info.unit, isCheck ? place : item.parent, child, previous, item.traits)
+        previous = child
+    }
+}
+
+// Tells whether some code uses one of these names.
+private func namesOne(program: *Program, unit: u32, node: NodeId, names: *const Array!{NameId})->bool
+{
+    let tree = program.treeOf(unit)
+    if names.isEmpty() or node == 0
+    {
+        return false
+    }
+
+    if tree.kindOf(node) == .Identifier
+    {
+        return names.contains(program.nameOf(unit, tree.node(node).token))
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where namesOne(program, unit, child, names)
+    {
+        return true
+    }
+
+    return false
 }
 
 // Applies a top-level `#static if` or `#assert`.
@@ -1086,10 +1169,6 @@ private func applyStatement(program: *Program, item: Postponed)
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
         checkCompilerDiagnostic(ref body, item.node)
-    }
-    else if tree.kindOf(item.node) == .CallExpr
-    {
-        declareWithMixin(ref body, item)
     }
     else
     {
@@ -1232,6 +1311,29 @@ func resolveSymbol(program: *Program, id: SymbolId)
             .state = .type == Native.Invalid and kind != .Namespace and kind != .None ? .Failed : .Done
         }
     }
+}
+
+// Returns whether the type of a parameter of a generic function is an alias of `T...`.
+private func namesVariadic(body: *Body, node: NodeId)->bool
+{
+    let program = body.program
+    let tree    = body.tree()
+    let name    = tree.kindOf(node) == .NamedType ? tree.slot(node, 0) : node
+    if tree.kindOf(name) != .Identifier
+    {
+        return false
+    }
+
+    let symbol = findSymbol(body, body.nameOf(name))
+    if symbol == 0 or program.symbols[symbol].kind != .Alias
+    {
+        return false
+    }
+
+    let tried = beginAttempt(program)
+    let type  = resolveType(body, node)
+    endAttempt(program, tried)
+    return program.types.kindOf(type) == .Variadic
 }
 
 // Returns the declaration an alias names, or zero when it names a type.
@@ -1380,6 +1482,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
     }
 
     let offset = program.addData(record.size, record.align)
+    program.variables.add(offset, id)
     let isLate = tree.node(symbol.node).modifiers & NodeModifier.StoreLate != 0 and acceptsLate(ref body, type, typeNode, init)
     if isLate
     {
@@ -2290,6 +2393,14 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             param.isForward = isForwarded(body, typeNode)
             param.init      = tree.slot(child, 2)
             param.typeNode  = typeNode
+
+            // A default value only sees what is around the function.
+            let isLinked = not body.isPattern and namesParam(body, param.init, params)
+            if isLinked
+            {
+                body.report(.SemaErrExprNotConst, param.init)
+            }
+
             if body.isPattern
             {
                 // The type depends on the arguments.
@@ -2302,13 +2413,16 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             {
                 param.type = locationType(program)
             }
-            else if param.init != 0
+            else if param.init != 0 and not isLinked
             {
                 param.type = settle(body, valueOfType(body, evaluate(body, param.init)), param.init).type
             }
 
+            param.type = isLinked ? Native.Invalid : param.type
             completeType(program, param.type)
-            param.isVariadic = body.isVariadicType(typeNode) or program.types.kindOf(param.type) == .Variadic
+            param.isVariadic = body.isVariadicType(typeNode) or
+                               program.types.kindOf(param.type) == .Variadic or
+                               body.isPattern and namesVariadic(body, typeNode)
             if param.init != 0
             {
                 hasDefault = true
@@ -2351,6 +2465,42 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             discard body.unsupported(child, "this parameter")
         }
     }
+}
+
+// Tells whether a value reads one of the parameters before it.
+private func namesParam(body: *Body, node: NodeId, params: *const Array!{Parameter})->bool
+{
+    let tree = body.tree()
+    let kind = tree.kindOf(node)
+    if node == 0 or kind == .FunctionExpr or kind == .ClosureExpr or params.isEmpty()
+    {
+        return false
+    }
+
+    if kind == .Identifier
+    {
+        let name = body.nameOf(node)
+        for ref param in params where param.name == name
+        {
+            return true
+        }
+
+        return false
+    }
+
+    if kind == .MemberAccessExpr
+    {
+        return namesParam(body, tree.child(node, Slot.MemberAccessExpr.Left), params)
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where namesParam(body, child, params)
+    {
+        return true
+    }
+
+    return false
 }
 
 func parameterName(body: *Body, token: TokenId)->NameId

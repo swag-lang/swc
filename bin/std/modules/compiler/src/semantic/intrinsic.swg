@@ -239,14 +239,33 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
 // Returns whether a source of the program names `catchPanic`, which receives the assertions that fail.
 private func catchesPanics(program: *Program)->bool
 {
+    scanSources(program)
+    return program.catchesPanics
+}
+
+// Returns whether a source of the program names `errorAllocator`, where the messages of the errors are made.
+func makesMessages(program: *Program)->bool
+{
+    scanSources(program)
+    return program.makesMessages
+}
+
+// Looks for these names in the sources added since the last time.
+private func scanSources(program: *Program)
+{
     while program.scanned < program.units.count
     {
         let unit = ref program.units[program.scanned]
         program.scanned       += 1
-        program.catchesPanics = program.catchesPanics or not unit.isOwn and Utf8.contains(cast([..] const u8, unit.source.text()), "catchPanic")
-    }
+        if unit.isOwn
+        {
+            continue
+        }
 
-    return program.catchesPanics
+        let text = cast([..] const u8, unit.source.text())
+        program.catchesPanics = program.catchesPanics or Utf8.contains(text, "catchPanic")
+        program.makesMessages = program.makesMessages or Utf8.contains(text, "errorAllocator")
+    }
 }
 
 // Holds what an assertion receives after its condition, or zero.
@@ -404,34 +423,6 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         applyFacts(body, list[0], true)
     }
 
-    return Operand.nothing()
-}
-
-// Lowers `Swag.check`, whose condition tells nothing about the code that follows.
-//
-// A failed one stops the test at once, where `swc` goes on until the end of the test: it fails in both cases,
-// but what the rest of the test would report is not known.
-private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
-{
-    let builder = ref body.builder
-    let facts   = saveFacts(body)
-    let passed  = builder.addBlock()
-    let failed  = builder.addBlock()
-    if list.count != 0
-    {
-        discard lowerCondition(body, list[0], passed, failed)
-    }
-
-    beginAfter(builder, failed)
-    lowerMessage(body, node, list, true)
-    body.locate(node)
-    if not builder.isDead
-    {
-        builder.trap(.Assert)
-    }
-
-    beginAfter(builder, passed)
-    restoreFacts(body, ref facts)
     return Operand.nothing()
 }
 

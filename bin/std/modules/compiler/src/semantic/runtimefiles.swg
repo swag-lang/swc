@@ -138,6 +138,13 @@ func addRuntime(program: *Program)
     let space = runtimeScope(program)
     for source, i in RuntimeSources
     {
+        if RuntimeNames[i] == "tests.swg"
+        {
+            // The variable that a failed check sets is already known.
+            addWithout(program, space, RuntimeNames[i], source, "var g_TestFailed: ")
+            continue
+        }
+
         discard addLibrary(program, RuntimeNames[i], cast(string, source), space)
     }
 
@@ -163,6 +170,14 @@ func addRuntime(program: *Program)
     {
         discard addLibrary(program, RuntimeTestNames[i], cast(string, source), space)
     }
+}
+
+// Adds a source without the line that starts with a text, which is commented out.
+private func addWithout(program: *Program, space: SymbolId, name: string, source: [..] const u8, line: string)
+{
+    var text = String.from(cast(string, source))
+    text.replace(line, String.join("//", line).toString())
+    discard addLibrary(program, name, text.toString(), space)
 }
 
 // Adds a source with more functions at its end.

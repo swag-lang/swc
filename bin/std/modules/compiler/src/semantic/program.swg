@@ -98,6 +98,7 @@ struct Program
 {
     units:           Array!{SourceUnit}                 // Sources
     scanned:         u64                                // Number of them that were searched for `catchPanic`
+    makesMessages:   bool                               // One of the sources names `errorAllocator`
     catchesPanics:   bool                               // One of them names it
     types:           TypeTable                          // Types
     names:           NameTable                          // Names
@@ -144,6 +145,7 @@ struct Program
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     module:          IrModule                           // Result
     messages:        Array!{TrapMessage}                // Texts of the assertions
+    variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
@@ -202,6 +204,8 @@ struct Program
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
     globalDrop:      u32                                // Function that ends the global variables, once one of them needs it
     droppedGlobals:  u32                                // Number of variables that it ends
+    judged:          Array!{JudgedTest}                 // Functions that run the tests, when one of the checks can fail
+    isJudged:        bool                               // They are written
 
     private
     {
@@ -308,6 +312,9 @@ impl Program
         .library.threadScope = 0
         .library.hasCpu      = false
         .library.hasBuild    = false
+        .library.hasVerdict  = false
+        .judged.clear()
+        .isJudged            = false
         .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid
@@ -321,6 +328,7 @@ impl Program
         .steps  = TotalSteps
         .module = {}
         .dataMap.clear()
+        .variables.clear()
         .errors = 0
         .depth  = 0
         .withheld.clear()
@@ -874,8 +882,10 @@ impl Program
     // only replaces a part of one.
     mtd forgetAddresses(offset, size: u64)->bool
     {
-        var place = offset & ~7_u64
-        while place < offset + size
+        // The one of a packed value can start anywhere.
+        let end   = offset + size
+        var place = .nextAddress(offset - Math.min(offset, 7), end)
+        while place < end
         {
             let index = .relocatedAt(place)
             if index != 0
@@ -896,7 +906,7 @@ impl Program
                 .relocated[place / 8] = 0
             }
 
-            place += 8
+            place = .nextAddress(place + 1, end)
         }
 
         return true

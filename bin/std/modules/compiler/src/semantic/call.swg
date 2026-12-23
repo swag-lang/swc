@@ -1826,6 +1826,7 @@ private func acceptsReceiver(body: *Body, value: Operand, type: TypeId)->bool
         return cast(bool, record.flags & .Const) or
                cast(bool, value.flags & .Mutable) or
                isHeldByLet(value) or
+               value.kind == .Place and value.flags & .Dotted or
                value.kind == .Data
     }
 
@@ -2259,6 +2260,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     let symbol  = deref ref program.symbols[info.symbol]
     let count   = info.paramCount
     var values: Array!{Operand}
+    var rest: Array!{Operand}
     var isWrong = false
     values.resize(count)
     for ref argument, i in site.arguments
@@ -2269,7 +2271,7 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             place += 1
         }
 
-        let param = deref ref program.params[info.firstParam + place]
+        var param = deref ref program.params[info.firstParam + place]
         if body.kindOf(param.type) == .Code
         {
             values[place] = argument.value.kind == .Code
@@ -2279,12 +2281,25 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             continue
         }
 
-        if param.isVariadic
+        let isPacked = param.isVariadic and not isForwarded(site, cast(u32, i), param)
+        let whole    = param.type
+        var isOpen: bool
+        if isPacked
         {
-            return body.unsupported(site.node, "a macro with a variable number of arguments")
+            isOpen     = body.typeOf(whole).flags & .Open != .Zero
+            param.type = body.typeOf(whole).element
         }
 
         var value = argument.isEvaluated ? argument.value : evaluateArgument(body, argument.node, param.type)
+        if isPacked and i + 1 == site.arguments.count and order[place] == i and value.type == whole and value.isValue()
+        {
+            // The arguments that a function received go on as they are.
+            argument.value       = value
+            argument.isEvaluated = true
+            values[place]        = value
+            continue
+        }
+
         if i == 0 and site.hasReceiver
         {
             value = convertReceiver(body, value, param.type, site.calleeNode, index)
@@ -2298,7 +2313,14 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
             }
 
             let number = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
-            value = convert(body, value, param.type, argument.node, {role: .Argument, name: param.name, callee: symbol.name, index: number})
+            value = convert(body, value, param.type, argument.node, {role: .Argument, isOpen: isOpen, name: param.name, callee: symbol.name, index: number})
+        }
+
+        if isPacked
+        {
+            isWrong = isWrong or value.isError()
+            rest.add(value.isError() ? value : body.detach(lendArray(body, value)))
+            continue
         }
 
         // A value that is no variable is computed once.
@@ -2314,7 +2336,11 @@ private func expandCall(body: *Body, index: u32, site: *CallSite, order: *const 
     for i in count
     {
         let param = deref ref program.params[info.firstParam + i]
-        if order[i] == NoValue
+        if param.isVariadic and (order[i] == NoValue or not isForwarded(site, order[i], param))
+        {
+            values[i] = packArguments(body, param.type, rest.toSlice())
+        }
+        else if order[i] == NoValue
         {
             values[i] = missingArgument(body, info, param, site.node)
             isWrong   = isWrong or values[i].isError()

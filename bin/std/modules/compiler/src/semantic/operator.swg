@@ -1136,7 +1136,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
         return Operand.error()
     }
 
-    if record.element == Native.Void
+    if program.types.plainOf(record.element) == Native.Void
     {
         return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
     }
@@ -1222,9 +1222,22 @@ func evaluateRelational(body: *Body, node: NodeId)->Operand
     }
 
     body.compared = tree.kindOf(rightNode) == .UnaryExpr ? tree.slot(rightNode, 0) : 0_u32
+    var expected = left.isValue() ? left.type : 0
+    if tree.kindOf(rightNode) == .ArrayLiteral and body.kindOf(expected) == .Slice
+    {
+        // Its elements are only read.
+        expected = body.program.types.withFlags(expected, .Const)
+    }
+
     let right = tree.kindOf(leftNode) == .NullLiteral
                 ? evaluateSlot(body, rightNode, false)
                 : evaluate(body, rightNode, peer)
+    if tree.kindOf(leftNode) == .ArrayLiteral and right.isValue() and body.kindOf(right.type) == .Slice
+    {
+        let view = body.program.types.withFlags(right.type, .Const)
+        return compareValues(body, body.operatorOf(node), convert(body, left, view, leftNode), right, node, leftNode, rightNode)
+    }
+
     return compareValues(body, body.operatorOf(node), left, right, node, leftNode, rightNode)
 }
 

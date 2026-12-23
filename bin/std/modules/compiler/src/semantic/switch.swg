@@ -251,11 +251,6 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
     let children = tree.listOf(tree.child(cases[index], Slot.SwitchCaseStmt.Body), 0)
     let isLast   = index + 1 == cases.count
     let falls    = fallsThrough(body, cases[index])
-    for child, i in children where tree.kindOf(child) == .FallThroughStmt and i + 1 != children.count
-    {
-        body.report(.SemaErrFallthroughNotLastStmt, child)
-    }
-
     if isLast and falls
     {
         body.report(.SemaErrFallthroughInLastCase, children[children.count - 1])
@@ -272,7 +267,10 @@ private func lowerSection(body: *Body, state: *SwitchState, cases: [..] const u3
     beginAfter(builder, state.entries[index])
     let isTested = not isLast and state.tests[index + 1] != NoValue
     body.jumps.backPtr().onNext = isLast ? NoValue : isTested ? state.tests[index + 1] : state.entries[index + 1]
+    let isEarly = body.isBeforeMore
+    body.isBeforeMore = false
     lowerBlock(body, isLast and falls ? children[0 until children.count - 1] : children)
+    body.isBeforeMore = isEarly
     mergeSection(body, body.jumps.count - 1)
     if not builder.isDead
     {
@@ -673,10 +671,11 @@ private func checkComplete(body: *Body, state: *const SwitchState)->bool
         return false
     }
 
-    // A variable without an initial value holds zero, even when no name stands for it.
+    // A variable without an initial value holds zero, or null, even when no name stands for it.
+    let stored  = program.types.enumOf(state.value.type).underlying
     var hasZero = isAsked or
                   state.tagged != Native.Invalid or
-                  not TypeTable.isInteger(program.types.storageKind(state.value.type))
+                  not TypeTable.isNumeric(program.types.storageKind(state.value.type)) and not program.types.allowsNull(stored)
     var isWhole = true
     for i in layout.memberCount
     {

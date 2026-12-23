@@ -64,6 +64,7 @@ enum FunctionKind: u8
     Fields        // Written by the compiler: an operator of the struct `receiver` that compares its fields
     Hook          // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
     Globals       // Written by the compiler: ends the variables of the program, after `#drop`
+    Judged        // Written by the compiler: runs a test, which fails after it when one of its checks did
     Attribute     // An attribute, which has parameters and nothing else
     Prototype     // A method that an interface declares without a body, and that nothing writes
 }

@@ -419,6 +419,11 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
+    if not body.readsGlobals and usesVariable(program, ref image)
+    {
+        return body.reject(.SemaErrExprNotConst, node)
+    }
+
     // A function that always fails is not run: its mistake is reported where it is.
     var analyzer: ValueAnalyzer
     for source in image.sources where source != NoValue
@@ -953,6 +958,74 @@ private func disable(function: *IrFunction)
 
 // Returns whether a function whose address is in the data can be called: it needs no value being
 // computed, and has no error.
+// Tells whether a function uses one of its values: a name can be written for its type alone.
+private func readsValue(function: *const IrFunction, value: IrValue)->bool
+{
+    for ref inst in function.code
+    {
+        switch inst.op
+        {
+        case .Jump, .Call, .CallHost, .FuncAddress, .HostAddress:
+            break
+
+        case .Branch:
+            if inst.dst == value
+            {
+                return true
+            }
+
+        default:
+            if inst.a == value or inst.b == value
+            {
+                return true
+            }
+        }
+    }
+
+    return function.arguments.contains(value)
+}
+
+// Tells whether a constant depends on a variable of the program, which its functions read or change.
+//
+// Only `#run` can ask for the value that a variable has at first. A function marked `Swag.ConstExpr` can too.
+private func usesVariable(program: *Program, image: *Image)->bool
+{
+    var waiting: Array!{u32}
+    var isSeen:  Array!{bool}
+    isSeen.resize(image.sources.count)
+    waiting.add(0)
+    isSeen[0] = true
+    while not waiting.isEmpty()
+    {
+        let function = image.functionAt(program, waiting.popBack())
+        for ref inst in function.code
+        {
+            if inst.op == .GlobalAddress and inst.imm < image.dataSize
+            {
+                let start = program.dataMap.starts[program.dataMap.indexOf(inst.imm)]
+                let known = program.variables.tryFind(start)
+                if known != null and not program.units[program.symbols[known.value].unit].isOwn and readsValue(function, inst.dst)
+                {
+                    return true
+                }
+            }
+
+            if inst.op == .Call
+            {
+                let place  = image.places.tryFind(inst.a)
+                let isFree = program.function(program.owners[inst.a]).attributes.flags & .ConstExpr
+                if place != null and not isFree and not isSeen[place.value]
+                {
+                    isSeen[place.value] = true
+                    waiting.add(place.value)
+                }
+            }
+        }
+    }
+
+    return false
+}
+
 private func isIncludable(program: *Program, target: u32)->bool
 {
     let index = program.owners[target]

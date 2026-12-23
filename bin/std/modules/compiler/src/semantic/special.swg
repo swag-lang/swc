@@ -1294,7 +1294,14 @@ func tellSpecial(body: *Body, value: Operand, name: string, node: NodeId)->Opera
         return Operand.nothing()
     }
 
-    var site = openSpecial(value, node)
+    // One that is not `const` is accepted when nothing proves that it writes, as for a `let`.
+    var subject = value
+    if not (value.flags & .Mutable)
+    {
+        subject.flags |= .Dotted
+    }
+
+    var site = openSpecial(subject, node)
     return callSpecial(body, ref site, name, chooseSpecial(body, ref site, name))
 }
 

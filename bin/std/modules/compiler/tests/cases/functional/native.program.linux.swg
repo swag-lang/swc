@@ -116,6 +116,21 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
     Swag.require(process.standardError() == wanted.toString(), process.standardError())
 }
 
+// A large variable starts on a cache line in the file, whatever the size of the constants before it.
+#test
+{
+    for size in [1_u32, 20, 40, 60]
+    {
+        let text      = Format.toString("var a: [100] u8\nvar b: [70] s32\n#init { b[69] = 7 }\n#main\n{\n    Swag.print(\"%\", cast(u64, ref a[0]) & 63, cast(u64, ref b[0]) & 63, a[1], b[69])\n}\n", repeated("x", size))
+        let parsed    = ParsedSources.from([text.toString()])
+        let program   = expect compileProgram(parsed.sources.toSlice())
+        let directory = ElfDirectory.create()
+        let process   = expect Env.runProcess(directory.add("program", program.bytes.toSlice()).toString())
+        let wanted    = String.join(repeated("x", size).toString(), "0007")
+        Swag.require(process.standardOutput() == wanted.toString(), process.standardOutput())
+    }
+}
+
 // The tests run in place of `#main`, and the functions of the host come from where the options say.
 #test
 {

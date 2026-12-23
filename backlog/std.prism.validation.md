@@ -199,18 +199,6 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   reference, and Swag Scope can switch any view between real-time and path-traced rendering.
 - Related: std.prism.validation.001, std.prism.gi.001, std.prism.gi.004
 
-### std.prism.validation.003 — Cook the CPU-device shaders so a golden needs no shaderc
-
-- Evidence: `Prism.CpuDevice` compiles GLSL to SPIR-V through `Vulkan.Shader.Compiler`, which loads
-  `libshaderc.so.1` or `shaderc_shared.dll`. A host without it cannot run any CPU golden or
-  CPU-device functional test, and the test runner does not probe for it.
-- Next: read baked SPIR-V from the existing `bakedShaders` tier (`SWAG_PRISM_SHADERS`) for the
-  permutations the goldens draw, check the baked set into the test tree or generate it in a stage
-  before the golden pass, and tag every test that still needs the compiler `needs.shaderc`
-  (repo.tooling.015).
-- Done when: the Prism golden pass passes on a host with neither shaderc nor the Vulkan SDK.
-- Related: std.prism.008, repo.tooling.015
-
 ### std.prism.validation.004 — Fit the Prism CPU goldens to the repository golden layout
 
 - Evidence: `pixel`, `gui` and the applications name goldens `topic.variant.png` or `.txt` in one

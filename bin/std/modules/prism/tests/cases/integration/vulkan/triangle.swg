@@ -19,13 +19,13 @@ const FragmentText = """
                      void main() { result = draw.color; }
                      """
 
-// shaderc compiles a vertex and a fragment shader at run time, their merged reflection gives the
+// A vertex and a fragment shader compile at run time, their merged reflection gives the
 // pipeline layout, and dynamic rendering draws a triangle into an image read back by a copy.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
+    var compiler: Vulkan.Shader.Compiler
     var context       = createTestContext()
-    var compiler      = expect Vulkan.Shader.Compiler.load()
     let vertexWords   = expect compiler.compile({text: VertexText, stage: .Vertex, fileName: "triangle.vert"})
     let fragmentWords = expect compiler.compile({text: FragmentText, stage: .Fragment, fileName: "triangle.frag"})
     let vertex        = expect Vulkan.Shader.Reflection.parse(vertexWords.toSlice())

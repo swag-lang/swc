@@ -1,0 +1,12 @@
+#version 450
+
+layout(local_size_x = 1) in;
+layout(std430, set = 0, binding = 0) readonly buffer In { uvec4 a; uvec4 b; int offset; int count; } inb;
+layout(std430, set = 0, binding = 1) buffer Out { uvec4 inserted; uvec4 unsignedField; ivec4 signedField; } outb;
+
+void main()
+{
+    outb.inserted      = bitfieldInsert(inb.a, inb.b, inb.offset, inb.count);
+    outb.unsignedField = bitfieldExtract(inb.a, inb.offset, inb.count);
+    outb.signedField   = bitfieldExtract(ivec4(inb.a), inb.offset, inb.count);
+}

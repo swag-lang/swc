@@ -531,7 +531,7 @@ levels settle. A `profile` line gives the frame and pass timings.
 A loading measure opens the Vulkan device with the shader tiers it is given: `-shader-cache`
 names its cache directory, whose `shaders` directory is the local tier of cooked shaders,
 `-baked-shaders` the baked set (`tools/std/prism/shaders/bake-shaders.swgs` makes one), and
-`-compile-shaders false` runs without shaderc. Pointing `-baked-shaders` at an empty directory and
+`-compile-shaders false` compiles nothing. Pointing `-baked-shaders` at an empty directory and
 `-shader-cache` at a new one measures a cold start, the same cache again a warm start. After full
 detail it draws frames until every pipeline drawn with its fallback has swapped its cooked shaders
 in, so the saved frame is exact, and the result line adds `vulkan_device_us` (the device alone

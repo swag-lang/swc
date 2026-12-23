@@ -24,6 +24,12 @@ struct Lane
     discarded: bool
     retPc:     [MaxCallDepth] u32
     retDst:    [MaxCallDepth] u32
+
+    // Only the checks of a checked module read what follows.
+    invocation: [3] u32         // Names the invocation in a fault.
+    unset:      Array!{u32}     // The bits of `mem` that hold no value.
+    site:       u32             // Site of the last instruction executed.
+    killed:     bool            // Ended by a kill, not by a return.
 }
 
 // Returns the invocation memory whose address a lane group recorded.
@@ -59,6 +65,12 @@ struct Machine
     // `[4] [*] u32`. Make it that local again once the published compilers are rebuilt.
     groupMem: [4] u64     // Invocation memory of the lanes that run together.
     lockstep: bool        // The four lanes of the quad may run an instruction together.
+
+    // Only for a checked module, see checks.swg.
+    faults:      Array!{Fault}
+    stage:       Stage
+    sharedUnset: Array!{u32}     // The bits of `shared` that hold no value.
+    tmpUnset:    Array!{u32}
 }
 
 impl Machine
@@ -103,6 +115,11 @@ impl Machine
         }
 
         .tmp.resize(256)
+        if mod.checked
+        {
+            .sharedUnset.resize(mod.sharedWords)
+            .tmpUnset.resize(256)
+        }
     }
 
     // Gives a lane its initial memory and positions it at the start of an entry function.
@@ -121,6 +138,12 @@ impl Machine
         lane.blocked   = false
         lane.helper    = false
         lane.discarded = false
+        if mod.checked
+        {
+            lane.unset.resize(count)
+            Memory.copy(lane.unset.storage(), mod.unset.storage(), count * 4)
+            lane.killed = false
+        }
     }
 
     // Returns whether the four lanes stand at the same instruction, in the same call.
@@ -1939,19 +1962,22 @@ impl Machine
                     let mem = groupPtr(me.groupMem[ln])
 
                     let d      = code[pc + 1]
-                    let base   = mem[code[pc + 2]]
-                    let insert = mem[code[pc + 3]]
+                    let base   = code[pc + 2]
+                    let insert = code[pc + 3]
                     let offset = mem[code[pc + 4]]
                     let count  = mem[code[pc + 5]]
-                    var r      = base
+                    var mask   = 0_u32
                     if count != 0 and offset < 32 and count <= 32 - offset
                     {
-                        let mask = count == 32 ? 0xFFFF_FFFF : ((1_u32 << count) - 1) << offset
-                        r = (base & ~mask) | ((insert << offset) & mask)
+                        mask = count == 32 ? 0xFFFF_FFFF : ((1_u32 << count) - 1) << offset
                     }
 
-                    mem[d] = r
-                    ln     += 1
+                    for i in code[pc + 6]
+                    {
+                        mem[d + i] = (mem[base + i] & ~mask) | ((mem[insert + i] << (offset & 31)) & mask)
+                    }
+
+                    ln += 1
                 }
 
                 pc += 7
@@ -1964,17 +1990,16 @@ impl Machine
                     let mems = asS32(mem)
 
                     let d      = code[pc + 1]
-                    let base   = mems[code[pc + 2]]
+                    let base   = code[pc + 2]
                     let offset = mem[code[pc + 3]]
                     let count  = mem[code[pc + 4]]
-                    var r      = 0_s32
-                    if count != 0 and offset < 32 and count <= 32 - offset
+                    let inside = count != 0 and offset < 32 and count <= 32 - offset
+                    for i in code[pc + 5]
                     {
-                        r = (base << (32 - offset - count)) >> (32 - count)
+                        mems[d + i] = inside ? (mems[base + i] << (32 - offset - count)) >> (32 - count) : 0
                     }
 
-                    mems[d] = r
-                    ln      += 1
+                    ln += 1
                 }
 
                 pc += 6
@@ -1986,17 +2011,16 @@ impl Machine
                     let mem = groupPtr(me.groupMem[ln])
 
                     let d      = code[pc + 1]
-                    let base   = mem[code[pc + 2]]
+                    let base   = code[pc + 2]
                     let offset = mem[code[pc + 3]]
                     let count  = mem[code[pc + 4]]
-                    var r      = 0_u32
-                    if count != 0 and offset < 32 and count <= 32 - offset
+                    let inside = count != 0 and offset < 32 and count <= 32 - offset
+                    for i in code[pc + 5]
                     {
-                        r = (base << (32 - offset - count)) >> (32 - count)
+                        mem[d + i] = inside ? (mem[base + i] << (32 - offset - count)) >> (32 - count) : 0
                     }
 
-                    mem[d] = r
-                    ln     += 1
+                    ln += 1
                 }
 
                 pc += 6
@@ -3019,6 +3043,36 @@ impl Machine
                 }
 
                 pc += ImgLen
+
+            case Ins.Check:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.checkInstruction(mod, lanes + (first + ln), code[pc + 1], code + pc + 2)
+                    ln += 1
+                }
+
+                pc += 2
+
+            case Ins.CheckIndex:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.checkIndex(mod, lanes + (first + ln), code[pc + 1], code[pc + 2], code[pc + 3])
+                    ln += 1
+                }
+
+                pc += 4
+
+            case Ins.Unset:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    fillUnset(lanes[first + ln].unset.storage() + code[pc + 1], code[pc + 2], NoValue)
+                    ln += 1
+                }
+
+                pc += 3
 
             default:
                 var ln = 0_u32

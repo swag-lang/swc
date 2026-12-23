@@ -25,12 +25,12 @@ const RayCommittedTriangle  = 1_u32
 const RayCommittedGenerated = 2_u32
 
 // Returns whether an opcode is an instruction on ray queries or acceleration structures in a function.
-func isRayOp(opcode: u32)->bool
+func isRayOp(opcode: SpvOp)->bool
 {
-    return opcode == cast(u32, SpvOp.ConvertUToAccelerationStructureKHR) or
-           (opcode >= cast(u32, SpvOp.RayQueryInitializeKHR) and opcode <= cast(u32, SpvOp.RayQueryProceedKHR)) or
-           opcode == cast(u32, SpvOp.RayQueryGetIntersectionTypeKHR) or
-           (opcode >= cast(u32, SpvOp.RayQueryGetRayTMinKHR) and opcode <= cast(u32, SpvOp.RayQueryGetIntersectionWorldToObjectKHR))
+    return opcode == SpvOp.ConvertUToAccelerationStructureKHR or
+           (opcode >= SpvOp.RayQueryInitializeKHR and opcode <= SpvOp.RayQueryProceedKHR) or
+           opcode == SpvOp.RayQueryGetIntersectionTypeKHR or
+           (opcode >= SpvOp.RayQueryGetRayTMinKHR and opcode <= SpvOp.RayQueryGetIntersectionWorldToObjectKHR)
 }
 
 // Returns whether an opcode reads a property of the candidate or committed intersection of a query.
@@ -60,14 +60,12 @@ impl Decoder
     // Emits an instruction on a ray query or an acceleration structure.
     mtd emitRay(at, len: u32, opcode: SpvOp)
     {
-        let result = producesValue(cast(u32, opcode))
+        let result = producesValue(opcode)
         let first  = result ? 3_u32 : 1
-        .op(.RayQuery)
-        .emit(cast(u32, opcode))
-        .emit(result ? .slotOf(.word(at, 2)) : NoValue)
+        .emitIns(.RayQuery, [cast(u32, opcode), result ? .operand(at, 2) : NoValue])
         for i in RayLen - 3
         {
-            .emit(first + i < len ? .slotOf(.word(at, first + i)) : 0)
+            .emit(first + i < len ? .operand(at, first + i) : 0)
         }
     }
 }

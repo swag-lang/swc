@@ -36,10 +36,8 @@ impl Decoder
         let image  = .typeOf(.ids[.word(at, 3)].type).kind
         if result.kind != .Struct or result.count != 2 or (image != .Image and image != .SampledImage)
         {
-            var message = String.from("invalid SPIR-V: ")
-            message += spvOpName(cast(u32, opcode))
-            message += " reads an image into a structure of a residency code and a texel"
-            fail rejection(message)
+            fail rejection(Format.toString("invalid SPIR-V: % does not read an image into a structure of a residency code and a texel",
+                                           spvOpName(cast(u32, opcode))))
         }
 
         // The texel follows the code in the result.
@@ -50,17 +48,13 @@ impl Decoder
 
         let code = .alloc(1)
         .mod.template[code] = ResidentCode
-        .emitCopy(.slotOf(.word(at, 2)), code, 1)
+        .emitCopy(.operand(at, 2), code, 1)
     }
 
     // Emits `OpImageSparseTexelsResident`.
     mtd emitTexelsResident(at: u32)
     {
         let absent = .alloc(1)
-        .op(.INe)
-        .emit(.slotOf(.word(at, 2)))
-        .emit(.slotOf(.word(at, 3)))
-        .emit(absent)
-        .emit(1)
+        .emitIns(.INe, [.operand(at, 2), .operand(at, 3), absent, 1])
     }
 }

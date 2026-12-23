@@ -178,9 +178,7 @@ impl Decoder
     // Emits an `Ins.Typed` instruction from its operands.
     mtd emitTyped(family: TypedFamily, operands: [..] const u32)
     {
-        .op(.Typed)
-        .emit(cast(u32, operands.count) + TypedArgs)
-        .emit(cast(u32, family))
+        .emitIns(.Typed, [cast(u32, operands.count) + TypedArgs, cast(u32, family)])
         for value in operands
         {
             .emit(value)
@@ -241,7 +239,7 @@ impl Decoder
              SpvOp.InBoundsAccessChain, SpvOp.CopyObject, SpvOp.CopyLogical,
              SpvOp.CompositeConstruct, SpvOp.CompositeExtract, SpvOp.CompositeInsert,
              SpvOp.Phi, SpvOp.FunctionCall, SpvOp.FunctionParameter, SpvOp.ArrayLength,
-             SpvOp.Variable, SpvOp.Function, SpvOp.SampledImage, SpvOp.Image:
+             SpvOp.Variable, SpvOp.Function, SpvOp.SampledImage, SpvOp.Image, SpvOp.Select:
             return false
 
         case SpvOp.Switch:
@@ -261,7 +259,7 @@ impl Decoder
                 return false
             }
 
-            .emitTyped(.ExtractWide, [.slotOf(.word(at, 2)), .slotOf(.word(at, 3)), .slotOf(.word(at, 4)), .componentsOf(.word(at, 3))])
+            .emitTyped(.ExtractWide, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .componentsOf(.word(at, 3))])
             return true
 
         case SpvOp.VectorInsertDynamic:
@@ -270,16 +268,7 @@ impl Decoder
                 return false
             }
 
-            .emitTyped(.InsertWide, [.slotOf(.word(at, 2)), .slotOf(.word(at, 3)), .slotOf(.word(at, 4)), .slotOf(.word(at, 5)), .componentsOf(.word(at, 3))])
-            return true
-
-        case SpvOp.Select:
-            if .valueKind(.word(at, 4)) != .F64
-            {
-                return false
-            }
-
-            .emitDoubleSelect(at)
+            .emitTyped(.InsertWide, [.operand(at, 2), .operand(at, 3), .operand(at, 4), .operand(at, 5), .componentsOf(.word(at, 3))])
             return true
 
         case SpvOp.Bitcast:
@@ -292,18 +281,10 @@ impl Decoder
         case SpvOp.AtomicStore:
             return try .checkAtomicWidth(.word(at, 4), opcode)
 
-        case SpvOp.AtomicLoad, SpvOp.AtomicExchange, SpvOp.AtomicCompareExchange,
-             SpvOp.AtomicIIncrement, SpvOp.AtomicIDecrement, SpvOp.AtomicIAdd,
-             SpvOp.AtomicISub, SpvOp.AtomicSMin, SpvOp.AtomicUMin, SpvOp.AtomicSMax,
-             SpvOp.AtomicUMax, SpvOp.AtomicAnd, SpvOp.AtomicOr, SpvOp.AtomicXor:
+        case SpvOp.AtomicLoad, SpvOp.AtomicExchange to SpvOp.AtomicXor:
             return try .checkAtomicWidth(.word(at, 2), opcode)
 
-        case SpvOp.ImageSampleImplicitLod, SpvOp.ImageSampleExplicitLod,
-             SpvOp.ImageSampleDrefImplicitLod, SpvOp.ImageSampleDrefExplicitLod,
-             SpvOp.ImageSampleProjImplicitLod, SpvOp.ImageSampleProjExplicitLod,
-             SpvOp.ImageSampleProjDrefImplicitLod, SpvOp.ImageSampleProjDrefExplicitLod,
-             SpvOp.ImageFetch, SpvOp.ImageGather, SpvOp.ImageDrefGather,
-             SpvOp.ImageRead, SpvOp.ImageWrite, SpvOp.ImageQueryLod:
+        case SpvOp.ImageSampleImplicitLod to SpvOp.ImageWrite, SpvOp.ImageQueryLod:
             let kind = .valueKind(.word(at, opcode == SpvOp.ImageWrite ? 2 : 4))
             if scalarBits(kind) != 32
             {
@@ -319,7 +300,7 @@ impl Decoder
             break
         }
 
-        if len < 4 or not producesValue(cast(u32, opcode))
+        if len < 4 or not producesValue(opcode)
         {
             return false
         }
@@ -464,39 +445,11 @@ impl Decoder
 
         if .word(at, 4) == cast(u32, GlslOp.PackDouble2x32)
         {
-            .emitCopy(.slotOf(.word(at, 2)), .slotOf(.word(at, 5)), 2)
+            .emitCopy(.operand(at, 2), .operand(at, 5), 2)
             return true
         }
 
         return false
-    }
-}
-
-// Returns component `i` of the kind `kind` at `at`, with its sign extended to 64 bits.
-#[Swag.Inline]
-func readInteger(mem: [*] u32, at: u32, kind: ScalarKind, i: u32)->u64
-{
-    switch kind
-    {
-    case .U64, .S64: return get64(mem, at + i * 2)
-    case .S8:        return cast #bit (u64, cast(s64, signExtend(mem[at + i], 8)))
-    case .S16:       return cast #bit (u64, cast(s64, signExtend(mem[at + i], 16)))
-    case .S32:       return cast #bit (u64, cast(s64, cast #bit (s32, mem[at + i])))
-    default:         return mem[at + i]
-    }
-}
-
-// Writes the lowest bits of `value` to component `i` of the kind `kind` at `at`.
-#[Swag.Inline]
-func writeInteger(mem: [*] u32, at: u32, kind: ScalarKind, i: u32, value: u64)
-{
-    if scalarBits(kind) == 64
-    {
-        set64(mem, at + i * 2, value)
-    }
-    else
-    {
-        mem[at + i] = cast(u32, value & 0xFFFF_FFFF) & widthMask(scalarBits(kind))
     }
 }
 
@@ -643,8 +596,8 @@ impl Machine
             // The bits of an extended sign depend on the bit that they repeat.
             for i in lanes
             {
-                let mask = readInteger(unset, a, source, i)
-                writeInteger(unset, d, target, i, scalarBits(source) < 32 and not isSignedKind(source) ? mask & widthMask(scalarBits(source)) : mask)
+                let mask = readScalar(unset, a, source, i)
+                writeScalar(unset, d, target, i, scalarBits(source) < 32 and not isSignedKind(source) ? mask & widthMask(scalarBits(source)) : mask)
             }
 
             return

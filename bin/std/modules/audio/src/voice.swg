@@ -112,6 +112,10 @@ public struct Voice
         seekDiscardFrames: u32                 // Leading decoded frames omitted after a seek.
         decodedCapacity:   u64                 // Bytes each decoded buffer holds, enough for the largest packet.
 
+        readFrame: u64     // Source frame that the next decoded buffer starts at.
+        loopStart: u64     // First frame of the range that repeats.
+        loopEnd:   u64     // Frame after the last one of that range, or zero without a range.
+
         playbackBaseFrame: u64     // Source frame corresponding to the native origin.
         nativeFrameOrigin: u64     // Backend sample counter captured at the last seek.
     }
@@ -131,6 +135,9 @@ impl Voice
         .streamPacketIdx   = 0
         .seekDiscardFrames = 0
         .decodedCapacity   = 0
+        .readFrame         = 0
+        .loopStart         = 0
+        .loopEnd           = 0
         Memory.clear(ref .routingBuses, #sizeof(.routingBuses))
         .routingBusCount   = 0
         .playbackBaseFrame = 0
@@ -223,6 +230,80 @@ impl Voice
         if pan != 0 or .panValue != 0
         {
             try g_Driver.backend!.setPan(me, pan, batchId)
+        }
+    }
+
+    // Moves playback to `frame` and keeps whether it runs. The caller holds `dataMutex`.
+    private mtd seekLocked(frame: u64) fail
+    {
+        if not .handle or not .file
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        let file = .file
+        let verifiedStream = .sourceVersion.sameFile(.sourceVersion) and not file.isDataPreloaded()
+        if verifiedStream
+        {
+            try .openSource()
+            try .verifySource(ref .stream)
+        }
+
+        let target     = Math.min(frame, file.frameCount)
+        let wasPlaying = .hasState(.Playing)
+        if wasPlaying
+        {
+            try .stopNative()
+        }
+
+        try .resetNative()
+        .closeData(releaseSource: not verifiedStream)
+        .destroyPacketCodec()
+        .moveSource(target)
+        .playbackBaseFrame = target
+        .nativeFrameOrigin = .playedFramesNative()
+        if wasPlaying
+        {
+            .setState(.PlayedOnce)
+            try .playNative()
+            .setState(.Playing)
+            g_Driver.updateVoice(me, .UpdateBuffers)
+            return
+        }
+
+        // The seek discarded every queued buffer and a paused voice submits none, so the source
+        // is no longer primed. Saying otherwise would make the next [[Audio.Voice.play]] take a
+        // running voice for granted and start the backend on an empty queue: it would report
+        // itself playing, stay silent, and never advance its played-sample count. This is the
+        // same reset [[Audio.Voice.stop]] performs after discarding its own buffers.
+        .resetState(.PlayedOnce)
+    }
+
+    // Sets the range that repeats, or none when `end` is zero.
+    //
+    // Buffers that already wait in the backend follow the previous range, so a voice that has
+    // some restarts from the frame it plays.
+    private mtd changeLoop(start, end: u64) fail
+    {
+        let previousStart = .loopStart
+        let previousEnd   = .loopEnd
+        if start == previousStart and end == previousEnd
+        {
+            return
+        }
+
+        let frame = .playbackSampleFrame()
+        .loopStart = start
+        .loopEnd   = end
+        defer #fail
+        {
+            .loopStart = previousStart
+            .loopEnd   = previousEnd
+        }
+
+        if .hasState(.PlayedOnce)
+        {
+            try .seekLocked(frame)
         }
     }
 }
@@ -404,73 +485,46 @@ public impl Voice
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
+        try .seekLocked(frame)
+    }
+
+    // Repeats the sample frames from `start` until `end` without a gap, until [[Audio.Voice.clearLoopRange]].
+    //
+    // The frame `end` is the first one after the range. A voice before `end` plays up to it, then
+    // goes back to `start` each time. A voice at or past `end` plays on to the end of its source,
+    // as after a seek there. The range stays when the voice stops, and applies to its next run.
+    // Changing the range of a running voice restarts it from the frame that it plays.
+    // Fails with [[Core.Errors.BadParameterError]] when the voice is not valid, or when the range
+    // is empty or ends after the source.
+    mtd setLoopRange(start, end: u64) fail
+    {
+        .dataMutex.lock()
+        defer .dataMutex.unlock()
         if not .handle or not .file
         {
             fail BadParameterError{"voice is not valid"}
         }
 
-        let file = .file
-        let verifiedStream = .sourceVersion.sameFile(.sourceVersion) and not file.isDataPreloaded()
-        if verifiedStream
+        if start >= end or end > .file.frameCount
         {
-            try .openSource()
-            try .verifySource(ref .stream)
+            fail BadParameterError{"loop range must hold frames of the sound"}
         }
 
-        let target     = Math.min(frame, file.frameCount)
-        let wasPlaying = .hasState(.Playing)
-        if wasPlaying
-        {
-            try .stopNative()
-        }
-
-        try .resetNative()
-        .closeData(releaseSource: not verifiedStream)
-        .destroyCodec()
-        .destroyPacketCodec()
-        .streamCurSeek     = 0
-        .streamPacketIdx   = 0
-        .seekDiscardFrames = 0
-        .playbackBaseFrame = target
-
-        if file.usesPacketCodec() and target < file.frameCount
-        {
-            let decodedTarget = target + file.leadingTrim
-            let low = file.packetAtDecodedFrame(decodedTarget)
-
-            // Transform codecs overlap adjacent blocks. Decode the packets before and discard them
-            // so a random seek has the same samples as uninterrupted playback.
-            let preroll = file.prerollPacket(low)
-            .streamPacketIdx   = preroll
-            .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
-        }
-        else if not file.usesPacketCodec()
-        {
-            let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
-            .streamCurSeek = Math.min(target * bytesPerFrame, file.dataSize)
-        }
-        else
-        {
-            .streamPacketIdx = file.packets.count
-        }
-
-        .nativeFrameOrigin = .playedFramesNative()
-        if wasPlaying
-        {
-            .setState(.PlayedOnce)
-            try .playNative()
-            .setState(.Playing)
-            g_Driver.updateVoice(me, .UpdateBuffers)
-            return
-        }
-
-        // The seek discarded every queued buffer and a paused voice submits none, so the source
-        // is no longer primed. Saying otherwise would make the next [[Audio.Voice.play]] take a
-        // running voice for granted and start the backend on an empty queue: it would report
-        // itself playing, stay silent, and never advance its played-sample count. This is the
-        // same reset [[Audio.Voice.stop]] performs after discarding its own buffers.
-        .resetState(.PlayedOnce)
+        try .changeLoop(start, end)
     }
+
+    // Stops repeating the range of [[Audio.Voice.setLoopRange]], and plays on to the end of the source.
+    //
+    // Calling this on a voice without a range has no effect.
+    mtd clearLoopRange() fail
+    {
+        .dataMutex.lock()
+        defer .dataMutex.unlock()
+        try .changeLoop(0, 0)
+    }
+
+    // Returns the range that repeats, whose two ends are zero when there is none.
+    mtd loopRange()->{ start: u64, end: u64 } => {.loopStart, .loopEnd}
 
     // Returns the decoded source sample frame currently heard at the output device.
     mtd playbackSampleFrame()->u64
@@ -482,7 +536,13 @@ public impl Voice
 
         let native   = .playedFramesNative()
         let advanced = native >= .nativeFrameOrigin ? native - .nativeFrameOrigin : 0
-        return Math.min(.playbackBaseFrame + advanced, .file.frameCount)
+        let frame    = .playbackBaseFrame + advanced
+        if .playbackBaseFrame < .loopEnd and frame >= .loopEnd
+        {
+            return .loopStart + (frame - .loopStart) % (.loopEnd - .loopStart)
+        }
+
+        return Math.min(frame, .file.frameCount)
     }
 
     // Returns the output-device playback position in seconds.

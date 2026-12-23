@@ -381,7 +381,57 @@ enum SpvStorage: u32
     Image           = 11
     StorageBuffer   = 12
 
+    PhysicalStorageBuffer   = 5349
     TaskPayloadWorkgroupEXT = 5402
+}
+
+// Capabilities that the decoder accepts for a reason or refuses.
+#[Swag.Incomplete]
+enum SpvCapability: u32
+{
+    Tessellation             = 3
+    Addresses                = 4
+    Linkage                  = 5
+    Kernel                   = 6
+    GroupNonUniform          = 61
+    GroupNonUniformQuad      = 68
+    WorkgroupLayout8Bit      = 4429
+    WorkgroupLayout16Bit     = 4430
+    StorageInputOutput16     = 4436
+    VulkanMemoryModel        = 5345
+    GroupNonUniformRotateKHR = 6026
+}
+
+// Execution models of an entry point.
+#[Swag.Incomplete]
+enum SpvModel: u32
+{
+    Vertex    = 0
+    Geometry  = 3
+    Fragment  = 4
+    GLCompute = 5
+    TaskEXT   = 5364
+    MeshEXT   = 5365
+}
+
+// Execution modes of an entry point.
+#[Swag.Incomplete]
+enum SpvMode: u32
+{
+    OriginUpperLeft     = 7
+    EarlyFragmentTests  = 9
+    DepthReplacing      = 12
+    DepthGreater        = 14
+    DepthLess           = 15
+    LocalSize           = 17
+    OutputVertices      = 26
+    OutputPoints        = 27
+    LocalSizeId         = 38
+    DenormFlushToZero   = 4460
+    RoundingModeRTZ     = 4463
+    OutputLinesEXT      = 5269
+    OutputPrimitivesEXT = 5270
+    OutputTrianglesEXT  = 5298
 }
 
 // Decorations the decoder reads.

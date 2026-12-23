@@ -181,6 +181,56 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     }
 }
 
+// The native queue plays a range of one period without a gap and without a sample of another place.
+#[Swag.TestTag("integration.audio.faudio")]
+#test
+{
+    const LoopStart = 20_025_u64
+    const LoopEnd   = LoopStart + 100
+    let path = audioMakeTestTone()
+    defer discard catch File.delete(path)
+    var file = expect SoundFile.load(path, preloadData: false)
+    audioStartDiskEngine()
+    defer destroyEngine()
+    let voice = expect Voice.create(ref file)
+    expect voice.setLoopRange(LoopStart, LoopEnd)
+    expect voice.seekSampleFrame(LoopStart)
+    expect voice.play()
+    Threading.Thread.sleep(500_ms)
+    Swag.require(voice.isPlaying())
+    Swag.require(voice.playbackSampleFrame() >= LoopStart and voice.playbackSampleFrame() < LoopEnd)
+    expect voice.stop()
+    destroyEngine()     // Closes SDL's file before the measurement reads it.
+
+    // A gap is a run of silence between two audible frames.
+    let data    = expect File.readAllBytes(Env.variable("SDL_DISKAUDIOFILE"))
+    let samples = cast([*] const f32, data.storage())
+    var audible, silent, longestGap: u64
+    for index in data.count / 8
+    {
+        if Math.abs(samples[index * 2]) <= 0.01
+        {
+            silent += 1
+            continue
+        }
+
+        if audible
+        {
+            longestGap = Math.max(longestGap, silent)
+        }
+
+        audible += 1
+        silent  = 0
+    }
+
+    let measured = audioMeasureDisk()
+    Swag.require(audible > 10_000 and longestGap <= 2, Format.toString("% audible frames, a gap of %", audible, longestGap))
+
+    // The tone changes sign every 50 frames, so its loop keeps the frequency.
+    let period = cast(f64, measured.audibleFrames) / cast(f64, measured.transitions)
+    Swag.require(period > 48 and period < 60, Format.toString("%", period))
+}
+
 // Packet decoding, callback refills, and the native six-channel downmix run together.
 #[Swag.TestTag("integration.audio.faudio")]
 #test

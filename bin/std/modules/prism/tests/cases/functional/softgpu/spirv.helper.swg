@@ -6,7 +6,7 @@ using Swag, Core
 // nothing any more. A lane that starts as a helper is one from the beginning.
 #test
 {
-    var module = loadCheckedModule("helper.spv")
+    var module = loadModule("helper.spv", checked: true)
     var binds  = TestBindings{}
     let seen   = binds.addZeroBuffer(0, 0, 0, 4)
     let x      = [1.0, -2.0, 4.0, 8.0]

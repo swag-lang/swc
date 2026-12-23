@@ -50,7 +50,7 @@ struct Node
 {
     public
     {
-        box:   Box
+        box:   Box     // Bounds of everything under the node.
         first: u32     // First position of a leaf in the order; for an inner node, its left child, which the right one follows.
         count: u32     // Items of a leaf; zero for an inner node.
     }

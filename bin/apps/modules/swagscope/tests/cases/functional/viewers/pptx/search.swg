@@ -211,6 +211,24 @@ private func markedMatch(window: *ViewerWindow)->Math.Rectangle
     Swag.require(Utf8.contains(window.searchCountLabel.toolTip, Pptx.texts().ui_SearchIncomplete))
 }
 
+// Closing the window lets go of a deck that a search still reads.
+#test
+{
+    let file = longDeck()
+    defer discard catch File.delete(file)
+    for 8
+    {
+        var host: Testing.HeadlessHost
+        let window = framedViewerWindow(ref host, file, false)
+        defer host.shutdown()
+        window.showSearch()
+        window.searchBox.setText("number")
+        host.fireTimer(window.searchTimer)
+        let view = assume cast(*Pptx.Panel, window.currentView)
+        Swag.require(window.searchTimer != null and view.search.owner != null)
+    }
+}
+
 // Chart labels are words of their slide. An OpenDocument chart is a picture on the fitted slide,
 // and its series and values are found in the text reading mode.
 #test

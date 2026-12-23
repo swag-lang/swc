@@ -2384,11 +2384,11 @@ private impl Decoder
         var video        = ref layout.tracks[layout.selectedVideo]
         var aspectWidth  = 1_u32
         var aspectHeight = 1_u32
-        if video.needsInlineSetup() and video.setup.isEmpty()
+        if .fileIndex and video.needsInlineSetup() and video.setup.isEmpty()
         {
             // A track that carries its layer in the stream needs one sample read before it can
             // answer anything about itself.
-            discard try layout.indexUntil(.fileIndex!.region.bytes(), 1)
+            discard try layout.indexUntil(.fileIndex.region.bytes(), 1)
             video = ref layout.tracks[layout.selectedVideo]
         }
 
@@ -2512,11 +2512,7 @@ private impl Decoder
             fail OverflowError{"Matroska video sample table is too large"}
         }
 
-        if video.hasUndisplayedPackets()
-        {
-            try .configurePacketMetadata(video)
-        }
-
+        try .configureMetadata(layout)
         .info.frameCount = video.videoSamples.count
         try .video.open(video.pictureKind(), video.videoConfiguration(), video.videoSamples.toSlice(), video.headerStrip.toSlice(), video.width, video.height, video.attachedUndisplayed(), video.matrixCoefficients)
         .streamOpen             = true

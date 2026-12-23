@@ -22,6 +22,7 @@ private enum SoundFileLoader
     Dts
     Ogg
     Matroska
+    Mp4
     WavPack
     Ape
 }
@@ -45,6 +46,7 @@ private impl SoundFileLoader
         case .Dts:      return Audio.Dts.matchesFileHeader(bytes)
         case .Ogg:      return Audio.Ogg.matchesFileHeader(bytes)
         case .Matroska: return Audio.Matroska.matchesFileHeader(bytes)
+        case .Mp4:      return Audio.Mp4.matchesFileHeader(bytes)
         case .WavPack:  return Audio.WavPack.matchesFileHeader(bytes)
         case .Ape:      return Audio.Ape.matchesFileHeader(bytes)
         }
@@ -57,7 +59,7 @@ private struct SoundFileFormatSpec
     loader:     SoundFileLoader
 }
 
-private const SoundFileFormats: [15] SoundFileFormatSpec = [
+private const SoundFileFormats: [16] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".wav"], .Wav},
     SoundFileFormatSpec{[".aiff", ".aif", ".aifc"], .Aiff},
     SoundFileFormatSpec{[".caf"], .Caf},
@@ -71,6 +73,7 @@ private const SoundFileFormats: [15] SoundFileFormatSpec = [
     SoundFileFormatSpec{[".dts", ".dtshd"], .Dts},
     SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg},
     SoundFileFormatSpec{[".mka"], .Matroska},
+    SoundFileFormatSpec{[".m4a", ".m4b"], .Mp4},
     SoundFileFormatSpec{[".wv"], .WavPack},
     SoundFileFormatSpec{[".ape"], .Ape}]
 
@@ -782,6 +785,7 @@ impl SoundFile
         case .Dts:        return Dts.openElementaryStream(path)
         case .Ogg:        return Ogg.openFile(path)
         case .Matroska:   return Matroska.openFile(path)
+        case .Mp4:        return Mp4.openFile(path)
         case .WavPack:    return WavPack.openFile(path)
         case .Ape:        return Ape.openFile(path)
         case .Wav:        return Wav.openFile(path, preloadData)

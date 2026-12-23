@@ -290,7 +290,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   tracks of the program that a transport stream reader selects.
 - Done when: an MP4 with unsupported pictures plays its sound in Swag Scope with the reason, and
   transport streams list their sound and subtitle tracks with codec and language.
-- Related: std.audio.025, app.scope.video.020
+- Related: app.scope.video.020
 
 ### std.video.048 — Complete MPEG transport stream tracks and seeks in long captures
 
@@ -403,22 +403,20 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
-- Evidence: `mp4.swg` offers AAC-LC, AC-3, ALAC and MPEG audio only. The audio module also decodes Opus, FLAC,
-  E-AC-3, DTS core, Vorbis, QuickTime IMA ADPCM, WAVE ADPCM, G.711 and PCM of both byte orders,
-  and `SoundFile.openPcmPacketStream` takes all the fixed-width ones. PCM tables have one entry per
-  sample frame, and the 1,048,576-entry limit refuses them.
-- Next: replace the `isAac`, `isAc3`, `isAlac` and `isMpegAudio` flags of `Track` by one encoding, and move sound
-  entries to their own file. Read `Opus`/`dOps`, `fLaC`/`dfLa`, `ec-3`, `dtsc`, `.mp3`, `ms` tags and
-  esds types 0xA9 and 0xDD. Index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`,
-  `alaw`, `ipcm`, `fpcm`, with `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when
-  the only `stts` duration is one. Split an E-AC-3 sample into its frames. Cut PCM chunks at the edit
-  list, and take the Opus pre-skip from the edit list once. Report `isPlayable` from the decoder
-  configuration, and leave out sound that cannot be indexed when the film has pictures.
+- Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too: AAC,
+  ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS Core and MPEG layers. PCM, G.711, WAVE ADPCM and QuickTime IMA
+  ADPCM tracks are refused, although the module decodes these formats and `SoundFile.openPcmPacketStream` takes the
+  fixed-width ones. PCM tables have one entry per sample frame, and the 1,048,576-entry limit refuses them; it also
+  refuses AAC of more than about 6.7 hours at 44.1 kHz, as in long audiobooks. The gapless values of `iTunSMPB` tags
+  are not read. Vorbis named `vorb` or `msVo` in a QuickTime entry has no known configuration.
+- Next: index PCM (`sowt`, `twos`, `in24`, `in32`, `fl32`, `fl64`, `lpcm`, `raw `, `ulaw`, `alaw`, `ipcm`, `fpcm`, with
+  `enda` and `pcmC`) and `ima4` by chunk; `stsc` counts sample frames when the only `stts` duration is one. Cut PCM
+  chunks at the edit list. Raise the limit for tables that a chunk index does not need.
 - Decision: a PCM channel layout outside WAVE order needs a channel remap that the PCM stream lacks.
-- Done when: classic and fragmented files of each format match FFmpeg, exactly for PCM and lossless,
-  including tracks of more than 1,048,576 frames, `opus-timescale*.mp4`, and the sound files of the
-  FATE `mov` folder; fixtures and refusals of truncated entries are committed.
-- Related: std.video.047, std.audio.025, app.scope.video.020
+- Done when: classic and fragmented PCM and ADPCM files match FFmpeg exactly, including tracks of more than
+  1,048,576 frames and the sound files of the FATE `mov` folder; fixtures and refusals of truncated entries are
+  committed.
+- Related: std.video.047, app.scope.video.020
 
 ### std.video.064 — Read the VC-1 pictures of ASF files
 

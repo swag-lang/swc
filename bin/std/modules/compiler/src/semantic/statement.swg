@@ -266,6 +266,7 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     let checks   = body.checks
     let warnings = body.warnings
+    let isStrict = body.isStrictFloat
     let isLocal  = tree.kindOf(what) == .SingleVarDecl or tree.kindOf(what) == .MultiVarDecl
     let target   = isLocal ? AttributeTarget.Local : .Block
     let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings})
@@ -275,11 +276,13 @@ private func lowerAttributed(body: *Body, node: NodeId)
     {
         // The machine code follows one rule in a whole function.
         body.builder.target.isStrictFloat = true
+        body.isStrictFloat                = true
     }
 
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
-    body.checks   = checks
-    body.warnings = warnings
+    body.checks        = checks
+    body.warnings      = warnings
+    body.isStrictFloat = isStrict
 }
 
 // Declares a function, a type or an alias inside a body.
@@ -306,7 +309,8 @@ private func lowerDeclaration(body: *Body, node: NodeId)
 
     let parent = blockSymbol(body)
     let first  = program.symbols.count
-    collectAll(program, body.unit, parent, [node], body.before, {attributes: {checks: body.checks, warnings: body.warnings}})
+    let flags  = body.isStrictFloat ? AttributeFlags.StrictFloat : .Zero
+    collectAll(program, body.unit, parent, [node], body.before, {attributes: {flags: flags, checks: body.checks, warnings: body.warnings}})
     flushPostponed(program)
     for i in first until program.symbols.count
     {

@@ -157,6 +157,7 @@ func lowerFunction(program: *Program, index: u32)
         returnType: info.returnType,
         checks: info.attributes.checks,
         warnings: info.attributes.warnings,
+        isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
         before: info.before}
 
     checkDefaults(program, info)

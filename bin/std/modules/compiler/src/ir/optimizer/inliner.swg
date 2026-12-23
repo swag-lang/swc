@@ -300,7 +300,8 @@ private impl Inliner
                 var chosen = target != index and
                              not calls.isRecursive[target] and
                              not callee.isKept and
-                             isSmall(callee)
+                             isSmall(callee) and
+                             (function.isStrictFloat or not needsStrictFloat(callee))
                 if chosen and size > AlwaysInlined
                 {
                     chosen = size <= budget
@@ -417,6 +418,20 @@ private impl Inliner
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
+
+// Tells whether a caller that is not strict could round once a product and a sum of `callee`, which are
+// rounded one after the other in it.
+private func needsStrictFloat(callee: *const IrFunction)->bool
+{
+    var hasProduct, hasSum: bool
+    for ref inst in callee.code where callee.isStrictFloat
+    {
+        hasProduct = hasProduct or inst.op == .MulF
+        hasSum     = hasSum or inst.op == .AddF or inst.op == .SubF
+    }
+
+    return hasProduct and hasSum
+}
 
 private func isSmall(callee: *const IrFunction)->bool
 {

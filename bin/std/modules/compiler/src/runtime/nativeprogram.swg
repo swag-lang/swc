@@ -65,7 +65,9 @@ struct CompiledProgram
 // ```
 func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions = {})->CompiledProgram fail
 {
-    var program = lowerSources(sources, options.lowering)
+    var lowering = options.lowering
+    lowering.isFile = true
+    var program = lowerSources(sources, lowering)
     return program.errorCount ? {errorCount: program.errorCount} : try finishProgram(ref program, sources, options)
 }
 
@@ -154,9 +156,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init])
         }
 
-        if hasEntry(program, .Drop)
+        if hasEntry(program, .Drop) or hasEntry(program, .Stop)
         {
-            native.finalize = addEntry(program, "finalize", [.Drop])
+            native.finalize = addEntry(program, "finalize", [.Drop, .Stop])
         }
 
     case .Object:

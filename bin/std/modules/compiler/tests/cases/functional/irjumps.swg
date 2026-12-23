@@ -138,3 +138,41 @@ private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
         }
     }
 }
+
+// A constant that several paths write is only known where all of them do.
+//
+// The entry can reach the second definition without the first one, and the last block reads either.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Choose = func(u64, u64)->u64
+
+    var module: IrModule
+    var b      = IrWriter.start(ref module, "choose", .I64, [.I64, .I64])
+    let first  = b.addBlock()
+    let second = b.addBlock()
+    let last   = b.addBlock()
+    let zero   = b.integer(.I64, 0)
+    let value  = b.value(.I64)
+    let seven  = IrInst{op: .Const, type: .I64, dst: value, imm: 7}
+    b.branch(b.op(.Ne, .I64, 0, zero), first, second)
+    b.begin(first)
+    b.emit(seven)
+    b.branch(b.op(.Ne, .I64, 1, zero), last, second)
+    b.begin(second)
+    b.emit(seven)
+    b.jump(last)
+    b.begin(last)
+    b.ret(b.op(.Add, .I64, value, 1))
+    optimizeModule(ref module)
+    Swag.require(verifyModule(ref module).isValid())
+
+    let program = expect JitProgram.compile(ref module)
+    for x in 2_u64
+    {
+        for y in 3_u64
+        {
+            Swag.require(cast(Choose, program.address(0))(x, y) == 7 + y)
+        }
+    }
+}

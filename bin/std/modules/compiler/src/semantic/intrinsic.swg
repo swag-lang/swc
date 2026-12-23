@@ -154,7 +154,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic:
         return lowerContext(body, kind, node, list, ref values)
 
-    case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:
+    case .Compiler, .Modules, .GlobalsToDrop where body.program.units[body.unit].isOwn:
         return lowerContext(body, kind, node, list, ref values)
 
     case .CompilerError, .CompilerWarning:
@@ -541,6 +541,9 @@ private func isOutside(kind: IntrinsicKind, values: [..] const Operand)->bool
 
 // Computes a mathematical function whose arguments are known. One without value gives a `NaN` or an
 // infinity, which the function of this compiler would refuse to compute.
+//
+// `Swag.mulAdd` rounds its product first, whatever the build of this compiler allows.
+#[Swag.StrictFloat]
 func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f64
 {
     let x         = values[0].toFloat()

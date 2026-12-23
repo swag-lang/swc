@@ -598,7 +598,12 @@ private impl ValueNumbering
     {
         if .current[value] == number and .isVariable(value)
         {
-            return
+            // A merge gives its constant to a variable that one of the ways may not have written, so only
+            // a variable that can be read here has no need of this definition.
+            if not .definitions!.isConstant[value] or .holderOf(number) == value
+            {
+                return
+            }
         }
 
         let holder = .materialize(number)

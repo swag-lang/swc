@@ -3,7 +3,7 @@
 
 using Core
 
-private const BuildSource: [..] const u8 = #include("../../../../../runtime/build.swg")
+const BuildSource: [..] const u8 = #include("../../../../../runtime/build.swg")
 
 // What stands behind `Swag.compiler`: the configuration that a module has before its own setup changes it.
 private const BuildText = """

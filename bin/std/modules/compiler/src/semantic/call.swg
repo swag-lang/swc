@@ -346,7 +346,7 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
     }
 
     // Any function can be called on its first argument.
-    let function = findName(body, name)
+    let function = findEverywhere(body, name)
     if function.symbol != 0 and program.symbols[function.symbol].kind == .Function
     {
         site.arguments.add(CallArgument{value: subject, isEvaluated: true})
@@ -494,6 +494,14 @@ private func lacksName(program: *const Program, argument: *const CallArgument, p
 func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
+    if not program.hasRuntime and
+       site.arguments.count == 1 and
+       program.units[program.symbols[first].unit].isOwn and
+       program.names.get(program.symbols[first].name) == "__setOwnedErrRecord"
+    {
+        return failWithRecord(body, site.arguments[0].node, site.node)
+    }
+
     if program.function(program.symbols[first].index).slot != 0 and not site.hasReceiver
     {
         // The methods of an interface have no name for the object they are called on.
@@ -607,6 +615,22 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
+    // One function that has the right parameters is the one, unless its name is known to have others.
+    let name     = program.symbols[first].name
+    let isSingle = candidates.count == 1 and fitting.count == 1 and not isSharedName(program, name)
+    if second == 0 and
+       isNamed and
+       not isSingle and
+       evaluateArguments(body, site) and
+       not hasAccepted(body, site, fitting.toSlice())
+    {
+        let last = findRuntimeFunctions(body, name, first)
+        if last != 0 and canTake(body, site, last)
+        {
+            return callFunctions(body, last, 0, site)
+        }
+    }
+
     if candidates.count == 1
     {
         return callFunction(body, candidates[0], site)
@@ -662,13 +686,14 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     var best      = accepted.count != 0 ? accepted[0] : NoValue
     var unbeaten  = 0_u32
     var strongest = NoValue
-    let isRanked  = accepted.count > 1 and hasRanks(body, site)
+    var isRanked  = accepted.count > 1 and hasRanks(body, site)
     var ranks: Array!{u64}
     var highest   = 0_u64
     for index in accepted where isRanked
     {
         ranks.add(rankOf(body, site, index, ref order))
-        highest = Math.max(highest, ranks.back())
+        highest  = Math.max(highest, ranks.back())
+        isRanked = highest != NoRank
     }
 
     for index, i in accepted
@@ -1112,6 +1137,17 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
             return first > second ? 1 : -1
         }
 
+        // A function becomes a closure for both, and only one of them fails as it does.
+        let leftType  = deref body.typeOf(leftParam.type)
+        let rightType = deref body.typeOf(rightParam.type)
+        if leftType.kind == .Closure and
+           rightType.kind == .Closure and
+           (leftType.flags ^ rightType.flags) & .Fail != .Zero
+        {
+            let canFail = argument.isEvaluated ? cast(bool, body.typeOf(argument.value.type).flags & .Fail) : isFallibleLambda(body, argument.node)
+            return canFail == cast(bool, leftType.flags & .Fail) ? 1 : -1
+        }
+
         // A generic function takes a literal with the type it has when nothing asks for another. The types
         // of floating point numbers are not told apart. For a character, it wins over a plain `rune` too.
         let given = body.kindOf(argument.value.type)
@@ -1182,6 +1218,9 @@ private func hasRanks(body: *Body, site: *const CallSite)->bool
     return true
 }
 
+// Stands for the rank of a function that takes a closure, which is compared by pairs too.
+private const NoRank = Swag.U64.Max
+
 // Returns a number that is higher for a function that fits a call better, as [[compareFunctions]] says.
 private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32})->u64
 {
@@ -1191,7 +1230,13 @@ private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *A
     discard matchArguments(body, site, function, order)
     for i in (site.hasReceiver ? 1_u64 : 0_u64) until site.arguments.count
     {
-        result = result << 2 | fitOf(body, ref site.arguments[i], paramFor(body, function, order, i))
+        let param = paramFor(body, function, order, i)
+        if body.kindOf(param.type) == .Closure
+        {
+            return NoRank
+        }
+
+        result = result << 2 | fitOf(body, ref site.arguments[i], param)
     }
 
     result = result << 1 | (usesDefaults(program, function, order) ? 0_u64 : 1_u64)
@@ -1423,38 +1468,6 @@ func isHeldByLet(value: Operand)->bool
     return value.kind == .Place and value.local != 0 and cast(bool, value.flags & .Let)
 }
 
-// Returns whether the code of a method has an assignment to a field of its receiver.
-private func writesReceiver(program: *Program, function: u32)->bool
-{
-    let info = deref program.function(function)
-    let tree = program.treeOf(info.unit)
-    var nodes: Array!{u32}
-    nodes.add(info.node)
-    while not nodes.isEmpty()
-    {
-        let node = nodes.back()
-        nodes.removeBack()
-        if tree.kindOf(node) == .AssignStmt
-        {
-            var root = tree.child(node, Slot.AssignStmt.Left)
-            while tree.kindOf(root) == .MemberAccessExpr or tree.kindOf(root) == .IndexExpr
-            {
-                root = tree.slot(root, 0)
-            }
-
-            let isMe = tree.kindOf(root) == .Identifier and program.tokenText(info.unit, tree.node(root).token) == "me"
-            if isMe or tree.kindOf(root) == .AutoMemberAccessExpr
-            {
-                return true
-            }
-        }
-
-        tree.children(node, ref nodes)
-    }
-
-    return false
-}
-
 // Converts the value written before the dot to the first parameter of a function, taking its address
 // if needed.
 private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, function: u32)->Operand
@@ -1472,13 +1485,16 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
         return convert(body, value, type, node, {role: .Argument, name: program.names.intern("me"), callee: callee, index: 1})
     }
 
-    // A struct in a `let` changes through its own methods, but not through its fields.
-    let isHeld = isHeldByLet(value)
-
-    // What a method does to a temporary value would be lost, unless the value has an end of its own.
+    // What a method does to a temporary value would be lost, unless the value has an end of its own. One in a
+    // `let` does not change, though `swc` lets a method write it.
     let isLost = value.flags & .Temporary and value.kind != .Data
-    let isKept = isLost and lifetimeOf(program, value.type) != .Zero or (isLost or value.flags & .Let) and not writesReceiver(program, function)
-    if not (record.flags & .Const) and not (value.flags & .Mutable) and not isKept and not isHeld
+
+    // A function that is no method names what it writes.
+    let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
+    if not (record.flags & .Const) and
+       not (value.flags & .Mutable) and
+       not isKept and
+       (not isLost and not (value.flags & .Let) or writesReceiver(program, function))
     {
         let source = program.typeName(isLost ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
@@ -1822,7 +1838,6 @@ private func callForeign(body: *Body, function: u32, values: *Array!{Operand}, r
         return body.unsupported(site.node, "the call of a foreign function that does not follow the C convention")
     }
 
-    noteThread(body, function, site.node)
     let params = program.paramsOf(function)
     var named  = params.count
     if named != 0 and params[named - 1].isVariadic

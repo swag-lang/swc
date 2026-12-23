@@ -50,6 +50,13 @@ struct JumpScope
     isMerged:   bool              // `merged` is set
 }
 
+// Holds a test of a chain with `?.`, which gives null when the value is.
+struct Absence
+{
+    block:  u32     // Where the test goes then, a block without code yet
+    defers: u64     // Entries of `defers` that this path has built
+}
+
 // Holds a `defer` statement met in the body, or the end of a value.
 struct Deferred
 {
@@ -63,6 +70,7 @@ struct Deferred
     local:       u32           // Variable that ends plus one, or zero
     localCount:  u64           // Number of names the statement can see
     place:       Operand       // Value that ends
+    guard:       IrValue = NoValue     // Tells whether the path taken built the value, or `NoValue` when all do
     expansion:   u32           // Macro that holds the statement, or zero for the function itself
     view:        u32           // Names the statement can see
 }
@@ -125,7 +133,7 @@ struct Body
     defers:         Array!{Deferred}             // Statements to run when their block is left
     addressed:      Array!{NameId}               // Names whose address is taken
     asksPlace:      bool                         // The next element is needed where it is rather than as a value
-    onAbsent:       u32                          // Block to go to when the value before `?.` is null
+    absences: Array!{Absence}     // Tests of the chains around the code, whose failure ends them
     boxed:          Array!{NameId}               // Names in registers that an `any` refers to, which need an address
     qualified:      Operand                      // Value before the `.Interface` just read, or nothing
     openEnums:      Array!{TypeId}               // Enums that a `switch` or a `with` is about, whose members need no dot
@@ -349,7 +357,7 @@ impl Body
 
             // What an instance does not use can depend on its arguments.
             // An error can hide a use. The runtime leaves names unused in some configurations.
-            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.hasRuntime
+            if local.isUsed or .isFunction and .program.errors != .hadErrors or local.name == 0 or .program.instance != 0 or .expansion != 0 or .program.units[.unit].isOwn
             {
                 continue
             }

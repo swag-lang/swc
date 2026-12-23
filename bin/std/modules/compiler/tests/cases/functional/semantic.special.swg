@@ -483,7 +483,7 @@
            }"""
     let expected =
         """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
-           8:16 sema_err_no_overload_match: no overload of 'opIndexPtr' accepts the supplied arguments"""
+           8:16 sema_err_cannot_cast_const: 'opIndexPtr' needs a receiver of type '*Row', but it is called on 'Row'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
 

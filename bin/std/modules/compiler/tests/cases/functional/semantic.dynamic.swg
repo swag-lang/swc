@@ -465,3 +465,35 @@
             Swag.print(5) }"""
     expectOutput(source, "5")
 }
+
+// Two types around one part, whose descriptions are completed at the end.
+#test
+{
+    let source =
+        """#[Swag.DynCast]
+           struct Node
+           {
+               a: u64
+           }
+           struct State
+           {
+               using node: Node
+               n: u64
+           }
+           struct Task!{T}
+           {
+               using state: State
+               v: T
+           }
+           func up(n: *Node)->*State => assume cast(*State, n)
+           #main
+           {
+               var a: Task!{u64}
+               a.n = 3
+               Swag.print(up(ref a.node).n, " ")
+               var b: Task!{u32}
+               b.n = 4
+               Swag.print(up(ref b.node).n, "")
+           }"""
+    expectOutput(source, "3 4")
+}

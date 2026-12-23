@@ -730,11 +730,12 @@ uint32_t Lexer::lexDigitRun(bool& ioLastWasSep)
 
         // An underscore before an identifier starts a literal suffix; one before a digit
         // remains the numeric separator. Hex digits also include 'f', so recognize the
-        // built-in floating suffixes when they follow a hexadecimal literal.
-        const bool floatSuffix = endBuffer_ - buffer_ >= 4 &&
-                                 (buffer_[1] == 'f' || buffer_[1] == 'F') &&
+        // built-in floating suffixes when they end a hexadecimal literal: '0xF654_F321' has
+        // eight digits.
+        const bool floatSuffix = endBuffer_ - buffer_ >= 4 && buffer_[1] == 'f' &&
                                  ((buffer_[2] == '3' && buffer_[3] == '2') ||
-                                  (buffer_[2] == '6' && buffer_[3] == '4'));
+                                  (buffer_[2] == '6' && buffer_[3] == '4')) &&
+                                 (endBuffer_ - buffer_ == 4 || !langSpec_->isIdentifierPart(buffer_[4]));
         const bool emptySuffix = buffer_[1] == '\0' || langSpec_->isWhiteSpace(buffer_[1]);
         const bool namedSuffix = buffer_[1] != '_' && langSpec_->isIdentifierStart(buffer_[1]) &&
                                  !langSpec_->isDigit(buffer_[1]) && !(langSpec_->*IsDigit)(buffer_[1]);

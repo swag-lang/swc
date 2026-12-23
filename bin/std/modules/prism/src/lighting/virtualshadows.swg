@@ -1331,8 +1331,14 @@ impl VirtualShadowMaps
 // The geometry of the levels and their pages.
 internal impl VirtualShadowMaps
 {
-    // Returns the size in meters of a texel of level `level` of `light`.
-    func levelTexel(light: *const VirtualLight, level: u32)->f32 => Math.pow(2_f32, cast(f32, light.exponent + cast(s32, level)))
+    // Returns the size in meters of a texel of level `level` of `light`, a power of two written as
+    // its bits: every moving instance asks for the texel of each level.
+    func levelTexel(light: *const VirtualLight, level: u32)->f32
+    {
+        let exponent = light.exponent + cast(s32, level)
+        Swag.assert(exponent > -127 and exponent < 128)
+        return cast #bit (f32, cast(u32, exponent + 127) << 23)
+    }
 
     // Returns the window of level `level` of `light` around the light-space point `eye`.
     func levelWindow(light: *const VirtualLight, level: u32, eye: Vector2)->VirtualWindow
@@ -1971,9 +1977,23 @@ private impl VirtualShadowMaps
     // templates the slots take and whether the late marks are valid.
     mtd writeInput()
     {
-        // The invalidated rectangles, grouped by light and level.
+        // The invalidated rectangles, grouped by light and level, those of the moving casters after
+        // the others.
+        func groupOf(invalidation: VirtualInvalidation)->u32 => (invalidation.light * MaxLevels + invalidation.level) * 2 + (invalidation.moving ? 1 : 0)
+
         let invalidations = .invalidations.toSlice()
-        .invalidations.sort(func(a, b: VirtualInvalidation)->s32 => cast(s32, (a.light * MaxLevels + a.level) * 2 + (a.moving ? 1 : 0)) - cast(s32, (b.light * MaxLevels + b.level) * 2 + (b.moving ? 1 : 0)))
+        var counts: [MaxLights * MaxLevels * 2] u32
+        for invalidation in invalidations
+        {
+            counts[groupOf(invalidation)] += 1
+        }
+
+        var firsts: [MaxLights * MaxLevels * 2] u32
+        for group in 1 until counts.count
+        {
+            firsts[group] = firsts[group - 1] + counts[group - 1]
+        }
+
         let rects = HeaderWords + MaxLights * LightWords
         .input.clear()
         .input.resize(cast(u64, rects) + invalidations.count * 4)
@@ -1986,9 +2006,12 @@ private impl VirtualShadowMaps
         words[4] = cast(u32, .input.count)
         words[5] = rects
         words[8] = .keepsStatic() ? 1 : 0
-        for invalidation, index in invalidations
+        var next = firsts
+        for invalidation in invalidations
         {
-            let at = cast(u64, rects) + index * 4
+            let group = groupOf(invalidation)
+            let at    = cast(u64, rects) + next[group] * 4
+            next[group]   += 1
             words[at]     = cast #bit (u32, invalidation.rect.x0)
             words[at + 1] = cast #bit (u32, invalidation.rect.y0)
             words[at + 2] = cast #bit (u32, invalidation.rect.x1)
@@ -2016,15 +2039,12 @@ private impl VirtualShadowMaps
                 words[group + 3] = cast #bit (u32, region.y0)
                 words[group + 4] = cast #bit (u32, region.x1)
                 words[group + 5] = cast #bit (u32, region.y1)
-                for invalidation, index in invalidations where invalidation.light == slot and invalidation.level == level
+                for moving in 2_u32
                 {
-                    let at = group + (invalidation.moving ? 10 : 6)
-                    if words[at + 1] == 0
-                    {
-                        words[at] = cast(u32, index)
-                    }
-
-                    words[at + 1] += 1
+                    let part = (cast(u32, slot) * MaxLevels + level) * 2 + moving
+                    let at   = group + (moving ? 10 : 6)
+                    words[at]     = counts[part] ? firsts[part] : 0
+                    words[at + 1] = counts[part]
                 }
 
                 // A page of the level centered on the light's axis; the GPU moves it to its page.

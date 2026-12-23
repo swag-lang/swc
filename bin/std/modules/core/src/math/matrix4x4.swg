@@ -133,19 +133,20 @@ impl Matrix4x4
     // [[Core.Math.Matrix4x4.transformVector]].
     mtd const multiplied(other: Matrix4x4)->Matrix4x4
     {
+        // Each row of the result sums the rows of `other`, weighted by one row of this matrix.
         var result: #returntype
+        let first  = Simd.load(ref other.m[0, 0])
+        let second = Simd.load(ref other.m[1, 0])
+        let third  = Simd.load(ref other.m[2, 0])
+        let fourth = Simd.load(ref other.m[3, 0])
         for row in 4
         {
-            for column in 4
-            {
-                var value: f32
-                for inner in 4
-                {
-                    value += .m[row, inner] * other.m[inner, column]
-                }
-
-                result.m[row, column] = value
-            }
+            var sum = Simd.splat(0_f32)
+            sum += Simd.splat(.m[row, 0]) * first
+            sum += Simd.splat(.m[row, 1]) * second
+            sum += Simd.splat(.m[row, 2]) * third
+            sum += Simd.splat(.m[row, 3]) * fourth
+            Simd.store(ref result.m[row, 0], sum)
         }
 
         return result

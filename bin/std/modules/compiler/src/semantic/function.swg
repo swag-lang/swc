@@ -35,6 +35,11 @@ func lowerProgram(program: *Program)
           checkAttributes(program) or
           dropGlobals(program)
     {
+        if program.canStop and Swag.isCancelled()
+        {
+            return
+        }
+
         if i < program.functions.count
         {
             if program.functions[i].target != NoValue and program.functions[i].kind != .View

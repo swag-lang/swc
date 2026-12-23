@@ -38,14 +38,39 @@ struct SourceProgram
         reported:  Array!{u64}                 // Number of diagnostics of each source already written
         lowered:   LoweredProgram
         printed:   Printed
+        watch:     Time.Stopwatch     // Time of the two parts of the command
+        isReady:   bool               // The second part has something to do
+        made:      Array!{u8}         // Bytes of the file to write
+        madeCount: u64                // Number of functions of the program it holds
+        making:    Time.Stopwatch     // Time that this file takes
     }
 }
 
 impl SourceProgram
 {
+    // Frees the sources and the code. Only the counts are left.
+    mtd release()
+    {
+        .sources = {}
+        .lowered = {}
+        .imports = {}
+        .set     = {}
+    }
+
     // Does everything that the command asks for, and reports it. The writer counts the errors.
     mtd compile(paths: [..] const String)
     {
+        .prepare(paths)
+        .finish()
+    }
+
+    // Does the first part of the command: all that only reads the sources and writes messages.
+    //
+    // Several programs can do it at once, as long as each one has a writer of its own.
+    mtd prepare(paths: [..] const String)
+    {
+        .watch.start()
+        defer .watch.stop()
         let options = .options
         let isTest  = options.command == .Test
         var last    = isTest ? options.stage : .All
@@ -54,15 +79,13 @@ impl SourceProgram
             last = options.command == .Syntax ? .Syntax : .Sema
         }
 
-        var watch: Time.Stopwatch
-        watch.start()
         .load(paths, isTest, last == .Lex)
         .report()
 
         let files = countText(paths.count + .importedCount(), "file")
         if last == .Lex or last == .Syntax
         {
-            .stage("syntax", [files.toString()], watch.elapsedMicroseconds())
+            .stage("syntax", [files.toString()], .watch.elapsedMicroseconds())
             .reportMissing()
             return
         }
@@ -84,7 +107,7 @@ impl SourceProgram
         }
 
         let tokens = countText(tokenCount, "token")
-        .stage("sema", [files.toString(), tokens.toString()], watch.elapsedMicroseconds())
+        .stage("sema", [files.toString(), tokens.toString()], .watch.elapsedMicroseconds())
         .reportWithheld()
         if .writer.errorCount or last == .Sema or .lowered.errorCount
         {
@@ -92,7 +115,7 @@ impl SourceProgram
             .reportMissing()
             if isTest
             {
-                .stage("test", ["0 tests"], watch.elapsedMicroseconds())
+                .stage("test", ["0 tests"], .watch.elapsedMicroseconds())
             }
 
             return
@@ -104,9 +127,23 @@ impl SourceProgram
             return
         }
 
+        .isReady = not Swag.isCancelled() and (options.command != .Build or .make(.artifact))
+    }
+
+    // Does the rest: it writes the file, or runs the program.
+    mtd finish()
+    {
+        if not .isReady
+        {
+            return
+        }
+
+        .watch.start()
+        let options = .options
+        let isTest  = options.command == .Test
         if options.command == .Build
         {
-            discard .build(.artifact)
+            discard .writeMade(.artifact)
             return
         }
 
@@ -132,7 +169,7 @@ impl SourceProgram
                               help: "check '--test-tag', or run without it")
             }
 
-            .stage("test", [testText(passed, refused).toString()], watch.elapsedMicroseconds())
+            .stage("test", [testText(passed, refused).toString()], .watch.elapsedMicroseconds())
         }
     }
 
@@ -196,8 +233,8 @@ impl SourceProgram
             for j in item.sources().files.count
             {
                 // The messages of the program before this one are not its own.
-                item.sources().units[j].diagnostics.clear()
-                .sources.add(LoweringSource{ref item.sources().files[j], ref item.sources().units[j], module: cast(u32, i)})
+                item.messages[j].clear()
+                .sources.add(LoweringSource{ref item.sources().files[j], cast #unconst (*SyntaxUnit, ref item.sources().units[j]), module: cast(u32, i), messages: ref item.messages[j]})
             }
         }
 
@@ -302,6 +339,7 @@ impl SourceProgram
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
+            canStop: true,
             context: isBuild ? 0 : context}
     }
 
@@ -311,9 +349,9 @@ impl SourceProgram
         for ref item in .imports
         {
             // A warning is for the one who compiles the module itself.
-            for i in item.sources().files.count where item.sources().units[i].diagnostics.hasErrors()
+            for ref messages, i in item.messages where messages.hasErrors()
             {
-                .writer.diagnostics(ref item.sources().files[i], ref item.sources().units[i].diagnostics)
+                .writer.diagnostics(cast #unconst (*SourceFile, ref item.sources().files[i]), messages)
             }
         }
 
@@ -602,18 +640,25 @@ impl SourceProgram
     }
 
     // Writes a file, and returns its path.
-    private mtd build(artifact: Artifact)->String
+    private mtd build(artifact: Artifact)->String => .make(artifact) ? .writeMade(artifact) : {}
+
+    private mtd const fileNameOf(artifact: Artifact)->String
     {
         const Suffixes        = ["", ".so", ".o", ".test", ""]
         const WindowsSuffixes = [".exe", ".dll", ".obj", ".test.exe", ".exe"]
+        return String.join(.name, (.options.os == .Windows ? WindowsSuffixes : Suffixes)[cast(u64, artifact)])
+    }
+
+    // Makes the bytes of a file, and returns whether it can be written.
+    private mtd make(artifact: Artifact)->bool
+    {
         let isWindows = .options.os == .Windows
-        let errors    = .writer.errorCount
-        var watch: Time.Stopwatch
-        watch.start()
+        .making.restart()
+        defer .making.stop()
         if artifact == .Executable and not .hasEntry(.Main)
         {
             .reportNoMain()
-            return {}
+            return false
         }
 
         var names: Array!{String}
@@ -628,7 +673,7 @@ impl SourceProgram
             exports.add(FunctionExport{name.toString()})
         }
 
-        let file   = String.join(.name, (isWindows ? WindowsSuffixes : Suffixes)[cast(u64, artifact)])
+        let file   = .fileNameOf(artifact)
         var native = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contractsFloats(.options.configuration)}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
@@ -648,36 +693,46 @@ impl SourceProgram
             native: native}
 
         // The tests can have run already with another engine, which changes the program.
-        let functions = countText(.lowered.module.functions.count, "function")
-        let program   = catch (.options.command == .Build
-                               ? finishProgram(ref .lowered, .sources.toSlice(), choices)
-                               : compileProgram(.sources.toSlice(), choices)) as error
+        .madeCount = .lowered.module.functions.count
+        var program = catch (.options.command == .Build
+                             ? finishProgram(ref .lowered, .sources.toSlice(), choices)
+                             : compileProgram(.sources.toSlice(), choices)) as error
         {
             let because = (catch cast(Swag.BaseError, error) orelse {}).message orelse "the file cannot be made"
             .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", because))
-            return {}
+            return false
         }
 
         if program.errorCount
         {
             // The sources had no error the first time.
-            for ref source in .sources where source.syntax.diagnostics.hasErrors()
+            for ref source in .sources where source.diagnostics().hasErrors()
             {
-                .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", source.syntax.diagnostics.items[0].message))
+                .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", source.diagnostics().items[0].message))
                 break
             }
 
-            return {}
+            return false
         }
 
-        let path = Path.combine(outputDirectoryOf(.options), file)
-        if not writeProgram(path, program.bytes.toSlice(), artifact != .Object)
+        .made = #move program.bytes
+        return true
+    }
+
+    // Writes the file that [[Compiler.Driver.SourceProgram.make]] left, and returns its path.
+    private mtd writeMade(artifact: Artifact)->String
+    {
+        .making.start()
+        let file  = .fileNameOf(artifact)
+        let path  = Path.combine(outputDirectoryOf(.options), file)
+        let bytes = #move .made
+        if not writeProgram(path, bytes.toSlice(), artifact != .Object)
         {
             .writer.error("cmd_err_link_artifact_write_failed", Format.toString("cannot write '%': the system refuses it", displayPath(.options.directory, path)))
             return {}
         }
 
-        .stage("build", [functions.toString(), file.toString()], watch.elapsedMicroseconds(), errors)
+        .stage("build", [countText(.madeCount, "function").toString(), file.toString()], .making.elapsedMicroseconds(), .writer.errorCount)
         return path
     }
 

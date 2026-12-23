@@ -1423,8 +1423,8 @@ private impl Vectorizer
         case .SqrtF:
             return .addUnary(inst, inst.type, VectorCode{inst.type == .F64 ? .P66 : .None, .Op0F, 0x51}, at)
 
-        case .IntToFloatS:
-            return inst.type == .F32 and .addUnary(inst, .I32, VectorCode{.None, .Op0F, 0x5B}, at)
+        case .IntToFloatS, .IntToFloatU:
+            return .classifyIntToFloat(inst, at)
 
         case .FloatToIntS:
             return inst.type == .I32 and .addUnary(inst, .F32, VectorCode{.PF3, .Op0F, 0x5B}, at)
@@ -1530,6 +1530,40 @@ private impl Vectorizer
     mtd binaryOp(op: IrOp, type: IrType, a, b: u32)->u32
     {
         return .addOp(VectorOp{shape: .Binary, type: type, code: vectorCodeOf(op, type), a: a, b: b})
+    }
+
+    // Converts integers of at most 32 bits to floats of 32 bits.
+    mtd classifyIntToFloat(inst: *const Inst, at: u32)->bool
+    {
+        const Convert   = VectorCode{.None, .Op0F, 0x5B}
+        const LowStart  = 0x4B00_0000_u64     // 2^23, whose last bit is worth 1
+        const HighStart = 0x5300_0000_u64     // 2^39, whose last bit is worth 2^16
+        const BothStart = 0x5300_0080_u64     // Their sum
+
+        let from = .body().values[inst.a].type
+        if inst.type != .F32 or from == .I64
+        {
+            return false
+        }
+
+        let isSigned = inst.op == .IntToFloatS
+        let a        = .widen(.operand(inst.a, from, at), .I32, isSigned)
+        if a == NoValue
+        {
+            return false
+        }
+
+        if isSigned or .body().vectorOps[a].max <= greatestSigned(.I32)
+        {
+            return .setVector(inst.dst, .addOp(VectorOp{shape: .Unary, type: .F32, code: Convert, a: a}))
+        }
+
+        // Put each half in the low bits of a float. Both are exact and only the last addition rounds.
+        let low   = .binaryOp(.And, .I32, a, .constantOp(.I32, 0xFFFF))
+        let first = .binaryOp(.Or, .I32, low, .constantOp(.I32, LowStart))
+        let high  = .binaryOp(.Or, .I32, .shiftOp(.ShrU, .I32, a, 16), .constantOp(.I32, HighStart))
+        let rest  = .binaryOp(.SubF, .F32, high, .constantOp(.I32, BothStart))
+        return .setVector(inst.dst, .binaryOp(.AddF, .F32, rest, first))
     }
 
     // Shifts each lane of `a` by `amount` bits.

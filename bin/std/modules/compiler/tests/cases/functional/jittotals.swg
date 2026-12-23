@@ -167,3 +167,45 @@ private func buildShape(module: *IrModule, shape: Shape)
         }
     }
 }
+
+// Unsigned integers become floats with one rounding, also above the greatest signed one.
+#test
+{
+    const Count = 48
+    const Edges: [12] u32 = [
+        0, 1, 0xFFFF, 0x1_0000, 0x100_0001, 0x100_0003, 0x7FFF_FFFF, 0x8000_0000, 0x8000_0080, 0x8000_0081, 0xFFFF_FF7F, 0xFFFF_FFFF]
+
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "loop", .I64, [.I64, .I64, .I64])
+    let index = b.value(.I64)
+    b.copy(index, b.integer(.I64, 0))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let offset = b.op(.Mul, .I64, index, b.integer(.I64, 4))
+    let value  = b.op(.Load, .I32, b.op(.Add, .I64, 0, offset))
+    b.store(.F32, b.op(.Add, .I64, 1, offset), b.op(.IntToFloatU, .F32, value))
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, index, 2), loop, done)
+    b.begin(done)
+    b.ret(index)
+
+    var body: X64.Body
+    body.build(ref module, 0)
+    Swag.require(body.vectorLoops.count == 1)
+
+    var values: [Count] u32
+    var into:   [Count] f32
+    for i in Count
+    {
+        values[i] = Edges[i % Edges.count] ^ (i < Edges.count ? 0_u32 : cast(u32, i))
+    }
+
+    let program = expect JitProgram.compile(ref module)
+    Swag.require(cast(Loop, program.address(0))(ref values, ref into, Count) == Count)
+    for i in Count
+    {
+        Swag.require(into[i] == cast(f32, values[i]))
+    }
+}

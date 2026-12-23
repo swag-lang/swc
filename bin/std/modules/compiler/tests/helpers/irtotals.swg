@@ -372,7 +372,13 @@ private impl IrTotalWriter
             .merge(total)
         }
 
-        if .dice.chance(30)
+        if .dice.chance(10)
+        {
+            let type  = .dice.pick(Integers)
+            let value = b.op(.dice.chance(50) ? .IntToFloatS : .IntToFloatU, .F32, .integer(type))
+            b.store(.F32, .place(slots[2], .F32), value)
+        }
+        else if .dice.chance(30)
         {
             let type = .dice.pick(Integers)
             b.store(type, .place(slots[2], type), .integer(type))

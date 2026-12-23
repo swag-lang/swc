@@ -6,6 +6,9 @@ using Core
 // Refers to an interned name; zero is the empty name.
 alias NameId = u32
 
+// The name of the receiver, which every table holds first since most expressions look for it.
+const ReceiverName: NameId = 1
+
 // Gives equal names the same number, so that the rest of the analysis compares numbers.
 struct NameTable
 {
@@ -33,6 +36,7 @@ impl NameTable
         .starts.add(0)
         .starts.add(0)
         .hashes.add(0)
+        discard .intern("me")
     }
 
     // Returns the number of `name`, adding it the first time.

@@ -2275,7 +2275,7 @@ func resolveSignature(program: *Program, index: u32)
     if info.isMethod
     {
         let type = receiverType(program, info.receiver, flags & NodeFlag.FuncConst != 0)
-        let name = program.types.kindOf(info.receiver) == .Interface ? 0_u32 : program.names.intern("me")
+        let name = program.types.kindOf(info.receiver) == .Interface ? 0_u32 : ReceiverName
         params.add(Parameter{name: name, token: NoToken, type: type, isMe: true})
     }
 
@@ -2371,7 +2371,7 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
                 continue
             }
 
-            param.name    = program.names.intern("me")
+            param.name    = ReceiverName
             param.isMe    = true
             param.isConst = tree.node(child).flags & NodeFlag.MeConst != 0
             param.type    = receiverType(program, body.receiver, param.isConst)

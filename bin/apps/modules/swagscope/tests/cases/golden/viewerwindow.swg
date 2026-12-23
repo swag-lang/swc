@@ -559,3 +559,27 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     image.crop(window.lens.body())
     Pixel.Testing.assertImageGolden(ref image, "viewer.lens.console.paper")
 }
+
+// Part of its name finds the command that goes back, with no place to go back to yet, and brings
+// no row the letters are only scattered in.
+#[Swag.TestTag("golden")]
+#test
+{
+    let fileName = goldenTempFile("scope-lens-back.md")
+    defer discardIsolatedScopeFixture(fileName)
+    discard expect File.writeAllBytes(fileName, "# Guide\n\n## Getting started\n")
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    shipFrame(ref host)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.resize(960, 680)
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    window.lens.open(">bac")
+    host.finishAnimations()
+
+    var image = host.render(window)
+    image.crop(window.lens.body())
+    Pixel.Testing.assertImageGolden(ref image, "viewer.lens.console.back.ink")
+}

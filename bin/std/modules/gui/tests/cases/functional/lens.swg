@@ -1380,3 +1380,41 @@ enum LensSortMode
         }
     }
 }
+
+// The console answers with the command that was named, even one that cannot run now. Letters
+// scattered in a title it does not show bring no row, and a row found by its title shows it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+
+    let lens = lensSetup(ref host)
+    lens.addSource(.Action, func(results)
+    {
+        let section = results.addSection("View As")
+        section.inline = true
+        for title in ["Digits and tabs", "Words"]
+        {
+            with let entry = section.addEntry(title)
+            {
+                .id = "test.viewer.choose"
+                .arguments.add("viewer: text")
+            }
+        }
+    })
+
+    lens.open(">disab")
+    for section in lens.results.sections where section!.label == "View As"
+    {
+        Swag.require(section.entries.isEmpty())
+    }
+
+    lens.setQuery(">tabs")
+    let row = unwrap lens.chosenEntry()
+    Swag.require(row.commandId() == "test.viewer.choose" and lens.rowNote(row) == "Digits and tabs")
+
+    lens.setQuery(">view as")
+    let section = unwrap lens.results.sections[0]
+    Swag.require(section.label == "View As" and section.entries.count == 2)
+}

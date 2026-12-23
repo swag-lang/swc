@@ -189,6 +189,9 @@ enum Ins: u32
     Int64
     Atomic64
 
+    // An instruction on a ray query, see rayquery.swg.
+    RayQuery
+
     // Only in a checked program, see checks.swg. A check covers the instruction that follows it.
     // `[op, site]`, `[op, site, index, count]`.
     Check

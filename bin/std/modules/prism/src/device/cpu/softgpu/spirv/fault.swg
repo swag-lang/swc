@@ -11,6 +11,7 @@ public enum FaultKind
     Domain         // A math function whose arguments are outside its domain.
     Derivative     // A derivative, or an implicit level of detail, that some lanes of the quad do not reach.
     Unset          // A branch, an address, a write or an output that depends on a variable never set.
+    RayQuery       // A ray query used before its initialization, without the intersection it is asked for, or with a ray that is not valid.
 }
 
 // An undefined operation that a checked [[Prism.SoftGpu.Spirv.Module]] executed.

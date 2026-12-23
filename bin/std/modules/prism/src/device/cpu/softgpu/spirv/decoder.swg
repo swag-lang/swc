@@ -691,6 +691,14 @@ impl Decoder
             info.words = 4
             info.elem  = .ids[.word(at, 2)].type
 
+        case SpvOp.TypeAccelerationStructureKHR:
+            info.kind  = .AccelerationStructure
+            info.words = StructureWords
+
+        case SpvOp.TypeRayQueryKHR:
+            info.kind  = .RayQuery
+            info.words = 1
+
         case SpvOp.TypeArray:
             let elem   = .ids[.word(at, 2)].type
             let length = .ids[.word(at, 3)]
@@ -889,6 +897,7 @@ impl Decoder
             case .Image:        resource.kind = .Image
             case .Sampler:      resource.kind = .Sampler
             case .SampledImage: resource.kind = .SampledImage
+            case .AccelerationStructure: resource.kind = .AccelerationStructure
             default:            fail reject("unsupported resource variable type")
             }
 
@@ -959,7 +968,7 @@ impl Decoder
             let cap = .word(at, 1)
             switch cap
             {
-            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 4472, 5283, 5345:
+            case 2, 3, 4, 5, 6, 9, 10, 22, 39, 5283, 5345:
                 var message = String.from("unsupported SPIR-V capability ")
                 message += Format.toString("%", cap)
                 fail rejection(message)
@@ -1018,10 +1027,10 @@ impl Decoder
                 }
             }
 
-        case SpvOp.TypeVoid, SpvOp.TypeBool, SpvOp.TypeInt, SpvOp.TypeFloat,
-             SpvOp.TypeVector, SpvOp.TypeMatrix, SpvOp.TypeImage, SpvOp.TypeSampler,
-             SpvOp.TypeSampledImage, SpvOp.TypeArray, SpvOp.TypeRuntimeArray,
-             SpvOp.TypeStruct, SpvOp.TypePointer, SpvOp.TypeFunction:
+        case SpvOp.TypeVoid, SpvOp.TypeBool, SpvOp.TypeInt, SpvOp.TypeFloat, SpvOp.TypeVector,
+             SpvOp.TypeMatrix, SpvOp.TypeImage, SpvOp.TypeSampler, SpvOp.TypeSampledImage,
+             SpvOp.TypeArray, SpvOp.TypeRuntimeArray, SpvOp.TypeStruct, SpvOp.TypePointer,
+             SpvOp.TypeFunction, SpvOp.TypeAccelerationStructureKHR, SpvOp.TypeRayQueryKHR:
             try .declareType(at, len, opcode)
 
         case SpvOp.TypeForwardPointer:
@@ -1184,6 +1193,11 @@ func producesValue(opcode: u32)->bool
     }
 
     if opcode == 227 or (opcode >= 229 and opcode <= 242)
+    {
+        return true
+    }
+
+    if opcode == 4447 or opcode == 4477 or opcode == 4479 or (opcode >= 6016 and opcode <= 6032)
     {
         return true
     }
@@ -3166,6 +3180,12 @@ impl Decoder
             .op(.Terminate)
 
         default:
+            if isRayOp(cast(u32, opcode))
+            {
+                .emitRay(at, len, opcode)
+                break
+            }
+
             try .unsupportedOp(cast(u32, opcode))
         }
     }
@@ -3382,6 +3402,10 @@ impl Decoder
             {
                 result.sampledKind = .componentKind(image.sampledType)
             }
+
+        case .AccelerationStructure:
+            result.kind     = .AccelerationStructure
+            result.writable = false
 
         default:
             break

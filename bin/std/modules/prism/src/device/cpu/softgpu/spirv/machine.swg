@@ -25,6 +25,10 @@ struct Lane
     retPc:     [MaxCallDepth] u32
     retDst:    [MaxCallDepth] u32
 
+    // States of the ray queries, kept from one run to the next, and how many the invocation initialized.
+    queries:    Array!{SoftGpu.Ray.Query}
+    queryCount: u32
+
     // Only the checks of a checked module read what follows.
     invocation: [3] u32         // Names the invocation in a fault.
     unset:      Array!{u32}     // The bits of `mem` that hold no value.
@@ -132,12 +136,13 @@ impl Machine
         }
 
         Memory.copy(lane.mem.storage(), mod.template.storage(), count * 4)
-        lane.pc        = mod.functions[entry].entryPc
-        lane.sp        = 0
-        lane.done      = false
-        lane.blocked   = false
-        lane.helper    = false
-        lane.discarded = false
+        lane.pc         = mod.functions[entry].entryPc
+        lane.sp         = 0
+        lane.done       = false
+        lane.blocked    = false
+        lane.helper     = false
+        lane.discarded  = false
+        lane.queryCount = 0
         if mod.checked
         {
             lane.unset.resize(count)
@@ -3043,6 +3048,16 @@ impl Machine
                 }
 
                 pc += ImgLen
+
+            case Ins.RayQuery:
+                var ln = 0_u32
+                while ln < cnt
+                {
+                    me.execRay(mod, bindings, lanes + (first + ln), code + pc)
+                    ln += 1
+                }
+
+                pc += RayLen
 
             case Ins.Check:
                 var ln = 0_u32

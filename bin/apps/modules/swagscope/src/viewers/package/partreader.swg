@@ -93,6 +93,13 @@ func validatePartXml(source, invalid, tooLarge: string, allowDocumentType = fals
     }
 }
 
+// The markup of a part after its byte order mark.
+private func withoutMark(bytes: [..] const u8)->string
+{
+    let marked = bytes.count >= 3 and bytes[0] == 0xEF and bytes[1] == 0xBB and bytes[2] == 0xBF
+    return cast(string, marked ? bytes[3 to] : bytes)
+}
+
 impl PartReader
 {
     mtd const tryFindEntry(path: string)->maybe *const Archive.ZipEntry
@@ -130,14 +137,37 @@ impl PartReader
             fail Errors.UnsupportedFormatError{.tooLargeMessage}
         }
 
-        let bytes  = try Archive.Zip.loadEntry(.fileName, entry)
-        var source = cast(string, bytes.toSlice())
-        if source.count >= 3 and source[0] == 0xEF_u8 and source[1] == 0xBB_u8 and source[2] == 0xBF_u8
+        let bytes = try Archive.Zip.loadEntry(.fileName, entry)
+        return withoutMark(bytes.toSlice())
+    }
+
+    // Reads the start of one markup part, up to `limit` bytes, without expanding the rest of a longer part.
+    //
+    // The start of a longer part ends between two tokens, with elements still open. Its structure is not checked.
+    mtd const textStart(path: string, limit: u64)->String fail
+    {
+        let entry = .tryFindEntry(path)
+        if not entry
         {
-            source = source[3 to]
+            fail Errors.InvalidFormatError{.invalidMessage}
         }
 
-        return source
+        if entry.uncompressedSize <= limit
+        {
+            return try .rawText(path, required: true, limit: limit)
+        }
+
+        let bytes  = try Archive.Zip.loadEntryStart(.fileName, entry, limit)
+        let source = withoutMark(bytes.toSlice())
+
+        // The last tag is left out with the text after it, since the limit can cut either.
+        var end = source.count
+        while end and source[end - 1] != '<'_u8
+        {
+            end -= 1
+        }
+
+        return source[until Math.max(end, 1) - 1]
     }
 
     mtd const relationships(part: string)->Array!{Relationship} fail

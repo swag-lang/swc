@@ -1,6 +1,6 @@
-//! Format: Subtitle pictures of an elementary stream inside an MPEG-2 transport stream.
-//! Supported: DVB subtitles, with every service a stream declares, and the presentation graphics of Blu-ray discs.
-//! Not supported: Teletext and the text subtitles of Blu-ray discs.
+//! Format: Subtitles of an elementary stream inside an MPEG-2 transport stream.
+//! Supported: DVB subtitles, with every service a stream declares, the presentation graphics of Blu-ray discs, and the subtitle pages of teletext.
+//! Not supported: The text subtitles of Blu-ray discs.
 //! Role: This file gathers the packets of one stream and their times while the stream is read once.
 //
 #global namespace MpegTs
@@ -19,6 +19,9 @@ struct SubtitleIndex
     payload: PayloadReader
     layout:  ElementaryLayout
 
+    teletext:  Subtitle.TeletextDecoder     // Used instead of `tracks` for a stream of teletext.
+    pageTimes: Array!{ProgramTime}          // Time of every packet of teletext.
+
     unit:     Array!{u8}     // Bytes of the packet in progress.
     unitAt:   u64            // Their elementary stream offset.
     unitTime: ProgramTime
@@ -30,6 +33,12 @@ impl SubtitleIndex
     mtd open(track: *const Track, path: string)
     {
         let services = track.services.toSlice()
+        if track.codec == .Teletext
+        {
+            discard .teletext.open(services)
+            return
+        }
+
         for index in Math.max(services.count / ServiceBytes, 1)
         {
             var result: Subtitle.PictureTrack
@@ -80,6 +89,12 @@ impl SubtitleIndex
     // Hands the packet in progress to the tracks. A packet that lost bytes is left out.
     mtd finish()
     {
+        if .isWhole and not .teletext.pages.isEmpty() and .pageTimes.count < Swag.U32.Max
+        {
+            .teletext.accept(.unit.toSlice(), cast(u32, .pageTimes.count))
+            .pageTimes.add(.unitTime)
+        }
+
         if .isWhole
         {
             for ref track, index in .tracks where track.addPacket(.unit.toSlice(), .unitAt, .unit.count, 0, 0)
@@ -109,4 +124,37 @@ impl SubtitleIndex
         .unit.free()
         .times.free()
     }
+
+    // Adds one text track to `result` for each page of teletext that shows something. The last text of a
+    // page stays until `end`.
+    mtd takePages(clock: *const ProgramClock, end: f64, result: *Array!{Subtitle.Track})
+    {
+        .teletext.finish()
+        for ref page in .teletext.pages
+        {
+            let magazine = page.magazine ? page.magazine : 8
+            var track    = Subtitle.Track.create(Format.toString("Teletext %{X}", magazine << 8 | page.number), page.language.toString(), .Teletext)
+            for ref showing, index in page.showings where not showing.text.isEmpty()
+            {
+                let isLast = index + 1 == page.showings.count
+                let start  = Math.max(.secondsOf(clock, showing.packet), 0)
+                let finish = isLast ? end : .secondsOf(clock, page.showings[index + 1].packet)
+                if finish > start
+                {
+                    track.addShownCue(start, finish, showing.text.toString())
+                }
+            }
+
+            if track.cueCount()
+            {
+                track.sortCues()
+                result.add(#move track)
+            }
+        }
+
+        .teletext = {}
+        .pageTimes.free()
+    }
+
+    private mtd const secondsOf(clock: *const ProgramClock, packet: u32)->f64 => cast(f64, clock.resolve(.pageTimes[packet])) / cast(f64, ClockRate)
 }

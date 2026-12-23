@@ -64,6 +64,7 @@ ui_EditionNumber  Édition %
 ui_ChapterCount   Nombre
 ui_ChaptersSkipped Chapitres hors du film écartés.
 ui_ChaptersOverlap Des chapitres se chevauchent.
+ui_ChapterElsewhere Dans un autre fichier : %
 cmd_PlaybackHelp  Afficher les raccourcis de lecture
 ui_Go            Aller
 ui_TimeHelp      Saisissez mm:ss ou hh:mm:ss, ou +30 / -10 secondes.

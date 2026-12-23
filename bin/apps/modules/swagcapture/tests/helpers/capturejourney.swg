@@ -398,6 +398,14 @@ impl CaptureJourney
         Swag.require(stage == 5)
         Swag.require(g_Recorder == null)
         Swag.require(app.surfaces.count == 1)
+
+        // A worker writes the document of the new capture.
+        if ending == .Stop or ending == .PauseThenStop
+        {
+            let capture = unwrap main.editWnd.getCapture()
+            var path    = String.from(capture.file)
+            .waitFor("recording saved", func|ref path|()->bool => File.exists(path))
+        }
     }
 
     // Send the same tool command and editor pointer events as a drag on the visible image.

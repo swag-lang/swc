@@ -1,21 +1,22 @@
 //! Format: DTS Coherent Acoustics Core packet decoder component.
-//! Supported: 14- and 16-bit big- and little-endian core frames through 5.1 channels, the XCh center surround channel, the backward-compatible core of DTS-HD access units, scalar quantization, ADPCM prediction, omission of high-frequency VQ bands, subframe transitions, both synthesis filters, joint intensity, and 64x or 128x LFE.
-//! Not supported: High-frequency VQ reconstruction, the XXCh and X96 extensions of a core frame, XCh in 14-bit words, and extension substreams, which carry the lossless sound of DTS-HD.
-//! Role: This file owns DTS Core frame syntax, subband reconstruction, channel mapping, and packet dispatch.
+//! Supported: 14- and 16-bit big- and little-endian core frames through 5.1 channels, the XCh center surround channel, the lossless extension of DTS-HD Master Audio with or without a core, scalar quantization, ADPCM prediction, omission of high-frequency VQ bands, subframe transitions, both synthesis filters, joint intensity, and 64x or 128x LFE.
+//! Not supported: High-frequency VQ reconstruction, the XXCh and X96 extensions of a core frame, XCh in 14-bit words, the XBR, XXCh, X96 and LBR parts of an extension substream, and lossless bands above 48 kHz.
+//! Role: This file owns DTS Core frame syntax, subband reconstruction, channel mapping, and packet dispatch. The files beside it decode the extension substreams.
 //
 #global namespace Dts
 
 using Core, Core.Errors, Core.Math
 
-internal const MaxChannels      = 7
+internal const MaxChannels      = 8
 private const MaxCodedChannels  = 6
-private const MaxSubbands       = 32
+internal const MaxSubbands      = 32
 private const MaxSubbandSamples = 128
 private const HistorySamples    = 512
 private const SamplesPerSubband = 8
 
 private const SubbandMinimum: f64 = -8_388_608.0
 private const SubbandMaximum: f64 = 8_388_607.0
+private const JointUnit:      f64 = 131_072.0     // Gains of joint bands have 17 fractional bits.
 
 private const MaxSubframes = 16
 
@@ -81,6 +82,20 @@ private func buildTernaryTable()->[1 << TernaryPrefixBits] u64
     return result
 }
 
+// Returns the value of one quantization level, from the product of the step and the scale of its
+// band. The product keeps 23 bits.
+private func quantFactor(product: f64)->f64
+{
+    const Unit = 4_194_304.0_f64
+    var step = 1.0_f64
+    while product / step >= 8_388_608.0
+    {
+        step *= 2
+    }
+
+    return Math.floor(product / step) * step / Unit
+}
+
 internal struct BitReader
 {
     data:              [*] const u8
@@ -93,7 +108,7 @@ internal struct BitReader
     overrun:           bool
 }
 
-private impl BitReader
+internal impl BitReader
 {
     func create(packet: [..] const u8)->BitReader fail
     {
@@ -380,7 +395,7 @@ internal struct FrameInfo
     extended:    bool     // The channels include a center surround one, which the core frame codes apart.
 }
 
-private struct FrameHeader
+internal struct FrameHeader
 {
     frameBytes:       u32
     sampleRate:       u32
@@ -401,7 +416,7 @@ private struct FrameHeader
     matrixedSides:    bool     // The side pair of the core holds the center surround channel too.
 }
 
-private impl FrameHeader
+internal impl FrameHeader
 {
     mtd const totalChannels()->u32 => .channels + (.centerSurround ? 1 : 0)
 }
@@ -419,7 +434,7 @@ private func fullSpeakerMask(header: *const FrameHeader)->u32
     return header.centerSurround ? (mask & 0x000F) | 0x0700 : mask
 }
 
-private func parseFrameHeader(reader: *BitReader)->FrameHeader fail
+internal func parseFrameHeader(reader: *BitReader)->FrameHeader fail
 {
     if reader.read(32) != 0x7FFE8001
     {
@@ -526,24 +541,11 @@ internal func firstFrameInfo(source: *ByteSource, packets: [..] const SoundPacke
     return {}
 }
 
-// Returns the size of the DTS-HD extension substream at the start of `bytes`, or zero without one.
-internal func extensionSubstreamBytes(bytes: [..] const u8)->u64
-{
-    if bytes.count < ExtensionHeaderBytes or Math.readBigEndian!{u32}(bytes, 0) != ExtensionSubstreamSync
-    {
-        return 0
-    }
-
-    // Eight bits of the user and two of the index come before the flag that widens both sizes.
-    let fields = Math.readBigEndian!{u64}(bytes, 4) >> 16
-    let isWide = (fields >> 37) & 1
-    return (isWide ? (fields >> 5) & 0xF_FFFF : (fields >> 13) & 0xFFFF) + 1
-}
-
-internal func packetFrameCount(packet: [..] const u8)->u32 fail => (try frameInfo(packet)).frames
+internal func packetFrameCount(packet: [..] const u8)->u32 fail
+    => extensionSubstreamBytes(packet) ? (try extensionFrameInfo(packet)).frames : (try frameInfo(packet)).frames
 
 #[Swag.ReflectPublic]
-private struct Codec
+internal struct Codec
 {
     using base: Audio.Codec
 
@@ -559,9 +561,10 @@ private struct Codec
     subbandCount:      [MaxCodedChannels] u32
     lfeSamples:        [64] f64
     lfeSampleCount:    u32
+    extended:          ExtendedSound     // Used for a stream that has more than its core.
 }
 
-private impl Codec
+internal impl Codec
 {
     mtd resetState()
     {
@@ -569,6 +572,7 @@ private impl Codec
         Memory.clear(ref .historyStart, #sizeof(.historyStart))
         Memory.set(ref .predictionHistory, 0, #sizeof(.predictionHistory))
         Memory.set(ref .lfeHistory, 0, #sizeof(.lfeHistory))
+        .extended.reset()
     }
 
     mtd decodeTransition(reader: *BitReader, selector: u32)->u32
@@ -706,9 +710,9 @@ private impl Codec
             for frame in header.frames
             {
                 let left  = cast(s32, destination[frame * .channels])
-                let right = cast(s32, destination[frame * header.channels + 1])
-                destination[frame * .channels] = cast(s16, Math.clamp(left + right, -32_768, 32_767))
-                destination[frame * header.channels + 1] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
+                let right = cast(s32, destination[frame * .channels + 1])
+                destination[frame * .channels]     = cast(s16, Math.clamp(left + right, -32_768, 32_767))
+                destination[frame * .channels + 1] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
             }
         }
 
@@ -718,33 +722,30 @@ private impl Codec
             let rightChannel = leftChannel + 1
             for frame in header.frames
             {
-                let left  = cast(s32, destination[frame * header.channels + leftChannel])
-                let right = cast(s32, destination[frame * header.channels + rightChannel])
-                destination[frame * header.channels + leftChannel]  = cast(s16, Math.clamp(left + right, -32_768, 32_767))
-                destination[frame * header.channels + rightChannel] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
+                let left  = cast(s32, destination[frame * .channels + leftChannel])
+                let right = cast(s32, destination[frame * .channels + rightChannel])
+                destination[frame * .channels + leftChannel]  = cast(s16, Math.clamp(left + right, -32_768, 32_767))
+                destination[frame * .channels + rightChannel] = cast(s16, Math.clamp(left - right, -32_768, 32_767))
             }
         }
     }
 
-    mtd synthesizeLfe(destination: [*] s16, header: *const FrameHeader, samples: [*] const f64, sampleCount: u32)
+    // Writes the samples of the low frequency channel. `isCoarse` is the filter that makes 128 of one.
+    mtd runLowFrequencyFilter!{T}(output: [*] T, stride: u32, isCoarse: bool)
     {
-        if not header.lfe
-        {
-            return
-        }
+        let sampleCount = .lfeSampleCount
 
         // Append the current samples to the preceding taps to remove history tests from the FIR.
         var history: [72] f64
         Memory.copy(ref history[0], ref .lfeHistory[0], #sizeof(.lfeHistory))
-        Memory.copy(ref history[8], samples, sampleCount * #sizeof(f64))
-        let output = destination + .lfeDestination(header)
-        if header.lfe == 1
+        Memory.copy(ref history[8], ref .lfeSamples, sampleCount * #sizeof(f64))
+        if isCoarse
         {
-            synthesisLfe!{128, 4}(output, .channels, ref history[0], sampleCount)
+            synthesisLfe!{128, 4, T}(output, stride, ref history[0], sampleCount)
         }
         else
         {
-            synthesisLfe!{64, 8}(output, .channels, ref history[0], sampleCount)
+            synthesisLfe!{64, 8, T}(output, stride, ref history[0], sampleCount)
         }
 
         Memory.copy(ref .lfeHistory[0], ref history[sampleCount], #sizeof(.lfeHistory))
@@ -792,7 +793,8 @@ private impl Codec
         fail InvalidFormatError{"DTS frame has no center surround channel"}
     }
 
-    mtd decodeFrame(destination: [*] s16, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
+    // Decodes the subbands of a frame, with the center surround channel for `isExtended`.
+    mtd decodeSubbands(packet: [..] const u8, reader: *BitReader, header: *const FrameHeader, isExtended: bool) fail
     {
         .subframeCount = reader.read(4) + 1
         if reader.read(3) + 1 != header.primaryChannels
@@ -801,9 +803,7 @@ private impl Codec
         }
 
         // Ignored and inactive bands start at zero. Clear only the samples this packet can use.
-        let samplesPerBand = header.frames / 32
-        let isExtended     = .channels != header.channels
-        let codedChannels  = header.primaryChannels + (isExtended ? 1 : 0)
+        let codedChannels = header.primaryChannels + (isExtended ? 1 : 0)
         .subbands.resize(cast(u64, codedChannels) * header.frames)
         Memory.clear(.subbands.storage(), .subbands.count * #sizeof(f64))
         .lfeSampleCount = 0
@@ -818,9 +818,16 @@ private impl Codec
                 Memory.clear(ref .predictionHistory[channel, 0, 0], MaxSubbands * 4 * #sizeof(f64))
             }
         }
+    }
 
-        .synthesize(destination, header, .subbands.storage(), samplesPerBand)
-        .synthesizeLfe(destination, header, ref .lfeSamples, .lfeSampleCount)
+    mtd decodeFrame(destination: [*] s16, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
+    {
+        try .decodeSubbands(packet, reader, header, .channels != header.channels)
+        .synthesize(destination, header, .subbands.storage(), header.frames / 32)
+        if header.lfe
+        {
+            .runLowFrequencyFilter(destination + .lfeDestination(header), .channels, header.lfe == 1)
+        }
     }
 
     // Decodes the subbands of the channels from `base` to `channels`, which are the ones of the core or the one of
@@ -1122,13 +1129,14 @@ private impl Codec
                         let scale         = transition[channel, band] and subsubframe >= transition[channel, band] ? scales[channel, band, 1] : scales[channel, band, 0]
                         let step          = header.bitRateIndex == 31 ? StepSizeLossless[bits] : StepSizeLossy[bits]
                         let adjustedScale = adjustment == 1.0 ? scale : Math.min(Math.floor(scale * adjustment), 8_388_607.0)
-                        let factor        = step * adjustedScale / 4_194_304.0
+                        let factor        = quantFactor(step * adjustedScale)
                         let samples       = subbands + channel * samplesPerChannel + band * samplesPerBand + subbandPosition + subsubframe * SamplesPerSubband
 
-                        // Dequantized residuals enter the signed 24-bit prediction and synthesis range.
+                        // Dequantized residuals enter the signed 24-bit prediction and synthesis range. They are
+                        // whole numbers, as the lossless extension needs them.
                         for index in SamplesPerSubband
                         {
-                            samples[index] = Math.clamp(cast(f64, audio[index]) * factor, SubbandMinimum, SubbandMaximum)
+                            samples[index] = Math.clamp(Math.floor(cast(f64, audio[index]) * factor + 0.5), SubbandMinimum, SubbandMaximum)
                         }
                     }
                 }
@@ -1183,7 +1191,7 @@ private impl Codec
                         predicted += recent1 * coefficient1
                         predicted += recent2 * coefficient2
                         predicted += recent3 * coefficient3
-                        let sample = Math.clamp(current[offset] + predicted / 8_192.0, SubbandMinimum, SubbandMaximum)
+                        let sample = Math.clamp(current[offset] + Math.clamp(Math.floor(predicted / 8_192.0 + 0.5), SubbandMinimum, SubbandMaximum), SubbandMinimum, SubbandMaximum)
                         current[offset] = sample
                         recent3         = recent2
                         recent2         = recent1
@@ -1200,9 +1208,10 @@ private impl Codec
                 {
                     let from = subbands + source * samplesPerChannel + band * samplesPerBand + subbandPosition
                     let into = subbands + channel * samplesPerChannel + band * samplesPerBand + subbandPosition
+                    let gain = Math.round(jointGains[channel, band] * JointUnit) / JointUnit
                     for index in subbandSamples
                     {
-                        into[index] = Math.clamp(from[index] * jointGains[channel, band], SubbandMinimum, SubbandMaximum)
+                        into[index] = Math.clamp(Math.floor(from[index] * gain + 0.5), SubbandMinimum, SubbandMaximum)
                     }
                 }
             }
@@ -1239,11 +1248,22 @@ impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Dts
 
-    mtd impl initialize(_: [..] const u8, sampleRateHz, channels: u32) fail
+    mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
         if not sampleRateHz or not channels or channels > MaxChannels
         {
-            fail BadParameterError{"DTS audio needs one to seven channels and a non-zero sample rate"}
+            fail BadParameterError{"DTS audio needs one to eight channels and a non-zero sample rate"}
+        }
+
+        // The configuration of a stream with more than its core has the speakers.
+        if config.count == #sizeof(u32)
+        {
+            .extended.speakers  = Math.readLittleEndian!{u32}(config, 0)
+            .extended.positions = waveMask(.extended.speakers)
+            if Swag.countOnes(.extended.positions) != channels
+            {
+                fail BadParameterError{"DTS speakers do not match the channel count"}
+            }
         }
 
         .sampleRate = sampleRateHz
@@ -1255,6 +1275,11 @@ impl IPacketCodec for Codec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
+        if .extended.speakers
+        {
+            return try .decodeExtended(cast([*] s16, destination), destinationSize, packet)
+        }
+
         var reader   = try BitReader.create(packet)
         let header   = try parseFrameHeader(ref reader)
         let required = cast(u64, header.frames) * .channels * #sizeof(s16)

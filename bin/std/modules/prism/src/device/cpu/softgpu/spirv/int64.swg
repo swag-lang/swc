@@ -123,8 +123,8 @@ func floatToU64(f: f32)->u64
     return cast(u64, f)
 }
 
-// Executes an `Ins.Int64` instruction.
-#[Swag.Safety(.All, false)]
+// Executes an `Ins.Int64` instruction. It is not inlined for the reason that machine.swg gives.
+#[Swag.NoInline, Swag.Safety(.All, false)]
 func execInt64(mem: [*] u32, rec: [*] u32)
 {
     let op    = cast(Wide, rec[1])

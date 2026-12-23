@@ -12,7 +12,7 @@ using Core, Core.Errors
 private const LoasHeaderBytes = 3_u64
 
 // Bytes of an element read to index it: its header and any configuration in front of the audio.
-private const LoasProbeBytes = ElementaryFrameHeaderBytes
+private const LoasProbeBytes = 32_u64
 
 // Describes the element at the start of `bytes`.
 //

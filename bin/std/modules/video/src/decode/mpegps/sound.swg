@@ -112,10 +112,23 @@ impl SoundIndex
                 continue
             }
 
-            let next = at + frame.byteSize
+            if frame.isExtension
+            {
+                continue
+            }
+
+            // The extensions of a frame come before the next one.
+            var next    = at + frame.byteSize
+            var isFrame = try .frameAt(source, next, ref follower)
+            while isFrame and follower.isExtension
+            {
+                next    += follower.byteSize
+                isFrame = try .frameAt(source, next, ref follower)
+            }
+
             if next < source.size()
             {
-                if not (try .frameAt(source, next, ref follower)) or not matches(frame, follower)
+                if not isFrame or not matches(frame, follower)
                 {
                     continue
                 }
@@ -200,6 +213,19 @@ impl SoundIndex
             {
                 // Damaged bytes: the next frame is where its header says so.
                 at += 1
+                continue
+            }
+
+            if frame.isExtension and .packets.count
+            {
+                // It belongs to the packet that ends where it starts.
+                let packet = .packets.backPtr()
+                if packet.byteSize and packet.sourceOffset + packet.byteSize == at
+                {
+                    packet.byteSize += frame.byteSize
+                }
+
+                at += frame.byteSize
                 continue
             }
 

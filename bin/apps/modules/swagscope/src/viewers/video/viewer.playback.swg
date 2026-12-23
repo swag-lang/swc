@@ -64,6 +64,8 @@ impl Panel
             .produceFrom   = index
             .generation    += 1
             .hasFailure    = false
+            .awaitsIndex   = false
+            .provisional   = {}
             .awaitingFrame = true
             .anchorPending = true
         }
@@ -101,19 +103,79 @@ impl Panel
         .decodeWake.signal()
     }
 
+    // Decodes the planes of frame `index` into `target`.
+    //
+    // A jump past the indexed part of a long recording shows its picture at once, under a provisional
+    // position. Every other picture is reached by its rank.
+    private mtd decodePlanes(target: *PlanarFrame, position: *FramePosition, index: u64, isJump: bool) fail
+    {
+        if isJump and not .video.frameCount()
+        {
+            let interval = .video.frameTimestamp(index + 1) - .video.frameTimestamp(index)
+            deref position = try .video.decodeFramePlanesNear(target, .video.frameTimestamp(index) + interval * 0.25)
+            if position.isProvisional or position.index == index
+            {
+                return
+            }
+        }
+
+        try .video.decodeFramePlanesInto(target, index)
+    }
+
+    // Goes on from the provisional picture on screen as soon as the index gives it a rank. Reports
+    // whether it still has none.
+    private mtd awaitsRank()->bool
+    {
+        if not .provisional.isProvisional or .awaitingFrame
+        {
+            return false
+        }
+
+        var failure: Swag.Error
+        let position = catch .video.resolvePosition(.provisional) into failure orelse {}
+        if position.isProvisional
+        {
+            return true
+        }
+
+        if not failure.isEmpty()
+        {
+            // The film cannot be read that far. Its picture stays, and playback ends there.
+            .provisional = {}
+            .playing     = false
+            .clock.reset()
+            .refreshTransport()
+            .services.failed(me, Viewer.failureText(failure.value()))
+            return true
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref .queueLock)
+            .provisional = {}
+            .awaitsIndex = false
+        }
+
+        .seekFrame(position.index)
+        .decodeWake.signal()
+        return false
+    }
+
     // Decodes one picture into a slot, propagating any failure to the producer.
     //
     // A codec that reconstructs planes hands them over as they are; one that does not produces the
     // packed picture itself. Only the queue knows which of the two a slot holds.
-    private mtd decodeIntoSlot(slot: u32, index: u64, viewport: Math.Point) fail
+    private mtd decodeIntoSlot(slot: u32, index: u64, isJump: bool, viewport: Math.Point) fail
     {
+        let position = ref .slots[cast(u64, slot)].position
+        deref position = {}
         let sourceWidth  = .video.width()
         let sourceHeight = .video.height()
         let fit          = viewport.x > 0 and viewport.y > 0 ?
                            Math.min(viewport.x / cast(f32, sourceWidth), viewport.y / cast(f32, sourceHeight), 1) : 1
         if .planar and fit < 1
         {
-            try .video.decodeFramePlanesInto(ref .sceneScratch, index)
+            try .decodePlanes(ref .sceneScratch, position, index, isJump)
             let source = .sceneScratch.view()
             .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, source.width, source.height)
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
@@ -146,7 +208,7 @@ impl Panel
         {
             with ref .slots[cast(u64, slot)]
             {
-                try me.video.decodeFramePlanesInto(ref .planes, index)
+                try me.decodePlanes(ref .planes, position, index, isJump)
                 .shown = shownPictureSize(ref me.video, .planes.width, .planes.height)
             }
 
@@ -199,10 +261,11 @@ impl Panel
         var index      = 0_u64
         var generation = 0_u32
         var viewport: Math.Point
+        var isJump:   bool
         scope
         {
             Sync.scopedLock(ref .queueLock)
-            if .hasFailure or .freeSlots.isEmpty()
+            if .hasFailure or .awaitsIndex or .freeSlots.isEmpty()
             {
                 return false
             }
@@ -223,12 +286,13 @@ impl Panel
             index       = .nextDecode
             generation  = .generation
             viewport    = .sceneViewport
+            isJump      = index == .produceFrom
             .nextDecode += 1
             .inFlight   += 1
         }
 
         var decodeErrorOutcome: Swag.Error
-        catch .decodeIntoSlot(slot, index, viewport) into decodeErrorOutcome
+        catch .decodeIntoSlot(slot, index, isJump, viewport) into decodeErrorOutcome
         let decodeError = decodeErrorOutcome.value()
 
         Sync.scopedLock(ref .queueLock)
@@ -255,6 +319,7 @@ impl Panel
         .hasDecoded  = true
         .damagedRuns = 0
         .slots[cast(u64, slot)].index = index
+        .awaitsIndex = .slots[cast(u64, slot)].position.isProvisional
         .ready.add(slot)
         return true
     }
@@ -323,6 +388,7 @@ impl Panel
         .frameIndex    = .slots[cast(u64, chosen)].index
         .hasFrame      = true
         .awaitingFrame = false
+        .provisional   = .slots[cast(u64, chosen)].position
         catch .finishMetadata() as e
         {
             .services.failed(me, Viewer.failureText(e))
@@ -351,7 +417,7 @@ impl Panel
             if .playing
             {
                 .elapsed = .frameSeconds(.frameIndex)
-                if not .voice
+                if not .voice and not .provisional.isProvisional
                 {
                     .clock.restart()
                 }
@@ -399,7 +465,7 @@ impl Panel
 
         // A transport seek holds the audio clock until its target picture is on screen. This
         // avoids showing the previous picture while sound has already jumped to the new time.
-        if .resumeAudioAfterSeek
+        if .resumeAudioAfterSeek and not .provisional.isProvisional
         {
             .resumeAudio()
         }
@@ -774,6 +840,11 @@ impl Panel
         catch .finishMetadata() as e
         {
             .services.failed(me, Viewer.failureText(e))
+            return
+        }
+
+        if .awaitsRank()
+        {
             return
         }
 

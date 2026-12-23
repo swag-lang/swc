@@ -788,7 +788,7 @@ private impl Body
 
             for target in [last.a, last.op == .Branch ? last.b : last.a]
             {
-                if target <= i and target >= latest and .blocks[target].depth
+                if target <= i and target >= latest
                 {
                     .blocks[target].isLoop = true
                     latest = target

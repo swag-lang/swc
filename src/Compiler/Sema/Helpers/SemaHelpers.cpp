@@ -25,6 +25,11 @@ bool SemaHelpers::isByValueAggregateType(const TypeInfo& typeInfo)
 
 namespace
 {
+    constexpr RtAttributeFlags K_STRUCT_ONLY_ATTRIBUTES = RtAttributeFlagsE::NoCopy |
+                                                          RtAttributeFlagsE::Signal |
+                                                          RtAttributeFlagsE::DynCast |
+                                                          RtAttributeFlagsE::Opaque;
+
     void removeAttributes(AttributeList& attributes, RtAttributeFlags flags)
     {
         if (!attributes.rtFlags.hasAny(flags))
@@ -61,11 +66,12 @@ void SemaHelpers::keepFunctionAttributesOutOfBody(AttributeList& bodyAttributes)
 // the struct do apply to its nested records.
 void SemaHelpers::keepStructAttributesOutOfBody(AttributeList& bodyAttributes)
 {
-    constexpr RtAttributeFlags structOnly = RtAttributeFlagsE::NoCopy |
-                                            RtAttributeFlagsE::Signal |
-                                            RtAttributeFlagsE::DynCast |
-                                            RtAttributeFlagsE::Opaque;
-    removeAttributes(bodyAttributes, structOnly);
+    removeAttributes(bodyAttributes, K_STRUCT_ONLY_ATTRIBUTES);
+}
+
+bool SemaHelpers::staysOutOfStructBody(const AttributeInstance& attribute)
+{
+    return attribute.symbol && attribute.symbol->rtAttributeFlags().hasAny(K_STRUCT_ONLY_ATTRIBUTES);
 }
 
 bool SemaHelpers::isVariadicTypeRefOrAlias(Sema& sema, TypeRef typeRef)

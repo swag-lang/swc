@@ -44,39 +44,39 @@ impl SparklineRange
 
 struct SparklineGroup
 {
-    private kind:          SparklineKind
-    private blanks:        SparklineBlanks
-    private minScale:      SparklineScale
-    private maxScale:      SparklineScale
-    private manual:        SparklineRange
-    private shared:        SparklineRange
-    private weight:        f32 = 1
-    private ink:           u32 = 0xFF0070C0
-    private axisInk:       u32 = 0xFF000000
-    private markersInk:    u32 = 0xFF0070C0
-    private firstInk:      u32 = 0xFF0070C0
-    private lastInk:       u32 = 0xFF0070C0
-    private highInk:       u32 = 0xFF0070C0
-    private lowInk:        u32 = 0xFF0070C0
-    private negativeInk:   u32 = 0xFFFF0000
-    private marks:         bool
-    private first:         bool
-    private last:          bool
-    private high:          bool
-    private low:           bool
-    private negative:      bool
-    private axis:          bool
-    private includeHidden: bool
-    private reverse:       bool
+    readonly kind:          SparklineKind
+    readonly blanks:        SparklineBlanks
+    readonly minScale:      SparklineScale
+    readonly maxScale:      SparklineScale
+    readonly manual:        SparklineRange
+    readonly shared:        SparklineRange
+    readonly weight:        f32 = 1
+    readonly ink:           u32 = 0xFF0070C0
+    readonly axisInk:       u32 = 0xFF000000
+    readonly markersInk:    u32 = 0xFF0070C0
+    readonly firstInk:      u32 = 0xFF0070C0
+    readonly lastInk:       u32 = 0xFF0070C0
+    readonly highInk:       u32 = 0xFF0070C0
+    readonly lowInk:        u32 = 0xFF0070C0
+    readonly negativeInk:   u32 = 0xFFFF0000
+    readonly marks:         bool
+    readonly first:         bool
+    readonly last:          bool
+    readonly high:          bool
+    readonly low:           bool
+    readonly negative:      bool
+    readonly axis:          bool
+    readonly includeHidden: bool
+    readonly reverse:       bool
 }
 
 struct Sparkline
 {
-    address:        Address
-    group:          u32
-    private source: String
-    private values: Array!{f64}
-    private range:  SparklineRange
+    address:         Address
+    group:           u32
+    private source:  String
+    readonly values: Array!{f64}
+    private range:   SparklineRange
 }
 
 impl Sparkline

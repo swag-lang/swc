@@ -130,6 +130,7 @@ public:
     const MicroControlFlowGraph&        controlFlowGraph();
     uint64_t                            controlFlowGraphBuildId() const { return controlFlowGraph_.buildId(); }
     void                                invalidateControlFlowGraph();
+    bool                                mayHaveLoop() const;
 
     Result        runPasses(Encoder* encoder, MicroPassContext& context);
     Result        runPasses(const MicroPassManager& passes, Encoder* encoder, MicroPassContext& context);

@@ -601,25 +601,6 @@ namespace
         return Result::Continue;
     }
 
-    bool functionHasImplicitDrops(const CodeGen& codeGen, const SymbolFunction& symbolFunc)
-    {
-        for (const SymbolVariable* symVar : symbolFunc.parameters())
-        {
-            if (symVar &&
-                symVar->hasExtraFlag(SymbolVariableFlagsE::NeedsAddressableStorage) &&
-                codeGen.hasLifecycle(symVar->typeRef(), CodeGen::LifecycleKind::Drop))
-                return true;
-        }
-
-        for (const SymbolVariable* symVar : symbolFunc.localVariables())
-        {
-            if (symVar && codeGen.hasLifecycle(symVar->typeRef(), CodeGen::LifecycleKind::Drop))
-                return true;
-        }
-
-        return false;
-    }
-
     bool resolveDeferredVariableAddress(CodeGen& codeGen, const SymbolVariable& symVar, CodeGenNodePayload& outPayload)
     {
         if (symVar.hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) && codeGen.localStackBaseReg().isValid())
@@ -709,9 +690,6 @@ Result CodeGen::exec(SymbolFunction& symbolFunc, AstNodeRef root)
         deferredEmitDepth_                = 0;
         currentDeferredAddressGeneration_ = 0;
         nextDeferredAddressGeneration_    = 1;
-
-        // The drop test reads the function's variables; the other one walks its whole body.
-        hasDeferredStatements_ = (symbolFunc.attributes().effectiveRuntimeSafetyMask(buildCfg().safetyGuards) & static_cast<uint16_t>(Runtime::SafetyWhat::ValueBorrow)) || functionHasImplicitDrops(*this, symbolFunc) || containsDeferredActions(root);
 
         variablePayloads_ = {};
         variablePayloadChunks_.clear();
@@ -1793,9 +1771,6 @@ Result CodeGen::emitLifecycle(const TypeRef typeRef, const LifecycleKind lifecyc
 
 void CodeGen::pushDeferScope(AstNodeRef scopeRef, AstNodeRef breakOwnerRef, AstNodeRef switchCaseRef)
 {
-    if (!hasDeferredStatements_)
-        return;
-
     // Store resolved anchors: later substitutions/inlining can change surface refs, but
     // defer emission needs to compare against the semantic owner of returns/breaks/cases.
     if (scopeRef.isValid())
@@ -1866,9 +1841,6 @@ void CodeGen::initializeLocalStorageAtScopeEntry(const SymbolVariable& symVar)
 
 void CodeGen::registerDefer(const AstNodeRef deferStmtRef, const AstNodeRef bodyRef, const AstModifierFlags modifierFlags)
 {
-    if (!hasDeferredStatements_)
-        return;
-
     SWC_ASSERT(!deferScopes_.empty());
     if (deferScopes_.empty())
         return;
@@ -1987,8 +1959,6 @@ void CodeGen::registerErrorScopePop()
 
 void CodeGen::registerImplicitDrop(const SymbolVariable& symVar, const CodeGenFunctionHelpers::FunctionParameterInfo* paramInfo)
 {
-    if (!hasDeferredStatements_)
-        return;
     if (symVar.hasExtraFlag(SymbolVariableFlagsE::Parameter))
     {
         if (CodeGenFunctionHelpers::isBorrowedIndirectParameter(*this, function(), symVar, paramInfo))
@@ -2245,9 +2215,6 @@ bool CodeGen::findInnermostDeferScopeIndex(AstNodeRef scopeRef, size_t& outScope
 
 Result CodeGen::popDeferScope()
 {
-    if (!hasDeferredStatements_)
-        return Result::Continue;
-
     SWC_ASSERT(!deferScopes_.empty());
     if (deferScopes_.empty())
         return Result::Continue;
@@ -2263,9 +2230,6 @@ Result CodeGen::popDeferScope()
 
 Result CodeGen::emitDeferredActionsForReturn()
 {
-    if (!hasDeferredStatements_)
-        return Result::Continue;
-
     if (deferScopes_.empty())
         return Result::Continue;
 
@@ -2274,9 +2238,6 @@ Result CodeGen::emitDeferredActionsForReturn()
 
 Result CodeGen::emitDeferredActionsUntilScopeRef(AstNodeRef scopeRef, const bool popErrorScope)
 {
-    if (!hasDeferredStatements_)
-        return Result::Continue;
-
     scopeRef = resolvedNodeRef(scopeRef);
     if (scopeRef.isInvalid())
         return Result::Continue;
@@ -2296,7 +2257,7 @@ bool CodeGen::hasFailureCleanup(AstNodeRef scopeRef, const bool toHandler)
 {
     if (!temporaryDrops_.empty())
         return true;
-    if (!hasDeferredStatements_ || deferScopes_.empty())
+    if (deferScopes_.empty())
         return false;
 
     size_t stopScopeIndex = 0;
@@ -2332,9 +2293,6 @@ Result CodeGen::emitDeferredActionsDownTo(size_t stopScopeIndex)
 
 Result CodeGen::emitDeferredActionsUntilOwner(AstNodeRef CodeGenDeferScope::* ownerField, AstNodeRef ownerRef)
 {
-    if (!hasDeferredStatements_)
-        return Result::Continue;
-
     ownerRef = resolvedNodeRef(ownerRef);
     if (ownerRef.isInvalid())
         return Result::Continue;
@@ -2422,59 +2380,6 @@ void CodeGen::invalidateNodePayloadRegs(AstNodeRef nodeRef)
 
         node(currentRef).collectChildrenFromAst(stack, ast());
     }
-}
-
-bool CodeGen::containsDeferredActions(AstNodeRef nodeRef)
-{
-    if (nodeRef.isInvalid())
-        return false;
-
-    RefSet<AstNodeRef>      visited;
-    SmallVector<AstNodeRef> stack;
-    stack.push_back(nodeRef);
-    while (!stack.empty())
-    {
-        const AstNodeRef rawRef = stack.back();
-        stack.pop_back();
-        if (rawRef.isInvalid())
-            continue;
-
-        // The root is the function being emitted. Its value can be wrapped in a conversion at
-        // the enclosing call site; following that substitution would hide its body and defers.
-        const AstNodeRef currentRef = rawRef == nodeRef ? rawRef : sema().resolvedNodeRef(rawRef);
-        if (currentRef.isInvalid())
-            continue;
-        if (!visited.insert(currentRef))
-            continue;
-
-        const AstNode& currentNode = ast().node(currentRef);
-        if (const auto* lowering = loweringPayload(currentRef); lowering && lowering->valueBorrowSafetyOverride == 1)
-            return true;
-        if (const auto* expansion = sema().inlinePayload(currentRef); expansion && ((expansion->runtimeSafetyMask | expansion->callerRuntimeSafetyMask) & static_cast<uint16_t>(Runtime::SafetyWhat::ValueBorrow)))
-            return true;
-        if (currentNode.id() == AstNodeId::DeferStmt)
-            return true;
-
-        // Only a handler ('catch', 'expect', 'assume') opens a defer scope and an error frame.
-        // A propagating 'try' registers no cleanup, so it does not need the failure edge to
-        // park the error around deferred actions that do not exist.
-        if (currentNode.id() == AstNodeId::ErrorManagementExpr || currentNode.id() == AstNodeId::ErrorManagementStmt)
-        {
-            const TokenId tokenId = token(currentNode.codeRef()).id;
-            if (tokenId == TokenId::KwdCatch || tokenId == TokenId::KwdExpect || tokenId == TokenId::KwdAssume)
-                return true;
-        }
-
-        currentNode.collectChildrenFromAst(stack, ast());
-
-        // A substituted node (a struct literal rewritten into its initializer) can drop the
-        // original children from the replacement, yet code generation still emits their
-        // handlers through the surface node: scan both.
-        if (rawRef != currentRef && rawRef != nodeRef)
-            ast().node(rawRef).collectChildrenFromAst(stack, ast());
-    }
-
-    return false;
 }
 
 // Returns the ancestor 'up' levels above the current node, across the expression that a fallback

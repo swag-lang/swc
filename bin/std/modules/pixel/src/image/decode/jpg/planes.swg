@@ -32,7 +32,7 @@ internal
         Chroma          // YCbCr.
         Ink             // Ink amounts, with black last.
         InvertedInk     // The light that each ink leaves.
-        InkChroma       // YCbCr light, with inverted black last.
+        InkChroma       // YCbCr of the ink amounts, with the light that black leaves last.
     }
 }
 
@@ -150,6 +150,14 @@ private impl SampleRow
     #[Swag.Inline]
     mtd const scaled(value: s32)->u16 => .scale[Math.clamp(value, 0, .limit)]
 
+    // Returns the part of `light` that also passes through the black ink.
+    #[Swag.Inline]
+    mtd const throughBlack(light, blackLight: s32)->s32
+    {
+        let limit = cast(s64, .limit)
+        return cast(s32, (cast(s64, light) * blackLight + limit / 2) / limit)
+    }
+
     // Writes three channels per pixel. Eight-bit rows store blue first.
     mtd const write!{T, Color: SampleColor}(target: [*] T, count: u64)
     {
@@ -176,20 +184,20 @@ private impl SampleRow
                 blue  = luma + cast(s32, (cb * 116130 + Half) >> 16)
             }
 
-            #static if Color == .Ink
+            #static if Color == .Ink or Color == .InkChroma
             {
-                let light = .limit - (unwrap .rows[3])[x]
-                red   = light - red
-                green = light - green
-                blue  = light - blue
+                red   = .limit - Math.clamp(red, 0, .limit)
+                green = .limit - Math.clamp(green, 0, .limit)
+                blue  = .limit - Math.clamp(blue, 0, .limit)
             }
 
-            #static if Color == .InvertedInk or Color == .InkChroma
+            #static if Color == .Ink or Color == .InvertedInk or Color == .InkChroma
             {
-                let black = .limit - (unwrap .rows[3])[x]
-                red   = Math.clamp(red, 0, .limit) - black
-                green = Math.clamp(green, 0, .limit) - black
-                blue  = Math.clamp(blue, 0, .limit) - black
+                let black = cast(s32, (unwrap .rows[3])[x])
+                let light = Color == .Ink ? .limit - black : black
+                red   = .throughBlack(red, light)
+                green = .throughBlack(green, light)
+                blue  = .throughBlack(blue, light)
             }
 
             output[First] = cast(T, .scaled(red))

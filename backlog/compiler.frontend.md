@@ -176,3 +176,22 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: put the anonymous record back in `framelanes.swg` to reproduce, then print the attribute flags of
   the anonymous struct where it is declared.
 - Done when: the anonymous record compiles there and a native test covers the shape.
+
+### compiler.frontend.030 — A method named without a call crashes the compiler as a variadic argument
+
+- Evidence: the published Linux Release compiler stops with a segmentation fault after `sema ok` on this
+  program. Passed to a `u32` parameter, the same expression is refused with a diagnostic.
+
+  ```swag
+  struct Rate { value: u32 }
+  impl Rate { mtd const numerator()->u32 => .value }
+  func sink(values: ...)->u64 => values.count
+  #main { let rate: Rate; Swag.require(sink(rate.numerator) == 1) }
+  ```
+
+- Impact: forgetting the parentheses in a `Format.toString` argument crashes the build without a location.
+  Through `let x = rate.numerator`, the same argument compiles: `x` is a function that has lost `rate`,
+  and the program crashed when it formatted such a value.
+- Next: refuse a method reached through a value and not called as a variadic argument, and decide whether
+  an untyped `let` may drop the receiver without a message.
+- Done when: the program above gets a diagnostic that suggests the call, with a sema test.

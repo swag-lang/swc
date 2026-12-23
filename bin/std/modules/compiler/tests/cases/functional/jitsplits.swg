@@ -1,0 +1,200 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Writes functions that keep more values than there are registers, with loops that use a few of them.
+struct CrowdWriter
+{
+    dice:     IrDice
+    b:        IrBuilder
+    integers: Array!{u32}     // Variables of 64 bits
+    halves:   Array!{u32}     // Variables of 32 bits
+    floats:   Array!{u32}
+    failed:   u32     // Block that ends early
+}
+
+impl CrowdWriter
+{
+    mtd write(seed: u64)
+    {
+        .dice = IrDice{seed}
+        discard .b.begin("crowd", .I64, [.I64, .I64, .I64, .I64])
+        let count = 10 + .dice.below(12)
+        for i in cast(u64, count)
+        {
+            let mixed = .b.binary(.Mul, .I64, cast(u32, i & 3), .b.constant(.I64, 0x9E37_79B9_7F4A_7C15 + i * 2))
+            .addVariable(ref .integers, .I64, mixed)
+        }
+
+        for i in 2 + .dice.below(8)
+        {
+            .addVariable(ref .halves, .I32, .b.emit(.Truncate, .I32, .I32, .integers[i]))
+        }
+
+        for i in .dice.chance(50) ? 26_u32 : 2
+        {
+            let small = .b.binary(.And, .I64, .integers[i % count], .b.constant(.I64, 1023))
+            .addVariable(ref .floats, .F64, .b.emit(.IntToFloatS, .F64, .F64, small))
+        }
+
+        // The entry of a function has no predecessor.
+        .failed = .b.newBlock()
+        let start = .b.newBlock()
+        .b.jump(start)
+        .b.enter(start)
+        for 2 + .dice.below(3)
+        {
+            .loop(.dice.chance(40) ? 1 : 0)
+            .steps(.dice.below(3))
+        }
+
+        .finish()
+        .b.enter(.failed)
+        .finish()
+    }
+
+    mtd addVariable(list: *Array!{u32}, type: IrType, value: u32)
+    {
+        let variable = .b.value(type)
+        .b.copy(variable, value)
+        list.add(variable)
+    }
+
+    // Returns something that depends on every variable.
+    mtd finish()
+    {
+        var hash = .b.constant(.I64, 7)
+        for i in .integers.count
+        {
+            hash = .b.binary(.Add, .I64, .b.binary(.Mul, .I64, hash, .b.constant(.I64, 31)), .integers[i])
+        }
+
+        for i in .halves.count
+        {
+            hash = .b.binary(.Xor, .I64, .b.binary(.Mul, .I64, hash, .b.constant(.I64, 33)), .b.emit(.ExtendU, .I64, .I64, .halves[i]))
+        }
+
+        for i in .floats.count
+        {
+            hash = .b.binary(.Add, .I64, .b.binary(.Mul, .I64, hash, .b.constant(.I64, 35)), .b.emit(.BitCast, .I64, .I64, .floats[i]))
+        }
+
+        .b.ret(.I64, hash)
+    }
+
+    mtd one(list: *const Array!{u32})->u32 => list[.dice.below(list.count)]
+
+    // Changes a few variables with a few others.
+    mtd steps(count: u32)
+    {
+        const Ops: [6] IrOp = [.Add, .Sub, .Xor, .Mul, .And, .Or]
+        for count
+        {
+            switch .dice.below(5)
+            {
+            case 0, 1:
+                .b.copy(.one(ref .integers), .b.binary(.dice.pick(Ops), .I64, .one(ref .integers), .one(ref .integers)))
+
+            case 2:
+                .b.copy(.one(ref .halves), .b.binary(.dice.pick(Ops), .I32, .one(ref .halves), .one(ref .halves)))
+                if .dice.chance(30)
+                {
+                    .b.copy(.one(ref .integers), .b.emit(.dice.chance(50) ? .ExtendU : .ExtendS, .I64, .I64, .one(ref .halves)))
+                }
+
+            default:
+                .b.copy(.one(ref .floats), .b.binary(.dice.chance(50) ? .AddF : .SubF, .F64, .one(ref .floats), .one(ref .floats)))
+            }
+        }
+    }
+
+    // Writes a loop with `depth` loops inside, that ends in one or several ways.
+    mtd loop(depth: u32)
+    {
+        let turn = .b.value(.I64)
+        let skip = .b.newBlock()
+        .b.copy(turn, .b.constant(.I64, 0))
+        let turns = .b.binary(.And, .I64, .one(ref .integers), .b.constant(.I64, 7))
+        let head  = .b.newBlock()
+        let after = .b.newBlock()
+        if .dice.chance(40)
+        {
+            // The loop does not always start.
+            .b.branch(.b.compare(.Eq, .I64, turns, .b.constant(.I64, 0)), skip, head)
+        }
+        else
+        {
+            .b.jump(head)
+        }
+
+        .b.enter(head)
+        .steps(1 + .dice.below(4))
+        if depth
+        {
+            .loop(depth - 1)
+        }
+
+        if .dice.chance(30)
+        {
+            // The value has changed or not when the loop ends there.
+            let next  = .b.newBlock()
+            let isOut = .b.compare(.LtU, .I64, .one(ref .integers), .b.constant(.I64, 0x0FFF_FFFF_FFFF_FFFF))
+            .b.branch(isOut, .dice.chance(50) ? after : .failed, next)
+            .b.enter(next)
+            .steps(1)
+        }
+
+        if .dice.chance(30)
+        {
+            let other = .b.newBlock()
+            let joint = .b.newBlock()
+            .b.branch(.b.compare(.LtS, .I64, .one(ref .integers), .one(ref .integers)), other, joint)
+            .b.enter(other)
+            .steps(2)
+            .b.jump(joint)
+            .b.enter(joint)
+        }
+
+        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.LtU, .I64, turn, turns), head, after)
+        .b.enter(after)
+        .steps(.dice.below(2))
+        .b.jump(skip)
+        .b.enter(skip)
+    }
+}
+
+#test
+{
+    var regions, stores, floats: u64
+    for seed in 1500_u64
+    {
+        var writer: CrowdWriter
+        writer.write(seed)
+        let source = ref writer.b.module
+        Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
+        var module = deref source
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString())
+
+        // Some loops must have places of their own.
+        var body:      X64.Body
+        var allocator: X64.Allocator
+        let abi = X64.abiOf(.SystemV)
+        body.build(ref module, 0)
+        allocator.run(ref body, ref abi)
+        regions += allocator.regions.count
+        for ref transfer in allocator.transfers
+        {
+            stores += transfer.isLoad ? 0 : 1
+        }
+
+        for ref local in allocator.locals
+        {
+            floats += X64.isXmm(local.reg) ? 1 : 0
+        }
+    }
+
+    Swag.require(regions > 200 and stores > 100 and floats > 10, Format.toString("% % %", regions, stores, floats).toString())
+}

@@ -132,6 +132,12 @@ struct Emitter
         longJumps:  bool     // Write every forward jump with a 32-bit displacement
         jumpsFit:   bool
         isCopying:  bool     // The code of another block is being written
+
+        regionFirst: u32              // Blocks of the loop whose values are in registers for now
+        regionLast:  u32
+        regionLocal: u32              // First of these values
+        regionSlots: Array!{Place}     // Their places outside the loop
+
         isHalfStep: bool     // The step of a vector loop works on half registers
         hasCalls:   bool
         atBody:     bool     // The prologue was just written
@@ -474,16 +480,104 @@ private impl Emitter
 
             .labels[i] = .asm.size()
             .zeroEnd   = 0
+            .enterRegion(cast(u32, i))
+            .moveLocals(cast(u32, i), false)
             for k in block.first until block.end
             {
                 .noteLine(.body.insts[k].position)
+                if k == block.end - 1
+                {
+                    .moveLocals(cast(u32, i), true)
+                }
+
                 .emitInst(ref .body.insts[k], k)
             }
         }
 
+        .enterRegion(NoValue)
         .emitCold()
         .emitTables()
         .bindJumps()
+    }
+
+    // Gives the values the places that they have in `block`.
+    mtd enterRegion(block: u32)
+    {
+        if .allocator.regions.isEmpty() or block >= .regionFirst and block <= .regionLast
+        {
+            return
+        }
+
+        // Go back to the places outside the loops.
+        for i in .regionSlots.count
+        {
+            .allocator.places[.allocator.locals[.regionLocal + i].value] = .regionSlots[i]
+        }
+
+        .regionSlots.clear()
+        .regionFirst = 1
+        .regionLast  = 0
+        var low  = 0_u64
+        var high = .allocator.regions.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .allocator.regions[middle].last < block
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        if low == .allocator.regions.count or block < .allocator.regions[low].first
+        {
+            return
+        }
+
+        let region = .allocator.regions[low]
+        .regionFirst = region.first
+        .regionLast  = region.last
+        .regionLocal = region.firstLocal
+        for i in region.localCount
+        {
+            let local = .allocator.locals[region.firstLocal + i]
+            .regionSlots.add(.allocator.places[local.value])
+            .allocator.places[local.value] = local.reg
+        }
+    }
+
+    // Moves the values that have a register in a loop, before the end of `block` or at its start.
+    mtd moveLocals(block: u32, isLoad: bool)
+    {
+        if .allocator.transfers.isEmpty()
+        {
+            return
+        }
+
+        var at = .allocator.transferOf[block]
+        while at != NoValue
+        {
+            let transfer = .allocator.transfers[at]
+            at = transfer.next
+            if transfer.isLoad != isLoad
+            {
+                continue
+            }
+
+            .asm.need(MaxInstruction)
+            if isLoad
+            {
+                let place = .allocator.places[transfer.value]
+                .loadOperand(transfer.reg, memOperand(.homeOf(place)), .typeOf(transfer.value))
+            }
+            else
+            {
+                .storePlace(transfer.value, transfer.reg)
+            }
+        }
     }
 
     // Chooses what the stack frame holds, from the stack pointer up: the stack arguments of the
@@ -2373,11 +2467,19 @@ private impl Emitter
         if block.end - block.first <= limit and not .isCopying
         {
             .isCopying = true
+            .enterRegion(target)
+            .moveLocals(target, false)
             for i in block.first until block.end
             {
+                if i == block.end - 1
+                {
+                    .moveLocals(target, true)
+                }
+
                 .emitInst(ref .body.insts[i], at)
             }
 
+            .enterRegion(.block)
             .isCopying = false
             return
         }

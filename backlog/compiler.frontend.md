@@ -253,3 +253,22 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Next: treat the receiver of a `const` method as read-only storage for assignments, `ref` and calls of
   methods that are not `const`, then correct the sources that this rejects.
 - Done when: the method above is an error at the assignment, and `core` and the unit tests compile.
+
+### compiler.frontend.036 — Keep the attributes of a struct off its fields
+
+- Evidence: the assertion of this program fails, as the field shows `OnlyStruct`. The compiler refuses the
+  same attribute when the source writes it on the field, with `sema_err_attribute_usage`.
+
+  ```swag
+  #[Swag.AttrUsage(Swag.AttributeUsage.Struct)]
+  attr OnlyStruct()
+
+  #[OnlyStruct]
+  struct Point { x: s32 }
+
+  #main { Swag.assert(#typeof(Point).fields![0].attributes() == null) }
+  ```
+
+- Next: give a field only the attributes that are written on it, then check enum values and function
+  parameters, where the same was observed without a reduced program.
+- Done when: the assertion holds, and a test covers fields, enum values and parameters.

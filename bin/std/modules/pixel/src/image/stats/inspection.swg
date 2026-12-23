@@ -39,8 +39,9 @@ private func definedSample(value: f32)->f32 => Math.isNaN(value) ? 0 : value
 private impl ImageInspection
 {
     #[Swag.Inline]
-    mtd const render(value: PixelValue)->Color
+    mtd const render(value: PixelValue, linear: bool)->Color
     {
+        // Light is encoded for display once the stored samples have been judged.
         var shown: f32
         switch .rendition
         {
@@ -73,9 +74,10 @@ private impl ImageInspection
                 }
             }
 
-            return Color{r: normalizedToU8(value.r),
-                         g: normalizedToU8(value.g),
-                         b: normalizedToU8(value.b),
+            let color = linear ? encodeLight(value, .RGBA8) : value
+            return Color{r: normalizedToU8(color.r),
+                         g: normalizedToU8(color.g),
+                         b: normalizedToU8(color.b),
                          a: .rendition == .Opaque ? 255_u8 : normalizedToU8(value.a)}
         }
 
@@ -93,7 +95,7 @@ private impl ImageInspection
             }
         }
 
-        let level = normalizedToU8(shown)
+        let level = linear and .rendition != .Alpha ? linearToSrgbByte(shown) : normalizedToU8(shown)
         return Color{r: level, g: level, b: level, a: 255}
     }
 }
@@ -104,8 +106,9 @@ impl Image
     //
     // Clipping is decided from the stored samples before they are reduced to eight bits. A color
     // rendition marks a pixel as [[Pixel.ClippingThresholds]] states, a channel or luminance
-    // rendition from the samples it shows, and an alpha rendition marks nothing. The image
-    // itself is unchanged. Returns an invalid image when this one is.
+    // rendition from the samples it shows, and an alpha rendition marks nothing. Linear light is
+    // then clipped at one and encoded as sRGB. The image itself is unchanged. Returns an invalid
+    // image when this one is.
     mtd const inspected(inspection: ImageInspection)->Image
     {
         var result: #returntype
@@ -115,6 +118,7 @@ impl Image
         }
 
         result = Image.create(.width, .height, .RGBA8)
+        result.setColorEncoding(.colorEncoding == .Linear ? .Srgb : .colorEncoding)
         var context = {source: me, target: ref result, inspection: inspection}
         parallel for |ref context| rowIndex in cast(u64, .height)
         {
@@ -131,7 +135,7 @@ impl Image
                     value = {definedSample(value.r), definedSample(value.g), definedSample(value.b), definedSample(value.a)}
                 }
 
-                let color = context.inspection.render(value)
+                let color = context.inspection.render(value, source.colorEncoding == .Linear)
                 output[0] = color.r
                 output[1] = color.g
                 output[2] = color.b

@@ -696,6 +696,11 @@ impl Decoder
             result.init(turned ? height : width, turned ? width : height, reader.format, page.alphaMode)
         }
 
+        if reader.compression == COMPRESSION_LOG_RLE or reader.compression == COMPRESSION_LOG_LUV
+        {
+            result.setColorEncoding(.Linear)
+        }
+
         if options.decodeMetadata and directory.iccProfile
         {
             result.metadata.add(try directory.readIccProfile(file, options))

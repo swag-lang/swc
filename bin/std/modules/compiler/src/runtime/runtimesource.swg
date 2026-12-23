@@ -262,38 +262,6 @@ namespace Host
         let end = Text.appendFloat(buffer, value)
         Text.write(1, buffer, end)
     }
-
-    // Clears the bits of the fraction. A whole number, an infinity or a NaN has none.
-    func Trunc(value: f64)->f64
-    {
-        let bits     = cast #bit (u64, value)
-        let exponent = (bits >> 52) & 0x7FF
-        if exponent >= 1075 { return value }
-        if exponent < 1023 { return cast #bit (f64, bits & 0x8000_0000_0000_0000_u64) }
-        let fraction = 0x000F_FFFF_FFFF_FFFF_u64 >> cast(u32, exponent - 1023)
-        return cast #bit (f64, bits & ~fraction)
-    }
-
-    func Floor(value: f64)->f64
-    {
-        let whole = Trunc(value)
-        return whole > value ? whole - 1.0 : whole
-    }
-
-    func Ceil(value: f64)->f64
-    {
-        let whole = Trunc(value)
-        return whole < value ? whole + 1.0 : whole
-    }
-
-    func Round(value: f64)->f64
-    {
-        let whole    = Trunc(value)
-        let fraction = value - whole
-        if fraction >= 0.5 { return whole + 1.0 }
-        if fraction <= -0.5 { return whole - 1.0 }
-        return whole
-    }
 }
 
 namespace Text
@@ -424,13 +392,13 @@ namespace Stop
     // The exit code of a program that `swc` builds, after a panic.
     const ExitCode = 102_s32
 
-    // A source of the program, as `nativeruntime.swg` writes it. The places count from the first record.
+    // A source of the program, as `nativeruntime.swg` writes it. The places count from the start of the table.
     struct Source
     {
         first:     u32     // Position of its first byte in the program
         path:      u32     // Place of its path
         pathCount: u32
-        lines:     u32     // Place of the offset of each line
+        lines:     u32     // Place of the lines: what each one adds to the index and to the offset of the previous one
         lineCount: u32
     }
 
@@ -452,32 +420,59 @@ namespace Stop
         }
     }
 
+    // What precedes the sources.
+    struct Sources
+    {
+        count: u32
+        end:   u32     // Position after the last source
+    }
+
+    // Reads a number of the lines, by groups of 7 bits, and returns where the next one starts.
+    func readNumber(from: [*] const u8, number: *u32)->[*] const u8
+    {
+        var at    = from
+        var shift = 0_u32
+        while true
+        {
+            let byte = at[0]
+            deref number |= (cast(u32, byte) & 127) << shift
+            shift += 7
+            at    += 1
+            if byte < 128 { return at }
+        }
+    }
+
     // Reports why the program stops, on the error output, and ends the process. A position without a
     // bit at zero is not in a source.
-    func report(sources: [*] const Source, sourceCount, trap, position: u32)
+    func report(sources: *const Sources, trap, position: u32)
     {
-        let bytes = cast([*] const u8, sources)
-        var index = 0_u32
-        while index + 1 < sourceCount and position >= sources[index + 1].first { index += 1 }
-
-        if position != 0xFFFF_FFFF and index < sourceCount
+        if position < sources.end
         {
-            let source = ref sources[index]
-            let lines  = cast([*] const u32, bytes + source.lines)
+            let bytes   = cast([*] const u8, sources)
+            let records = cast([*] const Source, bytes + #sizeof(Sources))
+            var index   = 0_u32
+            while index + 1 < sources.count and position >= records[index + 1].first { index += 1 }
+
+            let source = ref records[index]
             let offset = position - source.first
-            var low    = 0_u32
-            var high   = source.lineCount
-            while high - low > 1
+            var from   = bytes + source.lines
+            var line   = 0_u32
+            var start  = 0_u32
+            for source.lineCount
             {
-                let middle = (low + high) / 2
-                if lines[middle] <= offset { low = middle }
-                else { high = middle }
+                var number   = 0_u32
+                var distance = 0_u32
+                from = readNumber(from, ref number)
+                from = readNumber(from, ref distance)
+                if start + distance > offset { break }
+                line  += number
+                start += distance
             }
 
             var buffer: [48] u8
             var at = Text.append(buffer, 0, ":")
-            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, low + 1)), ":")
-            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, offset - lines[low] + 1)), ": ")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, line + 1)), ":")
+            at = Text.append(buffer, Text.appendUnsigned(buffer, at, cast(u64, offset - start + 1)), ": ")
             let count = cast(u64, source.pathCount)
             Text.write(2, Swag.makeSlice(bytes + source.path, count), count)
             Text.write(2, buffer, at)

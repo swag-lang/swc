@@ -62,6 +62,7 @@ internal struct OptimizationPlan
 {
     calls:      CallOrder     // Calls of the module before any is replaced
     links:      CallOrder     // The same, with the functions whose address is taken
+    copies:     CycleCopies       // First code of functions that call each other
     kept:       KeptFunctions
     signatures: Signatures
     queue:      FunctionQueue
@@ -80,6 +81,7 @@ internal impl OptimizationPlan
         }
 
         .links.build(module, hasAddresses: true)
+        .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
         .queue.start(module, ref .calls, ref .links)
@@ -159,7 +161,7 @@ internal impl Optimizer
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links)
+            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links, ref .plan.copies)
         }
 
         discard .lifter.run(module, function)
@@ -238,6 +240,7 @@ internal impl Optimizer
         if level == .Full and hasZeroToTrim(function) and .zeros.run(function, ref .graph)
         {
             .graph.forgetValues()
+            .graph.build(function)
         }
 
         .copies.run(function, ref .graph)
@@ -271,7 +274,7 @@ internal impl Optimizer
             // The numbering before can have left blocks that nothing reaches.
             discard .cfg.run(function)
             .numberValues(module, function)
-            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links)
+            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links, ref .plan.copies)
             {
                 return
             }

@@ -306,11 +306,11 @@ impl Image
         var result: #returntype
         if angle == .HalfTurn
         {
-            result = create(.width, .height, .pixelFormat, alphaMode: me.alphaMode)
+            result = .createSimilar(.width, .height)
         }
         else
         {
-            result = create(.height, .width, .pixelFormat, alphaMode: me.alphaMode)
+            result = .createSimilar(.height, .width)
         }
 
         .doTurn(ref result, angle)

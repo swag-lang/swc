@@ -1114,7 +1114,23 @@ private impl ValueNumbering
         let op    = vectorOpOf(inst.detail)
         let lane  = packedLane(inst.detail)
         let isInt = lane >= .I8 and lane <= .I64
-        if not isInt or op == .Extract or op == .Insert or op == .Constant or op == .Splat
+        if op == .Splat
+        {
+            // The bits of a float are already in a vector register.
+            let fact   = .facts[.numberOf(inst.a)]
+            let source = fact.op == .BitCast ? .holderOf(fact.a) : NoValue
+            if source != NoValue and .facts[fact.a].result != lane
+            {
+                inst.a      = source
+                inst.b      = source
+                inst.imm    = source
+                inst.detail = packedDetail(.Splat, .facts[fact.a].result, isWideVector(inst.detail))
+            }
+
+            return NoValue
+        }
+
+        if not isInt or op == .Extract or op == .Insert or op == .Constant
         {
             return NoValue
         }

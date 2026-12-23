@@ -1994,6 +1994,12 @@ impl RenderOgl
             return {}
         }
 
+        if image.colorEncoding == .Linear
+        {
+            let shown = image.encodedForDisplay()
+            return .addImageImpl(ref shown)
+        }
+
         var straight: Image
         var source = image
         if image.alphaMode == .Premultiplied
@@ -2304,7 +2310,7 @@ impl RenderOgl
         imported.value.held = false
     }
 
-    // Uploads supported BC1 through BC7 sources directly, leaving unsupported color and alpha
+    // Uploads supported BC1 through BC5 and BC7 sources directly, leaving unsupported color and alpha
     // policies to CompressedTextureSource.upload's decoded-image fallback. Top-down blocks go up
     // as they are, and the texture is drawn and read back with its rows reversed.
     internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
@@ -2375,16 +2381,9 @@ impl RenderOgl
 
             internalFormat = GL_COMPRESSED_RGBA_BPTC_UNORM
 
-        case .BC6HUnsigned, .BC6HSigned:
-            if not bptc
-            {
-                return {}
-            }
-
-            internalFormat = source.format == .BC6HUnsigned ? GL_COMPRESSED_RGB_BPTC_UNSIGNED_FLOAT : GL_COMPRESSED_RGB_BPTC_SIGNED_FLOAT
-
-        // ASTC and ETC2 have no upload path yet; the caller decodes them.
-        case .ASTC4x4, .ETC2RGB, .ETC2RGBA:
+        // BC6H holds linear light, which is encoded for display on the way to the texture. ASTC and
+        // ETC2 have no upload path yet. The caller decodes them.
+        case .BC6HUnsigned, .BC6HSigned, .ASTC4x4, .ETC2RGB, .ETC2RGBA:
             return {}
         }
 
@@ -2431,15 +2430,13 @@ impl RenderOgl
             return {}
         }
 
-        // The texture reads as the image the blocks decode to: RGB half floats for BC6H.
-        let pixelFormat = source.format == .BC6HUnsigned or source.format == .BC6HSigned ? PixelFormat.RGBF16 : .RGBA8
         if source.sourceTopDown
         {
             .topDownTextures.add(cast(TextureHandle, textureID))
         }
 
         var result: #returntype
-        result.attach(cast(TextureHandle, textureID), pixelFormat, source.width, source.height, .generation)
+        result.attach(cast(TextureHandle, textureID), .RGBA8, source.width, source.height, .generation)
         return result
     }
 

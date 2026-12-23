@@ -253,11 +253,11 @@ private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] c
             let light = profile.toLinearSrgb(inks)
             #static if T == u16
             {
-                color = [Icc.linearToSrgbWord(light.x), Icc.linearToSrgbWord(light.y), Icc.linearToSrgbWord(light.z)]
+                color = [linearToSrgbWord(light.x), linearToSrgbWord(light.y), linearToSrgbWord(light.z)]
             }
             else
             {
-                color = [Icc.linearToSrgbByte(light.x), Icc.linearToSrgbByte(light.y), Icc.linearToSrgbByte(light.z)]
+                color = [linearToSrgbByte(light.x), linearToSrgbByte(light.y), linearToSrgbByte(light.z)]
             }
         }
 
@@ -307,15 +307,15 @@ private func storeLabRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const 
         let pixel = target + x * channels
         #static if T == u16
         {
-            pixel[0] = Icc.linearToSrgbWord(light.x)
-            pixel[1] = Icc.linearToSrgbWord(light.y)
-            pixel[2] = Icc.linearToSrgbWord(light.z)
+            pixel[0] = linearToSrgbWord(light.x)
+            pixel[1] = linearToSrgbWord(light.y)
+            pixel[2] = linearToSrgbWord(light.z)
         }
         else
         {
-            pixel[0] = Icc.linearToSrgbByte(light.x)
-            pixel[1] = Icc.linearToSrgbByte(light.y)
-            pixel[2] = Icc.linearToSrgbByte(light.z)
+            pixel[0] = linearToSrgbByte(light.x)
+            pixel[1] = linearToSrgbByte(light.y)
+            pixel[2] = linearToSrgbByte(light.z)
         }
 
         if channels == 4

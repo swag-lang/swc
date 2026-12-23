@@ -507,6 +507,11 @@ impl Layer
     {
         var result: #returntype
         result.init(.info.width, .info.height, .info.pixelFormat)
+        if .info.pixelFormat.isFloat()
+        {
+            result.setColorEncoding(.Linear)
+        }
+
         if not options.decodePixels
         {
             return result

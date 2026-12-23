@@ -472,6 +472,7 @@ private func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                 content != 0 and
                 info.attributes.flags & .Inline and
                 local.name != 0 and
+                not isLentStruct(program, local.value.type) and
                 lifetimeOf(program, local.value.type) == .Zero and
                 actsBetween(body, firstNode(body.tree(), content) - 1, content)
         {

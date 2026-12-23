@@ -1865,7 +1865,7 @@ impl Part
     {
         let data    = .windows.data
         let display = .windows.display
-        var result  = Image.create(frame.width, frame.height, source.pixelFormat, alphaMode: source.alphaMode)
+        var result  = source.createSimilar(frame.width, frame.height)
         Memory.clear(result.pixels.storage(), result.byteCount)
 
         let left   = Math.max(data.xMin, display.xMin)
@@ -1904,6 +1904,7 @@ impl Part
         if not options.decodePixels
         {
             result.init(frame.width, frame.height, frame.pixelFormat)
+            result.setColorEncoding(.Linear)
         }
         else
         {
@@ -1954,6 +1955,7 @@ impl Part
         let height = level.height / cast(s32, group.ySampling)
         var result: #returntype
         result.init(width, height, group.pixelFormat)
+        result.setColorEncoding(.Linear)
         result.allocPixels()
 
         if .deep

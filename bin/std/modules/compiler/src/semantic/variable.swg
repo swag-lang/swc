@@ -202,7 +202,7 @@ private func declareShared(body: *Body, tokens: [..] const u32, typeNode, init: 
     let record = deref program.types.get(type)
     for token in tokens
     {
-        let offset = program.addData(record.size, record.align)
+        let offset = program.addData(record.size, record.align, isVariable: true)
         if init != 0
         {
             body.storeData(offset, value)

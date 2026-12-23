@@ -2,6 +2,15 @@
 
 using Core, Pixel
 
+// Tells how the rows of a picture were captured.
+enum FieldOrder
+{
+    Unspecified     // The stream does not say, as in formats that only know whole pictures.
+    Progressive     // All rows at once.
+    TopFirst        // Two fields: the even rows from the top one, then the odd ones.
+    BottomFirst     // Two fields: the odd rows, then the even ones.
+}
+
 // One decoded picture in planar YUV, the layout every modern video codec produces.
 //
 // A codec reconstructs luma and two chroma planes; turning them into packed RGB costs more than
@@ -52,6 +61,15 @@ struct PlanarFrame
         matrix: YuvMatrix = .Bt601
 
         fullHeightChroma: bool     // Keeps chroma at full height when it has half width.
+
+        // What the stream declares about its colors, for information: `matrix` and `studioRange` describe the planes.
+        //
+        // The planes of a PQ or HLG picture of H.264, H.265, AV1, VP9, ProRes or DNxHD are not those the
+        // stream codes. They hold green, blue and red sRGB, where diffuse white is the brightest level.
+        color: FrameColor
+
+        // How the stream says the rows were captured. A picture always holds both fields.
+        fieldOrder: FieldOrder
     }
 }
 
@@ -134,6 +152,7 @@ impl PlanarFrame
         .fullHeightChroma = fullHeightChroma
         .strideLuma       = cast(u32, width)
         .strideChroma     = chromaWidth
+        .fieldOrder       = .Unspecified
         if .luma.count != lumaSize
         {
             .luma.resize(lumaSize)
@@ -148,6 +167,14 @@ impl PlanarFrame
         {
             .chromaR.resize(chromaSize)
         }
+    }
+
+    // Sizes this frame to weave two pictures like `field` into it.
+    internal mtd prepareWeave(field: *const PlanarFrame)
+    {
+        .resize(field.width, field.height * 2, field.chromaShift, field.fullHeightChroma)
+        .studioRange = field.studioRange
+        .matrix      = field.matrix
     }
 
     // Copies this field into every other row of `target`, from `row` on. The target is twice as high.
@@ -173,6 +200,7 @@ impl PlanarFrame
         .resize(view.width, view.height, view.chromaShift, view.fullHeightChroma)
         .matrix      = view.matrix
         .studioRange = view.studioRange
+        .color       = {}
 
         for row in cast(u64, view.height)
         {

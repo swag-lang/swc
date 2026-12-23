@@ -106,7 +106,7 @@ impl Image
     {
         Swag.assert(.pixels.buffer != null)
         Swag.assert(.pixelFormat.isPacked() and srcImage.pixelFormat.isPacked(), "mixing planar images is unsupported")
-        var result: #returntype = create(.width, .height, .pixelFormat, alphaMode: me.alphaMode)
+        var result: #returntype = .createSimilar(.width, .height)
         .doMix(ref result, srcImage, x, y, mode)
         result.metadata = .metadata
         return result

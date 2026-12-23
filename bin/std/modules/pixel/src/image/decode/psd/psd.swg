@@ -439,6 +439,12 @@ internal impl IImageDecoder for Decoder
 
         var result: #returntype
         result.init(header.width, header.height, header.format)
+        if header.format.isFloat()
+        {
+            // Documents of 32 bits per channel hold linear light.
+            result.setColorEncoding(.Linear)
+        }
+
         if not options.decodePixels
         {
             return result

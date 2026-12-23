@@ -66,6 +66,23 @@ using Viewers.Model
         }
 
         Swag.require(quit == "Quitter", plugin.key)
+
+        // What the console says of each argument is translated too.
+        for section in window.lens.results.sections where section
+        {
+            for ref entry in section.entries where entry.commandId() != null
+            {
+                let state = window.sendComputeCommandStateEvent(entry.commandId() orelse "")
+                if let type = state.argumentType
+                {
+                    for option in CommandLine.options(type) where option.help.count
+                    {
+                        Swag.require(Properties.resolveText(option.help) != option.help, option.help)
+                    }
+                }
+            }
+        }
+
         window.lens.close()
     }
 }
@@ -131,4 +148,28 @@ using Viewers.Model
         Swag.require(item.critical and item.icon.isValid())
         menu.destroy()
     }
+}
+
+// The console explains each argument of a command under its line, in the language of the
+// application, and takes a bare word as the value of the first one.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("txt/comprehensive.txt"), true)
+    registerAppStrings(ref host.app.resources)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    expect host.app.setLanguage("fr")
+
+    window.lens.open(">scope.text.setZoom 125")
+    let line = unwrap window.lens.chosenEntry()
+    Swag.require(not line.disabled and line.arguments.count == 1 and line.arguments[0] == "--percent=125")
+    let table = unwrap window.lens.results.sections[1]
+    Swag.require(table.entries.count == 1 and table.entries[0].title == "--percent")
+    Swag.require(table.entries[0].detail == "125" and table.entries[0].about == "Zoom, en pourcentage entier.")
+
+    window.lens.runChosen()
+    host.pumpPostedEvents()
+    let view = assume cast(*PlainText.Panel, window.currentView)
+    Swag.require(view.zoomPercent == 125)
+    window.sendCommandEvent("scope.text.setZoom", ["--percent=100"])
 }

@@ -25,6 +25,7 @@ struct PieLabels
     percent:  bool
     present:  bool
     position: PieLabelPosition
+    look:     ChartLabelLook
 }
 
 impl PieLabels
@@ -37,7 +38,7 @@ impl PieLabels
     }
 }
 
-func readPieLabels(scan: *Package.Scanner)->PieLabels
+func readPieLabels(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->PieLabels
 {
     var labels = PieLabels{present: true}
     var depth  = 1_u32
@@ -54,6 +55,11 @@ func readPieLabels(scan: *Package.Scanner)->PieLabels
         }
         else if token.kind == .Start
         {
+            if depth == 1 and labels.look.read(scan, ref token, theme)
+            {
+                continue
+            }
+
             if depth == 1
             {
                 let value   = token.attribute("val")
@@ -339,7 +345,7 @@ impl WorksheetChart
                 let available = (outer - inner) * Math.min(1.6_f32, (slice.last - slice.first))
                 if Painter.measureStringSnapped(label, font) <= available
                 {
-                    painter.drawStringCenter(position.x, position.y, label, font, pieLabelColor(slice.color))
+                    labels.look.paint(painter, position, label, font, pieLabelColor(slice.color), .zoom)
                 }
             }
         }

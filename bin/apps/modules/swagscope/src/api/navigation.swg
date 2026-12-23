@@ -388,7 +388,8 @@ impl PageSteps
                                        }
                                    },
                                    disabled: .totalSteps <= 1,
-                                   argumentHelp: "Use --page with the number to go to. Without it the go to prompt opens.")
+                                   argumentHelp: "Use --page with the number to go to. Without it the go to prompt opens.",
+                                   argumentType: PageArguments)
     }
 
     // Shows or hides the arrows and the position together. Returns whether their layout changed.
@@ -433,5 +434,6 @@ impl PageSteps
 
 private struct PageArguments
 {
+    #[CommandLine.ArgParams(help: "Page to go to. Without it, a prompt opens.")]
     page: String
 }

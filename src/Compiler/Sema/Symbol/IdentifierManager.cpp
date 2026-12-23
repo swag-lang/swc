@@ -34,6 +34,7 @@ void IdentifierManager::setup(const TaskContext& ctx)
         {.name = PredefinedName::Inline, .str = "Inline"},
         {.name = PredefinedName::NoInline, .str = "NoInline"},
         {.name = PredefinedName::Optimize, .str = "Optimize"},
+        {.name = PredefinedName::StrictFloat, .str = "StrictFloat"},
         {.name = PredefinedName::Macro, .str = "Macro"},
         {.name = PredefinedName::Mixin, .str = "Mixin"},
         {.name = PredefinedName::Implicit, .str = "Implicit"},

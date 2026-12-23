@@ -529,33 +529,6 @@ alias ConstF64 = Const!{f64}
     func mulAdd(x, y, z: f64) => Swag.mulAdd(x, y, z)
 
     // Returns `x * y + z` with one correctly rounded result.
-    func fma(x, y, z: f32)->f32
-    {
-        // A binary32 product is exact in binary64. TwoSum preserves the exact addition error;
-        // rounding to odd prevents the conversion to binary32 from double-rounding.
-        let product = cast(f64, x) * cast(f64, y)
-        let addend  = cast(f64, z)
-        if not isFinite(product) or not isFinite(addend)
-        {
-            return cast(f32, product + addend)
-        }
-
-        let sum  = product + addend
-        let v    = sum - product
-        let err  = (product - (sum - v)) + (addend - v)
-        var bits = cast #bit (u64, sum)
-        if err != 0 and (bits & 1) == 0
-        {
-            if (err > 0) == (sum > 0)
-            {
-                bits += 1
-            }
-            else
-            {
-                bits -= 1
-            }
-        }
-
-        return cast(f32, cast #bit (f64, bits))
-    }
+    func fma(x, y, z: f32) => Swag.fusedMulAdd(x, y, z)
+    func fma(x, y, z: f64) => Swag.fusedMulAdd(x, y, z)
 }

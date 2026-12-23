@@ -12,7 +12,11 @@ struct ExplorerNameJump
     typedAt: u64     // When the last letter came, in monotonic microseconds.
 }
 
-struct JumpToNameOptions { name: String }
+struct JumpToNameOptions
+{
+    #[CommandLine.ArgParams(help: "Start of the name of a file or folder.")]
+    name: String
+}
 
 impl ExplorerNameJump
 {

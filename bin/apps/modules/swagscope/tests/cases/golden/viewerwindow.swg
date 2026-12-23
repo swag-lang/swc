@@ -525,3 +525,37 @@ func assertViewerPanelCorner(image: *const Image, panel: *Wnd)
     image.crop(window.lens.body())
     Pixel.Testing.assertImageGolden(ref image, "viewer.lens.explorer.paper")
 }
+
+// The console opens the help page of a command of the viewer: its arguments in columns, the values
+// of the one being typed under it, in French on Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    let previous = MarkdownText.g_ViewerSettings
+    defer MarkdownText.g_ViewerSettings = previous
+    MarkdownText.g_ViewerSettings = {}
+
+    let fileName = goldenTempFile("scope-lens-console.md")
+    defer discardIsolatedScopeFixture(fileName)
+    discard expect File.writeAllBytes(fileName, "# Guide\n\n## Getting started\n")
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    shipFrame(ref host)
+    host.theme.setLight()
+    host.notify(.ThemeChanged)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.resize(960, 680)
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    registerAppStrings(ref host.app.resources)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+    expect host.app.setLanguage("fr")
+    window.lens.open(">scope.markdown.configure --zoom 120 --width ")
+    Swag.require(window.lens.chosenEntry()!.title == "Narrow")
+    host.finishAnimations()
+
+    var image = host.render(window)
+    image.crop(window.lens.body())
+    Pixel.Testing.assertImageGolden(ref image, "viewer.lens.console.paper")
+}

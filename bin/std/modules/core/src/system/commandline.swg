@@ -3,11 +3,13 @@
 
 using Core.Errors
 
-// Overrides the command-line name of a reflected field, or hides the field.
+// Overrides the command-line name of a reflected field, hides the field, or explains it.
 //
+// `help` says in one short sentence what the option takes and what it does. A presenter shows it
+// next to the option, and an application may translate it as it does any text of an attribute.
 // A hidden field is out of reach of the command line: no option designates it and
 // [[Core.CommandLine.options]] does not list it.
-attr ArgParams(nameAlias: maybe string = null, hidden: bool = false)
+attr ArgParams(nameAlias: maybe string = null, hidden: bool = false, help: string = "")
 
 // Selects how [[Core.CommandLine.parse]] treats the tokens that designate no field.
 struct ParseOptions
@@ -309,6 +311,7 @@ struct Option
     {
         name: String     // Option name without its dashes, with a '.' at each nested struct.
         type: typeinfo = #typeof(bool)     // Type of the value the option sets.
+        help: string = ""     // What the option takes and does, as [[Core.CommandLine.ArgParams]] declares it, or empty.
     }
 }
 
@@ -472,7 +475,7 @@ private func appendOptions(result: *Array!{Option}, type: typeinfo, prefix: stri
         let valueType = field.pointedType() orelse #typeof(u8)
         if isOptionType(valueType)
         {
-            result.add({name: #move name, type: valueType})
+            result.add({name: #move name, type: valueType, help: Reflection.attributeValue(field, ArgParams, "help", "")})
         }
         else if Reflection.isStruct(valueType)
         {

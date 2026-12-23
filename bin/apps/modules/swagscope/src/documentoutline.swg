@@ -21,8 +21,9 @@ private var g_DocumentOutlineStrings: DocumentOutlineStrings
 const OutlineToggleId       = "scope.outline.toggle"
 const OutlineHeadingCommand = "scope.outline.goToHeading"
 
-private struct OutlineHeadingOptions
+struct OutlineHeadingOptions
 {
+    #[CommandLine.ArgParams(help: "Target of the heading, as the outline lists it.")]
     target: u64
 }
 

@@ -17,7 +17,9 @@ struct LocationViewRequest
 
 private struct LocationPathOptions
 {
-    paths: Array!{String}
+    #[CommandLine.ArgParams(help: "One or more folders or volumes.")]
+    paths: Array!{String
+}
 }
 
 impl ViewerPluginRegistry
@@ -306,6 +308,7 @@ impl ViewerWindow
         evt.help = open ? "Open this viewer for the supplied folders or volumes." :
                    "Choose a volume to open in this viewer."
         evt.argumentHelp = "Use --paths with one or more folder or volume paths."
+        evt.argumentType = LocationPathOptions
         evt.hidden       = open and (not .isExploring() or .explorer!.listing.isArchive)
         evt.updatedFields.add(.Hidden)
         evt.updatedFields.add(.Name | .Icon)

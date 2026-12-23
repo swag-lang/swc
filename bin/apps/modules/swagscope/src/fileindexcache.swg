@@ -167,20 +167,29 @@ impl FileIndexCache
 
 private struct IndexOptions
 {
-    root:    String
+    #[CommandLine.ArgParams(help: "Folder or volume to index.")]
+    root: String
+
+    #[CommandLine.ArgParams(help: "Rebuild an index that is already saved.")]
     refresh: bool
 }
 
 private struct IndexStatusOptions
 {
+    #[CommandLine.ArgParams(help: "Indexed folder or volume to inspect. Without it, every index is listed.")]
     root: String
 }
 
 private struct SearchOptions
 {
-    text:  String
+    #[CommandLine.ArgParams(help: "Name to find, or a folder path and the start of a name. End it with a slash to list the folder.")]
+    text: String
+
+    #[CommandLine.ArgParams(help: "Most paths to return.")]
     limit: u64
-    root:  String
+
+    #[CommandLine.ArgParams(help: "Index to search.")]
+    root: String
 }
 
 func registerFileIndexCommands(catalog: *Commands.Catalog) fail

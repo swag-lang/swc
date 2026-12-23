@@ -648,17 +648,16 @@ impl SoundFile
 
         switch #complete format.loader
         {
-        case .Flac: return Flac.openFile(path)
-        case .Mp3:  return Mp3.openFile(path)
-        case .Mp2:  return Mp2.openFile(path)
-        case .Aac:  return Aac.openFile(path)
-        case .Latm: return Aac.openLatmFile(path)
-        case .Ac3:  return Dolby.openElementaryStream(path, .Ac3)
-        case .Eac3: return Dolby.openElementaryStream(path, .Eac3)
-        case .Dts:  return Dts.openElementaryStream(path)
-        case .Ogg:  return Ogg.openFile(path)
-        case .Wav:  return Wav.openFile(path, preloadData)
-        case .Aiff: return Aiff.openFile(path, preloadData)
+        case .Flac:       return Flac.openFile(path)
+        case .Mp3:        return Mp3.openFile(path)
+        case .Mp2:        return Mp2.openFile(path)
+        case .Aac:        return Aac.openFile(path)
+        case .Latm:       return Aac.openLatmFile(path)
+        case .Ac3, .Eac3: return Dolby.openElementaryStream(path)
+        case .Dts:        return Dts.openElementaryStream(path)
+        case .Ogg:        return Ogg.openFile(path)
+        case .Wav:        return Wav.openFile(path, preloadData)
+        case .Aiff:       return Aiff.openFile(path, preloadData)
         }
     }
 

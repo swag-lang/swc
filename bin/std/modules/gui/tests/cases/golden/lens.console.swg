@@ -14,16 +14,22 @@ enum ConsoleImageFormat
 
 struct ConsoleAreaArguments
 {
-    delay:  u32
-    copy:   bool
+    #[CommandLine.ArgParams(help: "Seconds to wait before the capture.")]
+    delay: u32
+    #[CommandLine.ArgParams(help: "Also copy the picture to the clipboard.")]
+    copy: bool
+    #[CommandLine.ArgParams(help: "Format of the saved picture.")]
     format: ConsoleImageFormat
+    #[CommandLine.ArgParams(help: "Show the mouse pointer in the picture, where it stood when the capture was taken.")]
     cursor: bool
 }
 
 struct ConsoleRecordArguments
 {
+    #[CommandLine.ArgParams(help: "Length of the recording.")]
     seconds: u32
-    audio:   bool
+    #[CommandLine.ArgParams(help: "Record the sound of the computer too.")]
+    audio: bool
 }
 
 struct ConsoleSortArguments
@@ -177,6 +183,23 @@ func consoleCommands(lens: *Lens.View, zoom: *u32)
 
     var image = host.renderSettled(ref host.root)
     Pixel.Testing.assertImageGolden(ref image, "lens.console.ambiguous.paper")
+}
+
+// Step 6b: an option that waits for its value opens the values it takes, and the one given before
+// it shows its own, in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var zoom: u32
+    var host: Testing.HeadlessHost
+    host.setup(800, 640)
+    let lens = Lens.View.create(ref host.root)
+    consoleCommands(lens, ref zoom)
+    lens.open(">capture.screen.area --delay 3 --format ")
+    Swag.require(lens.chosenEntry()!.title == "Png")
+
+    var image = host.renderSettled(ref host.root)
+    Pixel.Testing.assertImageGolden(ref image, "lens.console.value.ink")
 }
 
 // Step 7: Enter runs the stable line, and a toast answers with it, in Encre.

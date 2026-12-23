@@ -125,6 +125,9 @@ struct AttributeList
     std::optional<bool> backendOptimize;
     std::optional<bool> observesExternalBorrows;
 
+    // 'Swag.StrictFloat': none of the floating-point permissions of the build apply.
+    bool strictFloat = false;
+
     // 'Swag.BorrowSummary(writesNothing: true)': the call writes no memory its caller can see.
     bool writesNothingVisible = false;
 
@@ -175,6 +178,7 @@ struct AttributeList
                printAstStageOptions.empty() &&
                warnings.empty() &&
                !backendOptimize.has_value() &&
+               !strictFloat &&
                !hasForeign &&
                foreignModuleName.empty() &&
                foreignFunctionName.empty() &&

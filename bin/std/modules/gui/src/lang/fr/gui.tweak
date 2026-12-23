@@ -75,15 +75,14 @@ lens_Choose      choisir
 lens_Go          aller
 lens_Stay        rester
 lens_Complete    compléter
-lens_CommandLine Ligne de commande
 lens_Examples    Exemples
 lens_NeedsArguments Arguments requis
 lens_UnclosedQuote  Guillemet non fermé
 lens_UnknownOption  Option inconnue %
 lens_InvalidValue  Valeur invalide %
 lens_AmbiguousOption  Option ambiguë %
-lens_Options  Options
-lens_Values  Valeurs
+lens_TypeNumber  nombre
+lens_TypeText  texte
 lens_CommandUnavailable  Cette commande n'est plus disponible
 lens_Files       fichiers
 lens_Console     console

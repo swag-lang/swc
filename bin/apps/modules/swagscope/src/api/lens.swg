@@ -33,6 +33,7 @@ struct LensEntries
     invoke:           maybe func||([..] const string)
     positionInvoke:   maybe func||(string)
     argumentHelp:     String
+    argumentType:     maybe typeinfo     // Struct the named command parses its tokens into, whose options the console explains.
     argumentRequired: bool
     theme:            *Theme
     section:          maybe *Lens.Section
@@ -83,6 +84,7 @@ impl LensEntries
         state.disabled         = .resolved.disabled
         state.help             = .resolved.about
         state.argumentHelp     = .argumentHelp
+        state.argumentType     = .argumentType
         state.argumentRequired = .argumentRequired
         if .resolved.checked or .resolved.checkable
         {
@@ -230,12 +232,13 @@ impl LensEntries
 
     // Registers a command that accepts a value from a caller or a contextual result.
     // The handler interprets an empty argument as an invocation from the command catalog.
-    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true, argumentHelp: string = "")
+    internal mtd addArgumentCommand(id: WndId, title: string, icon: ThemeIcons, run: func||([..] const string), disabled = false, defaultKey: KeyShortcut = {}, list = true, argumentHelp: string = "", argumentType: maybe typeinfo = null)
     {
         if .describeArgumentCommand(id, title, icon, disabled, defaultKey, list)
         {
             .invoke           = run
             .argumentHelp     = argumentHelp
+            .argumentType     = argumentType
             .argumentRequired = not list
         }
     }
@@ -246,6 +249,7 @@ impl LensEntries
         {
             .positionInvoke = run
             .argumentHelp   = "Use --position with the position format of the current viewer."
+            .argumentType   = PositionOptions
         }
     }
 

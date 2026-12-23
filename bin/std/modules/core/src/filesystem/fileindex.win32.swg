@@ -366,7 +366,12 @@ func journalPathNative(root: string, reference: u64)->String
         return {}
     }
 
-    let path       = catch Path.absolute(Path.combine(mount, Utf8.fromUtf16(buffer.toSlice()[1 until count]))) { return {} }
+    let path = catch Path.absolute(Path.combine(mount, Utf8.fromUtf16(buffer.toSlice()[1 until count]))) orelse String{}
+    if path.isEmpty()
+    {
+        return {}
+    }
+
     let nativePath = Utf16.toZeroTerminated(path)
     discard catch GetFileAttributesW(nativePath.buffer) { return {} }
     return path

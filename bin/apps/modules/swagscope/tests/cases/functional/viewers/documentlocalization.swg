@@ -22,7 +22,7 @@ using Core, Gui, Viewers
     Swag.require(Docx.texts().ui_CommentsTitle == "Commentaires")
     Swag.require(Docx.texts().ui_CommentOmitted == "[Commentaire non affiché]")
     Swag.require(Docx.texts().ui_CommentReturn == "Retour au passage commenté")
-    Swag.require(Docx.texts().ui_CommentsSimplified == " · plages et placement des commentaires simplifiés")
+    Swag.require(Docx.texts().ui_CommentsSimplified == " · certains commentaires sont simplifiés")
     Swag.require(Docx.texts().ui_LinksSimplified == " · certains liens sont simplifiés")
     Swag.require(Rtf.texts().ui_Name == "Document de texte enrichi")
     Swag.require(Rtf.texts().ui_ImageOmitted == "[Image non affichée]")

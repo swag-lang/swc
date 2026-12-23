@@ -1,7 +1,6 @@
 #global if #os == Swag.TargetOs.Windows
 
 #foreignlib("kernel32")
-#foreignlib("ucrt")
 
 namespace __Win32RT
 {
@@ -531,92 +530,6 @@ impl MutexRW
     {
         __Win32RT.ReleaseSRWLockExclusive(ref .v)
     }
-}
-
-// LIBC
-
-namespace __Win32RT
-{
-    #[Swag.Foreign(module: "ucrtbase", link: "ucrt", callconv: Swag.CallConv.C)]
-    {
-        func sinf(val: f32)->f32
-        func cosf(val: f32)->f32
-        func tanf(val: f32)->f32
-        func sinhf(val: f32)->f32
-        func coshf(val: f32)->f32
-        func tanhf(val: f32)->f32
-        func asinf(val: f32)->f32
-        func acosf(val: f32)->f32
-        func atanf(val: f32)->f32
-        func logf(val: f32)->f32
-        func log2f(val: f32)->f32
-        func log10f(val: f32)->f32
-        func expf(val: f32)->f32
-        func exp2f(val: f32)->f32
-
-        func sin(val: f64)->f64
-        func cos(val: f64)->f64
-        func tan(val: f64)->f64
-        func sinh(val: f64)->f64
-        func cosh(val: f64)->f64
-        func tanh(val: f64)->f64
-        func asin(val: f64)->f64
-        func acos(val: f64)->f64
-        func atan(val: f64)->f64
-        func log(val: f64)->f64
-        func log2(val: f64)->f64
-        func log10(val: f64)->f64
-        func exp(val: f64)->f64
-        func exp2(val: f64)->f64
-
-        func powf(val1, val2: f32)->f32
-        func atan2f(val1, val2: f32)->f32
-        func pow(val1, val2: f64)->f64
-        func atan2(val1, val2: f64)->f64
-    }
-}
-
-// INTRINSIC WRAPPERS
-
-{
-    func sin(value: f32)->f32 => __Win32RT.sinf(value)
-    func sin(value: f64)->f64 => __Win32RT.sin(value)
-    func cos(value: f32)->f32 => __Win32RT.cosf(value)
-    func cos(value: f64)->f64 => __Win32RT.cos(value)
-    func tan(value: f32)->f32 => __Win32RT.tanf(value)
-    func tan(value: f64)->f64 => __Win32RT.tan(value)
-
-    func sinh(value: f32)->f32 => __Win32RT.sinhf(value)
-    func sinh(value: f64)->f64 => __Win32RT.sinh(value)
-    func cosh(value: f32)->f32 => __Win32RT.coshf(value)
-    func cosh(value: f64)->f64 => __Win32RT.cosh(value)
-    func tanh(value: f32)->f32 => __Win32RT.tanhf(value)
-    func tanh(value: f64)->f64 => __Win32RT.tanh(value)
-
-    func asin(value: f32)->f32 => __Win32RT.asinf(value)
-    func asin(value: f64)->f64 => __Win32RT.asin(value)
-    func acos(value: f32)->f32 => __Win32RT.acosf(value)
-    func acos(value: f64)->f64 => __Win32RT.acos(value)
-    func atan(value: f32)->f32 => __Win32RT.atanf(value)
-    func atan(value: f64)->f64 => __Win32RT.atan(value)
-
-    func log(value: f32)->f32   => __Win32RT.logf(value)
-    func log(value: f64)->f64   => __Win32RT.log(value)
-    func log2(value: f32)->f32  => __Win32RT.log2f(value)
-    func log2(value: f64)->f64  => __Win32RT.log2(value)
-    func log10(value: f32)->f32 => __Win32RT.log10f(value)
-    func log10(value: f64)->f64 => __Win32RT.log10(value)
-
-    func exp(value: f32)->f32  => __Win32RT.expf(value)
-    func exp(value: f64)->f64  => __Win32RT.exp(value)
-    func exp2(value: f32)->f32 => __Win32RT.exp2f(value)
-    func exp2(value: f64)->f64 => __Win32RT.exp2(value)
-
-    func pow(value1, value2: f32)->f32 => __Win32RT.powf(value1, value2)
-    func pow(value1, value2: f64)->f64 => __Win32RT.pow(value1, value2)
-
-    func atan2(value1, value2: f32)->f32 => __Win32RT.atan2f(value1, value2)
-    func atan2(value1, value2: f64)->f64 => __Win32RT.atan2(value1, value2)
 }
 
 func __hostSetupProcessArguments()->bool

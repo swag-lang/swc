@@ -534,13 +534,14 @@ private func imdctMonoLong(coefficients: [*] const f64, output: [*] s16, delay: 
 
 private func imdctShort(coefficients: [*] const f64, output: [*] f64)
 {
+    // The even coefficients form the first of the two transforms and the odd ones the second.
     var realA, imagA, realB, imagB: [64] f64
     for k in 64
     {
         let a1    = coefficients[2 * (127 - 2 * k)]
         let b1    = coefficients[4 * k]
-        let a2    = coefficients[2 * (128 - 2 * k - 1) + 1]
-        let b2    = coefficients[4 * k + 2]
+        let a2    = coefficients[2 * (127 - 2 * k) + 1]
+        let b2    = coefficients[4 * k + 1]
         let index = g_FftReverse[k] >> 1
         realA[index] = a1 * g_ShortCos[k] - b1 * g_ShortSin[k]
         imagA[index] = b1 * g_ShortCos[k] + a1 * g_ShortSin[k]
@@ -906,11 +907,9 @@ impl Imdct
         imdctShort(coefficients, ref time)
         for index in 256
         {
-            time[index]       *= WINDOW[index]
-            time[511 - index] *= WINDOW[index]
-            let sample = (2.0 * (time[index] + .delay[index])) * 32767.0
+            let sample = (2.0 * (time[index] * WINDOW[index] + .delay[index])) * 32767.0
             output[index * stride] = cast(s16, Math.clamp(sample, -32768.0, 32767.0))
-            .delay[index] = time[256 + index]
+            .delay[index] = time[256 + index] * WINDOW[255 - index]
         }
     }
 }
@@ -1011,7 +1010,7 @@ internal struct DitherGenerator
 private impl DitherGenerator
 {
     #[Swag.Inline]
-    mtd get(gain: f64)->f64
+    internal mtd get(gain: f64)->f64
     {
         .state *= #wrap DitherMultiplier
         .state += #wrap DitherIncrement
@@ -1078,7 +1077,7 @@ private const PreparedMantissaWidth: [16] u32 = [0, 0, 0, 0, 0, 0, 5, 6, 7, 8, 9
 private func preparedMantissaCode(bap: s32)->s32
     => bap >= 6 ? cast(s32, PreparedMantissaWidth[bap] + 1) : bap
 
-private const PreparedMantissaGain: [16 * 32] f64 = #run
+internal const PreparedMantissaGain: [16 * 32] f64 = #run
 {
     const Levels: [6] f64 = [1.0, 3.0, 5.0, 7.0, 11.0, 15.0]
     var result: [16 * 32] f64
@@ -1117,6 +1116,9 @@ private const PreparedMantissaAddress: [64] u32 = #run
     return result
 }
 
+// The value that zero coarse and fine signal-to-noise offsets give.
+private const NoMantissaOffset = -960_s32
+
 #[Swag.Inline]
 private func psychoacousticMask(psd, excitation, knee, hearingThreshold: s32)->s32
     => Math.max(excitation + (Math.max(knee - psd, 0) >> 2), hearingThreshold)
@@ -1139,11 +1141,25 @@ private const AllocationHearingThresholds: [9, 50] s32 = #run
     return result
 }
 
-internal func bitAllocation(rateIndex: u32, start, end: s32, exponents: [*] const s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: maybe *const DeltaAllocation, result: [*] s32, gains: [*] f64) fail
+// `Hybrid` selects the quantizers of the E-AC-3 hybrid transform. Their gains are the bare exponents,
+// except for a bin without bits, which keeps the gain of its dither.
+internal func bitAllocation!{Hybrid: bool}(rateIndex: u32, start, end: s32, exponents: [*] const s32, fastGain, slowGain, fastDecay, slowDecay, dbKnee, floor, snrOffset, fastLeak, slowLeak: s32, delta: maybe *const DeltaAllocation, result: [*] s32, gains: [*] f64) fail
 {
     if start < 0 or end <= start or end > 253
     {
         fail InvalidFormatError{"Dolby bit-allocation range is invalid"}
+    }
+
+    // The lowest offset stands for a channel without a single mantissa bit.
+    if snrOffset == NoMantissaOffset
+    {
+        for index in cast(u64, end - start)
+        {
+            result[index] = 0
+            gains[index]  = PreparedMantissaGain[exponents[index]]
+        }
+
+        return
     }
 
     var currentFastLeak = fastLeak
@@ -1274,6 +1290,15 @@ internal func bitAllocation(rateIndex: u32, start, end: s32, exponents: [*] cons
         {
             let exponent = exponents[index]
             let address  = Math.clamp(addressBase - (exponent << 2), 0, 63)
+            if Hybrid
+            {
+                let quantizer = HybridAllocation[address]
+                result[index] = quantizer
+                gains[index]  = quantizer ? mantissaScale(exponent) : PreparedMantissaGain[exponent]
+                index         += 1
+                continue
+            }
+
             let prepared = PreparedMantissaAddress[address]
             result[index] = cast(s32, prepared & 31)
             gains[index]  = PreparedMantissaGain[(prepared >> 5) + cast(u32, exponent)]
@@ -1355,7 +1380,7 @@ private const LowMantissaValues: [5, 128] u32 = #run
     return result
 }
 
-private struct MantissaReader
+internal struct MantissaReader
 {
     reader: *BitReader
     packed: [5] u32 = [1, 1, 1, 1, 1]
@@ -1395,7 +1420,7 @@ impl MantissaReader
 }
 
 #[Swag.Inline]
-private func readChannelMantissas!{Guarded: bool, WideDither: bool, Dither: bool}(mantissas: *MantissaReader, noise: *DitherGenerator, output: [*] f64, codes: [*] const s32, gains: [*] const f64, end: u64, zero: Simd.S32x4)
+internal func readChannelMantissas!{Guarded: bool, WideDither: bool, Dither: bool}(mantissas: *MantissaReader, noise: *DitherGenerator, output: [*] f64, codes: [*] const s32, gains: [*] const f64, end: u64, zero: Simd.S32x4)
 {
     // Dither assigns every otherwise-zero coefficient in the coded range.
     let clearFrom = Dither ? end : 0_u64
@@ -1549,6 +1574,22 @@ internal func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *B
                     }
                 }
             }
+        }
+    }
+}
+
+// Restores the left and right coefficients of the bands that hold their sum and difference.
+internal func applyRematrix(block: *const Ac3Block, coefficients: [*] f64)
+{
+    let coded = Math.min(block.channelEnd[0], block.channelEnd[1])
+    for band in block.rematrixCount where block.rematrix[band]
+    {
+        for bin in REMATRIX_BANDS[band] until Math.max(Math.min(REMATRIX_BANDS[band + 1], coded), REMATRIX_BANDS[band])
+        {
+            let left  = coefficients[bin]
+            let right = coefficients[SamplesPerBlock + bin]
+            coefficients[bin] = left + right
+            coefficients[SamplesPerBlock + bin] = left - right
         }
     }
 }

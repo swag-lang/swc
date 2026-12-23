@@ -42,25 +42,44 @@ private
 
     struct GlyphOptions
     {
-        glyph:     u32 = NoGlyph
+        #[CommandLine.ArgParams(help: "Index of the glyph.")]
+        glyph: u32 = NoGlyph
+
+        #[CommandLine.ArgParams(help: "Character, or its code point, such as U+0041.")]
         character: String
     }
 
     struct RangeOptions
     {
-        block, script: String
+        #[CommandLine.ArgParams(help: "Unicode block, by name.")]
+        block: String
+
+        #[CommandLine.ArgParams(help: "Unicode script, by name.")]
+        script: String
     }
 
     struct CoverageOptions
     {
-        block, script: String
-        aliases:       bool
+        #[CommandLine.ArgParams(help: "Unicode block to check, by name.")]
+        block: String
+
+        #[CommandLine.ArgParams(help: "Unicode script to check, by name.")]
+        script: String
+
+        #[CommandLine.ArgParams(help: "List the characters that share a glyph.")]
+        aliases: bool
     }
 
     struct MissingOptions
     {
-        text, range: String
-        clipboard:   bool
+        #[CommandLine.ArgParams(help: "Text to check. Without it, the sample text is checked.")]
+        text: String
+
+        #[CommandLine.ArgParams(help: "Range of characters to check, such as U+0600-U+06FF.")]
+        range: String
+
+        #[CommandLine.ArgParams(help: "Check the text of the clipboard.")]
+        clipboard: bool
     }
 }
 
@@ -780,11 +799,11 @@ impl Panel
         let strings = texts()
         let ready   = .document != null
         let open    = .detail.kind != .None
-        entries.addArgumentCommand("scope.font.glyph.inspect", strings.ui_InspectGlyph, .Information, func|view = me|(args) { view.inspect(args) }, disabled: not ready, argumentHelp: "Use --glyph with a glyph index, or --character with a character or its U+ code point. Without them the marked character is inspected.")
-        entries.addArgumentCommand("scope.font.coverage", strings.ui_UnicodeCoverage, .Information, func|view = me|(args) { view.showCoverage(args) }, disabled: not ready, argumentHelp: "Use --block or --script with a Unicode name to list what the font lacks of it, or --aliases for the characters sharing a glyph.")
-        entries.addArgumentCommand("scope.font.missing", strings.ui_MissingInSample, .Information, func|view = me|(args) { view.showMissing(args) }, disabled: not ready, argumentHelp: "Use --text with a text, --clipboard for the clipboard text, or --range with an interval such as U+0600-U+06FF. Without them the sample text is checked.")
+        entries.addArgumentCommand("scope.font.glyph.inspect", strings.ui_InspectGlyph, .Information, func|view = me|(args) { view.inspect(args) }, disabled: not ready, argumentHelp: "Use --glyph with a glyph index, or --character with a character or its U+ code point. Without them the marked character is inspected.", argumentType: GlyphOptions)
+        entries.addArgumentCommand("scope.font.coverage", strings.ui_UnicodeCoverage, .Information, func|view = me|(args) { view.showCoverage(args) }, disabled: not ready, argumentHelp: "Use --block or --script with a Unicode name to list what the font lacks of it, or --aliases for the characters sharing a glyph.", argumentType: CoverageOptions)
+        entries.addArgumentCommand("scope.font.missing", strings.ui_MissingInSample, .Information, func|view = me|(args) { view.showMissing(args) }, disabled: not ready, argumentHelp: "Use --text with a text, --clipboard for the clipboard text, or --range with an interval such as U+0600-U+06FF. Without them the sample text is checked.", argumentType: MissingOptions)
         entries.addInvocation("scope.font.missing", ["--clipboard"], strings.ui_MissingInClipboard, .Information, disabled: not ready)
-        entries.addArgumentCommand("scope.font.showRange", strings.ui_CharacterRange, .GoTo, func|view = me|(args) { view.showUnicodeName(args) }, disabled: not ready, list: false, argumentHelp: "Use --block or --script with a Unicode name.")
+        entries.addArgumentCommand("scope.font.showRange", strings.ui_CharacterRange, .GoTo, func|view = me|(args) { view.showUnicodeName(args) }, disabled: not ready, list: false, argumentHelp: "Use --block or --script with a Unicode name.", argumentType: RangeOptions)
         if open or entries.requestedId.count
         {
             entries.add(strings.ui_CopyReadings, .Copy, func|view = me|() { view.copyDetails() }, disabled: not open, bindId: "scope.font.details.copy")

@@ -2,23 +2,25 @@
 
 using Core, Core.Errors
 
-private struct DiagnosticRequest
+struct DiagnosticRequest
 {
     view: String
 }
 
-private struct RenderModeRequest
+struct RenderModeRequest
 {
     mode: String
 }
 
-private struct AnimationRequest
+struct AnimationRequest
 {
+    #[CommandLine.ArgParams(help: "Play the animation, or pause it.")]
     playing: bool
 }
 
 private struct SceneCameraRequest
 {
+    #[CommandLine.ArgParams(help: "Number of the camera, from 1, or 0 to move freely.")]
     camera: u32
 }
 

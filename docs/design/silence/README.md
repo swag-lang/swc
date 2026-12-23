@@ -350,12 +350,15 @@ the reader is:
 - Without a prefix, a command row speaks to the reader: its title and what it is for, never its
   canonical name. A command the application already lists is not listed again by the document in hand.
 - `>` opens the console, where the real command counts: a row is headed by its canonical name in mono
-  type, then its arguments, and says what it is for. Choices drawn as one control spread over rows,
+  type, then its arguments, and a second line says what it is for. Choices drawn as one control spread over rows,
   one command to a row. The title still finds the command. The footer names this prefix `console`.
 - In the console, a first word that spells a command's canonical name
   turns the query into a command line: the words that follow are its argument tokens, read by
-  `Core.CommandLine.tokenize`. The lens then shows the command, its argument help as a faint note
-  under the label, and the window's examples as mono lines. A line that cannot run stays listed
+  `Core.CommandLine.tokenize`. The lens then becomes the help page of that command, on one left edge:
+  the command, what it is for, a rule, then one row for each argument with its name, its value or the
+  values it takes, and its explanation. An argument already given steps back to the faint ink; the one
+  being typed lists its values under it. Nothing is said twice: the general argument help shows only
+  when the arguments do not explain themselves. The window's examples follow as mono lines. A line that cannot run stays listed
   and says why: arguments needed, an open quote, or the command's own reason. Enter runs it by
   name, through the route MCP uses. `>` alone lists the command lines run last. `Tab` writes the
   chosen command, with its arguments, into the input; the footer teaches it only in the room the
@@ -404,6 +407,8 @@ not described one by one: `Commands.addSettings` turns a settings record into a 
 command, its fields found by reflection, nested ones named through their struct
 (`--render.volumetricFog true`). A command that names its `argumentType` lets the lens complete
 its option names and enum values, and flag an unknown option or an invalid value as it is typed.
+Each field of that struct explains itself with `#[CommandLine.ArgParams(help: "...")]`, in one short
+sentence that the application's property text resolver translates.
 Swag Scope, Swag
 Capture and Swag Vault expose these commands through MCP `list_commands` and `run_command`. The lens command line, typed after
 `>`, is the console: it reads the same names and ordered argument tokens, and `Lens.View.runCommand`

@@ -254,6 +254,7 @@ struct LensRenderSettings
 // The settings of a test view, read and changed by reflection.
 struct LensViewSettings
 {
+    #[CommandLine.ArgParams(help: "Whether the grid shows.")]
     gridVisible: bool
     render:      LensRenderSettings
 }

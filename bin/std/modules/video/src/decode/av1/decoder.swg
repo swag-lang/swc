@@ -499,10 +499,11 @@ impl Decoder
     }
 }
 
-// Decodes every tile. Tiles are independent, and each worker takes the next one left.
+// Decodes every tile. Tiles are independent, and each worker takes the next one left. The calling
+// thread is one of them, and the only one when the pool has no thread.
 private func decodeTiles(state: *FrameState, spans: [..] [..] const u8) fail
 {
-    let workers = min(cast(u32, spans.count), Swag.workerCount())
+    let workers = max(min(cast(u32, spans.count), Swag.workerCount()), 1)
     let tiles   = cast([*] Tile, Memory.alloc(cast(u64, workers) * #sizeof(Tile), alignment: #alignof(Tile)))
     for worker in workers
     {

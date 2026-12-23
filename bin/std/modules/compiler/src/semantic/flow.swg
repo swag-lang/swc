@@ -282,20 +282,25 @@ struct AccessPath
 {
     parent: u32     // Path of what holds the field, or zero for a variable
     name:   u32     // Name of the field, or number of the variable
+    field:  u32     // Last path met of one of its own fields, or zero
+    next:   u32     // Path met before it of another field of the same parent, or zero
 }
 
 // Returns the number of a path met before, or zero.
 func findPath(body: *const Body, parent, name: u32)->u32
 {
-    for ref known, i in body.paths
+    if parent == 0
     {
-        if known.name == name and known.parent == parent
-        {
-            return cast(u32, i + 1)
-        }
+        return name < body.variablePaths.count ? body.variablePaths[name] : 0
     }
 
-    return 0
+    var item = body.paths[parent - 1].field
+    while item != 0 and body.paths[item - 1].name != name
+    {
+        item = body.paths[item - 1].next
+    }
+
+    return item
 }
 
 func addPath(body: *Body, parent, name: u32)->u32
@@ -306,8 +311,22 @@ func addPath(body: *Body, parent, name: u32)->u32
         return known
     }
 
-    body.paths.add({parent, name})
-    return cast(u32, body.paths.count)
+    let next = parent == 0 ? 0_u32 : body.paths[parent - 1].field
+    body.paths.add({parent: parent, name: name, next: next})
+    let path = cast(u32, body.paths.count)
+    if parent != 0
+    {
+        body.paths[parent - 1].field = path
+        return path
+    }
+
+    if name >= body.variablePaths.count
+    {
+        body.variablePaths.resize(cast(u64, name) + 1)
+    }
+
+    body.variablePaths[name] = path
+    return path
 }
 
 // Returns the path of a field that an expression reads or changes, or zero when nothing is known.

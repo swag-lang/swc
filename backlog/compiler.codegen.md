@@ -827,3 +827,55 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Next: give both branches the type without `maybe` once the first one is proven, before the code is generated.
 - Done when: the program prints `0*B`, and a native case covers the proven value in each branch.
+
+### compiler.codegen.055 — Keep a constant moved out of a loop
+
+- Evidence: this program prints a wrong second number with `-bc release`, on x64 Linux. It is right in
+  `devmode`. The loop loads the constant once, then writes each product in the register that holds it, so
+  only the first turn reads the constant. A constant of 32 bits fits in the instruction and hides the fault.
+
+  ```swag
+  var g_W: [35] u64
+
+  func scale()
+  {
+      for i in 32
+      {
+          g_W[i] *= #wrap 7691682945321957653_u64
+      }
+  }
+
+  #main
+  {
+      for i in 2
+      {
+          g_W[i] = cast #wrap(u64, (i + 1) * #wrap 7_u32)
+      }
+
+      scale()
+      Swag.print(g_W[0], " ", g_W[1], "\n")
+  }
+  ```
+
+- Next: find which pass gives the product the register of the constant, although the next turn reads it.
+- Done when: the program prints `16948292469834600339 15449840865959649062` in both configurations, and a
+  native case covers a constant of 64 bits that a loop multiplies by.
+
+### compiler.codegen.056 — Index an array chosen by a conditional
+
+- Evidence: this program stops with a segmentation fault in both configurations: the value of the first
+  element is used as the address of the array.
+
+  ```swag
+  #[Swag.NoInline]
+  func pick(c: bool, i: u64)->s32
+  {
+      let row = c ? [1_s32, 2, 0] : [77_s32, 150, 29]
+      return row[i]
+  }
+
+  #main { Swag.print(pick(false, 1), " ", pick(true, 1), "\n") }
+  ```
+
+- Next: give the conditional the address of the array literal of each branch, as for a struct.
+- Done when: the program prints `150 2`, and a native case covers array literals in both branches.

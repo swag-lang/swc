@@ -18,15 +18,32 @@ private const ResultLimit = 64_u64 * 1024 * 1024
 // Holds the part of the program that one evaluation runs.
 private struct Image
 {
-    module:   IrModule        // Functions it needs, and the addresses in the data that they reach
-    sources:  Array!{u32}     // Function of the program each one comes from
-    versions: Array!{u64}     // Version of each one when it was copied
+    module:   IrModule                 // Functions it needs, and the addresses in the data that they reach
+    sources:  Array!{u32}              // Function of the program each one comes from
+    versions: Array!{u64}              // Version of each one when it was copied
     places:   HashTable!{u32, u32}     // Place of each function of the program
-    reached:  ReachedData     // Data that the functions reach
-    place:    u64             // Where the first function writes the result
-    size:     u64             // Bytes of its data, with the result
-    dataSize: u64             // Bytes of the module data that belong to the program
-    isPlain:  bool            // The result holds no address of a function
+    reached:  ReachedData              // Data that the functions reach
+    place:    u64                      // Where the first function writes the result
+    size:     u64                      // Bytes of its data, with the result
+    dataSize: u64                      // Bytes of the module data that belong to the program
+    isPlain:  bool                     // The result holds no address of a function
+    stopped:  Array!{bool}             // Tells the functions only the data refers to, which need one that is being written
+}
+
+private impl Image
+{
+    // Notes that a function cannot run yet.
+    mtd stop(place: u64)
+    {
+        while .stopped.count <= place
+        {
+            .stopped.add(false)
+        }
+
+        .stopped[place] = true
+    }
+
+    mtd const isStopped(place: u32)->bool => place < .stopped.count and .stopped[place]
 }
 
 // Reads the result of an evaluation from the memory of the interpreter.
@@ -111,6 +128,7 @@ func openConstant(outer: *Body)->Body
         body.locals.add(copy)
     }
 
+    body.openEnums  = outer.openEnums
     body.outerCount = body.locals.count
     body.scopeStart = body.outerCount
     return body
@@ -320,6 +338,7 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
     var i       = 0_u64
     var needed  = Swag.U64.Max
     var isPlain = image.isPlain
+    var named: Array!{{function: u64, position: u64}}
     var known   = 0_u64
     while i < image.module.functions.count
     {
@@ -327,12 +346,27 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         {
             let inst = image.module.functions[i].code[j]
             isPlain = isPlain and inst.op != .CallIndirect
+            if i >= needed and inst.op == .GlobalAddress and usesTableInProgress(program, inst.imm)
+            {
+                disable(ref image.module.functions[i])
+                image.stop(i)
+                break
+            }
+
+            if inst.op == .FuncAddress and i < needed
+            {
+                // Taking an address does not run the function.
+                named.add({i, j})
+                continue
+            }
+
             if inst.op == .Call or inst.op == .FuncAddress
             {
                 // What only the data refers to is not expected to run.
                 if i >= needed and not isIncludable(program, inst.a)
                 {
                     disable(ref image.module.functions[i])
+                    image.stop(i)
                     break
                 }
 
@@ -347,6 +381,23 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         }
 
         i += 1
+        if i == image.module.functions.count and not named.isEmpty()
+        {
+            needed = Math.min(needed, i)
+            for item in named
+            {
+                let place = include(body, image, image.module.functions[item.function].code[item.position].a, node)
+                if place == NoValue
+                {
+                    return false
+                }
+
+                image.module.functions[item.function].code[item.position].a = place
+            }
+
+            named.clear()
+        }
+
         if i == image.module.functions.count and not isPlain
         {
             if not updateLate(body, image, node)
@@ -375,7 +426,67 @@ private func gather(body: *Body, image: *Image, node: NodeId)->bool
         }
     }
 
+    stopCallers(image)
     return true
+}
+
+// Returns whether the data at an address is the table of an interface with a method that is being written.
+private func usesTableInProgress(program: *Program, offset: u64)->bool
+{
+    var place = offset + 8
+    while true
+    {
+        let relocation = program.relocationAt(place)
+        if relocation == null or not relocation.isFunction
+        {
+            return false
+        }
+
+        if program.function(program.owners[cast(u32, relocation.target)]).bodyState == .Running
+        {
+            return true
+        }
+
+        place += 8
+    }
+
+    return false
+}
+
+// Stops the functions that call one that is stopped, unless the evaluation itself needs them.
+private func stopCallers(image: *Image)
+{
+    if image.stopped.isEmpty()
+    {
+        return
+    }
+
+    // A function comes after the first one that calls it, so most of them are found in one round.
+    var isChanged = true
+    while isChanged
+    {
+        isChanged = false
+        for i in reversed(image.module.functions.count) where i != 0 and not image.isStopped(cast(u32, i))
+        {
+            let function = ref image.module.functions[i]
+            for ref inst in function.code where inst.op == .Call and image.isStopped(inst.a)
+            {
+                disable(function)
+                image.stop(i)
+                isChanged = true
+                break
+            }
+        }
+    }
+
+    // Their address is not known yet either.
+    for ref function in image.module.functions
+    {
+        for ref inst in function.code where inst.op == .FuncAddress and image.isStopped(inst.a)
+        {
+            deref inst = {op: .Const, type: inst.type, dst: inst.dst, a: NoValue, b: NoValue, position: inst.position}
+        }
+    }
 }
 
 // Writes again what looks for a type in others, which depends on all those that were met.
@@ -504,7 +615,7 @@ private func takeModuleData(program: *Program, image: *Image)
         {
             // One that is being written cannot be called yet: its address is not a function.
             let place = image.places.tryFind(cast(u32, copy.target))
-            if place == null
+            if place == null or image.isStopped(place.value)
             {
                 continue
             }
@@ -559,6 +670,7 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId)->O
         case .InvalidCast:  reason = "a dynamic cast does not match the concrete type"
         case .Domain:       reason = "an argument is outside the domain of a mathematical function"
         case .WrongCase:    reason = "it reads a tagged union as another case than the active one"
+        case .Breakpoint:   reason = "it reaches a breakpoint"
         }
 
     case .OutOfBudget:

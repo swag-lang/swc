@@ -197,10 +197,16 @@ func lowerFunction(program: *Program, index: u32)
         returnType: info.returnType,
         checks: info.attributes.checks,
         isNative: cast(bool, info.attributes.flags & .Native),
+        isWindows: cast(bool, info.attributes.flags & .Windows),
         warnings: info.attributes.warnings,
         isStrictFloat: info.attributes.flags & .StrictFloat != .Zero,
         before: info.before,
         startErrors: hadErrors}
+    if body.isWindows
+    {
+        discard body.unsupported(info.node, "a function with the convention of Windows in a program for another system")
+        return
+    }
 
     let expansion = program.expansion
     defer program.expansion = expansion
@@ -224,22 +230,24 @@ func lowerFunction(program: *Program, index: u32)
     {
         // The result decides the parameters of the machine code, so it is looked at first.
         openFunction(ref body, info, 0)
+
+        // What this look proves must be forgotten: the code comes again.
+        var first = body
         if isEntry
         {
-            var first = body
             first.isInferring = true
             lowerStatement(ref first, node)
             body.returnType = first.returnType == Native.Invalid and program.errors == hadErrors ? Native.Void : first.returnType
         }
         else
         {
-            var value = settle(ref body, evaluate(ref body, node), node)
-            value = valueOfType(ref body, value)
+            var value = settle(ref first, evaluate(ref first, node), node)
+            value = valueOfType(ref first, value)
 
             body.returnType = value.isValue() or value.kind == .Nothing ? value.type : Native.Invalid
             if not value.isError() and not value.isValue() and value.kind != .Nothing
             {
-                discard rejectNonValue(ref body, value, node)
+                discard rejectNonValue(ref first, value, node)
             }
         }
 
@@ -513,7 +521,14 @@ private func noteLastSwitch(body: *Body, node: NodeId)
 // Finds the names whose address the function takes, so that they are given one.
 //
 // The nodes of a function are all between the one that precedes it and its body.
-func findAddressed(body: *Body, before, last: NodeId, depth = 0_u32)
+func findAddressed(body: *Body, before, last: NodeId)
+{
+    var seen: Array!{u32}
+    addAddressed(body, before, last, ref seen)
+}
+
+// `seen` holds the mixins already looked in, which can call each other.
+private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
 {
     func add(body: *Body, node: NodeId)
     {
@@ -540,16 +555,18 @@ func findAddressed(body: *Body, before, last: NodeId, depth = 0_u32)
     for i in before + 1 until last
     {
         let node = tree.node(i)
-        var next = depth < 8 ? nextMixin(body, i, 0) : Swag.U64.Max
+        var next = nextMixin(body, i, 0)
         while next != Swag.U64.Max
         {
             // A mixin takes the address of the variables of its caller.
-            let unit = body.unit
-            let info = deref body.program.function(body.program.mixins[next].function)
-            if info.attributes.flags & .Mixin
+            let unit     = body.unit
+            let function = body.program.mixins[next].function
+            let info     = deref body.program.function(function)
+            if info.attributes.flags & .Mixin and not seen.contains(function)
             {
+                seen.add(function)
                 body.unit = info.unit
-                findAddressed(body, info.before, info.node, depth + 1)
+                addAddressed(body, info.before, info.node, seen)
                 body.unit = unit
             }
 

@@ -47,6 +47,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .MemEqual:                                                        traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory
         case .Store, .MemCopy:                                                 traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .MemZero, .Prefetch:                                              traits = IrTraits.ReadsA | IrTraits.Effect
+        case .Breakpoint:                                                      traits = IrTraits.Effect
         case .AtomicLoad:                                                      traits = Unary | IrTraits.LoadsMemory | IrTraits.Effect
         case .AtomicStore:                                                     traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
         case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:   traits = Binary | IrTraits.LoadsMemory | IrTraits.Effect
@@ -110,10 +111,12 @@ func signedOf(bits: u64, type: IrType)->s64
     return cast #bit (s64, bits << unused) >> unused
 }
 
-// Tells whether `op` accesses memory at once, for the other threads.
+// Tells whether `op` runs another function.
 #[Swag.Inline]
 func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect
 
+// Tells whether `op` accesses memory at once, for the other threads.
+#[Swag.Inline]
 func isAtomic(op: IrOp)->bool => op >= .AtomicLoad and op <= .AtomicCompare
 
 // Returns the name of an operation, of a type or of a trap, as the sources spell it.

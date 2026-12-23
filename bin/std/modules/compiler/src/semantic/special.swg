@@ -726,7 +726,8 @@ private func isSpecialSide(program: *const Program, value, other: Operand)->bool
 // Writes a value in a struct with the function it has for that, and returns whether it did, or
 // reported why it cannot.
 //
-// `operator` is the one before `=`, or `Invalid` for a plain assignment.
+// `operator` is the one before `=`, or `Invalid` for a plain assignment. Without `value`, the function
+// tells the type of the lambda at `valueNode`.
 func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, valueNode: NodeId)->bool
 {
     let isPlain = operator == .Invalid
@@ -738,7 +739,7 @@ func setSpecial(body: *Body, target, value: Operand, operator: TokenKind, node, 
     }
 
     var site = openSpecial(target, node, isPlain ? Operand.nothing() : operatorNumber(body.program, operator, true))
-    site.arguments.add(CallArgument{node: valueNode, value: value, isEvaluated: true})
+    site.arguments.add(CallArgument{node: valueNode, value: value, isEvaluated: value.kind != .Nothing})
     let choice = chooseSpecial(body, ref site, name)
     if choice.function == NoValue and
        not choice.isWrong and
@@ -1063,7 +1064,7 @@ func indexSpecial(body: *Body, value: Operand, indices: [..] const u32, node: No
 
             // Several of them can tell the place.
             site.arguments[0].value = asWritable(value)
-            choice                  = chooseSpecial(body, ref site, name)
+            choice = chooseSpecial(body, ref site, name)
         }
 
         isKnown = isKnown or choice.hasAny
@@ -1077,7 +1078,6 @@ func indexSpecial(body: *Body, value: Operand, indices: [..] const u32, node: No
             let result = callSpecial(body, ref site, name, choice)
             return result.isError() or name == "opIndex" ? result : pointedBy(body, result, node)
         }
-
     }
 
     if not isKnown
@@ -1097,6 +1097,22 @@ func indexSpecial(body: *Body, value: Operand, indices: [..] const u32, node: No
 
     let name = hasSpecial(body, value, "opIndex") ? "opIndex" : "opIndexPtr"
     return callSpecial(body, ref site, name, chooseSpecial(body, ref site, name))
+}
+
+// Returns the type of a parameter of the only function of this name that a struct has, or `Invalid`.
+private func soleParameter(body: *Body, value: Operand, name: string, index: u32)->TypeId
+{
+    let program = body.program
+    let owner   = program.types.structOf(specialOwner(program, value)).symbol
+    let first   = program.find(owner, program.names.intern(name))
+    if first == 0 or program.symbols[first].kind != .Function or program.symbols[first].next != 0
+    {
+        return Native.Invalid
+    }
+
+    resolveSignature(program, program.symbols[first].index)
+    let info = deref program.function(program.symbols[first].index)
+    return info.generic == 0 and index < info.paramCount ? program.params[info.firstParam + index].type : Native.Invalid
 }
 
 // Writes an element of `value` when it is a struct with a function for that, and returns whether it
@@ -1129,7 +1145,20 @@ func assignSpecial(body: *Body, value: Operand, node: NodeId, operator: TokenKin
         }
     }
 
-    site.arguments.add(CallArgument{node: valueNode})
+    // The only function there is tells which value it takes.
+    var argument = CallArgument{node: valueNode}
+    let wanted   = isPlain ? soleParameter(body, value, name, cast(u32, site.arguments.count)) : Native.Invalid
+    if wanted != Native.Invalid
+    {
+        argument.value       = evaluateGiven(body, valueNode, wanted)
+        argument.isEvaluated = true
+        if argument.value.isError()
+        {
+            return true
+        }
+    }
+
+    site.arguments.add(argument)
     let choice = chooseSpecial(body, ref site, name)
     if choice.function != NoValue or
        choice.isWrong or

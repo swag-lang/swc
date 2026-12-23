@@ -539,27 +539,14 @@ private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, fac
     builder.isDead = true
 }
 
-private func lowerIfVariable(body: *Body, node: NodeId)
+// Declares the variable of a condition, and goes to `no` when its value is null. Returns the variable
+// with the type it is declared with.
+func declareBinding(body: *Body, decl: NodeId, isGuarded: bool, no: u32)->Operand
 {
-    let tree       = body.tree()
-    let builder    = ref body.builder
-    let decl       = tree.child(node, Slot.IfVarDecl.Var)
-    let constraint = tree.child(node, Slot.IfVarDecl.Where)
-    let mark       = openScope(body)
-    let yes        = builder.addBlock()
-    let no         = builder.addBlock()
-    let init       = tree.child(decl, Slot.SingleVarDecl.Init)
-    if tree.kindOf(decl) != .SingleVarDecl or init == 0
-    {
-        discard body.unsupported(decl, "this conditional binding")
-        builder.jump(no)
-        builder.begin(yes)
-        builder.begin(no)
-        closeScope(body, mark)
-        return
-    }
-
-    let first = body.locals.count
+    let tree    = body.tree()
+    let builder = ref body.builder
+    let init    = tree.child(decl, Slot.SingleVarDecl.Init)
+    let first   = body.locals.count
     if tree.kindOf(init) == .IsTypeExpr
     {
         let found = lowerTypeTest(body, init, true)
@@ -585,7 +572,6 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         body.locals.backPtr().isUsed = true
     }
 
-    let facts = saveFacts(body)
     let local = body.locals.count > first ? body.locals.back().value : Operand.error()
     if local.isValue() and body.program.types.allowsNull(local.type)
     {
@@ -595,11 +581,37 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         builder.begin(present)
         body.locals.backPtr().value.type = body.program.types.withoutFlags(local.type, .Maybe)
     }
-    else if local.isValue() and constraint == 0
+    else if local.isValue() and not isGuarded
     {
         body.report(.SemaErrConditionalBindingRequiresWhere, decl, {"type", body.program.typeName(local.type)})
     }
 
+    return local
+}
+
+private func lowerIfVariable(body: *Body, node: NodeId)
+{
+    let tree       = body.tree()
+    let builder    = ref body.builder
+    let decl       = tree.child(node, Slot.IfVarDecl.Var)
+    let constraint = tree.child(node, Slot.IfVarDecl.Where)
+    let mark       = openScope(body)
+    let yes        = builder.addBlock()
+    let no         = builder.addBlock()
+    let init       = tree.child(decl, Slot.SingleVarDecl.Init)
+    if tree.kindOf(decl) != .SingleVarDecl or init == 0
+    {
+        discard body.unsupported(decl, "this conditional binding")
+        builder.jump(no)
+        builder.begin(yes)
+        builder.begin(no)
+        closeScope(body, mark)
+        return
+    }
+
+    let first = body.locals.count
+    let local = declareBinding(body, decl, constraint != 0, no)
+    let facts = saveFacts(body)
     if constraint != 0
     {
         discard lowerCondition(body, constraint, yes, no)
@@ -624,6 +636,11 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     {
         // The value can be null in the other branch, which sees the name too.
         body.locals[first].value.type = local.type
+        if tree.kindOf(init) == .IsTypeExpr
+        {
+            // The name of a pattern only exists where it matches.
+            body.locals[first].name = 0
+        }
     }
 
     restoreFacts(body, ref facts)
@@ -706,7 +723,7 @@ private func lowerJump(body: *Body, node: NodeId)
             return
         }
 
-        runDefers(body, target.defers, false)
+        runDefers(body, target.defers, false, isJoined: target.kind == .Switch)
         if target.kind == .Switch
         {
             mergeSection(body, i)
@@ -967,7 +984,10 @@ private func lowerDefer(body: *Body, node: NodeId)
 //
 // The statement stays registered: another way out of the block runs it again. At the end of the
 // block, one that was never run is still checked.
-func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
+//
+// What they change is forgotten after them when the code goes on there: at the end of the scope, or with
+// `isJoined`.
+func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined = false)
 {
     var i = body.defers.count
     if i == count
@@ -984,7 +1004,7 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     let jumpStart    = body.jumpStart
     let wasDeferring = body.isDeferring
     let errorStart   = body.errorStart
-    let facts        = saveFacts(body)
+    var facts        = saveFacts(body)
     let position     = body.builder.position
     body.isDeferring = true
     body.jumpStart   = body.jumps.count
@@ -1032,6 +1052,10 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
         body.scopeStart = locals
         body.parent     = item.parent
         body.defers.resize(i)
+        if isEnd or isJoined
+        {
+            removeDeferred(body, ref facts, item.body)
+        }
 
         // One that does not run is only checked.
         let mark    = body.builder.mark()
@@ -1061,22 +1085,24 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     body.errorStart       = errorStart
     body.builder.position = position
     restoreFacts(body, ref facts)
-    forgetDeferred(body, kept.toSlice())
 }
 
-// Forgets what the statements that ran at the end of a scope can change.
-private func forgetDeferred(body: *Body, items: [..] const Deferred)
+// Removes from `facts` what a statement that runs at the end of a scope can change, from the place it is
+// written at.
+private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
 {
-    for ref item in items where item.kind == .Statement
+    for i in reversed(facts.count)
     {
-        if item.expansion == body.expansion
+        let path = facts[i]
+        if body.paths[path - 1].name == AssignedName
         {
-            forgetChanged(body, item.body)
+            continue
         }
-        else
+
+        let place = placeOf(body, path)
+        if changesPlace(body, node, ref place)
         {
-            // Its names are not those of this code.
-            forgetProofs(body, null)
+            facts.removeAt(i)
         }
     }
 }
@@ -1108,10 +1134,26 @@ private func lowerScope(body: *Body, node: NodeId)
     beginAfter(ref body.builder, after)
 }
 
+// Gives the subject of a `with`, which the block uses as one that is there. It is checked once, before.
+private func expectSubject(body: *Body, subject: Operand, node: NodeId)->Operand
+{
+    var held = body.detach(subject)
+    if not (subject.flags & .Checked) and body.has(.Null)
+    {
+        body.locate(node)
+        body.builder.trapWhen(body.scalar(invert(body, testNonZero(body, held))), .NullAddress)
+    }
+
+    held.path  = subject.path
+    held.local = subject.local
+    held.type  = body.program.types.withoutFlags(subject.type, .Maybe)
+    return held
+}
+
 private func lowerWith(body: *Body, node: NodeId)
 {
     let tree       = body.tree()
-    let what       = tree.slot(node, 0)
+    var what       = tree.slot(node, 0)
     let inner      = tree.slot(node, 1)
     let isDeclared = tree.kindOf(node) == .WithVarDecl
     var subject: Operand
@@ -1141,6 +1183,13 @@ private func lowerWith(body: *Body, node: NodeId)
     let mark = openScope(body)
     if not isDeclared
     {
+        if tree.kindOf(what) == .AssignStmt
+        {
+            // The subject is the place it has just written.
+            lowerAssignment(body, what)
+            what = tree.child(what, Slot.AssignStmt.Left)
+        }
+
         subject = evaluate(body, what)
         if subject.kind == .Scope
         {
@@ -1153,9 +1202,11 @@ private func lowerWith(body: *Body, node: NodeId)
         }
 
         let isAddress = subject.isValue() and TypeTable.isAddress(body.kindOf(subject.type))
+        let isMade    = tree.kindOf(insideParens(tree, what)) == .CallExpr
         if subject.isValue() and
-           not isAddress and
-           (subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
+           (isMade or not isAddress) and
+           body.kindOf(subject.type) != .Enum and
+           (isMade or subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
         {
             subject = body.reject(.SemaErrWithNeedsAPlace, what)
         }
@@ -1171,8 +1222,22 @@ private func lowerWith(body: *Body, node: NodeId)
 
     if not subject.isError()
     {
+        if body.typeOf(subject.type).flags & .Maybe and TypeTable.isAddress(body.kindOf(subject.type))
+        {
+            subject = expectSubject(body, subject, what)
+        }
+
+        // The members of an enum need no dot either.
+        let opened = body.openEnums.count
+        if body.kindOf(subject.type) == .Enum
+        {
+            completeType(body.program, subject.type)
+            body.openEnums.add(subject.type)
+        }
+
         body.subjects.add(subject)
         lowerStatement(body, inner)
+        body.openEnums.resize(opened)
     }
 
     closeScope(body, mark)

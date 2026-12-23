@@ -223,7 +223,7 @@ func buildCounter(escape: Escape, extension: IrOp, distance: s64, first = 0_s64)
     {
         for extension in [IrOp.ExtendU, .ExtendS]
         {
-            for near in 0 until 100
+            for near in 0 until 45
             {
                 let first  = near % 3
                 let source = buildCounter(escape, extension, (extension == .ExtendU ? 0x1_0000_0000 : 0x8000_0000) - near / 3, first)

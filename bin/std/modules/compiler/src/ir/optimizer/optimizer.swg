@@ -62,6 +62,9 @@ internal struct Optimizer
     storer:     StoreCarrier
     sinker:     AddressSinker
     ranges:     RangeSplitter
+    threader:   JumpThreader
+    divisions:  DivisionMerger
+    reducer:    StrengthReducer
 
     arguments: Array!{IrValue}
 }
@@ -131,6 +134,11 @@ internal impl Optimizer
             }
         }
 
+        if level == .Full and .threadJumps(module, function)
+        {
+            changed = true
+        }
+
         if level == .Full and .rotateLoops(function)
         {
             changed = true
@@ -146,6 +154,7 @@ internal impl Optimizer
         {
             .unrollLoops(module, function)
             .moveInvariants(module, function)
+            discard .divisions.run(function)
         }
 
         .graph.build(function)
@@ -245,6 +254,28 @@ internal impl Optimizer
         return changed
     }
 
+    // A path that skips a test leaves the others with what the test tells.
+    mtd threadJumps(module: *IrModule, function: *IrFunction)->bool
+    {
+        const MaxRounds = 3
+        var changed = false
+        for MaxRounds
+        {
+            .graph.build(function)
+            if not .threader.run(function, ref .graph)
+            {
+                break
+            }
+
+            changed = true
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+
+        return changed
+    }
+
     mtd rotateLoops(function: *IrFunction)->bool
     {
         .graph.build(function)
@@ -310,6 +341,15 @@ internal impl Optimizer
         {
             discard .cfg.run(function)
             .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .reducer.run(function, ref .graph)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
         }
     }
 

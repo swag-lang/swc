@@ -97,6 +97,7 @@ private impl AggregateWriter
                 release(body, value)
             }
 
+            stampWhole(body, .place)
             return own(body, .place)
         }
 
@@ -116,6 +117,11 @@ private impl AggregateWriter
             }
 
             body.storeData(offset + .offsets[i], .values[i])
+        }
+
+        if record.kind == .Struct or record.kind == .Record
+        {
+            writeIdentities(body.program, offset, .type)
         }
 
         return Operand.data(.type, offset)
@@ -503,6 +509,10 @@ func needsValue(body: *Body, type: TypeId)->bool
 
     case .Array:
         return record.count != 0 and needsValue(body, record.element)
+
+    case .Enum:
+        completeType(body.program, type)
+        return needsValue(body, body.typeOf(type).element)
 
     default:
         return TypeTable.acceptsMaybe(record.kind) and not (record.flags & .Maybe)

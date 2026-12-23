@@ -411,3 +411,50 @@ func smallHost(value: s16)->s8 => cast #wrap (s8, value - 1)
     Swag.require(not check.isValid() and check.function == 0)
     Swag.require(interpreter.call(0, []).status == .BadArguments)
 }
+
+#test
+{
+    // A program for Linux can call a function that follows the convention of Windows.
+    let source = """
+        #[Swag.CallingConvention(.WindowsX64)]
+        alias Call = func(s32, f32, f64, u8, u64, f64)->f32
+
+        #[Swag.CallingConvention(.C)]
+        alias Plain = func(s32)->s32
+
+        #[Swag.NoInline]
+        func run(call: Call, a: s32, x: f32, y: f64, c: u8, d: u64, e: f64)->f64
+        {
+            var total = 0.0_f64
+            for i in 3_u64
+            {
+                total += call(a, x, y, c, d + i, e) + cast(f64, x) + cast(f64, a) + y
+            }
+
+            return total + cast(f64, d) + e + cast(f64, c)
+        }
+
+        #main
+        {
+            #assert(#typeof(Call) != #typeof(Plain))
+            let call = cast(Call, cast(*const void, ADDRESS_u64))
+            Swag.print(cast(s64, run(call, -1, 0.5, 3, 7, 9, 1) * 2))
+        }
+        """
+
+    var text = String.from(source)
+    text.replace("ADDRESS", Format.toString("%", cast(u64, cast(*const void, ref windowsHost))))
+    var expected = 0.0_f64
+    for i in 3_u64
+    {
+        expected += windowsHost(-1, 0.5, 3, 7, 9 + i, 1) + 2.5
+    }
+
+    expectOutput(text, Format.toString("%", cast(s64, (expected + 17) * 2)))
+    expectMessages("""
+        #[Swag.CallingConvention(.WindowsX64)]
+        alias Call = func(string)
+        func run(call: Call) { call("a") }
+        #main { }
+        """, "4:24 sema_err_not_supported: a structure in a call with the convention of Windows is not supported yet by this compiler")
+}

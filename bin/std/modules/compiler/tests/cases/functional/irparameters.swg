@@ -116,7 +116,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
 {
     // The size of a function that is copied depends on how its calls are.
     enum Site { Several, Loop, Only, Asked, Refused }
-    const Sizes: [5] u32 = [24, 48, 120, 400, 0]
+    const Sizes: [5] u32 = [24, 48, 400, 400, 0]
     for site in Site
     {
         for isOver in [false, true]
@@ -160,6 +160,54 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
             module.functions[0].isLocal = site == .Only
             optimizeModule(ref module)
             Swag.require((countOf(ref module, 1, .Call) == 0) == (not isOver and site != .Refused))
+        }
+    }
+}
+
+// A function that is too large to be copied in a small one is copied in the loop that the small one ends in.
+#test
+{
+    for isLoop in [false, true]
+    {
+        for isLarge in [false, true]
+        {
+            var module: IrModule
+            var b     = IrWriter.start(ref module, "work", .I64, [.I64])
+            var value = 0_u32
+            while b.function().code.count < (isLarge ? 60 : 36)
+            {
+                value = b.op(b.function().code.count % 2 ? .DivS : .Xor, .I64, value, 0)
+            }
+
+            b.ret(value)
+            var small = IrWriter.start(ref module, "small", .I64, [.I64])
+            small.ret(small.op(.Add, .I64, small.call(.Call, .I64, 0, [0_u32]), small.integer(.I64, 1)))
+            var main = IrWriter.start(ref module, "main", .I64, [.I64])
+            let loop = main.addBlock()
+            let end  = main.addBlock()
+            let sum  = main.value(.I64)
+            main.copy(sum, 0)
+            main.jump(loop)
+            main.begin(loop)
+            main.copy(sum, main.call(.Call, .I64, 1, [sum]))
+            main.copy(sum, main.call(.Call, .I64, 1, [sum]))
+            main.copy(0, main.op(.ShrU, .I64, 0, main.integer(.I64, 1)))
+            if isLoop
+            {
+                main.branch(main.op(.Ne, .I64, 0, main.integer(.I64, 0)), loop, end)
+            }
+            else
+            {
+                main.jump(end)
+            }
+
+            main.begin(end)
+            main.ret(sum)
+            let source = module
+            optimizeModule(ref module)
+            Swag.require(countOf(ref module, 1, .Call) == 1)
+            Swag.require(countOf(ref module, 2, .Call) == (isLoop and not isLarge ? 0_u32 : 2))
+            Swag.require(checkModule(ref module, ref source))
         }
     }
 }

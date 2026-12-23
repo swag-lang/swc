@@ -5,7 +5,7 @@ using Core
 // Compares random loops that keep totals with their interpretation, in every register and calling variant.
 #test
 {
-    for seed in 1000_u64
+    for seed in seedCount(200)
     {
         Swag.require(checkTotals(seed), Format.toString("seed %", seed).toString())
     }

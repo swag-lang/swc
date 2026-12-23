@@ -53,7 +53,7 @@ func arcadeGiDistance(a, b: *const ArcadeGiReading)->f32
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
     if not gpu.features().rayQuery or
@@ -160,7 +160,7 @@ func accumulatedScreenShare(gpu: IDevice, graph: *const RenderGraph, name: strin
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
     if not gpu.features().rayQuery or

@@ -8,7 +8,7 @@ using Core, Core.Math
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let vulkan = expect Prism.VulkanDevice.open({validation: false, shaderFallbacks: false})
+    let vulkan = openTestDevice({validation: false, shaderFallbacks: false})
     defer Memory.delete(vulkan)
     let cpu = expect openCpuTestDevice()
     defer closeCpuTestDevice(cpu)

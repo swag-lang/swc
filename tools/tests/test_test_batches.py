@@ -43,7 +43,22 @@ class BatchTests(unittest.TestCase):
     def test_only_files_that_hold_goldens_are_selected_for_goldens(self):
         self.write('tests/a.swg')
         self.write('tests/b.swg', '#[Swag.TestTag("golden")]\n#test\n{\n}\n')
-        self.assertEqual(test_batches.test_files(self.root, windows=True, goldens=True), ['tests/b.swg'])
+        self.assertEqual(test_batches.test_files(self.root, windows=True, tag='golden'), ['tests/b.swg'])
+
+    def test_only_files_that_hold_the_exact_tag_are_selected_for_integrations(self):
+        for name, tag in (('a', 'integration.renderer.vulkan'), ('b', 'integration.renderer.vulkan.long'), ('c', 'golden')):
+            self.write(f'tests/cases/integration/{name}.swg', f'#[Swag.TestTag("{tag}")]\n#test\n{{\n}}\n')
+        for tag, name in (('integration.renderer.vulkan', 'a'), ('integration.renderer.vulkan.long', 'b')):
+            self.assertEqual(test_batches.test_files(self.root, windows=False, tag=tag), [f'tests/cases/integration/{name}.swg'])
+
+    def test_the_driver_the_caller_chose_is_kept(self):
+        environment = test_batches.vulkan_environment({'VK_DRIVER_FILES': 'mine', 'SWAG_PRISM_VALIDATION': '0'})
+        self.assertEqual(environment, {'VK_DRIVER_FILES': 'mine', 'SWAG_PRISM_VALIDATION': '0'})
+
+    def test_passes_do_not_mix(self):
+        for arguments in (['--goldens', '--vulkan'], ['--long']):
+            with self.assertRaises(ValueError):
+                test_batches.main(arguments)
 
     def test_goldens_refuse_the_devmode_configuration(self):
         with self.assertRaises(ValueError):

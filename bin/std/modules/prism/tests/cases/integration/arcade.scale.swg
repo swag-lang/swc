@@ -36,7 +36,7 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect VulkanDevice.open({shaderFallbacks: false})
+    let device = openTestDevice({shaderFallbacks: false})
     defer VulkanDevice.close(device)
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features()) or not gpu.features().fragmentInt64Atomics

@@ -1,12 +1,13 @@
 """Run the headless tests of std and application modules in parallel batches of files.
 
-Usage: tool.py batches [dm] [-bc release|devmode] [--goldens] [--module WORKSPACE/NAME] [--workers N]
+Usage: tool.py batches [dm] [-bc release|devmode] [--goldens|--vulkan [--long]] [--module WORKSPACE/NAME] [--workers N]
 
 One process per module stops at the first test that panics and hides every failure after it. This
 runner builds each test executable once, runs it over small batches of files, and resumes with the
 files that have not started after a failure. A single pass therefore reports every failing file.
-The functional tests run by default and the goldens, in Release, with --goldens. Integrations keep
-their own pass.
+The functional tests run by default and the goldens, in Release, with --goldens. --vulkan runs the
+Vulkan integrations, in Release, on Linux with the lavapipe driver unless the caller chose one;
+--long runs those too slow for a software driver. The other integrations keep their own pass.
 """
 
 import argparse
@@ -26,7 +27,9 @@ HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
 MAXIMUM_BATCH = 12
 EVENT = re.compile(r'\[swag\.test\] event=(start|pass|fail) .*?name=(\S+)')
-GOLDEN = re.compile(r'Swag\.TestTag\(\s*"golden"\s*\)')
+VULKAN_TAG = 'integration.renderer.vulkan'
+LONG_VULKAN_TAG = VULKAN_TAG + '.long'
+LAVAPIPE = Path('/usr/share/vulkan/icd.d/lvp_icd.json')
 TALLY = re.compile(r'\[swag\.test\] executed=\d+ failed=\d+')
 MESSAGE = re.compile(r'^message: (.*)$', re.MULTILINE)
 
@@ -51,16 +54,30 @@ def free_memory():
     return None
 
 
-def test_files(module, *, windows, goldens=False):
-    """List the module's headless test sources, or those holding goldens, relative to the module."""
+def vulkan_environment(environment):
+    """Return `environment` set to run Vulkan tests under the validation layer, on Linux on lavapipe."""
+    result = dict(environment)
+    # Devices that Prism opens for itself, as a View does, run under the validation layer too, and
+    # stop the test on any message.
+    result.setdefault('SWAG_PRISM_VALIDATION', '1')
+    # Render on the Mesa CPU driver unless the caller chose drivers.
+    if LAVAPIPE.exists() and not result.get('VK_ICD_FILENAMES') and not result.get('VK_DRIVER_FILES'):
+        result['VK_DRIVER_FILES'] = str(LAVAPIPE)
+    return result
+
+
+def test_files(module, *, windows, tag=None):
+    """List the module's headless test sources, or those holding `tag`, relative to the module."""
+    tagged = tag and re.compile(r'Swag\.TestTag\(\s*"' + re.escape(tag) + r'"\s*\)')
+    hosted = HOST_DIRECTORIES if not tag or not tag.startswith('integration.') else ()
     foreign = '.linux.swg' if windows else '.win32.swg'
     files = []
     for source in sorted(module.rglob('*.swg')):
         relative = source.relative_to(module)
-        if source.name.endswith(foreign) or HOST_DIRECTORIES.intersection(relative.parts[:-1]) or relative.parts[0].startswith('.'):
+        if source.name.endswith(foreign) or set(hosted).intersection(relative.parts[:-1]) or relative.parts[0].startswith('.'):
             continue
         text = source.read_text(encoding='utf-8-sig', errors='replace')
-        if re.search(r'^\s*#test\b', text, re.MULTILINE) and (not goldens or GOLDEN.search(text)):
+        if re.search(r'^\s*#test\b', text, re.MULTILINE) and (not tagged or tagged.search(text)):
             files.append(relative.as_posix())
     return files
 
@@ -110,8 +127,8 @@ def unstarted(files, started):
 
 
 class Runner:
-    def __init__(self, bin_root, configuration, workers, logs, timeout, goldens=False):
-        self.goldens = goldens
+    def __init__(self, bin_root, configuration, workers, logs, timeout, tag=None, environment=None):
+        self.tag, self.environment = tag, environment
         self.bin_root, self.configuration, self.workers = bin_root, configuration, workers
         self.logs, self.timeout = logs, timeout
         self.jobs = queue.Queue()
@@ -120,7 +137,7 @@ class Runner:
         self.passed, self.failures = {}, {}
 
     def add(self, workspace, module):
-        files = test_files(self.bin_root / workspace / 'modules' / module, windows=sys.platform == 'win32', goldens=self.goldens)
+        files = test_files(self.bin_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
         self.passed[workspace, module], self.failures[workspace, module] = 0, 0
         for batch in batches(files, self.workers):
             self.jobs.put((workspace, module, batch))
@@ -132,11 +149,11 @@ class Runner:
                       (module + '.test' + suffix))
         # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
         selection = ['swag.test-file=' + normalize(f'modules/{module}/{file}') for file in files]
-        command = [str(executable), 'swag.test', 'swag.test-tag=' + ('golden' if self.goldens else '!golden'), *selection, 'swag.sandbox',
+        command = [str(executable), 'swag.test', 'swag.test-tag=' + (self.tag or '!golden'), *selection, 'swag.sandbox',
                    'swag.sandbox.corpus=' + str(self.bin_root / workspace)]
         try:
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    cwd=self.bin_root.parent, timeout=self.timeout, check=False)
+                                    cwd=self.bin_root.parent, env=self.environment, timeout=self.timeout, check=False)
             return result.returncode, result.stdout.decode('utf-8', 'replace')
         except subprocess.TimeoutExpired as error:
             return 1, (error.stdout or b'').decode('utf-8', 'replace') + f'\nmessage: no end after {self.timeout} s\n'
@@ -200,26 +217,36 @@ def main(arguments=None):
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('-bc', '--build-cfg', choices=('release', 'devmode'))
     parser.add_argument('--goldens', action='store_true', help='run the goldens, in Release')
+    parser.add_argument('--vulkan', action='store_true', help='run the Vulkan integrations, in Release')
+    parser.add_argument('--long', action='store_true', help='with --vulkan, run the tests too slow for a software driver')
     parser.add_argument('--module', action='append', default=[], metavar='WORKSPACE/NAME')
-    parser.add_argument('--workers', type=int, default=max(1, min(5, (os.cpu_count() or 1) // 4)))
+    parser.add_argument('--workers', type=int)
     parser.add_argument('--log-dir', type=Path, help='directory outside the checkout; temporary by default')
     parser.add_argument('--timeout', type=int, default=900, help='seconds one batch may take')
     arguments = list(sys.argv[1:] if arguments is None else arguments)
     devmode = arguments[:1] == ['dm']
     args = parser.parse_args(arguments[1:] if devmode else arguments)
+    if args.goldens and args.vulkan or args.long and not args.vulkan:
+        raise ValueError('--goldens and --vulkan are two passes, and --long needs --vulkan')
     if args.goldens and args.build_cfg == 'devmode':
         raise ValueError('--goldens needs -bc release')
-    args.build_cfg = args.build_cfg or ('release' if args.goldens else 'devmode')
+    args.build_cfg = args.build_cfg or ('release' if args.goldens or args.vulkan else 'devmode')
+    tag = 'golden' if args.goldens else (LONG_VULKAN_TAG if args.long else VULKAN_TAG) if args.vulkan else None
+    if args.workers is None:
+        # The headless tests run parallel jobs of their own. Those of Vulkan mostly wait for one another.
+        cores = os.cpu_count() or 1
+        args.workers = max(1, min(5, cores * 3 // 4 if args.vulkan else cores // 4))
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
     root = Path(__file__).resolve().parent.parent
     logs = args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))
     logs.mkdir(parents=True, exist_ok=True)
     begin = time.monotonic()
-    runner = Runner(root / 'bin', args.build_cfg, args.workers, logs, args.timeout, args.goldens)
+    runner = Runner(root / 'bin', args.build_cfg, args.workers, logs, args.timeout, tag,
+                    vulkan_environment(os.environ) if args.vulkan else None)
     broken = 0
     for workspace, module in select_modules(root / 'bin', args.module):
-        files = test_files(root / 'bin' / workspace / 'modules' / module, windows=sys.platform == 'win32', goldens=args.goldens)
+        files = test_files(root / 'bin' / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag)
         if not files:
             continue
         # The executable holds every test, whatever the filter: one file is enough to build it.

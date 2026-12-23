@@ -331,7 +331,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect Prism.VulkanDevice.open({validation: true, shaderFallbacks: true})
+    let device = openTestDevice({validation: true, shaderFallbacks: true})
     defer closeTestDevice(device)
     let gpu: Prism.IDevice = device
     var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference, deferMaterialPipelines: true})

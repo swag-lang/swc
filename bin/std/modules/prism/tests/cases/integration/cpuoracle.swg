@@ -14,7 +14,7 @@ using Core, Core.Math
         return
     }
 
-    let device = expect Prism.VulkanDevice.open({validation: false, shaderFallbacks: false})
+    let device = openTestDevice({validation: false, shaderFallbacks: false})
     defer Memory.delete(device)
     let gpu: Prism.IDevice = device
 

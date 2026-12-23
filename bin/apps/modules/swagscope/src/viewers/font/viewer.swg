@@ -317,7 +317,7 @@ func loadViewerContent(fileName: string, snapshot = false)->ViewerContent fail
     }
     else
     {
-        result.cacheKey = Format.toString("%|scope-font|%{X08}", fileName, Hash.Crc32.compute(bytes))
+        result.cacheKey = Format.toString("%|scope-font|%{X08}", fileName, Hash.Crc32.compute(result.source.bytes()))
     }
 
     if not snapshot

@@ -133,7 +133,7 @@ impl SourceProgram
     private mtd load(paths: [..] const String, isTest, isLexed: bool)
     {
         .isRuntime = isRuntimeSource(paths)
-        .set.load(paths, .options.workers, {command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
+        .set.load(paths, .options.workers, {os: .options.os, command: isTest ? Swag.CompilerCommand.Test : .Build, allowReserved: .isRuntime}, isLexed)
         .reported.resize(paths.count)
         .expected.resize(paths.count)
         for i in paths.count
@@ -226,6 +226,7 @@ impl SourceProgram
             isDevmode: .options.configuration != .Release,
             configuration: configurationName(.options.configuration),
             isRuntime: .isRuntime,
+            system: .options.os,
             isFile: isBuild,
             context: isBuild ? 0 : context}
     }
@@ -502,8 +503,10 @@ impl SourceProgram
     // Writes a file, and returns its path.
     private mtd build(artifact: Artifact)->String
     {
-        const Suffixes = ["", ".so", ".o", ".test", ""]
-        let errors = .writer.errorCount
+        const Suffixes        = ["", ".so", ".o", ".test", ""]
+        const WindowsSuffixes = [".exe", ".dll", ".obj", ".test.exe", ".exe"]
+        let isWindows = .options.os == .Windows
+        let errors    = .writer.errorCount
         var watch: Time.Stopwatch
         watch.start()
         if artifact == .Executable and not .hasEntry(.Main)
@@ -524,7 +527,9 @@ impl SourceProgram
             exports.add(FunctionExport{name.toString()})
         }
 
-        var native = NativeOptions{contractFloats: contractsFloats(.options.configuration)}
+        let file   = String.join(.name, (isWindows ? WindowsSuffixes : Suffixes)[cast(u64, artifact)])
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf, contractFloats: contractsFloats(.options.configuration)}
+        native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {
         case .Executable, .Test, .Default: native.output = .Executable
@@ -563,7 +568,6 @@ impl SourceProgram
             return {}
         }
 
-        let file = String.join(.name, Suffixes[cast(u64, artifact)])
         let path = Path.combine(outputDirectoryOf(.options), file)
         if not writeProgram(path, program.bytes.toSlice(), artifact != .Object)
         {
@@ -618,6 +622,9 @@ impl SourceProgram
             case .AccessModifier:
                 let isMarked = tokens.items[tree.node(node).token].kind == .KwdPublic
                 .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AccessModifier.What))], prefix, isMarked)
+
+            case .AttributeList:
+                .collectExports(result, source, [tree.slot(node, cast(u32, Slot.AttributeList.Body))], prefix, isPublic)
 
             case .FunctionDecl:
                 if isPublic

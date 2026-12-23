@@ -118,10 +118,13 @@ in the `compiler.*` files.
 
 - Evidence: `compileProgram` and `buildNative` write ELF objects, executables, position-independent
   executables and shared libraries, with unwind tables, and no linker. The 365 sources of
-  `bin/unittests` that the semantic pass accepted at that time all ran as executables. Nothing writes
-  COFF. The constants of a compiled source stay writable, because `lowerSources` does not place them
+  `bin/unittests` that the semantic pass accepted at that time all ran as executables. The constants of a compiled source stay writable, because `lowerSources` does not place them
   first in the module data.
-- Next: write COFF objects, executables and libraries with their unwind information, on a Windows host.
+- Evidence: they also write PE executables, libraries and COFF objects, from any host. Under Wine 9, such programs
+  print, read their arguments and stop on a trap, `longjmp` crosses their frames, and MinGW links the objects.
+  Nothing ran on Windows itself. A Windows program has no debug information, no resources and no library to link
+  with (`.lib`), and a call to C cannot take or return a structure.
+- Next: run the sources of `bin/unittests/native` as Windows programs, then compile the runtime for Windows.
   Let `lowerSources` return the size of its constants.
 - Done when: `bin/unittests/native` passes from executables and shared libraries emitted on Linux and
   Windows.

@@ -38,11 +38,11 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux, never built for Windows |
-| Native | `src/backend/native/` | ELF object, executable or shared library, from an `IrModule` | Exists for Linux on x86-64 |
+| Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
 | Driver | `src/driver/` | The commands of `swc` as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
-| Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux |
+| Runtime | `src/runtime/` | What a program needs without a host: printing and the report of a trap | Exists for Linux and Windows |
 
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
@@ -139,7 +139,13 @@ it, so discuss the contract before the code.
 
 - `buildNative` returns the bytes of a file and calls no other tool. The code comes from the emitter of
   the JIT, and `code.swg` is all that a file format sees of it.
-- A host function becomes an imported symbol. A program that needs none is a static executable.
+- `NativeFormat` chooses the system and the calling convention, never the host: `swcs build --os windows` writes
+  the same file on Linux and on Windows.
+- A Windows program asks everything from `kernel32.dll`, since the numbers of the system calls change there. The
+  process ends with `ExitProcess`, also when other threads still run.
+- Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
+  registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
+- A host function becomes an imported symbol. A Linux program that needs none is a static executable.
 - `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
   off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
   differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
@@ -152,7 +158,7 @@ it, so discuss the contract before the code.
   them when the rest of the data changes.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
-  becomes unwind tables and DWARF lines. A new way to move the stack pointer must call `noteFrame`.
+  becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
 

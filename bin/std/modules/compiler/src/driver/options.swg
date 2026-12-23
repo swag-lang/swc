@@ -76,7 +76,7 @@ struct Options
         workers:         u32                             // Largest number of threads, or zero for one per processor
         formatStyle:     Formatting.Style = .Swag        // Layout of `format` before the `.swc-format` files change it
         root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
-        os:              Swag.TargetOs    = #os          // System that `doc` reads the sources for
+        os:              Swag.TargetOs    = #os          // System that the sources are read for, which must be the running one to run a program
         pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
         styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module
         hasPages:        bool             = true         // Write the documentation, and not only check that it can be made
@@ -151,7 +151,7 @@ private const Specs: [23] OptionSpec = [
     {"--num-cores",        "-j",  .NumCores,        "",                                         "",                        "Set the largest number of threads; use 0 for one per processor"},
     {"--engine",           "-e",  .Engine,          "jit, interpreter, native",                 "run, test, suite",        "Execute the program with this engine; repeat the option to use several"},
     {"--style",            "",    .FormatStyle,     "preserve, swag",                           "format",                  "Set the layout that the .swc-format files change; preserve rewrites nothing"},
-    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc",                     "Set the system that the sources are read for"},
+    {"--os",               "",    .TargetOs,        "windows, linux",                           "doc, sema, build",        "Set the system that the program is made for, or that the documentation describes"},
     {"--doc-output-dir",   "",    .PageDir,         "",                                         "doc",                     "Write the documentation to this directory"},
     {"--css",              "",    .StyleSheet,      "",                                         "doc",                     "Set the path of the style sheet in the directory of the documentation"},
     {"--output-doc",       "",    .PageOutput,      "",                                         "doc",                     "Write the documentation, which is the default"},

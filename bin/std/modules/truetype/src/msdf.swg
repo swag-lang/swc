@@ -1008,6 +1008,23 @@ const MsdfParallelMinSamples: u64 = 2000
 
 // Render the current glyph outline as a 3-channel (RGB) multi-channel SDF.
 // The output bitmap has 3 bytes per pixel (pitch = width * 3).
+// Frames the field [[renderCurrentOutlineMsdf]] renders, without evaluating any distance.
+//
+// The frame is empty when the rendering would leave the bitmap empty.
+func measureCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32)->PixelFrame fail
+{
+    let frame = try beginOutlineRender(slot, cast(s32, Math.clamp(spread, 1, 64)))
+    if frame.isEmpty()
+    {
+        return {}
+    }
+
+    // An outline can have an extent and still bound nothing, as a contour that retraces itself.
+    var segs, edges: Array!{MsdfSeg}
+    buildMsdfSegments(ref slot.outline, ref segs, ref edges)
+    return edges.isEmpty() ? PixelFrame{} : frame
+}
+
 func renderCurrentOutlineMsdf(slot: *GlyphSlot, spread: u32) fail
 {
     let faceData   = faceImpl(slot.face)

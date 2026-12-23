@@ -1190,8 +1190,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.194 — Import the USD features a scene still loses
 
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
-  `Scene.ignoredExtensions`: animated curves, point clouds, instancers and dome lights, Hermite
-  curves, NURBS patches and trimmed NURBS curves, tetrahedral meshes and volumes. Animated shader
+  `Scene.ignoredExtensions`: animated instancers and dome lights, the trims of NURBS patches and
+  curves, and volumes. The animation of the tangents of a Hermite curve whose points stay, and of the
+  widths of points and curves, is lost without a name. Animated shader
   inputs that would change the texels of an image, turn texture coordinates, move them to other
   tiles or set a constant occlusion are left out by name, and the size of a light keeps the scale
   its node has at the start. A variant set that changes more than material bindings stays with its

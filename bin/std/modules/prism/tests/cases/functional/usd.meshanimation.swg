@@ -16,8 +16,11 @@ func poseAt(scene: *const Scene, node: u32, time: f32)->Primitive
     {
         for ref position, vertex in result.positions
         {
-            deref position         = deref position + result.targets[target].positions[vertex] * weight
-            result.normals[vertex] = result.normals[vertex] + result.targets[target].normals[vertex] * weight
+            deref position = deref position + result.targets[target].positions[vertex] * weight
+            if not result.targets[target].normals.isEmpty()
+            {
+                result.normals[vertex] = result.normals[vertex] + result.targets[target].normals[vertex] * weight
+            }
         }
     }
 
@@ -87,4 +90,39 @@ const Flap = """int[] faceVertexCounts = [4]
     }
 
     Swag.require(failureOfUsda("def Mesh \"Body\" { int[] faceVertexCounts = [3]\nint[] faceVertexIndices = [0, 1, 2]\npoint3f[] points.timeSamples = { 0: [(0, 0, 0), (1, 0, 0), (1, 1, 0)], 5: [(0, 0, 0), (1, 0, 0), (1, 1, inf)] } }").startsWith("USD prim /Body has a point 2 that is not finite"))
+}
+
+// Point clouds, curves and patches keep their triangles, built around the points of each sample.
+#test
+{
+    const Moves  = """point3f[] points.timeSamples = {
+                        0: [(0, 0, 0), (4, 0, 0), (0, 4, 0), (4, 4, 0)],
+                        24: [(0, 0, 0), (4, 0, 0), (0, 4, 8), (4, 4, 8)],
+                    }
+                    """
+    const Bodies = [["Points", "float[] widths = [0.002]"],
+                    ["BasisCurves", "uniform token type = \"linear\"\nint[] curveVertexCounts = [2, 2]\nfloat[] widths = [0.002]"],
+                    ["BasisCurves", "int[] curveVertexCounts = [4]\nfloat[] widths = [0.002]\nnormal3f[] normals = [(0, 0, 1)] (interpolation = \"constant\")"],
+                    ["HermiteCurves", "int[] curveVertexCounts = [2, 2]\nfloat[] widths = [0.002]\nvector3f[] tangents = [(1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)]"],
+                    ["NurbsPatch", "int uVertexCount = 2\nint vVertexCount = 2\nint uOrder = 2\nint vOrder = 2\ndouble[] uKnots = [0, 0, 1, 1]\ndouble[] vKnots = [0, 0, 1, 1]"]]
+    for body in Bodies
+    {
+        let scene = expect sceneOfUsda(Format.toString("def % \"Body\" { % % }", body[0], Moves, body[1]))
+        let node  = nodeNamed(ref scene, "Body")
+        Swag.require(scene.ignoredExtensions.isEmpty() and scene.meshes[0].targetCount() == 1, body[0])
+        for time in [0_f32, 0.5, 1]
+        {
+            let box = poseAt(ref scene, node, time).bounds()
+            Swag.require(Math.abs(box.max.z - 8 * time) < 0.01 and
+                         Math.abs(box.max.y - 4) < 0.01 and
+                         Math.abs(box.min.z) < 0.01,
+                         body[0])
+        }
+
+        let raised = poseAt(ref scene, node, 1)
+        if body[0] == "NurbsPatch"
+        {
+            Swag.require(isNear(raised.normals[0], Vector3{0, -2, 1}.normalized()))
+        }
+    }
 }

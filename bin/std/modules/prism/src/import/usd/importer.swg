@@ -75,7 +75,9 @@ The scene then holds the stage at its `startTimeCode`:
   one of the control mesh, or fewer when they are dense; with creases, corners, and joints and blend
   shapes. Their authored normals are left aside, as OpenUSD asks.
 - The parametric shapes, tessellated, and point clouds, as one small tetrahedron per point.
-- Basis and NURBS curves, as tubes, or as ribbons when they have normals. Hair with too many of them is
+- NURBS patches, tessellated and drawn whole when they are trimmed, and the surface of tetrahedral
+  meshes.
+- Basis, NURBS and Hermite curves, as tubes, or as ribbons when they have normals. Hair with too many of them is
   drawn with fewer and wider ones, listed as `UsdGeomBasisCurves density`.
 - Point instancers, as nodes with instances. The instances of a skinned prototype share its pose; the
   lights, the cameras and the animated transforms of a prototype are left out, and listed.
@@ -87,7 +89,7 @@ The scene then holds the stage at its `startTimeCode`:
 - The variant sets that only choose materials, as [[Prism.Scene.variants]]. The materials the stage
   selects are the ones without a variant; a selected variant named `default` is not listed. Any
   other variant set stays with its selection, and is listed in [[Prism.Scene.ignoredExtensions]].
-- The animation of transforms, visibility, skeletons, blend shapes and mesh points, as one clip. A
+- The animation of transforms, visibility, skeletons, blend shapes and the points of gprims, as one clip. A
   transform stack that is not a translation, a rotation and a scale is sampled, and loses its shear
   if it has one. The points of a mesh become morph targets, one per sample.
 - In the same clip, the time samples of lights, cameras and constant shader inputs, converted as the
@@ -97,8 +99,8 @@ The scene then holds the stage at its `startTimeCode`:
   not change; their time samples are listed in [[Prism.Scene.ignoredExtensions]]. The size of a light
   does not follow an animated scale.
 
-Hermite curves, patches, volumes and the other prim types without a counterpart are listed once in
-[[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdGeomNurbsPatch`.
+Volumes and the other prim types without a counterpart are listed once in
+[[Prism.Scene.ignoredExtensions]], by their schema, as in `UsdVolVolume`.
 
 Prims that are not nodes, as shaders, and decoded values are bounded too: 16 prims for each node of
 [[Prism.ImportOptions.maxNodes]] and 65536 more, and 4 times [[Prism.ImportOptions.maxInputBytes]]

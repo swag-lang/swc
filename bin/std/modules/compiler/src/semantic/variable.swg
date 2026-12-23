@@ -606,6 +606,13 @@ func lowerAssignment(body: *Body, node: NodeId)
             return
         }
 
+        if isHeldByLet(value) and body.kindOf(value.type) == .Struct
+        {
+            discard checkTarget(body, value, tree.slot(left, 0))
+            discard evaluateQuietly(body, right)
+            return
+        }
+
         if modifiers == 0 and assignSpecial(body, value, node, isPlain ? .Invalid : plainOperator(operator))
         {
             return

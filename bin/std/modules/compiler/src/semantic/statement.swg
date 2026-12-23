@@ -464,7 +464,18 @@ private func lowerChosen(body: *Body, branch: NodeId)
     if tree.kindOf(branch) == .EmbeddedBlock
     {
         // The names it declares belong to the block around.
+        let start = body.sectionStart
+        body.sectionStart = body.locals.count
         lowerList(body, tree.childList(branch, Slot.EmbeddedBlock.Children))
+        for i in body.sectionStart until body.locals.count where body.locals[i].name != 0
+        {
+            for j in body.scopeStart until body.sectionStart where body.locals[j].name == body.locals[i].name
+            {
+                body.locals[i].isMany = true
+            }
+        }
+
+        body.sectionStart = start
         return
     }
 
@@ -695,7 +706,7 @@ private func lowerJump(body: *Body, node: NodeId)
             return
         }
 
-        runDefers(body, target.defers, false)
+        runDefers(body, target.defers, false, isJoined: target.kind == .Switch)
         if target.kind == .Switch
         {
             mergeSection(body, i)
@@ -956,7 +967,10 @@ private func lowerDefer(body: *Body, node: NodeId)
 //
 // The statement stays registered: another way out of the block runs it again. At the end of the
 // block, one that was never run is still checked.
-func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
+//
+// What they change is forgotten after them when the code goes on there: at the end of the scope, or with
+// `isJoined`.
+func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined = false)
 {
     var i = body.defers.count
     if i == count
@@ -973,7 +987,7 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     let jumpStart    = body.jumpStart
     let wasDeferring = body.isDeferring
     let errorStart   = body.errorStart
-    let facts        = saveFacts(body)
+    var facts        = saveFacts(body)
     let position     = body.builder.position
     body.isDeferring = true
     body.jumpStart   = body.jumps.count
@@ -1003,23 +1017,39 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
         }
 
         // What was proven around the statement is not known in it.
-        forgetProofs(body)
+        forgetProofs(body, null)
         if item.expansion != body.expansion
         {
             enterExpansion(body, item.expansion)
             body.subjects.clear()
         }
 
+        let isMixin = item.expansion != 0 and body.expansions[item.expansion].isMixin
+        var names: Array!{NameId}
+        if isMixin
+        {
+            swapParamNames(body, ref names)
+        }
+
         openView(body, item.localCount, item.view)
         body.scopeStart = locals
         body.parent     = item.parent
         body.defers.resize(i)
+        if isEnd or isJoined
+        {
+            removeDeferred(body, ref facts, item.body)
+        }
 
         // One that does not run is only checked.
         let mark    = body.builder.mark()
         let wasDead = body.builder.isDead
         body.builder.isDead = wasDead or isLeftOut
         lowerStatement(body, item.body)
+        if isMixin
+        {
+            swapParamNames(body, ref names)
+        }
+
         body.builder.isDead = body.builder.isDead or wasDead
         if isLeftOut and not wasDead
         {
@@ -1038,22 +1068,24 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false)
     body.errorStart       = errorStart
     body.builder.position = position
     restoreFacts(body, ref facts)
-    forgetDeferred(body, kept.toSlice())
 }
 
-// Forgets what the statements that ran at the end of a scope can change.
-private func forgetDeferred(body: *Body, items: [..] const Deferred)
+// Removes from `facts` what a statement that runs at the end of a scope can change, from the place it is
+// written at.
+private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
 {
-    for ref item in items where item.kind == .Statement
+    for i in reversed(facts.count)
     {
-        if item.expansion == body.expansion
+        let path = facts[i]
+        if body.paths[path - 1].name == AssignedName
         {
-            forgetChanged(body, item.body)
+            continue
         }
-        else
+
+        let place = placeOf(body, path)
+        if changesPlace(body, node, ref place)
         {
-            // Its names are not those of this code.
-            forgetProofs(body)
+            facts.removeAt(i)
         }
     }
 }
@@ -1073,6 +1105,9 @@ private func lowerScope(body: *Body, node: NodeId)
     let inner = tree.child(node, Slot.ScopeStmt.Body)
     lowerStatement(body, inner)
     body.jumps.removeBack()
+
+    // As in `swc`, what the block proves is not known after it.
+    forgetProofs(body, ref facts)
     if body.builder.isReached(after)
     {
         restoreFacts(body, ref facts)
@@ -1097,6 +1132,18 @@ private func lowerWith(body: *Body, node: NodeId)
         local.isUsed  = true
         subject       = local.value
         subject.local = 0
+        if subject.kind == .Data and body.isAggregate(subject.type)
+        {
+            // The block can still set the fields of the value.
+            let place = body.addStorage(subject.type)
+            body.store(place, subject)
+            subject           = place
+            subject.flags     = .Mutable
+            local.value       = place
+            local.value.flags = .Let
+        }
+
+        subject.flags |= subject.kind == .Place ? .Mutable : .Zero
         subject.path  = addPath(body, 0, cast(u32, body.locals.count))
     }
 
@@ -1117,7 +1164,7 @@ private func lowerWith(body: *Body, node: NodeId)
         let isAddress = subject.isValue() and TypeTable.isAddress(body.kindOf(subject.type))
         if subject.isValue() and
            not isAddress and
-           (subject.kind != .Place or subject.flags & .Temporary)
+           (subject.kind != .Place and (subject.kind != .Data or not (subject.flags & .Let)) or subject.flags & .Temporary)
         {
             subject = body.reject(.SemaErrWithNeedsAPlace, what)
         }

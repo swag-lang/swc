@@ -145,9 +145,59 @@ private func checkOwner(program: *Program, number: u32)
     }
 }
 
+// Tells that an attribute is one of the runtime when the namespace before its name uses those of `Swag`, as in
+// `Library.EnumFlags`. Returns whether it is.
+func adoptUse(program: *Program, index: u32)->bool
+{
+    let use  = program.attributeUses[index]
+    let tree = program.treeOf(use.unit)
+    if use.known != 0 or tree.kindOf(use.name) != .MemberAccessExpr
+    {
+        return use.known != 0
+    }
+
+    let last = tree.child(use.name, Slot.MemberAccessExpr.Name)
+    let text = program.tokenText(use.unit, tree.node(last).token)
+    let name = program.names.intern(text)
+    var known: maybe *const KnownAttribute = null
+    for ref attribute in KnownAttributes where attribute.name == text and attribute.targets & use.target != .Zero
+    {
+        known = attribute
+    }
+
+    if known == null
+    {
+        return false
+    }
+
+    var body  = Body.forConstants(program, use.unit, use.place)
+    let scoped = evaluateQuietly(ref body, tree.child(use.name, Slot.MemberAccessExpr.Left))
+    if scoped.kind != .Scope or program.find(scoped.first, name) != 0
+    {
+        return false
+    }
+
+    for i in program.usings.count
+    {
+        if program.usings[i].place == scoped.first and program.usings[i].from == runtimeScope(program)
+        {
+            program.attributeUses[index].known = name
+            if known.effect != .None and text != "EnumFlags"
+            {
+                program.report(use.unit, .SemaErrNotSupported, use.item, {"what", "this attribute through another namespace"})
+            }
+
+            return true
+        }
+    }
+
+    return false
+}
+
 // Finds the declaration of an attribute and the values of its parameters, or reports why there is none.
 private func resolveUse(program: *Program, index: u32)
 {
+    discard adoptUse(program, index)
     let use = program.attributeUses[index]
     if use.state != .Waiting
     {

@@ -436,8 +436,10 @@ impl Slice
         .resolveWhole(neighbor, true, first + start.half * width)
 
         // Questions about the macroblock as a whole go to the one beside its first row.
-        let summary = ref dec.composedLeft
-        deref summary              = deref neighbor.info
+        // The neighbor was resolved again, to a macroblock that is in the picture and in this slice.
+        let resolved = neighbor
+        let summary  = ref dec.composedLeft
+        deref summary              = deref unwrap resolved.info
         summary.composed           = true
         summary.cbpLuma            = 0
         summary.composedTransforms = 0

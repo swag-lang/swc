@@ -230,10 +230,7 @@ func buildCaseDefaults(body: *Body, index: u32)
     for i in layout.firstField until layout.firstField + layout.fieldCount
     {
         let field  = deref ref program.types.fields[i]
-        let kind   = program.types.kindOf(field.type)
-        let isOpen = kind == .Array or
-                     (kind == .Struct or kind == .Record) and
-                     program.types.structOf(field.type).defaultValue != NoValue
+        let isOpen = program.types.kindOf(field.type) == .Array or holdsDefaults(body, field.type)
         if field.type == Native.Invalid or field.init == 0 and not isOpen
         {
             continue

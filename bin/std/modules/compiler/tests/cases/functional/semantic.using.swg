@@ -169,3 +169,12 @@
            #main { Swag.print(A) }"""
     expectOutput(source, "5")
 }
+
+// Each field declared after `using` lends its names.
+#test
+{
+    expectMessages("struct S { p: s32 }\nstruct U { using base: S, n: s32 }\n#main {}",
+                   "2:27 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found 's32'; [help] use a struct member, or a pointer to a struct")
+    expectMessages("struct U { using base: *s32 }\n#main {}",
+                   "1:18 sema_err_using_member_type: 'using' needs a struct value or pointer-to-struct, found '*s32'; [help] use a struct member, or a pointer to a struct")
+}

@@ -22,6 +22,7 @@ struct LoweringOptions
     public safety:    SafetyOptions           // Mistakes the code detects
     public system:    Swag.TargetOs = #os     // Value of `#os`
     public hasTests:  bool = true             // Check the `#test` functions; they are left out without it
+    public needsStart: bool                   // Without `#test` nor `#main`, leave out `#init` and `#drop`
     public modules:   [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
     public isDevmode: bool                    // The allocator of the program looks for its mistakes
     public isRuntime: bool                    // The sources are those of the runtime, which declare all that others find in it
@@ -51,7 +52,7 @@ enum EntryKind: u8
     Test     // `#test`
     Main     // `#main`
     Run      // `#run`, before the program starts
-    Init     // `#init`, when the program starts
+    Init     // `#init`, when the program starts, then `#premain`
     Drop     // `#drop`, when the program ends
     Need     // `#init` of a module that another one needs, before any `#run`
 }
@@ -69,6 +70,9 @@ struct LoweredProgram
     public module:     IrModule     // Code and data, only usable without errors
     public entries:    Array!{LoweredEntry}     // Functions that run without being called by name
     public errorCount: u32          // Number of errors added to the sources
+
+    // Errors that were not reported because something not supported yet was left out, which can be their only reason.
+    public withheldNames, withheldOthers: u32
 }
 
 // Names the functions the host provides for what the IR has no operation for.
@@ -260,6 +264,17 @@ namespace Swag
 }
 """
 
+// Returns whether something starts a program: a `#test` or its `#main`.
+private func hasStart(entries: [..] const LoweredEntry)->bool
+{
+    for entry in entries where entry.kind == .Test or entry.kind == .Main
+    {
+        return true
+    }
+
+    return false
+}
+
 // Checks parsed sources together and writes their code.
 //
 // The messages are added to the syntax units, which must have no error yet. Nothing is kept: every
@@ -331,10 +346,16 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-        case .Normal, .Host, .Foreign, .Drop, .Equal, .Preset, .View,
+        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
              .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
+    }
+
+    // Those of every module come after all their `#init`, and before the rest.
+    for ref info in program.functions where info.kind == .PreMain
+    {
+        result.entries.add(LoweredEntry{.Init, info.target})
     }
 
     // What starts first ends last, and the variables of the program after it.
@@ -348,9 +369,31 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
         result.entries.add(LoweredEntry{.Drop, info.target})
     }
 
+    if options.needsStart and not hasStart(result.entries.toSlice())
+    {
+        // Nothing starts or ends in a module without test: only what runs at compile time does.
+        let entries = #move result.entries
+        for entry in entries where entry.kind == .Run
+        {
+            result.entries.add(entry)
+        }
+    }
+
     for ref source in sources
     {
         result.errorCount += source.syntax.diagnostics.errorCount
+    }
+
+    for _, id in program.withheld
+    {
+        if id == .SemaErrUnknownSymbol
+        {
+            result.withheldNames += 1
+        }
+        else
+        {
+            result.withheldOthers += 1
+        }
     }
 
     result.module = #move program.module

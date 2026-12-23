@@ -46,28 +46,37 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
             let list = tree.child(child, Slot.CompilerGlobal.What)
             traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
         }
-        else if mode == cast(u32, cast(u8, GlobalMode.Using))
-        {
-            program.waitingUsings.add({unit, parent, tree.child(child, Slot.CompilerGlobal.What)})
-        }
         else if mode == cast(u32, cast(u8, GlobalMode.If))
         {
             isConditional = true
         }
     }
 
-    for child in tree.childList(root, Slot.File.Usings)
-    {
-        program.waitingUsings.add({unit, parent, child})
-    }
-
+    // Its `using` declarations can name what only exists when the conditions are true.
     if isConditional
     {
         program.postponed.add({unit, parent, root, 0, traits})
         return
     }
 
+    collectUsings(program, unit, parent, root, traits)
     collectAll(program, unit, parent, tree.childList(root, Slot.File.Children), 0, traits)
+}
+
+// Adds the `using` declarations at the start of a source.
+private func collectUsings(program: *Program, unit: u32, parent: SymbolId, root: NodeId, traits: Traits)
+{
+    let tree = program.treeOf(unit)
+    let mode = cast(u32, cast(u8, GlobalMode.Using))
+    for child in tree.childList(root, Slot.File.Globals) where tree.child(child, Slot.CompilerGlobal.Mode) == mode
+    {
+        program.waitingUsings.add({unit, parent, tree.child(child, Slot.CompilerGlobal.What), traits.isPrivate})
+    }
+
+    for child in tree.childList(root, Slot.File.Usings)
+    {
+        program.waitingUsings.add({unit, parent, child, traits.isPrivate})
+    }
 }
 
 // Resolves every collected declaration, so that each one is checked even when nothing uses it.
@@ -175,7 +184,11 @@ func flushPostponed(program: *Program)
 private func applyPostponed(program: *Program, index: u64)
 {
     let item = program.postponed[index]
-    if item.state == .Waiting
+    if item.state == .Waiting and isCondition(program, item)
+    {
+        discard applyCondition(program, index)
+    }
+    else if item.state == .Waiting
     {
         program.postponed[index].state = .Running
         applyStatement(program, item)
@@ -183,32 +196,112 @@ private func applyPostponed(program: *Program, index: u64)
     }
 }
 
-// Declares what a condition tells a struct to hold, and returns whether some of it cannot be known yet.
+// Tells what the conditions of a type say about the copy of its values.
+enum CopyVerdict
+{
+    Told       // Its declarations are all known
+    Allows     // It can be copied, if what is still being decided holds
+    Denies     // It cannot be copied, but its declarations are not all known
+}
+
+// Applies a condition, and tells whether its outcome allows the copy of the type around.
+//
+// The outcome can depend on the condition itself, as for a list whose elements hold lists of the same type: it
+// is copyable when nothing else prevents it. What was found with such a guess, for another condition than
+// the outermost one, is not kept.
+private func applyCondition(program: *Program, index: u64)->CopyVerdict
+{
+    let item = program.postponed[index]
+    if item.state == .Done
+    {
+        return .Told
+    }
+
+    if item.state == .Running
+    {
+        for place, i in program.conditions where place == item.parent
+        {
+            program.assumed = Math.min(program.assumed, i)
+            break
+        }
+
+        return .Allows
+    }
+
+    let outer   = enterDeclaration(program, item.parent)
+    let assumed = program.assumed
+    let isBusy  = program.infos.isBusy
+    let place   = program.conditions.count
+    defer leaveDeclaration(program, outer)
+    program.assumed      = Swag.U64.Max
+    program.infos.isBusy = false
+    program.postponed[index].state = .Running
+    program.conditions.add(item.parent)
+    let branch = chooseBranch(program, item)
+    program.conditions.removeBack()
+    program.infos.isBusy = isBusy
+    if program.assumed < place
+    {
+        program.postponed[index].state = .Waiting
+        program.assumed = Math.min(program.assumed, assumed)
+        return declaresCopy(program, item.unit, branch) ? .Allows : .Denies
+    }
+
+    program.assumed = assumed
+    program.postponed[index].state = .Done
+    if branch != 0
+    {
+        collect(program, item.unit, item.parent, branch, item.before, item.traits)
+    }
+
+    return .Told
+}
+
+// Returns whether the declarations that a condition selects hold the function that copies a value.
+private func declaresCopy(program: *Program, unit: u32, branch: NodeId)->bool
+{
+    let tree = program.treeOf(unit)
+    var nodes: Array!{u32}
+    nodes.add(branch)
+    while not nodes.isEmpty()
+    {
+        let node = nodes.popBack()
+        if tree.kindOf(node) == .FunctionDecl
+        {
+            if program.tokenText(unit, tree.child(node, Slot.FunctionDecl.Name)) == "opPostCopy"
+            {
+                return true
+            }
+        }
+        else if node != 0
+        {
+            tree.children(node, ref nodes)
+        }
+    }
+
+    return false
+}
+
+// Declares what a condition tells a struct to hold, and tells what cannot be known yet.
 //
 // A condition can ask whether the struct that holds this one can be copied, before its fields are all known.
-func applyConditions(program: *Program, owner: SymbolId)->bool
+func applyConditions(program: *Program, owner: SymbolId)->CopyVerdict
 {
-    var isOpen = false
+    var result = CopyVerdict.Told
     var i      = 0_u64
     while i < program.postponed.count
     {
         let item = program.postponed[i]
         if item.parent == owner and item.state != .Done and isCondition(program, item)
         {
-            if item.state == .Running or program.openStructs != 0
-            {
-                isOpen = true
-            }
-            else
-            {
-                applyPostponed(program, i)
-            }
+            let told = program.openStructs != 0 ? CopyVerdict.Allows : applyCondition(program, i)
+            result = told == .Told or result == .Allows ? result : told
         }
 
         i += 1
     }
 
-    return isOpen
+    return result
 }
 
 private func isCondition(program: *Program, item: Postponed)->bool
@@ -411,7 +504,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         program.postponed.add({unit, parent, node, before, traits})
 
     case .UsingDecl:
-        program.waitingUsings.add({unit, parent, node})
+        program.waitingUsings.add({unit, parent, node, traits.isPrivate})
 
     case .InterfaceDecl:
         collectInterface(program, item, before, traits)
@@ -767,6 +860,9 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
     case .CompilerFuncInit:
         kind = .Init
 
+    case .CompilerFuncPreMain:
+        kind = .PreMain
+
     case .CompilerFuncDrop:
         kind = .Drop
 
@@ -853,13 +949,24 @@ private func applyStatement(program: *Program, item: Postponed)
     if tree.kindOf(item.node) == .CompilerDiagnostic
     {
         checkCompilerDiagnostic(ref body, item.node)
-        return
     }
+    else
+    {
+        collect(program, item.unit, item.parent, item.node, item.before, item.traits)
+    }
+}
 
+// Returns what a top-level `#static if` or `#static switch` selects, or zero.
+private func chooseBranch(program: *Program, item: Postponed)->NodeId
+{
+    let tree = program.treeOf(item.unit)
+    var body = Body.forConstants(program, item.unit, item.parent)
+    body.checks   = item.traits.attributes.checks
+    body.warnings = item.traits.attributes.warnings
     if tree.kindOf(item.node) == .File
     {
         applyFile(ref body, item)
-        return
+        return 0
     }
 
     var branch = item.node
@@ -875,10 +982,7 @@ private func applyStatement(program: *Program, item: Postponed)
         branch = tree.child(branch, chosen ? Slot.CompilerIf.Then : Slot.CompilerIf.Else)
     }
 
-    if branch != 0
-    {
-        collect(program, item.unit, item.parent, branch, item.before, item.traits)
-    }
+    return branch
 }
 
 // Collects the declarations of a source that starts with conditions, when they are all true.
@@ -896,6 +1000,7 @@ private func applyFile(body: *Body, item: Postponed)
         }
     }
 
+    collectUsings(body.program, item.unit, item.parent, item.node, item.traits)
     let children = tree.childList(item.node, Slot.File.Children)
     collectAll(body.program, item.unit, item.parent, children, 0, item.traits)
 }
@@ -1241,10 +1346,17 @@ private func layoutStruct(program: *Program, index: u32)
 
     if kind != .StructDecl and tag == Native.Invalid
     {
-        // Nothing tells which field it holds, so none can end with it.
+        // One field can end with it. Nothing tells which of several to end.
+        var owners: u32
         for ref field in fields where field.type != Native.Invalid and lifetimeOf(program, field.type) != .Zero
         {
-            program.reportToken(symbol.unit, .SemaErrNotSupported, field.token, {"what", "a union whose fields have a lifetime"})
+            owners += 1
+            if owners == 1
+            {
+                continue
+            }
+
+            program.reportToken(symbol.unit, .SemaErrNotSupported, field.token, {"what", "a union with several fields that have a lifetime"})
             program.types.structs[index].state = .Failed
             return
         }
@@ -1295,6 +1407,15 @@ private func sharedField(body: *Body, fields: *const Array!{Field}, node: NodeId
 
     discard body.reject(.SemaErrUnknownSymbol, node, {"sym", body.program.names.get(name)})
     return 0
+}
+
+// Returns whether `using` can lend the names of a field: those of a struct, or of the one a pointer leads to.
+private func lendsFields(program: *Program, type: TypeId)->bool
+{
+    let record = program.types.get(program.types.plainOf(type))
+    let isLink = record.kind == .Pointer or record.kind == .BlockPointer
+    let kind   = isLink ? program.types.kindOf(program.types.plainOf(record.element)) : record.kind
+    return kind == .Struct or kind == .Record
 }
 
 private func collectFields(body: *Body, children: [..] const u32, fields: *Array!{Field}, model: Field)
@@ -1357,6 +1478,13 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             }
 
             completeType(program, field.type)
+            if field.isUsing and field.type != Native.Invalid and not lendsFields(program, field.type)
+            {
+                let token = isSingle ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
+                program.reportToken(body.unit, .SemaErrUsingMemberType, token, {"type", program.typeName(field.type)})
+                field.isUsing = false
+            }
+
             field.isLate = field.isLate and acceptsLate(body, field.type, typeNode, field.init)
             if isSingle
             {
@@ -1441,7 +1569,7 @@ private func buildDefault(body: *Body, index: u32)
     {
         let field         = deref ref program.types.fields[i]
         let kind          = program.types.kindOf(field.type)
-        let hasOwnDefault = kind == .Struct and program.types.structOf(field.type).defaultValue != NoValue
+        let hasOwnDefault = (kind == .Struct or kind == .Record) and holdsDefaults(body, field.type)
         isZero = isZero and field.init == 0 and not hasOwnDefault and kind != .Array
     }
 
@@ -1503,6 +1631,42 @@ func defaultOf(body: *Body, type: TypeId, token: TokenId)->Operand
     return body.loadData(type, offset)
 }
 
+// Returns where the module data holds the default value of a struct, or `NoValue` when it is all zeros.
+//
+// Nothing declares an unnamed struct, so its default value is made when one is first needed.
+func defaultOf(body: *Body, type: TypeId)->u32
+{
+    let program = body.program
+    let layout  = deref program.types.structOf(type)
+    if layout.defaultValue != NoValue or program.types.kindOf(type) != .Record
+    {
+        return layout.defaultValue
+    }
+
+    var isZero = true
+    for i in layout.fieldCount
+    {
+        isZero = isZero and not holdsDefaults(body, program.types.fields[layout.firstField + i].type)
+    }
+
+    if isZero
+    {
+        return NoValue
+    }
+
+    let record = deref program.types.get(type)
+    let offset = program.addData(record.size, record.align)
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        writeDefault(body, field.type, offset + field.offset, NoToken)
+    }
+
+    let result = offset < NoValue ? cast(u32, offset) : NoValue
+    program.types.structs[program.types.structIndex(type)].defaultValue = result
+    return result
+}
+
 // Writes the default value of a type in zeroed module data.
 //
 // `token` is the declaration to report when the type has none, or `NoToken` to accept zeros.
@@ -1517,7 +1681,7 @@ func writeDefault(body: *Body, type: TypeId, offset: u64, token: TokenId)
 
     if record.kind == .Struct or record.kind == .Record
     {
-        let source = program.types.structOf(type).defaultValue
+        let source = defaultOf(body, type)
         if source != NoValue
         {
             program.copyData(offset, source, record.size)
@@ -1554,16 +1718,16 @@ func requireDefault(body: *Body, type: TypeId, token: TokenId)->bool
 
 private func resolveEnum(program: *Program, index: u32)
 {
-    let layout = deref ref program.types.enums[index]
-    if layout.state == .Done or layout.state == .Failed
+    let first = deref ref program.types.enums[index]
+    if first.state == .Done or first.state == .Failed
     {
         return
     }
 
-    let symbol = deref ref program.symbols[layout.symbol]
-    if layout.state == .Running
+    let symbol = deref ref program.symbols[first.symbol]
+    if first.state == .Running
     {
-        reportCycle(program, layout.symbol)
+        reportCycle(program, first.symbol)
         program.types.enums[index].state = .Failed
         return
     }
@@ -1571,6 +1735,17 @@ private func resolveEnum(program: *Program, index: u32)
     program.types.enums[index].state = .Running
     let outer = enterDeclaration(program, symbol.parent)
     defer leaveDeclaration(program, outer)
+    var use    = symbol.attributes.uses
+    var isFlags = first.isFlags
+    while use != 0
+    {
+        let item = program.attributeUses[use - 1]
+        isFlags = isFlags or item.known == 0 and adoptUse(program, use - 1) and program.names.get(program.attributeUses[use - 1].known) == "EnumFlags"
+        use     = item.previous
+    }
+
+    program.types.enums[index].isFlags = isFlags
+    let layout = deref ref program.types.enums[index]
     let tree       = program.treeOf(symbol.unit)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)
@@ -1588,14 +1763,12 @@ private func resolveEnum(program: *Program, index: u32)
         else if not TypeTable.isInteger(kind) and
                 not TypeTable.isFloat(kind) and
                 kind != .Bool and
-                kind != .Rune
+                kind != .Rune and
+                kind != .String and
+                kind != .Array and
+                kind != .Slice
         {
-            let isString = kind == .String
-            program.report(symbol.unit,
-                           isString ? .SemaErrNotSupported : .SemaErrInvalidEnumType,
-                           typeNode,
-                           {"type", program.typeName(underlying)},
-                           {"what", "an enum of strings"})
+            program.report(symbol.unit, .SemaErrInvalidEnumType, typeNode, {"type", program.typeName(underlying)})
             isRefused  = true
             underlying = Native.S32
         }
@@ -1651,7 +1824,21 @@ private func resolveEnum(program: *Program, index: u32)
             next = requireKnown(ref body, convert(ref body, value, underlying, init, {role: .Initial}), init)
         }
 
-        var member = EnumMember{token: tree.node(item).token, bits: next.bits, uses: given.uses}
+        else if not isRefused and not TypeTable.isInteger(program.types.kindOf(underlying))
+        {
+            program.report(symbol.unit,
+                           .SemaErrMissingEnumValue,
+                           item,
+                           {"tok", program.names.get(body.nameOf(item))},
+                           {"type", program.typeName(underlying)})
+        }
+
+        var member = EnumMember{
+            token: tree.node(item).token,
+            bits: next.bits,
+            count: next.count,
+            uses: given.uses,
+            isData: next.kind == .Data}
         member.name = body.nameOf(item)
         for i in program.types.enums[index].firstMember until cast(u32, program.types.members.count)
         {
@@ -1997,9 +2184,16 @@ private func describeHost(program: *Program, index: u32)
     program.module.hosts[info.target] = #move host
 }
 
+// Returns whether a function was made by giving values to the parameters of a generic one.
+func isInstance(program: *Program, function: u32)->bool
+{
+    let number = program.function(function).bindings
+    return number != 0 and program.instances[number - 1].function == function
+}
+
 // Returns whether a function writes its result at an address given by the caller.
 func returnsInMemory(program: *const Program, type: TypeId)->bool
 {
-    let kind = program.types.kindOf(type)
+    let kind = program.types.storageKind(type)
     return TypeTable.isAggregate(kind) or TypeTable.isPair(kind)
 }

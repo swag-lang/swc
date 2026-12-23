@@ -395,3 +395,17 @@
            }"""
     expectOutput(source, "152 0 23 16 576 24")
 }
+
+// A function without a receiver keeps the order of its arguments when it is called on a value.
+#test
+{
+    let source =
+        """struct S { n: u64 }
+           impl S
+           {
+               func join(a, b, c: u64)->u64 => a * 100 + b * 10 + c
+               mtd both()->u64 => .join(1, 2, 3) + .n
+           }
+           #main { var s = S{1000}; Swag.print(s.both(), " ", s.join(4, 5, 6)) }"""
+    expectOutput(source, "1123 456")
+}

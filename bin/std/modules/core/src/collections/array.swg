@@ -354,10 +354,10 @@ impl Array
 
     // Ensures the capacity can hold at least `newCount` elements, at least doubling it when it grows.
     //
-    // The element count is unchanged. See also [[reserve]]. Internal: the codecs of this module
-    // fill an array they grow themselves.
+    // The element count is unchanged. A caller that adds a known number of elements several times over
+    // keeps the amortized cost of [[Array.add]] this way. See also [[reserve]].
     #[Swag.Inline]
-    internal mtd grow(newCount: u64)
+    mtd grow(newCount: u64)
     {
         if newCount <= .capacity
         {

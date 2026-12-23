@@ -87,18 +87,34 @@ private func checkEntryPoints(program: *Program)
 // Writes the code of a function that something needs before the others.
 func writeFunction(program: *Program, index: u32)
 {
-    if program.function(index).kind == .View
+    let isView = program.function(index).kind == .View
+    if not isView
     {
-        lowerView(program, index)
+        lowerFunction(program, index)
+    }
+
+    if not isView and program.texts != index + 1 or program.function(index).version == versionOf(program)
+    {
         return
     }
 
-    lowerFunction(program, index)
-    if program.texts == index + 1
+    if isView
+    {
+        lowerView(program, index)
+    }
+    else
     {
         lowerTexts(program, index)
     }
+
+    program.function(index).version = versionOf(program)
 }
+
+// Returns a number that changes when a type is described or when a name is declared, and is never zero.
+private func versionOf(program: *const Program)->u64 => (program.infos.order.count << 32) | program.symbols.count
+
+// Returns whether a function looks for a type in all those that are described. It only compares their addresses.
+func looksForTypes(program: *Program, index: u32)->bool => program.function(index).kind == .View or program.texts == index + 1
 
 // Checks the body of a function and writes its code, once.
 func lowerFunction(program: *Program, index: u32)

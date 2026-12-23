@@ -131,3 +131,17 @@
 4:18 sema_note_operand_has_type: operand has type '*const s32'"""
     expectMessages(source, expected)
 }
+
+// An address without a type can be the one of a slice.
+#test
+{
+    let source =
+        """#[Swag.NoInline]
+           func sizeOf(address: maybe *const void)->u64
+           {
+               let view = cast(maybe [..] const u8, address)
+               return view == null ? 99 : view.count
+           }
+           #main { let a = [1_u8, 2, 3]; let s: [..] const u8 = a; Swag.print(sizeOf(ref s)) }"""
+    expectOutput(source, "3")
+}

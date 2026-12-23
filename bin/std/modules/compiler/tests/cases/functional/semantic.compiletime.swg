@@ -389,3 +389,16 @@
            #main { Swag.print(Order, " ", Missing, " ", #gettag("Swag.None", bool, false)) }"""
     expectOutput(source, "little 42 false")
 }
+
+// The compiler tells its version, and `#include` gives the bytes of a file.
+#test
+{
+    let source =
+        """const Version = #swcversion + #swcrevision + #swcbuildnum
+           #assert(Version > 0)
+           const Missing = #include("no/such/file")
+           #main { discard Missing.count }"""
+    let expected =
+        """3:26 sema_err_compiler_error: compile-time error: cannot read file 'no/such/file'"""
+    expectMessages(source, expected)
+}

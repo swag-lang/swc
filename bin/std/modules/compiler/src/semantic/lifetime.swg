@@ -53,12 +53,12 @@ func lifetimeOf(program: *Program, type: TypeId)->LifetimeFlags
 
     if record.kind == .Struct
     {
-        let isOpen = applyConditions(program, layout.symbol)
-        program.openLifetimes += isOpen ? 1 : 0
+        let verdict = applyConditions(program, layout.symbol)
+        program.openLifetimes += verdict != .Told ? 1 : 0
         result |= hookOf(program, type, .Drop) != 0 ? .Drop : .Zero
         result |= hookOf(program, type, .PostCopy) != 0 ? .PostCopy : .Zero
         result |= hookOf(program, type, .PostMove) != 0 ? .PostMove : .Zero
-        if isOpen and result & (LifetimeFlags.Drop | .PostCopy) == .Drop
+        if verdict == .Allows and result & (LifetimeFlags.Drop | .PostCopy) == .Drop
         {
             // What is still unknown says how it is copied, unless something else forbids it.
             result |= program.symbols[layout.symbol].attributes.flags & .NoCopy ? .Unique : .PostCopy
@@ -75,6 +75,19 @@ func lifetimeOf(program: *Program, type: TypeId)->LifetimeFlags
     }
 
     return result
+}
+
+// Returns whether the lifetime of the values of a type is known, and not only assumed.
+func hasLifetime(program: *const Program, type: TypeId)->bool
+{
+    var item = type
+    while program.types.kindOf(item) == .Array
+    {
+        item = program.types.get(item).element
+    }
+
+    let kind = program.types.kindOf(item)
+    return kind != .Struct and kind != .Record or program.lifetimes.contains(item)
 }
 
 // Returns the name of the function a struct declares for a part of the lifetime of its values.

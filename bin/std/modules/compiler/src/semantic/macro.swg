@@ -58,6 +58,7 @@ struct Expansion
     hasLeft:      bool            // A `return` was met
     exit:         u32             // Block after the code
     result:       Operand         // Where `return` writes the value
+    firstParam:   u64             // Index of its first parameter among the names
     defers:       u64             // Number of `defer` statements active outside
     facts:        Array!{u32}     // What is known at every `return`
 }
@@ -277,7 +278,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     if binders.count > params.count
     {
         let count = Format.toString("%", params.count)
-        program.reportToken(body.expansions[code.site.expansion].unit, .SemaErrTooManyAliases, binders[params.count], {"count", count}, {"value", Format.toString("%", binders.count)})
+        program.reportName(body.expansions[code.site.expansion].unit, .SemaErrTooManyAliases, binders[params.count], code.node, {"count", count}, {"value", Format.toString("%", binders.count)})
         return Operand.error()
     }
 
@@ -520,6 +521,7 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
         target: target,
         site: site,
         isMixin: isMixin,
+        firstParam: body.locals.count,
         defers: body.defers.count}
     body.expansions.add(added)
 
@@ -658,9 +660,9 @@ private func evaluateResult(body: *Body, info: FunctionInfo, node: NodeId, desti
     let previous = openEnum(body, isInferred ? 0 : info.returnType)
     var value    = evaluateGiven(body, node, isInferred ? 0 : info.returnType)
     body.bareEnum = previous
-    value = isInferred
-            ? settle(body, value, node)
-            : convert(body, value, info.returnType, node, {role: .Return, callee: program.symbols[info.symbol].name})
+    value         = isInferred
+                    ? settle(body, value, node)
+                    : convert(body, value, info.returnType, node, {role: .Return, callee: program.symbols[info.symbol].name})
     if value.isError() or not value.isValue()
     {
         return value
@@ -852,6 +854,22 @@ func leaveExpansion(body: *Body, node, valueNode: NodeId)
     body.builder.isDead = true
 }
 
+// Returns the generic parameter of the mixin being expanded that has a name, or zero.
+//
+// The other names of a mixin are first those of its caller.
+func genericOfMixin(body: *Body, name: NameId)->SymbolId
+{
+    if body.expansion == 0 or not body.expansions[body.expansion].isMixin
+    {
+        return 0
+    }
+
+    let program = body.program
+    let place   = program.function(body.expansions[body.expansion].function).container
+    let symbol  = ref program.symbols[place]
+    return symbol.kind == .Block and symbol.index != 0 ? findVisible(program, body.unit, place, name) : 0_u32
+}
+
 // Evaluates a name that the code of an expansion does not find around its declaration.
 //
 // A macro then looks around the call, and a mixin around its own declaration.
@@ -898,6 +916,27 @@ func evaluateOutside(body: *Body, node: NodeId)->Operand
     body.view   = view
     body.views.resize(views)
     return result
+}
+
+// Gives the parameters of the mixin being expanded the names that `names` holds, and keeps theirs in it.
+//
+// They only have one while its code is lowered, which a `defer` statement does again later.
+func swapParamNames(body: *Body, names: *Array!{NameId})
+{
+    let known = ref body.expansions[body.expansion]
+    let info  = body.program.function(known.function)
+    for i in info.paramCount
+    {
+        if names.count == i
+        {
+            names.add(body.program.params[info.firstParam + i].name)
+        }
+
+        let local = ref body.locals[known.firstParam + i]
+        let kept  = local.name
+        local.name = names[i]
+        names[i]   = kept
+    }
 }
 
 // Returns the macros and the mixins that a node calls by name, one after the other from `start`.

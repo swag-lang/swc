@@ -65,3 +65,35 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let unguarded = work.run("run -mf m -bc devmode")
     Swag.require(Utf8.contains(cast([..] const u8, unguarded), "run ok: jit\n"), unguarded.toString())
 }
+
+// Every source of a module sees the names that a `using` at the top of one of them lends.
+//
+// A source can hold an `impl` that uses the private methods of the type. The rest of the module cannot.
+#test
+{
+    const Project = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+    var work: DriverWorkspace
+    work.add("w/modules/one/module.swg", Project)
+    work.add("w/modules/one/src/a.swg", "using Lib\nstruct S { n: s32 }\nprivate impl S { mtd one()->s32 => .n + value() }\n")
+    work.add("w/modules/one/src/b.swg", "impl S { mtd all()->s32 => .one() * 10 + value() }\nnamespace Lib { func value()->s32 => 4 }\n")
+    work.add("w/modules/one/src/c.txt", "abc")
+    work.add("w/modules/one/src/d.swg", "#main { var s = S{1}; const C = #include(\"c.txt\"); Swag.print(s.all(), C.count, C[2], \"\\n\") }\n")
+    let actual = work.run("run -w w -m one")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "54399\nrun ok: jit\n"), actual.toString())
+
+    work.add("w/modules/one/src/d.swg", "#main { var s = S{1}; Swag.print(s.one()) }\n")
+    let refused = work.run("run -w w -m one")
+    Swag.require(Utf8.contains(cast([..] const u8, refused), "error[sema_err_method_private]: method 'one' is private to 'S'"), refused.toString())
+}
+
+// A source whose `#global if` is false lends nothing, whatever its `using` names.
+#test
+{
+    const Project = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
+    var work: DriverWorkspace
+    work.add("w/modules/one/module.swg", Project)
+    work.add("w/modules/one/src/a.swg", "#global if false\nusing Missing\nfunc a() { nothing() }\n")
+    work.add("w/modules/one/src/b.swg", "#main { Swag.print(\"right\\n\") }\n")
+    let actual = work.run("run -w w -m one")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
+}

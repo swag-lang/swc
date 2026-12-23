@@ -207,6 +207,7 @@ enum DiagnosticId: u16
     SemaErrAssignToLet
     SemaErrAssignToTemporary
     SemaErrFieldPrivate
+    SemaErrMethodPrivate
     SemaErrFieldInternal
     SemaErrUnknownPublicMember
     SemaErrUsingModuleNamespace
@@ -304,6 +305,7 @@ enum DiagnosticId: u16
     SemaErrAttributeUsage
     SemaErrInvalidOffsetof
     SemaErrUsingNotScope
+    SemaErrUsingMemberType
     SemaErrCatchAsNamesVariable
     SemaErrCatchFallbackWithoutResult
     SemaErrCatchHandlerNeedsExit
@@ -432,6 +434,7 @@ enum DiagnosticId: u16
     SemaNoteAttributeDeclaredUsage
     SemaErrStaticSwitchCaseDuplicate
     SemaErrStaticSwitchMultipleDefault
+    SemaErrMissingEnumValue
 }
 
 // Holds the English text of one message.
@@ -711,6 +714,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrFieldInternal,                        "sema_err_field_internal",                           .Error,   "field '{sym}' of '{type}' is internal to the module that declares it; [help] use the public surface of '{type}', or declare the field 'public'"},
     {.SemaErrUsingModuleNamespace,                 "sema_err_using_module_namespace",                   .Error,   "'using' cannot import the current module namespace '{sym}'; [help] remove '{sym}' from this 'using' declaration because its declarations are already in scope"},
     {.SemaErrFieldPrivate,                         "sema_err_field_private",                            .Error,   "field '{sym}' is private to '{type}'; [help] reach it from an 'impl {type}' in the module that declares the type, or ask for a public accessor"},
+    {.SemaErrMethodPrivate,                        "sema_err_method_private",                           .Error,   "method '{sym}' is private to '{type}'; [help] call it from an 'impl {type}' in the module that declares the type, or declare the method 'internal'"},
     {.SemaErrTypeNotIndexable,                     "sema_err_type_not_indexable",                       .Error,   "type '{type}' is not indexable; [help] use an array or slice, or define 'opIndex' or 'opIndexPtr' for this type"},
     {.SemaErrIndexNotInt,                          "sema_err_index_not_int",                            .Error,   "index needs an integer, found '{type}'"},
     {.SemaErrIndexEnumMismatch,                    "sema_err_index_enum_mismatch",                      .Error,   "array needs an index of enum type '{requested-type}', found '{type}'"},
@@ -817,6 +821,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrAttributeUsage,                       "sema_err_attribute_usage",                          .Error,   "'{sym}' does not accept {what}; [help] move the attribute onto a declaration it accepts, or widen its 'Swag.AttrUsage'"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot be applied to '{sym}' because it is {a-sym-fam}, not a local variable, parameter, or struct field reference; [help] pass a variable or field name directly"},
     {.SemaErrInvalidOffsetof,                      "sema_err_invalid_offsetof",                         .Error,   "'#offsetof' cannot compute an offset for this expression; [help] pass a local variable, parameter, or struct field reference directly"},
+    {.SemaErrUsingMemberType, "sema_err_using_member_type", .Error, "'using' needs a struct value or pointer-to-struct, found '{type}'; [help] use a struct member, or a pointer to a struct"},
     {.SemaErrUsingNotScope,                        "sema_err_using_not_scope",                          .Error,   "'using' needs a namespace, struct, or enum, but '{sym}' is neither; [help] name a namespace, struct, or enum, or declare 'using' on a struct field"},
     {.SemaErrCatchAsNamesVariable,                 "sema_err_catch_as_names_variable",                  .Error,   "'as' gives the error a new name, but '{tok}' already names a variable; [help] write 'into {tok}' to retain the error in it, or choose another name"},
     {.SemaErrCatchFallbackWithoutResult,           "sema_err_catch_fallback_without_result",            .Error,   "the 'catch' operand has no result for 'orelse' to replace; [help] remove the 'orelse' value"},
@@ -961,5 +966,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
     {.SemaNoteAttributeDeclaredUsage,              "sema_note_attribute_declared_usage",                .Note,    "the attribute declares what it accepts here"},
-    {.SemaErrStaticSwitchCaseDuplicate, "sema_err_static_switch_case_duplicate", .Error, "duplicate static case value '{value}'; [help] remove the duplicate case value"},
-    {.SemaErrStaticSwitchMultipleDefault, "sema_err_static_switch_multiple_default", .Error, "static switch has more than one 'default' section; [help] keep one 'default' section"}]
+    {.SemaErrStaticSwitchCaseDuplicate,            "sema_err_static_switch_case_duplicate",             .Error,   "duplicate static case value '{value}'; [help] remove the duplicate case value"},
+    {.SemaErrStaticSwitchMultipleDefault,          "sema_err_static_switch_multiple_default",           .Error,   "static switch has more than one 'default' section; [help] keep one 'default' section"},
+    {.SemaErrMissingEnumValue,                     "sema_err_missing_enum_value",                       .Error,   "enum value '{tok}' needs an explicit initializer for underlying type '{type}'; [help] assign a value to '{tok}'"}]

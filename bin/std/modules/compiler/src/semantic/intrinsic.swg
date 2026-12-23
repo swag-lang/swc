@@ -32,6 +32,11 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     let isJudged = kind == .Assert or kind == .Require
     body.destination = {}
+    if kind == .Check
+    {
+        return lowerCheck(body, node, list)
+    }
+
     if isJudged
     {
         return lowerAssert(body, node, list, kind == .Require)
@@ -114,6 +119,7 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     case .TableOf:                                                              return lowerTableOf(body, node, list, ref values)
     case .TypeCmp:                                                              return lowerTypeCmp(body, node, list, ref values)
     case .X64CpuId, .X64ReadXcr0:                                               return lowerCpu(body, kind, node, list, ref values)
+    case .Compiler where not body.program.hasRuntime:                           return lowerCompiler(body, node)
     case .MulWide:                                                              return lowerMulWide(body, node, list, ref values)
     case .GetContext, .SetContext, .ProcessInfo, .Args, .Jit, .RtFlags, .Panic: return lowerContext(body, kind, node, list, ref values)
     case .Compiler, .Modules, .GlobalsToDrop where body.program.hasRuntime:     return lowerContext(body, kind, node, list, ref values)
@@ -177,6 +183,28 @@ private func lowerMulWide(body: *Body, node: NodeId, list: [..] const u32, value
     return callLibrary(body, "multiplyWide", arguments.toSlice(), node)
 }
 
+// Lowers what follows the condition of an assertion, which only runs when it fails.
+private func lowerMessage(body: *Body, list: [..] const u32)
+{
+    let facts = saveFacts(body)
+    let mark  = body.defers.count
+    if list.count > 1
+    {
+        let message = evaluateValue(body, list[1], Native.String)
+        discard convert(body, message, Native.String, list[1])
+    }
+
+    for i in 2 until list.count
+    {
+        // The position is not reported yet, but its value is checked and its names are used.
+        discard evaluateValue(body, list[i])
+    }
+
+    // The program stops here: nothing is dropped.
+    discard setAside(body, mark)
+    restoreFacts(body, ref facts)
+}
+
 private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequired: bool)->Operand
 {
     if not isRequired
@@ -189,17 +217,13 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
     let mark    = builder.mark()
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
-    if list.count > 1
-    {
-        let message = evaluateValue(body, list[1], Native.String)
-        discard convert(body, message, Native.String, list[1])
-    }
-
     if list.count != 0
     {
         discard lowerCondition(body, list[0], passed, failed)
     }
 
+    beginAfter(builder, failed)
+    lowerMessage(body, list)
     if not isKept
     {
         // The arguments are checked and do not run, but the code that follows may rely on the condition.
@@ -212,7 +236,6 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         return Operand.nothing()
     }
 
-    beginAfter(builder, failed)
     body.locate(node)
     if not builder.isDead
     {
@@ -225,6 +248,34 @@ private func lowerAssert(body: *Body, node: NodeId, list: [..] const u32, isRequ
         applyFacts(body, list[0], true)
     }
 
+    return Operand.nothing()
+}
+
+// Lowers `Swag.check`, whose condition tells nothing about the code that follows.
+//
+// A failed one stops the test at once, where `swc` goes on until the end of the test: it fails in both cases,
+// but what the rest of the test would report is not known.
+private func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
+{
+    let builder = ref body.builder
+    let facts   = saveFacts(body)
+    let passed  = builder.addBlock()
+    let failed  = builder.addBlock()
+    if list.count != 0
+    {
+        discard lowerCondition(body, list[0], passed, failed)
+    }
+
+    beginAfter(builder, failed)
+    lowerMessage(body, list)
+    body.locate(node)
+    if not builder.isDead
+    {
+        builder.trap(.Assert)
+    }
+
+    beginAfter(builder, passed)
+    restoreFacts(body, ref facts)
     return Operand.nothing()
 }
 

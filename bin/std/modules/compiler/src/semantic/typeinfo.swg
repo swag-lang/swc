@@ -15,6 +15,7 @@ struct TypeInfoTable
     order:   Array!{u64}                 // Keys of the described types, in the order they were met
     roots:   HashTable!{u32, TypeId}     // Type that stands for each generic struct
     waiting: Array!{u64}                 // Those whose size or fields were not known yet
+    guessed: Array!{u64}                 // Those that depend on a condition being evaluated
     count:   u64                         // Number of types of `order` whose description was completed
     isBusy:  bool                        // A description is being completed
 }
@@ -30,6 +31,7 @@ impl TypeInfoTable
         .roots.clear()
         .order.clear()
         .waiting.clear()
+        .guessed.clear()
         .count  = 0
         .isBusy = false
     }
@@ -302,7 +304,22 @@ func describe(program: *Program, type: TypeId, isReadOnly = false)->u64
     let known = table.offsets.tryFind(key)
     if known != null
     {
-        return known.value
+        let offset = known.value
+        if not table.isBusy and not table.guessed.isEmpty() and table.guessed.contains(key)
+        {
+            // More can be known by now.
+            table.order.add(table.guessed.toSlice())
+            table.guessed.clear()
+            completeInfos(program)
+        }
+
+        return offset
+    }
+
+    if program.library.infoType != Native.Invalid
+    {
+        // The conditions of its declaration are applied first, and can ask for it.
+        discard lifetimeOf(program, goal)
     }
 
     if not isOpen(program, goal)
@@ -404,6 +421,10 @@ func completeInfos(program: *Program)
         {
             settleLifetime(program, key)
             completeInfo(program, key)
+            if not hasLifetime(program, cast #wrap (u32, key)) and not table.guessed.contains(key)
+            {
+                table.guessed.add(key)
+            }
         }
     }
 
@@ -436,6 +457,8 @@ func completeWaiting(program: *Program)->bool
     let table = ref program.infos
     let count = program.functions.count + program.needed.count
     var i     = 0_u64
+    table.order.add(table.guessed.toSlice())
+    table.guessed.clear()
     while i < table.waiting.count
     {
         let key    = table.waiting[i]
@@ -482,7 +505,9 @@ private func completeInfo(program: *Program, key: u64)
     var flags     = Swag.TypeInfoFlags.CanCopy
     let isPointer = record.kind == .Pointer or record.kind == .BlockPointer
     let isStrict  = record.strict != 0 and not (record.flags & .Attribute)
-    flags |= record.flags & .Generic ? .Generic : .Zero
+    let isMade = record.kind == .Function and record.owner != 0 and isInstance(program, record.owner - 1) or
+                 record.kind == .Struct and isInstanceOf(program, type)
+    flags |= isMade or record.flags & .Generic != .Zero ? .Generic : .Zero
     flags |= record.flags & .Const and not isInfo ? .Const : .Zero
     flags |= record.flags & .Maybe ? .Nullable : .Zero
     flags |= isStrict ? .Strict : .Zero
@@ -609,6 +634,7 @@ private func writeDistance(program: *Program, offset, target: u64)
 {
     program.writeData(offset, 4, target - #wrap (offset + 4))
     program.module.distances.add(offset)
+    program.dataMap.noteDistance(offset)
 }
 
 // Returns whether a value of a type must always be given.
@@ -659,7 +685,10 @@ private func writeStruct(program: *Program, offset: u64, type: TypeId, name: str
     }
 
     const Hooks: [?] LifetimeFlags = [.Drop, .PostCopy, .PostMove]
-    let lifetime = lifetimeOf(program, type)
+    let isRecord = types.kindOf(type) == .Record
+    let lifetime = not isRecord and hasLifetime(program, type) ? lifetimeOf(program, type) : .Zero
+
+    // A record has no functions of its own: only its flags tell that those of its fields must run.
     for hook, i in Hooks where lifetime & hook
     {
         const Places = [#offsetof(Swag.TypeInfoStruct.opDrop), #offsetof(Swag.TypeInfoStruct.opPostCopy), #offsetof(Swag.TypeInfoStruct.opPostMove)]
@@ -758,11 +787,9 @@ private func writeField(program: *Program, offset: u64, field: *const Field, isB
 // Writes the declaration that an instance comes from, and its arguments.
 private func writeArguments(program: *Program, offset: u64, number: u32)
 {
-    const Size = cast(u64, #sizeof(Swag.TypeValue))
     let types    = ref program.types
     let instance = program.instances[number - 1]
     let index    = instance.generic
-    let count    = program.generics[index].paramCount
     let known    = program.infos.roots.tryFind(index)
     var root     = known != null ? known.value : 0_u32
     if known == null
@@ -775,8 +802,26 @@ private func writeArguments(program: *Program, offset: u64, number: u32)
     }
 
     program.relocate(offset + #offsetof(Swag.TypeInfoStruct.fromGeneric), describe(program, root))
-    let list = reserveList(program, offset + #offsetof(Swag.TypeInfoStruct.generics), count, Size)
-    var body = Body.forConstants(program, 0, RootSymbol)
+    writeGenericValues(program, offset + #offsetof(Swag.TypeInfoStruct.generics), number)
+}
+
+// Returns whether a struct was made by giving values to the parameters of a generic one.
+private func isInstanceOf(program: *const Program, type: TypeId)->bool
+{
+    let symbol = program.types.structOf(type).symbol
+    return symbol != 0 and program.symbols[symbol].kind == .Struct and program.symbols[symbol].index != 0
+}
+
+// Writes what an instance was made for, in the list of descriptions at `offset`.
+private func writeGenericValues(program: *Program, offset: u64, number: u32)
+{
+    const Size = cast(u64, #sizeof(Swag.TypeValue))
+    let types    = ref program.types
+    let instance = program.instances[number - 1]
+    let index    = instance.generic
+    let count    = program.generics[index].paramCount
+    let list     = reserveList(program, offset, count, Size)
+    var body     = Body.forConstants(program, 0, RootSymbol)
     for i in count
     {
         let value = program.genericArgs[instance.firstArg + i]
@@ -804,8 +849,11 @@ private func writeMethods(program: *Program, offset: u64, symbol: SymbolId)
     while i < program.symbols.count
     {
         let item = ref program.symbols[i]
-        if item.parent == symbol and item.kind == .Function
+        let isMethod = item.parent == symbol and item.kind == .Function
+        let isWhole  = isMethod and program.function(item.index).generic == 0
+        if isWhole and not (item.attributes.flags & (AttributeFlags.Macro | .Mixin))
         {
+            // One that is written again in each caller has no address.
             found.add(i)
         }
 
@@ -861,7 +909,7 @@ private func writeEnum(program: *Program, offset: u64, type: TypeId)
         let name   = program.names.get(member.name)
         let value  = program.addData(size, types.get(layout.underlying).align)
         let place  = list + i * Size
-        body.storeData(value, Operand.constant(layout.underlying, member.bits))
+        body.storeData(value, memberValue(layout.underlying, ref member))
         writeText(program, place + #offsetof(Swag.TypeEnumValue.name), name)
         program.relocate(place + #offsetof(Swag.TypeEnumValue.value), value)
         program.writeData(place + #offsetof(Swag.TypeEnumValue.crc), 4, checksumOf(name))
@@ -893,6 +941,11 @@ private func writeFunctionType(program: *Program, offset: u64, type: TypeId)
     if record.owner != 0
     {
         writeUses(program, offset + #offsetof(Swag.TypeInfoFunc.attributes), program.function(record.owner - 1).attributes.uses)
+        if isInstance(program, record.owner - 1)
+        {
+            let place = offset + #offsetof(Swag.TypeInfoFunc.generics)
+            writeGenericValues(program, place, program.function(record.owner - 1).bindings)
+        }
     }
 
     if record.element != Native.Void
@@ -1240,7 +1293,8 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 
     if body.kindOf(value.type) == .Interface
     {
-        return Operand.value(infoPointer(program), describeObject(body, value))
+        let object = requireValue(body, value, node)
+        return Operand.value(infoPointer(program), describeObject(body, object))
     }
 
     if body.kindOf(value.type) != .Any
@@ -1254,7 +1308,9 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
         return Operand.data(type, describe(program, boxedType(program, value)))
     }
 
-    var result = callLibrary(body, "infoOf", [value], node)
+    // A null `any` has no type, which only a comparison can tell: nothing would stop a read through the result.
+    let given  = call == body.nullTested ? value : requireValue(body, value, node)
+    var result = callLibrary(body, "infoOf", [given], node)
     result.type = type
     return result
 }
@@ -1263,7 +1319,15 @@ func lowerKindOf(body: *Body, value: Operand, node, call: NodeId)->Operand
 func lowerMakeAny(body: *Body, value, type: Operand, node, typeNode: NodeId)->Operand
 {
     let program = body.program
-    let info    = convert(body, type, infoPointer(program), typeNode)
+    var known   = type
+    if known.isValue() and isInfoPointer(program, known.type)
+    {
+        // The descriptions that others refer to are declared nullable.
+        known       = requireValue(body, known, typeNode)
+        known.flags |= .Checked
+    }
+
+    let info = convert(body, known, infoPointer(program), typeNode)
     if value.isError() or info.isError()
     {
         return Operand.error()

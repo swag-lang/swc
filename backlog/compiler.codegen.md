@@ -787,3 +787,43 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 - Next: flip the sign bit of each lane in place of a subtraction from zero, for `f32` and `f64`.
 - Done when: both numbers are equal, and a native case covers zero, infinity and a NaN in each lane type.
+
+### compiler.codegen.053 — Give a field of a struct literal its value through `opSet`
+
+- Evidence: this program stops the compiler with an internal error (`CodeGen.Constant.cpp:895`, `hasLayout`).
+  With `var b: A = [1, 2]` the same conversion works.
+
+  ```swag
+  struct A { v: [2] s32 }
+  impl A { mtd opSet(s: [..] const s32) { .v[0] = s[0]; .v[1] = s[1] } }
+  struct C { b: A }
+  #main
+  {
+      let c = C{b: [1, 2]}
+      Swag.print(c.b.v[0], c.b.v[1], "\n")
+  }
+  ```
+
+- Next: build the slice of the array literal before the call, as the initialization of a variable does.
+- Done when: the program prints `12`, and a native case covers an `opSet` for a slice, an array and a string
+  in a struct literal.
+
+### compiler.codegen.054 — Choose between a proven `maybe` pointer and a pointer
+
+- Evidence: this program ends with "internal compiler error: job 'CodeGen' returned an error without a
+  diagnostic", in both configurations. The conditional is accepted by the semantic pass.
+
+  ```swag
+  struct B { d: s32 }
+  func go(b: maybe *B, c: *B)
+  {
+      if not b { return; }
+      let a = c.d == 0 ? b : c
+      Swag.print(a.d, #stringof(#typeof(a)), "\n")
+  }
+  #main { var b: B
+   go(ref b, ref b) }
+  ```
+
+- Next: give both branches the type without `maybe` once the first one is proven, before the code is generated.
+- Done when: the program prints `0*B`, and a native case covers the proven value in each branch.

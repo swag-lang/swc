@@ -33,29 +33,33 @@ impl IrVerification
 //     Core.Console.println(check.message)
 // }
 // ```
-func verifyModule(module: *const IrModule)->IrVerification
+func verifyModule(module: *const IrModule)->IrVerification => verifyParts(module, module.data.count)
+
+// Checks a module as [[Compiler.verifyModule]] does, when its `dataCount` bytes of data are somewhere else.
+internal func verifyParts(module: *const IrModule, dataCount: u64)->IrVerification
 {
-    var result = IrVerification{message: moduleDefect(module)}
+    var result = IrVerification{message: moduleDefect(module, dataCount)}
     for i in module.functions.count where result.isValid()
     {
-        result = verifyFunction(module, cast(u32, i))
+        result = verifyCode(module, cast(u32, i), dataCount)
     }
 
     return result
 }
 
 // Checks function `index` of `module`: its blocks, its instructions, their operands and their types.
-func verifyFunction(module: *const IrModule, index: u32)->IrVerification
+func verifyFunction(module: *const IrModule, index: u32)->IrVerification => verifyCode(module, index, module.data.count)
+
+private func verifyCode(module: *const IrModule, index: u32, dataCount: u64)->IrVerification
 {
-    var verifier = IrVerifier{module, ref module.functions[index], index}
+    var verifier = IrVerifier{module, ref module.functions[index], index, dataCount}
     discard verifier.checkDeclarations() and verifier.checkLayout() and verifier.checkCode()
     return #move verifier.result
 }
 
 // Describes what is wrong in the data and the host functions of `module`, or returns an empty text.
-private func moduleDefect(module: *const IrModule)->String
+private func moduleDefect(module: *const IrModule, dataCount: u64)->String
 {
-    let dataCount = module.data.count
     for ref it, i in module.relocations
     {
         if dataCount < 8 or it.offset > dataCount - 8
@@ -101,6 +105,7 @@ private struct IrVerifier
     module:        *const IrModule
     function:      *const IrFunction
     functionIndex: u32
+    dataCount:     u64     // Bytes of the module data
     blockIndex:    u32 = NoValue
     codeIndex:     u32 = NoValue
     result:        IrVerification
@@ -483,7 +488,7 @@ private impl IrVerifier
 
         case .GlobalAddress:
             index = inst.imm
-            count = .module.data.count + 1
+            count = .dataCount + 1
 
         case .FuncAddress:
             index = inst.a

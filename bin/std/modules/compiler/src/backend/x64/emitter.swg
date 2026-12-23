@@ -142,6 +142,7 @@ struct Emitter
         regionSlots: Array!{Place}     // Their places outside the loop
 
         isHalfStep: bool     // The step of a vector loop works on half registers
+        isFewer:    bool     // That step rather works on half of the registers of each wide value
         hasCalls:   bool
         atBody:     bool     // The prologue was just written
         moved:      bool     // The prologue moves the stack pointer by `frame`
@@ -2633,8 +2634,8 @@ private impl Emitter
 
             let info = .body.blocks[block]
             chain[count] = block
-            count += 1
-            insts += .codeCount(ref info, MaxInsts)
+            count        += 1
+            insts        += .codeCount(ref info, MaxInsts)
             if insts > MaxInsts
             {
                 return false
@@ -3867,9 +3868,18 @@ private impl Emitter
         case .Step:
 
             // Without a copy, work on the low halves. The high ones are cleared, and add nothing to a total.
-            .isHalfStep = inst.position == 0
+            //
+            // When wide lanes are in order, their first registers hold the first lanes, and are whole.
+            let isHalf = inst.position == 0
+            .isFewer = isHalf
+            for i in loop.first until loop.end where .body.vectorOps[i].isInterleaved
+            {
+                .isFewer = false
+            }
+
             for i in loop.first until loop.end
             {
+                .isHalfStep = isHalf and not (.isFewer and .body.vectorOps[i].level > 0)
                 .emitVectorStep(ref .body.vectorOps[i], Math.max(inst.position, 1))
             }
 
@@ -4008,18 +4018,28 @@ private impl Emitter
         let asm = ref .asm
         let ops = .body.vectorOps.storage()
         var mem: Mem
-        if op.shape == .Load or op.shape == .Pick or op.shape == .Store
+        if op.shape == .Load or
+           op.shape == .Fetch or
+           op.shape == .Store or
+           (op.shape == .Pick and op.a == NoValue)
         {
+            // Nothing uses it any more.
+            if op.address == NoValue
+            {
+                return
+            }
+
             mem = .addressOf(op.address)
         }
 
+        let registers = op.registers(copies) >> (.isFewer and op.level ? 1_u32 : 0)
         if op.shape == .Store and op.from != op.type
         {
-            .emitNarrowStore(op, op.registers(copies), mem)
+            .emitNarrowStore(op, registers, mem)
             return
         }
 
-        for c in op.registers(copies)
+        for c in registers
         {
             let dst = op.regs[c]
             let a   = op.a == NoValue or op.shape == .Widen or op.shape == .Narrow ? NoReg : ops[op.a].register(c)
@@ -4051,14 +4071,40 @@ private impl Emitter
                 asm.byte((ops[op.c].register(c) - FirstXmm) << 4)
 
             case .Load:
-                .emitVectorLoad(op, dst, mem)
+                if op.c != NoValue
+                {
+                    let mask = ops[op.c].register(c)
+                    asm.vex(true, .P66, .Op0F38, 0x8C, dst, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                }
+                else
+                {
+                    .emitVectorLoad(op, dst, mem)
+                }
+
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
 
             case .Pick:
-                .emitPick(op, c, op.registers(copies), mem)
+                if op.a == NoValue
+                {
+                    .emitFetch(op, c, op.registers(copies), mem)
+                }
+
+                .emitPick(op, c, op.registers(copies), op.a == NoValue ? dst : a)
+
+            case .Fetch:
+                .emitFetch(op, c, op.registers(copies), mem)
 
             case .Store:
-                asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                if op.c != NoValue
+                {
+                    let mask = ops[op.c].register(c)
+                    asm.vex(true, .P66, .Op0F38, 0x8E, a, mask, memOperand(mem), w: sizeLog2(op.type) == 3)
+                }
+                else
+                {
+                    asm.vex(not .isHalfStep, .None, .Op0F, 0x11, a, NoReg, memOperand(mem))
+                }
+
                 mem.disp += cast(s32, VectorBytes)
 
             case .Unary:
@@ -4178,27 +4224,47 @@ private impl Emitter
         }
     }
 
-    // Reads register `c` of `registers`. Each half takes its elements from 16 bytes.
-    mtd emitPick(op: *const VectorOp, c, registers: u32, mem: Mem)
+    // Reads the bytes of register `c` of `registers`. Each half takes its elements from 16 bytes.
+    mtd emitFetch(op: *const VectorOp, c, registers: u32, mem: Mem)
     {
         let asm    = ref .asm
         let dst    = op.regs[c]
-        let size   = 1_u32 << sizeLog2(op.from)
-        let stride = cast(u32, op.imm) * size
+        let stride = cast(u32, op.imm) << sizeLog2(op.from)
         let count  = 16_u32 >> sizeLog2(op.type)     // Elements in half a register
 
         // Find which halves the register holds. Packing joins the low halves of two registers.
         let group     = op.isInterleaved ? 1_u32 << op.level : 1
         let first     = (c & ~(group - 1)) * 2 + (c & (group - 1))
-        let last      = first + group == registers * 2 - 1
         var low, high = mem
         low.disp  += cast(s32, first * count * stride)
         high.disp += cast(s32, (first + group) * count * stride)
-        if last
+        if first + group == registers * 2 - 1
         {
-            // End with the last element, since the memory can end there too.
-            high.disp -= cast(s32, 16 - size - (count - 1) * stride)
+            high.disp -= cast(s32, spareBytes(op, op.shape == .Fetch ? op.offset : 0))
         }
+
+        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
+        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+        asm.byte(1)
+    }
+
+    // Returns how much sooner the last 16 bytes start, to end with the last element at `offset`, since
+    // the memory can end there too.
+    func spareBytes(op: *const VectorOp, offset: u8)->u32
+    {
+        let count = 16_u32 >> sizeLog2(op.type)
+        return 16 - offset - ((count - 1) * cast(u32, op.imm) + 1) * (1_u32 << sizeLog2(op.from))
+    }
+
+    // Takes the elements of register `c` of `registers` from the bytes in `from`.
+    mtd emitPick(op: *const VectorOp, c, registers: u32, from: Reg)
+    {
+        let size    = 1_u32 << sizeLog2(op.from)
+        let stride  = cast(u32, op.imm) * size
+        let group   = op.isInterleaved ? 1_u32 << op.level : 1
+        let first   = (c & ~(group - 1)) * 2 + (c & (group - 1))
+        let isLast  = first + group == registers * 2 - 1
+        let farther = op.a == NoValue ? 0_u8 : .body.vectorOps[op.a].offset
 
         // Each lane takes the bytes of one element, then zeros, whose number has its high bit set.
         var shuffle: [4] u64
@@ -4206,15 +4272,12 @@ private impl Emitter
         {
             let lane   = (i & 15) >> sizeLog2(op.type)
             let byte   = i & ((1_u32 << sizeLog2(op.type)) - 1)
-            let start  = last and i >= 16 ? 16 - size - (count - 1 - lane) * stride : lane * stride
+            let start  = lane * stride + op.offset + (isLast and i >= 16 ? spareBytes(op, farther) : 0)
             let number = byte < size ? start + byte : 0x80
             shuffle[i / 8] |= cast(u64, number) << ((i & 7) * 8)
         }
 
-        asm.vex(false, .None, .Op0F, 0x10, dst, NoReg, memOperand(low))
-        asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
-        asm.byte(1)
-        asm.vex(true, .P66, .Op0F38, 0x00, dst, dst, memOperand(.poolVector(shuffle)))
+        .asm.vex(true, .P66, .Op0F38, 0x00, op.regs[c], from, memOperand(.poolVector(shuffle)))
     }
 
     // Extends one register to two, `c` and the next one.
@@ -4236,8 +4299,12 @@ private impl Emitter
 
         let opcode = Starts[size] + (op.isSigned or op.isMask ? 0_u8 : 0x10)
         let high   = op.regs[c + 1]
-        .takeHighHalf(high, a)
-        asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        if not .isFewer or op.level > 1
+        {
+            .takeHighHalf(high, a)
+            asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, high, NoReg, regOperand(high))
+        }
+
         asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, op.regs[c], NoReg, regOperand(a))
     }
 
@@ -4251,6 +4318,12 @@ private impl Emitter
         let from   = ref .body.vectorOps[op.a]
         let first  = from.regs[c * 2]
         let second = regOperand(from.regs[c * 2 + 1])
+        let isOne  = .isFewer and not op.level     // The second register has nothing
+        if isOne
+        {
+            .takeHighHalf(from.regs[1], first)
+        }
+
         switch op.type
         {
         case .I32:
@@ -4271,7 +4344,7 @@ private impl Emitter
             asm.vex(not .isHalfStep, .P66, .Op0F, op.isSigned ? 0x63 : 0x67, dst, first, second)
         }
 
-        if not op.isInterleaved
+        if not op.isInterleaved and not isOne
         {
             asm.vex(not .isHalfStep, .P66, .Op0F3A, 0x00, dst, NoReg, regOperand(dst), w: true)
             asm.byte(InOrder)

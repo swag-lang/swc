@@ -158,7 +158,7 @@ func initialize(body: *Body, target: Operand)
     let record  = deref body.typeOf(target.type)
     if record.kind == .Struct or record.kind == .Record
     {
-        let source = program.types.structOf(target.type).defaultValue
+        let source = defaultOf(body, target.type)
         if source != NoValue and holdsDefaults(body, target.type)
         {
             body.store(target, Operand.data(target.type, source))
@@ -178,7 +178,7 @@ func initialize(body: *Body, target: Operand)
 }
 
 // Returns whether the default value of a type is not all zeros.
-private func holdsDefaults(body: *Body, type: TypeId)->bool
+func holdsDefaults(body: *Body, type: TypeId)->bool
 {
     let record = body.typeOf(type)
     if record.kind == .Array
@@ -191,7 +191,7 @@ private func holdsDefaults(body: *Body, type: TypeId)->bool
         return false
     }
 
-    let source = body.program.types.structOf(type).defaultValue
+    let source = defaultOf(body, type)
     return source != NoValue and not body.program.isZeroData(source, record.size)
 }
 
@@ -240,7 +240,43 @@ func evaluateAggregate(body: *Body, node: NodeId, expected: TypeId)->Operand
         return buildRecord(body, node, list)
     }
 
-    return buildArray(body, node, tree.childList(node, Slot.ArrayLiteral.Children), expected)
+    let taken = body.kindOf(expected) == .Struct ? listTakenBy(body.program, expected) : expected
+    return buildArray(body, node, tree.childList(node, Slot.ArrayLiteral.Children), taken)
+}
+
+// Returns the type of the array or slice that the only `opSet` of a struct for one takes, which gives its type to the
+// elements of a literal, or the type itself.
+private func listTakenBy(program: *Program, type: TypeId)->TypeId
+{
+    var result = Native.Invalid
+    var symbol = program.find(program.types.structOf(type).symbol, program.names.intern("opSet"))
+    while symbol != 0
+    {
+        let item = deref ref program.symbols[symbol]
+        symbol = item.next
+        if item.kind != .Function
+        {
+            continue
+        }
+
+        resolveSignature(program, item.index)
+        let info  = deref program.function(item.index)
+        let param = info.paramCount == 2 ? program.params[info.firstParam + 1].type : Native.Invalid
+        let kind  = program.types.kindOf(param)
+        if param == Native.Invalid or info.generic != 0 or kind != .Array and kind != .Slice
+        {
+            continue
+        }
+
+        if result != Native.Invalid
+        {
+            return type
+        }
+
+        result = param
+    }
+
+    return result == Native.Invalid ? type : result
 }
 
 // Evaluates one element for a place whose type is known.
@@ -368,6 +404,78 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     return writer.finish(body)
 }
 
+// Returns whether a literal without a type can be a struct of type `type`, whatever its elements hold.
+func fitsStruct(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let program = body.program
+    let tree    = body.tree()
+    let kind    = body.kindOf(type)
+    if kind != .Struct and kind != .Record
+    {
+        return false
+    }
+
+    completeType(program, type)
+    let layout   = deref program.types.structOf(type)
+    let children = tree.childList(node, Slot.StructLiteral.Children)
+    if children.count > layout.fieldCount or layout.tag != Native.Invalid
+    {
+        return false
+    }
+
+    var isGiven: Array!{bool}
+    isGiven.resize(layout.fieldCount)
+    for child, i in children
+    {
+        let isNamed   = tree.kindOf(child) == .NamedArgument
+        let valueNode = insideParens(tree, isNamed ? tree.child(child, Slot.NamedArgument.Value) : child)
+        var index     = isNamed or tree.kindOf(child) == .Identifier ? fieldNamed(program, layout, body.nameOf(child)) : layout.fieldCount
+        if index == layout.fieldCount
+        {
+            if isNamed and tree.node(child).flags & NodeFlag.ArgumentShorthand == 0
+            {
+                return false
+            }
+
+            index = i
+        }
+
+        let field = program.types.fields[layout.firstField + index]
+        isGiven[index] = true
+        if not fitsElement(body, valueNode, field.type)
+        {
+            return false
+        }
+    }
+
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+private func fitsElement(body: *Body, node: NodeId, type: TypeId)->bool
+{
+    let kind = body.kindOf(type)
+    switch body.tree().kindOf(node)
+    {
+    case .StructLiteral: return fitsStruct(body, node, type)
+    case .ArrayLiteral:  return kind == .Array or kind == .Slice
+    case .AutoMemberAccessExpr where not isAroundMember(body, node): return kind == .Enum or kind == .Struct
+    default: break
+    }
+
+    // An error in it is told once the function is chosen.
+    let value = lookQuietly(body, node)
+    return not value.isValue() or accepts(body.program, value, type, {role: .Field})
+}
+
 // Returns whether zero is not a valid value of a type.
 func needsValue(body: *Body, type: TypeId)->bool
 {
@@ -395,6 +503,10 @@ func needsValue(body: *Body, type: TypeId)->bool
 
     case .Array:
         return record.count != 0 and needsValue(body, record.element)
+
+    case .Enum:
+        completeType(body.program, type)
+        return needsValue(body, body.typeOf(type).element)
 
     default:
         return TypeTable.acceptsMaybe(record.kind) and not (record.flags & .Maybe)
@@ -459,6 +571,29 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     return writer.finish(body)
 }
 
+// Returns the type of the elements of an array of any number of dimensions.
+private func leafOf(program: *Program, type: TypeId)->TypeId
+{
+    var result = type
+    while program.types.kindOf(result) == .Array
+    {
+        result = program.types.get(result).element
+    }
+
+    return result
+}
+
+// Returns whether one of the elements of a literal is an array literal.
+private func holdsArrays(body: *Body, children: [..] const u32)->bool
+{
+    for child in children where body.tree().kindOf(child) == .ArrayLiteral
+    {
+        return true
+    }
+
+    return false
+}
+
 private func buildArray(body: *Body, node: NodeId, children: [..] const u32, expected: TypeId)->Operand
 {
     let program = body.program
@@ -484,6 +619,18 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
 
     if isArray and wanted.count != OpenCount
     {
+        let leaf = leafOf(program, expected)
+        if children.count > wanted.count and
+           children.count * types.sizeOf(leaf) == types.sizeOf(expected) and
+           not holdsArrays(body, children)
+        {
+            // The elements of an array of several dimensions can follow each other.
+            body.destination = {}
+            var flat = buildArray(body, node, children, types.arrayOf(leaf, children.count))
+            flat.type = flat.isError() ? flat.type : expected
+            return flat
+        }
+
         if children.count > wanted.count
         {
             let source = Format.toString("[%] %", children.count, program.typeName(element).toString())
@@ -507,7 +654,8 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
 
     if element == Native.Invalid
     {
-        element = commonElement(body, children, ref first)
+        var literals: Array!{Operand}
+        element = commonElement(body, children, ref first, ref literals)
         if element == Native.Invalid
         {
             return Operand.error()
@@ -565,7 +713,7 @@ func joinArrays(body: *Body, left, right: TypeId)->TypeId
 
 // Returns a value of the type that the elements of an array literal have together, or nothing when
 // they need a type from their context.
-func elementOfLiteral(body: *Body, node: NodeId)->Operand
+func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
 {
     let list = body.tree().childList(node, Slot.ArrayLiteral.Children)
     if list.count == 0
@@ -577,8 +725,7 @@ func elementOfLiteral(body: *Body, node: NodeId)->Operand
     {
         switch body.tree().kindOf(insideParens(body.tree(), child))
         {
-        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr:
-            return Operand.nothing()
+        case .AutoMemberAccessExpr, .StructLiteral, .ArrayLiteral, .FunctionExpr, .ClosureExpr: return Operand.nothing()
         default: break
         }
     }
@@ -586,13 +733,39 @@ func elementOfLiteral(body: *Body, node: NodeId)->Operand
     let wasLooking = body.isLooking
     let tried      = beginAttempt(body.program)
     body.isLooking = true
-    var first: Operand
-    let type = commonElement(body, list, ref first)
+    var first:    Operand
+    var literals: Array!{Operand}
+    let type = commonElement(body, list, ref first, ref literals)
     body.isLooking = wasLooking
     endAttempt(body.program, tried)
     if type == Native.Invalid
     {
         return Operand.nothing()
+    }
+
+    if literals.count == list.count and body.kindOf(first.type) == .IntegerLiteral
+    {
+        // Each of them still adapts, so the furthest ones from zero on both sides tell for the others.
+        let program  = body.program
+        var far, low = first
+        for literal in literals
+        {
+            if literal.kind != .Constant or literal.type != first.type
+            {
+                return Operand.value(type, 0)
+            }
+
+            let wide  = program.wideOf(literal)
+            let other = program.wideOf(wide.isNegative ? low : far)
+            if wide.isNegative != other.isNegative or wide.magnitude > other.magnitude
+            {
+                low = wide.isNegative ? literal : low
+                far = wide.isNegative ? far : literal
+            }
+        }
+
+        deref least = low
+        return far
     }
 
     // A literal still adapts, and what is constant can be converted by its value.
@@ -603,7 +776,7 @@ func elementOfLiteral(body: *Body, node: NodeId)->Operand
 //
 // They join as the operands of an operator do. The elements are only looked at here, and written
 // later.
-private func commonElement(body: *Body, children: [..] const u32, first: *Operand)->TypeId
+private func commonElement(body: *Body, children: [..] const u32, first: *Operand, literals: *Array!{Operand})->TypeId
 {
     let mark = body.builder.mark()
     let ends = body.defers.count
@@ -614,8 +787,7 @@ private func commonElement(body: *Body, children: [..] const u32, first: *Operan
     }
 
     var type = Native.Invalid
-    var literals: Array!{Operand}
-    var nodes:    Array!{NodeId}
+    var nodes: Array!{NodeId}
     for child, i in children
     {
         let isList = body.tree().kindOf(child) == .ArrayLiteral and body.kindOf(type) == .Array

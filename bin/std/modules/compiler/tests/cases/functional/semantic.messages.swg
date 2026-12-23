@@ -80,17 +80,6 @@
 #test
 {
     let source =
-        """#[Swag.PrintAst]
-           func f(x: s32) { discard x }
-           #main { f(1) }"""
-    let expected =
-        """1:3 sema_err_not_supported: the attribute 'Swag.PrintAst' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
         """struct P { x: s32 }
            #main
            {

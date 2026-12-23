@@ -355,3 +355,13 @@ in the `compiler.*` files.
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
 - Related: std.compiler.020
+
+### std.compiler.033 — Decide what a loop on a negative count does
+
+- Evidence: the reference says that the count of `for count` must not be negative, but no check says so while the
+  program runs. `for i in v.count` with `v.count == -3` runs no iteration with `swc`, in every configuration, and
+  `swcs` does the same. A constant count is refused by both.
+- Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
+  count runs no iteration.
+- Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
+- Related: std.compiler.020

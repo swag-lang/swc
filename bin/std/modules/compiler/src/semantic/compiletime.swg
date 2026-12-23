@@ -1400,7 +1400,6 @@ func trapText(trap: IrTrap)->string
     case .Uncaught:     return "uncaught runtime error"
     case .BadAddress:   return "memory access violation"
     case .BadShift:     return "shift amount is negative or not below the bit width of the shifted value"
-    case .NegativeCount: return "loop count is negative"
     case .Breakpoint:   return "a breakpoint was reached without a debugger"
     }
 }

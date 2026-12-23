@@ -128,7 +128,7 @@
                var s = 33_u32
                Swag.print(a << s)
            }"""
-    expectTrap(source, .Overflow, 5, 18)
+    expectTrap(source, .BadShift, 5, 18)
 }
 
 #test

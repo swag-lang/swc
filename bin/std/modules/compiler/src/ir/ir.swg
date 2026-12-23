@@ -127,7 +127,6 @@ enum IrTrap: u8
     Uncaught         // Nothing handled an error
     BadAddress       // An address that the process does not have was used
     BadShift         // An amount of bits is negative or not below the number of those of the value
-    NegativeCount    // A loop counts to a negative number
 }
 
 // Refers to a value of a function, a register that can be written several times.

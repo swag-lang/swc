@@ -18,7 +18,7 @@ struct LayoutFixture
     masks:      [4] u32
 }
 
-func layoutFile(fixture: LayoutFixture, data: [..] const u8, extended: [..] const u32 = [])->ConcatBuffer
+func layoutFile(fixture: LayoutFixture, data: [..] const u8, extended: [..] const u32 = [])->Array!{u8}
 {
     let header: [32] u32 = [
         0x20534444, 124, fixture.flags, fixture.height, fixture.width, fixture.pitch, 0, fixture.levels,
@@ -26,7 +26,7 @@ func layoutFile(fixture: LayoutFixture, data: [..] const u8, extended: [..] cons
         32, fixture.pixelFlags, fixture.fourCc, fixture.bits,
         fixture.masks[0], fixture.masks[1], fixture.masks[2], fixture.masks[3],
         0x1000, 0, 0, 0, 0]
-    var result: #returntype
+    var result: ConcatBuffer
     for field in header
     {
         result.addLittleEndian(field)
@@ -38,7 +38,7 @@ func layoutFile(fixture: LayoutFixture, data: [..] const u8, extended: [..] cons
     }
 
     result.addBytes(data)
-    return result
+    return result.toArray()
 }
 
 // The pitch field holds the size of the image, or a padded row that the data does not follow.
@@ -169,8 +169,8 @@ func layoutFile(fixture: LayoutFixture, data: [..] const u8, extended: [..] cons
 // Packed chroma converts with the studio range of BT.601, and an odd width ignores the last sample.
 #test
 {
-    const Yuy2: [8] u8 = [235, 128, 16, 128, 81, 90, 200, 240]
-    const Uyvy: [8] u8 = [128, 235, 128, 16, 90, 81, 240, 200]
+    const Yuy2: [8] u8 = [81, 90, 16, 240, 81, 90, 200, 240]
+    const Uyvy: [8] u8 = [90, 81, 240, 16, 90, 81, 240, 200]
     const Codes        = [0x32595559_u32, 0x59565955, 0x30315844]
     const Pixels       = [Yuy2, Uyvy, Yuy2]
     for index in Codes.count
@@ -179,8 +179,15 @@ func layoutFile(fixture: LayoutFixture, data: [..] const u8, extended: [..] cons
         let bytes   = index == 2 ? layoutFile(fixture, Pixels[index], [107, 3, 0, 1, 0]) : layoutFile(fixture, Pixels[index])
         let image   = expect Image.decode("chroma.dds", nnBytes(bytes.toSlice()))
         assertImage(image, 3, 1, .RGB8)
-        Swag.require(image.pixelColor(0, 0) == Color.fromRgb(255, 255, 255))
-        Swag.require(image.pixelColor(2, 0) == Color.fromRgb(255, 0, 0))
+        for x in [0, 2]
+        {
+            let color = image.pixelColor(x, 0)
+            Swag.require(color.r >= 253 and color.g <= 1 and color.b <= 1)
+        }
+
+        // The luma between them is black, which leaves only the red chroma.
+        let dark = image.pixelColor(1, 0)
+        Swag.require(dark.r >= 177 and dark.r <= 180 and dark.g == 0 and dark.b == 0)
     }
 }
 

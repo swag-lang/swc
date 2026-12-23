@@ -13,6 +13,7 @@ enum SymbolKind: u8
     Namespace     // A namespace; the first one is the root that holds every source
     Block         // The functions, types and constants declared in a function body
     Struct        // A struct, which also holds the content of its `impl` blocks
+    Generic       // A generic struct, which its instances give a layout to
     Enum          // An enum, likewise
     Alias         // Another name of a type
     Constant      // A constant
@@ -35,23 +36,23 @@ struct Symbol
     node:       NodeId           // Declaration, or zero
     token:      TokenId          // Name in the source
     type:       TypeId           // Type it names, or type of its value
-    index:      u32              // Function record of a function
+    index:      u32              // Function record of a function, generic declaration, or generic instance plus one
     value:      Operand          // Value of a constant, or place of a global in the module data
 }
 
 // Names the roles a function can have.
 enum FunctionKind: u8
 {
-    Normal     // Called by name
-    Host       // Provided by the program that embeds the engine
-    Test       // `#test`
-    Main       // `#main`
-    Run        // `#run`
-    Init       // `#init`
-    Drop       // `#drop`
-    Compute    // `#run { ... }` as a value, which only the compiler runs
-    View       // Written by the compiler: finds a value of the type `receiver` in an `any`
-    Equal      // Written by the compiler: tells whether two values of the type `receiver` are equal
+    Normal      // Called by name
+    Host        // Provided by the program that embeds the engine
+    Test        // `#test`
+    Main        // `#main`
+    Run         // `#run`
+    Init        // `#init`
+    Drop        // `#drop`
+    Compute     // `#run { ... }` as a value, which only the compiler runs
+    View        // Written by the compiler: finds a value of the type `receiver` in an `any`
+    Equal       // Written by the compiler: tells whether two values of the type `receiver` are equal
 }
 
 // Holds one parameter.
@@ -60,6 +61,7 @@ struct Parameter
     name:       NameId      // Name, or zero when it is unnamed
     token:      TokenId     // Name in the source
     type:       TypeId      // Type
+    typeNode:   NodeId      // Its type in the source, or zero
     init:       NodeId      // Default value, or zero
     isMe:       bool        // The receiver of a method
     isVariadic: bool        // Holds every remaining argument
@@ -75,6 +77,9 @@ struct FunctionInfo
     isMethod:       bool             // Has a receiver
     isInferred:     bool             // Its return type is the type of its body
     isFallible:     bool             // Declared with `fail`
+    isLazy:         bool             // Written only when something calls it
+    hasConstraints: bool             // Has a `where`
+    verdict:        ResolveState     // Whether its constraints were checked, and accept it
     symbol:         SymbolId         // Name, or zero
     container:      SymbolId         // Scope its body looks names up in
     unit:           u32              // Source that holds it
@@ -85,6 +90,7 @@ struct FunctionInfo
     paramCount:     u32              // Number of parameters
     returnType:     TypeId           // Type of its result
     target:         u32              // Index in the functions of the module, or in its hosts
-    bindings:       u32              // Generic arguments plus one, or zero
+    generic:        u32              // Generic declaration plus one, or zero for a function that can be called
+    bindings:       u32              // Generic instance plus one, or zero
     attributes:     Attributes       // What its attributes change
 }

@@ -12,7 +12,9 @@ func collectUnit(program: *Program, unit: u32)
     let root          = tree.root
     var parent        = RootSymbol
     var isConditional = false
-    var traits        = Traits{attributes: {checks: program.checks}}
+
+    // What the compiler declares is only written when something calls it.
+    var traits = Traits{attributes: {checks: program.checks}, isLazy: unit == 0}
     if tree.kindOf(root) != .File
     {
         return
@@ -68,19 +70,30 @@ func collectUnit(program: *Program, unit: u32)
 func resolveAll(program: *Program)
 {
     flushPostponed(program)
-    var i = 0_u64
-    while i < program.symbols.count
-    {
-        resolveSymbol(program, cast(u32, i))
-        completeType(program, program.symbols[i].type)
-        i += 1
-    }
+    var i, j = 0_u64
 
-    i = 0
-    while i < program.functions.count
+    // A declaration can ask for an instance of a generic one, which adds others.
+    while i < program.symbols.count or j < program.functions.count
     {
-        resolveSignature(program, cast(u32, i))
-        i += 1
+        if i < program.symbols.count
+        {
+            // What an instance holds is only checked when something uses it.
+            if instanceOf(program, cast(u32, i)) == 0
+            {
+                resolveSymbol(program, cast(u32, i))
+                completeType(program, program.symbols[i].type)
+            }
+
+            i += 1
+            continue
+        }
+
+        if instanceOf(program, program.functions[j].container) == 0
+        {
+            resolveSignature(program, cast(u32, j))
+        }
+
+        j += 1
     }
 }
 
@@ -90,9 +103,15 @@ func resolveAll(program: *Program)
 // use any of them. Each of them can add more of the others.
 func flushPostponed(program: *Program)
 {
-    var block     = 0_u64
-    var condition = 0_u64
-    var isLast    = false
+    // An instance that is asked for in the meantime adds its own statements to the others.
+    if program.isFlushing
+    {
+        return
+    }
+
+    program.isFlushing = true
+    var block, condition, checked = 0_u64
+    var isLast = false
     while true
     {
         applyUsings(program, isLast)
@@ -120,26 +139,30 @@ func flushPostponed(program: *Program)
             continue
         }
 
-        if isLast or program.waitingUsings.isEmpty()
+        if not isLast and not program.waitingUsings.isEmpty()
+        {
+            isLast = true
+            continue
+        }
+
+        // What is only checked sees every declaration.
+        while checked < program.postponed.count and
+              (isBlock(program, program.postponed[checked]) or isCondition(program, program.postponed[checked]))
+        {
+            checked += 1
+        }
+
+        if checked == program.postponed.count
         {
             break
         }
 
-        isLast = true
-    }
-
-    // What is only checked sees every declaration.
-    let count = program.postponed.count
-    for i in count
-    {
-        let item = program.postponed[i]
-        if not isBlock(program, item) and not isCondition(program, item)
-        {
-            applyStatement(program, item)
-        }
+        checked += 1
+        applyStatement(program, program.postponed[checked - 1])
     }
 
     program.postponed.clear()
+    program.isFlushing = false
 }
 
 private func isCondition(program: *Program, item: Postponed)->bool
@@ -239,22 +262,27 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         collect(program, unit, parent, what, before, inner)
 
     case .StructDecl:
+        item.token = tree.child(node, Slot.StructDecl.Name)
+        item.name  = program.nameOf(unit, item.token)
         if tree.child(node, Slot.StructDecl.GenericParams) != 0
         {
-            program.report(unit, .SemaErrNotSupported, node, {"what", "a generic struct"})
+            item.kind  = .Generic
+            item.state = .Done
+            item.index = addGeneric(program, item, before, traits, cast(u32, Slot.StructDecl.GenericParams), cast(u32, Slot.StructDecl.Constraints))
+            let id = declareUnique(program, item)
+            program.generics[item.index].symbol = id
             return
         }
 
-        item.kind  = .Struct
-        item.token = tree.child(node, Slot.StructDecl.Name)
-        item.name  = program.nameOf(unit, item.token)
+        if tree.child(node, Slot.StructDecl.Constraints) != 0
+        {
+            program.report(unit, .SemaErrNotSupported, node, {"what", "a constraint without generic parameters"})
+        }
+
+        item.kind = .Struct
         let id = declareUnique(program, item)
         program.symbols[id].type = program.types.addStruct(item.name, id)
-        let content = tree.child(node, Slot.StructDecl.Body)
-        if content != 0
-        {
-            collectMembers(program, unit, id, tree.childList(content, Slot.AggregateBody.Children), node, {traits.isPrivate, {checks: traits.attributes.checks, warnings: traits.attributes.warnings}})
-        }
+        collectBody(program, id, traits)
 
     case .EnumDecl:
         item.kind  = .Enum
@@ -273,7 +301,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
         discard declareUnique(program, item)
 
     case .FunctionDecl:
-        collectFunction(program, item, before)
+        collectFunction(program, item, before, traits)
 
     case .SingleVarDecl:
         collectVariable(program, item, tree.child(node, Slot.SingleVarDecl.Name))
@@ -308,6 +336,18 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 }
 
 // Collects what a struct declares besides its fields.
+func collectBody(program: *Program, id: SymbolId, traits: Traits)
+{
+    let symbol  = deref ref program.symbols[id]
+    let tree    = program.treeOf(symbol.unit)
+    let content = tree.child(symbol.node, Slot.StructDecl.Body)
+    if content != 0
+    {
+        let inner = Traits{traits.isPrivate, {checks: traits.attributes.checks, warnings: traits.attributes.warnings}, traits.isLazy}
+        collectMembers(program, symbol.unit, id, tree.childList(content, Slot.AggregateBody.Children), symbol.node, inner)
+    }
+}
+
 private func collectMembers(program: *Program, unit: u32, parent: SymbolId, children: [..] const u32, before: NodeId, traits: Traits)
 {
     let tree = program.treeOf(unit)
@@ -428,9 +468,9 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         added.target = cast(u32, program.module.hosts.count)
         program.module.hosts.add(IrHostFunction{})
     }
-    else if info.unit == 0 and info.kind == .Normal
+    else if info.isLazy and info.kind == .Normal
     {
-        // One that the compiler declares is only written when something calls it.
+        // Its first call gives it one.
         added.target = NoValue
     }
     else
@@ -444,21 +484,10 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
     return cast(u32, program.functions.count - 1)
 }
 
-private func collectFunction(program: *Program, item: Symbol, before: NodeId)
+private func collectFunction(program: *Program, item: Symbol, before: NodeId, traits: Traits)
 {
     let tree  = program.treeOf(item.unit)
     let flags = tree.node(item.node).flags
-    if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
-    {
-        program.report(item.unit, .SemaErrNotSupported, item.node, {"what", "a generic function"})
-        return
-    }
-
-    if tree.child(item.node, Slot.FunctionDecl.Constraints) != 0
-    {
-        program.report(item.unit, .SemaErrNotSupported, tree.child(item.node, Slot.FunctionDecl.Constraints), {"what", "this constraint"})
-        return
-    }
 
     // These would run by themselves or give a meaning to an operator, and nothing calls them yet.
     let name  = program.tokenText(item.unit, tree.slot(item.node, 0))
@@ -481,6 +510,8 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId)
         kind: hasBody ? .Normal : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
+        isLazy: traits.isLazy,
+        hasConstraints: tree.child(item.node, Slot.FunctionDecl.Constraints) != 0,
         container: item.parent,
         unit: item.unit,
         node: item.node,
@@ -505,6 +536,14 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId)
     added.state = .Done
     added.token = tree.child(item.node, Slot.FunctionDecl.Name)
     added.name  = program.nameOf(item.unit, added.token)
+    if tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+    {
+        // Only its instances have code.
+        info.isLazy  = true
+        info.generic = addGeneric(program, added, before, traits, cast(u32, Slot.FunctionDecl.GenericParams), cast(u32, Slot.FunctionDecl.Constraints)) + 1
+        program.generics[info.generic - 1].receiver = info.receiver
+    }
+
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
@@ -519,6 +558,7 @@ func targetOf(program: *Program, index: u32)->u32
         info.target = cast(u32, program.module.functions.count)
         program.module.functions.add(IrFunction{})
         program.owners.add(index)
+        program.needed.add(index)
     }
 
     return info.target
@@ -574,7 +614,14 @@ private func collectImpl(program: *Program, item: Postponed)
         return
     }
 
-    var body = Body.forConstants(program, item.unit, item.parent)
+    var body  = Body.forConstants(program, item.unit, item.parent)
+    let found = evaluate(ref body, name)
+    if found.kind == .Generic
+    {
+        addGenericImpl(program, found.first, item)
+        return
+    }
+
     let type = resolveType(ref body, name)
     let kind = program.types.kindOf(type)
     if type == Native.Invalid
@@ -672,6 +719,8 @@ func resolveSymbol(program: *Program, id: SymbolId)
     let parent = symbol.parent
     let kind   = symbol.kind
     symbol.state = .Running
+    let outer = enterDeclaration(program, parent)
+    defer leaveDeclaration(program, outer)
     switch kind
     {
     case .Struct, .Enum:
@@ -752,7 +801,7 @@ private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
 
     switch program.symbols[found].kind
     {
-    case .Function, .Constant, .Global, .Namespace:
+    case .Function, .Constant, .Global, .Namespace, .Generic:
         return found
 
     case .Alias:
@@ -885,6 +934,8 @@ private func resolveStruct(program: *Program, index: u32)
     }
 
     program.types.structs[index].state = .Running
+    let outer = enterDeclaration(program, layout.symbol)
+    defer leaveDeclaration(program, outer)
     let tree = program.treeOf(symbol.unit)
     let list = tree.child(symbol.node, Slot.StructDecl.Body)
     var body = Body.forConstants(program, symbol.unit, layout.symbol)
@@ -1182,6 +1233,8 @@ private func resolveEnum(program: *Program, index: u32)
     }
 
     program.types.enums[index].state = .Running
+    let outer = enterDeclaration(program, symbol.parent)
+    defer leaveDeclaration(program, outer)
     let tree       = program.treeOf(symbol.unit)
     let typeNode   = tree.child(symbol.node, Slot.EnumDecl.Type)
     var body       = Body.forConstants(program, symbol.unit, symbol.parent)
@@ -1300,10 +1353,20 @@ func resolveSignature(program: *Program, index: u32)
     }
 
     program.function(index).signatureState = .Running
-    let tree  = program.treeOf(info.unit)
-    let flags = tree.node(info.node).flags
-    var body  = Body.forConstants(program, info.unit, info.container)
-    body.receiver = info.receiver
+    let outer = enterDeclaration(program, info.container)
+    defer leaveDeclaration(program, outer)
+    if info.bindings != 0
+    {
+        // Arguments that do not suit the signature only rule out this function.
+        program.quiet = outer.quiet
+    }
+
+    let hadErrors = program.errors
+    let tree      = program.treeOf(info.unit)
+    let flags     = tree.node(info.node).flags
+    var body      = Body.forConstants(program, info.unit, info.container)
+    body.receiver  = info.receiver
+    body.isPattern = info.generic != 0
     var params: Array!{Parameter}
     if info.isMethod
     {
@@ -1320,7 +1383,7 @@ func resolveSignature(program: *Program, index: u32)
     let resultNode = tree.child(info.node, Slot.FunctionDecl.ReturnType)
     let isInferred = resultNode == 0 and flags & NodeFlag.FuncShort != 0
     var result     = Native.Void
-    if resultNode != 0
+    if resultNode != 0 and not body.isPattern
     {
         result = resolveType(ref body, resultNode)
         completeType(program, result)
@@ -1333,14 +1396,17 @@ func resolveSignature(program: *Program, index: u32)
     resolved.paramCount     = cast(u32, params.count)
     resolved.returnType     = isInferred ? Native.Invalid : result
     resolved.isInferred     = isInferred
-    resolved.signatureState = .Done
+    resolved.signatureState = info.bindings != 0 and program.errors != hadErrors ? .Failed : .Done
 
     if info.kind == .Host
     {
         describeHost(program, index)
     }
 
-    reportSameSignature(program, index)
+    if info.generic == 0 and info.bindings == 0 and not info.hasConstraints
+    {
+        reportSameSignature(program, index)
+    }
 }
 
 private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeId
@@ -1380,8 +1446,13 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
 
         case .SingleVarDecl, .MultiVarDecl:
             let typeNode = tree.slot(child, 1)
-            param.init = tree.slot(child, 2)
-            if typeNode != 0
+            param.init     = tree.slot(child, 2)
+            param.typeNode = typeNode
+            if body.isPattern
+            {
+                // The type depends on the arguments.
+            }
+            else if typeNode != 0
             {
                 param.type = resolveType(body, typeNode)
             }
@@ -1449,7 +1520,9 @@ private func reportSameSignature(program: *Program, index: u32)
         other = known.next
         if known.kind != .Function or
            known.index == index or
-           program.function(known.index).signatureState != .Done
+           program.function(known.index).signatureState != .Done or
+           program.function(known.index).generic != 0 or
+           program.function(known.index).hasConstraints
         {
             continue
         }

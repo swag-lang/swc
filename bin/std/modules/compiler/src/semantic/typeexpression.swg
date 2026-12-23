@@ -101,8 +101,13 @@ func resolveType(body: *Body, node: NodeId)->TypeId
     case .LambdaType:
         return resolveLambda(body, node)
 
-    case .Identifier, .MemberAccessExpr, .CompilerCallOne:
+    case .Identifier, .MemberAccessExpr, .CompilerCallOne, .GenericArgListExpr:
         let value = evaluate(body, node)
+        if value.kind == .Generic
+        {
+            return bareStruct(body, value.first, node)
+        }
+
         if value.kind == .Type
         {
             return value.type
@@ -113,6 +118,12 @@ func resolveType(body: *Body, node: NodeId)->TypeId
             body.report(.SemaErrNotType, node)
         }
 
+        return Native.Invalid
+
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral, .FloatLiteral,
+         .SuffixLiteral, .CharacterLiteral, .StringLiteral,
+         .BoolLiteral, .NullLiteral, .UnaryExpr, .BinaryExpr, .CallExpr:
+        body.report(.SemaErrNotType, node)
         return Native.Invalid
 
     default:

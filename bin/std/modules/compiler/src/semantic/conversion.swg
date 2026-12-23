@@ -674,6 +674,10 @@ func rejectNonValue(body: *Body, value: Operand, node: NodeId)->Operand
     case .Type:
         return body.reject(.SemaErrNotValueExpr, node, {"sym", body.program.typeName(value.type)}, {"a-sym-fam", "a type"})
 
+    case .Generic:
+        let name = body.program.names.get(body.program.symbols[value.first].name)
+        return body.reject(.SemaErrGenericStructNeedsArgs, node, {"sym", name})
+
     case .Scope:
         let name = body.program.names.get(body.program.symbols[value.first].name)
         return body.reject(.SemaErrNotValueExpr, node, {"sym", name}, {"a-sym-fam", "a namespace"})

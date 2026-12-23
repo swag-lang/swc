@@ -13,23 +13,38 @@ private struct CallArgument
     isEvaluated: bool        // `value` is known
 }
 
+// Tells why a function that is generic or has constraints cannot take a call.
+private struct Rejection
+{
+    function: u32     // The function
+    reason:   DiagnosticId     // Error that calling it alone would report
+}
+
 // Holds the pieces of a call while the function it reaches is chosen.
 private struct CallSite
 {
-    node:        NodeId      // The whole call
-    calleeNode:  NodeId      // What is called
+    node:        NodeId                   // The whole call
+    calleeNode:  NodeId                   // What is called
     arguments:   Array!{CallArgument}     // Arguments, the receiver first when there is one
-    hasReceiver: bool        // The first argument is written before the dot
-    destination: Operand     // Where the result can be built
+    hasReceiver: bool                     // The first argument is written before the dot
+    destination: Operand                  // Where the result can be built
+    explicit:    maybe [..] const u32     // Generic arguments between braces, or null
+    rejected:    Array!{Rejection}        // Generic functions that refused the call
 }
 
 func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
     let tree   = body.tree()
-    let callee = tree.child(node, Slot.CallExpr.Callee)
+    var callee = tree.child(node, Slot.CallExpr.Callee)
     var site   = CallSite{node: node, calleeNode: callee}
     site.destination = body.destination
     body.destination = {}
+    if tree.kindOf(callee) == .GenericArgListExpr
+    {
+        site.explicit = tree.childList(callee, Slot.GenericArgListExpr.Arguments)
+        callee        = tree.child(callee, Slot.GenericArgListExpr.What)
+    }
+
     var target: Operand
     switch tree.kindOf(callee)
     {
@@ -61,6 +76,15 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
         return target
     }
 
+    if target.kind != .Functions and site.explicit != null
+    {
+        target = evaluateSpecialized(body, site.calleeNode)
+        if target.isError()
+        {
+            return target
+        }
+    }
+
     if target.kind == .Functions
     {
         return callFunctions(body, target.first, target.second, ref site)
@@ -82,8 +106,8 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
            : body.reject(.SemaErrNotCallable, callee)
 }
 
-// Evaluates an argument of a call that is already wrong, for the names it uses.
-private func evaluateQuietly(body: *Body, node: NodeId)->Operand
+// Evaluates a value that something wrong was to receive, for the names it uses.
+func evaluateQuietly(body: *Body, node: NodeId)->Operand
 {
     switch body.tree().kindOf(node)
     {
@@ -306,7 +330,6 @@ private func matchArguments(body: *Body, site: *const CallSite, function: u32, o
 private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
 {
     let program = body.program
-    let name    = program.names.get(program.symbols[first].name)
 
     // A function called on a type rather than on a value does not get a receiver.
     var candidates: Array!{u32}
@@ -318,23 +341,32 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
         let item = deref ref program.symbols[symbol]
         if item.kind == .Function and (not item.isPrivate or item.unit == body.unit)
         {
-            resolveSignature(program, item.index)
-            candidates.add(item.index)
-
-            // Choosing between overloads needs the types of all of them.
-            let info    = program.function(item.index)
-            let isAlone = symbol == first and item.next == 0
-            if info.isInferred and
-               info.bodyState == .Running and
-               not isAlone and
-               info.returnType == Native.Invalid
+            // Arguments between braces are for a generic function.
+            if site.explicit == null or program.function(item.index).generic != 0
             {
-                discard returnTypeOf(body, item.index, site.node)
-                return Operand.error()
+                resolveSignature(program, item.index)
+                candidates.add(item.index)
+
+                // Choosing between overloads needs the types of all of them.
+                let info    = program.function(item.index)
+                let isAlone = symbol == first and item.next == 0
+                if info.isInferred and
+                   info.bodyState == .Running and
+                   not isAlone and
+                   info.returnType == Native.Invalid
+                {
+                    discard returnTypeOf(body, item.index, site.node)
+                    return Operand.error()
+                }
             }
         }
 
         symbol = item.next
+    }
+
+    if candidates.count == 0 and site.explicit != null
+    {
+        return body.unsupported(site.calleeNode, "generic arguments for a function without generic parameters")
     }
 
     // A function of a type without receiver ignores the value it is called on. The others come first.
@@ -368,6 +400,12 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
         }
     }
 
+    let hasGenerics = narrowFitting(body, site, ref fitting)
+    if hasGenerics and evaluateArguments(body, site) == false
+    {
+        return Operand.error()
+    }
+
     let isDecided = second != 0 and evaluateArguments(body, site)
     if isDecided and not hasAccepted(body, site, fitting.toSlice())
     {
@@ -392,7 +430,7 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
             discard evaluateQuietly(body, argument.node)
         }
 
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", name})
+        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
         noteCandidates(body, site, candidates.toSlice())
         return Operand.error()
     }
@@ -418,8 +456,15 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
             continue
         }
 
-        let isBetter = isCloser(body, site, index, best)
-        let isWorse  = isCloser(body, site, best, index)
+        var isBetter = isCloser(body, site, index, best)
+        var isWorse  = isCloser(body, site, best, index)
+        if isBetter == isWorse
+        {
+            // A function that is not generic is preferred.
+            isBetter = program.function(index).bindings == 0
+            isWorse  = program.function(best).bindings == 0
+        }
+
         if isBetter and not isWorse
         {
             best        = index
@@ -433,17 +478,85 @@ private func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite
 
     if best == NoValue
     {
-        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", name})
-        noteCandidates(body, site, fitting.toSlice())
+        body.report(.SemaErrNoOverloadMatch, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
+        noteCandidates(body, site, hasGenerics ? candidates.toSlice() : fitting.toSlice())
         return Operand.error()
     }
 
     if isAmbiguous
     {
-        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "call to"}, {"sym", name})
+        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "call to"}, {"sym", program.names.get(program.symbols[first].name)})
     }
 
     return callFunction(body, best, site)
+}
+
+// Replaces the generic functions by the instance that the call asks for, and removes those that
+// refuse it. Returns whether one of them is generic or has constraints.
+//
+// A function that is alone is left as it is: calling it tells what is wrong.
+private func narrowFitting(body: *Body, site: *CallSite, fitting: *Array!{u32})->bool
+{
+    let program = body.program
+    var isOpen  = false
+    for index in deref fitting
+    {
+        isOpen = isOpen or program.function(index).generic != 0 or program.function(index).hasConstraints
+    }
+
+    if not isOpen or fitting.count < 2 or not evaluateArguments(body, site)
+    {
+        return isOpen
+    }
+
+    var kept: Array!{u32}
+    for index in deref fitting
+    {
+        let tried    = beginAttempt(program)
+        let instance = specializeFor(body, index, site)
+        endAttempt(program, tried)
+        if instance != NoValue
+        {
+            kept.add(instance)
+        }
+        else
+        {
+            site.rejected.add({index, program.lastHushed})
+        }
+    }
+
+    deref fitting = kept
+    return true
+}
+
+// Returns the function that a call reaches in `function`, which is another one when it is generic.
+//
+// Returns `NoValue` after an error. One that takes another number of arguments is returned as it is.
+private func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
+{
+    let program = body.program
+    let info    = deref program.function(function)
+    var request = GenericRequest{node: site.node, hasMe: site.hasReceiver}
+    var order: Array!{u32}
+    if info.generic == 0 and not info.hasConstraints or not matchArguments(body, site, function, ref order)
+    {
+        return function
+    }
+
+    if not evaluateArguments(body, site)
+    {
+        return NoValue
+    }
+
+    for ref argument in site.arguments
+    {
+        request.values.add(argument.isEvaluated ? argument.value : Operand.nothing())
+        request.nodes.add(argument.node)
+    }
+
+    request.explicit = site.explicit
+    request.order    = #move order
+    return specialize(body, function, ref request)
 }
 
 // Evaluates the arguments that have a type of their own, and returns whether they are all right.
@@ -629,7 +742,9 @@ private func isExact(body: *Body, value: Operand, type: TypeId)->bool
 
     // The address of the receiver is taken without converting it.
     let record = body.typeOf(type)
-    return record.kind == .Pointer and record.element == value.type
+    return record.kind == .Pointer and
+           record.element == value.type and
+           not (record.flags & .Const and value.flags & .Mutable)
 }
 
 // Tells why each candidate cannot take the arguments: first those that a type stops, then the others.
@@ -641,6 +756,11 @@ private func noteCandidates(body: *Body, site: *const CallSite, candidates: [..]
     for index in candidates
     {
         if program.function(index).symbol == 0
+        {
+            continue
+        }
+
+        if noteGeneric(body, site, index)
         {
             continue
         }
@@ -678,6 +798,42 @@ private func noteCandidates(body: *Body, site: *const CallSite, candidates: [..]
         let reason = Format.toString("accepts %, found %", countText(wanted).toString(), given)
         body.report(.SemaNoteOverloadCandidateFailed, node, {"sym", name}, {"what", reason})
     }
+}
+
+// Tells why a candidate has no instance for the arguments. Returns false when it needs none.
+private func noteGeneric(body: *Body, site: *const CallSite, index: u32)->bool
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    let given   = countText(site.arguments.count - (site.hasReceiver ? 1_u64 : 0_u64))
+    var reason  = Format.toString("its parameters do not accept %", given.toString())
+    var isNoted = info.generic != 0
+    for item in site.rejected where item.function == index
+    {
+        switch item.reason
+        {
+        case .SemaErrFunctionWhereFailed, .SemaErrFunctionWhereNotBool,
+             .SemaErrFunctionWhereNotConst:
+            reason  = "its constraint refuses these arguments"
+            isNoted = true
+
+        case .SemaErrGenericParameterNotDeduced, .SemaErrGenericTypeDeductionConflict,
+             .SemaErrGenericValueDeductionConflict:
+            reason  = "its generic parameters cannot be deduced from these arguments"
+            isNoted = true
+
+        default:
+            break
+        }
+    }
+
+    if isNoted
+    {
+        let symbol = deref ref program.symbols[info.symbol]
+        program.reportToken(symbol.unit, .SemaNoteOverloadCandidateFailed, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", reason})
+    }
+
+    return isNoted
 }
 
 // Tells which argument a candidate refuses. Returns false when none is.
@@ -779,11 +935,17 @@ private func convertReceiver(body: *Body, value: Operand, type: TypeId, node: No
     return Operand.value(type, body.addressOf(copy))
 }
 
-private func callFunction(body: *Body, index: u32, site: *CallSite)->Operand
+private func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
 {
     let program = body.program
-    let info    = deref program.function(index)
-    let symbol  = deref ref program.symbols[info.symbol]
+    let index   = specializeFor(body, function, site)
+    if index == NoValue
+    {
+        return Operand.error()
+    }
+
+    let info   = deref program.function(index)
+    let symbol = deref ref program.symbols[info.symbol]
     var order: Array!{u32}
     if info.signatureState == .Running
     {
@@ -794,7 +956,7 @@ private func callFunction(body: *Body, index: u32, site: *CallSite)->Operand
     var isKnown = true
     for ref param in program.paramsOf(index)
     {
-        isKnown = isKnown and param.type != Native.Invalid
+        isKnown = isKnown and (param.type != Native.Invalid or info.generic != 0)
     }
 
     if not isKnown or not matchArguments(body, site, index, ref order)

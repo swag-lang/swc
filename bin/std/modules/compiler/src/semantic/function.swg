@@ -14,7 +14,7 @@ func lowerProgram(program: *Program)
     resolveAll(program)
 
     // A body can declare other functions, which are added at the end.
-    var i = 0_u64
+    var i, next = 0_u64
     while i < program.functions.count
     {
         if program.functions[i].target != NoValue and program.functions[i].kind != .View
@@ -23,9 +23,19 @@ func lowerProgram(program: *Program)
         }
 
         i += 1
-        if i == program.functions.count
+        if i < program.functions.count
         {
-            i = nextNeeded(program)
+            continue
+        }
+
+        // Those before it can have been called since.
+        while next < program.needed.count
+        {
+            next += 1
+            if program.function(program.needed[next - 1]).kind != .View
+            {
+                lowerFunction(program, program.needed[next - 1])
+            }
         }
     }
 
@@ -44,24 +54,6 @@ func lowerProgram(program: *Program)
     }
 
     checkEntryPoints(program)
-}
-
-// Returns the first function of the compiler that was called and is not written yet.
-private func nextNeeded(program: *Program)->u64
-{
-    for ref info, i in program.functions
-    {
-        if info.unit == 0 and
-           info.kind == .Normal and
-           info.bodyState == .Waiting and
-           info.target != NoValue and
-           i + 1 != program.texts
-        {
-            return i
-        }
-    }
-
-    return program.functions.count
 }
 
 private func checkEntryPoints(program: *Program)
@@ -126,9 +118,14 @@ func lowerFunction(program: *Program, index: u32)
     }
 
     program.function(index).bodyState = .Running
-    let tree      = program.treeOf(info.unit)
-    let isEntry   = info.kind != .Normal
-    let node      = isEntry ? tree.slot(info.node, 0) : tree.child(info.node, Slot.FunctionDecl.Body)
+    let outer = enterDeclaration(program, info.container)
+    defer leaveDeclaration(program, outer)
+    let tree    = program.treeOf(info.unit)
+    let isEntry = info.kind != .Normal
+    let isWhere = tree.kindOf(info.node) == .ConstraintBlock
+    let node    = isWhere
+                  ? info.node
+                  : isEntry ? tree.slot(info.node, 0) : tree.child(info.node, Slot.FunctionDecl.Body)
     let isShort   = not isEntry and tree.node(info.node).flags & NodeFlag.FuncShort != 0
     let hadErrors = program.errors
     var body      = Body{
@@ -197,8 +194,9 @@ func lowerFunction(program: *Program, index: u32)
     closeFunction(ref body, info)
     body.dropLocals(0)
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = program.errors == hadErrors ? .Done : .Failed
+    let target = targetOf(program, index)
+    program.module.functions[target]  = #move body.builder.target
+    program.function(index).bodyState = program.errors == hadErrors ? .Done : .Failed
 }
 
 // Starts the machine function and declares its parameters.

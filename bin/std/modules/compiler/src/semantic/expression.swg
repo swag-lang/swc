@@ -47,6 +47,9 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     case .MemberAccessExpr:
         return evaluateMember(body, node)
 
+    case .GenericArgListExpr:
+        return evaluateSpecialized(body, node)
+
     case .AutoMemberAccessExpr:
         return evaluateAutoMember(body, node, expected)
 
@@ -311,6 +314,9 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
     case .Function:
         return {kind: .Functions, first: id}
 
+    case .Generic:
+        return {kind: .Generic, first: id}
+
     case .Alias where symbol.value.first != 0:
         return symbolOperand(body, symbol.value.first, node)
 
@@ -399,6 +405,10 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
 
     case .Type:
         return typeMember(body, left.type, node)
+
+    case .Generic:
+        let type = bareStruct(body, left.first, access != 0 ? access : node)
+        return type == Native.Invalid ? Operand.error() : typeMember(body, type, node)
 
     case .Functions, .Nothing:
         return rejectNonValue(body, left, node)
@@ -513,7 +523,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 
             let inner = followPointer(body, placeOfField(body, subject, ref field), node)
             let kind  = inner.isError() ? TypeKind.Invalid : body.kindOf(inner.type)
-            if kind == .Struct
+            if kind == .Struct or kind == .Record
             {
                 let found = fieldOf(body, inner, name, node)
                 if found.kind != .Nothing
@@ -1553,9 +1563,12 @@ private func evaluateCompilerCall(body: *Body, node: NodeId)->Operand
     // The operand is only looked at: the code it needs is dropped.
     let mark        = body.builder.mark()
     let wasConstant = body.isConstant
+    let wasLooking  = body.isLooking
     body.isConstant = false
+    body.isLooking  = true
     var value = evaluate(body, argument)
     body.isConstant = wasConstant
+    body.isLooking  = wasLooking
     body.builder.rewind(mark)
     if value.isError()
     {

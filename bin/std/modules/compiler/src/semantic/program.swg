@@ -50,36 +50,49 @@ struct Traits
 {
     isPrivate:  bool           // Visible from their own source only
     attributes: Attributes     // Attributes written around them
+    isLazy:     bool           // The functions are only written when something calls them
 }
 
 // Holds what is known about the whole program while it is analyzed and lowered.
 struct Program
 {
-    units:         Array!{SourceUnit}       // Sources
-    types:         TypeTable                // Types
-    names:         NameTable                // Names
-    symbols:       Array!{Symbol}           // Declarations; the first one means none, the second one is the root
-    functions:     Array!{FunctionInfo}     // Functions, in the order they were met
-    params:        Array!{Parameter}        // Parameters of every function
-    pending:       Array!{u32}              // Functions whose body must be lowered
-    postponed:     Array!{Postponed}        // Declarations that need the others to be known
-    usings:        Array!{Using}            // Scopes whose names can be used from another one
-    waitingUsings: Array!{WaitingUsing}     // `using` declarations whose targets are not known yet
-    hasTests:      bool                     // `#test` functions are checked and written
-    system:        Swag.TargetOs            // System the program is made for
-    runtimeHosts:  [RuntimeCall] u32        // Place of each one in the hosts plus one
-    context:       u64                      // First argument of the printing functions
-    checks:        SafetyChecks             // Checks to generate, unless a source changes them
-    module:        IrModule                 // Result
-    owners:        Array!{u32}              // Record of each function of the module
-    steps:         s64                      // Instructions that compile-time evaluations can still run
-    depth:         u32                      // Weight of the expressions and declarations under way
-    isTooDeep:     bool                     // An expression that nests too deeply was reported
-    isPartial:     bool                     // Something unsupported was reported, and left out
-    errors:        u32                      // Number of errors reported by the analysis
-    equalities:    HashTable!{u32, u32}     // Function that compares two values of each type that needs one
-    views:         HashTable!{u32, u32}     // Function that finds a value of each type a program looks for in an `any`
-    texts:         u32                      // Function that finds the texts of an error plus one, or zero
+    units:         Array!{SourceUnit}          // Sources
+    types:         TypeTable                   // Types
+    names:         NameTable                   // Names
+    symbols:       Array!{Symbol}              // Declarations; the first one means none, the second one is the root
+    functions:     Array!{FunctionInfo}        // Functions, in the order they were met
+    params:        Array!{Parameter}           // Parameters of every function
+    pending:       Array!{u32}                 // Functions whose body must be lowered
+    postponed:     Array!{Postponed}           // Declarations that need the others to be known
+    usings:        Array!{Using}               // Scopes whose names can be used from another one
+    waitingUsings: Array!{WaitingUsing}        // `using` declarations whose targets are not known yet
+    hasTests:      bool                        // `#test` functions are checked and written
+    system:        Swag.TargetOs               // System the program is made for
+    runtimeHosts:  [RuntimeCall] u32           // Place of each one in the hosts plus one
+    context:       u64                         // First argument of the printing functions
+    checks:        SafetyChecks                // Checks to generate, unless a source changes them
+    module:        IrModule                    // Result
+    owners:        Array!{u32}                 // Record of each function of the module
+    steps:         s64                         // Instructions that compile-time evaluations can still run
+    depth:         u32                         // Weight of the expressions and declarations under way
+    isTooDeep:     bool                        // An expression that nests too deeply was reported
+    isPartial:     bool                        // Something unsupported was reported, and left out
+    errors:        u32                         // Number of errors reported by the analysis
+    equalities:    HashTable!{u32, u32}        // Function that compares two values of each type that needs one
+    views:         HashTable!{u32, u32}        // Function that finds a value of each type a program looks for in an `any`
+    needed:        Array!{u32}                 // Functions that are only written because something calls them
+    generics:      Array!{GenericDecl}         // Generic declarations
+    genericParams: Array!{GenericParam}        // Parameters of every generic declaration
+    genericArgs:   Array!{Operand}             // Arguments of every instance
+    instances:     Array!{GenericInstance}     // Instances, in the order they were asked for
+    instanceKeys:  HashTable!{String, u32}     // Place of the instance for a declaration and its arguments, plus one
+    instance:      u32                         // Instance being checked plus one, or zero
+    quiet:         u32                         // Number of attempts under way, whose errors only count
+    hushed:        u32                         // Number of errors that were not shown
+    lastHushed:    DiagnosticId                // The last of them
+    wasReported:   bool                        // The last error was added to the messages
+    isFlushing:    bool                        // The statements that wait for every name are being handled
+    texts:         u32                         // Function that finds the texts of an error plus one, or zero
 
     private
     {
@@ -121,7 +134,16 @@ impl Program
         .relocated.clear()
         .equalities.clear()
         .views.clear()
-        .texts = 0
+        .needed.clear()
+        .generics.clear()
+        .genericParams.clear()
+        .genericArgs.clear()
+        .instances.clear()
+        .instanceKeys.clear()
+        .instance = 0
+        .quiet    = 0
+        .hushed   = 0
+        .texts    = 0
         .literals.clear()
         .literalData.clear()
         .owners.clear()
@@ -234,6 +256,20 @@ impl Program
     // Reports a message over `length` bytes from `start` in a source.
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
+        .wasReported = false
+        if .quiet != 0
+        {
+            let count = isError(id) ? 1_u32 : 0_u32
+            .errors += count
+            .hushed += count
+            if count != 0
+            {
+                .lastHushed = id
+            }
+
+            return
+        }
+
         // What was left out can declare a name, use it, or give a meaning to an operation.
         if .isPartial and isConsequence(id)
         {
@@ -273,7 +309,32 @@ impl Program
             discard list.items.popBack()
         }
 
-        .errors += list.errorCount - count
+        .errors      += list.errorCount - count
+        .wasReported = true
+        if .instance != 0 and list.errorCount != count
+        {
+            noteInstances(me)
+        }
+    }
+
+    // Adds a note to the error that was just reported, unless it was not shown.
+    mtd note(unit: u32, id: DiagnosticId, first, last: TokenId, args: Argument...)
+    {
+        if not .wasReported
+        {
+            return
+        }
+
+        var values: Array!{DiagnosticArgument}
+        values.add(DiagnosticArgument{"", ""})
+        for arg in args
+        {
+            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+        }
+
+        let tokens = ref .units[unit].syntax.tokens
+        let start  = tokens.items[first].start
+        .units[unit].syntax.diagnostics.report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
     }
 
     // Reports a message at a token.
@@ -548,6 +609,17 @@ impl Program
     {
         return Operand.data(Native.String, .addText(text), text.count)
     }
+}
+
+// Returns whether a message is an error, rather than a note about one.
+private func isError(id: DiagnosticId)->bool
+{
+    for ref template in DiagnosticTemplates where template.id == id
+    {
+        return template.severity == .Error
+    }
+
+    return true
 }
 
 // Returns whether a message can come from a part of the program that was already refused.

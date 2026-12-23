@@ -58,6 +58,8 @@ struct Body
     isInferring:    bool                    // The first returned value gives the return type
     openNode:       NodeId                  // Array type whose initial value gives the size, or zero
     isConstant:     bool                    // Only compile-time values are accepted
+    isLooking:      bool                    // The value of the expression is not needed, only its type
+    isPattern:      bool                    // The signature is that of a generic function, whose types are not known
     readsGlobals:   bool                    // The code runs at compile time, with the variables of the program
     outerCount:     u64                     // Names of the function around a constant expression, which come first
     owner:          TypeId                  // Enum whose values are being computed, or `Invalid`
@@ -251,7 +253,9 @@ impl Body
         for i in count until .locals.count
         {
             let local = ref .locals[i]
-            if local.isUsed or local.name == 0
+
+            // What an instance does not use can depend on its arguments.
+            if local.isUsed or local.name == 0 or .program.instance != 0
             {
                 continue
             }

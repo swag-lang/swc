@@ -336,7 +336,7 @@ func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
 {
     let local = body.locals[index - 1]
     let path  = findPath(body, 0, index)
-    if not local.isUnset or isAssigned(body, path)
+    if not local.isUnset or body.isLooking or isAssigned(body, path)
     {
         return true
     }

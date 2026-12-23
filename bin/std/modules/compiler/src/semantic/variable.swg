@@ -42,7 +42,7 @@ func lowerVariables(body: *Body, node: NodeId)
     {
         if init != 0
         {
-            discard evaluate(body, init)
+            discard evaluateQuietly(body, init)
         }
 
         declareErrors(body, tokens)
@@ -158,6 +158,14 @@ private func declareDefault(body: *Body, token: TokenId, type: TypeId, flags: u8
     if type == Native.Void
     {
         declareErrors(body, [token])
+        return
+    }
+
+    if flags & NodeFlag.VarLet != 0 and not needsValue(body, type)
+    {
+        var value = defaultOf(body, type, token)
+        value.flags = .Let
+        body.declareLocal(name, token, value).isUsed = true
         return
     }
 

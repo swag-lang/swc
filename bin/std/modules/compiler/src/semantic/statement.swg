@@ -16,6 +16,9 @@ func lowerStatement(body: *Body, node: NodeId)
     let kind = tree.kindOf(node)
     switch kind
     {
+    case .ConstraintBlock:
+        lowerBlock(body, tree.childList(node, Slot.ConstraintBlock.Children))
+
     case .EmbeddedBlock:
         lowerBlock(body, tree.childList(node, Slot.EmbeddedBlock.Children))
 

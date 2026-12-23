@@ -34,7 +34,8 @@
                where #sizeof(s32) == 8 { return x }
            #main { Swag.print(f(1)) }"""
     let expected =
-        """2:11 sema_err_not_supported: this constraint is not supported yet by this compiler"""
+        """3:20 sema_err_function_where_failed: cannot use function 'f' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint
+           2:5 sema_note_generic_where_declared_here: the constraint 'where #sizeof(s32) == 8' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -86,21 +87,6 @@
            #main { f(1) }"""
     let expected =
         """1:3 sema_err_not_supported: the attribute 'Swag.Macro' is not supported yet by this compiler"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """struct S!{T} { x: T }
-           #main
-           {
-               var s: S!{s32}
-               s.x = 1
-           }"""
-    let expected =
-        """1:8 sema_err_not_supported: a generic struct is not supported yet by this compiler
-           4:12 sema_err_not_supported: this type is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 
@@ -835,16 +821,6 @@
            6:13 sema_err_struct_cast_field_count: struct literal for 'P' provides 2 fields, but the destination needs 1
            8:16 sema_err_unknown_symbol: unknown name 'foo'
            8:25 sema_err_unknown_symbol: type 's32' has no member 'y'"""
-    expectMessages(source, expected)
-}
-
-#test
-{
-    let source =
-        """func f!{T}(x: T)->T => x
-           #main { Swag.print(f(2)) }"""
-    let expected =
-        """1:6 sema_err_not_supported: a generic function is not supported yet by this compiler"""
     expectMessages(source, expected)
 }
 

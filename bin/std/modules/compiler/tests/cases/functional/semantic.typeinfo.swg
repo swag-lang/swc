@@ -303,3 +303,17 @@
            #main { Swag.print(f(1), f("ab"), f(1, 2)) }"""
     expectOutput(source, "823")
 }
+
+// `null` in an `any` is a value of every pointer type that accepts it.
+#test
+{
+    let source =
+        """func f(values: ...)->bool
+           {
+            let p = assume cast(maybe *void, values[0])
+            let q = assume cast(maybe *s32, values[0])
+            return p == null and q == null }
+           #main { const V = #run f(null)
+            Swag.print(V, f(null)) }"""
+    expectOutput(source, "truetrue")
+}

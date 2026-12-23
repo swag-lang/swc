@@ -950,8 +950,14 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
         }
 
         // Nothing at all, or a null address, gives null.
-        let first = body.pair(held).first
-        isFound = builder.compute(.Or, .I8, isFound, holdsNull(body, held, type, first))
+        let parts = body.pair(held)
+        isFound = builder.compute(.Or, .I8, isFound, holdsNull(body, held, type, parts.first))
+        for i in 2
+        {
+            // `null` itself is the value of any pointer that can be null.
+            let info = builder.compute(.GlobalAddress, .I64, imm: describe(body.program, Native.Null, i != 0))
+            isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, parts.second, info))
+        }
     }
 
     failCast(body, isFound, node)

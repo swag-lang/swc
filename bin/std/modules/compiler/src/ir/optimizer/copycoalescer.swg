@@ -27,6 +27,11 @@ impl CopyCoalescer
     // Rewrites `function`. `graph` must be built.
     mtd run(function: *IrFunction, graph: *const FlowGraph)
     {
+        if not hasCopy(function)
+        {
+            return
+        }
+
         let count = function.values.count
         .definitions.build(function, graph)
         reset(ref .reads, count, 0)
@@ -63,6 +68,16 @@ impl CopyCoalescer
         {
             .rename(function)
         }
+    }
+
+    private func hasCopy(function: *const IrFunction)->bool
+    {
+        for ref inst in function.code where inst.op == .Copy
+        {
+            return true
+        }
+
+        return false
     }
 }
 

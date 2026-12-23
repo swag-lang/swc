@@ -18,6 +18,7 @@ struct Expectation
         length:   u32        // Byte length of the comment word
         text:     String     // Part of the identifier or of the text of the message
         isMet:    bool       // A message has matched
+        isLate:   bool       // It can only come from the program that runs
     }
 
     private lines: Array!{LineRange}     // Lines that the message can be on, or nothing for any of them
@@ -77,6 +78,59 @@ impl ExpectationList
         }
 
         return isExpected
+    }
+
+    // Tells that what did not come yet and stops a program is expected from the one that runs, which this returns.
+    mtd expectStops()->bool
+    {
+        var result: bool
+        for ref item in .items where not item.isMet and item.severity == .Error
+        {
+            for id in [DiagnosticId.SafetyErrRuntime, .SemaErrAssertFailed, .SemaErrCompilerPanic] where Utf8.contains(cast([..] const u8, id.name()), item.text.toString())
+            {
+                item.isLate = true
+                result      = true
+            }
+        }
+
+        return result
+    }
+
+    // Returns whether a line expects a message of the analysis of the values, which comes before the program runs.
+    mtd const awaitsSanity(line: u32)->bool
+    {
+        for ref item in .items where not item.isMet and
+                                     item.isAt(line) and
+                                     Utf8.contains(cast([..] const u8, item.text), "sanity_")
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Expects again what each run of the program does.
+    mtd restartStops()
+    {
+        for ref item in .items where item.isLate
+        {
+            item.isMet = false
+        }
+    }
+
+    // Marks the expectation that the stop of a program meets, and returns whether there is one.
+    mtd meetStop(line: u32, id: DiagnosticId, message: string)->bool
+    {
+        for ref item in .items where item.isLate and not item.isMet and item.isAt(line)
+        {
+            if Utf8.contains(cast([..] const u8, id.name()), item.text.toString()) or Utf8.contains(cast([..] const u8, message), item.text.toString())
+            {
+                item.isMet = true
+                return true
+            }
+        }
+
+        return false
     }
 
     private mtd readGap(file: *SourceFile, from, last: u64)
@@ -181,21 +235,21 @@ private impl Expectation
 {
     mtd const accepts(item: *const Diagnostic, line: u32)->bool
     {
-        if .severity != item.severity
-        {
-            return false
-        }
-
-        var isThere = .lines.isEmpty()
-        for range in .lines where line >= range.first and line <= range.last
-        {
-            isThere = true
-        }
-
         let text = .text.toString()
-        return isThere and
+        return .severity == item.severity and
+               .isAt(line) and
                (Utf8.contains(cast([..] const u8, item.id.name()), text) or
                 Utf8.contains(cast([..] const u8, item.message.toString()), text))
+    }
+
+    mtd const isAt(line: u32)->bool
+    {
+        for range in .lines where line >= range.first and line <= range.last
+        {
+            return true
+        }
+
+        return .lines.isEmpty()
     }
 }
 

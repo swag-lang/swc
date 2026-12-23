@@ -19,14 +19,14 @@ struct SafetyOptions
 // Configures [[Compiler.lowerSources]].
 struct LoweringOptions
 {
-    public safety:    SafetyOptions           // Mistakes the code detects
-    public system:    Swag.TargetOs = #os     // Value of `#os`
-    public hasTests:  bool = true             // Check the `#test` functions; they are left out without it
-    public needsStart: bool                   // Without `#test` nor `#main`, leave out `#init` and `#drop`
-    public modules:   [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
-    public isDevmode: bool                    // The allocator of the program looks for its mistakes
-    public isRuntime: bool                    // The sources are those of the runtime, which declare all that others find in it
-    public context:   u64                     // First argument given to the host functions behind `Swag.print`
+    public safety:     SafetyOptions           // Mistakes the code detects
+    public system:     Swag.TargetOs = #os     // Value of `#os`
+    public hasTests:   bool = true             // Check the `#test` functions; they are left out without it
+    public needsStart: bool                    // Without `#test` nor `#main`, leave out `#init` and `#drop`
+    public modules:    [..] const LoweringModule = []     // Modules of the sources, or nothing for sources without a name
+    public isDevmode:  bool                    // The allocator of the program looks for its mistakes
+    public isRuntime:  bool                    // The sources are those of the runtime, which declare all that others find in it
+    public context:    u64                     // First argument given to the host functions behind `Swag.print`
 }
 
 // Gives one parsed source to [[Compiler.lowerSources]].
@@ -62,6 +62,7 @@ struct LoweredEntry
 {
     public kind:     EntryKind     // When it runs
     public function: u32           // Index in [[Compiler.IrModule.functions]]
+    public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
 }
 
 // Holds the code of a program.
@@ -341,13 +342,13 @@ func lowerSources(sources: [..] const LoweringSource, options: LoweringOptions =
     {
         switch info.kind
         {
-        case .Test: result.entries.add(LoweredEntry{.Test, info.target})
+        case .Test: result.entries.add(LoweredEntry{.Test, info.target, Semantic.positionOf(program, info.unit, info.node)})
         case .Main: result.entries.add(LoweredEntry{.Main, info.target})
         case .Run:  result.entries.add(LoweredEntry{.Run, info.target})
         case .Init: result.entries.add(LoweredEntry{program.units[info.unit].isLazy ? .Need : .Init, info.target})
 
-        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
-             .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
+        case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset,
+             .View, .Hook, .Globals, .Compute, .Prototype, .Attribute, .Fields:
             break
         }
     }

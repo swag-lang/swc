@@ -427,6 +427,33 @@ private struct Search
     index:      u32 = NoValue     // Accumulator of the iterations
 }
 
+// Names the first two blocks that go to a block.
+private struct Sources
+{
+    first:  u32 = NoValue
+    second: u32 = NoValue
+    isMany: bool     // There are other ones
+}
+
+private impl Sources
+{
+    mtd add(block: u32)
+    {
+        if .first == NoValue or .first == block
+        {
+            .first = block
+        }
+        else if .second == NoValue or .second == block
+        {
+            .second = block
+        }
+        else
+        {
+            .isMany = true
+        }
+    }
+}
+
 // Stands, as the target of a jump, for the scalar loop that finishes the work.
 private const ScalarLoop = 0x7FFF_FFFF_u32
 
@@ -469,20 +496,21 @@ struct Vectorizer
         weaves:    Array!{Weave}
         lowering:  VectorLowering
         flattener: LoopFlattener
-        insts:     Array!{Inst}      // The new instructions
-        blocks:    Array!{Block}     // The new blocks
-        entries:   Array!{u32}       // New index of each block, for a jump from outside its loop
-        moved:     Array!{u32}       // New position of each instruction
-        spares:    [4] Reg           // Registers for the end of a search
-        fresh:     Array!{u32}       // New blocks written here
-        block:     u32               // Loop being converted, or its first block
-        latch:     u32               // Its last block
-        isFlat:    bool              // The analysis reads a copy made by `flattener`
-        isTwice:   bool              // The loop writes the same value several times
-        isWoven:   bool              // Neighbor elements can be written together
-        hasWeave:  bool              // The loop writes elements apart from each other
-        mask:      u32               // Truth value on which the current instruction depends, or `NoValue`
-        first:     u32               // Its instructions
+        insts:     Array!{Inst}        // The new instructions
+        blocks:    Array!{Block}       // The new blocks
+        entries:   Array!{u32}         // New index of each block, for a jump from outside its loop
+        moved:     Array!{u32}         // New position of each instruction
+        spares:    [4] Reg             // Registers for the end of a search
+        fresh:     Array!{u32}         // New blocks written here
+        sources:   Array!{Sources}     // Blocks that go to each block, once they are needed
+        block:     u32                 // Loop being converted, or its first block
+        latch:     u32                 // Its last block
+        isFlat:    bool                // The analysis reads a copy made by `flattener`
+        isTwice:   bool                // The loop writes the same value several times
+        isWoven:   bool                // Neighbor elements can be written together
+        hasWeave:  bool                // The loop writes elements apart from each other
+        mask:      u32                 // Truth value on which the current instruction depends, or `NoValue`
+        first:     u32                 // Its instructions
         end:       u32
         firstOp:   u32
         fields:    u32     // Fields of an element
@@ -517,6 +545,7 @@ impl Vectorizer
     {
         .target         = body
         .firstTemporary = cast(u32, body.values.count)
+        .sources.clear()
         var isStarted = false
         var index     = 0_u32
         while index < cast(u32, body.blocks.count)
@@ -4177,6 +4206,25 @@ private impl Vectorizer
         return Known{value: value}
     }
 
+    // Finds the blocks that go to each block. A loop only has its entry and its last block.
+    mtd findSources()
+    {
+        .sources.resize(.body().blocks.count)
+        for block, k in .body().blocks
+        {
+            let last = ref .body().insts[block.end - 1]
+            if last.op == .Jump or last.op == .Branch
+            {
+                .sources[last.a].add(cast(u32, k))
+            }
+
+            if last.op == .Branch
+            {
+                .sources[last.b].add(cast(u32, k))
+            }
+        }
+    }
+
     // Returns the first value of `value`, which the loop makes grow.
     mtd firstValue(value: u32)->Known
     {
@@ -4187,23 +4235,18 @@ private impl Vectorizer
         }
 
         // Walk back from the entry of the loop, as long as there is a single way.
-        var from = NoValue
-        for block, k in .body().blocks
+        if .sources.isEmpty()
         {
-            let last    = ref .body().insts[block.end - 1]
-            let isEntry = (last.op == .Jump or last.op == .Branch) and
-                          (last.a == .block or (last.op == .Branch and last.b == .block))
-            if isEntry and k != .latch
-            {
-                if from != NoValue
-                {
-                    return Known{value: value}
-                }
-
-                from = cast(u32, k)
-            }
+            .findSources()
         }
 
+        let sources = .sources[.block]
+        if sources.isMany
+        {
+            return Known{value: value}
+        }
+
+        var from = sources.first == .latch ? sources.second : sources.first
         for 8
         {
             if from == NoValue

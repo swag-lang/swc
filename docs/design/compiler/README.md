@@ -46,6 +46,11 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 The interpreter and the JIT consume the same IR. The interpreter is the reference for its meaning:
 it runs on every target, and a program that behaves differently in the two shows a defect of one.
 
+An evaluation at compile time gives the interpreter only what it uses. The data of the module is copied by
+pages when the program first reads them. A short evaluation runs the code as it was lowered. One that
+passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
+instruction of several ones. Both forms of the decoded code must give the same result.
+
 ## Contracts
 
 These files are the boundaries between layers. Changing one is a change to every layer that reads

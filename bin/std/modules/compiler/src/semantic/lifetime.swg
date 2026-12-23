@@ -313,8 +313,8 @@ func lowerHook(program: *Program, index: u32)
 
     body.builder.leave()
     body.builder.finish()
-    program.module.functions[info.target] = #move body.builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move body.builder.target
+    program.function(index).bodyState = .Done
 }
 
 // Adds a function that ends the variables of the program, when one of them needs it.
@@ -350,8 +350,8 @@ func lowerGlobalDrops(program: *Program, index: u32)
 
     builder.leave()
     builder.finish()
-    program.module.functions[info.target] = #move builder.target
-    program.function(index).bodyState     = .Done
+    deref ref program.module.functions[info.target] = #move builder.target
+    program.function(index).bodyState = .Done
 }
 
 // ------------------------------------------------------------------------------------------------

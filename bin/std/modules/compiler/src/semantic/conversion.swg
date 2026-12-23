@@ -654,8 +654,11 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
             let isBothStructs = pointed.kind == .Struct and program.types.kindOf(result.element) == .Struct
             if isBothStructs
             {
-                var offset = 0_u64
-                return refuse(findBase(program, result.element, source.element, ref offset) ? .SemaErrDowncastDynamic : .SemaErrCastUnrelatedStructs)
+                // A pointer to one struct is asked where the whole starts.
+                let isSearch = source.kind == .Pointer and
+                               result.kind == .Pointer and
+                               not isDynamicPointer(program, value.type)
+                return refuse(isSearch ? .SemaErrDowncastDynamic : .SemaErrCastUnrelatedStructs)
             }
         }
 
@@ -1010,7 +1013,11 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
 
     if problem == .SemaErrDowncastDynamic
     {
-        source = program.typeName(program.types.get(value.type).element)
+        let tree = body.tree()
+        let what = tree.kindOf(node) == .CastExpr ? tree.child(node, Slot.CastExpr.Value) : node
+        return body.acceptsFailure or body.propagates
+               ? body.reject(problem, what, {"type", program.typeName(body.typeOf(value.type).element)})
+               : body.reject(.SemaErrFallibleCastRequiresHandler, node)
     }
 
     let name   = program.names.get(context.name)

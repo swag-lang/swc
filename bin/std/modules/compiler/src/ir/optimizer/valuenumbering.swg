@@ -653,9 +653,13 @@ private impl ValueNumbering
         }
 
         // A division can stop the program, and what it wrote before must be there.
-        if traitsOf(inst.op) & .Divides and not .constantOf(.numberOf(inst.b)).isKnown
+        if traitsOf(inst.op) & .Divides
         {
-            .unreadCount = 0
+            let divisor = .constantOf(.numberOf(inst.b))
+            if not divisor.isKnown or divisor.bits == 0
+            {
+                .unreadCount = 0
+            }
         }
 
         .emit(deref inst)

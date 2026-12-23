@@ -97,12 +97,19 @@ private impl CfgSimplifier
         return changed
     }
 
+    #[Swag.Inline]
     mtd const isLoneTerminator(function: *IrFunction, block: u32)->bool
     {
-        let it = function.blocks[block]
-        for at in it.first until it.first + it.count - 1 where function.code[at].op != .Nop
+        let it = ref function.blocks[block]
+        var at = function.code.storage() + it.first
+        for it.count - 1
         {
-            return false
+            if at.op != .Nop
+            {
+                return false
+            }
+
+            at += 1
         }
 
         return true
@@ -131,30 +138,26 @@ private impl CfgSimplifier
     mtd countPredecessors(function: *IrFunction)
     {
         reset(ref .predecessorCount, function.blocks.count, 0)
-        .stack.clear()
-        .stack.add(0)
-        .predecessorCount[0] = 1
-        while .stack.count != 0
+        let counts  = .predecessorCount.storage()
+        let pending = emplace(ref .stack, function.blocks.count)
+        var size    = 1_u32
+        counts[0]  = 1
+        pending[0] = 0
+        while size != 0
         {
-            let next = successorsOf(function.terminatorOf(.stack.popBack()))
-            if next.count > 0
+            size -= 1
+            let next = successorsOf(function.terminatorOf(pending[size]))
+            for i in next.count
             {
-                .reach(next.first)
-            }
+                let block = i == 0 ? next.first : next.second
+                if counts[block] == 0
+                {
+                    pending[size] = block
+                    size += 1
+                }
 
-            if next.count > 1
-            {
-                .reach(next.second)
+                counts[block] += 1
             }
-        }
-    }
-
-    mtd reach(block: u32)
-    {
-        .predecessorCount[block] += 1
-        if .predecessorCount[block] == 1
-        {
-            deref append(ref .stack) = block
         }
     }
 
@@ -203,6 +206,25 @@ private impl CfgSimplifier
 
     mtd findOrder(function: *IrFunction)
     {
+        var next     = 0_u32
+        var isSorted = true
+        for ref block in function.blocks
+        {
+            isSorted = isSorted and block.first >= next
+            next     = block.first + block.count
+        }
+
+        if isSorted
+        {
+            let order = emplace(ref .order, function.blocks.count)
+            for i in function.blocks.count
+            {
+                order[i] = cast(u32, i)
+            }
+
+            return
+        }
+
         reset(ref .blockAt, function.code.count, NoValue)
         for ref block, i in function.blocks
         {
@@ -229,24 +251,33 @@ private impl CfgSimplifier
             count        += 1
         }
 
-        .code.clear()
+        // No instruction is there twice, and only the new entry adds one.
+        let code = emplace(ref .code, function.code.count + 1)
+        var size = 0_u32
         .blocks.clear()
         if needsEntry
         {
             .blocks.add(IrBlock{0, 1})
-            .code.add(IrInst{op: .Jump, dst: NoValue, a: 1})
+            code[0] = IrInst{op: .Jump, dst: NoValue, a: 1}
+            size    = 1
         }
 
         for i in .order where .newIndex[i] != NoValue
         {
-            let first = cast(u32, .code.count)
+            let first = size
             var at    = i
             for
             {
                 let block     = function.blocks[at]
                 let following = .following[at]
                 let kept      = following == NoValue ? block.count : block.count - 1
-                .code.add(rangeOf(ref function.code, block.first, kept))
+                let source    = function.code.storage() + block.first
+                for k in kept
+                {
+                    code[size + k] = source[k]
+                }
+
+                size += kept
                 if following == NoValue
                 {
                     break
@@ -255,7 +286,7 @@ private impl CfgSimplifier
                 at = following
             }
 
-            let last = .code.backPtr()
+            let last = code + size - 1
             if last.op == .Jump or last.op == .Branch
             {
                 last.a = .newIndex[last.a]
@@ -266,9 +297,10 @@ private impl CfgSimplifier
                 last.b = .newIndex[last.b]
             }
 
-            deref append(ref .blocks) = IrBlock{first, cast(u32, .code.count) - first}
+            deref append(ref .blocks) = IrBlock{first, size - first}
         }
 
+        .code.resize(size)
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
     }

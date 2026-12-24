@@ -47,12 +47,13 @@ impl Definitions
 
         // A definition that dominates a read comes before it in this order.
         let homes = .block.storage()
+        let code  = function.code.storage()
         for index in graph.order
         {
             let block = function.blocks[index]
             for at in block.first until block.first + block.count
             {
-                let inst = ref function.code[at]
+                let inst = code + at
                 visitReads(function, inst)
                 {
                     let home = homes[deref operand]

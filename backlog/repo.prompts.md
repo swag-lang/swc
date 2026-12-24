@@ -8,7 +8,7 @@ historical context unless the prompt says otherwise; measure again when a campai
 
 | Campaign | Target |
 | --- | --- |
-| [1. Repository health reset](#1-repository-health-reset) | Restore a clean, current, all-green baseline |
+| [1. Repository health reset](#1-repository-health-reset) | Restore a clean, current, all-green baseline and release it |
 | [2. Generated-code performance](#2-generated-code-performance) | Reach or exceed comparable production compilers on representative workloads |
 | [3. Safety without annotations](#3-safety-without-annotations) | Rust-class guarantees with nothing for the user to write |
 | [4. Compilation speed](#4-compilation-speed) | The fastest thing that does this work |
@@ -113,12 +113,16 @@ Execution order
    to Linux. Repeat only affected maintenance and validation checks on each host. If Swag
    Capture changed, finish with python tools/tool.py apps build swagcapture -bc release in the main
    checkout. Run git
-   diff --check and git status --short --branch. Finish when all required
+   diff --check and git status --short --branch. The validation is complete when all required
    checks apply to the final committed tree, all discovered defects are resolved, and
    master is clean.
+8. Publish an official release on GitHub from that validated commit, as described in
+   Release below. The campaign ends once the release is public, the base is pinned on it
+   and that last commit is pushed.
 
 When a host is unavailable, finish independent work on the available host and record
-exactly which checks remain pending.
+exactly which checks remain pending. Do not publish a release while any check is pending,
+failing or blocked.
 
 Shared build and test pass
 
@@ -251,6 +255,30 @@ Repository maintenance
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
       reviewed generated residue. Preserve canonical test output roots and pre-existing work.
 
+Release
+
+   Running this prompt authorizes pushing master and publishing the release. Follow the
+   release steps of tools/README.md, which own the details.
+
+   - Push master. If origin/master has advanced, merge it, repeat the checks that the
+     merged commits invalidate, then push. Verify that origin/master is the validated commit.
+     That commit and its version in version.swg are the ones released.
+   - Skip the release, and say so, when nothing has been committed since the published
+     release other than the pin of the base and the next build number.
+   - On Windows, run python tools/tool.py swc package on that commit, with a clean checkout.
+   - On Linux, run python3 tools/tool.py swc package-apps on the same commit, from a
+     checkout outside the home directory, which the tool refuses. The WSL checkout under
+     ~/swag does not qualify: clone or update one elsewhere and verify its HEAD.
+   - Extract every archive of both package directories into an empty folder outside the
+     checkout and follow its README.md. A failure is a defect: fix it, validate, push and
+     package again.
+   - Create the GitHub release with gh, under the tag swc-<version> on the released commit,
+     titled Swag <version>, with tools/compiler/swc/.output/texts/page.md as its notes and
+     every file of both package directories except swc-base.json as its assets. Verify with
+     gh release view that it is public and holds all of them.
+   - On Windows, run python tools/tool.py swc published, commit the two files it names with
+     the [prompt 1] prefix, and push.
+
 Progress and final report
 
    Keep one progress row per aggregate command with its host, compiler, program configuration
@@ -259,7 +287,7 @@ Progress and final report
    and count reruns separately. Keep validation checks separate from test-case totals.
 
    Report the final revision and the hash of each swc, the result of each pass, the focused reruns,
-   and any blockers. If work remains, record the exact next command and resume from it.
+   the URL of the release, and any blockers. If work remains, record the exact next command and resume from it.
 ```
 
 ---

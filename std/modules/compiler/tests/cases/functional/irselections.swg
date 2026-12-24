@@ -139,3 +139,54 @@ func writeChoices(module: *IrModule, shape: ChoiceShape, choices: u32)
         }
     }
 }
+
+// What tells where the next turn of a loop reads keeps its branch, as in `while text[i] != 34 { if text[i] == 92 { i += 1 }; i += 1 }`.
+// A selection would make each load wait for the one before.
+#test
+{
+    var module: IrModule
+    var b      = IrWriter.start(ref module, "scan", .I64, [.I64, .I64])
+    let i      = b.value(.I64)
+    let count  = b.value(.I64)
+    let zero   = b.integer(.I64, 0)
+    let one    = b.integer(.I64, 1)
+    let outer  = b.addBlock()
+    let first  = b.addBlock()
+    let head   = b.addBlock()
+    let body   = b.addBlock()
+    let escape = b.addBlock()
+    let next   = b.addBlock()
+    let after  = b.addBlock()
+    let done   = b.addBlock()
+    b.copy(i, zero)
+    b.copy(count, zero)
+    b.jump(outer)
+    b.begin(outer)
+    b.branch(b.op(.LtU, .I64, i, 1), first, done)
+    b.begin(first)
+    b.copy(i, b.op(.Add, .I64, i, one))
+    b.jump(head)
+    b.begin(head)
+    b.branch(b.op(.Ne, .I8, b.op(.Load, .I8, b.op(.Add, .I64, 0, i)), b.integer(.I8, 34)), body, after)
+    b.begin(body)
+    b.branch(b.op(.Eq, .I8, b.op(.Load, .I8, b.op(.Add, .I64, 0, i)), b.integer(.I8, 92)), escape, next)
+    b.begin(escape)
+    b.copy(i, b.op(.Add, .I64, i, one))
+    b.jump(next)
+    b.begin(next)
+    b.copy(i, b.op(.Add, .I64, i, one))
+    b.copy(count, b.op(.Add, .I64, count, one))
+    b.jump(head)
+    b.begin(after)
+    b.copy(i, b.op(.Add, .I64, i, one))
+    b.jump(outer)
+    b.begin(done)
+    b.ret(count)
+    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    optimizeModule(ref module, .Full)
+    Swag.require(verifyModule(ref module).isValid())
+    for ref inst in module.functions[0].code
+    {
+        Swag.require(inst.op != .Select, printModule(ref module).toString())
+    }
+}

@@ -6,10 +6,10 @@ const Rate = 44_100_u32
 
 func render(synthesizer: *Midi.Synthesizer, seconds: f64)->Array!{s16}
 {
-    var result: #returntype
-    result.resize(cast(u64, seconds * Rate) * 2)
-    synthesizer.render(result.toSlice())
-    return result
+    var samples: Array!{f32}
+    samples.resize(cast(u64, seconds * Rate) * 2)
+    synthesizer.render(samples.toSlice())
+    return audioRoundToPcm16(samples.toSlice())
 }
 
 // Returns the power of one frequency in the left channel, by the Goertzel algorithm.
@@ -253,7 +253,8 @@ func requirePitch(samples: [..] const s16, hertz: f64, label: string)
 // The same messages give the same samples, however the time is cut into calls.
 #test
 {
-    var whole: Array!{s16}
+    var whole: Array!{f32}
+    whole.resize(Rate / 5 * 2)
     for pass in 2
     {
         var synthesizer = expect Midi.Synthesizer.create()
@@ -262,11 +263,11 @@ func requirePitch(samples: [..] const s16, hertz: f64, label: string)
         synthesizer.send(0x99, 38, 90)
         if not pass
         {
-            whole = render(ref synthesizer, 0.2)
+            synthesizer.render(whole.toSlice())
             continue
         }
 
-        var pieces: Array!{s16}
+        var pieces: Array!{f32}
         pieces.resize(whole.count)
         var at   = 0_u64
         var size = 2_u64

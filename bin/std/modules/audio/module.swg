@@ -31,7 +31,7 @@ default Windows backend is XAudio2; Linux uses FAudio through the SDL audio devi
 [[Audio.Wav.Writer]] writes mono or stereo recordings of 16-bit or 24-bit PCM in bounded memory, updates a
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption. A recording that passes 4 GiB becomes an RF64 file.
-[[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
+[[Audio.Flac.Writer]] compresses recordings of 16-bit or 24-bit samples into resumable native FLAC files.
 [[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE, AIFF and Core Audio files,
 and [[Audio.Voice.setLoopRange]] repeats such a loop without a gap.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through

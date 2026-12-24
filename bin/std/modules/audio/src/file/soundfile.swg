@@ -835,7 +835,7 @@ impl SoundFile
 
     // Creates a sound whose samples `source` computes as a voice plays it.
     //
-    // The sound is `frameCount` frames of interleaved PCM16 long, over one through eight channels.
+    // The sound is `frameCount` frames of interleaved Float32 long, over one through eight channels.
     // It borrows `source`, which must outlive it and every voice made from it, and which one voice
     // reads at a time. Fails with [[Core.Errors.BadParameterError]] on a zero sample rate or a channel
     // count out of range, and with [[Core.Errors.OverflowError]] on a sound too long to address.
@@ -846,7 +846,7 @@ impl SoundFile
             fail BadParameterError{"a computed sound needs a sample rate and one to eight channels"}
         }
 
-        let bytesPerFrame = cast(u64, channels) * 2
+        let bytesPerFrame = cast(u64, channels) * #sizeof(f32)
         if frameCount > Swag.U64.Max / bytesPerFrame
         {
             fail OverflowError{"computed sound exceeds the supported size"}
@@ -855,11 +855,11 @@ impl SoundFile
         with var result: #returntype
         {
             .sampleSource       = source
-            .encoding           = .Pcm16
+            .encoding           = .Float32
             .sampleRate         = sampleRateHz
             .channelCount       = channels
-            .bitsPerSample      = 16
-            .validBitsPerSample = 16
+            .bitsPerSample      = 32
+            .validBitsPerSample = 32
             .waveSpeakerMask    = channels == 1 ? 0x0004 : channels == 2 ? 0x0003 : 0
             .frameCount         = frameCount
             .dataSize           = frameCount * bytesPerFrame

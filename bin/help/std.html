@@ -44,6 +44,8 @@
 <tr><td><a href="std.truetype.html">std.truetype</a></td><td><span class="code-inline">TrueType</span></td><td>TrueType parsing, metrics, outlines, rasterization, kerning, and distance fields</td></tr>
 <tr><td><a href="std.screen.html">std.screen</a></td><td><span class="code-inline">Screen</span></td><td>Live desktop pixel capture of an area, independent of GUI event handling</td></tr>
 <tr><td><a href="std.net.html">std.net</a></td><td><span class="code-inline">Net</span></td><td>Blocking TCP and UDP, DNS resolution, bounded HTTP requests and servers, WebSockets, and URL helpers</td></tr>
+<tr><td><a href="std.prism.html">std.prism</a></td><td><span class="code-inline">Prism</span></td><td>Real-time 3D rendering: scene model, importers, renderer, and a Vulkan device layer</td></tr>
+<tr><td><a href="std.compiler.html">std.compiler</a></td><td><span class="code-inline">Compiler</span></td><td>The Swag language as a library: tokens, syntax tree, diagnostics, and the compiler behind <span class="code-inline">swc</span></td></tr>
 </tbody>
 </table>
 <p>These modules expose Swag-owned abstractions and task-oriented guides in addition to symbol reference entries. Follow their ownership and lifetime rules: containers and images own storage, while slices, string views, glyph slots, and several drawing inputs borrow it.</p>
@@ -61,10 +63,10 @@
 <p>Binding pages are searchable declaration indices, not replacements for the upstream Microsoft or Khronos specifications. The Windows APIs share one page, with their upstream-specific namespaces intact. Names, flags, structures, and native functions retain their upstream contracts.</p>
 <h2 id="Platform_and_build_model">Platform and build model</h2>
 <p>The standard workspace targets x86-64 on Windows and Linux. Portable modules keep operating-system code in narrow host leaves, so the same source builds on both. High-level modules pull their dependencies transitively: for example, <span class="code-inline">gui</span> imports <span class="code-inline">pixel</span>, and <span class="code-inline">pixel</span> imports <span class="code-inline">core</span> and <span class="code-inline">truetype</span>, and carries its OpenGL bindings. Import the module your code uses directly; do not depend on a transitive import remaining part of another module's implementation.</p>
-<p>Standard modules build as shared libraries unless their setup selects an export binding. Workspace output and exported APIs are grouped by backend kind, build configuration, and architecture under <span class="code-inline">bin/std/.output</span>.</p>
+<p>A program that imports a module compiles it from its sources into its own file, so there is no library to install beside it. A build of the standard workspace writes under <span class="code-inline">bin/std/.output</span>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>

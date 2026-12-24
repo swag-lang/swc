@@ -33,11 +33,17 @@ Reference product: [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwe
 
 ### app.scope.image.003 — Expose source and display color management in the Image viewer
 
-- Evidence: ICC inspection in the information panel covers profile identity. It does not expose
-  the active transfer function, primaries, display target or clipping.
+- Evidence: a picture shows in sRGB according to its ICC profile or code points. The information panel names
+  the profile and says whether the colors were converted, and a color read from a converted picture is marked `sRGB`.
+  The panel does not expose the transfer function, primaries, display target or clipping, and the conversion
+  cannot be turned off to read the stored samples.
   For monochrome FITS decoded to floating-point physical values, Scope uses a finite linear
   display range and lists its black and white endpoints for a single image. Normal Pixel decoding
   retains the physical samples. Compare the [Horsehead Nebula plate](https://raw.githubusercontent.com/astropy/astropy-data/268364ef8954367a4d3defadd6bf5fc8b1445542/tutorials/FITS-images/HorseHead.fits).
+  The marker follows the item in view, but the slot reserved for it is measured on the first item, so a set that mixes
+  profiles can cut it. A picture shown while the full one loads is converted without the marker.
+  Converting 24 megapixels takes 50 to 90 ms for a matrix profile at 8 bits, 160 to 200 ms at 16 bits, and 240 to
+  460 ms for a lookup profile, on four busy cores; the lookup grid has not been vectorized across pixels.
 - Next: define the information and soft-proof controls, then connect them to the color conversion
   and HDR work tracked in std.pixel.001, std.pixel.image.019 and std.pixel.002.
   Add selectable display ranges for scientific frames, including an outlier-resistant stretch

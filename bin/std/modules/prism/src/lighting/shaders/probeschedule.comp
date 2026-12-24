@@ -65,6 +65,9 @@ bool fitsSchedule(uint full, uint partial, uint cost, uint left)
 
 void main()
 {
+    // The trace counts the hits it leaves to the lighting pass from an empty dispatch.
+    if (probePushTarget != 0u && gl_LocalInvocationIndex == 0u)
+        prismBuffer(probeBuffers, probePushTarget).texels[0] = uvec4(0u, 1u, 1u, 0u);
     uvec4 rays   = probeRays();
     uvec4 counts = probeCounts();
     uint  probes = counts.x * counts.y * counts.z * counts.w;

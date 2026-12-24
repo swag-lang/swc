@@ -4,8 +4,8 @@ using Core
 
 // Removes the computations whose result is never used, even when they use each other.
 //
-// Everything that acts on the outside is kept, then what it reads, and so on. Loads can go; a
-// division stays unless its divisor is known not to trap.
+// Everything that acts on the outside is kept, then what it reads, and so on. Loads can go, and so can the search
+// for the context of the thread; a division stays unless its divisor is known not to trap.
 struct DeadCodeEliminator
 {
     private
@@ -28,10 +28,11 @@ private const Needed = Swag.U32.Max - 1
 
 impl DeadCodeEliminator
 {
-    // Removes the useless instructions of `function`. The blocks and their number do not change.
-    mtd run(function: *IrFunction)
+    // Removes the useless instructions of `function`, a function of `module`. The blocks and their number do not
+    // change.
+    mtd run(module: *const IrModule, function: *IrFunction)
     {
-        if .markLive(function)
+        if .markLive(module, function)
         {
             .removeDead(function)
         }
@@ -117,7 +118,7 @@ private impl DeadCodeEliminator
     //
     // Going backward meets most reads before what they need. The definitions that come later, in a
     // loop, are found from the lists of the useless ones.
-    mtd markLive(function: *IrFunction)->bool
+    mtd markLive(module: *const IrModule, function: *IrFunction)->bool
     {
         reset(ref .useless, function.values.count, NoValue)
         let useless     = .useless.storage()
@@ -134,7 +135,7 @@ private impl DeadCodeEliminator
             at -= 1
             var inst   = code + at
             let traits = traitsOf(inst.op)
-            if not (traits & .Effect)
+            if not (traits & .Effect) or inst.op == .Call and module.functions[inst.a].findsContext
             {
                 let writes = traits & .Writes and inst.dst != NoValue
                 var needed = writes and useless[inst.dst] == Needed

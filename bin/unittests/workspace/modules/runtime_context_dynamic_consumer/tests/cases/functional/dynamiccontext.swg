@@ -1,5 +1,23 @@
 using Core
 
+struct ContextProbe
+{
+    readContext: func()->*Swag.Context
+    context:     maybe *Swag.Context
+    isShared:    bool
+    isStable:    bool
+}
+
+// Reads the context of the running thread on both sides.
+func probeContext(probe: *ContextProbe)
+{
+    probe.context  = probe.readContext()
+    probe.isShared = probe.context == Swag.getContext()
+    probe.isStable = probe.context == probe.readContext()
+}
+
+func probeThread(thread: *const Threading.Thread) { probeContext(cast(*ContextProbe, unwrap thread.userParam)) }
+
 func verifyDynamicallyLoadedRuntimeContext()
 {
     const Prefix = "--dynamic-runtime-library="
@@ -15,9 +33,20 @@ func verifyDynamicallyLoadedRuntimeContext()
     let contextSymbol = library.symbol("ctxDynamicReadContext")
     Swag.assert(contextSymbol != null)
     let readContext = cast(func()->*Swag.Context, contextSymbol)
-    // The library has a runtime of its own: it shares no context with the program.
-    Swag.assert(readContext() != Swag.getContext())
-    Swag.assert(readContext() == readContext())
+    // The library shares the context of a program of its own. In memory, where the first argument is a
+    // source, the process is the compiler: the library has a runtime of its own.
+    let isInMemory = Path.extension(Env.executablePath()) == ".swg"
+    var probe      = ContextProbe{readContext: readContext}
+    probeContext(ref probe)
+    Swag.assert(probe.isStable and probe.isShared == not isInMemory)
+
+    // The same holds in a thread that the library sees for the first time.
+    let mainContext = probe.context
+    var thread: Threading.Thread
+    expect thread.init(ref probeThread, ref probe)
+    expect thread.start()
+    Swag.assert(expect thread.waitFor(Time.Duration.fromSeconds(10)))
+    Swag.assert(probe.isStable and probe.isShared == not isInMemory and probe.context != mainContext)
 
     let symbol = library.symbol("ctxDynamicCatchesCoreFailure")
     Swag.assert(symbol != null)
@@ -57,6 +86,25 @@ func verifyDynamicallyLoadedRuntimeContext()
         Swag.assert(blockSymbol != null)
         let releasesBlock = cast(func()->bool, blockSymbol)
         Swag.assert(releasesBlock())
+
+        // A block only crosses between two sides that share their runtime.
+        if not isInMemory
+        {
+            let createSymbol  = library.symbol("ctxDynamicCreateElectricBlock")
+            let releaseSymbol = library.symbol("ctxDynamicReleaseElectricAllocator")
+            Swag.assert(createSymbol != null and releaseSymbol != null)
+            let createBlock      = cast(func(*u64)->*Swag.Allocator, createSymbol)
+            let releaseAllocator = cast(func(), releaseSymbol)
+            var address          = 0_u64
+            let allocator        = createBlock(ref address)
+            Swag.assert(address != 0)
+            let header = allocator.headerOf(address)
+            Swag.assert(header.isElectric and header.userAddr == address)
+            var request = Swag.AllocatorRequest{address: cast(*void, address), size: 4096}
+            allocator.freeBlock(ref request)
+            Swag.assert(request.address == null)
+            releaseAllocator()
+        }
     }
 
     library.close()

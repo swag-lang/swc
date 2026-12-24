@@ -6,7 +6,7 @@ Generate:
 Check the checked-in bytes without rewriting them:
     python3 bench/serialization-benchmark/generate_tagbin_rich_fixture.py --check
 
-This uses the independent draft reference codec under bench/reference/tagbin and only the
+This uses the independent Python codec of tagbin.py, beside this file, and only the
 Python standard library. The explicit IDs below define this benchmark fixture's schema contract.
 """
 
@@ -22,8 +22,6 @@ from typing import Any
 
 
 HERE = Path(__file__).resolve().parent
-REFERENCE = HERE.parent / "reference" / "tagbin"
-sys.path.insert(0, str(REFERENCE))
 
 from tagbin import (  # noqa: E402
     Document,

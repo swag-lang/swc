@@ -11,8 +11,7 @@ package-apps  Build, then write the applications for this system, with the versi
          on the other system, on the commit of the release.
 published  Once the release is public, pin it as the base and give the sources the next build number.
 
-The base is, in this order, the file of --base or SWC_BASE, the release that `swc-base.json` pins,
-or the `swc-cpp` of the checkout.
+The base is the file of --base or SWC_BASE, else the release that `swc-base.json` pins.
 """
 
 import argparse
@@ -26,6 +25,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
 
@@ -49,10 +49,6 @@ FOREIGN = ('.exe', '.dll', '.sys', '.msi', '.pdb')
 # The base gives the code of its own generation to the first result, so the second one can differ
 # from it. The third one is built by the code of the current sources alone.
 GENERATIONS = 3
-# swc-cpp sometimes resolves an import too early (compiler.frontend.046).
-CPP_ATTEMPTS = 3
-
-
 def host():
     return 'windows' if sys.platform == 'win32' else 'linux'
 
@@ -103,19 +99,16 @@ def pinned_base(pin, output):
 
 
 def find_base(requested, output, pin=PIN):
-    """Return the base compiler, and whether it is the C++ one."""
+    """Return the base compiler."""
     requested = requested or os.environ.get('SWC_BASE')
     if requested:
         base = Path(requested).absolute()
         if not base.is_file():
             raise ValueError(f'base compiler not found: {base}')
-        return base, base.stem == 'swc-cpp'
-    if pin.is_file():
-        return pinned_base(pin, output), False
-    base = program(ROOT / 'bin', 'swc-cpp')
-    if not base.is_file():
-        raise ValueError(f'no base compiler: {pin.name} pins none and {base} does not exist')
-    return base, True
+        return base
+    if not pin.is_file():
+        raise ValueError(f'no base compiler: {pin.name} does not exist')
+    return pinned_base(pin, output)
 
 
 def git(*arguments):
@@ -144,17 +137,16 @@ def build_command(compiler, directory, configuration, system=None, origin='-dev'
     return command + (['--os', system] if system else [])
 
 
-def build(compiler, is_cpp, directory, configuration='release', system=None, origin='-dev'):
+def build(compiler, directory, configuration='release', system=None, origin='-dev'):
     """Build the current sources with `compiler`, and return the program."""
     directory.mkdir(parents=True, exist_ok=True)
     name = 'swc' + ('.exe' if (system or host()) == 'windows' else '')
     target = directory / name
     target.unlink(missing_ok=True)
-    for attempt in range(CPP_ATTEMPTS if is_cpp else 1):
-        result = subprocess.run(build_command(compiler, directory, configuration, system, origin), cwd=ROOT,
-                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', check=False)
-        if result.returncode == 0 and target.is_file():
-            return target
+    result = subprocess.run(build_command(compiler, directory, configuration, system, origin), cwd=ROOT,
+                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors='replace', check=False)
+    if result.returncode == 0 and target.is_file():
+        return target
     print(result.stdout, end='')
     raise ValueError(f'{compiler} did not build {target}')
 
@@ -175,13 +167,13 @@ def install(source, target):
     partial.rename(target)
 
 
-def build_generations(base, is_cpp, output, origin='-dev'):
+def build_generations(base, output, origin='-dev'):
     """Build until two results in a row are identical, and install the last one."""
     print(f'base {base} {digest(base)[:16]}', flush=True)
     previous = None
     compiler = base
     for number in range(1, GENERATIONS + 1):
-        compiler = build(compiler, is_cpp and number == 1, output / f'stage{number}', origin=origin)
+        compiler = build(compiler, output / f'stage{number}', origin=origin)
         current = digest(compiler)
         print(f'stage {number} {current[:16]} {compiler.stat().st_size} bytes', flush=True)
         if current == previous:
@@ -191,13 +183,27 @@ def build_generations(base, is_cpp, output, origin='-dev'):
         raise ValueError(f'{GENERATIONS} generations gave no two identical compilers in a row')
     release = program(output / 'release')
     install(compiler, release)
-    install(build(release, False, output / 'stage-devmode', 'devmode', origin=origin), program(output / 'devmode'))
+    install(build(release, output / 'stage-devmode', 'devmode', origin=origin), program(output / 'devmode'))
     print(f'ready {release}', flush=True)
     return release
 
 
+def check_started_by_name(compiler):
+    """Start `compiler` as a shell does when `PATH` found it, with its bare name as argument zero.
+
+    It runs away from the checkout and without SWAG_PATH, so only its own file leads to the standard library.
+    """
+    environment = {key: value for key, value in os.environ.items() if key.upper() != 'SWAG_PATH'}
+    with tempfile.TemporaryDirectory(prefix='swc-by-name-') as directory:
+        result = subprocess.run([compiler.name, 'info'], executable=str(compiler), cwd=directory, env=environment,
+                                capture_output=True, text=True, check=False)
+    if result.returncode or 'Standard library: (not found)' in result.stdout:
+        raise ValueError('swc started by its name does not find the standard library')
+
+
 def check(compiler):
     """Run the tests of the compiler module with `compiler`."""
+    check_started_by_name(compiler)
     command = [str(compiler), 'test', '--workspace', str(ROOT / 'bin/std'), '--workspace-module', 'compiler',
                '-bc', 'release', '--num-cores', '0']
     if subprocess.run(command, cwd=ROOT, check=False).returncode:
@@ -318,7 +324,7 @@ def package(compiler, output, version, origin):
         for configuration in ('release', 'devmode'):
             place = output / f'stage-{system}-{configuration}'
             shutil.rmtree(place, ignore_errors=True)
-            source = build(compiler, False, place, configuration, system, origin)
+            source = build(compiler, place, configuration, system, origin)
             builds[system, configuration] = place
             if configuration == 'release':
                 target, name, *_ = archive_jobs(directory, version, system, configuration, 'swag', [])
@@ -344,7 +350,7 @@ def main(arguments=None):
         print(f'the sources are now {mark_published(output / "package" / PIN.name)}: commit {PIN.relative_to(ROOT).as_posix()} '
               f'and {VERSION.relative_to(ROOT).as_posix()}', flush=True)
         return 0
-    base, is_cpp = find_base(options.base, output)
+    base = find_base(options.base, output)
     if options.action.startswith('package'):
         if ROOT.is_relative_to(Path.home()):
             raise ValueError(f'the programs hold the path of their sources, and {ROOT} names an account: use a checkout elsewhere')
@@ -355,7 +361,7 @@ def main(arguments=None):
     if is_release and int(version.rsplit('.', 1)[1]) <= json.loads(PIN.read_text(encoding='utf-8'))['build']:
         raise ValueError(f'{version} is already published: run `tool.py swc published` and commit the new number')
     origin = stamp(is_release)
-    compiler = build_generations(base, is_cpp, output, origin)
+    compiler = build_generations(base, output, origin)
     if options.action in ('check', 'package'):
         check(compiler)
     if options.action == 'package':

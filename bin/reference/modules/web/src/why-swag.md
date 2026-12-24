@@ -57,7 +57,7 @@ A division by zero that the compiler can see is an error, not a crash at runtime
 ```text
 e3.swgs:4:23-24: error[safety_err_division_zero]: division by zero
     let ratio = total / 0
-e3.swgs:4:25-26: note: zero divisor is here
+    4:25-26: zero divisor is here
     let ratio = total / 0
 ```
 
@@ -91,18 +91,25 @@ help: copy the data or keep 'buf' alive longer
 The rule also covers a collection that is modified while it is being walked:
 
 ```swag
-for name in names
+#import("core", location: "swag@std")
+using Core
+
+#main
 {
-    names.add("Linus")
+    var names: Array!{String}
+    names.add("Ada")
+
+    for name in names
+    {
+        names.add("Linus")
+    }
 }
 ```
 
 ```text
-e4.swgs:12:9-26: error[sanity_err_collection_mutated]: 'add' structurally modifies 'names' during its iteration
+e4.swgs:11:18-19: error[sanity_err_collection_mutated]: 'add' structurally modifies 'names' during its iteration
     names.add("Linus")
-e4.swgs:10:5-8: note: macro 'opVisit' was expanded from this call
-    for name in names
-e4.swgs:10:17-22: note: 'names' is being iterated here
+e4.swgs:9:17-22: note: 'names' is being iterated here
     for name in names
 help: break out of the loop before calling 'add', or apply the changes after iteration
 ```
@@ -189,8 +196,8 @@ clang, rustc and Go.
 | Hosts | `swc` builds and runs on both Windows and Linux |
 | Distribution | [Archives](https://github.com/swag-lang/swc/releases/latest) for Windows and Linux, with the sources of the standard modules |
 | Stability | Syntax and library APIs can change between revisions |
-| Memory proofs | The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the [safety backlog](https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md) |
-| First import | The first script or module that imports `core` builds it, which took about ten seconds on four cores. The result is cached |
+| Memory proofs | The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the [compiler backlog](https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md) |
+| Builds | A build compiles the module and all its imports from their sources, each time. It keeps no compiled code between two builds |
 
 The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the
 repository's [`backlog`](https://github.com/swag-lang/swc/tree/master/backlog) folder.

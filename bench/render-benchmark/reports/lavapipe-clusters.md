@@ -1,5 +1,7 @@
 # Prism cluster, GPU culling and visibility buffer measurements on Vitrine (lavapipe)
 
+Compiler: version 0.1.1194, older than the current `swc`. Not measured again since.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 These measurements answer the request in backlog std.prism.geometry.001: cut error and page residency

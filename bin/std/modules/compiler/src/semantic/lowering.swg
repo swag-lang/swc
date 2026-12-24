@@ -47,6 +47,7 @@ struct LoweringOptions
     public tellsAdded:      bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
     public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
+    public isLoaded:        bool                                      // The file is a library that a program can load itself: it shares the context of that program
     internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
@@ -565,6 +566,7 @@ internal impl Lowering
         program.contractsFloats = options.contractsFloats
         program.showsVariables  = options.showsVariables
         program.describesLinks  = options.describesLinks
+        program.isLoaded        = options.isLoaded and options.isFile
         program.facts           = options.facts
         program.configuration   = options.configuration
         program.cpu             = options.cpu
@@ -733,7 +735,7 @@ internal impl Lowering
 
         if program.library.contextUnit != 0
         {
-            result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(program, program.isFile ? "__startProgram" : "__startHosted")})
+            result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(program, Semantic.startName(program))})
             if program.hasTests and not program.isFile
             {
                 result.entries.add(LoweredEntry{.Ready, Semantic.runtimeEntry(program, "__readyForTest")})
@@ -796,7 +798,7 @@ internal impl Lowering
 
         if program.library.contextUnit != 0
         {
-            result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(program, program.isFile ? "__stopProgram" : "__stopHosted")})
+            result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(program, Semantic.stopName(program))})
         }
 
         for ref item in program.imports

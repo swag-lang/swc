@@ -47,19 +47,31 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   and reference planes.
 - Related: std.video.001, std.video.009, std.compiler.012
 
-### std.video.009 — Decode the H.265 formats left outside the common range extensions
+### std.video.009 — Decode the H.265 screen content extension and separate colour planes
 
-- Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
-  pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
-  samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
-  and no known stream uses. FFmpeg decodes neither of the first two, and its test suite serves no stream of
-  them. The JCT-VC streams that use them (`EXTPREC_*`, `GENERAL_16b_*`, `WAVETILES_RExt_Sony_2` and the 15 of
-  `SCC`) are on `itu.int`, which the machines used so far do not reach. The MD5 digests of their official
-  pictures are in the `h.265` suites `JCT-VC-RExt.json` and `JCT-VC-SCC.json` of `fluster`. The
-  libx265 4.3 of the PyAV wheels is built without screen content.
-- Next: with those archives at hand, decode extended precision first. `DeepFrame` already holds sixteen-bit
-  planes. Without them a decoder would only agree with itself.
-- Done when: redistributable fixtures match reference planes for each format added.
+- Evidence: every JCT-VC stream of the common profiles and of the range extensions decodes, extended precision and
+  sixteen-bit samples included. Prediction between pictures of thirteen bits or more has no known stream: its
+  code was checked by forcing it on the eight to twelve-bit streams. Refused: the screen content extension
+  (`Sps.read` and `Pps.read` of `hevc/sets.swg`), and separate colour planes, which neither HM nor FFmpeg decodes and no
+  known stream uses. The 15 screen content streams are at
+  `https://www.itu.int/wftp3/av-arch/jctvc-site/bitstream_exchange/draft_conformance/SCC/`, with the MD5 of their
+  pictures in each archive: `Bipred_8by8_A_Qualcomm_2`, `Delta_QP_Chroma_QP_Offsets_A_Qualcomm_2`,
+  `DPB_Loop_Filters_A_MediaTek_2`, `HT_A_SCC_Apple_2`, `HT_B_SCC_Apple_3`, `HT_C_SCC_Apple_3`,
+  `IBF_Disabled_A_MediaTek_2`, `IBF_Disabled_B_MediaTek_2`, `MVRESIDC_A_MS_2`, `MVRESIDC_B_MS_2`, `MVRESIDC_C_MS_3`,
+  `PPI_A_InterDigital_2`, `PPI_B_InterDigital_2`, `Slice_ACT_QP_Offsets_A_Qualcomm_2`,
+  `Zero_and_One_Palette_Size_A_Canon_2`. The MD5 of `Slice_ACT` is that of an RGB file, and the one of `PPI_B` names
+  the file `PPI_A`.
+- Next: read the extension of both parameter sets and of the slice header, then add the parts one at a time. What each
+  one meets in this decoder:
+  - Palette (7.3.8.13, 8.4.4.2.7): the palette predictor is saved and restored with the contexts, for wavefront rows
+    and for dependent segments (9.3.2.4), so `CabacState` of `picture.swg` has to carry it.
+  - The current picture as a reference: it counts in `NumPicTotalCurr`, joins the lists as a long-term picture, and
+    has no weight flags in the slice header. It is read before the loop filters, so `rowFiltering` must stay off, and
+    `awaitReferencePictures` must not wait for it.
+  - Adaptive colour transform (8.6.8): 4:4:4 only, one flag per transform unit, with its own quantizer offsets.
+  - Integer motion vectors: `motion_vector_resolution_control_idc` and `use_integer_mv_flag`.
+  - Any new array of the picture also goes in `prepareWavefrontWorker` and `detachWavefrontWorker`.
+- Done when: the 15 streams match their digests, and a small one of each part is a fixture.
 - Related: std.video.005
 
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
@@ -299,11 +311,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.058 — Decode the SI slices of the H.264 Extended profile
 
-- Evidence: these slices are refused, and none of the JVT streams that the FFmpeg test suite serves has one.
-  FFmpeg does not decode them. The JVT archive is on `itu.int`, out of reach of the machine that wrote this
-  entry, which has no JM either. SP slices, primary and secondary, are decoded.
-- Next: take a stream with SI slices and its pictures from the JVT archive, or write one with JM. The Intra_4x4
-  prediction of an SI macroblock then goes through the transform of a secondary SP slice (section 8.6.2).
+- Evidence: these slices are refused, and FFmpeg does not decode them. SP slices, primary and secondary, are decoded.
+  The JVT archive is at `https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/`. `AVCv1/SP1_BT_A.zip` and
+  `AVCv1/sp2_bt_b.zip` hold P and SP slices with one I slice, and no SI slice. Neither has the first half of the
+  archives of `AVCv1`, up to `CVMP_MOT_FRM_L31_B`, read for slice types 4 and 9. The archive has no folder of its own
+  for the Extended profile.
+- Next: read the slice types of the other archives of `AVCv1`. Without an SI slice there, one has to be written with
+  JM. The Intra_4x4 prediction of an SI macroblock then goes through the transform of a secondary SP slice (section
+  8.6.2).
 - Done when: SI slices match official pictures.
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
@@ -332,3 +347,17 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: find a recording by an independent writer, and compare its metadata and its index table with what is read.
 - Done when: a recording by an independent writer plays, frame-wrapped or clip-wrapped, or no writer is found and the
   profiles are declared as covered by the standard alone.
+
+### std.video.076 — Decode the H.264 conformance streams that no sweep had
+
+- Evidence: `https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/` serves streams that the FFmpeg test suite
+  leaves out, some of them under another name only: about 9 in `AVCv1`, about 43 in `FRExt` (`alphaconformanceG`,
+  `FREXT1_TANDBERG_A` to `FREXT3_TANDBERG_A`, `HCHP1_HHI_B` to `HCHP3_HHI_A`, `Hi422FR2` to `Hi422FR15`,
+  `Hi422FREXT16` to `Hi422FREXT19`, `HVLCFI0`, `HVLCMFF0`, `HVLCPFF0`, `FREH10-1` and `FREH10-2` among them), and the
+  folder `Professional_profiles`. None was decoded. An earlier comparison of `Hi422FR6_SONY_A` with its reference
+  differed, and why is not known: its archive holds a stream of five 10-bit 4:2:2 intra pictures with CAVLC and a trace
+  of 5 MB, `Hi422FR6_SONY_A.log`, but no pictures.
+- Next: compare each stream with the `.yuv` of its archive. For `Hi422FR6_SONY_A`, find the first macroblock that
+  leaves the trace. The server is slow: a download of the three folders takes hours.
+- Done when: every stream matches its pictures, or its difference is explained here.
+- Related: std.video.058

@@ -497,6 +497,8 @@ impl VulkanDevice
         {
             let driver = .beginPipelineWork("Vulkan create graphics pipeline")
             defer driver.finish(asset: pipeline.name)
+            .pipelineCacheLock.lockShared()
+            defer .endDriverBuild()
             try check(.vkd.vkCreateGraphicsPipelines(.device, .pipelineCache, 1, ref info, null, ref result), "vkCreateGraphicsPipelines")
         }
 

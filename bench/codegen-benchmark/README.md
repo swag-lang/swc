@@ -1,7 +1,7 @@
 # Code generation benchmark
 
 Compares the code `swc` generates with gcc, clang, rustc and Go on eighteen kernels, and the
-compile time of `swc` with the same compilers on one generated file. Every kernel is the same
+compile times with the same compilers. Every kernel is the same
 algorithm written once per language under `kernels/`, with plain loops and fixed-size global data.
 Each kernel prints a checksum, which the script shows next to the reference's checksum so a wrong
 result is visible.
@@ -27,19 +27,24 @@ result is visible.
 | `reduce` | Wrapping s32 sum with signed and unsigned min and max reductions over two 64 KB arrays |
 | `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
 
-Run from a Linux checkout, with a Release `swc`:
+Run from a Linux checkout, with a Release `swc`. This one command measures everything that
+[the performance page](../../bin/reference/modules/web/src/performance.md) reports:
 
 ```sh
 python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 ```
 
-`--kernels` selects a comma-separated subset. Swag is built with `-bc release`. gcc and clang
+`--only code` or `--only compile` measures one half, and `--compiler` selects another `swc`, such as the
+one of a release. `--kernels` selects a comma-separated subset. Swag is built with `-bc release`. gcc and clang
 appear at `-O2` and at `-O3 -march=x86-64-v3`, rustc at `opt-level=3`, and Go with its default
 build. Tools missing from `PATH` are skipped.
 
-`gen_compile_test.py N DIR` writes `gen.c`, `gen.rs`, `gen.go` and `gen.swg`, each with `N`
-independent functions that are never inlined, for comparing compile time. Build `gen.swg` as the
-`main.swg` of a workspace module.
+`compile_time.py` measures the compile times: the file of 4,000 functions that `gen_compile_test.py N DIR`
+writes, two small kernels, and the start of a script. `--runs` and `--cpu` only apply to the kernels:
+a compile time is the best of three runs on all the cores, except the line with `-j 1`.
 
-Keep the host, compiler versions, CPU pinning and run count with any result you record. Absolute
+The argument of `fib` is only known when the program runs. With a constant one, `swc` computes the
+result while it compiles, and the row would not measure calls.
+
+The last results are in [reports/results.md](reports/results.md). Keep the host, compiler versions, CPU pinning and run count with any result you record. Absolute
 times change from host to host, and only the ratios carry over.

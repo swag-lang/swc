@@ -53,3 +53,16 @@ using Core, Pixel
     requireError(try HtmlView.renderFixedImage("", {120, 80}, {121, 0, 1, 1}, 1), Errors.BadParameterError)
     requireError(try HtmlView.renderFixedImage("", {8192, 8192}, {0, 0, 8192, 8192}, 1), Errors.OverflowError)
 }
+
+// A picture in Display P3 shows its sRGB colors.
+#test
+{
+    let bytes  = expect File.readAllBytes(guiTestFixturePath("icc-p3.jpg"))
+    let markup = Format.toString("<img style='position: absolute; left: 0; top: 0' src='data:image/jpeg;base64,%'>", Base64.encode(bytes.toSlice()))
+    let image  = expect HtmlView.renderFixedImage(markup, {64, 8}, {0, 0, 64, 8}, 1)
+    let color  = image.pixelColor(20, 4)
+    Swag.require(Math.abs(cast(s32, color.r) - 0xD9) <= 2 and
+                 Math.abs(cast(s32, color.g) - 0x2A) <= 2 and
+                 Math.abs(cast(s32, color.b) - 0x17) <= 2,
+                 Format.toString("%", color).toString())
+}

@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns video, sequence, and picture parameter-set parsing and capability checks.
 //
 #global namespace Hevc
@@ -288,6 +288,7 @@ struct Sps
     highPrecisionOffsets:     bool
     persistentRiceAdaptation: bool
     cabacBypassAlignment:     bool
+    wideResiduals:            bool     // Coefficients or samples exceed the lanes of the usual transforms.
 
     scalingLists: ScalingLists
 
@@ -313,6 +314,13 @@ impl Sps
     // Returns the visible picture size after the conformance window is applied.
     mtd const visibleWidth()->u32  => .width - (.cropLeft + .cropRight) * .subWidthC
     mtd const visibleHeight()->u32 => .height - (.cropTop + .cropBottom) * .subHeightC
+
+    // Returns how many bits the magnitude of a coefficient takes, equations 8-300 and 8-304.
+    mtd const log2TransformRange(component: u32)->u32
+    {
+        let bitDepth = component ? .bitDepthChroma : .bitDepthLuma
+        return .extendedPrecision ? Math.max(Log2TransformRange, bitDepth + 6) : Log2TransformRange
+    }
 
     // Reads one sequence parameter set, clause 7.3.2.2.1.
     mtd read(reader: *BitReader) fail
@@ -360,9 +368,9 @@ impl Sps
 
         let lumaMinus8   = reader.ue()
         let chromaMinus8 = reader.ue()
-        if (lumaMinus8 > 2 and lumaMinus8 != 4) or (chromaMinus8 > 2 and chromaMinus8 != 4)
+        if lumaMinus8 > 8 or chromaMinus8 > 8
         {
-            fail UnsupportedFormatError{"HEVC decoder supports bit depths of 8, 9, 10, or 12"}
+            fail InvalidFormatError{"HEVC sequence declares a bit depth over sixteen"}
         }
 
         .bitDepthLuma   = lumaMinus8 + 8
@@ -494,11 +502,6 @@ impl Sps
                 fail UnsupportedFormatError{"HEVC screen content extensions are not supported"}
             }
 
-            if .extendedPrecision
-            {
-                fail UnsupportedFormatError{"HEVC extended precision processing is not supported"}
-            }
-
             .residualExtensions = .transformSkipRotation or
                                   .transformSkipContext or
                                   .implicitRdpcm or
@@ -506,6 +509,9 @@ impl Sps
                                   .persistentRiceAdaptation or
                                   .cabacBypassAlignment
         }
+
+        .wideResiduals      = .extendedPrecision or isDeepSample(.bitDepthLuma) or isDeepSample(.bitDepthChroma)
+        .residualExtensions = .residualExtensions or .wideResiduals
 
         if reader.overran
         {

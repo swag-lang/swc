@@ -1094,10 +1094,19 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     camera.sceneRadius = 4
 
     // The box rests at -1.2 for twelve frames, then moves 0.35 per frame to +0.2, without the
-    // reactive mask, then with it; the reference rests at +0.2.
-    var images: [3] Pixel.Image
-    for variant in 3
+    // reactive mask, then with it; the reference rests at +0.2. A departure and an upscale compare
+    // with one frame without history, whose view of the thin bars depends on the point of the jitter
+    // sequence it falls on: the last frame falls on each of them in turn, and their means compare.
+    let single  = scale < 1 or leaves
+    let endings = single ? TemporalState.JitterPhases : 1
+    let rested  = pixelOf(camera, {-1.3, 0, 0.5}, 96, 64)
+    let arrived = pixelOf(camera, {0.2, 0, 0.5}, 96, 64)
+    var trail: [3] f32
+    var box:   [3] f32
+    for step in 3 * endings
     {
+        let variant = step % 3
+        let last    = 15 + step / 3
         var renderer = antiAliasingRenderer(gpu, ref scene, true)
         renderer.settings.resolution.maxScale = scale
         renderer.settings.screenSpace.antiAliasing.transparencyResponse = variant == 1 ? 0 : 4
@@ -1106,17 +1115,17 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
         let moving = world.instanceOf(1)
         let target = expect gpu.createTarget({width: 96, height: 64})
         defer gpu.destroyTarget(target)
-        for frame in 16
+        for frame in last + 1
         {
-            var x = frame < 12 ? -1.2 : -1.2 + cast(f32, frame - 11) * 0.35
+            var x = frame < 12 ? -1.2 : -1.2 + (cast(f32, frame) - 11) * 0.35
 
             // For a departure or an upscale, jump on the last frame to isolate the
             // previous mask. Compare to the same jitter phase without history:
             // a converged reference averages different samples of the thin bars.
-            if scale < 1 or leaves
+            if single
             {
-                x = frame == 15 ? 0.2 : -1.2
-                if variant == 0 and frame == 15
+                x = frame == last ? 0.2 : -1.2
+                if variant == 0 and frame == last
                 {
                     renderer.temporal.finished = false
                 }
@@ -1129,7 +1138,7 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
                 // The bars the moving box uncovers hold the frames since it left. The thin-feature
                 // locks let still bars average the whole jitter sequence, so the reference starts
                 // its history where the box starts to move.
-                if frame == 12 and scale >= 1 and not leaves
+                if frame == 12 and not single
                 {
                     renderer.temporal.finished = false
                 }
@@ -1137,24 +1146,16 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
 
             if leaves
             {
-                x = variant == 0 or frame == 15 ? 100 : -1.2
+                x = variant == 0 or frame == last ? 100 : -1.2
             }
 
             world.setTransform(moving, Matrix4x4.createTranslation({x, 0, 0}))
             expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         }
 
-        images[variant] = expect gpu.readTarget(target)
-    }
-
-    let rested  = pixelOf(camera, {-1.3, 0, 0.5}, 96, 64)
-    let arrived = pixelOf(camera, {0.2, 0, 0.5}, 96, 64)
-    var trail: [3] f32
-    var box:   [3] f32
-    for i in 3
-    {
-        trail[i] = meanLinearRed(images[i], rested)
-        box[i]   = meanLinearRed(images[i], arrived)
+        let image = expect gpu.readTarget(target)
+        trail[variant] += meanLinearRed(image, rested) / endings
+        box[variant]   += meanLinearRed(image, arrived) / endings
     }
 
     Console.printf("transparent box at scale %: where it rested % against %, % with the mask; where it is % against %, % with the mask\n", scale, trail[1], trail[0], trail[2], box[1], box[0], box[2])
@@ -1163,9 +1164,10 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
 
     // A trail darkens where the box rested. Where the box moves on, the mask still edges the
     // uncovered bars for a frame and keeps their locks off, so those bars may average a few
-    // phases of the jitter fewer than the reference, which can only show them brighter.
+    // phases of the jitter fewer than the reference, which can only show them brighter. A box that
+    // leaves at once uncovers all its bars in that frame.
     let below = trail[0] - trail[2]
-    let apart = scale >= 1 and not leaves ? 0.08 : 0.03
+    let apart = scale < 1 ? 0.03 : leaves ? 0.1 : 0.08
     Swag.require(below <= trail[0] * 0.03 and Math.abs(below) <= trail[0] * apart, "with the mask, no trail where the box rested")
     if not leaves
     {
@@ -1377,8 +1379,11 @@ func linearContrast(image: Pixel.Image, low, high: {x: s32, y: s32})->f32
     }
 
     Console.printf("anti-aliasing bar contrast % with one sample, % with four, % resolved still, % moving slowly, % moving quickly\n", contrast[0], contrast[1], contrast[2], contrast[3], contrast[4])
-    Swag.require(contrast[3] >= contrast[2] * 0.8, "the moving bars keep most of their contrast")
-    Swag.require(contrast[4] >= contrast[2] * 0.8, "fast motion preserves bar contrast over a jitter cycle")
+
+    // Four samples hold no history: a sharper still resolve does not raise what motion must keep.
+    let steady = Math.min(contrast[1], contrast[2])
+    Swag.require(contrast[3] >= steady * 0.8, "the moving bars keep most of their contrast")
+    Swag.require(contrast[4] >= steady * 0.8, "fast motion preserves bar contrast over a jitter cycle")
     if device.supportedSamples(4) == 4
     {
         Swag.require(contrast[2] >= contrast[1] * 0.97, "the stationary resolve keeps the contrast of multisampling")

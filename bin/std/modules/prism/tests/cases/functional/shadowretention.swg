@@ -1,0 +1,150 @@
+#global private
+
+using Core, Core.Math
+
+// Returns the shadow views of the last frame of `renderer` that it drew.
+func drawnShadowViews(renderer: *const Renderer)->u32
+{
+    var result = 0_u32
+    for index in renderer.shadows.viewCount where not renderer.shadows.views[index].retained
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// Draws frames until `renderer` retains every shadow view, and returns whether it did.
+func retainShadows(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)->bool
+{
+    for 2 * ShadowView.SettledDraws
+    {
+        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        if not drawnShadowViews(renderer)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Adds to `world` a spot light three meters above `ground`, shining down on what stands there.
+func addSpotOver(world: *RenderWorld, ground: Vector3)
+{
+    let place = Matrix4x4.createLookAt(ground + {0, 3, 0}, ground, {0, 0, 1}).inverted()
+    discard world.addLight({kind: .Spot, intensity: 10, range: 6, outerConeAngle: Angle.fromDegrees(25)}, place)
+}
+
+// A streamed scene at rest retains its shadow views although its streaming stays active. The
+// casters keep asking for their levels while no view draws them: none leaves over several times
+// the plans an unused level stays. A change of the geometry of one caster draws again only the
+// view that sees it, and finer levels that arrive draw their views again.
+#test
+{
+    var files     = documentFiles()
+    let directory = cookDirectory()
+    defer catch Directory.delete(directory, true)
+    let path  = writeSpheresDocument(ref files, 2, 4)
+    var scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})
+    var world: RenderWorld
+    world.extract(ref scene)
+    addSpotOver(ref world, {})
+    addSpotOver(ref world, {SphereSpacing, 0, 0})
+
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    // From far away the camera needs coarse levels, and the shadow views finer ones.
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    camera.distance *= 20
+    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {directory: directory, racyWindow: 0}})
+    renderer.retainShadowAtlas                = true
+    renderer.settings.solarSky.enabled        = false
+    renderer.settings.shadows.enabled         = true
+    renderer.settings.shadows.virtual.enabled = false
+    renderer.settings.shadows.localMinSize    = 256
+    renderer.setMeshLevelFade(0)
+    renderer.setMeshShadowLevelError(1)
+    expect renderer.upload(ref scene)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(r: *Renderer)->bool => r.meshStreamingStats().resident == 2)
+    Swag.require(renderer.shadows.viewCount == 2 and retainShadows(ref renderer, ref world, camera, target))
+    Swag.require(renderer.shadowTriangles == 0)
+
+    let mesh     = ref (unwrap renderer.meshStreaming).meshes[0]
+    let resident = mesh.resident
+    let released = renderer.meshStreamingStats().released
+    Swag.require(mesh.levels.count > 1 and resident + 1 < mesh.levels.count, "the shadow views need no finer level: the test shows nothing")
+    var redrawn = 0_u32
+    const Frames = 4 * MeshStreaming.RetainedPlans
+    for Frames
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        redrawn += drawnShadowViews(ref renderer)
+        Swag.require(mesh.shadow > 0, "a retained caster stops asking for its levels")
+    }
+
+    let stats = renderer.meshStreamingStats()
+    Swag.require(mesh.resident == resident and stats.released == released and stats.evicted == 0)
+    Swag.require(redrawn > 0 and redrawn <= 2 * (Frames / ShadowView.RetainedPlans + 1))
+
+    // One caster changes: the view of the other light stays.
+    Swag.require(retainShadows(ref renderer, ref world, camera, target))
+    mesh.clusters.residency += 1
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(drawnShadowViews(ref renderer) == 1)
+
+    // A material whose mask changed does the same, for every view that sees it.
+    Swag.require(retainShadows(ref renderer, ref world, camera, target))
+    discard renderer.retexturedCasters.add(renderer.primitives[0].material)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(drawnShadowViews(ref renderer) == 2 and not renderer.retexturedCasters.count)
+
+    // The levels that arrive reach the views, which settle on the finest one.
+    Swag.require(retainShadows(ref renderer, ref world, camera, target))
+    renderer.setMeshShadowLevelError(0)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    Swag.require(drawnShadowViews(ref renderer) == 2)
+    drawMeshesUntil(ref renderer, ref world, camera, target, func(r: *Renderer)->bool => (unwrap r.meshStreaming).meshes[0].resident == 0)
+    renderer.dropRetainedShadows = true
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    let finest = 2 * mesh.levels[0].indexCount / 3
+    Swag.require(renderer.shadowTriangles == finest)
+    Swag.require(retainShadows(ref renderer, ref world, camera, target))
+
+    // Without room to keep what nothing asks for, every frame draws and asks again.
+    renderer.setMeshMemoryBudget(1)
+    Swag.require(not retainShadows(ref renderer, ref world, camera, target))
+}
+
+// A caster whose geometry leaves keeps its shadow, and one that gains any detail, or its first
+// geometry, draws again.
+#test
+{
+    let coarse = CasterGeometry{resident: 2, indexCount: 30, clusters: 4}
+    Swag.require(not coarse.improves(coarse))
+    Swag.require(coarse.improves({resident: 1, indexCount: 60, clusters: 4}))
+    Swag.require(coarse.improves({resident: 2, indexCount: 30, clusters: 5}))
+    Swag.require(coarse.improves({resident: 2, indexCount: 36, clusters: 4}))
+    Swag.require(not coarse.improves({resident: 3, indexCount: 12, clusters: 4}))
+    Swag.require(CasterGeometry{}.improves({resident: 3, indexCount: 12}))
+}
+
+// The demand of the casters lasts longer than a view is retained, then ends.
+#test
+{
+    var demand: CasterDemand
+    demand.add(8, 100)
+    demand.add(2, 101)
+    for plan in 101_u32 to 101 + ShadowView.RetainedPlans
+    {
+        Swag.require(demand.held(plan) == 8)
+    }
+
+    demand.add(3, 101 + 2 * CasterDemand.Plans)
+    Swag.require(demand.held(101 + 2 * CasterDemand.Plans) == 3)
+    Swag.require(demand.held(101 + 4 * CasterDemand.Plans) == 0)
+}

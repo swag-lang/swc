@@ -186,22 +186,24 @@ impl Renderer
             var moving:   [..] const u64 = []
             var clusters: [..] const ShadowClusterBucket = []
             var culled:   ShadowCulledDraws
+            var places:   {keys, filters, moving: u32}
             if group.view < d.shadowViews
             {
                 let view = ref .shadows.views[group.view]
                 keys     = view.keys.toSlice()
                 filters  = view.filterKeys.toSlice()
                 moving   = view.dynamicKeys.toSlice()
+                places   = {view.keySlots, view.filterSlots, view.dynamicSlots}
                 culled   = culling.drawsOf(group.view)
                 clusters = .shadowClustersOf(group.view)
             }
 
             let keyFirst = cast(u32, templates.count / VirtualShadowMaps.TemplateWords)
-            .addSlotTemplates(d.world, keys, ref templates)
+            .addSlotTemplates(d.world, keys, places.keys, ref templates)
             let filterFirst = cast(u32, templates.count / VirtualShadowMaps.TemplateWords)
-            .addSlotTemplates(d.world, filters, ref templates)
+            .addSlotTemplates(d.world, filters, places.filters, ref templates)
             let movingFirst = cast(u32, templates.count / VirtualShadowMaps.TemplateWords)
-            .addSlotTemplates(d.world, moving, ref templates)
+            .addSlotTemplates(d.world, moving, places.moving, ref templates)
             var binWords = 0_u32
             for bucket in clusters where bucket.pageBin != NoLevel
             {
@@ -313,10 +315,13 @@ impl Renderer
     }
 
     // Appends to `templates` the template of each caster key of `keys`: the indexed arguments of
-    // its draw, one instance, then the world box of its instance in `world`.
-    private mtd addSlotTemplates(world: *const RenderWorld, keys: [..] const u64, templates: *Array!{u32})
+    // its draw, one instance, then the world box of its instance in `world`. The first instance is
+    // the position of the key in the frame's draw slot table, `slots` for the first key, where
+    // [[recordDraws]] merges draws.
+    private mtd addSlotTemplates(world: *const RenderWorld, keys: [..] const u64, slots: u32, templates: *Array!{u32})
     {
-        for key in keys
+        let placed = .device.features().indirectCount
+        for key, position in keys
         {
             let index = key & Renderer.DrawIndexMask
             let item  = .drawItems[index]
@@ -326,7 +331,7 @@ impl Renderer
             templates.add(1)
             templates.add(range.firstIndex)
             templates.add(range.page)
-            templates.add(0)
+            templates.add(placed ? slots + cast(u32, position) : 0)
             templates.add(0)
             templates.add(LightGrid.bits(box.center.x))
             templates.add(LightGrid.bits(box.center.y))

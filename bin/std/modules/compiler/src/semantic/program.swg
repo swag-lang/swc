@@ -153,6 +153,7 @@ struct Program
     warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
     describesLinks:  bool                               // Other programs can share its functions and its variables
+    isLoaded:        bool                               // The file is a library that a program can load itself
     showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -965,7 +966,7 @@ impl Program
 
     // Reserves zeroed bytes in the module data, for a constant unless `isVariable` is set.
     //
-    // A value of at least one cache line starts on one, as `swc-cpp` guarantees for the globals. It can move,
+    // A value of at least one cache line starts on one, as the globals do. It can move,
     // so the byte after it belongs to no other: the address of an end stays apart from a start.
     mtd addData(size: u64, align: u64, isVariable = false)->u64
     {

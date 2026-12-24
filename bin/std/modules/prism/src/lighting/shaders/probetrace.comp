@@ -239,6 +239,23 @@ ProbeLight probeReceivedLight(TraceSurface s, vec3 ray, uint wanted, uvec2 sourc
     return result;
 }
 
+// Hits whose light waits for a pass of its own: the dispatch of that pass with their count in W, then
+// three texels per hit. Lit in the trace, one hit makes every lane of its subgroup wait, though most
+// rays meet the sky or the back of a surface.
+#define probeHitTexel(index) prismBuffer(probeBuffers, passParams.w).texels[index]
+const uint ProbeHitFixed = 1u << 31u;     // The ray is a fixed one, whose second texel holds an emitter sample.
+
+void deferProbeLight(TraceSurface s, uint base, uint wanted, uvec2 source, vec3 reflectance, vec3 transmittance, TraceRandom random)
+{
+    uint slot = atomicAdd(probeHitTexel(0u).w, 1u);
+    if (slot % 32u == 0u)
+        atomicAdd(probeHitTexel(0u).x, 1u);
+    probeHitTexel(slot * 3u + 1u) = uvec4(floatBitsToUint(s.position), base);
+    probeHitTexel(slot * 3u + 2u) = uvec4(packSnorm2x16(probeOctEncode(s.geometric)), packSnorm2x16(probeOctEncode(s.normal)), source);
+    probeHitTexel(slot * 3u + 3u) = uvec4(packHalf2x16(reflectance.rg), packHalf2x16(vec2(reflectance.b, transmittance.r)),
+                                          packHalf2x16(transmittance.gb), (random.state & ~31u) | wanted);
+}
+
 // Legs of a probe ray: to its hit, then from a polished metal along the mirrored direction, then
 // from a diffuse sheet toward what lights it from behind. A light box may have no probes between
 // its diffuser and its emitter. The last two go no further.
@@ -412,7 +429,17 @@ void traceProbeRay(uint probe, vec3 origin, uint ray, uvec4 rays, uint base, boo
 #endif
                             }
                         }
-                        ProbeLight received = probeReceivedLight(s, direction, wanted, uvec2(hit.instance, hit.triangle), reflectance, transmittance, random);
+                        ProbeLight received = ProbeLight(vec3(0.0), vec3(0.0));
+                        bool deferred = leg == ProbeLegFirst && passParams.w != 0u;
+                        [[dont_flatten]] if (deferred)
+                        {
+                            // The clear panes of the first leg filter all it brings back.
+                            if (wanted != 0u || traceFrame.counts.y != 0u)
+                                deferProbeLight(s, base | (fixedRay ? ProbeHitFixed : 0u), wanted, uvec2(hit.instance, hit.triangle), reflectance * pane, transmittance * pane, random);
+                            random.state = tracePcg(random.state);
+                        }
+                        else
+                            received = probeReceivedLight(s, direction, wanted, uvec2(hit.instance, hit.triangle), reflectance, transmittance, random);
                         light.direct   += received.direct;
                         light.indirect += received.indirect;
                     }
@@ -466,6 +493,35 @@ uvec4 probeSampleEmitter(vec3 origin, uint probe, uint ray, uvec4 rays)
 }
 #endif
 
+#ifdef PROBE_LIGHTS
+// Lights the hits the trace deferred, and adds what they send toward the probes to their rays.
+void main()
+{
+    uint slot = gl_GlobalInvocationID.x;
+    if (slot >= probeHitTexel(0u).w)
+        return;
+    uvec4 place   = probeHitTexel(slot * 3u + 1u);
+    uvec4 facing  = probeHitTexel(slot * 3u + 2u);
+    uvec4 scatter = probeHitTexel(slot * 3u + 3u);
+    TraceSurface s;
+    s.position  = uintBitsToFloat(place.xyz);
+    s.geometric = probeOctDecode(unpackSnorm2x16(facing.x));
+    s.normal    = probeOctDecode(unpackSnorm2x16(facing.y));
+    vec2 middle = unpackHalf2x16(scatter.y);
+    vec3 reflectance   = vec3(unpackHalf2x16(scatter.x), middle.x);
+    vec3 transmittance = vec3(middle.y, unpackHalf2x16(scatter.z));
+    TraceRandom random = TraceRandom(scatter.w);
+    ProbeLight light   = probeReceivedLight(s, vec3(0.0), scatter.w & 31u, facing.zw, reflectance, transmittance, random);
+    uint base     = place.w & ~ProbeHitFixed;
+    vec4 radiance = uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[base]);
+    prismBuffer(probeBuffers, probePushRays).texels[base] = floatBitsToUint(radiance + vec4(light.direct + light.indirect, 0.0));
+    if ((place.w & ProbeHitFixed) == 0u)
+    {
+        vec4 surface = uintBitsToFloat(prismBuffer(probeBuffers, probePushRays).texels[base + 1u]);
+        prismBuffer(probeBuffers, probePushRays).texels[base + 1u] = floatBitsToUint(surface + vec4(0.0, light.direct));
+    }
+}
+#else
 void main()
 {
     uvec4 rays   = probeRays();
@@ -503,3 +559,4 @@ void main()
     [[dont_flatten]] if (!fixedRay || placing || probePushCache != 0u)
         traceProbeRay(probe, origin, ray, rays, base, placing, directMesh, sampleLights);
 }
+#endif

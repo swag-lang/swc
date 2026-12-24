@@ -3,7 +3,7 @@
 
 using Core
 
-// Gives a trap to the runtime, as `swc-cpp` does for the checks it writes, once a program has the runtime.
+// Gives a trap to the runtime, as for the checks written in the code, once a program has the runtime.
 //
 // The trap stops the program when nothing looks at it, so that its report is the same with and without a runtime.
 const TrapText = """

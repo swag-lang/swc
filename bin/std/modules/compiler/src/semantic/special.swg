@@ -932,11 +932,13 @@ func convertSpecial(body: *Body, value: Operand, target: TypeId, decided: CastPl
     initialize(body, place)
     var site = openSpecial(receiver, node)
     site.arguments.add(CallArgument{node: node, value: value, isEvaluated: true})
+    let first = body.builder.target.code.count
     if callFunction(body, decided.function, ref site).isError()
     {
         return Operand.error()
     }
 
+    markSet(body, place, body.program.function(decided.function), first)
     return ownedStruct(body, place)
 }
 
@@ -1053,7 +1055,7 @@ func literalStruct(body: *Body, type: TypeId, node: NodeId)->Operand
 // ------------------------------------------------------------------------------------------------
 // Elements
 
-// Gives a struct in a `let` the functions that write through it, as `swc-cpp` does for its elements.
+// Gives a struct in a `let` the functions that write through it, like its elements.
 private func asWritable(value: Operand)->Operand
 {
     var result = value
@@ -1326,7 +1328,7 @@ func visitSpecial(body: *Body, node: NodeId, value: Operand)->bool
     var given = value
     if isFresh(value) or value.flags & .Temporary
     {
-        // As in `swc-cpp`, a part of a value without a name can be written, and the whole value is only read.
+        // A part of a value without a name can be written, and the whole value is only read.
         let form   = tree.kindOf(insideParens(tree, tree.slot(node, 1)))
         let isPart = form == .MemberAccessExpr or form == .IndexExpr
         given.flags &= ~OperandFlags.Mutable

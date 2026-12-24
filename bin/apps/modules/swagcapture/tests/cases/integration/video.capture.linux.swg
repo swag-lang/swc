@@ -10,8 +10,16 @@ using Core, Pixel, Video, Audio
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                             Format.toString("swag-capture-gap-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
+
+    // A capture is new only when the screen changed since the one before.
+    var window = expect Env.createWindow({identifier: "capture-video-gap", title: "Video gap fixture",
+                                          width: 64, height: 48, stopLoopOnClose: false})
+    expect window.setPosition(0, 0)
+    expect window.show()
+    paintVideoWindow(ref window, 0xFF0000)
     var session = expect VideoCaptureSession.create(path, {0, 0, 64, 48}, expect FrameRate.create(30, 1), false)
     Swag.require(expect session.captureAt(1_000_000))
+    paintVideoWindow(ref window, 0x0000FF)
     Swag.require(expect session.captureAt(1_333_334))
     Swag.require(session.missedFrameSlotCount() == 9)
     Swag.require(session.repeatedFrameCount() == 1 and session.frameCount() == 3)
@@ -20,7 +28,8 @@ using Core, Pixel, Video, Audio
     Swag.require(reader.frameCount() == 3 and reader.durationInSeconds() > 0.35)
 }
 
-private func paintVideoWindow(window: *Env.Window, pixel: u32)
+// Fills the window, or only what is right of `left` and below `top`.
+private func paintVideoWindow(window: *Env.Window, pixel: u32, left: s16 = 0, top: s16 = 0)
 {
     let drawable = expect window.xcbDrawable()
     let library  = Linux.dlopen("libxcb.so.1".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
@@ -33,7 +42,7 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     let changed    = check(connection, attributes(connection, drawable.window, 2, ref pixel))
     defer Linux.free(changed)
     Swag.require(changed == null)
-    let cleared = check(connection, clear(connection, 0, drawable.window, 0, 0, 0, 0))
+    let cleared = check(connection, clear(connection, 0, drawable.window, left, top, 0, 0))
     defer Linux.free(cleared)
     Swag.require(cleared == null)
 }
@@ -141,6 +150,9 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     Swag.require(session.frameCount() == 5 and session.repeatedFrameCount() == 3)
     Swag.require(session.sourceFailureCount() == 1)
     session.source.x = 10
+
+    // The screen has to change for a new picture; the first pixel, read below, stays blue.
+    paintVideoWindow(ref window, 0x00FF00, 48, 32)
     Swag.require(expect session.captureAt(1_083_334))
     var signal: [1_024] s16
     for frame in signal.count
@@ -223,6 +235,8 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     var session = expect VideoCaptureSession.create(path, {10, 20, 32, 16}, expect FrameRate.create(60, 1), false, Swag.makeSlice(ref configs[0], configs.count))
     for frame in 7_u64
     {
+        // A capture is new only when the screen changed since the one before.
+        paintVideoWindow(ref window, frame % 2 ? 0x0000FF : 0xFF0000)
         Swag.require(expect session.captureAt(1_000_000 + frame * 16_667))
     }
 
@@ -466,8 +480,16 @@ private func paintVideoWindow(window: *Env.Window, pixel: u32)
     let path = Path.combine(Env.getSpecialDirectory(.Temp).toString(),
                             Format.toString("swag-capture-long-video-gap-%.mp4", Guid64.random()).toString())
     defer discard catch File.delete(path)
+
+    // A capture is new only when the screen changed since the one before.
+    var window = expect Env.createWindow({identifier: "capture-video-outage", title: "Video outage fixture",
+                                          width: 64, height: 48, stopLoopOnClose: false})
+    expect window.setPosition(0, 0)
+    expect window.show()
+    paintVideoWindow(ref window, 0xFF0000)
     var session = expect VideoCaptureSession.create(path, {0, 0, 16, 16}, expect FrameRate.create(60, 1), false)
     Swag.require(expect session.captureAt(0))
+    paintVideoWindow(ref window, 0x0000FF)
     Swag.require(expect session.captureAt(4_u64 * 60 * 60 * 1_000_000))
     Swag.require(session.missedFrameSlotCount() == 864_000 - 1 and
                  session.repeatedFrameCount() == 1 and

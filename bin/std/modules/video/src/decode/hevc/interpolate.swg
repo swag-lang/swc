@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns the luma and chroma sample interpolation filters.
 //
 #global namespace Hevc
@@ -806,6 +806,12 @@ impl Decoder
                 continue
             }
 
+            if isDeepSample(component ? sps.bitDepthChroma : sps.bitDepthLuma)
+            {
+                .predictDeepInter(component, x, y, width, height, motion, weighted)
+                continue
+            }
+
             // A signaled weight table often carries the identity weights. Those samples follow
             // the same direct paths as an unweighted prediction.
             var identityWeights = not weighted
@@ -1109,7 +1115,7 @@ impl Decoder
     // A motion vector may point arbitrarily far outside the picture, and the standard answers
     // every such sample with the nearest edge one; gathering first turns that into one bounded
     // copy instead of a clamp inside the filter loop.
-    private mtd const gatherReference(frame: *Frame, component: u32, xInt, yInt: s32, width, height, before, taps: u32, destination: [*] u16, destinationStride: u64)
+    mtd const gatherReference(frame: *Frame, component: u32, xInt, yInt: s32, width, height, before, taps: u32, destination: [*] u16, destinationStride: u64)
     {
         var plane:  [*] const u16
         var stride: u64

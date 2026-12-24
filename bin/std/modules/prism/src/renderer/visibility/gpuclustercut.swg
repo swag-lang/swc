@@ -784,6 +784,7 @@ struct ClusterCutFrame
     casterPoolFull:   u64     // then what the casters' pool and the gated ones would have been with room for every instance slot of every seeded view.
     poolFull:         u64
     seedsFull:        u64
+    retainsShadows:   bool     // Whether some shadow views of that frame were not drawn: its casters do not measure the rooms of a whole frame.
 }
 
 // A view of a frame that decides, once its wanted indices are read back, whether its instance
@@ -2073,7 +2074,7 @@ impl Renderer
         }
 
         let dag = ref streamed.clusters
-        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget
         {
             return false
         }
@@ -2199,7 +2200,7 @@ impl Renderer
         }
 
         let dag = ref streamed.clusters
-        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget or
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
            not .clusterTables.isResident(meshIndex, dag.root())
         {
             return false
@@ -2289,7 +2290,7 @@ impl Renderer
         }
 
         let dag = ref streamed.clusters
-        if dag.groups[dag.root()].bytes + streamed.levels.back().bytes > .meshMemoryBudget or
+        if dag.groups[dag.root()].poolBytes + streamed.levels.back().bytes > .meshMemoryBudget or
            not .clusterTables.isResident(meshIndex, dag.root())
         {
             return false
@@ -3041,6 +3042,7 @@ impl Renderer
                                        error: streaming.levelError}
         try cut.prepare(.device, ref .clusterTables, slot, culling.clusterViews.toSlice(), buckets.toSlice(), occlusion, seeds, camera)
         swap(ref cut.frames[slot].casters, ref feedback)
+        cut.frames[slot].retainsShadows = .shadows.retainsViews()
 
         // The buckets of valid chunks, in order, take the words the preparation gave them, and
         // the identifiers of their draws in the visibility buffer, one per cluster it may hold.
@@ -3256,7 +3258,8 @@ impl Renderer
             shortCamera = culling.cameraPool.observeShare(header[GpuClusterCut.CameraPoolWord], last.gatedPool, last.poolFull)
         }
 
-        if last.casterPoolFull
+        let atlas = .shadows.viewCount != 0 and not .shadows.views[0].paged
+        if last.casterPoolFull and (not last.retainsShadows or header[GpuClusterCut.CasterPoolWord] > last.casterPoolWords)
         {
             shortShadow = culling.casterPool.observeShare(header[GpuClusterCut.CasterPoolWord], last.casterPoolWords, last.casterPoolFull)
         }
@@ -3315,7 +3318,10 @@ impl Renderer
                     discard .shadows.virtual.fallbackCasters.add(caster.primitive)
                 }
 
-                shortShadow = culling.casterRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or shortShadow
+                if not last.retainsShadows or feedback[2] > caster.room
+                {
+                    shortShadow = culling.casterRoom(caster.primitive).observe(feedback[2], caster.room, clusters) or shortShadow
+                }
             }
 
             // A primitive whose levels changed since keeps its demand from the draws to come.
@@ -3356,6 +3362,10 @@ impl Renderer
             else
             {
                 streamed.shadow = Math.max(streamed.shadow, cast #bit (f32, feedback[3]))
+                if atlas
+                {
+                    streamed.casters.add(cast #bit (f32, feedback[3]), streaming.plans)
+                }
             }
         }
 
@@ -3367,6 +3377,12 @@ impl Renderer
            culling.overflowSeeds
         {
             culling.overflows += 1
+        }
+
+        // A caster short of room drew its classic level, which its view must not retain.
+        if culling.overflowCasters or shortShadow or (unseeded & GpuClusterCut.ShadowFallback) != 0
+        {
+            .shadows.castersShort = true
         }
 
         // The per-primitive counters identify the affected casters. Only a shortage

@@ -88,6 +88,7 @@ private struct Linker
     order:       Array!{u32}                          // Taken objects
     frames:      HashTable!{u32, u32}                 // Function that each field of the frames refers to
     start:       u32                                  // Function that runs the constructors
+    stop:        u32                                  // Function that runs the destructors of a library that is unloaded
     handle:      u32                                  // Bytes that name the program for the functions that run at its end
 }
 
@@ -244,7 +245,7 @@ private impl Linker
 
     mtd take(archives: [..] const NativeArchive) fail
     {
-        for ref it in .program.imports where isFrom(archives, it.library) and it.symbol != Native.LinkedStart
+        for ref it in .program.imports where isFrom(archives, it.library) and not isMade(it.symbol)
         {
             let provider = .providers.tryFind(it.symbol)
             if not provider
@@ -692,11 +693,11 @@ private impl Linker
         text.add([0x48_u8, 0x83, 0xEC, 0x08])                          // sub rsp, 8
         for i in functions.count
         {
-            // The last one that is added runs first.
-            .addLoad([0x48_u8, 0x8B, 0x3D], functions[functions.count - 1 - i])     // mov rdi, [function]
-            text.add([0x31_u8, 0xF6])                                       // xor esi, esi
-            .addLoad([0x48_u8, 0x8D, 0x15], .handle)                        // lea rdx, [handle]
-            text.add(0xE8_u8)                                           // call __cxa_atexit
+            // The last one that is added runs first: the objects end in the opposite order of their starts.
+            .addLoad([0x48_u8, 0x8B, 0x3D], functions[i])     // mov rdi, [function]
+            text.add([0x31_u8, 0xF6])                         // xor esi, esi
+            .addLoad([0x48_u8, 0x8D, 0x15], .handle)          // lea rdx, [handle]
+            text.add(0xE8_u8)                                 // call __cxa_atexit
             text.addLittleEndian(0_u32)
             .out.add(.Text, .Distance, cast(u32, text.count - 4), add, -4)
         }
@@ -708,6 +709,37 @@ private impl Linker
         }
 
         text.add([0x48_u8, 0x83, 0xC4, 0x08, 0xC3])                    // add rsp, 8, then ret
+        if .program.output == .SharedLibrary
+        {
+            try .writeStop()
+        }
+    }
+
+    // Writes the function that runs what the objects of a library left for its end.
+    //
+    // The C library only knows that the library goes away when it is told so. It would call these functions at the end of
+    // the process otherwise, where nothing is left of them.
+    mtd writeStop() fail
+    {
+        const Leave = "__cxa_finalize"
+
+        let text = .out.part(.Text)
+        .stop = .out.room(.Text, 16, 0)
+        if .imports.contains("__cxa_atexit")
+        {
+            // The jump to the import can come before the function too.
+            let symbol = InputSymbol{name: Leave, binding: BindGlobal}
+            let leave  = try .nearOf(try .importOf(ref symbol, "the end of the library"), Leave)
+            .stop = .out.room(.Text, 16, 0)
+            .addLoad([0x48_u8, 0x8D, 0x3D], .handle)     // lea rdi, [handle]
+            text.add([0x48_u8, 0x83, 0xEC, 0x08])        // sub rsp, 8
+            text.add(0xE8_u8)                            // call __cxa_finalize
+            text.addLittleEndian(0_u32)
+            .out.add(.Text, .Distance, cast(u32, text.count - 4), leave, -4)
+            text.add([0x48_u8, 0x83, 0xC4, 0x08])        // add rsp, 8
+        }
+
+        text.add(0xC3_u8)                                // ret
     }
 
     // Adds an instruction that reads a place of the data.
@@ -780,8 +812,8 @@ private impl Linker
                 continue
             }
 
-            var place = Native.LinkedPlace{.Part, .Text, 0, .start}
-            if it.symbol != Native.LinkedStart
+            var place = Native.LinkedPlace{.Part, .Text, 0, it.symbol == Native.LinkedStart ? .start : .stop}
+            if not isMade(it.symbol)
             {
                 let found = .definitions[it.symbol]
                 let owner = ref .objects[found.object].symbols[found.symbol]
@@ -811,6 +843,8 @@ private impl Linker
         .out.frames.sort(func(a, b) => a.function <=> b.function)
     }
 }
+
+private func isMade(name: string)->bool => name == Native.LinkedStart or name == Native.LinkedStop
 
 private func isFrom(archives: [..] const NativeArchive, library: string)->bool
 {

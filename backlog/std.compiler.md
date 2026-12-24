@@ -167,15 +167,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `opDrop` module by module, the importing module first, each one after its own `#drop`.
 - Done when: the reference states the rule, and a test has a global variable whose type has `opDrop` in two modules.
 
-### std.compiler.033 — Decide what a loop on a negative count does
-
-- Evidence: the reference says that the count of `for count` must not be negative, but no check says so while the
-  program runs. `for i in v.count` with `v.count == -3` runs no iteration, in every configuration.
-  A constant count is refused.
-- Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
-  count runs no iteration.
-- Done when: `reference/modules/language/src/005_002_for.swg` and a test agree.
-
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
@@ -491,8 +482,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` starts from nothing, even when no file changed. Only the scripts keep something: their code when
-  nothing changed, and the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed, and otherwise starts from nothing. Only
+  the scripts keep the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
   | --- | --- | --- | --- | --- |
@@ -509,13 +500,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   optimizer and 1 076 after it, 3.4% of the code. A key made of all that a function reaches would drop 29 445 of them:
   it must name the functions that the optimizer read.
 - Evidence: two builds of the same sources give the same file, but for the date that `actionabout.swg` asks at compile time.
+- Evidence: the results of the long evaluations are kept, under a key made of their code and of the data that they read. The
+  semantic pass alone takes 9.5 s instead of 10.2 s for `swagscope`, and 3.9 s instead of 4.05 s for `swagcapture`, in the
+  median of 7 runs that vary by 1 s. The rest of the 3.2 s are short evaluations. One that runs as machine code
+  is not kept when the allocator reads the clock, and otherwise only from the second build on.
 - Evidence: 800 MB written in a file are mapped again at a fixed address in 0.1 ms, and a change in 2% of the pages takes
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
 - Next, in this order, each step being useful alone:
-  1. When no input changed, keep the file. The list of the inputs is the one of the scripts.
-  2. Keep the results of the long evaluations, under a key made of their code and of the data that it reads. One that
-     asks the clock, a file or the environment is not kept.
   3. Keep the memory of the semantic pass once the imported modules are checked, in a file mapped at a fixed address, private
      to the process. The key holds the compiler, the options and the imports. When the address is not free, build from nothing.
      The functions that the last build needed are written first, and the order in the final file must not depend on it.

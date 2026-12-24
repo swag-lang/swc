@@ -170,6 +170,7 @@ struct Program
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
+    asksSystem:      bool                               // What ran at compile time asked the system for what can change, such as a file
     facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
     needs:           Array!{SymbolId}                   // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
@@ -308,6 +309,7 @@ impl Program
         .linked.clear()
         .evaluated.clear()
         .included.clear()
+        .asksSystem = false
         .printed.clear()
         .lookup.clear()
         .nameHeads.clear()

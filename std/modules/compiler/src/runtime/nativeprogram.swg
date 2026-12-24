@@ -51,9 +51,10 @@ struct ProgramOptions
 // Holds the result of [[Compiler.compileProgram]].
 struct CompiledProgram
 {
-    public bytes:      Array!{u8}     // The file, empty when the sources have an error
-    public debugFile:  Array!{u8}     // Content of [[Compiler.NativeOptions.debugName]], or nothing
-    public errorCount: u32            // Number of errors added to the sources
+    public bytes:      Array!{u8}         // The file, empty when the sources have an error
+    public debugFile:  Array!{u8}         // Content of [[Compiler.NativeOptions.debugName]], or nothing
+    public errorCount: u32                // Number of errors added to the sources
+    public linked:     Array!{String}     // Paths of the archives and of the libraries that it looked for, with those that are not there
 }
 
 // Compiles parsed sources to the bytes of a program that runs alone, or of a library.
@@ -84,7 +85,7 @@ func compileProgram(sources: [..] const LoweringSource, options: ProgramOptions 
     var lowering = options.lowering
     lowering.isFile   = true
     lowering.isLoaded = options.native.output == .SharedLibrary and options.interfaceName.count == 0
-    lowering.system = options.native.format == .Pe ? .Windows : .Linux
+    lowering.system   = options.native.format == .Pe ? .Windows : .Linux
     var program = lowerSources(sources, lowering)
     return program.errorCount ? {errorCount: program.errorCount} : try finishProgram(ref program, sources, options)
 }
@@ -154,7 +155,8 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     var first = NoValue
     if options.native.output != .Object
     {
-        inputs = try readLinkInputs(program, options.directory, isWindows)
+        inputs        = try readLinkInputs(program, options.directory, isWindows)
+        result.linked = #move inputs.places
     }
 
     if not inputs.archives.isEmpty()
@@ -239,19 +241,19 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
 
     case .SharedLibrary:
+
         // The program that uses the library through its interface calls its start and its end. The loader only calls those
         // of the objects of other languages.
         let isAlone = not isShared
         let starts: [..] const EntryKind = isAlone ? [.Need, .Run, .Init] : []
-        let stops: [..] const EntryKind = isAlone ? [.Drop, .Stop] : []
+        let stops:  [..] const EntryKind = isAlone ? [.Drop, .Stop] : []
         if isAlone and (hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)) or first != NoValue
         {
             native.initialize = addEntry(program, "initialize", starts, ref runtime, sources, first)
         }
 
-        // The loader runs the destructors itself on Linux.
         var last = NoValue
-        if isWindows and first != NoValue
+        if first != NoValue
         {
             last = cast(u32, module.hosts.count)
             module.hosts.add(IrHostFunction{name: Native.LinkedStop, archive: inputs.archives[0].name})
@@ -262,6 +264,21 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         if isAlone and (hasEntry(program, .Drop) or hasEntry(program, .Stop)) or last != NoValue
         {
             native.finalize = addEntry(program, "finalize", stops, ref runtime, sources, NoValue, last)
+        }
+
+    case .Object where not isShared and not isWindows:
+        // What holds the object can be a program in C, which only knows the lists that a linker joins. Those of Windows are not
+        // written yet.
+        let hasStart = hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
+        let hasStop  = hasEntry(program, .Drop) or hasEntry(program, .Stop)
+        if hasStart
+        {
+            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources)
+        }
+
+        if hasStop
+        {
+            native.finalize = addEntry(program, "finalize", [.Drop, .Stop], ref runtime, sources)
         }
 
     case .Object:

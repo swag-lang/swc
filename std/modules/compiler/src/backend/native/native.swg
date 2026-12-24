@@ -114,10 +114,11 @@ struct NativeOptions
     // [[Compiler.IrInst.position]] from there on in its upper half. The last one is the end of the code.
     public fault: u32 = NoValue
 
-    // Functions that run when a shared library is loaded and unloaded, or [[Compiler.NoValue]].
+    // Functions that run when a shared library is loaded and unloaded, or when a program that holds an object for Linux
+    // starts and ends, or [[Compiler.NoValue]].
     //
-    // They take no parameter, and what they return is ignored. Only a shared library accepts them. Windows runs
-    // them while no other library can be loaded: they must not wait for another thread.
+    // They take no parameter, and what they return is ignored. Windows runs those of a library while no other library can
+    // be loaded: they must not wait for another thread.
     public initialize: u32 = NoValue
     public finalize:   u32 = NoValue
 
@@ -325,7 +326,11 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
         {
             fail Errors.BadParameterError{"a shared library has no entry function"}
         }
+    }
 
+    let isCalled = options.output == .SharedLibrary or options.output == .Object and options.format == .Elf
+    if isCalled
+    {
         for index in [options.initialize, options.finalize] where index != NoValue
         {
             if index >= module.functions.count
@@ -339,9 +344,11 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
             }
         }
     }
-    else if options.initialize != NoValue or options.finalize != NoValue or options.libraryName.count
+
+    let hasCalls = options.initialize != NoValue or options.finalize != NoValue
+    if hasCalls and not isCalled or options.libraryName.count and options.output != .SharedLibrary
     {
-        fail Errors.BadParameterError{"only a shared library has a name and functions that start and end it"}
+        fail Errors.BadParameterError{"only a shared library has a name, and an executable or an object for Windows has no functions that start and end it"}
     }
 
     if options.trap != NoValue

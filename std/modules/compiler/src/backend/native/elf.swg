@@ -32,6 +32,8 @@ enum SectionType: u32
     Dynamic        = 6
     Zeros          = 8     // Nothing in the file
     DynamicSymbols = 11
+    Constructors   = 14              // Addresses of functions to run at the start
+    Destructors    = 15              // Addresses of functions to run at the end
     VersionNeeds   = 0x6FFF_FFFE     // Versions that a library must have
     SymbolVersions = 0x6FFF_FFFF     // Version of each symbol of the loader
 }

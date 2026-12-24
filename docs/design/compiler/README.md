@@ -71,14 +71,14 @@ key also has the compiler, the system, the processor and the layout of the type 
 - `ResultLog` records what reading the result adds to the data. The same steps in the same order give another program the same
   data, so the file is the same with the cache, without it, and with `--rebuild`.
 - What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept.
-- One that calls a library is not kept either. `CallWatch` tells which functions machine code called, and only those that
-  the runtime calls for its memory are accepted, when the runtime calls them itself. They exclude the clock.
+- One that calls a library is not kept either. The gates of `NativeRun` tell which functions machine code called. Only
+  those that the allocator needs are accepted, when the runtime calls them itself. They exclude the clock.
 - When the evaluation can take an address for a number, or runs as machine code, the first result is not used. A second
   build evaluates again, in another process with its memory elsewhere. The same result can be used from there on, and
   another one makes the file useless for good.
 - A file of someone else, or one that is not whole, is not read. The directory keeps 256 MB at most.
 
-`swagscope` keeps 111 results, which take 4 MB. The one of `sky.builtin.swg` comes back in 6 ms instead of 0.6 s.
+`swagscope` keeps 106 results, which take 4 MB. The one of `sky.builtin.swg` comes back in 6 ms instead of 0.6 s.
 
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
 that needs it writes it again when types came since. `viewCandidates` remembers which ones can hold the type, and
@@ -467,6 +467,28 @@ it, so discuss the contract before the code.
 - The nodes of a list or a tree have no end. When more than 16 regions are behind one variable, they are put
   together by the word of the variable that leads to them, then above 48 into one. The function is judged again
   from the start with this known.
+
+### Unchanged builds
+
+- `swc build` keeps the files of a program when nothing that they come from changed. It then reads neither the sources
+  nor the imports, and its stage says `build ok: up to date, <file>`. For `swagscope`, this takes 30 ms instead of 17 s.
+  In a workspace, each module is kept or compiled on its own.
+- `BuildInputs` describes what is known before the compilation: the compiler, the options, and for the module and those that
+  it imports, the text of `module.swg`, the configuration that it leaves, the sources, their dates and the library
+  of an interface. The setups run at each build, so that a change in what they read shows in the configuration.
+- `BuildRecord` keeps this with what only the build knows: the files that it included, those that the linker looked for
+  even without success, and those that it wrote. They are compared by size, identity and date. A shared library copied beside
+  a program is compared by its content, since another program can copy it to the same place. A file that is changed or
+  missing is made again.
+- The records are in `builds`, beside the code of the scripts: everything in the directory of a program can be given to its
+  users. `--rebuild` ignores them, and `clean --cache` removes them. `test`, `run` and `sema` have none.
+- A build that wrote a warning or that printed something at compile time leaves no record: the next one shows it again.
+- Neither does a build whose evaluations read what nothing can list, such as a file, a directory, the environment, the
+  number of processors or a library that is not of the system. `NativeRun` gives the address of a jump that notes the call
+  in place of each function of the system, but for those that `staysInside` names. Only a call counts, as most evaluations
+  hold functions that they never reach.
+- The clock and the identity of the process are no input: a build that nothing changed keeps the former date.
+  `#swcversion` and the other numbers of the compiler change with the compiler.
 
 ### Scripts
 

@@ -892,12 +892,13 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     native.begin()
     defer native.end()
     let trap = native.run(module)
+    program.asksSystem = program.asksSystem or native.askedSystem()
     if native.why.length
     {
         return body.reject(.SemaErrCompilerError, node, {"because", native.why})
     }
 
-    kept.isOpen = kept.isOpen and memory.isSilent() and trap.reason == .None and native.isRepeatable(module)
+    kept.isOpen = kept.isOpen and memory.isSilent() and trap.reason == .None and native.isRepeatable()
     if kept.isOpen
     {
         var ran: Array!{bool}

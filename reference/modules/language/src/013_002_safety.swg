@@ -304,6 +304,24 @@ Slice operations are checked for bounds.
 }
 
 /**
+## Safety on Loop Counts
+
+A loop on a count asks for a number of iterations, which cannot be negative.
+*/
+#test
+{
+    var count = 3
+    for count
+    {
+        count -= 2
+    }
+
+    Swag.require(count == -3)
+
+    // for count {}  // Would panic: loop count is negative
+}
+
+/**
 ## Safety on Loop Ranges
 
 A 'for' range asks a predicate rather than a length, and the loop lowering answers it before
@@ -331,7 +349,7 @@ of the sliced value panics under '.BoundCheck'.
     Swag.require(sumRange(2, 2) == 0)
     Swag.require(sumRange(0, 4) == 0 + 1 + 2 + 3)
 
-    // Swag.assert(sumRange(4, 2) == 0)  // Would panic: lower bound above upper bound
+    Swag.require(sumRange(4, 2) == 0)
 }
 
 /**

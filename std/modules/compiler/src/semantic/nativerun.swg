@@ -19,10 +19,10 @@ struct NativeRun
     {
         libraries: Array!{LoadedLibrary}     // They must stay longer than the code
         code:      JitProgram
+        gates:     ExecutableMemory     // Notes the calls of the functions that can change the result, or that the next build must ask again
+        gateCount: u64
         functions: HashTable!{u64, u32}     // Functions by address
         stackTop:  u64
-        watch:     CallWatch
-        watched:   Array!{u32}     // Host functions of the watch
     }
 }
 
@@ -38,6 +38,17 @@ private const StackGap = 512 * 1024_u64
 
 // Bytes that all the blocks of an evaluation can take.
 private const BlockLimit = 1024_u64 * 1024 * 1024
+
+private const NoCodeMemory = "the system does not give the memory of its code"
+
+// What the gate of a function reads and writes.
+private struct GateSlot
+{
+    isUsed:       u64
+    target:       u64      // Address of the function
+    asksSystem:   bool     // The next build can find something else
+    isRepeatable: bool     // It cannot change the result of the evaluation
+}
 
 impl NativeRun
 {
@@ -67,7 +78,7 @@ impl NativeRun
 
         var program = catch JitProgram.compile(module, {stackSize: StackLimit})
         {
-            .why = "the system does not give the memory of its code"
+            .why = NoCodeMemory
             return {}
         }
 
@@ -91,19 +102,39 @@ impl NativeRun
         entry()
     }
 
-    // Returns whether the run called nothing that can change its result. Only what the allocator of the runtime needs
-    // is known not to: which pages the system gives, and who has them.
-    mtd const isRepeatable(module: *const IrModule)->bool
+    // Returns whether the evaluation asked the system for what the next build can find changed, such as a file.
+    mtd const askedSystem()->bool
     {
-        for host, i in .watched where .watch.wasCalled(i)
+        if .gateCount == 0
         {
-            if host >= .ownHosts or not isMemoryCall(module.hosts[host].name)
-            {
-                return false
-            }
+            return false
         }
 
-        return .ownHosts != 0
+        let slots = cast([*] const GateSlot, unwrap .gates.pages)
+        for i in .gateCount where slots[i].isUsed != 0 and slots[i].asksSystem
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether another run gives the same result. Only what the allocator of the runtime needs is known to change
+    // nothing: which pages the system gives, and who has them. It is not known without [[ownHosts]].
+    mtd const isRepeatable()->bool
+    {
+        if .ownHosts == 0 or .gateCount == 0
+        {
+            return .ownHosts != 0
+        }
+
+        let slots = cast([*] const GateSlot, unwrap .gates.pages)
+        for i in .gateCount where slots[i].isUsed != 0 and not slots[i].isRepeatable
+        {
+            return false
+        }
+
+        return true
     }
 
     // Returns the address of a byte of the data.
@@ -159,11 +190,6 @@ impl NativeRun
             }
         }
 
-        if .ownHosts != 0 and not .watch.open(module.hosts.count)
-        {
-            .ownHosts = 0
-        }
-
         for ref host, i in module.hosts where not host.isIndirect and not host.isWindows
         {
             host.address = cast(*const void, ref missing)
@@ -171,27 +197,80 @@ impl NativeRun
             {
                 host.address = hostFunction(host.name) orelse host.address
             }
-            else if isUsed[i]
+            else if isUsed[i] and not .findForeign(host)
             {
-                if not .findForeign(host)
-                {
-                    return false
-                }
-
-                if .ownHosts != 0
-                {
-                    host.address = .watch.add(host.address)
-                    .watched.add(cast(u32, i))
-                }
+                return false
             }
         }
 
-        if .ownHosts != 0 and not .watch.close()
+        var asked: Array!{u32}
+        for ref host, i in module.hosts where isUsed[i] and
+                                              host.library.length != 0 and
+                                              not host.isIndirect and
+                                              not host.isWindows and
+                                              (.ownHosts != 0 or not staysInside(host.library, host.name))
         {
-            .why = "the system does not give the memory of its code"
+            asked.add(cast(u32, i))
+        }
+
+        return asked.isEmpty() or .addGates(module, asked.toSlice())
+    }
+
+    // Gives another address to functions of the system: a jump that first notes the call, and changes no register.
+    private mtd addGates(module: *IrModule, hosts: [..] const u32)->bool
+    {
+        const GateSize = 32_u64
+        let room = ExecutableMemory.toPages(hosts.count * #sizeof(GateSlot))
+        let size = ExecutableMemory.toPages(hosts.count * GateSize)
+        .gates = catch ExecutableMemory.reserve(room + size)
+        {
+            .why = NoCodeMemory
             return false
         }
 
+        let pages = unwrap .gates.pages
+        let slots = cast([*] GateSlot, pages)
+        for index, i in hosts
+        {
+            let host = ref module.hosts[index]
+            slots[i] = {target: cast(u64, host.address),
+                        asksSystem: not staysInside(host.library, host.name),
+                        isRepeatable: index < .ownHosts and isMemoryCall(host.name)}
+
+            // mov byte [rip + isUsed], 1
+            // jmp [rip + target]
+            //
+            // `syscall` with the number of the futexes, which the locks use, starts with:
+            // cmp rdi, 202
+            // je jmp
+            let isAny    = host.name == "syscall"
+            let start    = isAny ? 9_u64 : 0
+            let code     = pages + room + i * GateSize
+            let distance = cast(s32, room + i * GateSize + start - i * #sizeof(GateSlot))
+            if isAny
+            {
+                let test: [9] u8 = [0x48, 0x81, 0xFF, 202, 0, 0, 0, 0x74, 7]
+                Memory.copy(code, ref test, #sizeof(test))
+            }
+
+            let body = code + start
+            body[0]                    = 0xC6
+            body[1]                    = 0x05
+            deref cast(*s32, body + 2) = -distance - 7
+            body[6]                    = 1
+            body[7]                    = 0xFF
+            body[8]                    = 0x25
+            deref cast(*s32, body + 9) = -distance + #offsetof(GateSlot.target) - 13
+            host.address               = cast(*const void, code)
+        }
+
+        catch .gates.protect(size, room)
+        {
+            .why = NoCodeMemory
+            return false
+        }
+
+        .gateCount = hosts.count
         return true
     }
 
@@ -242,7 +321,6 @@ private func isMemoryCall(name: string)->bool
     {
     case "mmap", "munmap", "mprotect", "madvise",
          "getpid",      // The allocator looks for a process that was copied
-         "syscall",     // Only to wait for a lock, and to wake who waits
          "pthread_key_create", "pthread_key_delete", "pthread_getspecific", "pthread_setspecific",
          "pthread_self", "GetCurrentThreadId", "GetCurrentProcessId",
          "VirtualAlloc", "VirtualFree", "VirtualProtect",
@@ -374,4 +452,57 @@ private func messageOf(text, count, file, fileCount: u64, line, column: u32, kin
             line: line,
             column: column,
             kind: kind}
+}
+
+// Returns whether a function of the system gives nothing that the next build can find changed: it works on the memory, the
+// threads and the errors of the process, or asks the clock, whose former answer a program keeps.
+private func staysInside(library, name: string)->bool
+{
+    var isSystem: bool
+    for known in ["libc.", "libpthread.", "kernel32", "ucrtbase", "msvcrt", "api-ms-win-core-synch"]
+    {
+        isSystem = isSystem or Utf8.startsWith(cast([..] const u8, library), known, .Latin1NoCase)
+    }
+
+    if not isSystem
+    {
+        return false
+    }
+
+    switch name
+    {
+    // Memory
+    case "malloc", "calloc", "realloc", "free", "posix_memalign", "aligned_alloc", "mmap",
+         "munmap", "mprotect", "madvise", "memcpy", "memmove", "memset", "memcmp", "strlen",
+         "getpagesize", "VirtualAlloc", "VirtualFree", "VirtualProtect", "HeapAlloc",
+         "HeapReAlloc", "HeapFree", "HeapSize", "GetProcessHeap", "LocalFree", "RtlCaptureContext":
+        return true
+
+    // Threads
+    case "pthread_self", "pthread_create", "pthread_join", "pthread_detach", "pthread_key_create",
+         "pthread_key_delete", "pthread_getspecific", "pthread_setspecific", "pthread_setname_np",
+         "pthread_getschedparam", "pthread_setschedparam", "sched_yield", "nanosleep",
+         "TlsAlloc", "TlsFree", "TlsGetValue", "TlsSetValue", "FlsAlloc", "FlsFree",
+         "FlsGetValue", "FlsSetValue", "CreateThread", "CloseHandle", "GetCurrentThread",
+         "GetCurrentThreadId", "SetThreadPriority", "SetThreadDescription", "SwitchToThread",
+         "Sleep", "WaitForSingleObject", "AcquireSRWLockExclusive", "AcquireSRWLockShared",
+         "ReleaseSRWLockExclusive", "ReleaseSRWLockShared", "TryAcquireSRWLockExclusive",
+         "TryAcquireSRWLockShared", "SleepConditionVariableSRW", "WakeConditionVariable",
+         "WakeAllConditionVariable", "WaitOnAddress", "WakeByAddressSingle", "WakeByAddressAll":
+        return true
+
+    // The process itself, which is another one at each build
+    case "getpid", "GetCurrentProcess", "GetCurrentProcessId": return true
+
+    // Errors
+    case "__errno_location", "strerror", "GetLastError", "SetLastError": return true
+
+    // The clock
+    case "clock_gettime", "gettimeofday", "time", "gmtime_r", "localtime_r", "GetLocalTime",
+         "GetSystemTime", "GetSystemTimeAsFileTime", "GetSystemTimePreciseAsFileTime",
+         "QueryPerformanceCounter", "QueryPerformanceFrequency":
+        return true
+
+    default: return false
+    }
 }

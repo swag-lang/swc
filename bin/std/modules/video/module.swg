@@ -379,6 +379,10 @@ Frame numbers that a stream declares it may skip count as reference frames, as t
 A High 4:4:4 Predictive stream of an encoder that is known to depart from the standard, such as x264
 before build 151, decodes the way that encoder meant it.
 
+MPEG-4 Part 2 does not fix its inverse transform to the last level. Every stream decodes with the
+same one, those of Xvid included, whose own differs: after 300 pictures predicted one from another,
+samples were at most 11 levels apart, and the pictures 49 dB or closer.
+
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252
 text are detected. The decoder keeps cue timing and readable text while leaving font, color,

@@ -76,7 +76,7 @@ impl NoticeLine
     mtd headingHeight(textWidth: f32)->f32
         where ends any Application
         where ends any Theme
-        => Math.max(Height, Math.ceil(.heading.measure({textWidth, 0}).preferred.y))
+            => Math.max(Height, Math.ceil(.heading.measure({textWidth, 0}).preferred.y))
 
     mtd measureHeight(width: f32)->f32
         where ends any Application

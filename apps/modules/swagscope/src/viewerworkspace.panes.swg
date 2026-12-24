@@ -59,7 +59,7 @@ struct PaneFollowOptions
 struct PaneOpenOptions
 {
     #[CommandLine.ArgParams(help: "File or folder to open.")]
-    path:      String
+    path: String
     #[CommandLine.ArgParams(help: "Here, Left, Right, Below or Tab.")]
     placement: PanePlacement
 }
@@ -187,18 +187,19 @@ impl ViewerWorkspace
             else
             {
                 let folder = document.paneFolder()
-                var state = ExplorerFolderState{path: folder, selected: chosen}
+                var state  = ExplorerFolderState{path: folder, selected: chosen}
                 document.openExplorer(folder, restore: state)
                 (unwrap document.explorer).setTreeMode(false)
             }
 
         case .Tree:
+
             // The tree opens at the folder, with what was chosen in the pane still chosen.
             let chosen = document.paneFile()
             if current == .File
             {
                 let folder = document.paneFolder()
-                var state = ExplorerFolderState{path: folder, selected: chosen}
+                var state  = ExplorerFolderState{path: folder, selected: chosen}
                 document.openExplorer(folder, restore: state)
             }
 
@@ -242,12 +243,10 @@ impl ViewerWorkspace
         var view: SceneView
         switch form
         {
-        case .File:
-            view.path = chosen
+        case .File: view.path = chosen
 
-        case .Folder, .Tree:
-            view.explorerState = {path: folder}
-            view.treeMode      = form == .Tree
+        case .Folder, .Tree: view.explorerState = {path: folder}
+            view.treeMode = form == .Tree
             if folder.isEmpty()
             {
                 view.explorerHistory.push("")
@@ -260,7 +259,7 @@ impl ViewerWorkspace
 
         // The tree drives the listing; in every other pair the browsing pane already there leads.
         let sourceBrowsing = source.isExploring()
-        let added          = unwrap scene.views[index].document
+        let added = unwrap scene.views[index].document
         if form == .Tree and sourceBrowsing and not (unwrap source.explorer).treeMode
         {
             discard scene.follow(at, index)

@@ -221,7 +221,7 @@ impl VectorCode
     mtd both(a, b: IrValue)->IrValue
         where ends any Body.builder.guards
         where ends any Body.builder.marks.ranges
-        where ends any Body.builder.target.code   => .run(.And, .I64, a, b)
+        where ends any Body.builder.target.code => .run(.And, .I64, a, b)
     mtd either(a, b: IrValue)->IrValue
         where ends any Body.builder.guards
         where ends any Body.builder.marks.ranges
@@ -233,7 +233,7 @@ impl VectorCode
     mtd invert(a: IrValue)->IrValue
         where ends any Body.builder.guards
         where ends any Body.builder.marks.ranges
-        where ends any Body.builder.target.code    => .differ(a, .fill(.I64, Swag.U64.Max))
+        where ends any Body.builder.target.code => .differ(a, .fill(.I64, Swag.U64.Max))
 
     // Returns the lanes of `a` where the lanes of `mask` have all their bits, and those of `b` elsewhere.
     mtd choose(mask, a, b: IrValue)->IrValue

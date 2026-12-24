@@ -582,7 +582,7 @@ impl Document
     mtd finishCell(start, end: u64)
         where ends .cells => .cells.add({start, end - start})
     mtd finishRow(first: u64)
-        where ends .rows       => .rows.add({first, .cells.count - first})
+        where ends .rows => .rows.add({first, .cells.count - first})
 }
 
 private struct TablePreviewReadyEvent

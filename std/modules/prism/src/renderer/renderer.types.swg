@@ -332,7 +332,7 @@ internal impl FrameJobs
     // Adds a job that any worker of the pool may run.
     mtd const pool(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
         where ends any TaskGraph
-        => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
+            => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
 
     // Adds a job that uses the device, which runs on the device thread: the executor the renderer
     // was given, or the thread that runs the graph.

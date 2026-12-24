@@ -214,6 +214,7 @@ using Core, Gui, Pixel, Audio
     openViews(ref host, workspace)
     host.surface.clearFocus()
     var actual = host.renderSettled(ref host.surfaceWnd)
+
     // The pane bar offers a second pane only where a scene can hold one, so the page is compared
     // below it.
     let top    = cast(s32, workspace.stripInset() + Explorer.HeaderHeight)

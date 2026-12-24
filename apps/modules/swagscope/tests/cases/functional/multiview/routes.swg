@@ -504,7 +504,9 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
 
     let area = pdf.documentArea()
     host.clickWnd(pdf.paneBar.facts)
-    Swag.require(pdf.paneBar.facts.isChecked and pdf.infoSheet.isLocallyVisible() and not picture.infoSheet.isLocallyVisible())
+    Swag.require(pdf.paneBar.facts.isChecked and
+                 pdf.infoSheet.isLocallyVisible() and
+                 not picture.infoSheet.isLocallyVisible())
     Swag.require(pdf.documentArea() == area)
 
     workspace.selectView(0)

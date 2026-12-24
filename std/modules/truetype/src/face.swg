@@ -391,7 +391,7 @@ public impl Face
     // and cleanup follow [[TrueType.Face.load]].
     func loadFile(fileName: string, faceIndex: u32 = 0, allocator: maybe IAllocator = null)->*Face fail
         where result from nothing =>
-        try loadFaceBytes("", faceIndex, "", allocator, fileName)
+            try loadFaceBytes("", faceIndex, "", allocator, fileName)
 
     // Returns how many faces an in-memory font file holds.
     //

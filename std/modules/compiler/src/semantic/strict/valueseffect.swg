@@ -29,7 +29,16 @@ private struct FoundEffects
 }
 
 // Everything that a clause can deny.
-private const AllEffects = Effects.Panics | .Allocates | .Locks | .Waits | .Recurses | .Varies | .Writes | .Disk | .Network | .Process
+private const AllEffects = Effects.Panics |
+                           .Allocates |
+                           .Locks |
+                           .Waits |
+                           .Recurses |
+                           .Varies |
+                           .Writes |
+                           .Disk |
+                           .Network |
+                           .Process
 
 impl EffectReader
 {
@@ -121,7 +130,8 @@ private impl EffectReader
         case .Trap, .Breakpoint:
             return .Panics
 
-        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
             return .Varies
 
         case .CallIndirect:
@@ -250,14 +260,9 @@ private func isReadHere(program: *const Program, owner, target: u32)->bool
     let info = ref program.functions[program.owners[target]]
     switch info.kind
     {
-    case .Preset, .Equal, .Fields, .Hook, .View, .Entry:
-        return true
-
-    case .Normal, .Drop:
-        return info.unit == program.functions[program.owners[owner]].unit and hasFoundClauses(program, info)
-
-    default:
-        return false
+    case .Preset, .Equal, .Fields, .Hook, .View, .Entry: return true
+    case .Normal, .Drop: return info.unit == program.functions[program.owners[owner]].unit and hasFoundClauses(program, info)
+    default: return false
     }
 }
 

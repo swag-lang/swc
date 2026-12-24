@@ -208,7 +208,8 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
     Swag.require(treeExplorer.treeMode and treeExplorer.closeButton.isVisible())
-    Swag.require(explorer.paneForm.isLocallyVisible() and explorer.paneForm.position.x == 0 and
+    Swag.require(explorer.paneForm.isLocallyVisible() and
+                 explorer.paneForm.position.x == 0 and
                  explorer.paneForm.position.right() <= explorer.upButton.position.x)
     completeTreeSelection(ref host, tree, "Reports")
     let reading = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.get","target":"scope.explorer"}""")
@@ -2011,8 +2012,8 @@ struct OlderScene
     waitFolder(ref host, tree, inside)
 
     // The listing opens a file and becomes a reader, which keeps following the tree.
-    let index  = scene.viewInCell(1)
-    let reader = unwrap scene.views[index].document
+    let index   = scene.viewInCell(1)
+    let reader  = unwrap scene.views[index].document
     let listing = unwrap reader.explorer
     for slot in listing.shown where not listing.entries[slot].directory
     {
@@ -2025,6 +2026,7 @@ struct OlderScene
 
     var target = reader.localToSurface(reader.clientRect().center())
     host.surface.surfaceToScreen(ref target)
+
     // Starting the drag needs a desktop; the drop it ends with is delivered directly.
     Swag.require(host.dropFiles(target, [inside.toString()]) != .None)
     host.pump()

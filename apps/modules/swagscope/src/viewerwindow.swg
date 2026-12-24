@@ -118,8 +118,8 @@ struct ViewerWindow
 
     workspace:          maybe *ViewerWorkspace
     folderCard:         maybe *FolderCard     // Stands in for a file in a pane given a folder.
-    cardFolder:         String                // The folder that card names, or empty.
-    pathDragPath:       String                // Level of a breadcrumb under a press that may become a drag.
+    cardFolder:         String     // The folder that card names, or empty.
+    pathDragPath:       String     // Level of a breadcrumb under a press that may become a drag.
     pathDragOrigin:     Math.Point
     thumbnailMode:      bool
     explorerActive:     bool
@@ -1342,6 +1342,7 @@ impl ViewerWindow
         .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
+
         // A pane that reads a file offers these on its own bar; the strip keeps them for what
         // has no such bar.
         let barred = .hasPaneBar()

@@ -662,7 +662,10 @@ impl Model
 
     // Ties the indent of a line to a piece of an earlier line.
     mtd addHangingLine(line, open, offset: u32)
-        where ends .hangingLines { .hangingLines.add(HangingLine{line, open, offset, cast(u32, .hangingLines.count)}) }
+        where ends .hangingLines
+    {
+        .hangingLines.add(HangingLine{line, open, offset, cast(u32, .hangingLines.count)})
+    }
 
     // Puts the ties in the order of their lines. The last tie of a line wins.
     mtd sortHangingLines()

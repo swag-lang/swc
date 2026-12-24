@@ -134,7 +134,6 @@ impl ViewerWindow
             .padding = Math.Vector4{x: pad * 2, y: pad, z: pad * 2, w: pad}
             .hide()
         }
-
     }
 
     private mtd showViewerOverlay(panel: *FloatingPanel, show: bool, animate = true)

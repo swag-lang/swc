@@ -21,9 +21,9 @@ struct StrictSignatures
 {
     private
     {
-        items:  Array!{StrictSignature}     // By the number of the function in the program
-        owners: Array!{bool}     // Structs that end by themselves what they show, by their number
-        hosts:   Array!{u32}     // Declaration of each function of the host, or [[Compiler.NoValue]]
+        items:   Array!{StrictSignature}     // By the number of the function in the program
+        owners:  Array!{bool}     // Structs that end by themselves what they show, by their number
+        hosts:   Array!{u32}      // Declaration of each function of the host, or [[Compiler.NoValue]]
         circles: CallCircles
     }
 }

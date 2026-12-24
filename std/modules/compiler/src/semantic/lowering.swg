@@ -667,13 +667,13 @@ internal impl Lowering
 
         // Nothing holds the address of a source between both parts, and nothing moves them after this.
         program.units.reserve(program.units.count + sources.count - first + Semantic.LibrarySources)
-        .sources        = sources
-        .options        = options
-        program.context = options.context
-        program.config  = cast(u64, options.config)
-        program.facts   = options.facts
+        .sources         = sources
+        .options         = options
+        program.context  = options.context
+        program.config   = cast(u64, options.config)
+        program.facts    = options.facts
         program.proposal = options.proposal
-        program.workers = options.workers
+        program.workers  = options.workers
         for i in first
         {
             program.units[i + 1].messages = sources[i].messages

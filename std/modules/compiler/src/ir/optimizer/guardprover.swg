@@ -882,7 +882,11 @@ private impl GuardProver
             }
         }
 
-        if .loop != NoValue and traitsOf(def.op) & .Compares and isInteger(def.type) and .isBefore(def.a) and .isBefore(def.b)
+        if .loop != NoValue and
+           traitsOf(def.op) & .Compares and
+           isInteger(def.type) and
+           .isBefore(def.a) and
+           .isBefore(def.b)
         {
             let need = Need{Question{value: def.a, base: def.b}, def.op, holds}
             return .withoutNeeds(.decide(condition, holds, moment, depth - 1)) or .addNeed(need)
@@ -1200,7 +1204,10 @@ private impl GuardProver
         // A question about a constant becomes one about the base.
         let def      = .definitionOf(question.value)
         let isTurned = def != null and (def.op == .Copy or def.op == .Const and question.base != NoValue)
-        if depth != 0 and not isTurned and .isBefore(question.value) and (question.base == NoValue or .isBefore(question.base))
+        if depth != 0 and
+           not isTurned and
+           .isBefore(question.value) and
+           (question.base == NoValue or .isBefore(question.base))
         {
             return .withoutNeeds(.proveValue(question, moment, depth)) or .addNeed(Need{question})
         }

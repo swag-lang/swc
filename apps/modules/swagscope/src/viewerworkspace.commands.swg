@@ -501,7 +501,6 @@ impl ViewerWindow
         case SceneCommands.ExplorerPane:
             return workspace.toggleExplorerPane(me)
 
-
         case SceneCommands.Compare:
             workspace.toggleComparison()
 

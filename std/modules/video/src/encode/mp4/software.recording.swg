@@ -95,7 +95,7 @@ impl SoftwareRecording
     // complete macroblock-row bands. A rate controller can replace fixed QP selection.
     func createVideoOnly(path: string, width, height: s32, videoTimescale: u32, keyInterval: u32 = 60, options: FragmentedOptions = {}, quantizationQp: u32 = 0, sliceCount: u32 = 1, rateControl: maybe *const SoftwareVideoRateControl = null)->SoftwareRecording fail
         where result from nothing
-        => try createWithAudioTracks(path, width, height, videoTimescale, [], keyInterval, options, quantizationQp, sliceCount, rateControl)
+            => try createWithAudioTracks(path, width, height, videoTimescale, [], keyInterval, options, quantizationQp, sliceCount, rateControl)
 
     // Creates a software audiovisual recorder and writes the MP4 initialization movie.
     //

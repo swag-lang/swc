@@ -70,7 +70,9 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
     Swag.require(Path.equals(reader.paneFile().toString(), file))
     Swag.require(workspace.setPaneForm(reader, .File))
     completeQueuedViewerFile(ref host, reader)
-    Swag.require(reader.paneForm() == .File and Path.equals(reader.currentFile, file) and followedPane(scene, reader) == listing)
+    Swag.require(reader.paneForm() == .File and
+                 Path.equals(reader.currentFile, file) and
+                 followedPane(scene, reader) == listing)
 
     // Cutting and restoring a link names the pane by its number.
     Swag.require(workspace.followPane(reader, 0) and followedPane(scene, reader) == null)
@@ -153,6 +155,7 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
             Swag.require(not window.paneBar.isVisible() and not window.viewerBarShown)
             let below = window.documentPanel.surfaceRect()
             window.revealViewerBar()
+
             // Where the foot has nothing to bring back, the top brings nothing back either.
             Swag.require(window.paneBar.isVisible() == window.viewerBar.isLocallyVisible())
             Swag.require(not film or window.paneBar.isVisible())
@@ -174,8 +177,8 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
 // drop on a following pane cuts its link.
 #test
 {
-    let root = Testing.tempFilePath("scope-pane-drop-", "")
-    let file = Path.combine(root, "Notes.txt")
+    let root   = Testing.tempFilePath("scope-pane-drop-", "")
+    let file   = Path.combine(root, "Notes.txt")
     let inside = Path.combine(root, "Inside")
     expect Directory.create(inside, recurse: true)
     defer catch Directory.delete(root, recurse: true)
@@ -291,8 +294,8 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
 // file is chosen.
 #test
 {
-    let root = Testing.tempFilePath("scope-pane-chosen-", "")
-    let file = Path.combine(root, "Notes.txt")
+    let root   = Testing.tempFilePath("scope-pane-chosen-", "")
+    let file   = Path.combine(root, "Notes.txt")
     let inside = Path.combine(root, "Inside")
     expect Directory.create(inside, recurse: true)
     defer catch Directory.delete(root, recurse: true)

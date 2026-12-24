@@ -27,11 +27,11 @@ struct SourceProgram
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
     isAlone: bool                               // No other program uses the sources of these modules
 
-    cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
-    held:   HeldImports                     // Keeps what is known of the imports
-    record: maybe *BuildRecord = null       // Remembers the files that `build` writes
-    passed: u32                             // Number of tests that passed
-    facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
+    cache:    maybe *ScriptCache = null          // Keeps the code of the script that the command runs
+    held:     HeldImports                        // Keeps what is known of the imports
+    record:   maybe *BuildRecord = null          // Remembers the files that `build` writes
+    passed:   u32                                // Number of tests that passed
+    facts:    maybe *Semantic.SourceFacts        // Receives what the sources do not say by themselves
     proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
     private

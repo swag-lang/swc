@@ -1138,6 +1138,7 @@ impl ViewerWindow
                 }
 
                 .loadingOverlay.setProgress(progress)
+
                 // The floating parts may give the pane its bar: cover what is left once they are placed.
                 .layoutFloatingParts()
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())

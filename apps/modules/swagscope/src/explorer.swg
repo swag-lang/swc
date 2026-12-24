@@ -189,43 +189,43 @@ struct Explorer
 
     late
     {
-        window:         *ViewerWindow
-        header:         *Wnd
-        tools:          *StackLayoutCtrl
-        address:        *PathBar
-        title:          *Label
-        status:         *Label
-        failure:        *ViewerErrorView
-        extractAll:     *IconButton
-        modeMenu:       *IconButton     // Opens the Explorer's view options.
-        sortButton:     *IconButton     // Opens the sort choices for the tiles.
-        pinFolder:      *IconButton
-        paneForm:       *PaneSelector     // Tree, Folder or File.
-        linkButton:     *IconButton       // Names the pane this one follows, and cuts or restores the link.
-        addButton:      *IconButton       // Opens a pane beside this one.
-        closeButton:    *IconButton       // Closes the pane.
-        backButton:     *IconButton
-        forwardButton:  *IconButton
-        upButton:       *IconButton
-        searchButton:   *IconButton
-        kindChip:       *ExplorerChip
-        queryChip:      *ExplorerChip     // The name looked for.
-        scopeChip:      *ExplorerChip     // Says the query looks below the folder.
-        foot:           *Wnd
-        footLabel:      *Label
-        footSpace:      *Label     // The room left on the volume, at the end of the foot.
-        openLink:       *IconButton
-        compareLink:    *IconButton
-        stopLink:       *IconButton
-        skippedLink:    *IconButton     // Opens the places a search did not enter.
-        filesLink:      *IconButton     // Lists or hides the files of the tree.
-        emptyBelow:     *IconButton     // The two ways out of an empty filter result.
-        emptyClear:     *IconButton
-        filter:         *EditBox
-        list:           *ListCtrl
-        archiveHeader:  *Header
-        scroll:         *ScrollWnd
-        grid:           *ExplorerGrid
+        window:        *ViewerWindow
+        header:        *Wnd
+        tools:         *StackLayoutCtrl
+        address:       *PathBar
+        title:         *Label
+        status:        *Label
+        failure:       *ViewerErrorView
+        extractAll:    *IconButton
+        modeMenu:      *IconButton     // Opens the Explorer's view options.
+        sortButton:    *IconButton     // Opens the sort choices for the tiles.
+        pinFolder:     *IconButton
+        paneForm:      *PaneSelector     // Tree, Folder or File.
+        linkButton:    *IconButton       // Names the pane this one follows, and cuts or restores the link.
+        addButton:     *IconButton       // Opens a pane beside this one.
+        closeButton:   *IconButton       // Closes the pane.
+        backButton:    *IconButton
+        forwardButton: *IconButton
+        upButton:      *IconButton
+        searchButton:  *IconButton
+        kindChip:      *ExplorerChip
+        queryChip:     *ExplorerChip     // The name looked for.
+        scopeChip:     *ExplorerChip     // Says the query looks below the folder.
+        foot:          *Wnd
+        footLabel:     *Label
+        footSpace:     *Label     // The room left on the volume, at the end of the foot.
+        openLink:      *IconButton
+        compareLink:   *IconButton
+        stopLink:      *IconButton
+        skippedLink:   *IconButton     // Opens the places a search did not enter.
+        filesLink:     *IconButton     // Lists or hides the files of the tree.
+        emptyBelow:    *IconButton     // The two ways out of an empty filter result.
+        emptyClear:    *IconButton
+        filter:        *EditBox
+        list:          *ListCtrl
+        archiveHeader: *Header
+        scroll:        *ScrollWnd
+        grid:          *ExplorerGrid
     }
 
     detailNameWidth:       f32
@@ -891,7 +891,7 @@ impl Explorer
         where ends any IconButton
         where ends any SurfaceWnd
         where ends me =>
-        OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
+            OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
     mtd revealRow(row: u64)
@@ -1252,9 +1252,9 @@ impl Explorer
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip       = text.explore_View
-        .searchButton.toolTip   = text.ui_FilterFiles
-        .addButton.toolTip = text.scene_PaneAdd
+        .modeMenu.toolTip     = text.explore_View
+        .searchButton.toolTip = text.ui_FilterFiles
+        .addButton.toolTip    = text.scene_PaneAdd
         .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
@@ -1778,7 +1778,7 @@ impl Explorer
             return
         }
 
-        let tree   = unwrap .folderTree
+        let tree = unwrap .folderTree
         tree.setShowsFiles(.treeShowsFiles())
         let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
         if target.showingPlaces()
@@ -1789,9 +1789,13 @@ impl Explorer
         {
             let path = target.listingMatchesRequest and target.listing.isArchive ?
                        (Path.directoryName(target.nativeArchivePath()) orelse "") : target.requested.toString()
+
             // A file chosen in this folder keeps the mark while the tree lists files.
             let file = .treeFile.toString()
-            if target == me and tree.isShowingFiles() and file.count and Path.equals(Path.directoryName(file) orelse "", path)
+            if target == me and
+               tree.isShowingFiles() and
+               file.count and
+               Path.equals(Path.directoryName(file) orelse "", path)
             {
                 tree.follow(file, confirmed: true)
             }
@@ -3546,7 +3550,7 @@ impl Explorer
     // Names the folder of a search result.
     mtd locationOf(entry: *const ExplorerEntry)->string
         where result from entry =>
-        entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
+            entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
     private mtd fitNameColumn()
     {
@@ -4097,7 +4101,10 @@ impl Explorer
     // A file can be dragged out to a reader, and a folder of the disk to any pane to be listed there.
     mtd const isDraggableEntry(index: u64)->bool
         => .isReaderEntry(index) or
-           (index < .entries.count and .entries[index].directory and not .listing.isArchive and not .listing.isFileStore)
+           (index < .entries.count and
+            .entries[index].directory and
+            not .listing.isArchive and
+            not .listing.isFileStore)
 
     mtd const isReaderEntry(index: u64)->bool
     {

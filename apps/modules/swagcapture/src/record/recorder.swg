@@ -101,7 +101,7 @@ impl Recorder
     // limit is reached. Returns the new animation capture, or null when nothing was kept.
     func record(main: *MainWnd, area: Math.Rectangle)->maybe *Capture fail
         where ends any Theme
-        => try record(main, CaptureTarget.create(area, 0))
+            => try record(main, CaptureTarget.create(area, 0))
 
     // Records a fixed area or one attached to a live window.
     func record(main: *MainWnd, target: CaptureTarget)->maybe *Capture fail

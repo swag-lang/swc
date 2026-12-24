@@ -46,7 +46,10 @@ impl ElementaryLayout
 {
     // Goes on with the packets of `pid` from offset `packet` of the stored bytes.
     mtd moveTo(pid: u32, packet: u64)
-        where ends .moves { .moves.add({packet, pid}); }
+        where ends .moves
+    {
+        .moves.add({packet, pid})
+    }
 
     // Returns the identifier of the packets the stream ends in.
     mtd const lastPid()->u32 => .moves.isEmpty() ? .pid : .moves.back().pid

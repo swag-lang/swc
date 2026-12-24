@@ -1428,7 +1428,9 @@ private impl ValueNumbering
         }
 
         // The start of all the data leads to every variable.
-        return isObject(a.op) and isObject(b.op) and (a.op != b.op or a.a != b.a and a.a != WholeData and b.a != WholeData)
+        return isObject(a.op) and
+               isObject(b.op) and
+               (a.op != b.op or a.a != b.a and a.a != WholeData and b.a != WholeData)
     }
 
     // Rewrites `inst` as a cheaper operation, or returns the number of its result when a value or a

@@ -57,7 +57,10 @@ impl ModuleNames
     // Finds the values that the addresses in the data are in, and lead to.
     mtd readLinks(module: *const IrModule)
         where ends .links.places
-        where ends .links.targets { .links.read(module, .workers) }
+        where ends .links.targets
+    {
+        .links.read(module, .workers)
+    }
 
     // Reads the functions that were added to `module` after the others.
     mtd readMore(module: *IrModule)

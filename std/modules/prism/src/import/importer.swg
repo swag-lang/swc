@@ -361,7 +361,7 @@ public impl Scene
             Memory.free(instance, cast(u64, importer.type.sizeof))
         }
 
-        let itf = unwrap Swag.makeInterface(instance, importer.type, ISceneImporter)
+        let itf   = unwrap Swag.makeInterface(instance, importer.type, ISceneImporter)
         let scene = try itf.load(bytes, baseDirectory, options)
 
         // An importer that stops early gives what it has, and that scene is not the one of the file.

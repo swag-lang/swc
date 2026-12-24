@@ -96,7 +96,7 @@ func nameOfEffect(effects: Effects)->string
     {
     case cast(u32, Effects.Disk):    return "touches disk"
     case cast(u32, Effects.Network): return "touches network"
-    default:                         return "touches process"
+    default: return "touches process"
     }
 }
 

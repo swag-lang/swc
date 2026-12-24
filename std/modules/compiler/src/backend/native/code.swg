@@ -85,7 +85,10 @@ impl CodeMap
     }
 
     mtd addFrame(row: FrameRow)
-        where ends .frames { .frames.add(row) }
+        where ends .frames
+    {
+        .frames.add(row)
+    }
 
     // Forgets the rows at `end`, the end of a function: the next one can start there.
     mtd endFunction(end: u32)

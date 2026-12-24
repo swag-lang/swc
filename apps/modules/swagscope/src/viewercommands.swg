@@ -679,7 +679,7 @@ impl ViewerWindow
     private mtd showViewerChoicesMenu()
     {
         // Opens under the button of the pane bar, or else its path, or the caption button.
-        let menu   = .createViewerChoicesMenu()
+        let menu = .createViewerChoicesMenu()
         var button: *IconButton = .viewerCaptionButton
         if .paneBar.isLocallyVisible()
         {
@@ -1904,11 +1904,11 @@ impl ViewerWindow
 
         case ViewerCommands.TreeFiles:
             let tree = .placesTree()
-            name     = texts.explore_TreeFiles
-            icon     = .commandGlyph(.File)
-            hidden   = not tree
-            toggle   = true
-            checked  = tree and tree.isShowingFiles()
+            name    = texts.explore_TreeFiles
+            icon    = .commandGlyph(.File)
+            hidden  = not tree
+            toggle  = true
+            checked = tree and tree.isShowingFiles()
 
         case ViewerCommands.MovePinTo:
             name                 = texts.explore_MovePinTo

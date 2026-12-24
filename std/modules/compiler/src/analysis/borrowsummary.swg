@@ -291,14 +291,20 @@ impl BorrowSummaries
     // States that the function can return what it received as argument `param`, or the address it finds there.
     mtd returnForeign(param: u32, isIndirect: bool)
         where ends .giving.places
-        where ends .giving.regions { .giving.addResult(param, isIndirect) }
+        where ends .giving.regions
+    {
+        .giving.addResult(param, isIndirect)
+    }
 
     // States that the function can write such an address where argument `goal` points to, or in a place that lasts
     // when it is `NoValue`.
     mtd storeForeign(goal, param: u32, isIndirect: bool)
         where ends .giving.entries
         where ends .giving.places
-        where ends .giving.regions { .giving.addStore(goal, param, isIndirect) }
+        where ends .giving.regions
+    {
+        .giving.addStore(goal, param, isIndirect)
+    }
 
     // States that the function can look at the memory of others.
     mtd watchForeign() { .giving.owner.canTrap = true }
@@ -318,7 +324,10 @@ impl BorrowSummaries
     // States that the function can write anything where argument `param` points to.
     mtd loseForeign(param: u32)
         where ends .giving.lost
-        where ends .giving.regions { .giving.lost.add(.giving.addArgument(param)) }
+        where ends .giving.regions
+    {
+        .giving.lost.add(.giving.addArgument(param))
+    }
 
     // States that nothing is known of a function.
     mtd giveUp(function: u32)

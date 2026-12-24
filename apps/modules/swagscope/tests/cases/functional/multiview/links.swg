@@ -971,7 +971,9 @@ func scopedAlignmentWave(path: string, delay: u32)
         return source == Swag.U64.Max ? null : scene.views[source].document
     }
 
-    Swag.require(followed(scene, left) == null and followed(scene, middle) == left and followed(scene, reader) == middle)
+    Swag.require(followed(scene, left) == null and
+                 followed(scene, middle) == left and
+                 followed(scene, reader) == middle)
 
     // Swapping the cells of the two Explorers changes no link.
     workspace.selectView(scene.viewIndex(left))

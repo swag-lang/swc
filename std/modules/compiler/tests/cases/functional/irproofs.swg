@@ -58,7 +58,7 @@ private func requireSame(seed: u64, source, module: *const IrModule)
 // Does the same for the tests that go before a loop. The loops that some of the arguments cannot run safely stay.
 #test
 {
-    var copied: u32
+    var copied:    u32
     var optimizer: Optimizer
     for seed in seedCount(4000)
     {
@@ -114,7 +114,7 @@ private func optimized(source: string, caller: Swag.SourceCodeLocation)->{module
     for ref function, i in program.module.functions where function.name == "run"
     {
         function.isKept = true
-        run             = cast(u32, i)
+        run = cast(u32, i)
     }
 
     Swag.require(run != NoValue)
@@ -228,7 +228,7 @@ private func requirePlainLoop(source: string, isPlain = true, caller = #callerlo
 {
     let program  = optimized(source, caller)
     let function = ref program.module.functions[program.run]
-    var found:   bool
+    var found: bool
     for ref block, i in function.blocks
     {
         let last = ref function.code[block.first + block.count - 1]

@@ -325,7 +325,9 @@ private impl ClauseWriter
             let holder = summary.regions[path[i + 1]]
             if holder.parent != NoValue and not holder.isOwned
             {
-                if place.target == Native.Invalid or program.types.kindOf(place.target) != .Struct or isHidden(program, ref info, place.target)
+                if place.target == Native.Invalid or
+                   program.types.kindOf(place.target) != .Struct or
+                   isHidden(program, ref info, place.target)
                 {
                     return false
                 }

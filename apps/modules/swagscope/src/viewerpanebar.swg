@@ -5,11 +5,11 @@ using Core, Gui, Pixel
 // The Tree, Folder and File choice that starts the top bar of every pane.
 struct PaneSelector
 {
-    using wnd:    Wnd
-    late window:  *ViewerWindow
-    buttons:      Array!{*IconButton}
-    compact:      bool
-    folded:       bool     // One button for the current form, the others in its menu.
+    using wnd:   Wnd
+    late window: *ViewerWindow
+    buttons:     Array!{*IconButton}
+    compact:     bool
+    folded:      bool     // One button for the current form, the others in its menu.
 }
 
 impl PaneSelector
@@ -19,9 +19,9 @@ impl PaneSelector
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
         let selector = Wnd.create!{PaneSelector}(parent, id)
-        selector.window          = window
+        selector.window = window
         selector.backgroundStyle = .Transparent
-        let height               = Explorer.ControlSize
+        let height = Explorer.ControlSize
         for form in PaneSelector.Forms
         {
             with let button = IconButton.createQuiet(selector, menu: false)
@@ -40,6 +40,7 @@ impl PaneSelector
                         selector.choose(form)
                     }
                 }
+
                 selector.buttons.add(button)
             }
         }
@@ -74,11 +75,11 @@ impl PaneSelector
     // A narrower pane still keeps only the current one.
     mtd refresh(compact = false, folded = false)
     {
-        .compact  = compact
-        .folded   = folded
+        .compact = compact
+        .folded  = folded
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-                let size  = themeRowIconSize(.themeMetrics())
+        let size  = themeRowIconSize(.themeMetrics())
         let form  = .window.paneForm()
         var x     = 0.0
         for button, index in .buttons
@@ -130,9 +131,9 @@ impl PaneSelector
 // applies to it.
 struct PaneBar
 {
-    using wnd:    Wnd
-    late window:  *ViewerWindow
-    late form:    *PaneSelector
+    using wnd:     Wnd
+    late window:   *ViewerWindow
+    late form:     *PaneSelector
     late previous: *IconButton
     late next:     *IconButton
     late address:  *PathBar
@@ -150,10 +151,10 @@ impl PaneBar
     func create(parent: *Wnd, window: *ViewerWindow)->*PaneBar
     {
         let bar = Wnd.create!{PaneBar}(parent, Math.Rectangle{0, 0, 0, Explorer.HeaderHeight}, "scope.pane.bar")
-        bar.window           = window
-        bar.dockStyle        = .Top
-        bar.backgroundStyle  = .Transparent
-        bar.form             = PaneSelector.create(bar, window)
+        bar.window          = window
+        bar.dockStyle       = .Top
+        bar.backgroundStyle = .Transparent
+        bar.form            = PaneSelector.create(bar, window)
 
         func glyph(bar: *PaneBar, icon: ThemeIcons, id: WndId)->*IconButton
         {
@@ -166,10 +167,10 @@ impl PaneBar
             }
         }
 
-        bar.previous = glyph(bar, .ChevronLeft, "scope.pane.previous")
+        bar.previous            = glyph(bar, .ChevronLeft, "scope.pane.previous")
         bar.previous.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.PreviousFile) }
-        bar.next = glyph(bar, .ChevronRight, "scope.pane.next")
-        bar.next.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.NextFile) }
+        bar.next                = glyph(bar, .ChevronRight, "scope.pane.next")
+        bar.next.sigPressed     += func|window|(_) { window.postCommandEvent(ViewerCommands.NextFile) }
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
@@ -177,7 +178,11 @@ impl PaneBar
             .breadcrumb.maxVisibleItems = 3
             .breadcrumb.overflowAlways  = true
             .position.height            = Explorer.ControlSize
-            .sigNavigate                += func|window|(_, path) { window.openExplorer(path) }
+            .sigNavigate                += func|window|(_, path)
+            {
+                window.openExplorer(path)
+            }
+
             .breadcrumb.hookOnEvent = func|window|(_, evt)
             {
                 if evt is MouseEvent as mouse
@@ -208,19 +213,20 @@ impl PaneBar
             bar.window.togglePaneLink(bar.link)
             bar.refresh()
         }
-        bar.add = glyph(bar, .Plus, "scope.pane.addButton")
-        bar.add.toolTip    = appStrings().scene_PaneAdd
-        bar.add.sigPressed += func|bar|(_) { bar.window.showAddPaneMenu(bar.add) }
-        bar.choices = glyph(bar, .Duplicate, "scope.pane.viewAs")
-        bar.choices.toolTip    = appStrings().lens_ViewAs
-        bar.choices.sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
-        bar.contents = glyph(bar, .ExploreFolder, "scope.pane.contents")
+
+        bar.add                 = glyph(bar, .Plus, "scope.pane.addButton")
+        bar.add.toolTip         = appStrings().scene_PaneAdd
+        bar.add.sigPressed      += func|bar|(_) { bar.window.showAddPaneMenu(bar.add) }
+        bar.choices             = glyph(bar, .Duplicate, "scope.pane.viewAs")
+        bar.choices.toolTip     = appStrings().lens_ViewAs
+        bar.choices.sigPressed  += func|window|(_) { window.showViewerChoicesMenu() }
+        bar.contents            = glyph(bar, .ExploreFolder, "scope.pane.contents")
         bar.contents.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.ExploreContents) }
-        bar.facts = glyph(bar, .Information, "scope.pane.information")
-        bar.facts.toolTip    = appStrings().cmd_Information
-        bar.facts.sigPressed += func|window|(_) { discard window.runCommand(ViewerCommands.Information) }
-        bar.close = glyph(bar, .WndClose, "scope.pane.close")
-        bar.close.sigPressed += func|bar|(_)
+        bar.facts               = glyph(bar, .Information, "scope.pane.information")
+        bar.facts.toolTip       = appStrings().cmd_Information
+        bar.facts.sigPressed    += func|window|(_) { discard window.runCommand(ViewerCommands.Information) }
+        bar.close               = glyph(bar, .WndClose, "scope.pane.close")
+        bar.close.sigPressed    += func|bar|(_)
         {
             let window = bar.window
             if window.workspace
@@ -286,7 +292,7 @@ impl PaneBar
             .bringToFront()
         }
 
-        let width   = .clientRect().width
+        let width = .clientRect().width
         .form.refresh(width < 520, width < 420)
         let workspace = window.workspace
         let source    = window.paneSourceName()
@@ -311,6 +317,7 @@ impl PaneBar
         .link.setChecked(following)
 
         .add.show(workspace?.canAddPane() orelse false)
+
         // A narrow pane keeps these in the menu of the path.
         let wide = width >= 300
         .choices.show(wide and not card)
@@ -427,7 +434,10 @@ impl ViewerWindow
     // Reports whether the pane reads a file under its own top bar.
     mtd hasPaneBar()->bool
     {
-        return not .isExploring() and (.isLocationViewer() or not .cardFolder.isEmpty() or (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
+        return not .isExploring() and
+               (.isLocationViewer() or
+                not .cardFolder.isEmpty() or
+                (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
     }
 
     // The name a pane goes by where another one refers to it.
@@ -450,8 +460,8 @@ impl ViewerWindow
     // Offers the three forms of a new pane on either side.
     mtd showAddPaneMenu(anchor: *Wnd)
     {
-        let text = appStrings()
-        let menu = MenuCtrl.createPopup(me, owner: me)
+        let text  = appStrings()
+        let menu  = MenuCtrl.createPopup(me, owner: me)
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
         for side, sideIndex in [PaneSide.Right, .Left]
         {

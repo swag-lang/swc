@@ -12,9 +12,9 @@ struct WriteReader
     private
     {
         code:    maybe *const IrFunction
-        error:   IrValue            // Parameter that shows where an error goes, or `NoValue`
-        firsts:  Array!{u32}        // For each value, the first instruction that gives it plus one, or zero
-        nexts:   Array!{u32}        // For each instruction, the next one that gives the same value plus one, or zero
+        error:   IrValue              // Parameter that shows where an error goes, or `NoValue`
+        firsts:  Array!{u32}          // For each value, the first instruction that gives it plus one, or zero
+        nexts:   Array!{u32}          // For each instruction, the next one that gives the same value plus one, or zero
         states:  Array!{OwnState}     // For each value
         pending: Array!{u32}
     }
@@ -24,7 +24,7 @@ struct WriteReader
 private enum OwnState: u8
 {
     Unknown
-    Own        // In what the function can write
+    Own     // In what the function can write
     Other
 }
 
@@ -53,12 +53,11 @@ impl WriteReader
         {
             switch inst.op
             {
-            case .Store, .MemCopy, .MemZero, .Vector,
-                 .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            case .Store, .MemCopy, .MemZero, .Vector, .AtomicStore, .AtomicAdd,
+                 .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                 seen[i] = not .isOwn(inst.a)
 
-            default:
-                break
+            default: break
             }
         }
     }

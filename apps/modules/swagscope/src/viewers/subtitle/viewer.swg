@@ -314,7 +314,7 @@ impl CueSheet
     mtd wordsFont()->*Font
         where ends any FontCache => .theme().createDefaultFont(WordsSize)
     mtd monoFont()->*Font
-        where ends any FontCache  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
+        where ends any FontCache => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
 
     mtd voiceText(index: u64)->String
     {

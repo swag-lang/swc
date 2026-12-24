@@ -84,7 +84,12 @@ impl ViewerWorkspace
     {
         .linkEdges.clear()
         let scene = .scene()
-        if scene and .isTiled() and not scene.compared and not scene.maximized and not .primary.fullScreen and not .vacancy
+        if scene and
+           .isTiled() and
+           not scene.compared and
+           not scene.maximized and
+           not .primary.fullScreen and
+           not .vacancy
         {
             for _, first in scene.views
             {
@@ -198,7 +203,7 @@ impl ViewerWorkspace
             return false
         }
 
-        let linked = .edgeFollower(scene, edge)
+        let linked   = .edgeFollower(scene, edge)
         var follower = linked
         var source: u64
         if linked == Swag.U64.Max

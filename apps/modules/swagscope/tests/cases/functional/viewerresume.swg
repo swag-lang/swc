@@ -404,6 +404,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: Testing.HeadlessHost
+
     // The page is as tall as before the pane bar took its line: the position read here depends on it.
     host.setup(960, 716)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())

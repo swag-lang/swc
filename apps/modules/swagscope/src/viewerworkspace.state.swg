@@ -19,8 +19,8 @@ struct SavedSceneView
     treeMode:    bool
     openFolders: Array!{String}     // Open branches of the tree.
     treeFiles:   TreeFilesChoice
-    card:        String             // Folder whose card the pane shows.
-    follows:     u64                // One more than the index of the followed view, or zero.
+    card:        String     // Folder whose card the pane shows.
+    follows:     u64        // One more than the index of the followed view, or zero.
 }
 
 struct SavedScene
@@ -372,7 +372,9 @@ impl ViewerWorkspace
                                      treeMode: view.treeMode, openFolders: #move view.openFolders,
                                      treeFiles: view.treeFiles, cellPlusOne: view.cellPlusOne, explorerHistory: history})
                 }
-                else if .indexRestartSession.active and not view.card.isEmpty() and .primary.privacy.mayRemember(view.card)
+                else if .indexRestartSession.active and
+                        not view.card.isEmpty() and
+                        .primary.privacy.mayRemember(view.card)
                 {
                     scene.views.add({cellPlusOne: view.cellPlusOne, card: #move view.card})
                 }

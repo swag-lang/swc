@@ -346,7 +346,7 @@ private func webCaptureQuality()->VideoQuality
     while Time.monotonicMicroseconds() - lastLoudAt < 400_000
     {
         app.runFrame()
-        Swag.require(Time.monotonicMicroseconds() - quietStart < 4_000_000,
+        Swag.require(Time.monotonicMicroseconds() - quietStart < CaptureHangGuardMs * 1_000,
                      "browser audio did not drain after pause and mute")
         expect loopback.check()
         while queue.pop(ref pcm, ref block)

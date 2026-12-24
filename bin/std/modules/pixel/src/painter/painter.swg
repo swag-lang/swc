@@ -741,8 +741,8 @@ impl Painter
             params.texturePixelBounds = {}
             params.textureRect.x      = 0
             params.textureRect.y      = 0
-            params.textureRect.z      = wt
-            params.textureRect.w      = ht
+            params.textureRect.z      = brush.tileSize.x > 0 ? brush.tileSize.x : wt
+            params.textureRect.w      = brush.tileSize.y > 0 ? brush.tileSize.y : ht
         }
 
         params.type              = brush.type

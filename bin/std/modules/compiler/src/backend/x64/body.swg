@@ -1270,7 +1270,7 @@ private impl Body
         }
     }
 
-    // Calls a function whose address is known directly.
+    // Calls directly a function whose address is known, and reads from memory the address of another one.
     mtd simplifyCall(inst: *Inst)
     {
         let def = .onlyDef(inst.a)
@@ -1280,6 +1280,13 @@ private impl Body
             inst.op = def.op == .FuncAddress ? .Call : .CallHost
             .release(inst.a)
             inst.a = target
+            return
+        }
+
+        inst.c = .foldLoad(inst.a, .I64)
+        if inst.c != NoValue
+        {
+            inst.flags |= .MemA
         }
     }
 

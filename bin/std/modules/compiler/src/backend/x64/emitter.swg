@@ -121,6 +121,19 @@ struct SlotUse
     isUsed: bool     // It needs a place
 }
 
+// Words of the frame where [[Emitter.frameReg]] can go.
+private const FrameWords = 256_u32
+
+// Tells whether address `c` of an instruction is a place that it uses.
+private func usesAddress(inst: *const Inst)->bool
+{
+    return inst.flags & (.MemA | .MemB) != .Zero or
+           inst.op == .Load or
+           inst.op == .Store or
+           inst.op == .MemZero or
+           inst.op == .SlotAddress
+}
+
 // Place in the pool of the address of the first host function, after the masks. Those of the others follow.
 const FirstHost = 4_u32
 
@@ -160,9 +173,12 @@ struct Emitter
         cold:      Array!{ColdJump}
         isSkipped: Array!{bool}     // For each block, whether it only leads to another one; none when no block does
         tableUses: Array!{TableUse}
-        tableAt:   Array!{u32}         // Offset of each table
-        slots:     Array!{s32}         // Offset of each stack slot
-        slotUses:  Array!{SlotUse}     // Those that have a place, in the order of the frame
+        tableAt:   Array!{u32}          // Offset of each table
+        slots:     Array!{s32}          // Offset of each stack slot
+        slotUses:  Array!{SlotUse}      // Those that have a place, in the order of the frame
+        frameUses: [FrameWords] u32     // Uses of each word of the frame, from offset 128
+        frameReg:  Reg                  // Register that reaches the far places of the frame, or `NoReg`
+        frameBias: s32                  // Its distance from the stack pointer
         function:  u32
         block:     u32      // Block being written
         codeBlock: u32      // The one that the instructions come from
@@ -259,8 +275,15 @@ impl Emitter
     {
         .function = index
         .body.build(.module, index)
+        .orderSlots(ref .module.functions[index])
         let entry = .ownAbi()
-        .allocator.run(ref .body, ref .abi, ref entry)
+        var abi   = .abi
+        if .needsFrameReg()
+        {
+            abi.reserved |= 1_u32 << Rbp
+        }
+
+        .allocator.run(ref .body, ref abi, ref entry)
         .skipEmptyBlocks()
         .findLateBlocks()
     }
@@ -735,6 +758,7 @@ private impl Emitter
 
         .enterRegion(NoValue)
         .emitCold()
+        .asm.frameReg = NoReg
         .emitTables()
         .bindJumps()
     }
@@ -957,20 +981,16 @@ private impl Emitter
         var align = .hasCalls ? 16_s32 : 8
         .slots.clear()
         .slots.resize(function.slots.count)
-        .orderSlots(function)
         for it in .slotUses
         {
-            let slot   = ref function.slots[it.slot]
-            let wanted = cast(s32, Math.max(slot.align, 1_u32))
-            align = Math.max(align, wanted)
-            size  = (size + wanted - 1) & ~(wanted - 1)
-            .slots[it.slot] = size
-            size  += cast(s32, slot.size)
+            align = Math.max(align, cast(s32, function.slots[it.slot].align))
         }
 
+        size = .placeSlots(size)
         let own = .ownAbi()
         .saved = .allocator.used & .abi.calleeSaved | own.calleeSaved & .abi.callerSaved
-        size   = (size + 7) & ~7_s32
+        .chooseFrameReg()
+        size = (size + 7) & ~7_s32
         if .abi.kind == .Windows and .saved >> 16 != 0
         {
             // The descriptions of the frames count these places in blocks of 16 bytes.
@@ -1002,6 +1022,126 @@ private impl Emitter
         }
 
         .incoming = (.moved ? size : 0) + above + cast(s32, own.shadow)
+    }
+
+    // Gives the stack slots their offsets, from `first` up. Returns the end of the last one.
+    mtd placeSlots(first: s32)->s32
+    {
+        let function = ref .module.functions[.function]
+        var size     = first
+        .slots.clear()
+        .slots.resize(function.slots.count)
+        for it in .slotUses
+        {
+            let slot   = ref function.slots[it.slot]
+            let wanted = cast(s32, Math.max(slot.align, 1_u32))
+            size = (size + wanted - 1) & ~(wanted - 1)
+            .slots[it.slot] = size
+            size += cast(s32, slot.size)
+        }
+
+        return size
+    }
+
+    // Tells whether the code uses the far places of the frame enough to give up a register for them.
+    mtd needsFrameReg()->bool
+    {
+        const MinUses   = 12_u32
+        const FirstSlot = 64_s32     // What usually comes before the slots
+        if .slotUses.isEmpty() or .placeSlots(FirstSlot) <= 256
+        {
+            return false
+        }
+
+        .countFrameUses()
+        return .bestFrameBias()[1] >= MinUses
+    }
+
+    // Takes a register that nothing else uses to reach more places of the frame with short instructions.
+    mtd chooseFrameReg()
+    {
+        // Saving it, writing it and describing it takes about as much as five of these uses save.
+        const MinUses = 6_u32
+        .frameReg = NoReg
+        let used = .saved & (1_u32 << Rbp) ? Rbx : Rbp
+        if .saved & (1_u32 << used)
+        {
+            return
+        }
+
+        .countFrameUses()
+        for place, value in .allocator.places where place != NoPlace and place >= SpillBase and place < IncomingBase
+        {
+            let info = ref .body.values[value]
+            .countFrameUse(.spillBase + cast(s64, place - SpillBase) * 8, info.uses + info.defs)
+        }
+
+        let best = .bestFrameBias()
+        if best[1] >= MinUses
+        {
+            .frameReg  = used
+            .frameBias = cast(s32, best[0])
+            .saved     |= 1_u32 << used
+        }
+    }
+
+    // Counts the uses of each word of the frame that is too far for a short displacement.
+    mtd countFrameUses()
+    {
+        Memory.clear(ref .frameUses, #sizeof(.frameUses))
+        for ref inst in .body.insts where inst.op != .Nop
+        {
+            if inst.op == .MemCopy
+            {
+                .countPlace(inst.a)
+                .countPlace(inst.c)
+            }
+            else if usesAddress(inst)
+            {
+                .countPlace(inst.c)
+            }
+        }
+    }
+
+    mtd countPlace(index: u32)
+    {
+        if index < .body.addresses.count
+        {
+            let address = ref .body.addresses[index]
+            if address.kind == .Slot
+            {
+                .countFrameUse(.slots[address.base] + address.disp, 1)
+            }
+        }
+    }
+
+    mtd countFrameUse(offset: s64, count: u32)
+    {
+        let word = (offset - 128) / 8
+        if offset >= 128 and word < cast(s64, FrameWords)
+        {
+            .frameUses[word] += count
+        }
+    }
+
+    // Returns the best distance from the stack pointer to the frame register, and the uses that it makes shorter.
+    mtd const bestFrameBias()->[2] u32
+    {
+        const Reach = 32_u32     // Words that a displacement of one byte reaches
+        var best: [2] u32
+        var uses = 0_u32
+        for i in FrameWords
+        {
+            uses += .frameUses[i]
+            uses -= i >= Reach ? .frameUses[i - Reach] : 0
+            if uses > best[1]
+            {
+                let first = i >= Reach ? i - Reach + 1 : 0
+                best = [first * 8 + 256, uses]
+            }
+        }
+
+        return best
     }
 
     // Lists the stack slots that the code uses, the ones with the most uses for their size first: the first offsets of
@@ -1038,11 +1178,7 @@ private impl Emitter
                 .countSlot(inst.a)
                 .countSlot(inst.c)
             }
-            else if inst.flags & (.MemA | .MemB) or
-                    inst.op == .Load or
-                    inst.op == .Store or
-                    inst.op == .MemZero or
-                    inst.op == .SlotAddress
+            else if usesAddress(inst)
             {
                 .countSlot(inst.c)
             }
@@ -1158,6 +1294,13 @@ private impl Emitter
             }
         }
 
+        if .frameReg != NoReg
+        {
+            asm.lea(true, .frameReg, Mem{base: Rsp, disp: .frameBias})
+            asm.frameReg  = .frameReg
+            asm.frameBias = .frameBias
+        }
+
         .moveSavedVectors(true)
         .receiveParameters()
     }
@@ -1175,7 +1318,8 @@ private impl Emitter
             return
         }
 
-        .epilogue = .asm.size()
+        .asm.frameReg = NoReg
+        .epilogue     = .asm.size()
         .moveSavedVectors(false)
         var offset = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
         let inside = offset + (.moved ? .frame : 0)
@@ -1198,6 +1342,7 @@ private impl Emitter
 
         .asm.ret()
         .noteFrame(inside)
+        .asm.frameReg = .frameReg
         if steps >= MinSharedSteps
         {
             .leaveFromReturns()
@@ -4546,11 +4691,7 @@ private impl Emitter
         let asm   = ref .asm
         let count = cast(u32, inst.imm)
         asm.need((count * 3 + 32) * MaxInstruction)
-        if inst.op == .CallIndirect
-        {
-            .load(R11, inst.a)
-        }
-
+        let target = inst.op == .CallIndirect ? .targetOf(inst, count) : regOperand(R11)
         if .isWindowsCall(inst)
         {
             // The address of the function goes after the arguments. The call keeps the registers that this
@@ -4588,7 +4729,7 @@ private impl Emitter
         default:
             if .isNative
             {
-                asm.callOperand(regOperand(R11))
+                asm.callOperand(target)
                 break
             }
 
@@ -4607,6 +4748,39 @@ private impl Emitter
         }
 
         .storeResult(inst)
+    }
+
+    // Returns where the address of the function that an indirect call runs is once its arguments are ready: `R11`
+    // when these can take the registers that tell it, or when the call reads the address first.
+    mtd targetOf(inst: *const Inst, count: u32)->Operand
+    {
+        var taken = 1_u32 << Rax | 1_u32 << R10 | 1_u32 << R11
+        for i in Math.min(count, .abi.intArgCount)
+        {
+            taken |= 1_u32 << .abi.intArgs[i]
+        }
+
+        if inst.flags & .MemA
+        {
+            let mem     = .addressOf(inst.c)
+            let isTaken = (mem.base != NoReg and taken >> mem.base & 1) or (mem.index != NoReg and taken >> mem.index & 1)
+            if .isNative and not isTaken
+            {
+                return memOperand(mem)
+            }
+
+            .asm.loadZero(3, R11, mem)
+            return regOperand(R11)
+        }
+
+        let reg = .body.values[inst.a].remat ? NoReg : .regOf(inst.a)
+        if .isNative and reg != NoReg and not (taken >> reg & 1)
+        {
+            return regOperand(reg)
+        }
+
+        .load(R11, inst.a)
+        return regOperand(R11)
     }
 
     // Returns whether a call follows the convention of Windows in a program for another system.

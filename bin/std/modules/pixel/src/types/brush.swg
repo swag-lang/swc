@@ -51,6 +51,9 @@ struct Brush
     // Focus offset in outer radii, followed by one minus its squared length.
     internal radialFocus: Math.Vector3
 
+    // Size of one repetition of a tiled texture in path space, or zero for one unit per texel.
+    internal tileSize: Math.Vector2
+
     public
     {
         color:   Color      = Color.fromArgb(Argb.White)     // Color or multiplicative tint.

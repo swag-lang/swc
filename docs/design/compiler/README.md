@@ -76,7 +76,10 @@ of consecutive functions, which are then joined in order.
 Threads also share the modules of a workspace. Each module has its own program, so several of them are analyzed
 and compiled at once, while one thread takes them in order to report their messages, write their files and run
 them. A program must then not change what the others read: the sources of an imported module are shared, but not
-the messages about them. The analysis of one program stays on one thread, because most bodies add to its tables.
+the messages about them. The analysis of the bodies of one program stays on one thread, because most of them add to
+its tables. The judgments that follow only read the finished code. Threads share those of the values and of the
+views: `ViewSchedule` gives a function to a thread once those that it calls are judged, and the order of the
+groups, not the one of the threads, decides what is known of another function and which message comes first.
 
 ## Contracts
 
@@ -350,7 +353,7 @@ it, so discuss the contract before the code.
   A place without a mark never gives a message.
 - Functions are judged after those that they call. `CallSummary` holds what each one writes in the memory
   of its caller and what it returns, in terms of its parameters. A finished group is only read, so independent
-  groups can be judged at the same time.
+  groups are judged at the same time in a large program, each thread with its own `BorrowAnalyzer`.
 - A summary is exact or absent. Functions that call each other have four turns to settle. After that, or when a
   function writes more than 64 places, or puts together the places it reaches, nothing is known of it. Its
   callers then report nothing about the call.

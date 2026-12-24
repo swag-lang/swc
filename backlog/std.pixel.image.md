@@ -366,14 +366,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.094 — Match attribute, sibling and pseudo-class selectors in SVG stylesheets
-
-- Evidence: `StyleSheet` matches tags, classes, identifiers, `*`, descendants and children, and agrees
-  with Chromium on random documents. An alternative with `[attribute]`, `+`, `~`, `:root` or
-  `:first-child` matches nothing, and `!important` and `@media` blocks are not interpreted.
-- Next: read `[attribute]`, `[attribute=value]`, `:root` and `!important`, which need no new state.
-- Done when: each of them matches Chromium on a fixture, including specificity and lists.
-
 ### std.pixel.image.095 — Draw every element an SVG `use` can name
 
 - Evidence: `use` only finds the vector shapes of definitions read before it. On minimal documents
@@ -423,3 +415,12 @@ ships; history lives in Git, not here.
 - Done when: a published sample that needs one of these records is drawn, or the entry is closed for lack
   of one.
 - Related: app.scope.pptx.008
+
+### std.pixel.image.099 — Match the functional pseudo-classes in SVG stylesheets
+
+- Evidence: `StyleSheet` agrees with Chromium on tags, classes, identifiers, attributes, combinators,
+  `:root`, `:first-child`, `:last-child`, `:only-child`, `!important` and `@media`. A selector with
+  `:not`, `:is`, `:where`, an `:nth-` or an `-of-type` pseudo-class, a namespace prefix or an escaped
+  character matches nothing. Rules inside `@supports` and `@layer` are skipped.
+- Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
+- Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.

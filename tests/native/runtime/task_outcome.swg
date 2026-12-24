@@ -199,14 +199,10 @@ impl OwnedOutcome
         task.submit(func|ref stopped|()
         {
             // Compile-time execution runs this inside the submission, before any request exists.
-            let attempts = Swag.jit() ? 1_u64 : 2_000_000_000_u64
-            for attempts
+            while not Swag.jit() and not Swag.isCancelled() {}
+            if Swag.isCancelled()
             {
-                if Swag.isCancelled()
-                {
-                    discard stopped.raise()
-                    return
-                }
+                discard stopped.raise()
             }
         })
     }
@@ -304,14 +300,10 @@ impl OwnedOutcome
         group.spawn(func|ref stopped|()
         {
             // Compile-time execution runs each child during its spawn, after the failure.
-            let attempts = Swag.jit() ? 1_u64 : 2_000_000_000_u64
-            for attempts
+            while not Swag.jit() and not Swag.isCancelled() {}
+            if Swag.isCancelled()
             {
-                if Swag.isCancelled()
-                {
-                    stopped.add(1)
-                    return
-                }
+                stopped.add(1)
             }
         })
     }
@@ -360,14 +352,11 @@ impl OwnedOutcome
     {
         tasks[index].submit(func|ref stopped|()->u32
         {
-            let attempts = Swag.jit() ? 1_u64 : 100_000_000_u64
-            for attempts
+            while not Swag.jit() and not Swag.isCancelled() {}
+            if Swag.isCancelled()
             {
-                if Swag.isCancelled()
-                {
-                    stopped.add(1)
-                    return 0
-                }
+                stopped.add(1)
+                return 0
             }
 
             return 1

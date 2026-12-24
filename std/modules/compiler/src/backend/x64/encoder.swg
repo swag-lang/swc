@@ -559,6 +559,9 @@ impl Assembler
         .rr(sizeLog2 == 1 ? 0x66 : 0, sizeLog2 ? 0x85 : 0x84, rex, b, a)
     }
 
+    // Gives the carry flag bit `index` of `word`, modulo its size.
+    mtd testBit(sizeLog2: u8, word, index: Reg) { .rr(0, 0x1A3, sizeLog2 == 3 ? 0x48 : 0, index, word) }
+
     // `dst op= imm`.
     mtd aluImm(what: Alu, wide: bool, dst: Operand, imm: s32)
         where ends .fixups

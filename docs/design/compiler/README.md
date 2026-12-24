@@ -197,7 +197,8 @@ it, so discuss the contract before the code.
 - `swc` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
   merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
   total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc` can
-  differ from ours by one level in a few pixels.
+  differ from ours: by one level in most cases, and by more where a rounding decides the side of an edge or the sign of
+  a zero.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.

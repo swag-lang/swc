@@ -774,3 +774,16 @@ that `swc` has to reach, not work on `swc-cpp`.
   installs none for it.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
+
+### std.compiler.087 — Keep a field apart from the elements of an array beside it
+
+- Evidence: add `keepsInks: bool` after `hasCmykColorKey` in `Decoder` of
+  `bin/std/modules/pixel/src/image/decode/jpg/jpg.swg`. `swc sema --module bin/std/modules/pixel` then reports a false
+  `sanity_err_borrow_escape` at `return try decoder.renderImage(buffer)`, which the change does not touch.
+- Evidence: the analysis of the views writes the address of `items[i].field` as a step and an offset modulo this step,
+  and forgets where the array starts and ends. With a step of 32, the pointer of the field `metadata` has the same
+  offset as a pointer of the elements, so it seems to show the decoder.
+- Next: keep the bounds of the array with the step in `BorrowPlace`, from the type that the index is applied to. An
+  address without known bounds stays as today.
+- Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
+- Related: std.compiler.022, std.compiler.045

@@ -1340,8 +1340,10 @@ private impl BorrowAnalyzer
                     .noteLent(place.region, piece.set)
                 }
 
-                let offset = place.offset + #wrap piece.offset
-                let entry  = BorrowEntry{
+                // A value that can be one of several, and one of any variable, can also end with the function.
+                let isGuess = isCall ? .isUnsure : count > 1 and .table.isAnywhere(place.region)
+                let offset  = place.offset + #wrap piece.offset
+                let entry   = BorrowEntry{
                     region: place.region,
                     stride: place.stride,
                     offset: place.stride == 0 ? offset : offset % place.stride,
@@ -1350,7 +1352,7 @@ private impl BorrowAnalyzer
                     isRange: piece.isRange,
                     fix: piece.fix,
                     isCall: isCall,
-                    isUnsure: isCall and .isUnsure,
+                    isUnsure: isGuess,
                     position: position,
                     former: piece.set > NullPlace ? former : 0,
                     goal: piece.set <= NullPlace and not piece.isWeak ? .table.moved(goal, piece.offset) : NoPlace}
@@ -2346,7 +2348,8 @@ private impl BorrowAnalyzer
             for i in summary.endedCount
             {
                 let region = all.ended[summary.firstEnded + i]
-                .changes.end(me, .mapped[region], receiver, receiver != NoPlace and all.isHeld(target, region, place))
+                let shown  = all.regions[summary.firstRegion + region]
+                .changes.end(me, .mapped[region], receiver, receiver != NoPlace and all.isHeld(target, region, place), shown.parent == NoValue)
             }
         }
 

@@ -143,6 +143,34 @@ func readLate()->u8
     return deref data
 }
 
+struct Row { data: *u8; size: u64 }
+
+impl Buffer
+{
+    // Gives another block, after the end of the former one.
+    #[Swag.NoInline]
+    mtd renew()->Row
+    {
+        .release()
+        .open()
+        return Row{(unwrap .first).data, 4}
+    }
+}
+
+// Each turn takes its own view, and reads no former one.
+func readRows(buffer: *Buffer)->u64
+{
+    var total: u64
+    for 3
+    {
+        let row = buffer.renew()
+        deref row.data = 1
+        total += row.size * deref row.data
+    }
+
+    return total
+}
+
 // What was given away is the caller's.
 func taken()->*u8
 {
@@ -185,6 +213,8 @@ func given(text: *const Text)->Views => viewsOf(text.view())
 {
     let data = taken()
     releaseBlock(data, 4)
+    var buffer: Buffer
+    Swag.require(readRows(ref buffer) == 12)
     var text: Text
     text.bytes = ['a', 'b', 'c', 'd']
     let views = given(ref text)

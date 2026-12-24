@@ -512,16 +512,15 @@ impl BorrowSummaries
                place.offset == 0
     }
 
-    // Makes one region of the memory that a function creates and returns, or gives to its caller, when it leads to
-    // what the caller gave.
+    // Makes one region of the memory that a function creates and returns, in a register or in the place of its result,
+    // when it leads to what the caller gave.
     private mtd findFresh(analyzer: *BorrowAnalyzer)
     {
-        let table = ref analyzer.table
         var fresh = NoValue
         .openFresh(analyzer, analyzer.returned, ref fresh)
         for ref entry in analyzer.leaving.entries where entry.region != RegisterRegion and not entry.isRange
         {
-            if table.regions[table.regions[entry.region].root].kind == .Parameter
+            if analyzer.isResult(entry.region)
             {
                 .openFresh(analyzer, entry.set, ref fresh)
             }

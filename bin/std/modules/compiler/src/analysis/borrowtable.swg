@@ -537,6 +537,13 @@ impl BorrowTable
                (stride == AnyWord or not .isOwnedByRoot(region))
     }
 
+    // Returns whether a region is only known as what one of the variables of the module, any of them, leads to.
+    mtd const isAnywhere(region: u32)->bool
+    {
+        let known = ref .regions[region]
+        return known.kind == .Content and known.parent == GlobalRegion and known.stride == AnyWord
+    }
+
     // Returns whether everything between the root of a region and it ends with the value in the root.
     mtd const isOwnedByRoot(region: u32)->bool
     {

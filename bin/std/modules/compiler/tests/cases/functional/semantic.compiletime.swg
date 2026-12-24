@@ -602,3 +602,48 @@
             Swag.print(Count, B.list.count) }"""
     expectOutput(source, "75")
 }
+
+// A long evaluation starts again with the functions that it reached before. It can call others afterwards.
+#test
+{
+    let source =
+        #raw """interface IShape { mtd area()->u64; }
+           struct Square { side: u64 }
+           struct Disk { radius: u64 }
+           impl IShape for Square { mtd impl area()->u64 => .side * .side }
+           func twice(n: u64)->u64 => n * 2
+           impl IShape for Disk { mtd impl area()->u64 => twice(.radius) + 1 }
+           func sum(first, last: IShape)->u64
+           {
+               var total = 0_u64
+               for i in 200_000_u64 { total += i & 3; }
+               total += first.area()
+               for i in 200_000_u64 { total += i & 1; }
+               return total + last.area()
+           }
+           const Sum = #run { var a = Square{5}; var b = Disk{7}; return sum(a, b) }
+           #main { Swag.print(Sum, "\n") }"""
+    expectOutput(source, "400040\n")
+}
+
+// A type that is met between two long evaluations changes the code that looks for one.
+#test
+{
+    let source =
+        #raw """struct First { value: u64 }
+           struct Second { using base: First
+            more: u64 }
+           func count(value: const any)->u64
+           {
+               var total = 0_u64
+               for 100_000 { switch value { case First as found: total += found.value; default: break } }
+               return total
+           }
+           func first()->u64 { return count(First{1}) }
+           func second()->u64 { return count(Second{{2}, 5}) }
+           const A = #run first()
+           const B = #run second()
+           const C = #run first()
+           #main { Swag.print(A, " ", B, " ", C, "\n") }"""
+    expectOutput(source, "100000 200000 100000\n")
+}

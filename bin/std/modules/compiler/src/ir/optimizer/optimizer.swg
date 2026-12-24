@@ -29,8 +29,7 @@ enum OptimizationLevel: u8
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
 //
-// `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
-// call must be among them.
+// `isDone` tells the functions that stay as they are, or is empty.
 func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.

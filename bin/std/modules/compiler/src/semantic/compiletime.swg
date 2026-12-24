@@ -596,10 +596,15 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         used   += Math.min(limit, ShortSteps) - interpreter.budget
     }
 
-    if result.status == .OutOfBudget and limit > ShortSteps
+    var isPartial: bool
+    while result.status == .OutOfBudget and (isPartial or limit > ShortSteps and image.module.functions.isEmpty())
     {
-        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
-        optimizeImage(program, ref image, ref options)
+        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again. A
+        // program that never ends gets every function optimized before that is said.
+        var isWanted: Array!{bool}
+        isPartial = not isPartial and findWanted(program, ref image, ref interpreter, ref isWanted)
+        image.module.functions.clear()
+        optimizeImage(program, ref image, isWanted.toSlice(), ref options)
         discard interpreter.loadWith(ref image.module, image.size, fill, options)
         memory.release()
         interpreter.forbidMemory()
@@ -607,7 +612,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         interpreter.budget = limit
         let start = result.position
         result = interpreter.call(0, [])
-        used   += limit - interpreter.budget
+        used   += isPartial and result.status == .OutOfBudget ? 0 : limit - interpreter.budget
         if result.status == .OutOfBudget
         {
             // The optimizer can lose the place of what never ends.
@@ -925,9 +930,39 @@ private func isValidImage(program: *Program, image: *const Image, functions: [..
     return verifyModule(ref image.module).isValid()
 }
 
-// Writes the functions of an image in its module, then optimizes them, except those that another evaluation
-// optimized. It fills the options that depend on the functions.
-private func optimizeImage(program: *Program, image: *Image, options: *InterpreterOptions)
+// Finds the functions that the start of an evaluation called, and those that their code names. Returns whether
+// there are others: the data of a program with interfaces leads to most of its functions, and few of them run.
+private func findWanted(program: *Program, image: *const Image, interpreter: *const Interpreter, isWanted: *Array!{bool})->bool
+{
+    var waiting: Array!{u32}
+    isWanted.resize(image.sources.count)
+    for i in cast(u32, image.sources.count) where interpreter.hasRun(i)
+    {
+        isWanted[i] = true
+        waiting.add(i)
+    }
+
+    var count = 0_u64
+    while not waiting.isEmpty()
+    {
+        count += 1
+        for ref inst in image.functionAt(program, waiting.popBack()).code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            let place = image.places.find(inst.a).value
+            if not isWanted[place]
+            {
+                isWanted[place] = true
+                waiting.add(place)
+            }
+        }
+    }
+
+    return count != image.sources.count
+}
+
+// Writes the functions of an image in its module, then optimizes those of `isWanted`, or all without it, except the ones
+// that another evaluation optimized. It fills the options that depend on the functions.
+private func optimizeImage(program: *Program, image: *Image, isWanted: [..] const bool, options: *InterpreterOptions)
 {
     // What was done to a function that cannot run yet is not the code of the program.
     let isShared = image.stopped.isEmpty()
@@ -955,6 +990,11 @@ private func optimizeImage(program: *Program, image: *Image, options: *Interpret
     {
         optimizeModule(ref image.module, .Full)
         return
+    }
+
+    for i in isDone.count
+    {
+        isDone[i] = isDone[i] or isWanted.count != 0 and not isWanted[i]
     }
 
     optimizeModule(ref image.module, .Full, isDone: isDone.toSlice())

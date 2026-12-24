@@ -809,14 +809,13 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     let closed = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
     Swag.require(not closed.hidden and not closed.checked)
-    Swag.require(explorer.paneButton.isLocallyVisible() and not explorer.paneButton.isChecked)
+    Swag.require(explorer.addButton.isLocallyVisible())
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
     let scene = unwrap workspace.scene()
     Swag.require(scene.cellCount() == 2 and scene.linked and scene.links.explorer)
     Swag.require(workspace.explorerPaneOpen(workspace.primary))
-    explorer.layoutTools()
-    Swag.require(explorer.paneButton.isChecked)
+    Swag.require(workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).checked)
     let content = unwrap scene.views[1].document
     Swag.require(content.home.isVisible() and content.home.isVacant())
     Swag.require(content.home.openButton.isVisible() and content.home.exploreButton.isVisible())
@@ -909,7 +908,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(Path.equals(explorer.listing.path, folder))
     Swag.require(button.isVisible() and button.isChecked)
     let viewerIcon   = button.icon
-    let explorerIcon = explorer.paneButton.icon
+    let explorerIcon = explorerDocument.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon
     Swag.require(viewerIcon.isValid() and viewerIcon.index == cast(s32, ViewerIcons.LinkedExplorer))
     Swag.require(explorerIcon.isValid() and explorerIcon.index == cast(s32, ViewerIcons.LinkedViewer))
     Swag.require(viewer.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon.index == viewerIcon.index)

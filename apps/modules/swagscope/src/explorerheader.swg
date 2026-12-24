@@ -162,11 +162,9 @@ impl Explorer
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
         .searchButton.show(listing)
-        let leftPane = .window.workspace?.folderTreeWindow()
-        .leftPaneButton.show(leftPane != .window and (.window.workspace?.canToggleFolderTree(.window) orelse false))
-        .leftPaneButton.setChecked(leftPane != null)
-        .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
-        .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
+        .addButton.show(.window.workspace?.canAddPane() orelse false)
+        .closeButton.show((.window.workspace?.scene()?.views.count orelse 0) > 1)
+        .paneForm.refresh(space < 560)
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = ControlGap
@@ -212,9 +210,6 @@ impl Explorer
 
         .pinFolder.show(.pinFolder.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-        .leftPaneButton.show(.leftPaneButton.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
-        .paneButton.show(.paneButton.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
-        toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
 
         .searchButton.show(listing and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -245,7 +240,9 @@ impl Explorer
         .backButton.show(navCount >= 2)
         .forwardButton.show(navCount == 3)
         .upButton.show(navCount >= 1)
-        for button in [.leftPaneButton, .backButton, .forwardButton, .upButton] where button.isLocallyVisible()
+        .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
+        x += .paneForm.width() + HeaderGap
+        for button in [.backButton, .forwardButton, .upButton] where button.isLocallyVisible()
         {
             button.setPosition({x, top, ControlSize, ControlSize})
             x += ControlSize + ControlGap
@@ -441,11 +438,11 @@ impl Explorer
         deref right -= ChipGap
     }
 
-    // Returns the width of the left pane toggle and the visible history buttons.
+    // Returns the width of the form selector and the visible history buttons.
     private mtd navigationWidth(historyCount: u64)->f32
     {
-        let count = historyCount + (.leftPaneButton.isLocallyVisible() ? 1 : 0)
-        return count != 0 ? cast(f32, count) * ControlSize + cast(f32, count - 1) * ControlGap : 0
+        let history = historyCount != 0 ? cast(f32, historyCount) * ControlSize + cast(f32, historyCount - 1) * ControlGap : 0
+        return .paneForm.width() + (history != 0 ? HeaderGap + history : 0)
     }
 
     // Enables the navigation of the cell as far as its own history goes.

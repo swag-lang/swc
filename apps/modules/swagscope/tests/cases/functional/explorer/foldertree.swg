@@ -221,9 +221,8 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
     Swag.require(treeExplorer.treeMode and treeWindow.cellCaption.close.isVisible())
-    Swag.require(explorer.leftPaneButton.isLocallyVisible() and explorer.leftPaneButton.isChecked)
-    Swag.require(explorer.leftPaneButton.position.x == 0 and
-                 explorer.leftPaneButton.position.right() <= explorer.upButton.position.x)
+    Swag.require(explorer.paneForm.isLocallyVisible() and explorer.paneForm.position.x == 0 and
+                 explorer.paneForm.position.right() <= explorer.upButton.position.x)
     completeTreeSelection(ref host, tree, "Reports")
     let reading = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.get","target":"scope.explorer"}""")
     Swag.require(Utf8.contains(reading, #raw """"open":true""") and Utf8.contains(reading, #raw """"visible":true"""))
@@ -284,9 +283,9 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     host.clickWnd(treeWindow.cellCaption.close)
     Swag.require(workspace.folderTreeWindow() == null and scene.views.count == 1 and scene.layout == .Single)
     Swag.require(workspace.activeDocument() == window and Path.equals(explorer.requested, reports))
-    host.clickWnd(explorer.leftPaneButton)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
     Swag.require(workspace.folderTreeWindow() and scene.views.count == 2)
-    host.clickWnd(explorer.leftPaneButton)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
     Swag.require(not workspace.folderTreeWindow() and scene.views.count == 1)
 }
 
@@ -406,7 +405,7 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
 
-    host.clickWnd(explorer.leftPaneButton)
+    Swag.require(window.runCommand(ViewerCommands.FolderTree))
     let tree = unwrap workspace.folderTreeWindow()!.explorer!.folderTree
     completeFolderSelection(ref host, tree, drive)
     Swag.require(tree.isVisible() and Path.equals(explorer.listing.path, drive))

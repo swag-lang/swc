@@ -200,8 +200,9 @@ struct Explorer
         modeMenu:       *IconButton     // Opens the Explorer's view options.
         sortButton:     *IconButton     // Opens the sort choices for the tiles.
         pinFolder:      *IconButton
-        leftPaneButton: *IconButton
-        paneButton:     *IconButton     // Opens or closes the content cell linked beside the Explorer.
+        paneForm:       *PaneSelector     // Tree, Folder or File.
+        addButton:      *IconButton       // Opens a pane beside this one.
+        closeButton:    *IconButton       // Closes the pane.
         backButton:     *IconButton
         forwardButton:  *IconButton
         upButton:       *IconButton
@@ -615,15 +616,7 @@ impl Explorer
             .backgroundStyle = .Transparent
         }
 
-        with .leftPaneButton = IconButton.createQuiet(line, ViewerCommands.FolderTree, menu: false)
-        {
-            .setIcon(me.window.scopeIcon(.LinkedExplorer, iconSize))
-            .resize(ControlSize, ControlSize)
-            .updateFlags(add: .Toggle | .IconOnly)
-            .setCheckIndicator(.None)
-            .toolTip = appStrings().explore_FolderTree
-            .hide()
-        }
+        .paneForm = PaneSelector.create(line, .window)
 
         // The navigation acts on this cell's own history.
         with .backButton = IconButton.createQuiet(line, menu: false)
@@ -820,16 +813,33 @@ impl Explorer
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
         }
 
-        // The Linked Pane opens the content cell beside a lone Explorer, the tab's own preview.
-        with .paneButton = IconButton.createQuiet(.tools, SceneCommands.ExplorerPane, menu: false)
+        with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")
         {
             .layoutSpec.alignY = .Center
-            .setIcon(me.window.scopeIcon(.LinkedViewer, iconSize))
+            .setIcon(theme.icon(.Plus, iconSize))
             .resize(ControlSize, ControlSize)
-            .updateFlags(add: .Toggle | .IconOnly)
-            .setCheckIndicator(.None)
-            .toolTip = appStrings().scene_ExplorerPane
-            .hide()
+            .updateFlags(add: .IconOnly)
+            .toolTip    = appStrings().scene_PaneAdd
+            .sigPressed += func|view = me|(_) { view.window.showAddPaneMenu(view.addButton) }
+        }
+
+        with .closeButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.close")
+        {
+            .layoutSpec.alignY = .Center
+            .setIcon(theme.icon(.WndClose, iconSize))
+            .resize(ControlSize, ControlSize)
+            .updateFlags(add: .IconOnly)
+            .sigPressed += func|view = me|(_)
+            {
+                if view.window.workspace
+                {
+                    view.window.workspace.closeDocument(view.window)
+                }
+                else
+                {
+                    view.window.closeFile()
+                }
+            }
         }
 
         // The breadcrumb names the folder: the title stays hidden and only holds the location's
@@ -1217,8 +1227,8 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip       = text.explore_View
         .searchButton.toolTip   = text.ui_FilterFiles
-        .leftPaneButton.toolTip = text.explore_FolderTree
-        .paneButton.toolTip     = text.scene_ExplorerPane
+        .addButton.toolTip = text.scene_PaneAdd
+        .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
 

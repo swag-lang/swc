@@ -135,7 +135,7 @@ checked in both.
 | Dialog status glyph | 24 logical |
 | Dock cell | 30 |
 | Icon cell in a row of icons | 28, glyph 16 |
-| Gap between two neighboring icon actions | 4 (`action_Gap`, `wnd_CaptionActionGap`) |
+| Gap between two neighboring icon actions | 2 (`action_Gap`, `wnd_CaptionActionGap`) |
 | Spacing | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 |
 | Reading column | ~900 for code, ~640 for prose |
 

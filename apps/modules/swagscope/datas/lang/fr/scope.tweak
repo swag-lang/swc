@@ -527,6 +527,12 @@ scene_ExplorerFile  Dossier / Fichier
 scene_ExplorerExplorerFile  Dossier / Dossier / Fichier
 scene_ExplorerPane  Visionneuse liée
 scene_PaneForm  Forme du volet
+scene_FormTree  Arbre
+scene_FormFolder  Dossier
+scene_FormFile  Fichier
+scene_Following  Suit %
+scene_AddLeft  À gauche :
+scene_AddRight  À droite :
 scene_PaneAdd  Ajouter un volet
 scene_PaneFollow  Suivre un volet
 scene_PaneOpen  Ouvrir dans un volet

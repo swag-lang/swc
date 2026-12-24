@@ -203,6 +203,11 @@ impl ViewerWindow
     // its own header instead.
     mtd layoutCellCaption()
     {
+        if .paneBar != null
+        {
+            .paneBar.refresh()
+        }
+
         if .cellCaption == null
         {
             return
@@ -478,6 +483,8 @@ impl ViewerWindow
             .margin    = Math.Vector4{ViewerReadingLine.LeftInset, 0, ViewerReadingLine.RightInset, ViewerReadingLine.BottomInset}
             .hide()
         }
+
+        .paneBar = PaneBar.create(.documentHost, me)
 
         with .documentPanel = Wnd.create!{Wnd}(.documentHost)
         {

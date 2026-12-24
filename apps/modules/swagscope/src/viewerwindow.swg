@@ -103,6 +103,7 @@ struct ViewerWindow
         readingLine:                 *ViewerReadingLine
         documentHost:                *Wnd
         documentPanel:               *Wnd
+        paneBar:                     *PaneBar
         mainSplitter:                *SplitterCtrl
         outlinePanelPlaceholder:     *Wnd
         sidePanelPlaceholder:        *Wnd

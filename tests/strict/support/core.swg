@@ -24,6 +24,16 @@ internal func freeBytes(address: *void, size: u64)
     Swag.getContext().allocator!.free(ref request)
 }
 
+// Tells the interpreter that watches a program that a new view starts here. It does nothing elsewhere.
+internal func watchView!{T}(address: T)->T => address
+
+// Tells it that the views of these bytes end here, whether they are released or not.
+internal func watchEnd(address: maybe *const void, size: u64)
+{
+    discard address
+    discard size
+}
+
 // Owns a growable list of elements.
 struct Array!{T}
 {
@@ -57,23 +67,23 @@ impl Array
     mtd const isEmpty()->bool => .count == 0
 
     mtd toSlice()->[..] T
-        where result from .buffer => Swag.makeSlice(.buffer, .count)
+        where result from .buffer => Swag.makeSlice(watchView(.buffer), .count)
 
     mtd const toSlice()->[..] const T
-        where result from .buffer => Swag.makeSlice(.buffer, .count)
+        where result from .buffer => Swag.makeSlice(watchView(.buffer), .count)
 
     mtd const opIndexPtr(index: u64)->*const T
         where result from .buffer
     {
         Swag.assert(index < .count, "index out of range")
-        return unwrap .buffer + index
+        return watchView(unwrap .buffer + index)
     }
 
     mtd opIndexPtr(index: u64)->*T
         where result from .buffer
     {
         Swag.assert(index < .count, "index out of range")
-        return unwrap .buffer + index
+        return watchView(unwrap .buffer + index)
     }
 
     #[Macro]
@@ -84,10 +94,10 @@ impl Array
             return
         }
 
-        let buffer = unwrap .buffer
+        let watchedBuffer = watchView(unwrap .buffer)
         for visitIdx in .count
         {
-            let element = buffer + visitIdx
+            let element = watchedBuffer + visitIdx
             #static if ptr
             {
                 #inject(stmt, item = cast(*T, element), index = visitIdx)
@@ -111,10 +121,10 @@ impl Array
             return
         }
 
-        let buffer = cast([*] const T, unwrap .buffer)
+        let watchedBuffer = watchView(cast([*] const T, unwrap .buffer))
         for visitIdx in .count
         {
-            let element = buffer + visitIdx
+            let element = watchedBuffer + visitIdx
             #static if ptr
             {
                 #inject(stmt, item = cast(*const T, element), index = visitIdx)
@@ -138,6 +148,8 @@ impl Array
         {
             Swag.drop(unwrap .buffer, .count)
         }
+
+        watchEnd(.buffer, .capacity * #sizeof(T))
 
         .count = 0
     }
@@ -169,6 +181,7 @@ impl Array
         where ends .buffer
     {
         var staged: T = #fwd value
+        watchEnd(.buffer, .capacity * #sizeof(T))
         if .count == .capacity
         {
             .reserve(.count * 2 + 1)
@@ -208,6 +221,7 @@ impl Array
         var result: #returntype
         let buffer = unwrap .buffer
         result = #relocate buffer[index]
+        watchEnd(.buffer, .capacity * #sizeof(T))
         .count -= 1
         for i in index until .count
         {
@@ -302,7 +316,7 @@ impl String
     }
 
     mtd const toString()->string
-        where result from .buffer => Swag.makeString(.buffer, .length)
+        where result from .buffer => Swag.makeString(watchView(.buffer), .length)
 
     mtd const isEmpty()->bool => .length == 0
 }
@@ -351,10 +365,10 @@ impl Own
     mtd const isEmpty()->bool => .object == null
 
     mtd const get()->*const T
-        where result from .object => unwrap .object
+        where result from .object => watchView(unwrap .object)
 
     mtd getMutable()->*T
-        where result from .object => unwrap .object
+        where result from .object => watchView(unwrap .object)
 }
 
 #[ConstExpr]

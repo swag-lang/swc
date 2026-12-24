@@ -12,7 +12,7 @@ func barrierInThePool() fail
     var group: Swag.TaskGroup
     for 4
     {
-        group.spawn(func|ref barrier|() { discard barrier.arrive(); })     // swc-expected-error {{strict_err_missing_clause}}
+        group.spawn(func|ref barrier|() { discard barrier.arrive(); })     // swc-expected-error {{strict_err_unbounded_wait}}
     }
 
     try group.join()

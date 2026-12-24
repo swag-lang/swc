@@ -119,6 +119,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
   Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
   or an integer that is not proven keeps its test, and is an error only where `never panics` is.
+- Evidence: `values.writes.later.swg` and `values.condition.later.swg` hold the cases of `never writes`, which `src/semantic/clause.swg`
+  does not read yet. A strict caller then needs this promise on what reads in `core` (`Own.get`, `Array.opIndexPtr`,
+  `String.toString`...) and in `tests/strict/support`: `writesNewStorage` is refused until `Own.create` and `Own.getMutable` have it.
+- Question: a private function that writes only through its parameter, called with a variable of the caller, is refused in
+  `fillsLocal`: the promise is one bit, and does not say which parameter is written.
 - Next: std.compiler.050 first, since it proves the tests that stay. Then the effects, then the conditions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050

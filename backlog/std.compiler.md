@@ -525,7 +525,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` keeps the files of a module when none of its inputs changed. On Linux it also keeps what it knows of
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed. It also keeps what it knows of
   the imports of one module, see `HeldImports`. Before that, with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
@@ -543,20 +543,20 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   optimizer and 1 076 after it, 3.4% of the code. A key made of all that a function reaches would drop 29 445 of them:
   it must name the functions that the optimizer read.
 - Evidence: two builds of the same sources give the same file, but for the date that `actionabout.swg` asks at compile time.
-- Evidence: the results of the long evaluations that reach no library are kept, under a key made of their code and of the data
-  that they read. In `swagscope`, 42 of them take 7 ms instead of 0.14 s; `swagcapture` gains nothing. What reaches a library
-  still runs in each build, for 0.25 s in the interpreter and about 0.6 s as machine code in `sky.builtin.swg`. Most
-  only reach the system calls of the allocator: the interpreter never makes one, so those that it finishes could be kept too.
+- Evidence: keeping the results of the long evaluations was tried and removed on 2026-12-24, as it only saved 0.13 s in
+  `swagscope` and nothing in `swagcapture`: optimizing only what an evaluation calls had made them much cheaper.
 - Evidence: 800 MB written in a file are mapped again at a fixed address in 0.1 ms, and a change in 2% of the pages takes
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
 - Evidence: with the kept imports, on a loaded machine, an edit takes 5.2 s in place of 7.2 for `swagcapture` and 13.0 in
   place of 19.0 for `swagscope`. The semantic pass of `swagcapture` takes 2.0 s in place of 4.1: 0.3 for the bodies, 0.7 for
   evaluations and 0.9 for the views, which `reportViews` judges again for every function of the imports.
-- Not verified: Windows should give the compiler one address until it restarts, and `MapViewOfFileEx` takes one, so that
-  `HeldMemory` can work there. Nothing was tried.
+- Evidence: under Wine 9, a compiler for Windows built on Linux keeps the imports too. An edit in `swagvault` takes 3.0 s in
+  place of 5.2 in release, 2.8 in place of 4.9 in devmode, with the same file, and its tests pass.
+- Not verified: the kept imports on a real Windows, above all that it keeps the compiler at one address between two builds.
+  When it does not, each build only starts from nothing.
 - Next, in this order, each step being useful alone:
-  3. Keep the summaries of the views with the imports, and make `HeldMemory` work on Windows.
+  3. Keep the summaries of the views with the imports, and measure the kept imports on Windows.
   4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
      The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran

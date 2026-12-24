@@ -136,9 +136,15 @@ func moveClock(bytes: *Array!{u8}, at: u64, ticks: u64)
         Swag.require(view.provisional.isProvisional and not view.hasFailure and view.playing)
         Swag.require(Math.abs(view.provisional.seconds - seconds) < 0.05)
 
-        // Nothing follows this picture yet.
+        // Nothing follows this picture yet: once its decode has ended, the producer takes no other.
         let shown = view.frameIndex
-        Threading.Thread.sleep(150_ms)
+        Threading.waitUntil("the decode in flight to end", func|view|()->bool
+        {
+            Sync.scopedLock(ref view.queueLock)
+            return view.inFlight == 0
+        })
+
+        Swag.require(view.awaitsIndex and not view.produceOne())
         view.updatePlayback()
         Swag.require(view.provisional.isProvisional and view.frameIndex == shown and view.ready.isEmpty())
         Swag.require(Math.abs(view.currentSeconds() - seconds) < 0.05)

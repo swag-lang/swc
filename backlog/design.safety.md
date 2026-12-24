@@ -27,9 +27,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. Three are left: whether code
-  that is not strict stays in the language at the end, `lends <place>` alone, and a capture `|#move name|`.
-- Next: the owner chooses the first one before step 6, and the two others before the tasks of `pixel` and `core` are strict.
+- Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+  that is not strict stays in the language at the end.
+- Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
 - Related: design.safety.001, design.safety.003
 
@@ -114,23 +114,21 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
 - Evidence: a lock without a level that a function takes is below every level of its module. An allocator that the program brings belongs
   to the runtime for the levels: one that takes a lock of the program is not seen.
-- Question: a function can only name one level in `locks`, so one that takes locks of two modules that have no order says nothing.
-  Taken instead: `locks Beta`, the name of a module, stands for all of its locks.
-- Evidence, found by the attack: a closure that captured `low` by value, takes `low.lock` and then uses `low.count`, is refused, in a task
-  as in a partition: `threads.captured_guard.swg`. A capture by value does not change.
-- Hole, found by the attack: `Swag.helpUntil` without a lock is accepted, in a task and elsewhere. The design refuses it in a task, and
-  wants a time limit elsewhere: `threads.help_until.swg`.
-- Hole, found by the generator: the call of a closure is not seen as a use of what it captured by reference. A task and a closure
-  of the same function then race: `threads.lend_closure.swg`.
-- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
-  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
-- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
-  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
-- Question: the design does not say what a lock without a level is. Taken: it is right alone or under a lock of a module that imports
-  this one, and refused with any other one.
-- Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
+- Evidence: a turn of a loop that calls a closure captured from outside is refused, unless the closure can write nothing, since its
+  type does not say what it writes.
+- Refusals of right programs, found by the generator: a view that is replaced by a part of itself, `text = same(text)`, is taken for a view
+  of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
+  because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
+  (`threads.locks_allocates.swg`). Proposal: `never locks` leaves out the locks of the runtime, which call nothing of the program.
+- Refusal of a right program, found by the attack: an atomic field of an object cannot be written while a task that has a pointer to the object
+  reads another field, where the table of the storages gives atomic storage to everyone (`threads.defects_order.swg`, the order in
+  which the scheduler publishes a node).
+- Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
+  `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
+- Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
+  against the loops of the body, nor takes a moved capture as storage of the task alone.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  with `const name` in a capture and `lends values` alone, then the stale values, then the waits of the runtime.
+  with `lends values` alone and the captures that move, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 
@@ -176,6 +174,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   accepted functions use an ended one.
 - Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
   interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
+- Evidence: of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
+  source: is a lock taken under one that is not below it, does a task and the rest reach one storage, does one write it. 279 have two
+  locks in a wrong order. 47 have a real conflict, with a write,
+  that no run reaches: in a branch, on an empty list, or after a test that stops. 14 lend a whole structure
+  and use its other field, where a pointer to one field is accepted. 63 capture with `ref` what both only read: right by the design,
+  where a view or a pointer is accepted today and `const name` will be (`threads.const_capture.later.swg`). One spawns two
+  writers in a loop, and one captures what ends before its group. The last 4 are wrong, and of one kind, which is in 005.
+- Evidence: each row of the tables "How memory is held", "What ends a view", "Clauses", "What a task can reach", "Waits", "Values" and
+  "Effects" was compared with the cases on 2026-12-24. The rows without one were `Swag.Owns`, a `const` receiver that ends, the
+  promises and the splitters. The null, the uninitialized storage and the indices keep the tests of the language.
 - Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

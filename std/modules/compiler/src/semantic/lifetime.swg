@@ -953,7 +953,7 @@ func isMoveWord(body: *Body, node: NodeId)->bool
 // Evaluates what follows `#move`, and marks it for its next use to take.
 //
 // A value that was just computed can only be moved where a variable starts or changes, as the whole of it.
-private func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)->Operand
+func evaluateMove(body: *Body, node: NodeId, expected: TypeId, isWhole = false)->Operand
 {
     var value = evaluateGiven(body, node, expected)
     if value.isError() or value.flags & .Owned

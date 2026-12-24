@@ -49,6 +49,17 @@ struct AppStrings
     scene_PaneAdd:              string = "Add Pane"
     scene_PaneFollow:           string = "Follow Pane"
     scene_PaneOpen:             string = "Open in Pane"
+    scene_PaneListFolder:       string = "List Folder"
+    scene_PaneLink:             string = "Link Panes"
+    scene_PaneUnlink:           string = "Unlink Panes"
+    drop_TreeRoot:              string = "Open Folder in Tree"
+    drop_ShowInTree:            string = "Show in Tree"
+    drop_ShowInFolder:          string = "Show in Its Folder"
+    drop_ListContents:          string = "List Contents"
+    drop_OpenFile:              string = "Open File"
+    drop_NewLeft:               string = "New Pane Left"
+    drop_NewRight:              string = "New Pane Right"
+    drop_NewBelow:              string = "New Pane Below"
     help_PaneSetKind:           string = "Show the pane as a tree, a folder listing or a file."
     help_PaneAdd:               string = "Open a pane on the left or right of this one."
     help_PaneFollow:            string = "Make this pane show what another pane chooses."
@@ -173,6 +184,9 @@ struct AppStrings
     explore_View:                  string = "Choose View"     // Tooltip of the view choice in the window title bar.
     explore_FolderTree:            string = "Left Pane"
     explore_CollapseAll:           string = "Collapse All"                 // Command closing every open folder of the tree.
+    explore_TreeFiles:             string = "Files in Tree"                // Command listing or hiding the files of the tree.
+    explore_ShowFiles:             string = "Show Files"                   // Foot of a tree that lists folders only.
+    explore_HideFiles:             string = "Hide Files"                   // Foot of a tree that lists its files.
     explore_ToggleSection:         string = "Fold or Unfold a Section"     // Command hiding or showing the rows of one section of the tree.
     explore_MovePinUp:             string = "Move Up"                      // Moves a pinned folder before the one above it.
     explore_MovePinDown:           string = "Move Down"                    // Moves a pinned folder after the one below it.
@@ -579,6 +593,7 @@ struct AppStrings
     cmd_FindNext:                  string = "Next Match"            // Command moving to the next occurrence.
     cmd_FindPrevious:              string = "Previous Match"        // Command moving to the previous occurrence.
     cmd_Information:               string = "Information"           // Command showing the sheet of readings about the open file.
+    cmd_ViewerMenu:             string = "Choose Viewer"
     cmd_ComputeSha256:             string = "Calculate SHA-256"     // Command calculating the hash of the open file.
     cmd_CancelSha256:              string = "Cancel SHA-256 Calculation"     // Command stopping a calculation in progress.
     cmd_CopySha256:                string = "Copy SHA-256"          // Command copying the complete hash to the clipboard.
@@ -1107,6 +1122,8 @@ struct AppStrings
     help_FolderTree:                   string = "Show or hide the linked pane on the left."
     help_ReadFolderTree:               string = "Report whether the left pane is open and visible."
     help_CollapseAll:                  string = "Close every open folder of the tree."
+    help_TreeFiles:                    string = "List or hide the files of the folder tree."
+    help_ViewAs:                       string = "Choose the viewer that reads the file."
     help_ToggleSection:                string = "Hide or show the rows of one section of the tree."
     help_MovePinUp:                    string = "Move a pinned folder one place up."
     help_MovePinDown:                  string = "Move a pinned folder one place down."

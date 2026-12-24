@@ -27,6 +27,9 @@ struct SceneTabs
     closeHot:          bool
     hoverPoint:        Math.Point
     nextTabId:         u64 = 1
+    dragTab:           u64     // One more than the tab under a press that may become a drag.
+    dragFrom:          u64     // Tab on screen when it was pressed.
+    dragOrigin:        Math.Point
 }
 
 impl SceneTabs
@@ -424,6 +427,81 @@ impl SceneTabs
     }
 }
 
+impl SceneTabs
+{
+    private mtd pressTab(scene: u64, at: Math.Point)
+    {
+        .dragTab    = scene + 1
+        .dragFrom   = .workspace.active
+        .dragOrigin = at
+        .captureMouse()
+    }
+
+    private mtd endTabPress()
+    {
+        .dragTab = 0
+        if .mouseCapture() == me
+        {
+            .releaseMouse()
+        }
+    }
+
+    // A tab pulled out of the strip carries what its panes show. The tab the reader was looking
+    // at comes back, so the drop can land in it.
+    private mtd dragOutOfStrip(evt: *MouseEvent)
+    {
+        if not .app().mouse.isButtonPressed(.Left)
+        {
+            .endTabPress()
+            return
+        }
+
+        if .surfaceRect().contains(evt.surfacePos) or not .exceedsDragThreshold(.dragOrigin, evt.surfacePos)
+        {
+            return
+        }
+
+        let index     = .dragTab - 1
+        let workspace = .workspace
+        .endTabPress()
+        if index >= workspace.scenes.count
+        {
+            return
+        }
+
+        var data: DragData
+        var count: u64
+        for ref view in workspace.scenes[index]!.views where count < ViewerWorkspace.MaxViews
+        {
+            var path: String
+            if let document = view.document
+            {
+                path = document.isExploring() ? document.paneFolder() : document.paneFile()
+            }
+            else
+            {
+                path = view.path.isEmpty() ? view.explorerState.path : view.path
+            }
+
+            if not path.isEmpty()
+            {
+                data.addFile(path)
+                count += 1
+            }
+        }
+
+        if .dragFrom != index and .dragFrom < workspace.scenes.count
+        {
+            workspace.activeDocument().sendCommand!{TabOptions}(TabCommands.Select, {tab: .dragFrom + 1})
+        }
+
+        if count
+        {
+            discard .startDrag(ref data, .Copy)
+        }
+    }
+}
+
 impl IWnd for SceneTabs
 {
     mtd impl onDragDropEvent(evt: *DragDropEvent)
@@ -439,6 +517,12 @@ impl IWnd for SceneTabs
         {
         case .Accept:
             evt.accepted = index < .items.count
+
+        case .Move where .dragTab != 0:
+            .dragOutOfStrip(evt)
+
+        case .Released where .dragTab != 0:
+            .endTabPress()
 
         case .Move, .Enter, .Leave:
             .hoverPoint = evt.surfacePos
@@ -458,11 +542,13 @@ impl IWnd for SceneTabs
             }
             else if evt.button == .Left and item.scene == .workspace.active
             {
+                .pressTab(item.scene, evt.surfacePos)
                 // The active tab stands for its whole scene, as the strip around it does.
                 .workspace.releaseCellFocus()
             }
             else if evt.button == .Left
             {
+                .pressTab(item.scene, evt.surfacePos)
                 .workspace.activeDocument().sendCommand!{TabOptions}(TabCommands.Select, {tab: item.scene + 1})
             }
             else if evt.button == .Right
@@ -1036,6 +1122,7 @@ impl ViewerWorkspace
     {
         .dropView = Swag.U64.Max
         .dropHighlight?.hide()
+        .dropZones?.hide()
         .primary.dropHighlight.hide()
     }
 
@@ -1052,7 +1139,7 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
-    mtd dropFiles(evt: *DragDropEvent, onTabs = false)->bool
+    mtd dropFiles(evt: *DragDropEvent, onTabs = false, ownPane: maybe *ViewerWindow = null)->bool
     {
         if evt.kind == .Leave
         {
@@ -1102,10 +1189,32 @@ impl ViewerWorkspace
             }
         }
 
+        // Over a pane, the zones say what releasing does.
+        var zone = PaneDropZone.Refused
+        let view = scene and index != Swag.U64.Max ? scene.viewInCell(index) : Swag.U64.Max
+        if view != Swag.U64.Max
+        {
+            let own = ownPane != null and scene!.views[view].document == ownPane
+            zone = .hoverDropZones(view, evt.data.files[0], .surfaceToLocal(evt.surfacePos), own)
+            if zone == .Refused
+            {
+                .clearDropHighlight()
+                return true
+            }
+        }
+        else
+        {
+            .dropZones?.hide()
+        }
+
         if evt.kind == .Drop
         {
             .clearDropHighlight()
-            if not one
+            if zone != .Refused and zone != .Centre
+            {
+                discard .dropOnZone(view, zone, evt.data.files[0])
+            }
+            else if not one
             {
                 let paths = evt.data.files.toSlice()
                 let start = scene ? .vacantCellAt(scene, .surfaceToLocal(evt.surfacePos)) : Swag.U64.Max
@@ -1122,7 +1231,6 @@ impl ViewerWorkspace
                     return true
                 }
 
-                let view = scene.viewInCell(index)
                 if view == Swag.U64.Max
                 {
                     .focusVacancy(index)
@@ -1130,8 +1238,7 @@ impl ViewerWorkspace
                 }
                 else
                 {
-                    .dismissVacancy()
-                    .replaceDocument(view, evt.data.files[0])
+                    discard .dropOnZone(view, .Centre, evt.data.files[0])
                 }
             }
             else
@@ -1153,11 +1260,12 @@ impl ViewerWorkspace
         }
         else
         {
+            // The pane is outlined, and its zones stand over the outline.
             .dropView = index
             let targetScene = unwrap scene
-            let view        = targetScene.viewInCell(index)
             let rect        = view == Swag.U64.Max ? .gridCellRect(targetScene, index) : .dropRect(targetScene, view)
             .dropHighlight?.showTargetIn(rect)
+            .dropZones?.bringToFront()
         }
 
         evt.effect = effect

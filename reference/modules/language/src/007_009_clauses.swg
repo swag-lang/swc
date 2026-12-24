@@ -80,6 +80,7 @@ var Answer = 42_s32
 | `waits Cache` | The call can wait for something of this level that is not a lock |
 | `on Main` | The function runs on this executor |
 | `lends value to group` | The call leaves `value` to a task of `group` |
+| `lends value` | The call lends `value` to its own tasks, until its end |
 
 In a file with 'Swag.StrictSafety', a public function without `locks` nor `never locks` can take any
 lock, so that nobody calls it with a lock held.

@@ -44,7 +44,16 @@ struct StrictPlace
 const StrictHeader = """#global #[Swag.StrictSafety]
 #global namespace Attack
 #global public
+#global #[Swag.LevelOrder("Low", "High", "Leaf")]
 using Core
+
+struct Locks
+{
+    #[Swag.Level("Low")]
+    first: Swag.Mutex
+    #[Swag.Level("High")]
+    second: Swag.Mutex
+}
 
 struct Box
 {
@@ -62,38 +71,47 @@ var g_Sum:  Swag.AtomicValue!{u32}
 var g_Dice: Swag.AtomicValue!{u32}
 
 func use(value: u32)
+    where never locks
 {
     discard g_Sum.add(value)
 }
 
-func flips()->bool => (g_Dice.add(0x9E37_79B1) >> 15) & 1 == 0
+func flips()->bool
+    where never locks => (g_Dice.add(0x9E37_79B1) >> 15) & 1 == 0
 
 func textOf(name: *const String)->string
-    where result from name => name.toString()
+    where result from name
+    where never locks => name.toString()
 
 func same(text: string)->string
-    where result from text => text
+    where result from text
+    where never locks => text
 
 func wipe(name: *String)
     where ends name
+    where locks Leaf
 {
     name.clear()
 }
 
 func grow(numbers: *Array!{u32})
     where ends numbers
+    where locks Leaf
 {
     numbers.add(1)
 }
 
 func firstOf(names: *Array!{String})->*String
-    where result from names => ref names[0]
+    where result from names
+    where never locks => ref names[0]
 
 func choose(left, right: string)->string
-    where result from left or right => flips() ? left : right
+    where result from left or right
+    where never locks => flips() ? left : right
 
 func shows(shown: *Shown, text: string)
     where shown keeps text
+    where never locks
 {
     shown.text = text
 }
@@ -116,10 +134,8 @@ impl StrictWriter
         .line(Format.toString("func work%(seed: u32) fail", number))
         .open()
         .line("g_Dice.store(seed)")
-        .line("var first:  Swag.Mutex")
-        .line("var second: Swag.Mutex")
-        .line("discard first")
-        .line("discard second")
+        .line("var locks: Locks")
+        .line("discard locks")
         .declare(.dice.pick(Owners))
         while .budget != 0
         {
@@ -467,14 +483,14 @@ impl StrictWriter
     {
         .line("scope")
         .open()
-        .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "first" : "second"))
+        .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "locks.first" : "locks.second"))
         let place = .places[.dice.below(.places.count)]
         .change(place.text, place.kind)
         if .dice.chance(70)
         {
             .line("scope")
             .open()
-            .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "first" : "second"))
+            .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "locks.first" : "locks.second"))
             .read(place.text, place.kind)
             .close()
         }
@@ -530,7 +546,7 @@ impl StrictWriter
         // A view is copied into the task, and an owner is shown to it.
         let isCopied  = place.kind == .Text or place.kind == .Shown
         let isPointer = place.kind == .One or place.kind == .Row or place.kind == .Some
-        .line(Format.toString("%.spawn(func|% %, ref first, ref second|()", .group, isCopied ? "var" : isPointer ? "" : "ref", place.base))
+        .line(Format.toString("%.spawn(func|% %, ref locks|()", .group, isCopied ? "var" : isPointer ? "" : "ref", place.base))
         let held = #move .places
         .places = Array!{StrictPlace}{}
         for ref item in held where item.base == place.base
@@ -540,8 +556,7 @@ impl StrictWriter
 
         .isTask = true
         .open()
-        .line("discard first")
-        .line("discard second")
+        .line("discard locks")
         .line(Format.toString("discard %", place.base))
         for 1 + .dice.below(2)
         {

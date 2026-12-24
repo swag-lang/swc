@@ -101,6 +101,27 @@ impl ThreadOrigins
         .followContent(program, signatures, address, offset, size, result)
     }
 
+    // Adds to `result` what the variables of the stack in it show, and what this shows in turn.
+    mtd findShown(program: *const Program, signatures: *const StrictSignatures, result: *Array!{ThreadOrigin})
+    {
+        // A variable is never larger than that.
+        const Whole = cast(u64, Swag.U32.Max)
+        .question += 1
+        var next = 0_u64
+        while next < result.count
+        {
+            let holder = result[next]
+            next += 1
+            if holder.root == .Slot
+            {
+                // Something at an unknown distance is anywhere in the variable.
+                var place = holder.place
+                place.offset = holder.isExact ? place.offset : 0
+                discard .followSlot(program, signatures, place, Whole, result)
+            }
+        }
+    }
+
     // Returns the only instruction that gives a value, or `NoValue`.
     mtd const definitionOf(value: IrValue)->u32
     {
@@ -250,41 +271,46 @@ private impl ThreadOrigins
                 continue
             }
 
-            // Each value that the code writes there can be the one that is read.
-            let place = holder.place.at(offset)
-            let from  = result.count
-            var isOwn = true
-            var item  = .written[place.index]
-            while item != 0
-            {
-                let write = .writes[item - 1]
-                item = write.next
-                if write.offset >= place.offset + size or write.offset < place.offset and place.offset - write.offset >= write.size
-                {
-                    continue
-                }
-
-                let inst = .function!.code.opIndexPtr(write.at)
-                switch inst.op
-                {
-                case .Store:
-                    isOwn = false
-                    .follow(program, signatures, inst.b, result)
-
-                case .MemCopy:
-                    isOwn = false
-                    .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
-
-                default:
-                    .followKept(program, signatures, inst, place, result)
-                }
-            }
-
-            if isOwn and result.count == from
+            let from = result.count
+            if not .followSlot(program, signatures, holder.place.at(offset), size, result) and result.count == from
             {
                 add(result, {place: holder.place})
             }
         }
+    }
+
+    // Adds what each value that the code writes at a place of the stack leads to, since each one can be there. Returns whether an
+    // instruction of the function writes one.
+    mtd followSlot(program: *const Program, signatures: *const StrictSignatures, place: ThreadPlace, size: u64, result: *Array!{ThreadOrigin})->bool
+    {
+        var isWritten = false
+        var item      = .written[place.index]
+        while item != 0
+        {
+            let write = .writes[item - 1]
+            item = write.next
+            if write.offset >= place.offset + size or write.offset < place.offset and place.offset - write.offset >= write.size
+            {
+                continue
+            }
+
+            let inst = .function!.code.opIndexPtr(write.at)
+            switch inst.op
+            {
+            case .Store:
+                isWritten = true
+                .follow(program, signatures, inst.b, result)
+
+            case .MemCopy:
+                isWritten = true
+                .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
+
+            default:
+                .followKept(program, signatures, inst, place, result)
+            }
+        }
+
+        return isWritten
     }
 
     // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps.

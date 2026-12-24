@@ -85,13 +85,14 @@ impl ThreadChecker
         .readSignature()
         if .isStated or .needsWalk()
         {
-            .places.read(function.code)
+            .places.readClosure(function.program, function.code, function.info)
             .walk()
         }
 
         // The function belongs to who calls.
         .function = null
         .findings = null
+        .places.forget()
     }
 }
 
@@ -363,6 +364,18 @@ private impl ThreadChecker
 
         case .Start, .Join:
             .meet(at, effects.ofTasks(program, function.index, ref .places, inst), nameOfCallee(program, callee).toString())
+            return
+
+        case .Help:
+
+            // Any task of the program can run there.
+            if not .held.isEmpty()
+            {
+                .meet(at, {level: AnyLevel}, nameOfCallee(program, callee).toString())
+                return
+            }
+
+            .report(.StrictErrUnboundedWait, inst.position, {"sym", nameOfCallee(program, callee)})
             return
 
         case .Wait:

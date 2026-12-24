@@ -156,6 +156,7 @@ struct MemoryChecker
     shownTypes:   Array!{ShownType}     // For one call
     steps:        Array!{ShownStep}
     stepped:      HashSet!{u32}
+    shared:       HashSet!{u32}     // Outlines that another region took during the same search
     far:          HashTable!{TypeId, u32}     // By type: region of the objects that no name leads to
     visits:       RegionVisits
     climbs:       RegionVisits

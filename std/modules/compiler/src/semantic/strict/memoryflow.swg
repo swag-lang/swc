@@ -31,6 +31,7 @@ struct MemoryFlow
     told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
     known:       HashSet!{u32}     // The same regions
+    outlined:    HashSet!{u64}     // The same as `told`, for the words that a region has in its outline
 }
 
 impl MemoryFlow
@@ -52,6 +53,15 @@ impl MemoryFlow
     {
         let result = not .told[bit]
         .told[bit] = true
+        return result
+    }
+
+    // Returns the same for a word of `region`, whose outline has the words of others too.
+    private mtd isNewIn(region: u32, bit: u64)->bool
+    {
+        let key    = cast(u64, region) << 32 | bit
+        let result = not .outlined.contains(key)
+        discard .outlined.add(key)
         return result
     }
 
@@ -185,6 +195,7 @@ impl MemoryChecker
         flow.count     = flow.firstMove + .moved.count
         flow.width     = (flow.count + 63) / 64
         reset(ref flow.told, flow.count, false)
+        flow.outlined.clear()
         reset(ref flow.isPlace, values, false)
         for ref inst in code.code where (inst.op == .SlotAddress or inst.op == .GlobalAddress) and .writes[inst.dst] == 1 and .typeOf[inst.dst] == Native.Invalid
         {
@@ -498,13 +509,14 @@ impl MemoryChecker
 
     private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32)
     {
-        var word = .graph.regions[region].firstWord
+        let isOutlined = .graph.regions[region].outline != NoValue
+        var word       = .graph.firstWordOf(region)
         while word != NoValue
         {
             let item = .graph.words[word]
             if meets(item.offset, item.size, first, size) and .flow.isSet(.flow.firstWord + word) and item.use != .Owned and item.use != .None
             {
-                if .flow.isNew(.flow.firstWord + word)
+                if isOutlined ? .flow.isNewIn(region, .flow.firstWord + word) : .flow.isNew(.flow.firstWord + word)
                 {
                     .reportEnded(at, .graph.find(item.target), name, position)
                 }
@@ -598,7 +610,7 @@ impl MemoryChecker
         while k < .flow.seen.count
         {
             let region = .flow.seen[k]
-            var word   = .graph.regions[region].firstWord
+            var word   = .graph.firstWordOf(region)
             while word != NoValue
             {
                 let item = .graph.words[word]

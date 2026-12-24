@@ -737,6 +737,7 @@ impl MemoryChecker
     {
         .steps.clear()
         .stepped.clear()
+        .shared.clear()
         .steps.add(ShownStep{region, first, size, from, depth})
         var at = 0_u64
         while at < .steps.count and not .graph.isOver()
@@ -768,10 +769,52 @@ impl MemoryChecker
         }
     }
 
-    private mtd readShownStep(step: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
+    // Goes on with the words of a region in the ones of its outline, when nothing names it. Returns false when they are read already.
+    private mtd readOutline(step: *ShownStep)->bool
+    {
+        let start = .graph.find(step.region)
+        let far   = .far.tryFind(step.from)
+        if step.first != 0 or step.size != WholeSize or far != null and .graph.find(far.value) == start
+        {
+            return true
+        }
+
+        let isNew = .graph.regions[start].outline == NoValue
+        step.region = .graph.outlineOf(start, step.from)
+        if step.region == start
+        {
+            return true
+        }
+
+        let isFirst = not .stepped.contains(step.region)
+        if isNew and
+           .graph.regions[step.region].firstWord != NoValue and
+           not .shared.contains(step.region)
+        {
+            discard .shared.add(step.region)
+            .graph.shareOutline(step.region)
+        }
+
+        discard .stepped.add(step.region)
+        return isFirst
+    }
+
+    // Returns whether every address of a type has a type of its own: what the others show is not the same thing from one value to the next.
+    private mtd const isTold(words: *const Array!{AddressWord})->bool
+    {
+        for ref word in words where word.use != .None and word.target == Native.Invalid
+        {
+            return false
+        }
+
+        return true
+    }
+
+    private mtd readShownStep(given: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
     {
         const MaxDepth = 4_u32
         const MaxPaths = 2_u32
+        var step = deref given
         let from = step.from
         if from != Native.Invalid and not .types.hasView(from)
         {
@@ -782,10 +825,14 @@ impl MemoryChecker
         if from != Native.Invalid
         {
             .types.addWords(from, 0, ref words)
+            if step.depth >= MaxPaths and .isTold(ref words) and not .readOutline(ref step)
+            {
+                return
+            }
         }
         else
         {
-            var at = .graph.regions[.graph.find(step.region)].firstWord
+            var at = .graph.firstWordOf(.graph.find(step.region))
             while at != NoValue
             {
                 let word = .graph.words[at]

@@ -19,7 +19,7 @@ impl MemoryChecker
             while at != NoValue
             {
                 let link = ref .graph.links[at]
-                if link.kind == .Inside
+                if link.kind == .Inside or link.kind == .Same
                 {
                     .backStart[.graph.find(link.region) + 1] += 1
                 }
@@ -42,7 +42,7 @@ impl MemoryChecker
             while at != NoValue
             {
                 let link = deref ref .graph.links[at]
-                if link.kind == .Inside
+                if link.kind == .Inside or link.kind == .Same
                 {
                     let goal = .graph.find(link.region)
                     var back = link
@@ -68,7 +68,7 @@ impl MemoryChecker
     {
         var first:    HashTable!{u64, u32}
         var hasLoose: HashSet!{TypeId}
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and region.firstWord != NoValue
+        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.firstWordOf(cast(u32, i)) != NoValue
         {
             discard hasLoose.add(region.type)
         }
@@ -170,7 +170,7 @@ impl MemoryChecker
             while link != NoValue
             {
                 let part = .graph.links[link]
-                if .isStatedWay(ref step, ref part, allowed)
+                if part.kind != .Same and .isStatedWay(ref step, ref part, allowed)
                 {
                     link = part.next
                     continue
@@ -178,9 +178,13 @@ impl MemoryChecker
 
                 var next = step
                 next.region = .graph.find(part.region)
-                next.first  = part.first
-                next.size   = part.size
-                next.hops   = step.shown != NoValue ? step.hops + 1 : 0_u32
+                if part.kind != .Same
+                {
+                    next.first = part.first
+                    next.size  = part.size
+                    next.hops  = step.shown != NoValue ? step.hops + 1 : 0_u32
+                }
+
                 if part.kind == .Shown and next.shown == NoValue
                 {
                     next.shown  = step.region
@@ -407,6 +411,11 @@ impl MemoryChecker
         {
             let link = .graph.links[at]
             at = link.next
+            if link.kind == .Same and .canBeIn(.graph.find(link.region), goal, depth)
+            {
+                return true
+            }
+
             if link.kind == .Inside
             {
                 let holder = .graph.find(link.region)
@@ -422,7 +431,7 @@ impl MemoryChecker
 
     private mtd pushWords(region: u32, first, size: u64)
     {
-        var at = .graph.regions[region].firstWord
+        var at = .graph.firstWordOf(region)
         while at != NoValue
         {
             let word = .graph.words[at]
@@ -449,26 +458,17 @@ impl MemoryChecker
             .graph.steps += .backStart[step.region + 1] - .backStart[step.region] + steps.count / 8 + 1
             for i in .backStart[step.region] until .backStart[step.region + 1]
             {
-                let back = .backLinks[i]
-                if back.region != region and
-                   meets(back.first, back.size, step.first, step.size) and
-                   .graph.regions[back.region].isLoose
+                if .backLinks[i].kind != .Same
                 {
-                    let held = .graph.regions[back.region].type
-                    if .types.ownsInside(type, held)
-                    {
-                        .push(back.region)
-                    }
-                    else if .types.holds(type, held) or .types.holds(held, type)
-                    {
-                        // A part of the place, or more than it: only what it owns ends.
-                        .pushInside(back.region, region, type, true)
-                    }
+                    .pushPart(ref step, ref .backLinks[i], region, type, isLoose)
+                    continue
                 }
 
-                if isLoose and meets(back.first, back.size, step.first, step.size)
+                let outline = .backLinks[i].region
+                .graph.steps += .backStart[outline + 1] - .backStart[outline]
+                for k in .backStart[outline] until .backStart[outline + 1]
                 {
-                    .pushInside(back.region, region, type, false)
+                    .pushPart(ref step, ref .backLinks[k], region, type, isLoose)
                 }
             }
 
@@ -489,11 +489,44 @@ impl MemoryChecker
                 {
                     steps.add(MemoryRoot{region: goal, first: part.first, size: part.size})
                 }
+                else if part.kind == .Same and not isKnown
+                {
+                    steps.add(MemoryRoot{region: goal, first: step.first, size: step.size})
+                }
 
                 link = part.next
             }
 
             at += 1
+        }
+    }
+
+    // Adds one of these parts, which belongs to the place of a step.
+    private mtd pushPart(step: *const MemoryRoot, back: *const RegionLink, region: u32, type: TypeId, isLoose: bool)
+    {
+        if not meets(back.first, back.size, step.first, step.size)
+        {
+            return
+        }
+
+        let part = back.region
+        if part != region and .graph.regions[part].isLoose
+        {
+            let held = .graph.regions[part].type
+            if .types.ownsInside(type, held)
+            {
+                .push(part)
+            }
+            else if .types.holds(type, held) or .types.holds(held, type)
+            {
+                // A part of the place, or more than it: only what it owns ends.
+                .pushInside(part, region, type, true)
+            }
+        }
+
+        if isLoose
+        {
+            .pushInside(part, region, type, false)
         }
     }
 
@@ -514,7 +547,7 @@ impl MemoryChecker
             at += 1
             .graph.steps += .backStart[region + 1] - .backStart[region] + 1
             let isEvent = region == event and not isAny and not .graph.regions[region].isLoose
-            if not isEvent and .types.ownsInside(type, .graph.regions[region].type)
+            if not isEvent and not .graph.regions[region].isOutline and .types.ownsInside(type, .graph.regions[region].type)
             {
                 .push(region)
             }
@@ -725,7 +758,7 @@ impl MemoryChecker
                 return false
             }
 
-            var word = .graph.regions[region].firstWord
+            var word = .graph.firstWordOf(region)
             while word != NoValue
             {
                 .push(.graph.words[word].target)
@@ -1184,7 +1217,7 @@ impl MemoryChecker
                 return true
             }
 
-            var word = .graph.regions[region].firstWord
+            var word = .graph.firstWordOf(region)
             while word != NoValue
             {
                 let item = .graph.words[word]

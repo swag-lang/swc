@@ -135,9 +135,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
-- Evidence: two functions of `swagvault` are still refused as too large. `createPages` has 61 instructions, 5,660 regions and 20 views that
-  are kept, and `VaultList.refresh` 358 instructions, 10,506 regions and 17 events. What is left is the regions behind the first
-  address: one for each address of each one.
+- For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
+  those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
+  (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and

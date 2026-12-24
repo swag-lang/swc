@@ -3416,32 +3416,62 @@ private impl Emitter
            .codeCount(ref block, limit) <= limit and
            not .body.hasCall(target, target)
         {
-            .isCopying = true
-            .codeBlock = target
-            .enterRegion(target)
-            .moveLocals(target, false)
-            for i in block.first until block.end
+            .copyBlock(target, at)
+        }
+        else if .isCopying or not .copyDispatch(target, at)
+        {
+            if .isLoopEnd(target)
             {
-                if i == block.end - 1
-                {
-                    .moveLocals(target, true)
-                }
+                .copyBlock(target, at)
+            }
+            else
+            {
+                .jumpTo(target, at)
+            }
+        }
+    }
 
-                .emitInst(ref .body.insts[i], at)
+    // Writes `block` in place of a jump to it.
+    mtd copyBlock(block, at: u32)
+    {
+        let info = .body.blocks[block]
+        .isCopying = true
+        .codeBlock = block
+        .enterRegion(block)
+        .moveLocals(block, false)
+        for i in info.first until info.end
+        {
+            if i == info.end - 1
+            {
+                .moveLocals(block, true)
             }
 
-            .enterRegion(.block)
-            .codeBlock = .block
-            .isCopying = false
-            return
+            .emitInst(ref .body.insts[i], at)
         }
 
-        if not .isCopying and .copyDispatch(target, at)
+        .enterRegion(.block)
+        .codeBlock = .block
+        .isCopying = false
+    }
+
+    // Tells whether `block`, which comes later, is the short end of a loop around the current one that calls nothing.
+    //
+    // Each way through the loop then goes back to its start with one jump, which the processor foresees apart.
+    mtd const isLoopEnd(block: u32)->bool
+    {
+        const MaxInsts = 5_u32
+        let info = ref .body.blocks[block]
+        let last = ref .body.insts[info.end - 1]
+        if .isCopying or block <= .block or last.op != .Branch
         {
-            return
+            return false
         }
 
-        .jumpTo(target, at)
+        let start = Math.min(last.a, last.b)
+        return start <= .block and
+               Math.max(last.a, last.b) > block and
+               .codeCount(info, MaxInsts) <= MaxInsts and
+               not .body.hasCall(start, block)
     }
 
     // Counts the instructions of `block` that write code, up to a little more than `limit`.

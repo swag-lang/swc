@@ -426,15 +426,15 @@ impl StrictWriter
             .line("scope")
             .block()
         }
-        else if choice < 87
+        else if choice < 85
         {
             .visit()
         }
-        else if choice < 90
+        else if choice < 91
         {
             .lock()
         }
-        else if choice < 92
+        else if choice < 93
         {
             .closure()
         }
@@ -470,7 +470,7 @@ impl StrictWriter
         .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "first" : "second"))
         let place = .places[.dice.below(.places.count)]
         .change(place.text, place.kind)
-        if .dice.chance(30)
+        if .dice.chance(70)
         {
             .line("scope")
             .open()

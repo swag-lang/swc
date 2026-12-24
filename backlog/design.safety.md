@@ -152,9 +152,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
 - Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
   only read with stand-ins for these names.
-- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 281 can stop
+- Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 1115 can stop
   in a deadlock or take two locks in two orders, and the checkers refuse all of them. The views and the lent storage are not judged
-  yet: 311 accepted functions use an ended view, and 857 have a race.
+  yet: 160 accepted functions use an ended view, and 376 have a race.
 - Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
   interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
 - Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.

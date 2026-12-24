@@ -112,8 +112,9 @@ private func buildShape(module: *IrModule, shape: Shape)
         switch shape
         {
         case .ReadAfter:
+            // Half of it, since the whole is known from the store.
             b.store(.I64, b.op(.Add, .I64, 0, step), b.integer(.I64, 5))
-            b.store(.I64, 1, b.op(.Load, .I64, one))
+            b.store(.I64, 1, b.op(.ExtendU, .I64, b.op(.Load, .I32, one)))
 
         case .WriteAfter:
             b.store(.I64, one, b.integer(.I64, 5))

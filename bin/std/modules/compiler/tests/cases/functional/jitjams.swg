@@ -1,0 +1,250 @@
+#global private
+#global #[Swag.Safety(.Overflow, false)]
+
+using Core
+
+const Elements = 1500_u32     // The counters choose one of them
+
+// Writes functions with a loop inside another, that several turns of the outer one can share.
+struct NestWriter
+{
+    b:      IrBuilder
+    dice:   IrDice
+    type:   IrType
+    arrays: [3] u32     // Addresses that can be apart, close or the same
+    outer:  u32
+    inner:  u32
+    totals: [2] u32
+}
+
+impl NestWriter
+{
+    mtd next(count: u32)->u32 => .dice.below(count)
+
+    mtd number(value: u64)->u32 => .b.constant(.I64, value)
+
+    // Returns the address of an element that the counters choose, or only the inner one when `isShared`.
+    mtd address(isShared = false)->u32
+    {
+        const Strides: [4] u64 = [0, 1, 16, 34]
+        const Steps:   [4] u64 = [0, 1, 1, 2]
+        var at = .b.binary(.Mul, .I64, .outer, .number(isShared ? 0 : Strides[.next(4)]))
+        at = .b.binary(.Add, .I64, at, .b.binary(.Mul, .I64, .inner, .number(Steps[.next(4)])))
+        at = .b.binary(.Shl, .I64, at, .number(X64.sizeLog2(.type)))
+        return .b.binary(.Add, .I64, .arrays[.next(3)], at)
+    }
+
+    mtd offset()->u64 => cast(u64, .next(6) ? 0_u32 : .next(20)) << X64.sizeLog2(.type)
+
+    mtd add(a, b: u32)->u32      => .b.binary(isFloat(.type) ? .AddF : .Add, .type, a, b)
+    mtd multiply(a, b: u32)->u32 => .b.binary(isFloat(.type) ? .MulF : .Mul, .type, a, b)
+
+    mtd load()->u32 => .b.load(.type, .address(), .offset())
+
+    mtd statement(before: u32)
+    {
+        switch .next(4)
+        {
+        case 0, 1:
+            let total = .totals[.next(2)]
+            .b.copy(total, .add(total, .multiply(.load(), .next(2) ? .load() : before)))
+
+        case 2:
+            let place  = .address(isShared: .next(4) != 0)
+            let offset = .offset()
+            let old    = .b.load(.type, place, offset)
+            .b.store(.type, place, .add(old, .multiply(.load(), before)), offset)
+
+        default:
+            .b.store(.type, .address(), .add(.totals[.next(2)], .load()), .offset())
+        }
+    }
+
+    // Starts a loop of `count` turns, and returns its first block and the one that follows it.
+    mtd start(counter: u32, first: u64)->{head: u32, done: u32}
+    {
+        let head = .b.newBlock()
+        let done = .b.newBlock()
+        .b.copy(counter, .number(first))
+        .b.jump(head)
+        .b.enter(head)
+        return {head, done}
+    }
+
+    mtd end(counter: u32, step, limit: u64, head, done: u32)
+    {
+        .b.copy(counter, .b.binary(.Add, .I64, counter, .number(step)))
+        .b.branch(.b.compare(.next(2) ? .LtU : .LtS, .I64, counter, .number(limit)), head, done)
+        .b.enter(done)
+    }
+
+    mtd write(seed: u64)
+    {
+        const Types:     [6] IrType = [.F32, .F64, .F32, .F64, .I32, .I64]
+        const Distances: [6] u32    = [0, 1, 700, 1500, 1500, 1600]
+        .dice = IrDice{seed}
+        .type = Types[.next(6)]
+        discard .b.begin("jams", .I64, [.I64, .I64, .I64, .I64])
+
+        // The arrays are parts of one variable, or variables of their own.
+        let size = cast(u32, 1) << X64.sizeLog2(.type)
+        let slot = .b.slot((Elements + 3200) * 8)
+        for i in 3_u32
+        {
+            let isAlone  = .next(3) == 0
+            let distance = isAlone ? 0 : Distances[.next(6)] * i * size
+            .arrays[i] = .b.emit(.SlotAddress, .I64, .I64, isAlone ? .b.slot((Elements + 3200) * 8) : slot, NoValue, distance)
+        }
+
+        for array in .arrays
+        {
+            let i    = .b.value(.I64)
+            let loop = .start(i, 0)
+
+            // Without a zero, no operation gives something that is not a number.
+            let mixed  = .b.binary(.And, .I64, .b.binary(.Xor, .I64, i, 0), .number(254))
+            let number = .b.binary(.Or, .I64, mixed, .number(1))
+            let value  = .type == .I64 ? number : .b.emit(isFloat(.type) ? .IntToFloatS : .Truncate, .type, .type, number)
+            .b.store(.type, .b.binary(.Add, .I64, array, .b.binary(.Mul, .I64, i, .number(size))), value, 0)
+            .end(i, 1, Elements, loop.head, loop.done)
+        }
+
+        .outer = .b.value(.I64)
+        .inner = .b.value(.I64)
+        for i in 2
+        {
+            .totals[i] = .b.value(.type)
+            .b.copy(.totals[i], .b.load(.type, .arrays[0], i * 8))
+        }
+
+        let first = .next(3) ? 0_u64 : .next(5)
+        let step  = .next(4) ? 1_u64 : 2
+        let outer = .start(.outer, first)
+        let scale = .load0()
+        for i in 2 where .next(16)
+        {
+            .b.copy(.totals[i], .next(2) ? scale : .b.load(.type, .arrays[1], 24))
+        }
+
+        let inner = .start(.inner, 0)
+        for 1 + .next(3) / 2
+        {
+            .statement(scale)
+        }
+
+        .end(.inner, 1, 17 + .next(16), inner.head, inner.done)
+        if .next(3)
+        {
+            // Each turn gives its total.
+            let place = .b.binary(.Add, .I64, .arrays[.next(3)], .b.binary(.Mul, .I64, .outer, .number(cast(u64, size) * (1 + .next(2)))))
+            .b.store(.type, place, .next(2) ? .totals[0] : .add(.totals[0], .totals[1]), .offset())
+        }
+
+        .end(.outer, step, first + step * (9 + .next(8)), outer.head, outer.done)
+        var result = .outer
+        for array in .arrays
+        {
+            let i   = .b.value(.I64)
+            let sum = .b.value(.I64)
+            .b.copy(sum, result)
+            let loop  = .start(i, 0)
+            let value = .b.load(size == 4 ? .I32 : .I64, .b.binary(.Add, .I64, array, .b.binary(.Mul, .I64, i, .number(size))), 0)
+            let wide  = size == 4 ? .b.emit(.ExtendU, .I64, .I64, value) : value
+            .b.copy(sum, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, sum, .number(31)), wide))
+            .end(i, 1, Elements, loop.head, loop.done)
+            result = sum
+        }
+
+        .b.ret(.I64, result)
+    }
+
+    // Returns a number that depends on the outer loop, or not.
+    mtd load0()->u32
+    {
+        let place = .b.binary(.Add, .I64, .arrays[.next(3)], .b.binary(.Mul, .I64, .outer, .number(8 * cast(u64, .next(3)))))
+        return .b.load(.type, place, .offset())
+    }
+}
+
+// Runs the loops as they are written, and once optimized.
+#test
+{
+    for seed in seedCount(200)
+    {
+        var writer: NestWriter
+        writer.write(seed)
+        let source = ref writer.b.module
+        let check  = verifyModule(source)
+        if not check.isValid()
+        {
+            Console.println(check.message)
+            Swag.require(false)
+        }
+
+        var module = deref source
+        optimizeModule(ref module, .Full)
+        if not checkModule(ref module, source)
+        {
+            Console.println("seed ", seed)
+            Swag.require(false)
+        }
+    }
+}
+
+// Writes `for j { total = 0; for k { total += a[k] * b[j * 32 + k] }; c[j] = total }`, or stores each total in `a`.
+func buildProducts(b: *IrBuilder, isShared: bool)
+{
+    const Row = 32_u64
+    discard b.begin("products", .I64, [.I64, .I64, .I64, .I64])
+    let slot  = b.slot(8 * 2048)
+    let left  = b.emit(.SlotAddress, .I64, .I64, slot, NoValue, 0)
+    let right = b.emit(.SlotAddress, .I64, .I64, slot, NoValue, 8 * Row)
+    let sums  = isShared ? left : b.emit(.SlotAddress, .I64, .I64, slot, NoValue, 8 * Row * 33)
+    b.raw(.MemZero, .Void, NoValue, left, NoValue, 8 * 2048)
+    let j     = b.value(.I64)
+    let k     = b.value(.I64)
+    let total = b.value(.F64)
+    let next  = b.newBlock()
+    let loop  = b.newBlock()
+    let after = b.newBlock()
+    let done  = b.newBlock()
+    b.copy(j, b.constant(.I64, 0))
+    b.jump(next)
+    b.enter(next)
+    b.copy(total, b.float64(0))
+    b.copy(k, b.constant(.I64, 0))
+    let row = b.binary(.Mul, .I64, j, b.constant(.I64, Row))
+    b.jump(loop)
+    b.enter(loop)
+    let one   = b.load(.F64, b.binary(.Add, .I64, left, b.binary(.Shl, .I64, k, b.constant(.I64, 3))))
+    let place = b.binary(.Shl, .I64, b.binary(.Add, .I64, row, k), b.constant(.I64, 3))
+    let two   = b.load(.F64, b.binary(.Add, .I64, right, place))
+    b.copy(total, b.binary(.AddF, .F64, total, b.binary(.MulF, .F64, one, two)))
+    b.copy(k, b.binary(.Add, .I64, k, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, k, b.constant(.I64, Row)), loop, after)
+    b.enter(after)
+    b.store(.F64, b.binary(.Add, .I64, sums, b.binary(.Shl, .I64, j, b.constant(.I64, 3))), total)
+    b.copy(j, b.binary(.Add, .I64, j, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, j, b.constant(.I64, Row)), next, done)
+    b.enter(done)
+    b.ret(.I64, b.load(.I64, sums))
+}
+
+// Four totals are added at once, unless a turn reads what another one stores.
+#test
+{
+    for isShared in [false, true]
+    {
+        var b: IrBuilder
+        buildProducts(ref b, isShared)
+        Swag.require(checkModule(ref b.module))
+        optimizeModule(ref b.module, .Full)
+        var sums = 0_u32
+        for inst in b.module.functions[0].code where inst.op == .AddF
+        {
+            sums += 1
+        }
+
+        Swag.require(sums == (isShared ? 1_u32 : 4))
+    }
+}

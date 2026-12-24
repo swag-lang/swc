@@ -10,6 +10,7 @@ struct PrivateSlots
 {
     roots:    Array!{u32}      // Slot that each value is an address in, or `NoValue`
     isPrivate: Array!{bool}     // For each slot
+    isRead:    Array!{bool}     // For each slot, when something can read it
     hasAny: bool            // There is one
 }
 
@@ -52,6 +53,7 @@ impl PrivateSlots
 
         reset(ref .roots, function.values.count, NoValue)
         reset(ref .isPrivate, function.slots.count, true)
+        reset(ref .isRead, function.slots.count, false)
         for ref slot, i in function.slots where slot.isShown
         {
             .isPrivate[i] = false
@@ -85,6 +87,10 @@ impl PrivateSlots
     // Tells whether slot `root`, or `NoValue`, is one that only the function can reach.
     #[Swag.Inline]
     mtd const holds(root: u32)->bool => root != NoValue and .isPrivate[root]
+
+    // Tells whether nothing can find what is written at `value`.
+    #[Swag.Inline]
+    mtd const isUseless(value: u32)->bool => .of(value) != NoValue and not .isRead[.roots[value]]
 }
 
 private impl PrivateSlots
@@ -123,19 +129,35 @@ private impl PrivateSlots
             .expose(inst.b)
             .follow(inst, .roots[inst.a], definitions)
 
-        case .Load, .MemZero, .MemCopy:
+        case .Load:
+            .read(inst.a)
+
+        case .MemZero:
             break
+
+        case .MemCopy:
+            .read(inst.b)
 
         case .Store:
             .expose(inst.b)
 
         case .MemEqual:
+            .read(inst.a)
+            .read(inst.b)
             .expose(cast(u32, inst.imm))
 
         case .Call:
-            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm) where .roots[value] != NoValue and callees.ofArgument(inst, i).isKept
+            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm) where .roots[value] != NoValue
             {
-                .expose(value)
+                let use = callees.ofArgument(inst, i)
+                if use.isKept
+                {
+                    .expose(value)
+                }
+                else if use.isRead
+                {
+                    .read(value)
+                }
             }
 
         default:
@@ -164,6 +186,14 @@ private impl PrivateSlots
         else
         {
             .roots[inst.dst] = root
+        }
+    }
+
+    mtd read(address: u32)
+    {
+        if .roots[address] != NoValue
+        {
+            .isRead[.roots[address]] = true
         }
     }
 

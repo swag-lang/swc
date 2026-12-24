@@ -10,6 +10,9 @@ using Core
 // that the number of copies divides: the only exit is then the test of the last copy. The counter keeps the
 // value it has at the start of the first copy. The other ones add their distance to the addresses that use
 // it, and to a value of their own when something else reads it.
+//
+// A value that each turn changes to `s * a + c` does not go from copy to copy: each one computes it from what the first
+// copy starts with, with constants of its own, so that none waits for the one before.
 struct Unroller
 {
     private
@@ -30,10 +33,29 @@ struct Unroller
         copies:    u32
         isRead:    bool     // Something else than an address reads the counter
         isStarted: bool
+        sequences: Array!{Sequence}
     }
 }
 
+// Holds a value that each turn of a loop multiplies by a constant, then adds another one to.
+private struct Sequence
+{
+    value:   u32
+    product: u32     // Positions of the multiplication, of the sum, and of what gives it to `value`
+    sum:     u32
+    change:  u32
+    factor:  u64     // Constants of the current copy
+    term:    u64
+}
+
 private const NoCopy = Swag.U32.Max
+
+// Computes the constants of the next copy.
+private func advance(item: *Sequence, factor, term: u64, type: IrType)
+{
+    item.factor = cast #bit(u64, signExtend(type, item.factor * #wrap factor))
+    item.term   = cast #bit(u64, signExtend(type, item.term * #wrap factor + #wrap term))
+}
 
 impl Unroller
 {
@@ -252,6 +274,91 @@ private impl Unroller
         return true
     }
 
+    // Finds the values that turn after turn become `s * a + c`, in the first block.
+    mtd findSequences()
+    {
+        let body  = .body()
+        let first = body.blocks[.head].first
+        let end   = body.blocks[.head].end
+        .sequences.clear()
+        for i in first until end
+        {
+            let product = ref body.insts[i]
+            if product.op != .Mul or
+               product.flags != .ImmB or
+               product.form != .None or
+               (product.type != .I32 and product.type != .I64) or
+               body.values[product.dst].uses != 1
+            {
+                continue
+            }
+
+            // The sum changes the value itself, or a copy does.
+            var change = .findOnly(product.a)
+            if change == NoCopy or change <= i or change >= end
+            {
+                continue
+            }
+
+            var sum = change
+            if body.insts[change].op == .Copy
+            {
+                sum = .findOnly(body.insts[change].a)
+                if sum == NoCopy or sum <= i or sum >= change
+                {
+                    continue
+                }
+            }
+
+            let add  = ref body.insts[sum]
+            let item = Sequence{product.a, i, sum, change, product.imm, add.imm}
+            if add.op == .Add and
+               add.flags == .ImmB and
+               add.form == .None and
+               add.a == product.dst and
+               add.type == product.type and
+               .findOnly(product.dst) == i and
+               .fitsCopies(item, add.type)
+            {
+                .sequences.add(item)
+            }
+        }
+    }
+
+    // Returns the only instruction of the loop that writes `value`, or `NoCopy`.
+    mtd findOnly(value: u32)->u32
+    {
+        let body  = .body()
+        var found = NoCopy
+        for i in body.blocks[.head].first until body.blocks[.latch].end where body.insts[i].dst == value and body.insts[i].op != .Nop
+        {
+            if found != NoCopy
+            {
+                return NoCopy
+            }
+
+            found = i
+        }
+
+        return found
+    }
+
+    // Tells whether the instructions can hold the constants of every copy.
+    mtd fitsCopies(sequence: Sequence, type: IrType)->bool
+    {
+        var item = sequence
+        for 1 until .copies
+        {
+            advance(ref item, sequence.factor, sequence.term, type)
+            if not fits32(cast #bit(s64, item.factor)) or not fits32(cast #bit(s64, item.term))
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Returns the address `inst` reads or writes, if any.
     mtd addressIn(inst: *const Inst)->u32
     {
@@ -387,6 +494,7 @@ private impl Unroller
     mtd writeLoop()
     {
         let body = .body()
+        .findSequences()
         for i in body.blocks[.head].first until body.blocks[.latch].end
         {
             .count(ref body.insts[i], isAdded: false)
@@ -423,6 +531,11 @@ private impl Unroller
                     .places[index] = place + (index - .head)
                 }
             }
+        }
+
+        for ref item in .sequences
+        {
+            .names[item.value] = item.value
         }
 
         // The last copy goes back to the first one, or to what follows as its block says.
@@ -472,6 +585,7 @@ private impl Unroller
             else
             {
                 .rename(ref inst, copy)
+                .followSequences(ref inst, i, isLast)
                 if inst.op == .Jump or inst.op == .Branch
                 {
                     inst.a = (place + inst.a - .head) | InLoop
@@ -494,6 +608,38 @@ private impl Unroller
         }
 
         .renamed.clear()
+    }
+
+    // Makes `inst`, copied from position `at`, compute its sequence from the start of the first copy.
+    mtd followSequences(inst: *Inst, at: u32, isLast: bool)
+    {
+        let body = .body()
+        for ref item in .sequences
+        {
+            if at == item.product
+            {
+                inst.a   = item.value
+                inst.imm = item.factor
+            }
+
+            if at == item.sum
+            {
+                inst.imm = item.term
+                advance(item, body.insts[item.product].imm, body.insts[item.sum].imm, inst.type)
+            }
+
+            if at == item.change
+            {
+                // The next copy reads this value until its own change.
+                inst.dst = isLast ? item.value : body.addTemporary(body.values[item.value].type)
+                if not isLast
+                {
+                    .names.add(inst.dst)
+                }
+
+                .names[item.value] = inst.dst
+            }
+        }
     }
 
     // Gives a name of its own to each value that only the instructions of `source` after it read.

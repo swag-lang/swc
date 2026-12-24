@@ -291,6 +291,10 @@ it, so discuss the contract before the code.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- `loopjammer.swg` runs four turns of a loop together in the loop inside of it, when that one adds floats one after the
+  other or loads and stores the same places at each turn. Each number still gets the same operations in the same order.
+  It needs to know that no turn reads what another one writes, which it proves from the bounds of the counters: only
+  variables of the module or of the function, and a number of turns known when compiling.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.

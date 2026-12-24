@@ -45,19 +45,25 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.012 — Reach the speed of the best native compilers
 
-- Evidence: with `-bc release`, on a shared machine with interleaved runs, 13 small programs written like real ones
-  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
-  a matrix and a vector (38.3 against 24.4) and a UTF-8 decoder (45.4 against 33.4). ChaCha20 (261 against 226) and an
-  image resize (236 against 204) are behind too.
-- Evidence: a matrix applied to the elements of an array stays scalar, since the matrix and the array can be the same
-  memory; clang tests it once before the loop. The short sides of a loop, as in a decoder, all jump to the same end,
-  where clang repeats it.
+- Evidence: with `-bc release`, on a loaded machine with interleaved runs, 21 small kernels (filters, codecs, hashes,
+  searches, pixels) take, as a geometric mean, 0.59 times the time of clang 18 `-O2`, 0.88 times that of clang
+  `-O3 -march=x86-64-v3`, and 0.98 times that of the best of clang and gcc with these options. The largest gaps with that
+  clang are a search with three tests per byte (292 against 120 ms), Adler-32 (35 against 18), a DCT (30 against 18) and a
+  running sum of floats (50 against 40).
+- Evidence: in `bench/codegen-benchmark`, the kernels on vectors and matrices are level with the best C compiler or
+  ahead of it, but for `matmul` (218 against 196 ms) and `sieve` (1961 against 1783). Transposed: 589 against 1572 ms;
+  `saxpy`: 73 against 796 ms.
+- Evidence: clang wins the search by a copy of its loop body four times, which a length known at compile time allows.
+  Most real searches do not know theirs, and the copies would make every program larger.
+- Evidence: the short sides of a loop, as in a decoder, all jump to the same end, where clang repeats it.
 - Evidence: the copies of variables that go to a function by address stay, since nothing tells whether the function
   keeps the address. In swagvault, about 800 copies stayed for this reason.
 - Evidence: short loops over a few elements and a `switch` over a short sequence that repeats, which jumps through a
   table, could be 1.5 times slower than a chain of comparisons. They were not measured again.
-- Evidence: the video decoders of `bench/video-benchmark` and the automaton of `Parser.RegExp` were not measured with
-  this compiler.
+- Evidence: in `bench/video-benchmark`, the reloads of values from the stack take 3 to 10% of the samples, and the
+  copies between registers 6 to 11%, depending on the stream. The arithmetic decoders and the transforms show no other
+  waste above about 1%. The CPU side of `bench/render-benchmark` is mostly the decoding of JPEG, with the same reloads.
+- Evidence: the automaton of `Parser.RegExp` was not measured with this compiler.
 - Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers
   interleaved: one measure on a loaded machine is wrong by up to 40%.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the best C compiler, or an entry

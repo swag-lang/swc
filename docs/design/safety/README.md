@@ -397,6 +397,9 @@ choices, all visible:
 | Leave it: the function stops when it is false | A test that stays in the program, counted by `build --show-checks` |
 | Write the steps with `Swag.prove`, each one following from the last | None in the program |
 
+The second choice is for what the function itself does: an index, a division, an integer. The condition of a callee that the
+call does not show is an error, since the callee keeps no test.
+
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
 a test.
 
@@ -572,6 +575,19 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 8. **`never writes` keeps what is known of memory across a call.** Without it, a loop on `list.count` that calls
    `elementAt(list, i)`, which needs `index < list.count`, would test again at each turn.
 
+On the same day, by the lead of the work, from the questions of the agents:
+
+- **A strict function has the errors of the strict checkers only.** Today's analyses do not report in it, once the checker of
+  the memory judges each event that they judge.
+- **A field `string`, slice, `any` or interface without a mark** makes its struct a view. Only `*T` and `[*] T` need a mark.
+- **`never writes` is one bit.** A function that fills a variable of its caller does not have it, even when it is private.
+- **`Swag.BoundTo("g_Ui")`** binds storage to an executor, as `Swag.GuardedBy` binds it to a lock.
+- **A lock without a level** is taken alone, or under a lock of a module that imports this one.
+
 ### To take
 
 1. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.
+2. **`lends values` without a group.** A `parallel for` lends to its partitions until its end, and has no group to name.
+   Proposed: `lends <place>` alone says that the loan ends with the call.
+3. **A capture that moves.** A closure cannot own what it captured, so a task cannot receive an `Own` or a `String` for
+   itself. Proposed: `func|#move name|() { ... }`. The closure releases it, and cannot be copied.

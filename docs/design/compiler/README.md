@@ -352,6 +352,17 @@ it, so discuss the contract before the code.
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
   What is added to the address of a variable is taken to stay in it.
+- `placereuser.swg` reads in a value what the memory is known to have when each way to a load has just written or read
+  the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
+  a wait for the memory. A place is a variable, or what is at an index that did not change since. No value lives through
+  a loop that does not access its place, where a register is more useful. `placefinder.swg` tells which variable an
+  access is in, for this pass and for `placekeeper.swg`.
+- `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
+  module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
+  register while it reads a text. A larger function that two loops call is copied too when the constants that it
+  gets remove a third of it, such as the direction of an image filter.
+- `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its
+  bit to be set in a constant, such as a test of blanks. It comes last, for the other passes to see one condition.
 - `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields
   of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
   what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next

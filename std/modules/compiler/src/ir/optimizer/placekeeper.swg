@@ -22,7 +22,7 @@ struct PlaceKeeper
 {
     private
     {
-        homes:    Array!{u32}     // Only instruction that writes each value, or `NoValue`
+        finder:   PlaceFinder
         accesses: Array!{PlaceAccess}
         isClosed: Array!{bool}     // The loop does something else than loads and stores in memory, or is long
         sizes:    Array!{u32}      // Instructions of each loop
@@ -34,13 +34,6 @@ struct PlaceKeeper
         code:     Array!{IrInst}
         blocks:   Array!{IrBlock}
     }
-}
-
-private enum PlaceObject: u8
-{
-    Unknown
-    Slot         // The variable of the stack `number`
-    Variable     // The one of the module `number`
 }
 
 private struct PlaceAccess
@@ -156,10 +149,15 @@ private impl PlaceKeeper
             }
         }
 
-        .findHomes(function)
+        .finder.prepare(function)
         for ref access in .accesses
         {
-            .resolve(function, places, access)
+            let place = .finder.placeOf(function, places, ref function.code[access.at])
+            access.object  = place.object
+            access.number  = place.number
+            access.isFixed = place.isFixed
+            access.base    = place.base
+            access.offset  = place.offset
         }
 
         return true
@@ -173,92 +171,6 @@ private impl PlaceKeeper
             .isClosed[at] = true
             at = graph.loops[at].parent
         }
-    }
-
-    mtd findHomes(function: *IrFunction)
-    {
-        reset(ref .homes, function.values.count, NoValue)
-        for ref inst, at in function.code where writesValue(inst)
-        {
-            .homes[inst.dst] = .homes[inst.dst] == NoValue ? cast(u32, at) : NoValue - 1
-        }
-
-        for i in function.values.count where .homes[i] == NoValue - 1 or i < function.paramCount
-        {
-            .homes[i] = NoValue
-        }
-    }
-
-    // Finds the object of an access, and its place when the address does not change.
-    //
-    // What a program adds to the address of a variable stays in this variable, as [[Compiler.placeData]] can put any
-    // other one next to it. Only the address tells which one it is, and never the offset: [[Compiler.KeptCode]] can
-    // give the result to a program where the variable has another size. The start of the data can stand for all of
-    // them, once [[Compiler.LoadForwarder]] has worked.
-    mtd resolve(function: *IrFunction, places: [..] const KeptPlace, access: *PlaceAccess)
-    {
-        const MaxSteps = 6
-        let inst    = ref function.code[access.at]
-        var value   = inst.a
-        var offset  = inst.imm
-        var isFixed = true
-        for MaxSteps
-        {
-            let home = .homes[value]
-            if home == NoValue
-            {
-                return
-            }
-
-            let def = ref function.code[home]
-            if def.op == .SlotAddress
-            {
-                access.object = .Slot
-                access.number = def.a
-            }
-            else if def.op == .GlobalAddress
-            {
-                access.number = KeptCode.findPlace(places, def.imm)
-                if access.number == NoValue or def.a == WholeData or def.imm == 0
-                {
-                    return
-                }
-
-                access.object = .Variable
-            }
-
-            if access.object != .Unknown
-            {
-                access.isFixed = isFixed
-                access.base    = value
-                access.offset  = offset + #wrap def.imm
-                return
-            }
-
-            if def.op != .Add
-            {
-                return
-            }
-
-            // The address is the first operand, or the only one that comes from an object.
-            let other = .homes[def.b]
-            if other != NoValue and function.code[other].op == .Const
-            {
-                offset = offset + #wrap function.code[other].imm
-                value  = def.a
-                continue
-            }
-
-            isFixed = false
-            value   = .isObject(function, def.b) ? def.b : def.a
-        }
-    }
-
-    // Tells whether `value` is the address of a variable.
-    mtd isObject(function: *IrFunction, value: u32)->bool
-    {
-        let home = .homes[value]
-        return home != NoValue and (function.code[home].op == .SlotAddress or function.code[home].op == .GlobalAddress)
     }
 
     // Finds the places that `loop` reads.
@@ -278,7 +190,7 @@ private impl PlaceKeeper
                 continue
             }
 
-            .kept.add(HeldPlace{loop, access.at, .homes[access.base], access.offset, function.addValue(access.type), .landing[loop]})
+            .kept.add(HeldPlace{loop, access.at, .finder.homes[access.base], access.offset, function.addValue(access.type), .landing[loop]})
             .landing[loop] = cast(u32, .kept.count) - 1
             for ref other in .accesses where isInside(graph, other.loop, loop) and isSamePlace(access, other)
             {
@@ -323,9 +235,6 @@ private impl PlaceKeeper
         return true
     }
 }
-
-// Tells whether two ranges of bytes have none in common.
-private func areFar(a: u64, sizeA: u64, b: u64, sizeB: u64)->bool => b - #wrap a >= sizeA and a - #wrap b >= sizeB
 
 private func isSamePlace(a: PlaceAccess, b: *const PlaceAccess)->bool
 {

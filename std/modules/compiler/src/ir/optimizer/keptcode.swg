@@ -1084,7 +1084,7 @@ private impl KeptCode
         var hash = mix(.functions[index].face, use.kept)
         hash = mix(hash, use.read)
         hash = mix(hash, use.written)
-        return mix(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index)))
+        return mix(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index), .plan.calls.hasTwoCalls(index)))
     }
 
     // Lists what the optimizer read for a function.

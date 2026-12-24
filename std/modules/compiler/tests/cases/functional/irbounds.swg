@@ -1,0 +1,120 @@
+#global private
+#global #[Swag.Safety(.Overflow, false)]
+
+using Core
+
+// Writes `for i = start; i < limit; i += step { total = total * 3 + (a < b) }` for several tests on numbers computed from
+// the counter. Some of these numbers wrap, and a variable changes between two of them.
+func buildBounds(b: *IrBuilder, seed: u64)
+{
+    const Tests:   [4] IrOp = [.LtU, .LeU, .LtS, .LeS]
+    const Limits:  [6] u64  = [1, 7, 40, 0x7FFF_FFFF_FFFF_FFF0, 0xFFFF_FFFF_FFFF_FFF0, 0x8000_0000_0000_0004]
+    const Factors: [6] u64  = [1, 8, 24, 1_u64 << 59, 1_u64 << 62, 0xFFFF_FFFF_FFFF_FFFF]
+
+    var dice = IrDice{seed}
+    discard b.begin("bounds", .I64, [.I64])
+    let count = b.value(.I64)
+    let other = b.value(.I64)
+    let total = b.value(.I64)
+    let loop  = b.newBlock()
+    let done  = b.newBlock()
+    let limit = Limits[dice.below(6)]
+    let turns = 1 + dice.below(12)
+    let step  = 1 + dice.below(3)
+    let from  = limit > turns * step ? limit - turns * step : 0
+    let start = limit < 100 and dice.chance(50) ? 0_u64 : from
+    b.copy(count, b.constant(.I64, start))
+    b.copy(other, dice.chance(50) ? 0 : b.constant(.I64, start))
+    b.copy(total, b.constant(.I64, 0))
+    b.jump(loop)
+    b.enter(loop)
+    var known: Array!{u32}
+    known.add([count, other, b.constant(.I64, dice.below(50)), b.constant(.I64, limit)])
+    for 3 + dice.below(5)
+    {
+        let a = known[dice.below(known.count)]
+        switch dice.below(4)
+        {
+        case 0:  known.add(b.binary(.Mul, .I64, a, b.constant(.I64, Factors[dice.below(6)])))
+        case 1:  known.add(b.binary(.Shl, .I64, a, b.constant(.I64, dice.chance(70) ? dice.below(12) : dice.below(64))))
+        default: known.add(b.binary(.Add, .I64, a, dice.chance(70) ? b.constant(.I64, dice.chance(80) ? dice.below(dice.chance(50) ? 3 : 2000) : 0 - #wrap dice.below(9)) : known[dice.below(known.count)]))
+        }
+
+        if dice.chance(25)
+        {
+            b.copy(other, known[dice.below(known.count)])
+        }
+
+        for 2
+        {
+            let test  = b.compare(Tests[dice.below(4)], .I64, known[dice.below(known.count)], known[dice.below(known.count)])
+            let shown = b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 3)), b.unary(.ExtendU, .I64, test))
+            b.copy(total, shown)
+        }
+    }
+
+    b.copy(count, b.binary(.Add, .I64, count, b.constant(.I64, step)))
+
+    // The numbers come from the counter as it was.
+    let after = b.compare(.LtU, .I64, known[dice.below(known.count)], count)
+    b.copy(total, b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 3)), b.unary(.ExtendU, .I64, after)))
+    b.branch(b.compare(limit > Swag.S64.Max or dice.chance(50) ? .LtU : .LtS, .I64, count, b.constant(.I64, limit)), loop, done)
+    b.enter(done)
+    b.ret(.I64, b.binary(.Add, .I64, total, count))
+}
+
+#test
+{
+    for seed in seedCount(1500)
+    {
+        var b: IrBuilder
+        buildBounds(ref b, seed)
+        Swag.require(verifyModule(ref b.module).isValid())
+        var module = b.module
+        optimizeModule(ref module, .Full)
+        let plain = compileVariant(ref b.module, 0)
+        let fast  = compileVariant(ref module, 0)
+        for x in [0_u64, 3, 1000, 0xFFFF_FFFF_FFFF_FFFE]
+        {
+            Swag.require(plain.call(0, x, 0, 0, 0) == fast.call(0, x, 0, 0, 0), Format.toString("seed % input %", seed, x))
+        }
+    }
+}
+
+// Writes `for i in turns: start = i * 1024; end = start + 1024; total += end < start ? param : end - start`.
+//
+// The test goes away when the counter is small enough for the end not to wrap.
+#test
+{
+    for isLarge in [false, true]
+    {
+        var b: IrBuilder
+        discard b.begin("slices", .I64, [.I64])
+        let count = b.value(.I64)
+        let total = b.value(.I64)
+        let loop  = b.newBlock()
+        let done  = b.newBlock()
+        b.copy(count, b.constant(.I64, 0))
+        b.copy(total, b.constant(.I64, 0))
+        b.jump(loop)
+        b.enter(loop)
+        let start = b.binary(.Mul, .I64, count, b.constant(.I64, 1024))
+        let end   = b.binary(.Add, .I64, start, b.constant(.I64, 1024))
+        let size  = b.value(.I64)
+        b.raw(.Select, .I64, size, 0, b.binary(.Sub, .I64, end, start), b.compare(.LtU, .I64, end, start))
+        b.copy(total, b.binary(.Xor, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 7)), size))
+        b.copy(count, b.binary(.Add, .I64, count, b.constant(.I64, 1)))
+        b.branch(b.compare(.LtU, .I64, count, b.constant(.I64, isLarge ? 1_u64 << 60 : 1 << 20)), loop, done)
+        b.enter(done)
+        b.ret(.I64, total)
+        Swag.require(verifyModule(ref b.module).isValid())
+        optimizeModule(ref b.module, .Full)
+        var selects = 0
+        for ref inst in b.module.functions[0].code
+        {
+            selects += inst.op == .Select ? 1 : 0
+        }
+
+        Swag.require(selects == (isLarge ? 1 : 0))
+    }
+}

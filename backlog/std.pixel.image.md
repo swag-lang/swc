@@ -30,13 +30,13 @@ ships; history lives in Git, not here.
 ### std.pixel.image.027 — Encode VarDCT JPEG XL still images
 
 - Evidence: the JXL decoder reads VarDCT pictures and matches libjxl within one 8-bit step.
-  The encoder only writes lossless modular pictures.
+  The encoder only writes lossless modular pictures and animations.
   [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
 - Next: write fixed-size transforms with one distance setting, then evaluate quality and size
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
+- Related: std.pixel.001, std.pixel.image.036
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -217,27 +217,6 @@ ships; history lives in Git, not here.
   transparent artwork, and long-duration captures.
 - Done when: measured rectangle choices account for CPU, file size, alpha,
   and pixel distortion across the frame corpus.
-
-### std.pixel.image.063 — Write JPEG XL animation
-
-- Evidence: `ImageReader` reads JXL animation with frame durations, loops and composition. The
-  encoder writes one still picture.
-  [libjxl encoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/encode.h)
-- Next: reuse the timed image-set model of the other animation encoders for modular frames,
-  starting with full-canvas replacement and adding crops once their size gain is measured.
-- Done when: native output plays with the same timing, loops and alpha in libjxl.
-- Related: std.pixel.image.027, std.pixel.image.036
-
-### std.pixel.image.064 — Reconstruct original JPEG bytes from JPEG XL
-
-- Evidence: the JXL container path reads codestream boxes and still-image metadata, and does
-  not publish reversible original JPEG data. libjxl has a separate JPEG reconstruction event
-  and byte output. [libjxl decoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/decode.h)
-- Next: recognize reconstruction metadata and expose an explicit JPEG reconstruction operation
-  separate from raster decode and re-encode.
-- Done when: supported JPEG fixtures reconstruct byte for byte, including marker order and
-  payloads, and an ordinary JXL image reports that no original JPEG is present.
-- Related: std.pixel.image.027
 
 ### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 

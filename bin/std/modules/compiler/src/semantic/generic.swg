@@ -152,6 +152,21 @@ func instanceOf(program: *const Program, place: SymbolId)->u32
     return 0
 }
 
+// Returns whether an instance is the code of a function whose parameters are erased, checked where it is declared.
+private func isOwnShape(program: *const Program, item: *const GenericInstance, decl: *const GenericDecl)->bool
+{
+    for i in decl.paramCount
+    {
+        let shared = program.genericParams[decl.firstParam + i].shared
+        if shared == Native.Invalid or program.genericArgs[item.firstArg + i].type != shared
+        {
+            return false
+        }
+    }
+
+    return decl.paramCount != 0
+}
+
 // Adds to an error the requests that lead to the instance it is in.
 func noteInstances(program: *Program)
 {
@@ -163,8 +178,14 @@ func noteInstances(program: *Program)
             return
         }
 
-        let item   = program.instances[next - 1]
-        let decl   = ref program.generics[item.generic]
+        let item = program.instances[next - 1]
+        let decl = ref program.generics[item.generic]
+        if isOwnShape(program, ref item, decl)
+        {
+            next = item.outer
+            continue
+        }
+
         let family = decl.symbol != 0 ? "struct" : "function"
         let name   = program.names.get(decl.name)
         program.note(decl.unit, .SemaNoteGenericContext, decl.token, decl.token, {"generic-sym-fam", family}, {"generic-sym", name}, {"generic-values", program.names.get(item.text)})
@@ -1024,7 +1045,9 @@ private func reportConstraint(body: *Body, decl: GenericDecl, text: NameId, verd
     var type: String
     if verdict.answer == .NotBool
     {
-        type = program.typeName(verdict.type)
+        let tree    = program.treeOf(decl.unit)
+        let literal = plainLiteral(tree, tree.kindOf(constraint) == .ConstraintExpr ? tree.slot(constraint, 0) : constraint)
+        type = literal.count != 0 ? String.from(literal) : program.typeName(verdict.type)
     }
 
     body.report(id, isStruct ? node : nameNode(body, node), {"sym", program.names.get(decl.name)}, {"type", type})

@@ -163,10 +163,16 @@ impl VarBlocks
     }
 
     // Reads the block averages of one low-frequency group.
-    internal mtd readLow(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, stream, left, top, width, height: u32) fail
+    internal mtd readLow(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, stream, left, top, width, height: u32, jpeg: maybe *JpegCoefficients) fail
     {
         const PlaneOf: [3] u32 = [1, 0, 2]
-        let precision = 1 / cast(f32, 1_u32 << try input.read(2))
+        let fraction  = try input.read(2)
+        let precision = 1 / cast(f32, 1_u32 << fraction)
+        if jpeg and fraction
+        {
+            fail UnsupportedFormatError{"JPEG XL low frequencies are finer than those of a JPEG"}
+        }
+
         var image: ModularImage
         for source in PlaneOf
         {
@@ -187,6 +193,11 @@ impl VarBlocks
                 for i in plane.width
                 {
                     target[i] = cast(f32, source[i]) * scale
+                }
+
+                if jpeg
+                {
+                    jpeg.storeLow(c, x, y + row, source[until plane.width])
                 }
             }
         }
@@ -380,9 +391,38 @@ impl VarBlocks
         .low = #move smoothed
     }
 
-    internal mtd readHighGlobal(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, matrixStream: u32) fail
+    // Checks that the frame quantizes its blocks like a JPEG.
+    mtd const checkJpeg() fail
+    {
+        const JpegUnit      = 1.0_f32 / (8 * 255)
+        const UnitTolerance = 1e-8_f32
+        let steps = .matrices.steps.toSlice()
+        if steps.count != 3 * 64 or
+           Math.abs(.matrices.unit - JpegUnit) > UnitTolerance or
+           .colorFactor != 84 or
+           .baseRatios[0] or
+           .baseRatios[1] or
+           .lowRatios[0] or
+           .lowRatios[1]
+        {
+            fail InvalidFormatError{"JPEG XL frame does not hold the coefficients of a JPEG"}
+        }
+
+        for step in steps where step > 0xFFFF
+        {
+            fail InvalidFormatError{"JPEG XL quantization step exceeds the range of a JPEG"}
+        }
+    }
+
+    internal mtd readHighGlobal(input: *BitInput, frame: *const FrameHeader, shared: *const ResidualPlan, matrixStream: u32, jpeg: maybe *JpegCoefficients) fail
     {
         try .matrices.read(input, shared, matrixStream)
+        if jpeg
+        {
+            try .checkJpeg()
+            jpeg.prepareScales(.matrices.steps.toSlice())
+        }
+
         var used: [BlockShapeCount] bool
         for shape in .shapes
         {
@@ -561,7 +601,7 @@ func readCoefficients(blocks: *const VarBlocks, frame: *const FrameHeader, pass:
 }
 
 // Reads one group from all its passes and writes the reconstructed samples.
-internal func readBlockGroup(blocks: *const VarBlocks, frame: *const FrameHeader, inputs: [..] *BitInput, area: GroupArea, rounding: [4] f32, planes: *ColorPlanes, scratch: *BlockScratch) fail
+internal func readBlockGroup(blocks: *const VarBlocks, frame: *const FrameHeader, inputs: [..] *BitInput, area: GroupArea, rounding: [4] f32, planes: *ColorPlanes, scratch: *BlockScratch, jpeg: maybe *JpegCoefficients) fail
 {
     const ReadingOrder: [3] u32 = [1, 0, 2]
     let selectorBits = 32 - Math.leadingZeros(blocks.histograms - 1)
@@ -628,7 +668,19 @@ internal func readBlockGroup(blocks: *const VarBlocks, frame: *const FrameHeader
                 }
             }
 
-            let tile     = (area.top + y) / 8 * blocks.tileColumns + (area.left + x) / 8
+            let tile = (area.top + y) / 8 * blocks.tileColumns + (area.left + x) / 8
+            if jpeg
+            {
+                if kind != Block8x8
+                {
+                    fail InvalidFormatError{"JPEG XL block size does not occur in a JPEG"}
+                }
+
+                let ratios: [2] s32 = [blocks.ratios[0][tile], blocks.ratios[1][tile]]
+                try jpeg.storeBlock(frame, area.left + x, area.top + y, ratios, quantized)
+                continue
+            }
+
             let strength = 65536 / cast(f32, blocks.globalScale) / cast(f32, blocks.strengths[cell])
             let matrix   = blocks.matrices.scales[shape.matrix].storage()
             for channel in ReadingOrder

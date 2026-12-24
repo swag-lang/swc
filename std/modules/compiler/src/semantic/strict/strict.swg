@@ -140,7 +140,40 @@ func checkStrict(program: *Program, workers = 0_u32)
     })
 
     checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
+    let errors = program.errors
     report(program, ref states)
+    if program.errors == errors
+    {
+        leaveProven(program, ref list)
+    }
+}
+
+// Takes the conditions out of the strict functions, whose callers have proven them all.
+private func leaveProven(program: *Program, list: *const Array!{u32})
+{
+    for index in list
+    {
+        let target = program.functions[index].target
+        let marks  = ref program.marks[target]
+        let code   = ref program.module.functions[target]
+        for ref mark in marks.conditions
+        {
+            var stop = NoValue
+            for ref block, i in code.blocks where block.first <= mark.at and mark.at < block.first + block.count
+            {
+                stop = cast(u32, i)
+            }
+
+            for i in code.blocks.count where code.blocks[i].count != 0
+            {
+                let last = code.terminatorOf(cast(u32, i))
+                if last.op == .Branch and (last.a == stop or last.b == stop)
+                {
+                    deref last = {op: .Jump, dst: NoValue, a: last.a == stop ? last.b : last.a, b: NoValue, position: last.position}
+                }
+            }
+        }
+    }
 }
 
 // Finds what the functions that only their source can call leave to tasks, for their callers.

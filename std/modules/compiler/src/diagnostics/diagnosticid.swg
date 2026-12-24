@@ -367,6 +367,7 @@ enum DiagnosticId: u16
     SemaErrFunctionWhereFailed
     SemaErrFunctionWhereNotBool
     SemaErrFunctionWhereNotConst
+    SemaErrFunctionConditionUse
     SemaErrGenericFunctionInstantiationFailed
     SemaErrGenericParameterNotDeduced
     SemaErrGenericStructMissingArg
@@ -557,6 +558,7 @@ enum DiagnosticId: u16
     StrictErrMissingClause
     StrictErrEffect
     StrictErrUntrustedOperation
+    StrictErrUnprovenCondition
     StrictErrLentStorage
     StrictErrNotSendable
     StrictErrSharedWrite
@@ -1017,6 +1019,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrFunctionWhereFailed,                  "sema_err_function_where_failed",                    .Error,   "cannot use function '{sym}' because its 'where' constraint evaluated to false; [help] choose arguments or generic parameters that satisfy the constraint"},
     {.SemaErrFunctionWhereNotBool,                 "sema_err_function_where_not_bool",                  .Error,   "'where' constraint for function '{sym}' produces '{type}', not 'bool'; [help] return 'bool' from the constraint expression"},
     {.SemaErrFunctionWhereNotConst,                "sema_err_function_where_not_const",                 .Error,   "function '{sym}' has a 'where' constraint that is not a compile-time constant; [help] make the constraint depend only on generic parameters and other compile-time values"},
+    {.SemaErrFunctionConditionUse,                 "sema_err_function_condition_use",                   .Error,   "function '{sym}' has a condition on its arguments, which {what} cannot check; [help] test the condition in the body in place of asking for it with 'where'"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}': {what}"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
@@ -1240,6 +1243,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and nothing here proves it; [help] test it before the call, or ask the same with 'where'"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "this step needs a proof of '{value}' from what comes before; [help] test it, or add the step that is missing"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "a condition can only read values, found {what}"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},
     {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},

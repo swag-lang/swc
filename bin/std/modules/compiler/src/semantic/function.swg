@@ -392,6 +392,7 @@ func lowerFunction(program: *Program, index: u32)
         contractFloats(ref body.builder.target)
     }
 
+    body.builder.target.fit()
     deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 

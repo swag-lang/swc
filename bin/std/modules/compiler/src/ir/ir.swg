@@ -227,6 +227,18 @@ impl IrFunction
         .blocks[block].first = cast(u32, .code.count)
     }
 
+    // Gives back the storage that its lists do not use, once nothing is to be added for long.
+    //
+    // A list grows to twice its size, and an optimized function is often a small part of what was copied in it.
+    internal mtd fit()
+    {
+        fit(ref .values)
+        fit(ref .slots)
+        fit(ref .blocks)
+        fit(ref .code)
+        fit(ref .arguments)
+    }
+
     // Adds an instruction to `block`, the one last begun.
     mtd emit(block: u32, inst: IrInst)
     {

@@ -193,7 +193,8 @@ it, so discuss the contract before the code.
   of captures, zero where nothing is captured. It is passed by address, and is null when its first word is.
 - A call out of the module always states how many float registers it uses, as a variadic C function needs.
   Each list of argument types of such a function is a host function of its own.
-- An instruction holds the source offset it comes from.
+- An instruction holds the source offset it comes from. It has 32 bytes: the instructions are the largest part of what
+  a large program holds in memory. A function that is written, or optimized, gives back what its lists do not use.
 
 ### Native
 

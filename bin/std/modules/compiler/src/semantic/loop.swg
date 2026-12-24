@@ -612,6 +612,11 @@ private func lowerElements(body: *Body, node: NodeId, names: [..] const u32, val
             held.flags = held.kind == .Value ? OperandFlags.Mutable | .Variable : .Mutable
             discard body.declareLocal(name, names[0], held)
         }
+
+        if body.locals.back().value.kind == .Value
+        {
+            nameLocal(body)
+        }
     }
 
     var place   = Operand.value(Native.U64, index)

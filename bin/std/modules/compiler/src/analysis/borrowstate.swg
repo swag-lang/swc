@@ -162,9 +162,10 @@ impl BorrowState
     // Returns what the word at `place` can be. `isOwned` tells that the value around it ends what it points to.
     mtd const read(table: *BorrowTable, place: BorrowPlace, isOwned = false)->PlaceSet
     {
-        var result = NoPlace
-        var isTold = false
-        var index  = .find(place.region, 0)
+        var result  = NoPlace
+        var isTold  = false
+        var isEmpty = true
+        var index   = .find(place.region, 0)
         while index < .entries.count and .entries[index].region == place.region
         {
             let entry = ref .entries[index]
@@ -174,6 +175,7 @@ impl BorrowState
                 continue
             }
 
+            isEmpty = isEmpty and entry.set <= NullPlace
             if place.stride == 0 and
                entry.stride == 0 and
                entry.offset <= place.offset and
@@ -227,7 +229,8 @@ impl BorrowState
             }
         }
 
-        if not isTold or isOwned
+        // What an owned field leads to keeps its name when another block takes its place, unless the field was emptied.
+        if not isTold or isOwned and not isEmpty
         {
             result = table.join(result, table.found(place, isOwned))
         }
@@ -426,14 +429,60 @@ impl BorrowState
         return true
     }
 
+    // Cuts the null places where the entries of another state start or end, so that both tell the same bytes apart.
+    private mtd splitNulls(table: *BorrowTable, other: *const BorrowState)
+    {
+        var index = 0_u64
+        while index < .entries.count
+        {
+            let entry = .entries[index]
+            index += 1
+            if entry.set != NullPlace or entry.isRange or entry.stride != 0 or entry.size <= 8
+            {
+                continue
+            }
+
+            // The first of the limits that are inside of it.
+            let end = entry.offset + entry.size
+            var cut = end
+            for i in other.find(entry.region, 0) until other.entries.count
+            {
+                let known = ref other.entries[i]
+                if known.region != entry.region or known.offset >= cut
+                {
+                    break
+                }
+
+                if known.stride == 0
+                {
+                    let last = known.offset + #wrap known.size
+                    cut = known.offset > entry.offset ? known.offset : last > entry.offset and last < cut ? last : cut
+                }
+            }
+
+            if cut != end
+            {
+                var tail = entry
+                .entries[index - 1].size = cut - entry.offset
+                tail.offset = cut
+                tail.size   = end - cut
+                tail.goal   = table.moved(entry.goal, cut - entry.offset)
+                .entries.insertAt(index, tail)
+            }
+        }
+    }
+
     // Keeps what the memory can be on this path or on another one. Returns whether that says more than before.
-    mtd meet(table: *BorrowTable, other: *const BorrowState, scratch: *Array!{BorrowEntry})->bool
+    mtd meet(table: *BorrowTable, other: *BorrowState, scratch: *Array!{BorrowEntry})->bool
     {
         // Many paths change nothing.
         if .isSame(other)
         {
             return false
         }
+
+        .splitNulls(table, other)
+        other.splitNulls(table, me)
 
         scratch.clear()
         var isMore = false

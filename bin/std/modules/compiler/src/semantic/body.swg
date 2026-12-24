@@ -3,7 +3,7 @@
 
 using Core
 
-// Remembers a name that the code of a function does not use.
+// Remembers a name that the code of a function declares for nothing.
 struct UnusedName
 {
     id:    DiagnosticId     // What it is
@@ -144,7 +144,7 @@ struct Body
     isFunction:     bool                         // It is the code of a function, not an expression
     hadErrors:      u32                          // Number of errors before the function
     frameSize:      u64                          // Bytes of the variables declared until now, as `#offsetof` counts them
-    unused:         Array!{UnusedName}           // Names it declares and does not use
+    unused:         Array!{UnusedName}           // Names it declares for nothing
     early:          Array!{EarlyUse}             // Uses of variables that can still have no value
     contracts:      Array!{NullContract}         // Variables it declares `maybe` with a value
     returnsAny:     bool                         // A `return` gives a value that could be null

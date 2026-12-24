@@ -553,14 +553,39 @@ private func lowerIf(body: *Body, node: NodeId)
 {
     let tree      = body.tree()
     let condition = tree.child(node, Slot.IfStmt.Condition)
-    let yes       = body.builder.addBlock()
-    let no        = body.builder.addBlock()
+    if tree.kindOf(condition) == .BoolLiteral and body.program.tokenText(body.unit, tree.node(condition).token) == "false"
+    {
+        lowerHidden(body, tree.child(node, Slot.IfStmt.Then))
+        lowerStatement(body, tree.child(node, Slot.IfStmt.Else))
+        return
+    }
+
+    let yes = body.builder.addBlock()
+    let no  = body.builder.addBlock()
     body.keepsParts = true
     discard lowerCondition(body, condition, yes, no)
     let facts = saveFacts(body)
     body.builder.begin(yes)
     applyFacts(body, condition, true)
     lowerBranches(body, tree.child(node, Slot.IfStmt.Then), tree.child(node, Slot.IfStmt.Else), no, ref facts, condition)
+}
+
+// Lowers what `if false` never runs. The analysis of the views looks at this code like any other.
+private func lowerHidden(body: *Body, node: NodeId)
+{
+    let builder = ref body.builder
+    let hidden  = builder.addBlock()
+    let after   = builder.addBlock()
+    let facts   = saveFacts(body)
+    let known   = builder.firstHidden
+    builder.branch(builder.constant(.I8, 0), hidden, after)
+    builder.begin(hidden)
+    builder.firstHidden = after + 1
+    lowerStatement(body, node)
+    builder.jump(after)
+    builder.firstHidden = known
+    restoreFacts(body, ref facts)
+    builder.begin(after)
 }
 
 // Lowers both branches of an `if`, the first one being already open.

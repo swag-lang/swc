@@ -39,7 +39,7 @@ func lowerImported(program: *Program, index: u32)
     program.function(index).bodyState = .Done
 }
 
-// Lists the functions and the variables that other programs can share, once the whole program is written.
+// Lists the functions, the variables and the modules that other programs can share, once the whole program is written.
 func describeLinks(program: *Program, result: *LoweredProgram)
 {
     var known: HashTable!{String, u32}
@@ -86,6 +86,14 @@ func describeLinks(program: *Program, result: *LoweredProgram)
             offset: symbol.value.bits,
             size: program.types.sizeOf(symbol.type),
             module: unit.module})
+    }
+
+    // No variable has such a name.
+    known.clear()
+    for ref module in program.modules
+    {
+        let name = Format.toString("module %", module.space)
+        result.moduleKeys.add(module.space.count ? Hash.xxHash64(cast([..] const u8, numbered(ref known, name).toString())) : 0)
     }
 }
 

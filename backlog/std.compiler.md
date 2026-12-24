@@ -812,16 +812,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   programs on Windows.
 - Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
 
-### std.compiler.100 — Start a module once when a program and its library both hold it
-
-- Evidence: `consumer` imports `provider` through its interface, and both import `base` from its sources. The `#init` and
-  the `#drop` functions of `base` run twice, once in each file, on the same variables. The variables themselves end once,
-  in the file that owns them.
-- Next: let the program tell its libraries which modules it starts, as `Swag.__linkVariables` does for the variables. A
-  library then starts and ends only the modules that no file before it holds.
-- Done when: a test in `driver.ends.linux.swg` counts one `#init` and one `#drop` of the third module, for a shared and a
-  static library.
-
 ### std.compiler.101 — Remove what a stopped build leaves beside the kept imports
 
 - Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the

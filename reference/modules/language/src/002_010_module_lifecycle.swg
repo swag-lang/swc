@@ -19,7 +19,8 @@ appropriate phase.
 
 A module may contain several '#init' hooks. They run in source-location order
 (path, then declaration position). Dependency modules initialize before modules
-that import them.
+that import them. A module that a program and its libraries all hold runs its hooks
+once: the '#init' and '#premain' ones before all that use it, and the '#drop' ones after.
 */
 
 var ModuleLifecycleInitialized = false

@@ -99,11 +99,11 @@ enum EntryKind: u8
 // Refers to a function that runs without being called by name.
 struct LoweredEntry
 {
-    public kind:     EntryKind       // When it runs
-    public function: u32             // Index in [[Compiler.IrModule.functions]]
-    public position: u32             // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
-    public module:   u32             // For what ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
-    public tag:      string = ""     // Tag of a test, in the text of its source, or nothing
+    public kind:     EntryKind            // When it runs
+    public function: u32                  // Index in [[Compiler.IrModule.functions]]
+    public position: u32                  // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
+    public module:   u32    = NoValue     // For what starts or ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public tag:      string = ""          // Tag of a test, in the text of its source, or nothing
 }
 
 // Refers to the function that ends the variables of a module.
@@ -155,9 +155,10 @@ struct LoweredProgram
     public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
 
     // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
-    public functions: Array!{LinkedFunction}
-    public variables: Array!{LinkedVariable}
-    public ends:      Array!{LinkedEnd}
+    public functions:  Array!{LinkedFunction}
+    public variables:  Array!{LinkedVariable}
+    public ends:       Array!{LinkedEnd}
+    public moduleKeys: Array!{u64}     // Number that stands for each module of [[Compiler.LoweringOptions.modules]] in every program, or zero
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
@@ -902,7 +903,7 @@ internal impl Lowering
             case .Init:
                 let first = program.functions[starts[started]]
                 started += 1
-                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target})
+                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target, module: program.units[first.unit].module})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
                  .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
@@ -921,7 +922,7 @@ internal impl Lowering
         for i in Semantic.startOrder(program, .PreMain)
         {
             let info = ref program.functions[i]
-            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target})
+            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target, module: program.units[info.unit].module})
         }
 
         // What starts first ends last.

@@ -296,6 +296,14 @@ it, so discuss the contract before the code.
   no slot and no table.
 - The program calls `name#start` of each library when its runtime is ready, in the order of the imports, then its own
   `#init`. It calls `name#stop` in the other order at the end.
+- A module that several files hold starts once and ends once, for all of them. Its mark is a variable that they share by
+  the name of the module. The first file that starts, which is a library, sets the marks that are not set yet and starts
+  these modules, so a module is ready before all that use it. The program starts the ones that remain. The file that
+  owns the mark runs the `#drop` functions: the program when it holds the module, or else the first library, since both
+  end after those that come later. No program knows this at build time, so each file has the code of both cases.
+- This only holds for the files that start together. A library that a program loads itself has its own copy of each
+  module that it holds, with its own variables: it starts them when it is loaded and ends them when it is closed, even
+  before the program ends.
 - A shared library without an interface is one that a program loads itself, with `dlopen` or `LoadLibrary`. It starts
   while the system loads it, before the program can give it anything, so there is no `name#start` to call. The program
   lends the function that finds the context of a thread instead: it calls `Swag.__lendContext` before each call that

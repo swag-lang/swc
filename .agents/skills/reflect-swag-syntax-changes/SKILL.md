@@ -27,6 +27,16 @@ The reference lives in `reference/modules/language/src/` and is COMPILED AND TES
   plus [../validate-swag-changes/SKILL.md](../validate-swag-changes/SKILL.md) for validation
   (`python tools/tool.py reference dm test` must stay green).
 
+## Update The Lexer Of The Editor
+
+`std/modules/gui/src/controls/richedit/lexerswag.swg` lists each keyword, `#` modifier and intrinsic with its style.
+Add or remove the spelling there. The test `richedit.swg` of `gui` reads the tables of the compiler and fails for a word
+that has no style:
+
+```
+python tools/tool.py std test gui -bc release --test-file richedit.swg
+```
+
 ## Finish Cleanly
 
 A syntax change is done only when the compiler accepts the new form, `python tools/tool.py reference dm test`

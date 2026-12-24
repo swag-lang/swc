@@ -150,13 +150,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
   and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
   `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
-- Evidence: the end of a value that a function made is refused under `never writes`, since `opDrop` writes its receiver and cannot
-  promise it. So `var text = String.from(name)` needs to be returned. The rule should be that `opDrop` can write its receiver.
+- Evidence: an `opDrop` can write its receiver and still promise `never writes`. A caller then ends its own values, and not the ones that
+  others see. `String.opDrop` can promise it. `Own.opDrop` and `Array.opDrop` cannot, since the end of `T` can write anything.
+- Question: `never writes` on a function with `drops T` could mean "besides what the end of `T` does", and each caller would add what the end
+  of its `T` does. A function that never writes could then have a local `Array!{u32}`.
+- Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no
+  clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
+  promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven
+  comes only from a call before it, and the clause answers three quarters of them. The others are indexes that come from memory or from another function.
 - Evidence: a strict caller needs `never writes` on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Next: the end of a value under `never writes`, the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
+- Next: the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

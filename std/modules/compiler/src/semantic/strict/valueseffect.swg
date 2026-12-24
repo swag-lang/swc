@@ -145,7 +145,7 @@ private impl EffectReader
         {
             let index = cast(u32, i)
             let bit   = 1_u64 << index
-            if index == 0 and program.module.functions[target].hasNewResult or i + 1 == inst.imm and program.functions[function].isFallible
+            if index == 0 and (program.module.functions[target].hasNewResult or endsReceiver(program, target)) or i + 1 == inst.imm and program.functions[function].isFallible
             {
                 result.given |= bit
             }
@@ -379,7 +379,7 @@ private impl EffectReader
     {
         // The trap that follows says that the program stops, and these guards are not in a program that is all strict.
         let program = unwrap .program
-        if isPanic(program.module.functions[target].name.toString()) or isBorrowGuard(program.module.functions[target].name.toString())
+        if isAdded(program.module.functions[target].name.toString()) or isBorrowGuard(program.module.functions[target].name.toString())
         {
             return .Zero
         }
@@ -512,9 +512,19 @@ private func isCondition(marks: *const KeptMarks, at: u32)->bool
     return false
 }
 
-private func isPanic(name: string)->bool
+// Returns whether the compiler adds the calls of a function of the runtime around what the source does: it stops the program after a
+// test that fails, or it frees the texts that the value of a `fail` made.
+//
+// Which ones it adds depends on the other sources: a program that catches its panics has a message for each kind of test.
+private func isAdded(name: string)->bool
 {
-    return name == "Swag.__failWith" or name == "Swag.__panic"
+    for added in ["Swag.__failWith", "Swag.__panic", "Swag.__indexPanic", "Swag.__sliceBoundsPanic", "Swag.__loopCountPanic",
+                 "Swag.__stopWithError", "Swag.__messagePlace", "Swag.__messageBlock", "Swag.__closeMessages"] where name == added
+    {
+        return true
+    }
+
+    return false
 }
 
 // Returns whether a function of the runtime looks for a borrowed value, which strict code proves.

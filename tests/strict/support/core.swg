@@ -268,6 +268,7 @@ impl String
 
     mtd opDrop()
         where ends .buffer
+        where never writes
     {
         if .buffer
         {

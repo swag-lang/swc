@@ -457,9 +457,10 @@ can share its check.
 | Tests that stay in `release` | 3% on the median of `bench`, and 10% on the worst one, or the program can prove them |
 | Any rule | A cost nearly proportional to the size of the function |
 
-These are goals and not results: nothing was measured. The [first step](migration.md#step-0-measure-before-building)
-of the migration measures them on a prototype, and the design changes if they do not hold. A rule that cannot be
-checked in this budget becomes a statement that the program writes.
+These are goals. A [prototype](measures.md) of the memory checker takes 11 to 25% of the instructions of today's
+analyses, which leaves room for the others. The tests of indices and integers cost 17% on the median and 75% on the worst
+program, far over the limit, until the compiler proves most of them (std.compiler.050). A rule that cannot be checked in
+this budget becomes a statement that the program writes.
 
 ## For the agent that writes the code
 
@@ -527,13 +528,18 @@ are not known.
 1. **Clauses after `where`**, as here, or attributes. `where` reads better and needs work in the parser, the formatter
    and the documentation. The rest of the proposal uses attributes that exist or follow their form.
 2. **Tests in `release`.** The guarantee needs them. `release` can keep them for strict modules, or `release-safe` can
-   become the configuration that has the guarantee. The proposal keeps them in `release`, once their cost is measured.
+   become the configuration that has the guarantee. Their [cost](measures.md#3-tests-that-stay-in-release) is 17% on
+   the median, so the proposal is now `release-safe`, until std.compiler.050 brings it under the limit.
 3. **Classes, such as `ends any Wnd.items`.** They make aliases safe without exclusive references, and end more views
    than needed. A handler of a click then says `ends any Wnd`, and its callers go back to a `Handle`. The alternatives
    are to delay every release of a window to the end of the event, which `gui` could do alone, or exclusive access for
-   some types.
+   some types. `gui` already delays them, and with this rule
+   [102 of its functions](measures.md#4-classes-and-correct-functions-that-are-refused) need the clause and not 1,918:
+   this is now the proposal.
 4. **`Up` in a collection.** `Array!{Own!{Wnd}}` has to tell its elements who owns them. Either the collections of
    `core` call the compiler for this, or only a field of the runtime type `Children!{T}` can hold them.
 5. **Clauses on private functions.** The proposal asks for them everywhere, which is what makes each body independent.
-   Inferring them in a file would be shorter, and would bring back an order inside this file.
+   Inferring them in a file would be shorter, and would bring back an order inside this file. With
+   the clauses as written here, [32% of the functions](measures.md#1-functions-that-need-a-clause) need one, over the
+   limit of 20%. Inferring the private ones, with no clause for the locks of the imported modules, gives 21%.
 6. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.

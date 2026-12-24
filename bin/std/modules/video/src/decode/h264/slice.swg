@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns slice headers, reference lists, and prediction weights.
 //
 
@@ -13,6 +13,9 @@ using Core, Core.Errors
 const SliceTypeP = 0_u32
 const SliceTypeB = 1_u32
 const SliceTypeI = 2_u32
+
+// An SP slice, which decodes as a P slice whose prediction is quantized again.
+const SliceTypeSp = 3_u32
 
 private const ExtendedProfile = 88_u8
 
@@ -42,6 +45,7 @@ struct SliceHeader
     alphaOffset:    s32
     betaOffset:     s32
     groupCycle:     u32     // How far the first slice group has grown.
+    switching:      SwitchingSlice
 }
 
 // The residual of a slice that codes it apart from its prediction, section 7.3.2.9. The slice reads
@@ -123,7 +127,7 @@ struct Slice
     currentPoc: s32                    // Order count of the picture before its own marking rebases it.
     target:     maybe *Frame           // The picture its macroblocks are reconstructed into.
     fieldScan:  bool                   // Its macroblocks belong to a field: field scans and contexts.
-    groupMap:   maybe [*] const u8     // The slice group of each macroblock, when there are several.
+    groupMap:   maybe [*] const u8     // The slice group of each macroblock, or of each pair in an adaptive frame, when there are several.
     partitions: SlicePartitions
     scanOrders: u64     // Where the orders of that scan start in `ResidualOrder`.
 
@@ -201,7 +205,19 @@ impl Slice
                 fail InvalidFormatError{"H.264 slice has a type its profile excludes"}
             }
 
-            fail UnsupportedFormatError{"video decoder does not support H.264 SP and SI slices"}
+            if .header.type != SliceTypeSp
+            {
+                fail UnsupportedFormatError{"video decoder does not support H.264 SI slices"}
+            }
+
+            // The profile has neither tool. The macroblocks of these slices rely on it.
+            if pps.cabac or pps.transform8x8
+            {
+                fail InvalidFormatError{"H.264 SP slice uses a picture set its profile excludes"}
+            }
+
+            .header.switching.isUsed = true
+            .header.type = SliceTypeP
         }
 
         if dec.current and dec.sps != sps
@@ -214,7 +230,7 @@ impl Slice
         .pps    = pps
 
         // The sequence set may have changed since the picture set was read.
-        if pps.groups.count > 1 and (pps.groups.mbCount != cast(u32, (sps.mbWidth * sps.mbHeight)) or not sps.frameMbsOnly)
+        if pps.groups.count > 1 and pps.groups.unitCount != sps.mapUnitCount()
         {
             fail InvalidFormatError{"H.264 slice groups do not fit the picture"}
         }
@@ -484,6 +500,16 @@ impl Slice
             fail InvalidFormatError{"H.264 slice declares an out-of-range QP"}
         }
 
+        if .header.switching.isUsed
+        {
+            .header.switching.isSecondary = .bits.bit() != 0
+            .header.switching.qs = pps.initQs + .bits.seBounded()
+            if .header.switching.qs < 0 or .header.switching.qs > 51
+            {
+                fail InvalidFormatError{"H.264 SP slice declares an out-of-range QS"}
+            }
+        }
+
         if pps.deblockControlPresent
         {
             .header.deblockIdc = .bits.ue()
@@ -508,7 +534,7 @@ impl Slice
 
         if pps.groups.evolves()
         {
-            .header.groupCycle = .bits.read(pps.groups.cycleBits(cast(u32, (sps.mbWidth * sps.mbHeight))))
+            .header.groupCycle = .bits.read(pps.groups.cycleBits())
         }
 
         if .bits.overran

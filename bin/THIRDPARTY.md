@@ -71,6 +71,13 @@ Some redistributions are documented closer to the files they cover:
 - Origin: <https://github.com/ebiggers/libdeflate>
 - Used by: the partial-block folding and Barrett reduction in Core CRC-32.
 
+## Brotli
+
+- Licence: MIT
+- Copyright: Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+- Origin: <https://github.com/google/brotli>
+- Used by: the static dictionary, `dictionary.bin`, and the word transforms of the Brotli decoder in Core.
+
 ## FastNoise
 
 - Licence: MIT

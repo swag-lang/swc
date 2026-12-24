@@ -380,8 +380,8 @@ func storageTrimmed()->StorageText
         let w = storageBodyLiteral(StorageSeed)
         Swag.require(x.value == 10 and y.value == 10 and z.value == 5 and w.value == 6)
     }
-    // The literal is built in the expansion's own result, then moves once into the slot.
-    expectStorageHooks(0, 1, 4)
+    // The literal of an expansion is built directly in the slot too.
+    expectStorageHooks(0, 0, 4)
 
     resetStorageHooks()
     scope

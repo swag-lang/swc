@@ -98,6 +98,26 @@ Its group has a local prediction tree, 31 stored colors, 128 delta entries
 and the Average4 predictor. FFmpeg and libjxl agree on the decoded raster.
 SHA-256 d9056186e1f821cc5fccf9ffe0c5894de09f35397d2d8b51d18d4d9b73362845.
 
+### JPEG files repacked as JPEG XL
+
+Synthetic JPEG files and the JPEG XL files that libjxl 0.13.0 made from them without loss, which
+libjxl turns back into the same bytes. The two gray files were assembled by a script to hold what
+a plain encoder does not write: padding bits that are not all ones, bytes between two segments and
+after the end, superfluous runs of zeros, and one end-of-block code for each block. The color ones
+were written by Pillow from a procedural picture. The ICC profile is the sRGB profile that Little
+CMS builds. The fixtures use this repository's license.
+
+| Fixture | Content | Bytes | SHA-256 |
+| --- | --- | ---: | --- |
+| `jpeg-baseline-gray.jpg` | Baseline 40×40, one restart interval of three blocks | 525 | `78fa8913648b59eeac4164eacc21d35cbc517f7d9c4d6c6088d8109b2da44a71` |
+| `jpeg-baseline-gray.jxl` | The same, repacked | 364 | `c877075ea5595e5b4f3b6cf8368f752d54847394b161f32a740bce3905b6264c` |
+| `jpeg-progressive-gray.jpg` | Progressive 16×16, runs of zeros and separate end-of-block codes | 190 | `8126c2d706b01b26ee010ed6f17b534b231418c3439b4d2aff0d37818e492858` |
+| `jpeg-progressive-gray.jxl` | The same, repacked | 335 | `a7e3194d53273fd4f6366f067c2b442e798da473102edb6cbaaa0061b6d76928` |
+| `jpeg-progressive-color.jpg` | Progressive 64×48 without subsampling | 884 | `492bf3079a84c23a8299e1c1c3bd877527bf02eb809dde9af240f4d7ead77e15` |
+| `jpeg-progressive-color.jxl` | The same, repacked | 786 | `e251763a9afd3b824be77de92503eaf1d4c0e0e2a86bfcbc058ecb186002cd75` |
+| `jpeg-metadata.jpg` | Baseline 17×9, 4:2:0, with EXIF, XMP, ICC and a comment | 1450 | `494ada210c54954ccd1bd23fb04813671dc5d27b308259a29dcc739fa814f88c` |
+| `jpeg-metadata.jxl` | The same, repacked | 1163 | `d8b53e52e32b009d50f0d9f32c4d121e6fdb41939810f451ba7f58d2d74292c7` |
+
 ### JPEG vertical-only chroma sampling
 
 `jpeg-440-odd.jpg` is a synthetic 37×29 RGB8 image encoded with libjpeg-turbo

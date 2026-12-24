@@ -302,6 +302,8 @@ internal struct BlockMatrices
 {
     rules:  Array!{MatrixRule}     // Empty when every matrix keeps its default.
     scales: [BlockMatrixCount] Array!{f32}
+    steps:  Array!{s32}     // Integer divisors of the 8x8 transform, when the frame stores them.
+    unit:   f32             // Scale of these divisors.
 }
 
 impl BlockMatrices
@@ -372,6 +374,15 @@ impl BlockMatrices
         }
 
         try image.read(input, shared, stream)
+        if kind == Block8x8
+        {
+            .unit = unit
+            for plane in ref image.planes
+            {
+                .steps.add(plane.samples.toSlice())
+            }
+        }
+
         let target = ref .scales[kind]
         for plane in ref image.planes
         {

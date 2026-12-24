@@ -19,7 +19,7 @@ func sequence(rig: *GoldenRig, scene: *Prism.Scene, settings: Prism.RenderSettin
         {
             var copy   = image
             let golden = Format.toString("cpu/temporal/%-%", name, frame)
-            goldenCheck(ref copy, golden == "cpu/temporal/upscale-30" ? windowsGoldenName(golden) : golden)
+            goldenCheck(ref copy, golden)
             result.add(#move copy)
         }
     }

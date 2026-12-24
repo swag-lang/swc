@@ -345,17 +345,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.096 — Place SVG patterns in the space of the element they paint
-
-- Evidence: `paintPattern` places tiles in the coordinates of the document. A `userSpaceOnUse`
-  pattern on an element under `translate` or `rotate`, or in a `use` with an offset, keeps the
-  phase and direction it has at the root. Chromium moves and turns the tiles with the element.
-- Evidence: `patternTransform`, `viewBox`, `href` inheritance and strokes painted with a pattern
-  are not read.
-- Next: keep the transform of the painted element with its shape, and sample the tile through it.
-- Done when: fixtures match Chromium for transformed elements, `use` offsets, `patternTransform`,
-  both unit systems, inherited patterns and pattern strokes.
-
 ### std.pixel.image.097 — SVG masks and filter graphs need an upright view
 
 - Evidence: `Svg.Drawing.paintSvgMaskScope` and `paintSvgFilterScope` rasterize their group on the

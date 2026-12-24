@@ -199,26 +199,26 @@ Such a closure is a 'Swag.MovedFunc!{F}', where 'F' is the type that it would ha
 '#move'. It is called like any closure and cannot be copied: hand it over with '#move'. A
 'parallel for' cannot take a value this way, because several tasks run its body.
 */
+struct Owner
+{
+    count: maybe *s32
+    value: s32
+}
+
+impl Owner
+{
+    mtd opDrop()
+    {
+        if .count
+        {
+            deref .count += 1
+        }
+    }
+}
+
 #test
 {
     var count = 0
-
-    struct Owner
-    {
-        count: maybe *s32
-        value: s32
-    }
-
-    impl Owner
-    {
-        mtd opDrop()
-        {
-            if .count
-            {
-                deref .count += 1
-            }
-        }
-    }
 
     func run(work: #move Swag.MovedFunc!{func||()->s32})->s32 => work() + work()
 

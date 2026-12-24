@@ -3232,6 +3232,26 @@ impl ViewerWindow
             discard catch Commands.parse(ref options, arguments) { return true; }
             .searchResults.setContextRadius(options.radius)
 
+        case PaneCommands.SetKind:
+            var options: PaneKindOptions
+            discard catch Commands.parse(ref options, arguments) { return true; }
+            return .workspace?.setPaneForm(me, options.kind) orelse false
+
+        case PaneCommands.Add:
+            var options: PaneAddOptions
+            discard catch Commands.parse(ref options, arguments) { return true; }
+            return .workspace?.addPane(options.side, options.kind) orelse false
+
+        case PaneCommands.Follow:
+            var options: PaneFollowOptions
+            discard catch Commands.parse(ref options, arguments) { return true; }
+            return .workspace?.followPane(me, options.source) orelse false
+
+        case PaneCommands.Open:
+            var options: PaneOpenOptions
+            discard catch Commands.parse(ref options, arguments) { return true; }
+            return .workspace?.openPane(options.path, options.placement) orelse false
+
         case TabCommands.Select, TabCommands.Close, TabCommands.CloseOthers:
             var options: TabOptions
             discard catch Commands.parse(ref options, arguments) { return true; }

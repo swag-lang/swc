@@ -241,6 +241,7 @@ struct Explorer
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
     treeFiles:             TreeFilesChoice
+    treeFile:              String     // The file last chosen in the tree.
     placesActive:          bool
     mode:                  ExplorerMode          = .Medium     // The layout currently shown.
     modeChoice:            ExplorerMode          = .Auto       // The reader's choice for this location.
@@ -4104,6 +4105,7 @@ impl Explorer
     // in its folder and a reader opens it. A tree nothing follows opens it in its own pane.
     mtd openTreeFile(path: string)
     {
+        .treeFile = path
         let following = .window.workspace?.linkedFollowingExplorer(.window)
         following?.showFile(path)
         if not (.window.workspace?.openLinkedExplorerFile(.window, path) orelse false) and not following

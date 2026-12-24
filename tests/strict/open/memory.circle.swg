@@ -26,6 +26,26 @@ func throughAHandle(table: *HandleTable!{Wnd}, handle: Handle!{Wnd}, root: #move
     }
 }
 
+struct Folder
+{
+    files: Array!{Own!{Page}}
+}
+
+struct Page
+{
+    folder: Own!{Folder}
+    value:  u32
+}
+
+func throughTwoTypes(table: *HandleTable!{Folder}, handle: Handle!{Folder}, root: #move Own!{Page})
+    where ends any Folder.files.buffer
+{
+    if let inner = table.find(handle)
+    {
+        inner.files.add(#move root)     // swc-expected-error {{strict_err_possible_circle}}
+    }
+}
+
 // Right: a local that owns itself is not inside what it receives.
 func intoALocal(root: #move Own!{Wnd})->Wnd
 {

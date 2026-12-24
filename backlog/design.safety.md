@@ -93,6 +93,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Evidence: `src/semantic/strict/threads.swg` checks nothing yet, and the attributes `Level`, `LevelOrder`, `GuardedBy`, the lending
   capture `const name`, the scoped lock and `Children` lent to a task do not exist.
+- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
+  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
+- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
+  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
+- Question: the design does not say what a lock without a level is. Proposal: it is right alone, and refused with any other one.
+- Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   lending and its end at `join`, then the levels.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
@@ -102,6 +108,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Evidence: `src/semantic/strict/values.swg` checks nothing yet. `never` is read with the signature, and `where <condition>` on a value
   that is only known when the program runs is still refused.
+- Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
+  Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
+  or an integer that is not proven keeps its test, and is an error only where `never panics` is.
 - Next: std.compiler.050 first, since it proves the tests that stay. Then the effects, then the conditions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
@@ -112,7 +121,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/support` stands for `core`, which a suite cannot import.
 - Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the
   same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
-- Next: the threads, then the variants of the cases that the checkers judge. Then the generator, and the interpreter that watches
+- Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
+  only read with stand-ins for these names.
+- Next: the variants of the cases that the checkers judge. Then the generator, and the interpreter that watches
   who owns each byte.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

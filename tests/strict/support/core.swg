@@ -103,6 +103,33 @@ impl Array
         }
     }
 
+    #[Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+    {
+        if not .count
+        {
+            return
+        }
+
+        let buffer = cast([*] const T, unwrap .buffer)
+        for visitIdx in .count
+        {
+            let element = buffer + visitIdx
+            #static if ptr
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else if #typeof(#type T).kind == .Struct
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else
+            {
+                #inject(stmt, item = element[0], index = visitIdx)
+            }
+        }
+    }
+
     mtd clear()
         where ends .buffer
         where drops T

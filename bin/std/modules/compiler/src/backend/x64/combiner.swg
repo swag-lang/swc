@@ -14,6 +14,7 @@ using Core
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
 // - `~x & y` is one operation;
+// - `-x * y + z`, rounded once, is one operation too;
 // - `(x & y) ^ (x & z)` is `x & (y ^ z)`, and the same with `|`.
 //
 // What a tree is made of must have no other use, and be computed in its block.
@@ -58,6 +59,13 @@ impl Combiner
                     .at = i
                     .joinChoices(inst)
                     .count(inst)
+                    continue
+                }
+
+                if inst.form == .MulAdd and body.values[inst.dst].uses
+                {
+                    .at = i
+                    .negateProduct(inst)
                     continue
                 }
 
@@ -504,6 +512,36 @@ private impl Combiner
         inst.c    = NoValue
         inst.form = .LowHalf
         return true
+    }
+
+    // `-x * y + z` subtracts the product, and two opposites cancel out.
+    mtd negateProduct(inst: *Inst)
+    {
+        for isSecond in [false, true]
+        {
+            if isSecond and inst.flags & .MemB
+            {
+                break
+            }
+
+            let def = .innerDef(isSecond ? inst.c : inst.a)
+            if not def or def.op != .NegF or def.form != .None or def.flags != .Zero or not .isSame(def.a, .indexOf(def))
+            {
+                continue
+            }
+
+            if isSecond
+            {
+                inst.c = def.a
+            }
+            else
+            {
+                inst.a = def.a
+            }
+
+            inst.flags ^= .Invert
+            .erase(def)
+        }
     }
 
     mtd invertOperand(inst: *Inst)

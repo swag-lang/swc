@@ -410,3 +410,42 @@ const ManyTypes: [18] IrType = [
     Swag.require(checkModule(ref module))
     Swag.require(runOnce(ref module, 1, [0]).value == 123)
 }
+
+// A constant that goes on the stack has the bits that a register would give, whatever its type and its sign.
+#test
+{
+    const Types: [11] IrType = [.I64, .I64, .I64, .I64, .I64, .I64, .I8, .I16, .I32, .I64, .I64]
+    for given in [0_s64, 1, -1, -5, 0x7FFF_FFFF, 0x8000_0000, 0x1234_5678_9ABC]
+    {
+        var b     = IrBuilder{}
+        let mixed = b.begin("mixed", .I64, Types)
+        b.module.functions[mixed].isKept = true
+        var total = b.constant(.I64, 0)
+        for i in 6_u32 until 11
+        {
+            let value = Types[i] == .I64 ? i : b.emit(.ExtendU, .I64, .I64, i)
+            total = b.emit(.Add, .I64, .I64, b.emit(.Mul, .I64, .I64, total, b.constant(.I64, 31)), value)
+        }
+
+        b.ret(.I64, total)
+        let main = b.begin("main", .I64, [])
+        var args: Array!{IrValue}
+        for type in Types
+        {
+            args.add(b.constant(type, given))
+        }
+
+        b.ret(.I64, b.call(.Call, .I64, mixed, args.toSlice()))
+        var expected = 0_u64
+        for i in 6 until 11
+        {
+            let mask = i == 6 ? 0xFF_u64 : i == 7 ? 0xFFFF : i == 8 ? 0xFFFF_FFFF : Swag.U64.Max
+            expected = expected * #wrap 31 + #wrap (cast #bit(u64, given) & mask)
+        }
+
+        for v in VariantCount
+        {
+            Swag.require(compileVariant(ref b.module, v).call(main, 0, 0, 0, 0) == expected)
+        }
+    }
+}

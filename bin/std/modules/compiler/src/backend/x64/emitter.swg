@@ -2949,7 +2949,7 @@ private impl Emitter
     {
         let double  = inst.type == .F64
         let scratch = .abi.floatScratch
-        let opcode  = cast(u8, MulAddCode) + 1
+        let opcode  = cast(u8, MulAddCode) + (inst.flags & .Invert ? 5_u8 : 1)
         let dst     = .regOf(inst.dst)
         let factor  = (inst.flags & .MemB) ? memOperand(.addressOf(inst.c)) : .source(inst.c, scratch + 1)
         var a       = .source(inst.a, scratch + 1)
@@ -4863,6 +4863,16 @@ private impl Emitter
             }
             else
             {
+                if .body.values[value].remat and .body.definition(value).op == .Const
+                {
+                    let bits = .body.definition(value).imm & maskOf(type)
+                    if fits32(cast #bit(s64, bits))
+                    {
+                        .asm.storeImm(3, mem, cast(s32, bits))
+                        continue
+                    }
+                }
+
                 .loadExtended(R10, value, false)
                 .asm.store(3, mem, R10)
             }

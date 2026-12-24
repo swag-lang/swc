@@ -402,3 +402,62 @@ private func roundedProduct(b: *IrBuilder)->u32
         }
     }
 }
+
+// The opposite of a factor goes in the fused operation, which gives the same bits as with the opposite apart.
+#test
+{
+    const Some: [8] f64 = [0.0, -0.0, 1.0, -1.5, 0.1, 100.25, 1e-30, 1e30]
+
+    for type in [IrType.F32, IrType.F64]
+    {
+        var b:      IrBuilder
+        let result: IrType     = type == .F64 ? .I64 : .I32
+        let params: [3] IrType = [type, type, type]
+        const Orders: [4] [3] u32 = [[0, 1, 2], [2, 1, 0], [0, 0, 1], [0, 1, 0]]
+        for order in Orders
+        {
+            for signs in 4
+            {
+                for isLoaded in [false, true]
+                {
+                    discard b.begin("fused", result, params)
+                    var second = order[1]
+                    if isLoaded
+                    {
+                        let slot = b.emit(.SlotAddress, .I64, .I64, b.slot(8, 8))
+                        b.store(type, slot, second)
+                        second = b.load(type, slot)
+                    }
+
+                    let first = signs & 1 ? b.unary(.NegF, type, order[0]) : order[0]
+                    second = signs & 2 ? b.unary(.NegF, type, second) : second
+                    bitsOf(ref b, type, b.emit(.MulAddF, type, type, first, second, order[2]))
+                }
+            }
+        }
+
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref b.module, v)
+            for i in Some.count * Some.count * Some.count
+            {
+                let picked = [Some[i % 8], Some[i / 8 % 8], Some[i / 64]]
+                var args: [3] u64
+                for k in 3
+                {
+                    args[k] = type == .F64 ? cast #bit(u64, picked[k]) : cast #bit(u32, cast(f32, picked[k]))
+                }
+
+                let sign = type == .F64 ? 1_u64 << 63 : 1_u64 << 31
+                for at in cast(u32, Orders.count * 8)
+                {
+                    let order  = Orders[at / 8]
+                    let signs  = at / 2 % 4
+                    let first  = args[order[0]] ^ (signs & 1 ? sign : 0)
+                    let second = args[order[1]] ^ (signs & 2 ? sign : 0)
+                    Swag.require(isSame(type, variant.callFloat(at, args[0], args[1], args[2], 0), fused(type, first, second, args[order[2]])))
+                }
+            }
+        }
+    }
+}

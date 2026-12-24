@@ -31,6 +31,10 @@ struct MemoryFlow
     told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
     known:       RegionVisits     // The same regions
+    isActive:    Array!{bool}     // By block: something ends or moves in it
+    waiting:     Array!{u32}
+    isWaiting:   Array!{bool}
+    next:        Array!{u32}
     outlined:    MarkTable     // The same as `told`, for the words that a region has in its outline
 }
 
@@ -80,6 +84,11 @@ impl MemoryChecker
 
         let code = unwrap .code
         .startFlow()
+        if not .findActive()
+        {
+            return
+        }
+
         let blocks = code.blocks.count
         let width  = .flow.width
         .graph.steps += blocks * width
@@ -108,18 +117,17 @@ impl MemoryChecker
         }
 
         // A block goes again to the ones after it only when it has more to say.
-        var waiting: Array!{u32}
-        var isWaiting: Array!{bool}
-        reset(ref isWaiting, blocks, true)
+        .flow.waiting.clear()
+        reset(ref .flow.isWaiting, blocks, true)
         for b in reversed(blocks)
         {
-            waiting.add(cast(u32, b))
+            .flow.waiting.add(cast(u32, b))
         }
 
-        while not waiting.isEmpty() and not .graph.isOver()
+        while not .flow.waiting.isEmpty() and not .graph.isOver()
         {
-            let b = waiting.popBack()
-            isWaiting[b] = false
+            let b = .flow.waiting.popBack()
+            .flow.isWaiting[b] = false
             .graph.steps += width / 4
             let last = code.blocks[b].first + code.blocks[b].count - 1
             let next = successorsOf(ref code.code[last])
@@ -137,19 +145,26 @@ impl MemoryChecker
                     }
                 }
 
-                if isMore and not isWaiting[goal]
+                if isMore and not .flow.isWaiting[goal]
                 {
-                    isWaiting[goal] = true
-                    waiting.add(goal)
+                    .flow.isWaiting[goal] = true
+                    .flow.waiting.add(goal)
                 }
             }
         }
 
         for ref block, b in code.blocks
         {
+            var isActive = .flow.isActive[b]
             for k in width
             {
                 .flow.low[k] = .flow.entries[b * width + k]
+                isActive     = isActive or .flow.low[k] != 0
+            }
+
+            if not isActive
+            {
+                continue
             }
 
             for i in block.first until block.first + block.count
@@ -157,6 +172,62 @@ impl MemoryChecker
                 .follow(i, true)
             }
         }
+    }
+
+    // Finds the blocks where something ends or moves. Returns false when there is none: every read is then a good one.
+    private mtd findActive()->bool
+    {
+        let code = unwrap .code
+        var result: bool
+        .flow.isActive.clear()
+        for ref block in code.blocks
+        {
+            var isActive: bool
+            for k in .flow.eventStart[block.first] until .flow.eventStart[block.first + block.count]
+            {
+                let event = ref .events[.flow.eventOrder[k]]
+                isActive = isActive or event.kind == .Moves or .hasHolder(event)
+            }
+
+            for at in .moveAts
+            {
+                isActive = isActive or block.first <= at and at < block.first + block.count
+            }
+
+            .flow.isActive.add(isActive)
+            result = result or isActive
+        }
+
+        return result
+    }
+
+    // Returns whether an address leads to something that an event ends.
+    private mtd const hasHolder(event: *const MemoryEvent)->bool
+    {
+        for region in .endedBy(event)
+        {
+            for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
+            {
+                if .isEndedWith(event, .flow.holders[h])
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether an event ends what a holder of the region leads to. The address of a variable stays good.
+    private mtd const isEndedWith(event: *const MemoryEvent, holder: u32)->bool
+    {
+        if holder >= .flow.firstWord
+        {
+            return true
+        }
+
+        let base = .baseOf[holder]
+        return not .flow.isPlace[base] and (base != event.place.base or event.place.base == NoValue)
     }
 
     // Returns whether a branch never goes to its first block: an assignment compares two places that are not the same.
@@ -219,21 +290,20 @@ impl MemoryChecker
             flow.holderStart[i + 1] += flow.holderStart[i]
         }
 
-        var next: Array!{u32}
-        next = flow.holderStart
+        flow.next = flow.holderStart.toSlice()
         flow.holders.resize(flow.holderStart[.graph.regions.count])
         for v in values where .regionOf[v] != NoValue
         {
             let region = .regionOf[v]
-            flow.holders[next[region]] = cast(u32, v)
-            next[region] += 1
+            flow.holders[flow.next[region]] = cast(u32, v)
+            flow.next[region] += 1
         }
 
         for ref word, w in .graph.words where word.use != .Owned and word.use != .None
         {
             let region = .graph.find(word.target)
-            flow.holders[next[region]] = cast(u32, flow.firstWord + w)
-            next[region] += 1
+            flow.holders[flow.next[region]] = cast(u32, flow.firstWord + w)
+            flow.next[region] += 1
         }
 
         reset(ref flow.eventStart, code.code.count + 2, 0_u32)
@@ -247,12 +317,12 @@ impl MemoryChecker
             flow.eventStart[i + 1] += flow.eventStart[i]
         }
 
-        next = flow.eventStart
+        flow.next = flow.eventStart.toSlice()
         flow.eventOrder.resize(.events.count)
         for ref event, i in .events
         {
-            flow.eventOrder[next[event.at]] = cast(u32, i)
-            next[event.at] += 1
+            flow.eventOrder[flow.next[event.at]] = cast(u32, i)
+            flow.next[event.at] += 1
         }
 
         flow.isOuter.clear()
@@ -292,16 +362,10 @@ impl MemoryChecker
                 for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
                 {
                     let holder = .flow.holders[h]
-                    if holder < .flow.firstWord
+                    if .isEndedWith(event, holder)
                     {
-                        let base = .baseOf[holder]
-                        if .flow.isPlace[base] or base == event.place.base and event.place.base != NoValue
-                        {
-                            continue
-                        }
+                        .flow.set(holder)
                     }
-
-                    .flow.set(holder)
                 }
             }
         }
@@ -513,7 +577,7 @@ impl MemoryChecker
         var word       = .graph.regions[region].firstWord
         while word != NoValue
         {
-            let item = .graph.words[word]
+            let item = ref .graph.words[word]
             if meets(item.offset, item.size, first, size) and .flow.isSet(.flow.firstWord + word) and item.use != .Owned and item.use != .None
             {
                 if isOutlined ? .flow.isNewIn(region, .flow.firstWord + word) : .flow.isNew(.flow.firstWord + word)

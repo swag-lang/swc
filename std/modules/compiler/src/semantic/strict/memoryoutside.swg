@@ -86,8 +86,8 @@ impl MemoryChecker
             .leadingStart[i + 1] += .leadingStart[i]
         }
 
-        var next: Array!{u32}
-        next = .leadingStart
+        let next = ref .nextOf
+        next.opSet(.leadingStart.toSlice())
         .leading.resize(.leadingStart[count])
         for ref region, i in .graph.regions where region.up == i
         {

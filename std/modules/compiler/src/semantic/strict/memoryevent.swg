@@ -33,8 +33,8 @@ impl MemoryChecker
             .backStart[i + 1] += .backStart[i]
         }
 
-        var next: Array!{u32}
-        next = .backStart
+        let next = ref .nextOf
+        next.opSet(.backStart.toSlice())
         .backLinks.resize(.backStart[count])
         for ref region, i in .graph.regions where region.up == i
         {

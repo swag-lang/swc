@@ -4210,7 +4210,9 @@ pictures and samples from all of them. `generated-mxf-sound.mxf` has a tone of 4
 `ffmpeg-mxf-mpeg2.mxf`, without its pictures and every set that describes them. `generated-mxf-h264-fields.mxf` has the
 metadata of `ffmpeg-mxf-h264-field-slices.mxf`, and wraps each of the 100 fields of `fate-slice2-field-aurora4.h264` on
 its own as SMPTE ST 381-3 clause 7.3 describes, with an index table that counts them. FFmpeg decodes the same pictures
-from it and from the stream.
+from it and from the stream. The two `generated-mxf-wmv9` files hold the pictures of
+`generated-wmv9-groups.mkv` in the picture descriptor and the essence elements of SMPTE ST 2037, one by frame and
+one as a clip with an index table. FFmpeg 6.1.1 reads no such descriptor, so the digests are those of the Matroska file.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -4225,6 +4227,8 @@ from it and from the stream.
 | `generated-mxf-mpeg4.mxf` | 29,699 | `018ec2c23764e0dd14e8702e3fd606faa388eb6a30730dd1e77a5c0752a7e471` |
 | `generated-mxf-sound.mxf` | 50,516 | `1e582292e7ac036488a3733aec55c1a7561080ccb101d9d212ce3291c4e55304` |
 | `generated-mxf-vc1.mxf` | 15,443 | `a440efbd8d7acac238da67920aa1fcc4e4e6dcd924188fe965273c2d7180258d` |
+| `generated-mxf-wmv9-clip.mxf` | 8,127 | `1ecb5ba7355f20398a1b8c4a02be6ec569e4d38f73f2c1484308fdd6af319cb2` |
+| `generated-mxf-wmv9.mxf` | 14,237 | `ff2fc8c82a5402b6f460282c526aeff0281432d026d4e775e8507afb26ab7994` |
 
 License: same as this repository. FFmpeg decodes the MPEG-2 pictures of `fixtures/sha256`, which show the stated
 area alone for the D-10 file. The digests of the two other files are those of the decoders of this module.

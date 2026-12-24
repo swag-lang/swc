@@ -187,6 +187,44 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
     }
 }
 
+// VC-1 pictures of the main profile have no start codes. Their setup is in the metadata alone, and only the index table
+// tells where those of a clip are, counted from the key of the clip or, as some writers do, from its content.
+#test
+{
+    const Pictures  = "generated-wmv9-groups"
+    const FirstUnit = 8004_u64     // Where the first entry of the index table states its place.
+    const EntrySize = 11_u64
+    const HeadSize  = 25_u8     // Key and length of the clip.
+    var clip = expect File.readAllBytes(fixturePath("generated-mxf-wmv9-clip"))
+    for form in 3_u32
+    {
+        if form == 2
+        {
+            for unit in 12_u64
+            {
+                let at    = FirstUnit + unit * EntrySize
+                let place = Math.make16(clip[at], clip[at + 1]) - HeadSize
+                clip[at]     = cast(u8, place >> 8)
+                clip[at + 1] = cast(u8, place & 255)
+            }
+        }
+
+        var reader = form ? expect Reader.openMemory("clip.mxf", clip.toSlice()) : expect Reader.open(fixturePath("generated-mxf-wmv9"))
+        Swag.require(reader.width() == 80 and reader.height() == 64 and reader.frameCount() == 12)
+        for index in reader.frameCount()
+        {
+            Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0001)
+        }
+
+        videoRequirePictures(ref reader, Pictures)
+    }
+
+    // Without the table, nothing does.
+    var rejected: Swag.Error
+    discard catch Reader.openMemory("clip.mxf", clip.toSlice()[until FirstUnit - 200]) into rejected
+    Swag.require(rejected.value() is UnsupportedFormatError)
+}
+
 // Every field of these H.264 pictures is an edit unit of its own.
 #test
 {
@@ -238,7 +276,7 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
 // No damage makes the reader leave its buffers.
 #test
 {
-    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-h264-fields", "generated-mxf-mpeg4", "generated-mxf-vc1"]
+    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-h264-fields", "generated-mxf-mpeg4", "generated-mxf-vc1", "generated-mxf-wmv9", "generated-mxf-wmv9-clip"]
     {
         let bytes = expect File.readAllBytes(fixturePath(name))
         var random: Random.Generator!{Random.MersenneTwister64}

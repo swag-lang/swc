@@ -305,8 +305,14 @@ impl StreamIndex
             let isPlayable = not .track and found.unsupported.isEmpty()
             if isPlayable
             {
-                .coded.kind = found.kind
-                .rate       = track.rate.isValid() ? track.rate : try FrameRate.create(25, 1)
+                .coded.kind   = found.kind
+                .coded.isBare = found.isBare
+                if found.isBare and not wrapsUnits(track)
+                {
+                    try .packets.splitClip(source, track)
+                }
+
+                .rate = track.rate.isValid() ? track.rate : try FrameRate.create(25, 1)
                 try .coded.open(source, track, .rate, ref .stream, goesOn)
                 .track = track
             }
@@ -483,9 +489,10 @@ impl StreamIndex
             return false
         }
 
-        .coded.kind = window.coded.kind
-        .rate       = rate
-        .track      = .packets.tracks[0]
+        .coded.kind   = window.coded.kind
+        .coded.isBare = window.coded.isBare
+        .rate         = rate
+        .track        = .packets.tracks[0]
         try .coded.open(source, .packets.tracks[0], rate, ref .stream, goesOn: not .reachesEnd)
         .pictures.origin = window.pictures.origin
         return true

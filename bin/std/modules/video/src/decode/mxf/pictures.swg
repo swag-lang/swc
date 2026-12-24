@@ -1,6 +1,6 @@
 //! Format: Coded pictures inside the essence of a Material Exchange Format (MXF) file.
-//! Supported: MPEG-1, MPEG-2 (SMPTE ST 381-1), H.264 byte streams (SMPTE ST 381-3), VC-3 (SMPTE ST 2019-4), ProRes (SMPTE RDD 44) and advanced profile VC-1 (SMPTE ST 2037) pictures, wrapped by frame, by field or by clip, and MPEG-4 Part 2 pictures wrapped in any way.
-//! Not supported: DV, HDCAM, uncompressed, JPEG 2000 and other pictures, the other profiles of VC-1, and H.264 that keeps its parameter sets out of the stream.
+//! Supported: MPEG-1, MPEG-2 (SMPTE ST 381-1), H.264 byte streams (SMPTE ST 381-3), VC-3 (SMPTE ST 2019-4), ProRes (SMPTE RDD 44) and VC-1 (SMPTE ST 2037) pictures, wrapped by frame, by field or by clip, and MPEG-4 Part 2 pictures wrapped in any way.
+//! Not supported: DV, HDCAM, uncompressed, JPEG 2000 and other pictures, simple and main profile VC-1 pictures of a clip without an index table, and H.264 that keeps its parameter sets out of the stream.
 //! Role: This file finds the coded pictures of a track and gives each one its edit unit.
 //
 #global namespace Mxf
@@ -30,12 +30,14 @@ private struct FoundPicture
 struct TrackPictures
 {
     kind:   PictureKind
+    isBare: bool           // The pictures have no start codes: every element holds one, as with VC-1 below the advanced profile.
     layout: MpegPs.StreamLayout     // Where the bytes of a stream with start codes lie in the file.
     coded:  ByteSource     // That stream, on its own.
 }
 
-// Tells which codec the pictures of `track` use, or gives its name when it has no decoder here.
-func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: PictureKind, unsupported: String } fail
+// Tells which codec the pictures of `track` use, or gives its name when it has no decoder here. `isBare` is that of
+// [[TrackPictures]].
+func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: PictureKind, unsupported: String, isBare: bool } fail
 {
     const HeadSize = 64_u64
     let first = track.elements[0]
@@ -44,19 +46,37 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
     let bytes = (try source.peek(count))[until count]
     if Dnxhd.startsUnit(bytes)
     {
-        return {.Dnxhd, {}}
+        return {.Dnxhd, {}, false}
     }
 
     if bytes.count >= 8 and Utf8.startsWith(bytes[4 to], "icpf")
     {
-        return {.ProRes, {}}
+        return {.ProRes, {}, false}
     }
 
     // A sequence header comes before the first picture, and the other profiles have no start codes.
     if track.containerByte(13) == Vc1Mapping and bytes.count >= 4
     {
         let isAdvanced = bytes[0] == 0 and bytes[1] == 0 and bytes[2] == 1 and bytes[3] == Vc1.CodeSequence
-        return {.Vc1, String.from(isAdvanced ? "" : "VC-1")}
+        if isAdvanced
+        {
+            return {.Vc1, {}, false}
+        }
+
+        // The metadata of SMPTE ST 421 annex J starts with the profile, table 263.
+        const ProfileSimple = 0_u8
+        const ProfileMain   = 4_u8
+        let description = track.description
+        if description and not description.vc1Setup.isEmpty()
+        {
+            let profile = description.vc1Setup[Vc1DecoderSetupAt] >> 4
+            if profile == ProfileSimple or profile == ProfileMain
+            {
+                return {.Vc1, {}, true}
+            }
+        }
+
+        return {.Vc1, String.from("VC-1"), false}
     }
 
     // The label tells the codecs with start codes apart, SMPTE RP 224.
@@ -81,37 +101,37 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
             let code = bytes[at + 3]
             if code == Sequence
             {
-                return {.Mpeg2, {}}
+                return {.Mpeg2, {}, false}
             }
 
             // A sequence parameter set or a delimiter.
             if mapping == AvcMapping or (not (code & 0x80) and ((code & 0x1F) == 7 or (code & 0x1F) == 9))
             {
-                return {.Avc, {}}
+                return {.Avc, {}, false}
             }
         }
     }
 
     if isMpeg4
     {
-        return {.Mpeg4, {}}
+        return {.Mpeg4, {}, false}
     }
 
     // Some writers name the coding alone.
     if coding[8] == 4 and coding[9] == 1 and coding[10] == 2 and coding[11] == 1
     {
-        return {.Avc, String.from("uncompressed")}
+        return {.Avc, String.from("uncompressed"), false}
     }
 
     switch mapping
     {
-    case DvMapping:           return {.Avc, String.from("DV")}
-    case D11Mapping:          return {.Avc, String.from("HDCAM")}
-    case MpegMapping:         return {.Avc, String.from("MPEG")}
-    case UncompressedMapping: return {.Avc, String.from("uncompressed")}
-    case Jpeg2000Mapping:     return {.Avc, String.from("JPEG 2000")}
-    case AvcUnitMapping:      return {.Avc, String.from("H.264 without start codes")}
-    default:                  return {.Avc, Format.toString("unknown (%)", mapping)}
+    case DvMapping:           return {.Avc, String.from("DV"), false}
+    case D11Mapping:          return {.Avc, String.from("HDCAM"), false}
+    case MpegMapping:         return {.Avc, String.from("MPEG"), false}
+    case UncompressedMapping: return {.Avc, String.from("uncompressed"), false}
+    case Jpeg2000Mapping:     return {.Avc, String.from("JPEG 2000"), false}
+    case AvcUnitMapping:      return {.Avc, String.from("H.264 without start codes"), false}
+    default:                  return {.Avc, Format.toString("unknown (%)", mapping), false}
     }
 }
 
@@ -179,8 +199,16 @@ impl TrackPictures
             try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         case .Vc1:
-            var parser: MpegTs.Vc1Parser
-            try .openStream(source, track, rate, ref parser, stream, goesOn)
+            if .isBare
+            {
+                try .openBarePictures(source, track, rate, stream, goesOn)
+            }
+            else
+            {
+                var parser: MpegTs.Vc1Parser
+                try .openStream(source, track, rate, ref parser, stream, goesOn)
+            }
+
             try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         case .Mpeg4:
@@ -255,6 +283,74 @@ impl TrackPictures
         var setup: Array!{u8}
         try Mp4.readFrameSetup(source, frames.toSlice(), .kind == .ProRes ? ProRes.MaxSetupSize : Dnxhd.MaxSetupSize, ref setup)
         try stream.pictures.video.open(.kind, setup.toSlice(), frames.toSlice(), [])
+    }
+
+    // Opens the pictures of the simple and main profiles of VC-1. A bidirectional one is stored after the later of its
+    // two references, and shown before it.
+    private mtd openBarePictures(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, stream: *TimedStream, goesOn: bool) fail
+    {
+        let description = unwrap track.description
+        let setup       = description.vc1Setup.toSlice()[Vc1DecoderSetupAt to]
+        let width       = cast(s32, Math.min(description.storedWidth, cast(u32, Swag.S32.Max)))
+        let height      = cast(s32, Math.min(description.storedHeight, cast(u32, Swag.S32.Max)))
+        var decoder: Vc1.PictureDecoder
+        decoder.containerWidth  = width
+        decoder.containerHeight = height
+        try decoder.configure(setup)
+
+        var samples:     Array!{SampleEntry}
+        var isReference: Array!{bool}
+        for element in track.elements where element.size
+        {
+            try source.seek(element.offset)
+            let count   = Math.min(element.size, Vc1.MaxSetupSize)
+            let summary = catch Vc1.summarize(ref decoder.sequence, (try source.peek(count))[until count]) orelse {isReference: true}
+            if samples.isEmpty() and not summary.isSync
+            {
+                continue
+            }
+
+            samples.add({offset: element.offset, size: element.size, presentationTime: cast(s64, element.unit), isSync: summary.isSync})
+            isReference.add(summary.isReference)
+        }
+
+        Vc1.reorderTimes(ref samples, isReference.toSlice())
+        if goesOn
+        {
+            try keepWholeGroups(ref samples)
+        }
+
+        // Those that predict from a picture in front of the first one are left out.
+        var references = 0_u32
+        var kept       = 0_u64
+        for sample, index in samples
+        {
+            references += isReference[index] ? 1 : 0
+            if isReference[index] or references >= 2
+            {
+                if kept != index
+                {
+                    samples[kept] = sample
+                }
+
+                kept += 1
+            }
+        }
+
+        samples.resize(kept)
+        if samples.isEmpty()
+        {
+            fail UnsupportedFormatError{"MXF picture track has no picture that decodes on its own"}
+        }
+
+        for ref sample in samples
+        {
+            let unit = sample.presentationTime - cast(s64, track.origin)
+            sample.presentationTime = unit < 0 ? NoDisplaySampleTime : unit * rate.denominator()
+            stream.places.add({sample.offset, sample.presentationTime})
+        }
+
+        try stream.pictures.video.open(.Vc1, setup, samples.toSlice(), [], width, height)
     }
 
     private mtd openStream(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, parser: MpegTs.IPictureParser, stream: *TimedStream, goesOn: bool) fail

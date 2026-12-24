@@ -485,3 +485,11 @@ acting on an entry that proposes a boundary change.
   `site/favicon.svg` from 471 to 984 bytes, so the committed files were kept.
 - Next: find whether `%` ever used the digits of the `f32`, then give it the shortest digits that read back as the same `f32`.
 - Done when: `20.992_f32` is written `20.992`, and the brand generator reproduces its two SVG files.
+
+### std.core.074 — Accept an empty range at the end of an array
+
+- Evidence: `values[first until first]` with `first == values.count` gives an empty slice for a slice, and panics for an
+  `Array`: `opSlice` checks `lower < .count` ("lower bound out of range"). Only the configurations with the tests see it, so
+  two functions of the compiler stopped in `devmode` and not in `release` until they went through `toSlice()`.
+- Next: accept `lower == .count` for an empty range in `Array.opSlice` and in `StaticArray.opSlice`, as slices do.
+- Done when: a test takes the empty range at the end of both, in `devmode`.

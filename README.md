@@ -102,14 +102,17 @@ The compiler, the standard library and every shipped application are written in 
 ## Get started
 
 Download the `swag` archive of your system, Windows or Linux on x86-64, from the
-[latest release](https://github.com/swag-lang/swc/releases/latest). It holds the compiler, the standard
-modules, the examples and the help pages. Extract it and add its folder to your `PATH`. The same page has
+[latest release](https://github.com/swag-lang/swc/releases/latest). It holds the compiler, the runtime,
+the standard modules and the examples. Extract it and add its folder to your `PATH`. The same page has
 Swag Scope, Swag Capture and Swag Vault, and lists the known limits of the release.
 
 On Linux, also set the `SWAG_PATH` variable to that folder: release 0.1.1200 needs it to find the standard
 modules when you start `swc` by its name. A program with a window needs X11 or XWayland and the packages
 `libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and
 Ubuntu).
+
+Release 0.1.1200 has a known defect that can make some `release` code wrong: compare a strange result with a
+`devmode` build, the default.
 
 Open a new terminal, then:
 

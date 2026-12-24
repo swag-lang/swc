@@ -86,7 +86,7 @@ impl StructFacts
             let kind  = types.kindOf(types.plainOf(first.type))
             if first.offset == 0 and (kind == .Struct or kind == .Record)
             {
-                let base = types.get(types.plainOf(first.type)).index
+                let base = types.structIndex(types.plainOf(first.type))
                 .nextHeir[i]     = .firstHeir[base]
                 .firstHeir[base] = cast(u32, i)
             }
@@ -410,7 +410,7 @@ impl MemoryTypes
         .waiting.add({type, not isContent})
         if isOpen and (types.kindOf(type) == .Struct or types.kindOf(type) == .Record)
         {
-            .addHeirs(types.get(type).index)
+            .addHeirs(types.structIndex(type))
         }
 
         while not .waiting.isEmpty()
@@ -494,7 +494,7 @@ impl MemoryTypes
         let kind = types.kindOf(types.plainOf(target))
         if kind == .Struct or kind == .Record
         {
-            .addHeirs(types.get(types.plainOf(target)).index)
+            .addHeirs(types.structIndex(types.plainOf(target)))
         }
 
         return false
@@ -635,6 +635,24 @@ impl MemoryTypes
         return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use}
     }
 
+    // Returns whether a type is an array of elements of another one, or an array of such arrays.
+    mtd const isArrayOf(type, element: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let goal  = types.plainOf(element)
+        var item  = types.plainOf(type)
+        while types.kindOf(item) == .Array
+        {
+            item = types.plainOf(types.get(item).element)
+            if item == goal
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
     mtd const addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
         where ends words
@@ -659,7 +677,7 @@ impl MemoryTypes
                 let field = ref types.fields[i]
                 let place = offset == AnyOffset ? AnyOffset : offset + field.offset
                 let kind  = types.kindOf(types.plainOf(field.type))
-                if kind == .Struct or kind == .Record or kind == .Array
+                if kind == .Struct or kind == .Record or kind == .Array or kind == .Closure and .facts!.useOf(i) != .None
                 {
                     .addWords(field.type, place, words)
                 }
@@ -670,7 +688,11 @@ impl MemoryTypes
             }
 
         case .Closure:
-            words.add({offset, types.sizeOf(item), item, Native.Invalid, .View})
+            // What it captured has no type here: each address of it can be anywhere.
+            for i in types.sizeOf(item) / 8
+            {
+                words.add({offset == AnyOffset ? AnyOffset : offset + i * 8, 8, Native.Invalid, Native.Invalid, .View})
+            }
 
         default:
             let kind = types.storageKind(item)

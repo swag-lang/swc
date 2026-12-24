@@ -988,7 +988,7 @@ private func writesBelow(program: *const Program, type: TypeId, skip: u32, depth
         return writesBelow(program, record.element, skip, depth + 1)
 
     case .Struct, .Record:
-        let layout = ref program.types.structs[record.index]
+        let layout = ref program.types.structs[program.types.structIndex(program.types.plainOf(type))]
         for i in layout.fieldCount
         {
             if writesBelow(program, program.types.fields[layout.firstField + i].type, 0, depth + 1)
@@ -1024,7 +1024,7 @@ func canWrite(program: *const Program, type: TypeId, depth = 0_u32)->bool
         return canWrite(program, record.element, depth)
 
     case .Struct, .Record:
-        let layout = ref program.types.structs[record.index]
+        let layout = ref program.types.structs[program.types.structIndex(program.types.plainOf(type))]
         for i in layout.fieldCount
         {
             if depth >= MaxDepth or canWrite(program, program.types.fields[layout.firstField + i].type, depth + 1)

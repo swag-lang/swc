@@ -96,6 +96,7 @@ struct MemoryRoot
     hops:    u32               // Regions between this one and the root
     from:    u64               // Which part of it
     length:  u64
+    same:    u32 = NoValue     // Another part of the same region that the walk met
 }
 
 // Checks owners, views and what ends them. It reuses its memory from one function to the next.
@@ -158,11 +159,16 @@ struct MemoryChecker
     stamp:      u32
     queue:      Array!{u32}
     roots:      Array!{MemoryRoot}
+    rootOf:     HashTable!{u64, u32}     // Last part of each region in `roots`
     climbed:    Array!{MemoryRoot}
     shownWalk:  Array!{ShownStep}
     shownSeen:  HashSet!{u32}
+    insideSeen: HashSet!{u32}
+    shownTypes: HashTable!{TypeId, u32}     // First region of each type that the walk found
     keptParts:  HashTable!{TypeId, Array!{ShownPart}}     // By type: what the values that a call keeps can show
     outside:    Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
+    leadingStart: Array!{u32}
+    leading:      Array!{u32}
 
     flow:       MemoryFlow
 }

@@ -30,6 +30,7 @@ struct MemoryFlow
     high:        Array!{u64}
     told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
+    known:       HashSet!{u32}     // The same regions
 }
 
 impl MemoryFlow
@@ -582,7 +583,9 @@ impl MemoryChecker
     private mtd readReachable(at, start: u32, first, size: u64, name: NameId)
     {
         .readRegion(at, .graph.find(start), first, size, name, 0)
+        .flow.known.clear()
         .flow.seen.clear()
+        discard .flow.known.add(.graph.find(start))
         .flow.seen.add(.graph.find(start))
         var k = 0_u64
         while k < .flow.seen.count
@@ -594,11 +597,12 @@ impl MemoryChecker
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
                 word = item.next
-                if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size) or Slice.contains(.flow.seen.toSlice(), next)
+                if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size) or .flow.known.contains(next)
                 {
                     continue
                 }
 
+                discard .flow.known.add(next)
                 .flow.seen.add(next)
                 .readRegion(at, next, 0, WholeSize, name, 0)
             }

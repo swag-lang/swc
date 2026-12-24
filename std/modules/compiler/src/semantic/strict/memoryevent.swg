@@ -119,9 +119,9 @@ impl MemoryChecker
     // through one of the `allowed` places are left out. `base` is the value that led to the region.
     mtd climb(region: u32, first, size: u64, allowed: [..] const MemoryPlace, base = NoValue)
     {
-        const MaxSteps = 256
         .climbed.clear()
         .roots.clear()
+        .rootOf.clear()
         let start = MemoryRoot{region: .graph.find(region), first: first, size: size}
         for ref param, i in .paramPlace where base != NoValue and param.base == base and .writes[base] == 0
         {
@@ -134,9 +134,9 @@ impl MemoryChecker
             return
         }
 
-        .roots.add(start)
+        .addRoot(ref start)
         var at = 0_u64
-        while at < .roots.count and at < MaxSteps
+        while at < .roots.count
         {
             let step  = .roots[at]
             let item  = deref ref .graph.regions[step.region]
@@ -172,7 +172,7 @@ impl MemoryChecker
                 next.region = .graph.find(part.region)
                 next.first  = part.first
                 next.size   = part.size
-                next.hops = step.shown != NoValue ? step.hops + 1 : 0_u32
+                next.hops   = step.shown != NoValue ? step.hops + 1 : 0_u32
                 if part.kind == .Shown and next.shown == NoValue
                 {
                     next.shown  = step.region
@@ -180,21 +180,35 @@ impl MemoryChecker
                     next.length = step.size
                 }
 
-                var isKnown: bool
-                for ref known in .roots where known.region == next.region and known.first == next.first and known.size == next.size and (known.shown == NoValue) == (next.shown == NoValue)
-                {
-                    isKnown = true
-                    break
-                }
-
-                if not isKnown
-                {
-                    .roots.add(next)
-                }
-
+                .addRoot(ref next)
                 link = part.next
             }
         }
+    }
+
+    // Adds a part of a region to read, unless it was already met in the same way.
+    private mtd addRoot(root: *const MemoryRoot)
+    {
+        let isShown = root.shown != NoValue
+        let key     = cast(u64, root.region) << 1 | (isShown ? 1_u64 : 0)
+        let last    = .rootOf.tryFind(key)
+        let first   = last != null ? last.value : NoValue
+        var at      = first
+        while at != NoValue
+        {
+            let known = ref .roots[at]
+            if known.first == root.first and known.size == root.size
+            {
+                return
+            }
+
+            at = known.same
+        }
+
+        var added = deref root
+        added.same = first
+        .rootOf.add(key, cast(u32, .roots.count))
+        .roots.add(added)
     }
 
     // Adds a root of a region, unless one of the `allowed` places is in it and covers the step.
@@ -409,6 +423,8 @@ impl MemoryChecker
     {
         var steps: Array!{MemoryRoot}
         steps.add(MemoryRoot{region: region, first: first, size: size})
+        .shownSeen.clear()
+        discard .shownSeen.add(region)
         var isLoose: bool
         var at = 0_u64
         while at < steps.count
@@ -443,15 +459,9 @@ impl MemoryChecker
             {
                 let part = .graph.links[link]
                 let goal = .graph.find(part.region)
-                var isKnown: bool
-                for ref known in steps where known.region == goal
+                if part.kind == .Inside and not .shownSeen.contains(goal)
                 {
-                    isKnown = true
-                    break
-                }
-
-                if part.kind == .Inside and not isKnown
-                {
+                    discard .shownSeen.add(goal)
                     steps.add(MemoryRoot{region: goal, first: part.first, size: part.size})
                 }
 
@@ -467,6 +477,8 @@ impl MemoryChecker
     {
         var seen: Array!{u32}
         seen.add(start)
+        .insideSeen.clear()
+        discard .insideSeen.add(start)
         var at = 0_u64
         while at < seen.count
         {
@@ -478,8 +490,9 @@ impl MemoryChecker
                 .push(region)
             }
 
-            for i in .backStart[region] until .backStart[region + 1] where not Slice.contains(seen.toSlice(), .backLinks[i].region)
+            for i in .backStart[region] until .backStart[region + 1] where not .insideSeen.contains(.backLinks[i].region)
             {
+                discard .insideSeen.add(.backLinks[i].region)
                 seen.add(.backLinks[i].region)
             }
         }

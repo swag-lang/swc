@@ -48,7 +48,7 @@ private func divideHigh(high, divisor: u64)->u64
 }
 
 // Finds a factor for dividends of `bits` bits, at most 32, whose product with any of them fits 64 bits.
-private func planShort(divisor: u64, bits: u32, plan: *DividePlan)->bool
+func planShort(divisor: u64, bits: u32, plan: *DividePlan)->bool
 {
     for shift in bits to Math.min(bits + 32, 63_u32)
     {

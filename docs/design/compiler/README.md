@@ -411,12 +411,15 @@ it, so discuss the contract before the code.
 - `makeModel` reads the public API of a module from its trees, with the trees of the modules it imports
   and of the runtime. `makeApiPage` writes the page of a model. A tool that needs the API and no page
   stops at the model.
-- The trees are enough: no body is checked, no code is generated, and an import is read from its sources
-  instead of the interface that a build publishes.
-- `ISemantics` answers what a tree cannot say: the type of an inferred variable, the declaration behind a
-  name, a condition. A host that has compiled the module gives one, and `Unknown` falls back to the tree.
-  Nothing implements it yet. `Model.unread` and `Model.inexact` count what was left without an answer;
-  both are zero for the modules of `bin/std`.
+- The trees are nearly always enough, and an import is read from its sources instead of the interface that a
+  build publishes. `Model.unread`, `Model.inexact` and `Model.unknown` count the conditions, the types and the
+  names of a signature that they leave without an answer. Of the modules of `bin/std`, only `prism` has one.
+- `ISemantics` answers these questions, and no other: what a tree says never changes with a compilation. The
+  `doc` command compiles a module only when its model has such a count, then makes the model again. This runs
+  the code that the module runs when it is compiled. An error is not reported and leaves the text of the source.
+- `Semantic.SourceFacts` receives the answers while the module is compiled: the function that each call chose, the
+  enum value behind a name after a dot, the outcome of each condition, and the type of each field. What two
+  instances of a generic declaration answer differently stays without an answer.
 - The page of a declaration has its complete name as its anchor. A link is written only to an anchor that
   exists.
 - Nothing in `src/doc` reads or writes a file. The `doc` command of the driver does.
@@ -479,8 +482,10 @@ the C++ generator has a defect:
   The link of `Core.Array!{T}` is on `Array`, and the runtime page links to its own namespaces.
 - `maybe` is written once when an alias already says it, and a type that another module cannot name has no
   link.
-- One link is missing: `settings.setQuality(.High)`, in the block that computes a constant of `prism`,
-  needs the type of a local variable.
+- In a code sample, a value after a dot, such as `.Multiply`, has no link: nothing tells its enum there. The C++
+  compiler links it to the only declaration with this name, which can be another one.
+- The value of an enum has its link after a comparison with a generic parameter, and in the arguments of an
+  attribute.
 
 The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
 imported modules where `swc` counts their published interfaces.

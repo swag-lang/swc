@@ -195,7 +195,7 @@ private impl Session
         }
 
         var program  = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
-        var set:      ModuleSet
+        var set: ModuleSet
         var imported = ImportedSources{.options, ref set}
         if not isReadOnly(.options.command) and (.options.importModules.count or .options.importFiles.count)
         {
@@ -303,7 +303,7 @@ private impl Session
         var done   = 0_u64
         if .options.command == .Doc
         {
-            done = DocumentationWriter{.options, .writer, ref set}.run()
+            done = DocumentationWriter{.options, .writer, ref set, ImportedSources{.options, ref set, isShared: true}}.run()
         }
         else
         {

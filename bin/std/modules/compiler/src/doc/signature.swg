@@ -20,7 +20,7 @@ struct DeclReader
 private struct SourceReference
 {
     offset: u32
-    name:   string = ""
+    name:   string = ""     // The declaration, or nothing when only a compilation knows it
 }
 
 impl DeclReader
@@ -129,8 +129,8 @@ impl DeclReader
 
     // Returns the text of a declaration without its modifiers of access, its comments and its body.
     //
-    // `references` locate the names whose declaration is known.
-    mtd const signatureOf(decl: *const Decl, references: *Array!{CodeReference})->String
+    // `references` locate the names whose declaration is known. `unknown` counts those that only a compilation knows.
+    mtd const signatureOf(decl: *const Decl, references: *Array!{CodeReference}, unknown: *u64)->String
     {
         let first = .firstToken(decl.root)
         let last  = .endOfSignature(decl)
@@ -175,8 +175,13 @@ impl DeclReader
             writer.add(cut(.text, start, .endOf(token)), true)
             if name < names.count and names[name].offset == start
             {
-                let length = .endOf(token) - start
-                references.add({cast(u32, writer.text.length) - length, length, names[name].name})
+                let length  = .endOf(token) - start
+                let isKnown = names[name].name.count != 0
+                deref unknown += isKnown ? 0 : 1
+                if isKnown
+                {
+                    references.add({cast(u32, writer.text.length) - length, length, names[name].name})
+                }
             }
 
             token += 1
@@ -332,7 +337,8 @@ impl DeclReader
     }
 
     // Finds the names of `node` whose declaration is known. `expected` is the type of the value it writes, or zero.
-    private mtd const collectReferences(names: *Array!{SourceReference}, decl: *const Decl, node: NodeId, expected: DeclId, body: NodeId)
+    // `isCalled` says that `node` is what a call calls.
+    private mtd const collectReferences(names: *Array!{SourceReference}, decl: *const Decl, node: NodeId, expected: DeclId, body: NodeId, isCalled = false)
     {
         if node == body
         {
@@ -352,7 +358,7 @@ impl DeclReader
         {
             let name       = Semantic.child(.tree, node, Slot.MemberAccessExpr.Name)
             let isInstance = .tree.kindOf(name) == .GenericArgListExpr
-            .addReference(names, node, isInstance ? .tree.slot(name, 0) : name, .resolve(decl.parent, node))
+            .addReference(names, node, isInstance ? .tree.slot(name, 0) : name, .resolve(decl.parent, node), isCalled)
             if isInstance
             {
                 for argument in Semantic.childList(.tree, name, Slot.GenericArgListExpr.Arguments)
@@ -367,13 +373,14 @@ impl DeclReader
         else if kind == .AutoMemberAccessExpr
         {
             let name = .tree.slot(node, 0)
-            .addReference(names, node, name, expected ? .table.findIn(expected, .table.textOf(.file, .tree.node(name).token)) : 0)
+            .addReference(names, node, name, expected ? .table.findIn(expected, .table.textOf(.file, .tree.node(name).token)) : 0, true)
             return
         }
         else
         {
             let written = .typeOf(node)
             type = written ? .elementOf(written, decl.parent) : keepsType(kind) ? expected : 0
+            type = type == 0 and kind == .RelationalExpr ? .enumOfOperands(decl, node) : type
         }
 
         if kind == .Attribute
@@ -386,7 +393,7 @@ impl DeclReader
         .tree.children(node, ref children)
         for child in children
         {
-            .collectReferences(names, decl, child, type, body)
+            .collectReferences(names, decl, child, type, body, kind == .CallExpr and child == .tree.slot(node, cast(u32, Slot.CallExpr.Callee)))
         }
     }
 
@@ -404,12 +411,55 @@ impl DeclReader
         .collectReferences(names, decl, callee, 0, body)
         for argument, i in Semantic.childList(.tree, node, Slot.CallExpr.Arguments)
         {
-            .collectReferences(names, decl, argument, .enumOfParameter(found, i), body)
+            .collectReferences(names, decl, argument, .enumOfParameter(found, i, argument), body)
         }
     }
 
-    // Returns the enum of a parameter of an attribute, or zero.
-    private mtd const enumOfParameter(attribute: DeclId, index: u64)->DeclId
+    // Returns the enum of the generic parameter that one of the operands names, as in `op == .Add`, or zero.
+    private mtd const enumOfOperands(decl: *const Decl, node: NodeId)->DeclId
+    {
+        for slot in [cast(u32, Slot.RelationalExpr.Left), cast(u32, Slot.RelationalExpr.Right)]
+        {
+            let operand = .tree.slot(node, slot)
+            if .tree.kindOf(operand) != .Identifier
+            {
+                continue
+            }
+
+            let name = .table.textOf(.file, .tree.node(operand).token)
+            var type = .enumOfGeneric(decl, name)
+            var scan = decl.parent
+            while type == 0 and scan
+            {
+                let owner = ref .table.decls[scan]
+                let other = DeclReader.of(.table, owner.file)
+                type = other.enumOfGeneric(owner, name)
+                scan = owner.parent
+            }
+
+            if type
+            {
+                return type
+            }
+        }
+
+        return 0
+    }
+
+    // Returns the enum of a generic parameter of a declaration, or zero.
+    private mtd const enumOfGeneric(decl: *const Decl, name: string)->DeclId
+    {
+        for param in genericsOf(.table, decl) where .tree.kindOf(param) == .GenericParamValue and .table.textOf(.file, .tree.node(param).token) == name
+        {
+            let type = Semantic.child(.tree, param, Slot.GenericParamValue.Type)
+            return type ? .elementOf(type, decl.parent) : 0
+        }
+
+        return 0
+    }
+
+    // Returns the enum of the parameter of an attribute that takes `argument`, or zero.
+    private mtd const enumOfParameter(attribute: DeclId, index: u64, argument: NodeId)->DeclId
     {
         let decl = ref .table.decls[attribute]
         if attribute == 0 or decl.kind != .Attribute
@@ -420,11 +470,53 @@ impl DeclReader
         let reader = DeclReader.of(.table, decl.file)
         let params = Semantic.child(reader.tree, decl.node, Slot.AttrDecl.Params)
         var last   = index
-        let type   = params ? reader.typeOfVariable(params, ref last) : 0_u32
+        var type   = 0_u32
+        if params and .tree.kindOf(argument) == .NamedArgument
+        {
+            type = reader.typeOfNamed(params, .table.textOf(.file, .tree.node(argument).token))
+        }
+        else if params
+        {
+            type = reader.typeOfVariable(params, ref last)
+        }
+
         return type ? reader.elementOf(type, decl.parent) : 0
     }
 
+    // Returns the type of the parameter called `name` that `node` declares, or zero.
+    private mtd const typeOfNamed(node: NodeId, name: string)->NodeId
+    {
+        let kind = .tree.kindOf(node)
+        if kind == .FunctionParamList or kind == .VarDeclList
+        {
+            let list = kind == .VarDeclList ? cast(u32, Slot.VarDeclList.Children) : cast(u32, Slot.FunctionParamList.Children)
+            for child in .tree.listOf(node, list)
+            {
+                let type = .typeOfNamed(child, name)
+                if type
+                {
+                    return type
+                }
+            }
+        }
+        else if kind == .SingleVarDecl
+        {
+            return .table.textOf(.file, .tree.slot(node, cast(u32, Slot.SingleVarDecl.Name))) == name ? .typeOf(node) : 0
+        }
+        else if kind == .MultiVarDecl
+        {
+            for token in Semantic.childList(.tree, node, Slot.MultiVarDecl.Names) where .table.textOf(.file, token) == name
+            {
+                return .typeOf(node)
+            }
+        }
+
+        return 0
+    }
+
     // Returns the type of the variable of rank `index` that `node` declares, or zero with what remains of the rank.
+    //
+    // A variadic parameter takes every rank from its own.
     private mtd const typeOfVariable(node: NodeId, index: *u64)->NodeId
     {
         let kind = .tree.kindOf(node)
@@ -444,7 +536,7 @@ impl DeclReader
         }
 
         let count = kind == .MultiVarDecl ? Semantic.childList(.tree, node, Slot.MultiVarDecl.Names).count : 1
-        if deref index < count
+        if deref index < count or .tree.kindOf(.typeOf(node)) == .TypedVariadicType
         {
             return .typeOf(node)
         }
@@ -472,7 +564,9 @@ impl DeclReader
     }
 
     // Adds the declaration that `node` stands for, whose name is written at `name`.
-    private mtd const addReference(names: *Array!{SourceReference}, node, name: NodeId, found: DeclId)
+    //
+    // `needsType` says that it is a member of something whose type the tree does not tell.
+    private mtd const addReference(names: *Array!{SourceReference}, node, name: NodeId, found: DeclId, needsType = false)
     {
         // `Swag` has its own color, and what follows it has the link.
         let isRuntime = found and .table.decls[found].parent == 0 and .table.nameOf(found) == "Swag"
@@ -482,24 +576,26 @@ impl DeclReader
         }
 
         let offset = .startOf(.tree.node(name).token)
-        if .table.semantics and .table.files[.file].module == 0
+        if found
         {
-            var known  = ""
-            let answer = .table.semantics.findName(.file, node, ref known)
-            if answer != .Unknown
+            if isShown(.table, found)
             {
-                if answer == .Yes
-                {
-                    names.add({offset, known})
-                }
-
-                return
+                names.add({offset, .table.nameOf(found)})
             }
+
+            return
         }
 
-        if found and isShown(.table, found)
+        var known:  string = ""
+        var answer: Answer
+        if .table.semantics and .table.files[.file].module == 0
         {
-            names.add({offset, .table.nameOf(found)})
+            answer = .table.semantics.findName(.file, node, ref known)
+        }
+
+        if answer == .Yes or answer == .Unknown and needsType
+        {
+            names.add({offset, known})
         }
     }
 
@@ -511,10 +607,10 @@ impl DeclReader
         {
             switch .tree.kindOf(node)
             {
-            case .ArrayType:                             node = Semantic.child(.tree, node, Slot.ArrayType.Element)
-            case .SliceType, .QualifiedType, .NamedType: node = .tree.slot(node, 0)
-            case .Identifier, .MemberAccessExpr:         return .table.scopeOf(.table.resolve(.file, place, node))
-            default:                                     return 0
+            case .ArrayType: node = Semantic.child(.tree, node, Slot.ArrayType.Element)
+            case .SliceType, .QualifiedType, .NamedType, .TypedVariadicType: node = .tree.slot(node, 0)
+            case .Identifier, .MemberAccessExpr: return .table.scopeOf(.table.resolve(.file, place, node))
+            default:         return 0
             }
         }
     }
@@ -525,7 +621,7 @@ private func keepsType(kind: AstKind)->bool
 {
     switch kind
     {
-    case .ArrayLiteral, .ParenExpr, .BinaryExpr, .InitializerExpr: return true
+    case .ArrayLiteral, .ParenExpr, .BinaryExpr, .InitializerExpr, .NamedArgument: return true
     default: return false
     }
 }

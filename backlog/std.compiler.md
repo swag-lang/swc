@@ -81,18 +81,6 @@ that `swcs` has to reach, not work on `swc`.
 - Done when: the semantic pass of `bin/std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
-### std.compiler.015 — Give the documentation the types that only a compilation knows
-
-- Evidence: `swcs doc` writes the pages of `bin/std` and `bin/reference`. Nothing implements `ISemantics`, so a type
-  that only a compilation knows gives no link: `settings.setQuality(.High)`, in a block that computes a constant of
-  `prism`, is the known case.
-- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
-  std.compiler.020 lists the texts to settle first.
-- Next: write `bin/help` with `python tools/tool.py docs` once these texts are settled, then implement `ISemantics`
-  over the semantic layer.
-- Done when: `bin/help` is written by `swcs`, with that link.
-- Related: std.compiler.020
-
 ### std.compiler.016 — Bound the recursion that a source can ask for
 
 - Evidence: the parser of this module stops at `ParseOptions.maxNesting` with `parser_err_nesting_too_deep`,
@@ -138,11 +126,13 @@ that `swcs` has to reach, not work on `swc`.
   yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
-- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools. Measure the figures of
+- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
+- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
+  `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swcs`.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swcs` and every
   workspace.
-- Related: std.compiler.015, std.compiler.035, std.compiler.042
+- Related: std.compiler.035, std.compiler.042
 
 ### std.compiler.022 — Report the errors that need the values of a program
 

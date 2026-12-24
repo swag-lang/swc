@@ -314,6 +314,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   compares its buffer with null at each turn.
 - Evidence: nothing counts the guards that stay in a program. The time that the guard of borrowed values
   (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this compiler.
+- Evidence: with only the guards of indices and integers, `release` takes 17% more time on the median of the codecs, the
+  video and `sema`, and up to 75% on `mpeg2`; the loop of `saxpy` takes 32 times its time, since it is no longer computed
+  with vectors ([measures](../docs/design/safety/measures.md#3-tests-that-stay-in-release)). Strict safety waits for this entry.
 - Next: remove the guard that repeats the test of its loop. Then move out of the loop a test that does not depend on the
   turn. Then keep, with an index, the collection that it was proven for, until a call that can shrink it, and let two equal
   counts share a proof.

@@ -1110,7 +1110,7 @@ private impl ValueNumbering
             return .numberOfConstant(inst.type, inst.imm)
 
         case .SlotAddress, .FuncAddress, .HostAddress, .GlobalAddress:
-            let index = inst.op == .GlobalAddress ? inst.detail : inst.a
+            let index = inst.op != .GlobalAddress ? inst.a : inst.a == WholeData ? WholeData : inst.detail
             let imm   = inst.op == .SlotAddress or inst.op == .GlobalAddress ? inst.imm : 0
             return .numberOfExpression(inst.op, .I64, .I64, index, 0, imm)
 
@@ -1417,7 +1417,8 @@ private impl ValueNumbering
             return true
         }
 
-        return isObject(a.op) and isObject(b.op) and (a.op != b.op or a.a != b.a)
+        // The start of all the data leads to every variable.
+        return isObject(a.op) and isObject(b.op) and (a.op != b.op or a.a != b.a and a.a != WholeData and b.a != WholeData)
     }
 
     // Rewrites `inst` as a cheaper operation, or returns the number of its result when a value or a

@@ -18,10 +18,17 @@ struct GatherRay
     float inverseDensity;
 };
 
-// Whether the receiver pass lights the surfaces with the emissive triangles, read once by every
+// Whether the receiver samples emissive triangles explicitly, read once by every
 // lane at the start of `main`: lavapipe reads a uniform value for its first active lane, and in a
 // branch no lane takes, that lane's buffer may be one it never bound.
 bool gatherEmittersLit;
+
+// A rare hit on a small emitter lights an entire tile. Sample the source
+// explicitly at both the receiver and its diffuse hits in that case.
+bool gatherSmallEmitters()
+{
+    return (traceFrame.counts.w & TraceFrameSparseEmitters) != 0u && !traceEmittersLit();
+}
 
 // Returns the closest hit of a ray, and in `pane` the tint of the thin panes it crosses before.
 TraceHit gatherClosest(vec3 origin, vec3 direction, out vec3 pane)
@@ -52,6 +59,7 @@ vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
 {
     vec3  incident  = vec3(0.0);
     float intensity = probeParams().z;
+    float meshShare = 1.0;
     for (uint k = uncached ? 0u : 1u; k <= traceFrame.counts.y; ++k)
     {
         TraceLightSample light;
@@ -60,6 +68,10 @@ vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
         {
             vec4 probes = sampleProbeIrradiance(s.position, s.geometric, s.normal);
             incident = probes.rgb * probes.a;
+            // Only the separate emissive pass removes direct emission from
+            // the volume. A sparse emitter already lights its covered share.
+            if (!traceEmittersLit())
+                meshShare = 1.0 - probes.a;
             if (probes.a >= 1.0)
                 continue;
             light.direction = traceCosineDirection(s.normal, traceNext(random), traceNext(random) * 2.0 * Pi);
@@ -80,8 +92,8 @@ vec3 gatherLight(TraceSurface s, bool uncached, inout TraceRandom random)
         incident += light.radiance * weight * gatherVisibility(origin, light.direction, reach);
     }
 
-    if (gatherEmittersLit)
-        incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random) * intensity;
+    if (gatherEmittersLit && meshShare > 0.0)
+        incident += traceMeshIrradiance(s.position, s.geometric, s.normal, 4u, random) * (intensity * meshShare);
     return incident;
 }
 
@@ -247,7 +259,7 @@ void gatherRefresh(uint claimed, TraceSurface s, inout TraceRandom random)
 #ifdef GATHER_REFRESH
 void main()
 {
-    gatherEmittersLit = traceEmittersLit();
+    gatherEmittersLit = traceEmittersLit() || gatherSmallEmitters();
     screenProbeVolume = passTables.w;
     screenProbeData = passParams.z;
     uint claim = gl_GlobalInvocationID.x;
@@ -395,6 +407,7 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, 
 // shares their results with the lanes that own the chosen directional bins.
 shared vec4 guidedLight[64];
 shared vec4 guidedDirectionDistance[64];
+shared vec3 directLight[4];
 
 uint selectGatherSector(vec4 lower, vec4 upper, float sampleLocation)
 {
@@ -425,7 +438,8 @@ void main()
 {
     ScreenView view = SCREEN_VIEW(passTables.x);
     uint frame = uint(view.camera.w);
-    gatherEmittersLit = traceEmittersLit();
+    bool explicitLight = gatherSmallEmitters();
+    gatherEmittersLit = traceEmittersLit() || explicitLight;
     screenProbeVolume = passTables.w;
     screenProbeData = passParams.z;
     uint lane = gl_LocalInvocationID.x;
@@ -452,6 +466,13 @@ void main()
         vec4 surface = fetchTexel(passParams.x, base + ivec2(0, 1), 0);
         vec4 data = fetchTexel(passParams.x, base + ivec2(0, 2), 0);
         point = GatherPoint(receiver.xyz, surface.xyz, ivec2(data.xy), data.z, data.w, surface.w);
+        // The third row is free after the two hemisphere packets. Each
+        // eight-lane group owns a receiver even when tiles are transposed.
+        if (explicitLight && packet == 2u && index == 0u)
+        {
+            TraceRandom rng = traceRandom(uvec2(tile) * 4u + uvec2(slot, 0u), frame, 17u);
+            directLight[lane / 8u] = traceMeshIrradiance(point.position, point.normal, point.normal, 4u, rng) * (probeParams().z / Pi);
+        }
         vec4 previous = view.previousViewProjection * vec4(point.position, 1.0);
         vec2 current = texelCenter(point.pixel, view.viewport.xy) * 2.0 - 1.0 - view.jitter.xy;
         vec2 travel = (previous.xy - current * previous.w) * (0.5 * view.viewport.xy);
@@ -544,6 +565,8 @@ void main()
         vec3 mean = tangentFrame(point.normal) * vec3(signXY * (radius * (2.0 / Pi)), index < 4u ? outer : inner);
         vec3 residual = (mean - direction / float(samples)) * moments;
         vec4 sector = vec4(light / float(samples) + 0.6 * residual, 1.0) * 0.125;
+        if (explicitLight)
+            sector.rgb += directLight[lane / 8u] * 0.125;
         float count = prior.z;
         if (count > 0.0)
         {

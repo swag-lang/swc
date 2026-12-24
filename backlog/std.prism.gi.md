@@ -1522,6 +1522,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.017 — Remove the bright edge above the inclined reflector
 
+- Evidence: `periscope-silver.glb`, camera 0, High, 960x540 at half scale, turning by +1 degree
+  per frame. At frame 30 the volume reports sky visibility close to one at the left wall and
+  floor junction (x 140..219, y 480..539), falling to zero after 16 still frames. The screen
+  gather bounds this leak on rough receivers. Check the volume itself with the gather off.
 - Next: check the ceiling seam in the dark control first. Separate probe visibility
   at the wall junction from screen-space reflections on the ceiling and the mirror.
 - Evidence: `render-benchmark/reports/periscope/report.html` compares a 45-degree
@@ -3153,6 +3157,12 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   The mean of the GPU medians rises from 25.12 to 27.45 ms, including 3.99 to 4.39 ms for
   the screen probe passes. Repeat under stable load before attributing the full difference
   to the gather. The ten fixture paths average 5.77 ms in both versions.
+- Evidence: on the same turn in `hall-pin.glb`, a rare hit on a small ceiling emitter lit
+  an entire tile. Sampling the emitters explicitly reduces the mean absolute error in the
+  leftmost 160 columns at frame 31 from 32.96 to 3.86 codes against the pose after 80 still frames.
+- Local check only: on the Bistro exterior, Scooter camera at noon, same turn and resolution,
+  red spots move across the leftmost 120 columns in both versions. Check the masonry at frames
+  22 and 23 and the dark door at frames 30 and 31. The source remains unknown.
 - Next: compare the first four frames of each receiver with the settled pose on both sides of
   the column. Separate missing plane support from error already present in the borrowed light.
   Check the first eight frames after stopping on `forge-mirror.glb` as well.

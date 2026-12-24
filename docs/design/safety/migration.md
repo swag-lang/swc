@@ -95,9 +95,13 @@ One agent, no change of the language. It answers the questions that can stop eve
 4. How many functions of `gui` need `ends any`, for an object or for a field, and how many of their callers hold a
    view across the call? How many correct functions does the joining of copied variables refuse?
 
-**Gate:** the owner reads the four numbers and takes the [decisions](README.md#decisions-to-take). If the prototype is
+**Gate:** the owner reads the four numbers and takes the [decisions](README.md#decisions). If the prototype is
 not under half of today's analyses, or if more than one function in five needs a clause, the design changes before
 anything else.
+
+**Result:** measured on 2026-12-24, in [measures.md](measures.md). The prototype is well under half, but 32% of the
+functions needed a clause and the tests in `release` cost 17% on the median. The design was then changed, and the owner
+opened the gate the same day: the limits and the choices are in [Decisions](README.md#taken).
 
 ### Step 1: foundation
 
@@ -122,7 +126,7 @@ that it read.
 **Gate for each checker:** the corpus passes, no hole known, no correct function of the pilot refused without an entry
 that says why, and the limits of speed held.
 
-`std.compiler.050`, which removes the tests that a loop repeats, belongs to Values and starts at once.
+`std.compiler.050`, which removes the tests that a loop repeats, belongs to Values. It started with step 1.
 
 ### Step 3: runtime and core
 
@@ -171,8 +175,8 @@ orders.
 | --- | --- | --- |
 | The rules have a hole | The Attacker, at any time | The hole stops new batches that rely on the rule, not the ones before |
 | Too many correct functions are refused | Step 0, then the pilot | A more precise rule if it is cheap, a clause otherwise |
-| `gui` does not fit, or aliases end too many views | Question 4 of step 0 | Delay the releases of windows to the end of the event, or exclusive access for some types |
-| The tests in `release` cost too much | Question 3 of step 0 | std.compiler.050 first, or `release-safe` has the guarantee |
+| `gui` does not fit, or aliases end too many views | Question 4 of step 0: with the releases at the end of the frame, 19 functions of `gui` | The end of the frame as the rule, and `Up` for the link to the parent |
+| The tests of values cost too much | Question 3 of step 0: seen, 17% on the median | `release-safe` has the guarantee, and `release` after std.compiler.050 if the cost allows it |
 | Clauses that say too much to pass | `swc audit` | A list to reduce for each module before its gate |
 | Another campaign changes the same files | At each merge | A module is announced in the backlog when an agent takes it, and given back at its gate |
 

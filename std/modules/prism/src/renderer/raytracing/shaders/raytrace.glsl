@@ -57,6 +57,7 @@ struct TraceFrameData
 };
 
 const uint TraceFrameEmittersLit = 2u;     // The emissive pass lights the surfaces of the image.
+const uint TraceFrameSparseEmitters = 4u;
 
 PRISM_BUFFER(TraceNodes) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceNodeBuffers);
 PRISM_BUFFER(TraceVertices) { vec4 data[]; } PRISM_BUFFER_INSTANCE(traceVertexBuffers);

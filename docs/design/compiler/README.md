@@ -60,6 +60,26 @@ Under the same condition, an evaluation can print. The text waits until the eval
 that starts again would print twice, and comes out before the program runs. The code of a script that prints
 while it is compiled is not kept, so that each run says the same.
 
+An evaluation that passes the first limit, or that machine code runs, can have its result kept for the next programs. Who
+calls `lowerSources` gives the directory; the driver gives `evaluations`, beside the code of the scripts. `EvaluationWalk`
+writes all that decides the result: the code of the functions, the data that it reads, and what this data leads to. It names
+them by the order that it meets them in, never by an index or a place, so an edit elsewhere leaves the key as it was. The
+key also has the compiler, the system, the processor and the layout of the type of the result.
+
+- The interpreter does not tell which functions ran: the key has all those that the code can reach. Machine code tells
+  it, because each function sets a byte when it starts. The key then only has those, and another file remembers the list.
+- `ResultLog` records what reading the result adds to the data. The same steps in the same order give another program the same
+  data, so the file is the same with the cache, without it, and with `--rebuild`.
+- What an evaluation prints or reports, and the variables that it changes, are not in the result: it is not kept.
+- One that calls a library is not kept either. `CallWatch` tells which functions machine code called, and only those that
+  the runtime calls for its memory are accepted, when the runtime calls them itself. They exclude the clock.
+- When the evaluation can take an address for a number, or runs as machine code, the first result is not used. A second
+  build evaluates again, in another process with its memory elsewhere. The same result can be used from there on, and
+  another one makes the file useless for good.
+- A file of someone else, or one that is not whole, is not read. The directory keeps 256 MB at most.
+
+`swagscope` keeps 111 results, which take 4 MB. The one of `sky.builtin.swg` comes back in 6 ms instead of 0.6 s.
+
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
 that needs it writes it again when types came since. `viewCandidates` remembers which ones can hold the type, and
 only judges the new ones.

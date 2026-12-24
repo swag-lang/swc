@@ -811,6 +811,7 @@ struct CompilerMemory
     messages: Array!{CompilerMessage}     // What it said before it went on
     hasPanic: bool
     printed:  String     // What it printed
+    hasClock: bool       // It asked for the time
     canPrint: bool
 }
 
@@ -826,6 +827,9 @@ struct CompilerMessage
 
 impl CompilerMemory
 {
+    // Returns whether the evaluation told nothing, and asked nothing that changes from one time to the next.
+    mtd const isSilent()->bool => .printed.isEmpty() and .messages.isEmpty() and not .hasClock
+
     mtd release()
     {
         for block in .blocks
@@ -838,7 +842,8 @@ impl CompilerMemory
         .messages.clear()
         .printed.clear()
         .blocks.clear()
-        .size = 0
+        .size     = 0
+        .hasClock = false
     }
 }
 

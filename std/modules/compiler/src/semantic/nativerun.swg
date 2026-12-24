@@ -12,6 +12,7 @@ struct NativeRun
 {
     memory:   *CompilerMemory
     dataSize: u64        // Bytes of the data, with the result
+    ownHosts: u32        // Number of host functions that the runtime calls, before those of the others, or zero when nobody asks which are called
     why:      String     // Why it could not start
 
     private
@@ -20,6 +21,8 @@ struct NativeRun
         code:      JitProgram
         functions: HashTable!{u64, u32}     // Functions by address
         stackTop:  u64
+        watch:     CallWatch
+        watched:   Array!{u32}     // Host functions of the watch
     }
 }
 
@@ -88,6 +91,21 @@ impl NativeRun
         entry()
     }
 
+    // Returns whether the run called nothing that can change its result. Only what the allocator of the runtime needs
+    // is known not to: which pages the system gives, and who has them.
+    mtd const isRepeatable(module: *const IrModule)->bool
+    {
+        for host, i in .watched where .watch.wasCalled(i)
+        {
+            if host >= .ownHosts or not isMemoryCall(module.hosts[host].name)
+            {
+                return false
+            }
+        }
+
+        return .ownHosts != 0
+    }
+
     // Returns the address of a byte of the data.
     mtd const dataAddress(offset: u64)->*void => .code.dataAddress(offset)
 
@@ -141,6 +159,11 @@ impl NativeRun
             }
         }
 
+        if .ownHosts != 0 and not .watch.open(module.hosts.count)
+        {
+            .ownHosts = 0
+        }
+
         for ref host, i in module.hosts where not host.isIndirect and not host.isWindows
         {
             host.address = cast(*const void, ref missing)
@@ -148,10 +171,25 @@ impl NativeRun
             {
                 host.address = hostFunction(host.name) orelse host.address
             }
-            else if isUsed[i] and not .findForeign(host)
+            else if isUsed[i]
             {
-                return false
+                if not .findForeign(host)
+                {
+                    return false
+                }
+
+                if .ownHosts != 0
+                {
+                    host.address = .watch.add(host.address)
+                    .watched.add(cast(u32, i))
+                }
             }
+        }
+
+        if .ownHosts != 0 and not .watch.close()
+        {
+            .why = "the system does not give the memory of its code"
+            return false
         }
 
         return true
@@ -194,6 +232,27 @@ private func printValue(call: RuntimeCall, bits: u64)
     if let run = running()
     {
         appendPrinted(ref run.memory.printed, call, bits)
+    }
+}
+
+// Returns whether the runtime calls a function of the system for its memory and for nothing else.
+private func isMemoryCall(name: string)->bool
+{
+    switch name
+    {
+    case "mmap", "munmap", "mprotect", "madvise",
+         "getpid",      // The allocator looks for a process that was copied
+         "syscall",     // Only to wait for a lock, and to wake who waits
+         "pthread_key_create", "pthread_key_delete", "pthread_getspecific", "pthread_setspecific",
+         "pthread_self", "GetCurrentThreadId", "GetCurrentProcessId",
+         "VirtualAlloc", "VirtualFree", "VirtualProtect",
+         "TlsAlloc", "TlsFree", "TlsGetValue", "TlsSetValue",
+         "FlsAlloc", "FlsFree", "FlsGetValue", "FlsSetValue",
+         "AcquireSRWLockExclusive", "ReleaseSRWLockExclusive", "TryAcquireSRWLockExclusive",
+         "AcquireSRWLockShared", "ReleaseSRWLockShared", "TryAcquireSRWLockShared":
+        return true
+
+    default: return false
     }
 }
 

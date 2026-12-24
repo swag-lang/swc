@@ -48,6 +48,9 @@ struct LoweringOptions
     public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
     public isLoaded:        bool                                      // The file is a library that a program can load itself: it shares the context of that program
+    public evaluations:     string                    = ""            // Directory that keeps the results of the long evaluations at compile time for the next programs, or nothing. It must belong to the user
+    public evaluationKey:   string                    = ""            // Text that changes with the compiler, which uses no result of another one
+    public skipsKept:       bool                                      // Use no result of `evaluations`, and only write them
     internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
@@ -150,6 +153,8 @@ struct LoweredProgram
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
+
+    internal reused, kept: u32     // Number of results of evaluations that [[Compiler.LoweringOptions.evaluations]] gave, and that it received
 
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
@@ -571,6 +576,7 @@ internal impl Lowering
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
+        program.evaluations.open(options.evaluations, options.evaluationKey, not options.skipsKept)
         Semantic.setWarnings(ref program.warnings, ref options.warnings)
         if let config = options.config
         {
@@ -627,6 +633,8 @@ internal impl Lowering
         result.linked   = #move .program.linked
         result.printed  = #move .program.printed
         result.module   = #move .program.module
+        result.reused   = .program.evaluations.reused
+        result.kept     = .program.evaluations.kept
         return result
     }
 

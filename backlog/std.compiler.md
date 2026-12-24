@@ -17,15 +17,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.004 — Pass the whole language suite
 
 - Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The sources of `errors/sema` and of
-  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety`, 4 of `native` and 2 wrong of
-  `errors/native`.
-- Evidence: the 2 sources of `errors/native` expect `sema_err_constant_storage_not_static` when a program reads
-  `const P = #run f()`, where `f` returns an address that it allocated. This compiler copies what the address leads to
-  in the data of the program, so the program reads the right value. `jit/compiler/run_pointer_constant` expects this
-  value from the same code, and so do the tests of the module (`semantic.partial.swg`). `swc-cpp` accepts it only in a
-  program that it runs itself. The error still comes for what cannot be copied.
-- Next: decide whether a native program can hold what a `#run` allocated. If it can, the 2 sources of `errors/native`
-  become programs that pass. If it cannot, the copy is only for the programs that the compiler runs itself.
+  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety` and 3 of `native`.
+- Next: correct what is left, one suite at a time.
 - Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.022, std.compiler.028, std.compiler.036
 

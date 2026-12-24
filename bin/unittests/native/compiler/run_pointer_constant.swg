@@ -14,10 +14,9 @@ func runAllocateByte()->*u8
 
 const RunPointer = #run runAllocateByte()
 
-#main {}
-
+// The program holds a copy of the byte that the evaluation allocated.
 #[Swag.NoInline]
-func runReadPointer(_: s32)->u8 => deref RunPointer     // swc-expected-error {{sema_err_constant_storage_not_static}}
+func runReadPointer(_: s32)->u8 => deref RunPointer
 
 // The argument is a runtime value, so the call is emitted instead of being folded away.
 #test

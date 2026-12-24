@@ -3497,6 +3497,7 @@
     let source =
         """#main { let records = [ {lanes: [1_u8, 2_u8], tag: 3_u8}, {lanes: [4, 5], tag: 6} ]
             #assert(#typeof(records[1].tag) == s32)
+            #assert(#typeof(records[1].lanes[0]) == u8)
             Swag.print(records[1].lanes[0]) }"""
     expectOutput(source, "4")
 }

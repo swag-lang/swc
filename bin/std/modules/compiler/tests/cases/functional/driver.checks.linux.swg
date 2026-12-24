@@ -148,3 +148,57 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
     let actual = work.run("test -f t.swg -od out -e native")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "cannot build the program: assertion does not hold"), actual.toString())
 }
+
+// The configuration chooses the check of the writes to a value that a call uses. The code of this check does not hide
+// what the analysis of the views knows of the other instructions.
+#test
+{
+    var work: DriverWorkspace
+    work.add("t.swg", """
+        #assert(#safety(Swag.SafetyWhat.ValueBorrow) == (#cfg != "release"))
+        var drops: s32
+        struct Pair { first, second, third: u64 }
+        #[Swag.NoInline] func read(pair: Pair, other: *Pair)->u64 { other.first = 5; return pair.first }
+
+        struct V { value: s32; buffer: maybe *s32 }
+        impl V { mtd opPostCopy() { .buffer = ref .value }; mtd opDrop() { drops += 1 }; mtd opPostMove() { .buffer = ref .value } }
+        struct S { a, b: s32; value: V }
+        struct R { source: V; stage: V; settings: S }
+        func mk()->V { var r: V = {42}; r.buffer = ref r.value; return r }
+        func ms()->S => {a: 1, b: 2, value: mk()}
+        func mr()->R => {source: mk(), stage: mk(), settings: ms()}
+        #main
+        {
+            drops = 0
+            let settings = mr().settings
+            Swag.print(settings.value.value, " ")
+            var pair = Pair{1, 2, 3}
+            Swag.print(read(pair, ref pair))
+        }
+        """)
+    for configuration in ["devmode", "release"]
+    {
+        let actual   = work.run(Format.toString("run -f t.swg -bc %", configuration))
+        let bytes    = cast([..] const u8, actual)
+        let isLooked = configuration == "devmode"
+        Swag.require(Utf8.contains(bytes, "42 ") and not Utf8.contains(bytes, "sanity_err"), actual.toString())
+        Swag.require(Utf8.contains(bytes, "command ok") != isLooked, actual.toString())
+    }
+}
+
+// The condition of an assertion can have its name, and come after the message.
+#test
+{
+    var work: DriverWorkspace
+    work.add("a.swg", "#main { let a = 1; Swag.assert(value: a == 1); Swag.require(message: \"m\", value: a == 1); Swag.assert(value: a == 2) }")
+    work.add("b.swg", "#main { Swag.assert(true, text: \"m\") }")
+    work.add("c.swg", "#main { Swag.require(message: \"m\") }")
+    for item in [
+        ("a", "a.swg:1:96-102: error[sema_err_assert_failed]: assertion does not hold: a == 2\n"),
+        ("b", "error[sema_err_named_argument_unknown]: unknown named argument 'text' in call to 'assert'\n"),
+        ("c", "error[sema_err_too_few_arguments]: call to 'require' is missing required parameter 'value'\n")]
+    {
+        let actual = work.run(Format.toString("run -f %.swg", item.item0))
+        Swag.require(Utf8.contains(cast([..] const u8, actual), item.item1), actual.toString())
+    }
+}

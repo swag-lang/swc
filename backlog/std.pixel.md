@@ -5,8 +5,8 @@ texture-sampling, vector-output, and geometry contracts of `std/pixel`. Image de
 metadata, multi-image input, and SVG decoding live in [std.pixel.image.md](std.pixel.image.md).
 
 Evidence, investigations, and intended outcomes owned by `bin/std/modules/pixel` stay together in
-these two scopes. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+these two scopes. Compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
+[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md). Language changes belong in
 [language.design.md](language.design.md). Font parsing and shaping belongs in
 [std.truetype.md](std.truetype.md). Platform renderer selection belongs in
 [platform.portability.md](platform.portability.md). [README.md](README.md) has the whole layout.

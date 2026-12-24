@@ -8,12 +8,13 @@ using Core
 // and a wrong index reaches other memory.
 struct SafetyOptions
 {
-    public overflow: bool = true     // Integer arithmetic, shifts and conversions
-    public bounds:   bool = true     // Indices and ranges
-    public math:     bool = true     // Integer divisions by zero
-    public nullness: bool = true     // `!` and `unwrap` applied to `null`
-    public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
-    public cases:    bool = true     // `!` and `unwrap` applied to a payload that is not the active one
+    public overflow: bool = true      // Integer arithmetic, shifts and conversions
+    public bounds:   bool = true      // Indices and ranges
+    public math:     bool = true      // Integer divisions by zero
+    public nullness: bool = true      // `!` and `unwrap` applied to `null`
+    public asserts:  bool = true      // `Swag.assert`; `Swag.require` always runs
+    public cases:    bool = true      // `!` and `unwrap` applied to a payload that is not the active one
+    public borrows:  bool = false     // Writes to a value that a call is using
 }
 
 // Configures [[Compiler.lowerSources]].

@@ -486,6 +486,14 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         let field = deref ref program.types.fields[layout.firstField + i]
         if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
+            // The name of a field that another module hides would not help.
+            if isForeign(body, ref layout, ref field)
+            {
+                body.report(.SemaErrTypeRequiresInit, node, {"type", program.typeName(type)})
+                writer.isFailed = true
+                break
+            }
+
             let name = program.names.get(field.name)
             body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"value", name})
             writer.isFailed = true
@@ -1033,8 +1041,8 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
 // later.
 private func commonElement(body: *Body, children: [..] const u32, first: *Operand, literals: *Array!{Operand})->TypeId
 {
-    let mark = body.builder.mark()
-    let ends = body.defers.count
+    let mark  = body.builder.mark()
+    let ends  = body.defers.count
     let facts = saveFacts(body)
     defer
     {
@@ -1167,6 +1175,40 @@ private func adaptsTo(body: *Body, node: NodeId, type: TypeId)->bool
     return true
 }
 
+// Returns the type `alone` of a record literal, where the array literals that fit in the record `type` have its types.
+private func keepLists(body: *Body, type, alone: TypeId, node: NodeId)->TypeId
+{
+    let tree  = body.tree()
+    let types = ref body.program.types
+    if tree.kindOf(node) != .StructLiteral or
+       types.kindOf(type) != .Record or
+       types.kindOf(alone) != .Record
+    {
+        return alone
+    }
+
+    let known    = deref types.structOf(type)
+    let own      = deref types.structOf(alone)
+    let children = tree.childList(node, Slot.StructLiteral.Children)
+    if known.fieldCount != own.fieldCount or children.count != own.fieldCount
+    {
+        return alone
+    }
+
+    var fields: Array!{u32}
+    for child, i in children
+    {
+        let field = deref ref types.fields[own.firstField + i]
+        let given = types.fields[known.firstField + i].type
+        let value = tree.kindOf(child) == .NamedArgument ? tree.child(child, Slot.NamedArgument.Value) : child
+        let fits  = tree.kindOf(value) == .ArrayLiteral and adaptsTo(body, value, given)
+        fields.add(field.name)
+        fields.add(fits ? given : field.type)
+    }
+
+    return types.recordOf(fields.toSlice(), types.get(alone).flags)
+}
+
 // Returns the type that holds both the elements met so far and `value`, or reports it.
 private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeId)->TypeId
 {
@@ -1176,7 +1218,7 @@ private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeI
     }
 
     let isNumber = TypeTable.isNumeric(body.kindOf(type)) and TypeTable.isNumeric(body.kindOf(value.type))
-    let joined   = isNumber ? promote(body.program, type, value.type) : joinArrays(body, type, value.type)
+    let joined   = isNumber ? promote(body.program, type, value.type) : joinArrays(body, type, keepLists(body, type, value.type, node))
     if joined != Native.Invalid
     {
         return joined

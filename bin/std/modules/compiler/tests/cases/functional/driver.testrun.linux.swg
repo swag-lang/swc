@@ -4,6 +4,10 @@ using Core
 
 private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg()\n    cfg.backendKind = .Executable\n}\n"
 
+// The host decides the suffix of the files that a build writes.
+private const ProgramSuffix = #os == .Windows ? ".exe" : ""
+private const LibrarySuffix = #os == .Windows ? ".dll" : ".so"
+
 private func requirePart(work: *DriverWorkspace, command, part: string, isThere = true, loc = #callerlocation)
 {
     let found = work.run(command)
@@ -39,11 +43,11 @@ private func requirePart(work: *DriverWorkspace, command, part: string, isThere 
     work.add("w/modules/a/module.swg", Setup)
     work.add("w/modules/a/src/a.swg", "#main {}\n#test {}\n")
     requirePart(ref work, "test -w w -bc release", "workspace ok")
-    Swag.require(work.has("w/.output/a/test/release/x86_64/a.test"))
+    Swag.require(work.has(Format.toString("w/.output/a/test/release/x86_64/a.test%", ProgramSuffix)))
     requirePart(ref work, "build -w w", "workspace ok")
-    Swag.require(work.has("w/.output/a/executable/devmode/x86_64/a"))
+    Swag.require(work.has(Format.toString("w/.output/a/executable/devmode/x86_64/a%", ProgramSuffix)))
     requirePart(ref work, "build -w w --artifact-kind shared-library", "workspace ok")
-    Swag.require(work.has("w/.output/a/shared-library/devmode/x86_64/a.so"))
+    Swag.require(work.has(Format.toString("w/.output/a/shared-library/devmode/x86_64/a%", LibrarySuffix)))
 }
 
 // A setup and a script can load sources, which import and load as they do.

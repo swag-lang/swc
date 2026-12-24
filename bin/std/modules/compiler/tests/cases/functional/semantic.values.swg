@@ -788,6 +788,41 @@
     expectOutput(source, "falsefalsetruetrue")
 }
 
+// A slice of values that are never null is read as one of values that can be, and not written so.
+#test
+{
+    let source =
+        """struct Item { value: s32 }
+           func count(items: [..] const maybe *Item)->s32
+           {
+             var sum = 0
+             for item in items { if item { sum += item.value } }
+             return sum
+           }
+           #main
+           {
+             var a = Item{value: 2}
+             var b = Item{value: 3}
+             var both: [2] *Item = [ref a, ref b]
+             Swag.print(count(both), count(both[1 to]))
+           }"""
+    expectOutput(source, "53")
+    let refused =
+        """func fill(items: [..] maybe *s32) { items[0] = null }
+           func pass(items: [..] *s32) { fill(items) }
+           #main {}"""
+    let expected =
+        """2:36 sema_err_cannot_cast: argument 1 for call to 'fill' has type '[..] *s32', but parameter 'items' needs '[..] maybe *s32'
+           2:36 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+    expectMessages(refused, expected)
+}
+
+// The arguments of an assertion can be named.
+#test
+{
+    expectOutput("#main { let ok = 1; Swag.assert(ok == 1, message: \"never\"); Swag.print(ok) }", "1")
+}
+
 #test
 {
     // A type names its fields for what does not read them.

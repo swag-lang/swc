@@ -229,6 +229,7 @@ func checksOf(options: SafetyOptions)->SafetyChecks
     result |= options.nullness ? SafetyChecks.Null | .Expect | .Assume : .Zero
     result |= options.asserts ? .Assert : .Zero
     result |= options.cases ? .Switch : .Zero
+    result |= options.borrows ? .ValueBorrow : .Zero
     return result
 }
 

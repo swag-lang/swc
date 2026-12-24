@@ -12,8 +12,8 @@ Four layers carry that today, and they are not interchangeable:
 | Runtime poison | `.Lifecycle` half of `#[Swag.Safety]` | no | stores on abandoned storage |
 
 The reference states the line between them
-([013_000](../bin/reference/modules/language/src/013_000_error_management_and_safety.swg),
-[013_004_borrowing.swg](../bin/reference/modules/language/src/013_004_borrowing.swg)): the borrow
+([013_000](../../bin/reference/modules/language/src/013_000_error_management_and_safety.swg),
+[013_004_borrowing.swg](../../bin/reference/modules/language/src/013_004_borrowing.swg)): the borrow
 rules are the language and no attribute turns them off; everything else is tooling a caller can
 switch off, and a guarantee a caller can switch off is not a guarantee.
 
@@ -27,17 +27,17 @@ The direction is safety by design before safety by guard: a rule the language en
 build outranks a proof the tooling may find, which outranks a guard a configuration may carry.
 compiler.safety.036 states the contract the other entries serve — every dangerous operation is
 proven, checked by code the caller wrote, or visibly assumed — and the language-side changes that
-make more of the program provable are in [language.design.md](language.design.md)
+make more of the program provable are in [language.design.md](../../backlog/language.design.md)
 (language.design.067 through language.design.074).
 
-The fault-class entries use [bin/unittests/safety/corpus](../bin/unittests/safety/corpus):
+The fault-class entries use [bin/unittests/safety/corpus](../../bin/unittests/safety/corpus):
 one file per CWE, a fault half that names the diagnostic it expects and a sound half that must
 stay silent. Unsafe gap examples are commented out and tagged with their owning entry; safe
 wrong-value probes may remain executable. Analysis, API, performance, and documentation entries
 also name their own evidence below; they do not all have a CWE reproducer. `rg "GAP " bin/unittests/safety/corpus`
 is the current scorecard.
 
-[README.md](README.md) defines the shared backlog conventions.
+[README.md](../../backlog/README.md) defines the shared backlog conventions.
 
 ### compiler.safety.007 — A foreign function is opaque to every safety analysis
 
@@ -137,9 +137,9 @@ is the current scorecard.
 
 ### compiler.safety.034 — Nothing states what the safe subset guarantees
 
-- Evidence: [013_002_safety.swg](../bin/reference/modules/language/src/013_002_safety.swg),
-  [013_003_sanity.swg](../bin/reference/modules/language/src/013_003_sanity.swg) and
-  [013_004_borrowing.swg](../bin/reference/modules/language/src/013_004_borrowing.swg) each describe
+- Evidence: [013_002_safety.swg](../../bin/reference/modules/language/src/013_002_safety.swg),
+  [013_003_sanity.swg](../../bin/reference/modules/language/src/013_003_sanity.swg) and
+  [013_004_borrowing.swg](../../bin/reference/modules/language/src/013_004_borrowing.swg) each describe
   a mechanism accurately, and no page says what a program written without the unsafe operations
   cannot do. A reader can learn that indexes are checked in `devmode` and that views cannot outlive
   their storage; they cannot learn whether a use-after-free is possible.
@@ -222,7 +222,7 @@ is the current scorecard.
 
 ### compiler.safety.040 — Stack depth has no compile-time bound
 
-- Evidence: [013_002_safety.swg](../bin/reference/modules/language/src/013_002_safety.swg) treats
+- Evidence: [013_002_safety.swg](../../bin/reference/modules/language/src/013_002_safety.swg) treats
   stack exhaustion at run time. The compiler knows every frame size and the static call graph;
   recursion, indirect calls and foreign callbacks are the only unbounded parts.
 - Next: compute a per-entry-point worst-case depth over the direct call graph and report the

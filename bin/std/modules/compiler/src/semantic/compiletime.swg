@@ -161,13 +161,13 @@ private impl StandIn
 // Reads the result of an evaluation from the memory of the interpreter.
 struct ResultReader
 {
-    program: *Program              // Receives the constants
-    run:     *Interpreter          // Ran the evaluation, without `native`
-    native:  maybe *NativeRun      // Ran it as machine code
-    image:   *const Image          // What it ran
-    start:   u64                   // Address of the module data
-    keeps:   bool                  // The variables of what ran still hold their values
-    room:    u64 = ResultLimit     // Bytes that can still be added
+    program: *Program                 // Receives the constants
+    run:     *Interpreter             // Ran the evaluation, without `native`
+    native:  maybe *NativeRun         // Ran it as machine code
+    image:   *const Image             // What it ran
+    start:   u64                      // Address of the module data
+    keeps:   bool                     // The variables of what ran still hold their values
+    room:    u64 = ResultLimit        // Bytes that can still be added
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
@@ -1466,7 +1466,7 @@ func trapText(trap: IrTrap)->string
 func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: TokenId)->string
 {
     let items = ref tokens.items
-    let first = cast(u64, token) + 2
+    var first = cast(u64, token) + 2
     if first >= items.count or items[first - 1].kind != .SymLeftParen
     {
         return ""
@@ -1481,7 +1481,18 @@ func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: Tok
             depth += 1
 
         case .SymComma, .SymRightParen where depth == 0:
-            let start = items[first].start
+
+            // Another argument can come before the condition, by its name.
+            let isNamed = first + 1 < i and
+                          items[first].kind == .Identifier and
+                          items[first + 1].kind == .SymColon
+            if isNamed and source.slice(items[first].start, tokens.lengthOf(cast(u32, first))) != "value"
+            {
+                first = i + 1
+                continue
+            }
+
+            let start = items[isNamed ? first + 2 : first].start
             let last  = cast(u32, i) - 1
             return i == first ? "" : source.slice(start, items[last].start + tokens.lengthOf(last) - start)
 

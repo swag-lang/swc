@@ -4,8 +4,8 @@ This backlog covers `std/core`, measured against the standard libraries it compe
 the Go standard library, the .NET base class library, Rust's `std` plus its de-facto crates, the
 Python standard library, and Zig's `std`.
 
-Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+Compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
+[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md). Language changes belong in
 [language.design.md](language.design.md). This file keeps the evidence, investigations, and intended outcomes
 owned by `bin/std/modules/core` together. [README.md](README.md) has the whole layout.
 

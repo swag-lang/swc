@@ -81,6 +81,42 @@ using Core, Gui, Audio, Viewers
     Swag.require(Math.abs(view.playbackPosition() - 0.1) < 0.001)
 }
 
+// Containers of films open in the sound viewer when they hold sound alone, whatever the file is called.
+#test
+{
+    let registry = createViewerPluginRegistry()
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    let film = scopeTestFixturePath("ts/mpeg2-clip.ts")
+    Swag.require(registry.choices(film, readLateTracks: true)[0].key == "video" and registry.previewReader(film, film, "") == "video")
+
+    for sample in [{name: "flv/ffmpeg-sine-mp3.flv", sampleRate: 44_100_u32},
+                   {name: "mxf/generated-sound.mxf", sampleRate: 48_000_u32},
+                   {name: "ts/ffmpeg-sine-mp2.ts", sampleRate: 48_000_u32}]
+    {
+        let path = scopeTestFixturePath(sample.name)
+        Swag.require(registry.previewReader(path, path, "") == "sound")
+        let choices = registry.choices(path, readLateTracks: true)
+        Swag.require(choices[0].key == "sound" and choices[1].key == "video")
+
+        let renamed = goldenTempFile("container.bin")
+        defer discardIsolatedScopeFixture(renamed)
+        expect File.writeAllBytes(renamed, (expect File.readAllBytes(path)).toSlice())
+        Swag.require(registry.choices(renamed, readLateTracks: true)[0].key == "sound")
+
+        var host: Testing.HeadlessHost
+        host.setup(640, 360)
+        let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+        let result   = openTestViewer(registry.plugins[choices[0].pluginIndex], ref host.root, path, commandParent: commands)
+        let view     = assume cast(*Sound.Panel, result.view)
+        waitForSoundOpen(ref host, view)
+        Swag.require(view.playButton.isEnabled() and view.sound.sampleRateHz() == sample.sampleRate)
+        view.waveformTask.wait()
+        Swag.require(view.levelsRead and view.levels.peak > 1000)
+    }
+}
+
 // A film whose pictures have no decoder plays its sound, and names the codec of the pictures.
 #test
 {

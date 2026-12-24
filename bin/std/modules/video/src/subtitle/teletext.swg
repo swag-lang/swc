@@ -1,6 +1,6 @@
 //! Format: Subtitle pages of teletext inside a transport stream, ETSI EN 300 472 and EN 300 706.
-//! Supported: Pages in the Latin, Cyrillic and Greek character sets, with the national characters, and the accents and symbols of enhancement packets (X/26). The region of the character set comes from packets X/28 and M/29.
-//! Not supported: Arabic and Hebrew pages, whose text is left out, colors and places, mosaics, and pages that a subtitle descriptor does not name.
+//! Supported: Pages in the Latin, Cyrillic, Greek, Arabic and Hebrew character sets, with the national characters, and the accents and symbols of enhancement packets (X/26). The region of the character set comes from packets X/28 and M/29.
+//! Not supported: Colors and places, mosaics, and pages that a subtitle descriptor does not name.
 //! Role: This file takes the lines of the named pages out of the packets and turns each showing of a page into text.
 //
 #global internal
@@ -39,13 +39,15 @@ private const Serbian   = "ЧАБЦДЕФГХИЈКЛМНОПЌРСТУВЃЉЊ�
 private const Russian   = "ЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬЪЗШЭЩЧЫюабцдефгхийклмнопярстужвьъзшэщч■"
 private const Ukrainian = "ЮАБЦДЕФГХИЙКЛМНОПЯРСТУЖВЬІЗШЄЩЧЇюабцдефгхийклмнопярстужвьізшєщч■"
 private const Greek     = "ΐΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡʹΣΤΥΦΧΨΩΪΫάέήίΰαβγδεζηθικλμνξοπρςστυφχψωϊϋόύώ■"
+private const Arabic    = "ةءببتتاابةتثجحخدذرزسشصضطظعغثجحخ#ـفقكلمنهوىيثجحخيىعغففققكللممننﻻ■"
+private const Hebrew    = "@ABCDEFGHIJKLMNOPQRSTUVWXYZ←½→↑#אבגדהוזחטיךכלםמןנסעףפץצקרשת₪‖¾÷■"
 
 // A character set, as the region and the option of a page choose it.
 private struct TeletextSet
 {
-    national:    string = ""     // What takes the place of `NationalCodes`, or nothing.
-    letters:     string = ""     // The characters from code 0x40 on, when they are not Latin.
-    isSupported: bool   = true
+    national:      string = ""     // What takes the place of `NationalCodes`, or nothing.
+    letters:       string = ""     // The characters from code 0x40 on, when they are not Latin.
+    isRightToLeft: bool            // The rows hold the characters as the eye meets them, from the left.
 }
 
 private func characterSet(region, option: u32)->TeletextSet
@@ -68,7 +70,8 @@ private func characterSet(region, option: u32)->TeletextSet
     case 0x44:                   return {letters: Russian}
     case 0x45:                   return {letters: Ukrainian}
     case 0x67:                   return {letters: Greek}
-    case 0x87, 0xA5, 0xA7:       return {isSupported: false}
+    case 0x87, 0xA7:             return {letters: Arabic, isRightToLeft: true}
+    case 0xA5:                   return {letters: Hebrew, isRightToLeft: true}
     case 0x07, 0x15, 0x17, 0x27: return {}
     }
 
@@ -80,6 +83,10 @@ private func characterSet(region, option: u32)->TeletextSet
 // marks that go on a letter.
 private const Supplementary =
     " ¡¢£$¥#§¤‘“«←↑→↓°±²³×µ¶·÷’”»¼½¾¿                —¹®©™♪₠‰∝   ⅛⅜⅝⅞ΩÆĐªĦ ĲĿŁØŒºÞŦŊŉĸæđðħıĳŀłøœßþŧŋ■"
+
+// The same for the regions that have pages in Arabic or Hebrew.
+private const ArabicSupplementary =
+    " عآأؤإئئچچچپپپژگ٠١٢٣٤٥٦٧٨٩غغﻻهههàABCDEFGHIJKLMNOPQRSTUVWXYZëêùîعéabcdefghijklmnopqrstuvwxyzâôûç "
 
 // The letters that take each diacritical mark, by its code.
 private const MarkedLetters = [
@@ -204,6 +211,100 @@ private func markedLetter(letter: u8, mark: u32)->rune
     return cast(rune, letter)
 }
 
+// The left half of some Arabic letters at the end of a word. It adds nothing to the letter.
+private const SeenTail = '\uFE73'
+private const LamAlef  = 'ﻻ'
+
+private func isRightToLeft(c: rune)->bool => c >= 0x590 and c < 0x700 and not (c >= '٠' and c <= '٩') or c == LamAlef or c == SeenTail
+
+// Returns whether `c` belongs to a word or a number that is read from the left.
+private func isLeftToRight(c: rune)->bool => Unicode.isLetter(c) and not isRightToLeft(c) or isNumeral(c)
+
+private func isNumeral(c: rune)->bool => c >= '0' and c <= '9' or c >= '٠' and c <= '٩'
+
+// Returns where the words and numbers that begin at `from` and are read from the left end.
+private func leftToRightEnd(row: [..] const rune, from: u64)->u64
+{
+    const Separators = ".,:/-"
+    const Units      = "%£$₪"
+    var end      = from + 1
+    var hasWords = not isNumeral(row[from])
+    while end < row.count
+    {
+        var next = end
+        while next < row.count and not isLeftToRight(row[next]) and not isRightToLeft(row[next])
+        {
+            next += 1
+        }
+
+        // Signs belong to the text on both sides of them, or to the number they divide.
+        if next < row.count and isLeftToRight(row[next])
+        {
+            let isWord    = not isNumeral(row[next])
+            let isDivided = next == end + 1 and Utf8.contains(Separators, row[end])
+            if next == end or hasWords or isWord or isDivided
+            {
+                hasWords = hasWords or isWord
+                end      = next + 1
+                continue
+            }
+        }
+
+        return isNumeral(row[end - 1]) and Utf8.contains(Units, row[end]) ? end + 1 : end
+    }
+
+    return end
+}
+
+private func mirrored(c: rune)->rune
+{
+    switch c
+    {
+    case '(': return ')'
+    case ')': return '('
+    case '<': return '>'
+    case '>': return '<'
+    default:  return c
+    }
+}
+
+// Returns the text of a row of Arabic or Hebrew in the order it is read.
+private func readingOrder(row: [..] const rune)->String
+{
+    var result:    #returntype
+    var hasScript: bool
+    for c in row
+    {
+        hasScript = hasScript or isRightToLeft(c)
+    }
+
+    var ends: [TeletextColumns] u64     // Of the text that begins at each place, or zero.
+    var at:   u64
+    while at < row.count
+    {
+        let isRun = isLeftToRight(row[at])
+        let end   = not hasScript ? row.count : isRun ? leftToRightEnd(row, at) : at + 1
+        ends[at] = end
+        at       = end
+    }
+
+    for back in row.count where ends[row.count - 1 - back]
+    {
+        let start = row.count - 1 - back
+        for c in row[start until ends[start]]
+        {
+            switch c
+            {
+            case SeenTail: continue
+            case LamAlef:  result.append("لا")
+            default:       result.append(ends[start] - start == 1 and hasScript ? mirrored(c) : c)
+            }
+        }
+    }
+
+    return result
+}
+
 private impl TeletextPage
 {
     // Returns the character of a code from 0x20 to 0x7F.
@@ -223,6 +324,24 @@ private impl TeletextPage
             case '&' where .set.letters == Ukrainian: return 'ї'
             case '<' where .set.letters == Greek:     return '«'
             case '>' where .set.letters == Greek:     return '»'
+            case '#' where .set.isRightToLeft:        return '£'
+            }
+
+            if .set.letters == Arabic
+            {
+                switch code
+                {
+                case '"':  return '”'
+                case '&':  return SeenTail
+                case '\'': return 'ي'
+                case '(':  return ')'
+                case ')':  return '('
+                case '<':  return '>'
+                case '>':  return '<'
+                case ',':  return '،'
+                case ';':  return '؛'
+                case '?':  return '؟'
+                }
             }
         }
 
@@ -281,7 +400,7 @@ private impl TeletextPage
     {
         const LastRow = TeletextRows - 1
         var result: #returntype
-        if .isInhibited or not .set.isSupported
+        if .isInhibited
         {
             return result
         }
@@ -299,18 +418,28 @@ private impl TeletextPage
             isCovered = .layRow(row, cells)
             .enhanceRow(row, cells)
 
-            var line: String
+            // Codes that take a place without a character leave runs of spaces.
+            var count: u64
             for cell in cells
             {
-                // Codes that take a place without a character leave runs of spaces.
                 let isSpace = not cell or cell == ' '
-                if not isSpace
+                if not isSpace or count and cells[count - 1] != ' '
+                {
+                    cells[count] = isSpace ? ' ' : cell
+                    count        += 1
+                }
+            }
+
+            var line: String
+            if .set.isRightToLeft
+            {
+                line = readingOrder(cells[until count])
+            }
+            else
+            {
+                for cell in cells[until count]
                 {
                     line.append(cell)
-                }
-                else if not line.isEmpty() and line[line.length - 1] != ' '
-                {
-                    line.append(' '_u8)
                 }
             }
 
@@ -352,12 +481,14 @@ private impl TeletextPage
 
             if mode == Symbol
             {
-                cells[address] = runeAt(Supplementary, data - 0x20)
+                let hasArabic = .region == 8 or .region == 10
+                cells[address] = runeAt(hasArabic ? ArabicSupplementary : Supplementary, data - 0x20)
             }
             else if mode >= FirstMark
             {
                 // The mark without a code makes an at sign of the asterisk.
-                cells[address] = mode == FirstMark and data == '*' ? '@' : markedLetter(data, mode - FirstMark)
+                cells[address] = mode == FirstMark and data == '*' ? '@' :
+                                 mode == FirstMark and .set.letters.count ? .character(data) : markedLetter(data, mode - FirstMark)
             }
         }
     }

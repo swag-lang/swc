@@ -105,9 +105,14 @@ private func isImageBrand(kind: u32)->bool => kind == boxType("mif1") or
                                               kind == boxType("hevx") or
                                               kind == boxType("unif") or
                                               kind == boxType("j2ki") or
+                                              kind == boxType("avif") or
                                               isSequenceBrand(kind)
 
-private func isSequenceBrand(kind: u32)->bool => kind == boxType("msf1") or kind == boxType("hevc") or kind == boxType("hevx")
+private func isSequenceBrand(kind: u32)->bool => kind == boxType("msf1") or
+                                                 kind == boxType("hevc") or
+                                                 kind == boxType("hevx") or
+                                                 kind == boxType("avis") or
+                                                 kind == boxType("avio")
 
 private const ImageSignatureByteLimit = 256_u64
 

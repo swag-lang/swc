@@ -415,22 +415,23 @@ impl ViewerPluginRegistry
         return isText and isMedia
     }
 
-    // Selects the same reader as opening the file. A named match is sufficient unless the
-    // container may actually be audio, a JSON file may be a trace, the name belongs to text and to
+    // Selects the same reader as opening the file. A named match is sufficient unless a film
+    // container may hold sound alone, a JSON file may be a trace, the name belongs to text and to
     // media, or a reader was chosen explicitly.
     mtd const previewReader(path, logicalName, preferred: string)->string
     {
-        if not preferred.count and
-           not Path.hasExtension(logicalName, ".mkv") and
-           not Path.hasExtension(logicalName, ".webm") and
-           not Viewers.Sound.isIsoMovieName(logicalName) and
-           not Viewers.Trace.canTryFile(logicalName)
+        if not preferred.count and not Viewers.Trace.canTryFile(logicalName)
         {
             let name = NameKey.from(logicalName)
             if not .namesTextAndMedia(ref name)
             {
                 for ref plugin in .plugins where plugin.matchNames and name.matchingSelector(plugin, wildcard: false).count
                 {
+                    if plugin.key == "video"
+                    {
+                        break
+                    }
+
                     return plugin.key
                 }
             }

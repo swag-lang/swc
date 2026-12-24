@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative in-loop edge filtering.
 //
 #global namespace Hevc
@@ -592,6 +592,12 @@ impl Decoder
         let filterP = dp < ((beta + (beta >> 1)) >> 3)
         let filterQ = dq < ((beta + (beta >> 1)) >> 3)
 
+        if bitDepth > 12
+        {
+            filterDeepLumaEdge(origin, lineStep, crossStep, strong, filterP, filterQ, tc, maximum)
+            return
+        }
+
         if not vertical
         {
             .filterLumaQuad(origin, crossStep, strong, filterP, filterQ, tc, maximum)
@@ -761,6 +767,12 @@ impl Decoder
         let cy     = y / cast(s32, sps.subHeightC)
 
         let origin = plane + cast(u64, (cy + cast(s32, FramePadding))) * frame.strideChroma + cast(u64, (cx + cast(s32, FramePadding)))
+        if bitDepth > 12
+        {
+            filterDeepChromaEdge(origin, stride, 1, 4 / sps.subHeightC, tc, maximum)
+            return
+        }
+
         filterChromaVerticalPair(origin, stride, tc, maximum)
         if sps.subHeightC == 1
         {
@@ -793,6 +805,12 @@ impl Decoder
         let cy     = y / cast(s32, sps.subHeightC)
 
         let origin = plane + cast(u64, (cy + cast(s32, FramePadding))) * frame.strideChroma + cast(u64, (cx + cast(s32, FramePadding)))
+        if bitDepth > 12
+        {
+            filterDeepChromaEdge(origin, 1, stride, 4 / sps.subWidthC, tc, maximum)
+            return
+        }
+
         filterChromaPair(origin, stride, tc, maximum)
         if sps.subWidthC == 1
         {

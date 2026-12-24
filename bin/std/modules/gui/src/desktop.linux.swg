@@ -63,6 +63,8 @@ internal struct Context
     late xcb_get_keyboard_mapping_keysyms:        Linux.xcb_get_keyboard_mapping_keysyms_fn
     late xcb_get_keyboard_mapping_keysyms_length: Linux.xcb_get_keyboard_mapping_keysyms_length_fn
     late xcb_send_event_checked:                  Linux.xcb_send_event_checked_fn
+    late xcb_query_keymap:                        Linux.xcb_query_keymap_fn
+    late xcb_query_keymap_reply:                  Linux.xcb_query_keymap_reply_fn
     late xcb_get_input_focus:                     Linux.xcb_get_input_focus_fn
     late xcb_get_input_focus_reply:               Linux.xcb_get_input_focus_reply_fn
     late xcb_set_input_focus_checked:             Linux.xcb_set_input_focus_checked_fn
@@ -233,6 +235,8 @@ internal func ensure()->*Context fail
     result.xcb_get_keyboard_mapping_keysyms        = try symbol!{Linux.xcb_get_keyboard_mapping_keysyms_fn}(library, "xcb_get_keyboard_mapping_keysyms")
     result.xcb_get_keyboard_mapping_keysyms_length = try symbol!{Linux.xcb_get_keyboard_mapping_keysyms_length_fn}(library, "xcb_get_keyboard_mapping_keysyms_length")
     result.xcb_send_event_checked                  = try symbol!{Linux.xcb_send_event_checked_fn}(library, "xcb_send_event_checked")
+    result.xcb_query_keymap                        = try symbol!{Linux.xcb_query_keymap_fn}(library, "xcb_query_keymap")
+    result.xcb_query_keymap_reply                  = try symbol!{Linux.xcb_query_keymap_reply_fn}(library, "xcb_query_keymap_reply")
     result.xcb_get_input_focus                     = try symbol!{Linux.xcb_get_input_focus_fn}(library, "xcb_get_input_focus")
     result.xcb_get_input_focus_reply               = try symbol!{Linux.xcb_get_input_focus_reply_fn}(library, "xcb_get_input_focus_reply")
     result.xcb_set_input_focus_checked             = try symbol!{Linux.xcb_set_input_focus_checked_fn}(library, "xcb_set_input_focus_checked")
@@ -380,6 +384,23 @@ internal func isWindowViewable(context: *Context, window: u32)->bool
     return attributes.map_state == Linux.XCB_MAP_STATE_VIEWABLE
 }
 
+// Marks the keys the application saw pressed and that are still down, so that a repeat after the
+// focus moved is not taken for a new press. A release that went to another application leaves no
+// mark behind: the server answers for the keys that are really down.
+private func holdOverKeys(context: *Context, app: *Application)
+{
+    let connection = unwrap context.connection
+    let keys       = context.xcb_query_keymap_reply(connection, context.xcb_query_keymap(connection), null)
+    for code in app.nativeKeyDown.count
+    {
+        let wasDown = app.nativeKeyDown[code] or app.nativeKeyHeldOver[code]
+        app.nativeKeyHeldOver[code] = wasDown and keys != null and (keys.keys[code / 8] & (1 << (code % 8))) != 0
+        app.nativeKeyDown[code]     = false
+    }
+
+    Linux.free(keys)
+}
+
 // X11 focus notifications are queued. Read the current owner so an old notification cannot
 // publish focus for a window the server has already left.
 internal func syncInputFocus(context: *Context, app: *Application)
@@ -402,7 +423,7 @@ internal func syncInputFocus(context: *Context, app: *Application)
 
     if app.nativeFocusSurface != focused
     {
-        Memory.clear(ref app.nativeKeyDown, #sizeof(app.nativeKeyDown))
+        holdOverKeys(context, app)
         app.updateNativeFocus(focused)
     }
 

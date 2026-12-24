@@ -66,6 +66,7 @@ impl IndexSimplifier
         }
 
         .prepare(function, graph)
+        let isFolded  = .foldTests(function, graph)
         var isWidened = .widenIndices(function, graph)
         if isWidened
         {
@@ -80,7 +81,7 @@ impl IndexSimplifier
             .prepare(function, graph)
         }
 
-        return .splitAddresses(function, graph) or isWidened
+        return .splitAddresses(function, graph) or isWidened or isFolded
     }
 }
 
@@ -198,8 +199,21 @@ private impl IndexSimplifier
         case .And:             return .isConstant(function, def.b, ref bits) ? bits : limit
         case .RemU:            return .isConstant(function, def.b, ref bits) and bits ? bits - 1 : limit
         case .DivU:            return .isConstant(function, def.b, ref bits) and bits ? .mostOf(function, graph, def.a, steps - 1) / bits : limit
-        case .Add, .Mul, .Shl: return def.type == .I32 ? Swag.min(limit, .mostOfResult(function, graph, def, steps)) : limit
+        case .Add, .Mul, .Shl: return def.type == .I32 ? Swag.min(limit, .mostOfResult(function, graph, def, steps)) : def.type == .I64 ? .mostOfWide(function, graph, def, steps) : limit
         default:               return limit
+        }
+    }
+
+    // Returns a number that the result of `inst`, on 64 bits, never exceeds: the greatest one when it can wrap.
+    mtd mostOfWide(function: *IrFunction, graph: *const FlowGraph, inst: *const IrInst, steps: u32)->u64
+    {
+        let a = .mostOf(function, graph, inst.a, steps - 1)
+        let b = a == Swag.U64.Max ? a : .mostOf(function, graph, inst.b, steps - 1)
+        switch inst.op
+        {
+        case .Add: return b <= Swag.U64.Max - a ? a + b : Swag.U64.Max
+        case .Mul: return not a or b <= Swag.U64.Max / a ? a * b : Swag.U64.Max
+        default:   return b < 64 and a <= Swag.U64.Max >> cast(u32, b) ? a << cast(u32, b) : Swag.U64.Max
         }
     }
 
@@ -214,8 +228,11 @@ private impl IndexSimplifier
             let less = .decreaseOf(function, inst)
             return not less ? a + b : .leastOf(function, graph, inst.a, steps - 1) >= less ? a - less : Unbounded
 
-        case .Mul: return a * b
-        default:   return b < 32 ? a << cast(u32, b) : Unbounded
+        case .Mul:
+            return a * b
+
+        default:
+            return b < 32 ? a << cast(u32, b) : Unbounded
         }
     }
 
@@ -236,7 +253,9 @@ private impl IndexSimplifier
         }
 
         // A counter only grows from its first value, which is written once before the loop.
-        if not steps or not .definitions!.isVariable[value] or .mostOfCounter(function, graph, value, steps - 1) == Unbounded
+        if not steps or
+           not .definitions!.isVariable[value] or
+           .mostOfCounter(function, graph, value, steps - 1) == Unbounded
         {
             return 0
         }
@@ -348,6 +367,71 @@ private impl IndexSimplifier
         let limit = Swag.min(top, .mostOf(function, graph, test.b, steps))
         most = Swag.max(most, isStrict and limit ? limit - 1 : limit)
         return most <= top and growth <= top - most ? most + growth : Unbounded
+    }
+}
+
+// Tests.
+private impl IndexSimplifier
+{
+    // Replaces the tests that the bounds of the counters decide, such as `end < start` for a slice from `i * width` to
+    // `i * width + width`. The length of the slice is then a constant.
+    mtd foldTests(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        var found: bool
+        for ref inst in function.code where traitsOf(inst.op) & .Compares and (inst.type == .I64 or inst.type == .I32)
+        {
+            let result = .resultOf(function, graph, inst)
+            if result == NoValue
+            {
+                continue
+            }
+
+            deref inst = IrInst{.Const, function.values[inst.dst], inst.dst, NoValue, NoValue, inst.position, imm: result}
+            found      = true
+        }
+
+        return found
+    }
+
+    // Returns 0 or 1 for a test that always gives the same result, or `NoValue`.
+    mtd resultOf(function: *IrFunction, graph: *const FlowGraph, inst: *const IrInst)->u32
+    {
+        if inst.op != .LtU and inst.op != .LtS and inst.op != .LeU and inst.op != .LeS
+        {
+            return NoValue
+        }
+
+        // A signed test is the same one when both numbers are positive.
+        let isStrict = inst.op == .LtU or inst.op == .LtS
+        let top      = maskOf(inst.type) >> (inst.op == .LtS or inst.op == .LeS ? 1_u32 : 0)
+        let mostA    = .mostOf(function, graph, inst.a, MaxSteps)
+        let mostB    = .mostOf(function, graph, inst.b, MaxSteps)
+        if mostA > top or mostB > top
+        {
+            return NoValue
+        }
+
+        // Such a sum did not wrap. A variable could have changed since.
+        let sum = .definitionOf(function, inst.a)
+        if isStrict and
+           sum and
+           sum.op == .Add and
+           sum.type == .I64 and
+           mostA < top and
+           not .definitions!.isVariable[inst.b] and
+           (sum.a == inst.b or sum.b == inst.b)
+        {
+            return 0
+        }
+
+        let leastA = .leastOf(function, graph, inst.a, MaxSteps)
+        let leastB = .leastOf(function, graph, inst.b, MaxSteps)
+        if isStrict ? mostA < leastB : mostA <= leastB
+        {
+            return 1
+        }
+
+        return (isStrict ? leastA >= mostB : leastA > mostB) ? 0 : NoValue
     }
 }
 
@@ -653,7 +737,10 @@ private impl IndexSimplifier
     // Compares a counter on 64 bits with what its loop does not change. Returns whether `inst` is such a test.
     mtd compareWide(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)->bool
     {
-        if not (traitsOf(inst.op) & .Compares) or inst.type != .I32 or .wideOf(inst.a) == NoValue or .wideOf(inst.b) != NoValue
+        if not (traitsOf(inst.op) & .Compares) or
+           inst.type != .I32 or
+           .wideOf(inst.a) == NoValue or
+           .wideOf(inst.b) != NoValue
         {
             return false
         }

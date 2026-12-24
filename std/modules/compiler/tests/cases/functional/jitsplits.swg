@@ -77,6 +77,11 @@ impl CrowdWriter
             .steps(.dice.below(3))
         }
 
+        for .dice.below(3)
+        {
+            .search(.dice.chance(50))
+        }
+
         .finish()
         .b.enter(.failed)
         .finish()
@@ -209,6 +214,60 @@ impl CrowdWriter
         }
     }
 
+    // Writes a loop that leaves with what it finds. The block that does so only copies a value, and it comes in the
+    // loop, or after it when the function can go there without the loop.
+    mtd search(isAfter: bool)
+    {
+        let turn  = .b.value(.I64)
+        let shown = .b.value(.I64)
+        let found = .b.value(.I64)
+        let head  = .b.newBlock()
+        let next  = .b.newBlock()
+        let early = .b.newBlock()
+        let other = .b.newBlock()
+        let joint = .b.newBlock()
+        .b.copy(turn, .b.constant(.I64, 0))
+        let turns = .b.binary(.And, .I64, .one(ref .integers), .b.constant(.I64, 7))
+        .b.copy(shown, .b.binary(.Add, .I64, .one(ref .integers), turns))
+        if isAfter
+        {
+            .b.branch(.b.compare(.Eq, .I64, turns, .b.constant(.I64, 0)), early, head)
+        }
+        else
+        {
+            .b.jump(head)
+        }
+
+        .b.enter(head)
+        .steps(2 + .dice.below(4))
+        .b.copy(shown, .b.binary(.Xor, .I64, .one(ref .integers), turn))
+        .b.branch(.b.compare(.LtU, .I64, shown, .b.constant(.I64, 0x3FFF_FFFF_FFFF_FFFF)), isAfter ? other : early, next)
+        if not isAfter
+        {
+            .b.enter(early)
+            .b.copy(found, shown)
+            .b.jump(joint)
+        }
+
+        .b.enter(next)
+        .steps(1)
+        .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
+        .b.branch(.b.compare(.LtU, .I64, turn, turns), head, isAfter ? early : other)
+        .b.enter(other)
+        .b.copy(found, .b.constant(.I64, 5))
+        .b.jump(joint)
+        if isAfter
+        {
+            .b.enter(early)
+            .b.copy(found, shown)
+            .b.jump(joint)
+        }
+
+        .b.enter(joint)
+        let target = .one(ref .integers)
+        .b.copy(target, .b.binary(.Add, .I64, target, found))
+    }
+
     // Writes a loop with `depth` loops inside, that ends in one or several ways.
     mtd loop(depth: u32)
     {
@@ -309,7 +368,7 @@ impl CrowdWriter
 #test
 {
     let seeds = seedCount(300)
-    var regions, stores, floats, exits: u64
+    var regions, stores, floats, exits, skipped: u64
     for seed in seeds
     {
         var writer: CrowdWriter
@@ -337,7 +396,13 @@ impl CrowdWriter
         {
             floats += X64.isXmm(local.reg) ? 1 : 0
         }
+
+        // The blocks that only jump are left out there too.
+        var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV)}
+        emitter.prepare(cast(u32, module.functions.count - 1))
+        skipped += emitter.hasRegions() ? emitter.skippedCount() : 0
     }
 
     Swag.require(regions > seeds / 8 and stores > seeds / 15 and floats > 0 and exits > seeds / 30, Format.toString("% % % %", regions, stores, floats, exits).toString())
+    Swag.require(skipped > seeds / 10, Format.toString("%", skipped).toString())
 }

@@ -201,6 +201,7 @@ struct Explorer
         sortButton:     *IconButton     // Opens the sort choices for the tiles.
         pinFolder:      *IconButton
         paneForm:       *PaneSelector     // Tree, Folder or File.
+        linkButton:     *IconButton       // Names the pane this one follows, and cuts or restores the link.
         addButton:      *IconButton       // Opens a pane beside this one.
         closeButton:    *IconButton       // Closes the pane.
         backButton:     *IconButton
@@ -217,6 +218,7 @@ struct Explorer
         compareLink:    *IconButton
         stopLink:       *IconButton
         skippedLink:    *IconButton     // Opens the places a search did not enter.
+        filesLink:      *IconButton     // Lists or hides the files of the tree.
         emptyBelow:     *IconButton     // The two ways out of an empty filter result.
         emptyClear:     *IconButton
         filter:         *EditBox
@@ -671,14 +673,20 @@ impl Explorer
 
                 menu.addItem(ViewerCommands.TreeMode)
                 menu.addItem(ViewerCommands.Places)
+                explorer.addPaneMenuItems(menu)
             }
 
             .breadcrumb.hookOnEvent = func|explorer = me|(_, evt)
             {
-                if evt is MouseEvent as mouse where mouse.kind == .Released and mouse.button == .Right
+                if evt is MouseEvent as mouse
                 {
-                    explorer.showBreadcrumbMenu(mouse.surfacePos)
-                    return true
+                    if mouse.kind == .Released and mouse.button == .Right
+                    {
+                        explorer.showBreadcrumbMenu(mouse.surfacePos)
+                        return true
+                    }
+
+                    return explorer.window.dragPathLevel(explorer.address, mouse)
                 }
 
                 return false
@@ -811,6 +819,15 @@ impl Explorer
             .resize(ControlSize, ControlSize)
             .toolTip    = appStrings().ui_FilterFiles
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
+        }
+
+        with .linkButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.link")
+        {
+            .layoutSpec.alignY = .Center
+            .setIcon(theme.icon(.Link, iconSize))
+            .resize(ControlSize, ControlSize)
+            .updateFlags(add: .IconOnly)
+            .sigPressed += func|view = me|(_) { view.window.togglePaneLink(view.linkButton) }
         }
 
         with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")
@@ -1771,7 +1788,16 @@ impl Explorer
         {
             let path = target.listingMatchesRequest and target.listing.isArchive ?
                        (Path.directoryName(target.nativeArchivePath()) orelse "") : target.requested.toString()
-            tree.follow(path, confirmed: target.listingMatchesRequest and not target.failure.isLocallyVisible())
+            // A file chosen in this folder keeps the mark while the tree lists files.
+            let file = .treeFile.toString()
+            if target == me and tree.isShowingFiles() and file.count and Path.equals(Path.directoryName(file) orelse "", path)
+            {
+                tree.follow(file, confirmed: true)
+            }
+            else
+            {
+                tree.follow(path, confirmed: target.listingMatchesRequest and not target.failure.isLocallyVisible())
+            }
         }
 
         tree.revealWhenVisible()
@@ -4182,6 +4208,8 @@ impl Explorer
     {
         .treeFiles = choice
         .folderTree?.setShowsFiles(.treeShowsFiles())
+        .refreshFolderTreeSelection()
+        .refreshFoot()
     }
 
     mtd activate(index: u64)

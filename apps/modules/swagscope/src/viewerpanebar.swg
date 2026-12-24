@@ -178,10 +178,36 @@ impl PaneBar
             .breadcrumb.overflowAlways  = true
             .position.height            = Explorer.ControlSize
             .sigNavigate                += func|window|(_, path) { window.openExplorer(path) }
+            .breadcrumb.hookOnEvent = func|window|(_, evt)
+            {
+                if evt is MouseEvent as mouse
+                {
+                    return window.dragPathLevel(window.paneBar.address, mouse)
+                }
+
+                return false
+            }
+
+            .breadcrumb.sigFillOverflowMenu += func|window|(_, menu)
+            {
+                if window.paneBar.clientRect().width < 300 and window.cardFolder.isEmpty()
+                {
+                    menu.addItem(ViewerCommands.ViewAs)
+                    menu.addItem(ViewerCommands.Information)
+                    if window.holdsContents()
+                    {
+                        menu.addItem(ViewerCommands.ExploreContents)
+                    }
+                }
+            }
         }
 
         bar.link = glyph(bar, .Link, "scope.pane.link")
-        bar.link.sigPressed += func|bar|(_) { bar.toggleLink() }
+        bar.link.sigPressed += func|bar|(_)
+        {
+            bar.window.togglePaneLink(bar.link)
+            bar.refresh()
+        }
         bar.add = glyph(bar, .Plus, "scope.pane.addButton")
         bar.add.toolTip    = appStrings().scene_PaneAdd
         bar.add.sigPressed += func|bar|(_) { bar.window.showAddPaneMenu(bar.add) }
@@ -211,39 +237,6 @@ impl PaneBar
         return bar
     }
 
-    // Cuts the link of the pane, or offers the panes it can follow.
-    private mtd toggleLink()
-    {
-        let workspace = .window.workspace
-        if not workspace
-        {
-            return
-        }
-
-        let scene = workspace.scene()
-        if not scene
-        {
-            return
-        }
-
-        let index = scene.viewIndex(.window)
-        if index == Swag.U64.Max
-        {
-            return
-        }
-
-        if scene.sourceOf(index) != Swag.U64.Max
-        {
-            discard workspace.followPane(.window, 0)
-        }
-        else
-        {
-            .window.showFollowMenu(.link)
-        }
-
-        .refresh()
-    }
-
     // Shows the bar for a file pane, with what its width has room for.
     mtd refresh()
     {
@@ -258,6 +251,12 @@ impl PaneBar
         if window.isLocationViewer()
         {
             path = window.locationRequest.paths[0]
+        }
+
+        let card = not window.cardFolder.isEmpty()
+        if card
+        {
+            path = window.cardFolder
         }
 
         // Over a film, a picture that takes the whole window, and in full screen, the bar floats
@@ -290,28 +289,34 @@ impl PaneBar
         let width   = .clientRect().width
         .form.refresh(width < 520, width < 420)
         let workspace = window.workspace
-        let scene     = workspace?.scene()
-        let index     = scene ? scene.viewIndex(window) : Swag.U64.Max
-        let source    = index != Swag.U64.Max ? scene!.sourceOf(index) : Swag.U64.Max
-        var linkable  = false
-        if scene and index != Swag.U64.Max
+        let source    = window.paneSourceName()
+        let following = not source.isEmpty()
+        .link.show(following or window.canFollowPane())
+        .link.toolTip = following ? Format.toString(appStrings().scene_Following, source) : String.from(appStrings().scene_PaneFollow)
+
+        // A wide pane writes the name of its source beside the glyph.
+        if following and width >= 560
         {
-            for view, i in scene.views where i != index and view.isBrowsing()
-            {
-                linkable = true
-                break
-            }
+            .link.updateFlags(remove: .IconOnly)
+            .link.setQuietText(source)
+            .link.resize(Math.ceil(Math.min(.link.itf.measureContent({}).x, 180)), Explorer.ControlSize)
+        }
+        else
+        {
+            .link.setQuietText("")
+            .link.updateFlags(add: .IconOnly)
+            .link.resize(Explorer.ControlSize, Explorer.ControlSize)
         }
 
-        .link.show(source != Swag.U64.Max or linkable)
-        .link.setChecked(source != Swag.U64.Max)
-        .link.toolTip = source != Swag.U64.Max ?
-                        Format.toString(appStrings().scene_Following, scene!.views[source].document?.paneName() orelse String{}) :
-                        String.from(appStrings().scene_PaneFollow)
+        .link.setChecked(following)
+
         .add.show(workspace?.canAddPane() orelse false)
-        .choices.show(width >= 300)
-        .facts.show(width >= 300)
-        .contents.show(width >= 300 and window.holdsContents())
+        // A narrow pane keeps these in the menu of the path.
+        let wide = width >= 300
+        .choices.show(wide and not card)
+        .facts.show(wide and not card)
+        .contents.show(wide and not card and window.holdsContents())
+        .address.breadcrumb.overflowCommand = wide or card ? null : ViewerCommands.Information
         .contents.toolTip = appStrings().cmd_ExploreContents
 
         // A pane keeps the focus of the keys or leaves it to the grid; the signature ink says the
@@ -322,7 +327,7 @@ impl PaneBar
         .contents.enable(acts)
         .choices.setIconColor(window.activeChoiceIndex < window.choices.count and window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
         .facts.setChecked(window.informationOpen())
-        let steps = width >= 420
+        let steps = width >= 420 and not card
         .previous.show(steps)
         .next.show(steps)
 
@@ -387,8 +392,9 @@ impl PaneBar
         var right = area.width - inset
         for button in [.close, .facts, .choices, .contents, .add, .link] where button.isLocallyVisible()
         {
-            right -= Explorer.ControlSize
-            button.setPosition({right, top, Explorer.ControlSize, Explorer.ControlSize})
+            let width = Math.max(button.position.width, Explorer.ControlSize)
+            right -= width
+            button.setPosition({right, top, width, Explorer.ControlSize})
             right -= Explorer.ControlGap
         }
 
@@ -421,7 +427,7 @@ impl ViewerWindow
     // Reports whether the pane reads a file under its own top bar.
     mtd hasPaneBar()->bool
     {
-        return not .isExploring() and (.isLocationViewer() or (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
+        return not .isExploring() and (.isLocationViewer() or not .cardFolder.isEmpty() or (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
     }
 
     // The name a pane goes by where another one refers to it.
@@ -431,6 +437,11 @@ impl ViewerWindow
         {
             let folder = .paneFolder()
             return String.from(folder.isEmpty() ? appStrings().home_Places : (Path.fileName(folder) orelse folder.toString()))
+        }
+
+        if not .cardFolder.isEmpty()
+        {
+            return String.from(Path.fileName(.cardFolder) orelse .cardFolder.toString())
         }
 
         return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())

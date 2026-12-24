@@ -348,8 +348,6 @@ private impl TwinPacker
     }
 }
 
-private func areFar(a: u64, sizeA: u64, b: u64, sizeB: u64)->bool => b - #wrap a >= sizeA and a - #wrap b >= sizeB
-
 // The choice of the twins.
 private impl TwinPacker
 {

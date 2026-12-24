@@ -31,6 +31,7 @@ namespace ViewerCommands
     const OpenDefault       = "scope.file.openDefault"
     const OpenWith          = "scope.file.openWith"
     const ExploreContents   = "scope.file.exploreContents"
+    const ViewAs            = "scope.viewer.viewAs"
     const Locate            = "scope.file.locate"
     const CopyPath          = "scope.file.copyPath"
     const CopyName          = "scope.file.copyName"
@@ -73,6 +74,7 @@ namespace ViewerCommands
     const FolderTree        = "scope.explore.folderTree"
     const FolderTreeRead    = "scope.explore.folderTree.get"
     const CollapseAll       = "scope.explore.folderTree.collapseAll"
+    const TreeFiles         = "scope.explore.folderTree.files"
     const ToggleSection     = "scope.explore.folderTree.toggleSection"
     const EditLocation      = "scope.explore.location"
     const ChooseFolder      = "scope.explore.chooseFolder"
@@ -430,8 +432,9 @@ impl ViewerWindow
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.OpenPlace, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.Places, inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.FolderTree, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ViewAs, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Folder,
-                         [ViewerCommands.CollapseAll, ViewerCommands.ToggleSection, ViewerCommands.MovePinUp, ViewerCommands.MovePinDown, ViewerCommands.MovePinTo],
+                         [ViewerCommands.CollapseAll, ViewerCommands.TreeFiles, ViewerCommands.ToggleSection, ViewerCommands.MovePinUp, ViewerCommands.MovePinDown, ViewerCommands.MovePinTo],
                          inMenu: false)
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.PinFolder, menuSection: 1)
             .addCommands(func()->string => appStrings().lens_Folder,
@@ -675,13 +678,32 @@ impl ViewerWindow
 
     private mtd showViewerChoicesMenu()
     {
-        let selected = .createViewerChoicesMenu().doModal(.viewerCaptionButton, autoDestroy: true) orelse ""
-        if not selected.count
+        // Opens under the button of the pane bar, or else its path, or the caption button.
+        let menu   = .createViewerChoicesMenu()
+        var button: *IconButton = .viewerCaptionButton
+        if .paneBar.isLocallyVisible()
+        {
+            button = .paneBar.choices
+        }
+
+        var selected: maybe string
+        if button.isLocallyVisible()
+        {
+            selected = menu.doModal(button, autoDestroy: true)
+        }
+        else
+        {
+            let address = .paneBar.address
+            selected = menu.doModal(address.localToSurface(Math.Point{0, address.position.height}), autoDestroy: true)
+        }
+
+        let choice = selected orelse ""
+        if not choice.count
         {
             return
         }
 
-        for index in .index.plugins.count where selected == Format.toString("scope.viewer.choice.%", index)
+        for index in .index.plugins.count where choice == Format.toString("scope.viewer.choice.%", index)
         {
             if .isExploring() and .explorer and .explorer.listing.isArchive
             {
@@ -1874,6 +1896,20 @@ impl ViewerWindow
             hidden   = not tree
             disabled = not tree or not tree.hasOpenBranch()
 
+        case ViewerCommands.ViewAs:
+            name     = texts.cmd_ViewerMenu
+            icon     = .commandGlyph(.Duplicate)
+            hidden   = .isExploring() or .choices.count < 2
+            disabled = not .acceptsViewCommands()
+
+        case ViewerCommands.TreeFiles:
+            let tree = .placesTree()
+            name     = texts.explore_TreeFiles
+            icon     = .commandGlyph(.File)
+            hidden   = not tree
+            toggle   = true
+            checked  = tree and tree.isShowingFiles()
+
         case ViewerCommands.MovePinTo:
             name                 = texts.explore_MovePinTo
             icon                 = .commandGlyph(.ChevronRight)
@@ -2667,6 +2703,23 @@ impl ViewerWindow
             }
 
             tree.collapseAll()
+
+        case ViewerCommands.ViewAs:
+            if .isExploring() or .choices.count < 2
+            {
+                return false
+            }
+
+            .showViewerChoicesMenu()
+
+        case ViewerCommands.TreeFiles:
+            if not .isExploring() or not .explorer.treeMode
+            {
+                return false
+            }
+
+            let explorer = .explorer
+            explorer.setTreeFiles(explorer.treeShowsFiles() ? TreeFilesChoice.Hidden : TreeFilesChoice.Shown)
 
         case ViewerCommands.TreeMode:
             if not .isExploring()

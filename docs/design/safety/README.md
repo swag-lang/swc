@@ -571,3 +571,8 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 ### To take
 
 1. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.
+2. **Knowledge across a call.** What is known of a value in memory is forgotten at each call, so a loop on `list.count` that
+   calls `elementAt(list, i)`, which needs `index < list.count`, is refused at each turn. Proposed: an effect `never writes`,
+   for a function that stores nothing its caller can see. What is known of memory then stays after the call. A private
+   function has it without a clause when its body shows it. Without this effect, the program tests again, or gives a slice by
+   value, whose count is not in memory.

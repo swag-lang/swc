@@ -133,7 +133,7 @@ impl MemoryChecker
             case .Return where inst.type == .I64 and inst.a != NoValue and .isAddress(inst.a):
                 if .canReturn(program)
                 {
-                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: 8, base: .baseOf[inst.a]})
+                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: .shownSize(.info!.returnType), base: .baseOf[inst.a]})
                 }
 
             default:
@@ -250,6 +250,14 @@ impl MemoryChecker
         let type = .info!.returnType
         let kind = program.types.storageKind(type)
         return kind != .Function and TypeTable.isAddress(kind)
+    }
+
+    // Returns how much of a place the address of a type shows: one value for a pointer, and at least the start of the others.
+    private mtd const shownSize(type: TypeId)->u64
+    {
+        let types  = ref .program!.types
+        let target = types.kindOf(type) == .Pointer ? .types.targetOf(type) : Native.Invalid
+        return target != Native.Invalid ? Math.max(types.sizeOf(target), 1) : 8
     }
 
     // Returns the region that stands for the result, which has no storage when it is in a register.

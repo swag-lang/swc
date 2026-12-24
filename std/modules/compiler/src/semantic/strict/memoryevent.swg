@@ -69,7 +69,7 @@ impl MemoryChecker
         var first:    MarkTable
         var hasLoose: MarkTable
         var done:     MarkTable
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.firstWordOf(cast(u32, i)) != NoValue
+        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.hasWords(cast(u32, i))
         {
             hasLoose.set(region.type, 1)
         }
@@ -129,7 +129,7 @@ impl MemoryChecker
     {
         .climbed.clear()
         .roots.clear()
-        let start = MemoryRoot{region: .graph.find(region), first: first, size: size}
+        var start = MemoryRoot{region: .graph.find(region), first: first, size: size}
         for ref param, i in .paramPlace where base != NoValue and param.base == base and .writes[base] == 0
         {
             // The parameter itself, whatever another variable that shows it can also show.
@@ -142,11 +142,11 @@ impl MemoryChecker
         }
 
         .roots.add(start)
-        const MaxPlaces = 8
         .climbs.start(.graph.regions.count)
-        .climbStart.resize(.graph.regions.count)
-        discard .climbs.add(.roots[0].region)
-        .climbStart[.roots[0].region] = 0
+        .climbCount.resize(.graph.regions.count)
+        .climbParts.clear()
+        .followed.start(2 * .graph.regions.count)
+        discard .addPlace(ref start)
         var at = 0_u64
         while at < .roots.count and not .graph.isOver()
         {
@@ -171,7 +171,11 @@ impl MemoryChecker
                 }
             }
 
-            var link = item.firstLink
+            // Where a region is does not depend on which part of it is asked, unless the way itself is.
+            let isFollowed = allowed.count == 0 and
+                             not item.isOutline and
+                             not .followed.add(2 * step.region + (step.shown != NoValue ? 1_u32 : 0))
+            var link = isFollowed ? NoValue : item.firstLink
             while link != NoValue
             {
                 let part = .graph.links[link]
@@ -197,38 +201,44 @@ impl MemoryChecker
                     next.length = step.size
                 }
 
-                var other = .climbs.add(next.region) ? NoValue : .climbStart[next.region]
-                var count = 0_u32
-                next.next = other
-                while other != NoValue
+                .graph.steps += 1
+                if .addPlace(ref next)
                 {
-                    let known = ref .roots[other]
-                    .graph.steps += 1
-                    count        += 1
-                    let isIn = known.size == WholeSize and known.first == 0 or known.first == next.first and known.size == next.size
-                    if isIn and (known.shown == NoValue) == (next.shown == NoValue)
-                    {
-                        break
-                    }
-
-                    other = known.next
-                    if other == NoValue and count > MaxPlaces
-                    {
-                        // Too many parts of it to tell apart: all of it.
-                        next.first = 0
-                        next.size  = WholeSize
-                    }
-                }
-
-                if other == NoValue
-                {
-                    .climbStart[next.region] = cast(u32, .roots.count)
                     .roots.add(next)
                 }
 
                 link = part.next
             }
         }
+    }
+
+    // Remembers a place that the search found, which becomes all of its region past a few parts. Returns false when it was there.
+    private mtd addPlace(place: *MemoryRoot)->bool
+    {
+        const MaxPlaces = 8
+        if .climbs.add(place.region)
+        {
+            .climbCount[place.region] = 0
+        }
+
+        let start = 2 * cast(u64, place.region) + (place.shown != NoValue ? 1_u64 : 0)
+        let whole = mixed(start, WholeSize)
+        let part  = mixed(mixed(mixed(start, 1), place.first), place.size)
+        if .climbParts.contains(whole) or .climbParts.contains(part)
+        {
+            return false
+        }
+
+        if .climbCount[place.region] > MaxPlaces
+        {
+            // Too many parts of it to tell apart: all of it.
+            place.first = 0
+            place.size  = WholeSize
+        }
+
+        .climbCount[place.region] += 1
+        .climbParts.set(place.first == 0 and place.size == WholeSize ? whole : part, 1)
+        return true
     }
 
     // Adds a root of a region, unless one of the `allowed` places is in it and covers the step.
@@ -436,7 +446,7 @@ impl MemoryChecker
 
     private mtd pushWords(region: u32, first, size: u64)
     {
-        var at = .graph.firstWordOf(region)
+        var at = .graph.regions[region].firstWord
         while at != NoValue
         {
             let word = .graph.words[at]
@@ -765,11 +775,16 @@ impl MemoryChecker
                 return false
             }
 
-            var word = .graph.firstWordOf(region)
+            var word = .graph.regions[region].firstWord
             while word != NoValue
             {
-                .push(.graph.words[word].target)
-                word = .graph.words[word].next
+                let item = .graph.words[word]
+                if item.offset != HeadOffset
+                {
+                    .push(item.target)
+                }
+
+                word = item.next
             }
         }
 
@@ -1224,7 +1239,7 @@ impl MemoryChecker
                 return true
             }
 
-            var word = .graph.firstWordOf(region)
+            var word = .graph.regions[region].firstWord
             while word != NoValue
             {
                 let item = .graph.words[word]

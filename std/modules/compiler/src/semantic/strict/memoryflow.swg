@@ -510,7 +510,7 @@ impl MemoryChecker
     private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32)
     {
         let isOutlined = .graph.regions[region].outline != NoValue
-        var word       = .graph.firstWordOf(region)
+        var word       = .graph.regions[region].firstWord
         while word != NoValue
         {
             let item = .graph.words[word]
@@ -610,7 +610,7 @@ impl MemoryChecker
         while k < .flow.seen.count
         {
             let region = .flow.seen[k]
-            var word   = .graph.firstWordOf(region)
+            var word   = .graph.regions[region].firstWord
             while word != NoValue
             {
                 let item = .graph.words[word]

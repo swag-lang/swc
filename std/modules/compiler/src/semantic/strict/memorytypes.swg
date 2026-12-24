@@ -241,9 +241,9 @@ struct TypeWay
 // Holds the ways from a type to another one, as a part of the list of all of them.
 struct TypeWays
 {
-    first:  u32
-    end:    u32
-    isTold: bool     // Every address of the type has a type of its own
+    first:    u32
+    end:      u32
+    isShared: bool     // The regions of the type can share the list of their words
 }
 
 // Answers the questions about types of one thread, each one once.
@@ -767,22 +767,26 @@ impl MemoryTypes
         where ends .ways
         where ends .words
     {
-        const Told = 0x80000000_u64
+        const Shared = 0x80000000_u64
         let key   = cast(u64, type) << 32 | goal
         let known = .pairs.find(key)
         if known != Swag.U64.Max
         {
             let start = cast(u32, known >> 32)
-            return {start, start + cast(u32, known & (Told - 1)), known & Told != 0}
+            return {start, start + cast(u32, known & (Shared - 1)), known & Shared != 0}
         }
 
         var words: Array!{AddressWord}
         .addWords(type, 0, ref words)
         let start  = cast(u32, .ways.count)
-        var isTold = true
+        var isTold, isSome, isFixed: bool
+        isTold  = true
+        isFixed = words.count <= MaxWords
         for word in words where word.use != .None
         {
-            isTold = isTold and word.target != Native.Invalid
+            isTold  = isTold and word.target != Native.Invalid
+            isSome  = isSome or word.target != Native.Invalid
+            isFixed = isFixed and word.offset != AnyOffset
             let way = .wayOf(word, goal)
             if way.isShown or way.isPassed
             {
@@ -790,9 +794,11 @@ impl MemoryTypes
             }
         }
 
-        let count = cast(u32, .ways.count) - start
-        .pairs.set(key, cast(u64, start) << 32 | (isTold ? Told : 0) | count)
-        return {start, start + count, isTold}
+        // An address without a type shows not the same thing from one region to the next.
+        let isShared = isTold or isSome and isFixed
+        let count    = cast(u32, .ways.count) - start
+        .pairs.set(key, cast(u64, start) << 32 | (isShared ? Shared : 0) | count)
+        return {start, start + count, isShared}
     }
 
     private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord})

@@ -96,7 +96,6 @@ struct MemoryRoot
     hops:   u32     // Regions between this one and the root
     from:   u64     // Which part of it
     length: u64
-    next:   u32 = NoValue     // Another place of the same region, in [[Compiler.Semantic.MemoryChecker.roots]]
 }
 
 // Work that a function can ask for: the time of the checker follows its size.
@@ -164,7 +163,9 @@ struct MemoryChecker
     far:          MarkTable     // By type: region of the objects that no name leads to
     visits:       RegionVisits
     climbs:       RegionVisits
-    climbStart:   Array!{u32}            // By region: its first place in the search of where a place comes from
+    followed:     RegionVisits           // By region, twice, with one more behind a view: those whose links the search followed
+    climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
+    climbParts:   MarkTable              // These parts
     current:      u32                    // Instruction that the first walk reads
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`

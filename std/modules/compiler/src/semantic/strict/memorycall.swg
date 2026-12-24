@@ -806,7 +806,7 @@ impl MemoryChecker
     private mtd joinFar(region: u32, type: TypeId)
     {
         let start = .graph.find(region)
-        if .graph.regions[start].firstWord != NoValue or .graph.regions[start].flags != .Zero
+        if .graph.hasWords(start) or .graph.regions[start].flags != .Zero
         {
             return
         }
@@ -822,39 +822,38 @@ impl MemoryChecker
         }
     }
 
-    // Goes on with the words of a region in the ones of its outline, when nothing names it. Returns false when they are read already.
-    private mtd readOutline(step: *ShownStep)->bool
+    // Returns the outline of a region, or `NoValue` when something names it. `isRead` tells that the search read it already.
+    private mtd outlineOf(step: *const ShownStep, isRead: *bool)->u32
     {
         let start = .graph.find(step.region)
         let far   = .far.find(step.from)
         if step.first != 0 or step.size != WholeSize or far != Swag.U64.Max and .graph.find(cast(u32, far)) == start
         {
-            return true
+            return NoValue
         }
 
-        let isNew = .graph.regions[start].outline == NoValue
-        step.region = .graph.outlineOf(start, step.from)
-        if step.region == start
+        let isNew   = .graph.regions[start].outline == NoValue
+        let outline = .graph.outlineOf(start, step.from)
+        if outline == start
         {
-            return true
+            return NoValue
         }
 
-        let isFirst = not .stepped.contains(step.region)
+        deref isRead = .stepped.contains(outline)
         if isNew and
-           .graph.regions[step.region].firstWord != NoValue and
-           not .shared.contains(step.region)
+           .graph.hasWords(outline) and
+           not .shared.contains(outline)
         {
-            discard .shared.add(step.region)
-            .graph.shareOutline(step.region)
+            discard .shared.add(outline)
+            .graph.shareOutline(outline)
         }
 
-        discard .stepped.add(step.region)
-        return isFirst
+        discard .stepped.add(outline)
+        return outline
     }
 
-    private mtd readShownStep(given: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
+    private mtd readShownStep(step: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
     {
-        var step = deref given
         let from = step.from
         if from != Native.Invalid and not .types.hasView(from)
         {
@@ -863,22 +862,24 @@ impl MemoryChecker
 
         if from == Native.Invalid
         {
-            .readAnyStep(ref step, type, parts)
+            .readAnyStep(step, type, parts)
             return
         }
 
         let ways = .types.waysOf(from, type)
-        if step.depth >= MaxPaths and ways.isTold and not .readOutline(ref step)
-        {
-            return
-        }
-
+        var isRead: bool
+        let outline = step.depth >= MaxPaths and ways.isShared ? .outlineOf(step, ref isRead) : NoValue
         .graph.steps += ways.end - ways.first
         for i in ways.first until ways.end
         {
-            let way   = .types.ways[i]
-            let index = .graph.wordAt(step.region, shifted(step.first, way.word.offset), ref .types)
-            .readWay(ref step, ref way, index, parts)
+            let way    = .types.ways[i]
+            let isOwn  = outline == NoValue or way.word.target == Native.Invalid
+            let offset = shifted(step.first, way.word.offset)
+            if isOwn or not isRead
+            {
+                let index = isOwn ? .graph.ownWordAt(step.region, offset, ref .types) : .graph.wordAt(outline, offset, ref .types)
+                .readWay(step, ref way, index, parts)
+            }
         }
     }
 
@@ -886,7 +887,7 @@ impl MemoryChecker
     private mtd readAnyStep(step: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
     {
         var words: Array!{AddressWord}
-        var at = .graph.firstWordOf(.graph.find(step.region))
+        var at = .graph.regions[.graph.find(step.region)].firstWord
         while at != NoValue
         {
             let word = .graph.words[at]

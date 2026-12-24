@@ -101,6 +101,7 @@ internal struct Optimizer
     cfg:       CfgSimplifier
     slots:     SlotPromoter
     forwarder: SlotForwarder
+    merger:    SlotMerger
     zeros:     ZeroTrimmer
     webs:      WebRenamer
     numbers:   ValueNumbering
@@ -243,6 +244,11 @@ internal impl Optimizer
             .graph.build(function)
         }
 
+        if level == .Full
+        {
+            .mergeSlots(module, function)
+        }
+
         .copies.run(function, ref .graph)
         if level == .Full
         {
@@ -335,6 +341,22 @@ internal impl Optimizer
         }
 
         return changed
+    }
+
+    // A variable that took the place of a copy can be copied too.
+    mtd mergeSlots(module: *const IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            if not hasSlotCopy(function) or not .merger.run(module, function, ref .graph)
+            {
+                return
+            }
+
+            .graph.forgetValues()
+            .graph.build(function)
+        }
     }
 
     mtd mergeConditions(module: *IrModule, function: *IrFunction)->bool

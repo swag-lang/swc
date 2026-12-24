@@ -165,6 +165,7 @@ struct Program
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
+    facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data

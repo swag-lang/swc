@@ -3,7 +3,7 @@
 
 Example (from the repository root):
   python3 tools/std/net/http-fixture.py -- \
-    python3 tools/tool.py linux-tests std --compiler /path/to/swc.dm --module net \
+    python3 tools/tool.py linux-tests std --module net \
     --test-file http.linux.swg --test-tag integration.network.http
 
 --proxy selects a loopback HTTP or HTTPS proxy for the proxy-tagged tests. No Internet listener

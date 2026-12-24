@@ -35,8 +35,6 @@ that `swcs` has to reach, not work on `swc`.
   `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
   the shared context does not hold. `runtime_context_dynamic_consumer` is in std.compiler.026.
-- Evidence: the C++ part of `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the
-  output directory while the program of `swcs run` starts in the current one.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
@@ -80,18 +78,6 @@ that `swcs` has to reach, not work on `swc`.
   semantic tables so that their content does not depend on the order of the jobs.
 - Done when: the semantic pass of `bin/std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
-
-### std.compiler.015 — Give the documentation the types that only a compilation knows
-
-- Evidence: `swcs doc` writes the pages of `bin/std` and `bin/reference`. Nothing implements `ISemantics`, so a type
-  that only a compilation knows gives no link: `settings.setQuality(.High)`, in a block that computes a constant of
-  `prism`, is the known case.
-- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
-  std.compiler.020 lists the texts to settle first.
-- Next: write `bin/help` with `python tools/tool.py docs` once these texts are settled, then implement `ISemantics`
-  over the semantic layer.
-- Done when: `bin/help` is written by `swcs`, with that link.
-- Related: std.compiler.020
 
 ### std.compiler.016 — Bound the recursion that a source can ask for
 
@@ -138,14 +124,16 @@ that `swcs` has to reach, not work on `swc`.
   yet (std.compiler.022).
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
+- Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
-- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools. Measure the figures of
+- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
+  `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swcs`.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swcs` and every
   workspace.
-- Related: std.compiler.015, std.compiler.035, std.compiler.042
+- Related: std.compiler.035, std.compiler.042
 
 ### std.compiler.022 — Report the errors that need the values of a program
 

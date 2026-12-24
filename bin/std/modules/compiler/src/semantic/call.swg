@@ -2074,6 +2074,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return isKnown ? reportMismatch(body, index, site, ref order) : Operand.error()
     }
 
+    noteCall(body, site.calleeNode, info.symbol)
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
         return expandCall(body, index, site, ref order)

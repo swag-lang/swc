@@ -27,10 +27,10 @@ There are no fixture files.
 - `cases/functional/runtime.swg`: the printing functions of the native runtime.
 - `cases/functional/native.*.linux.swg`: executables and libraries that run in a temporary directory, including random
   programs compared with the interpreter. Only Linux runs them.
-- `cases/functional/format.*.swg`: one file for each family of options of the formatter, from the tests
-  of the C++ one. An expected text must also stay as it is when it is formatted again.
-- `cases/functional/doc.*.swg`: the pages of an API, of Markdown and of examples, from the tests of the C++
-  generator, with one test for each defect of it that this one corrects. `helpers/doc.swg` makes a page
+- `cases/functional/format.*.swg`: one file for each family of options of the formatter, from a previous
+  formatter. An expected text must also stay as it is when it is formatted again.
+- `cases/functional/doc.*.swg`: the pages of an API, of Markdown and of examples, with one test for each defect
+  that the generator corrects. `helpers/doc.swg` makes a page
   from a few lines of source.
 - `cases/functional/driver*.swg`: the commands on sources and modules in memory or in a temporary
   directory, with their records.

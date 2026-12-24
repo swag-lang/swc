@@ -5,7 +5,7 @@ using Core
 
 // Which places can have changed.
 //
-// As in `swc-cpp`, a proof lasts until the path is assigned again or its address is taken where the proof was made:
+// A proof lasts until the path is assigned again or its address is taken where the proof was made:
 // a call ends none. A field can have two names, its own and the one that goes through the `using` field it
 // comes from: places are compared once every name is written.
 

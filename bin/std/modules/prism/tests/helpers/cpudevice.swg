@@ -17,6 +17,16 @@ func openCpuTestDevice(rayQuery: bool = false, meshShaders: bool = false)->*CpuD
     return result
 }
 
+// Opens the CPU device that draws a golden. Its shaders run without their checks, which the tests of
+// `cpu.shaderchecks.swg` turn on: a golden states what is drawn, and the checks cost several times the
+// drawing. The rest is as in [[openCpuTestDevice]].
+func openCpuGoldenDevice(rayQuery: bool = false)->*CpuDevice fail
+{
+    let result = try openCpuTestDevice(rayQuery: rayQuery)
+    result.checkShaders = false
+    return result
+}
+
 // Returns whether a call failed with `error`.
 func failed(error: Swag.Error)->bool => error.value() != null
 

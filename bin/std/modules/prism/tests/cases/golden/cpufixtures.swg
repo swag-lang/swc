@@ -15,7 +15,7 @@ func renderFixture(gpu: IDevice, renderer: *Renderer, name: string, settings: Re
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect createLightingRenderer(gpu)
@@ -40,7 +40,7 @@ func renderFixture(gpu: IDevice, renderer: *Renderer, name: string, settings: Re
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
     var renderer     = expect createLightingRenderer(gpu)

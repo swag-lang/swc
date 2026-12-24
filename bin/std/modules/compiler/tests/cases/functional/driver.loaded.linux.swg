@@ -157,3 +157,131 @@ const Loader = #raw """
     let actual = work.run("run -f loader.swg -e native -od out -bc release -s")
     Swag.require(actual.contains("different layouts of `Swag.Context`") and not actual.contains("true"), actual.toString())
 }
+
+// What a library and its program both declare, as with a module that both import.
+const Common = #raw """
+    namespace Shared
+    {
+        struct Refused { using base: Swag.BaseError; code: s32 }
+        struct Point { x, y: s32 }
+        struct Other { a, b: s32 }
+        interface Shape { mtd const area()->s32 }
+        struct Square { side: s32 }
+        impl Shape for Square { mtd const impl area()->s32 => .side * .side }
+    }
+    """
+
+const Raising = #raw """
+    var P = Shared.Point{3, 4}
+    var Q = Shared.Square{9}
+    var M: Mine = {{5, 6}, 7}
+    struct Mine { using point: Shared.Point; z: s32 }
+    func refuse(code: s32) fail { if code == 1 { fail Swag.BaseError{"base"} }; fail Shared.Refused{"no way", code} }
+    func point()->any => P
+    func mine()->any => M
+    func square()->any => Q
+    func nothing()->maybe any => null
+    func sees(value: any)->s32
+    {
+        switch value
+        {
+        case Shared.Point as p: return p.x
+        case Shared.Refused as r: return r.code
+        case s32 as n: return deref n
+        default: return -1
+        }
+    }
+    func checks(call: func() fail)->s32
+    {
+        var failure: Swag.Error
+        discard catch call() into failure
+        if let r = failure.value() is Shared.Refused { return r.code }
+        return failure.value() is Swag.BaseError ? 100 : -1
+    }
+    """
+
+const Recognizing = #raw """
+    #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
+    {
+        func dlopen(path: [*] const u8, flags: s32)->maybe *void
+        func dlsym(library: *void, name: [*] const u8)->maybe *void
+        func dlclose(library: *void)->s32
+    }
+    func early(value: maybe any)->maybe *const Shared.Point => expect cast(maybe *const Shared.Point, value)
+    func raise() fail { fail Shared.Refused{"mine", 55} }
+    func use(path: string)
+    {
+        let library = unwrap dlopen(path.buffer, 2)
+        let refuse = cast(func(s32) fail, unwrap dlsym(library, "refuse".buffer))
+        for code in [1_s32, 7]
+        {
+            discard catch refuse(code) as error
+            {
+                Swag.print(error is Swag.BaseError, " ", error is Shared.Refused, " ")
+                if let r = error is Shared.Refused { Swag.print(r.code, " ", r.message orelse "", " ") }
+            }
+        }
+        let point = cast(func()->any, unwrap dlsym(library, "point".buffer))()
+        let mine = cast(func()->any, unwrap dlsym(library, "mine".buffer))()
+        let square = cast(func()->any, unwrap dlsym(library, "square".buffer))()
+        let nothing = cast(func()->maybe any, unwrap dlsym(library, "nothing".buffer))()
+        Swag.print("| ", (expect cast(Shared.Point, point)).y, " ", point is Shared.Other, " ")
+        if let p = mine is Shared.Point { Swag.print(p.x, " ") }
+        if let s = square is Shared.Shape { Swag.print(s.area(), " ") }
+        Swag.print(early(nothing) == null, " ")
+        let sees = cast(func(any)->s32, unwrap dlsym(library, "sees".buffer))
+        let checks = cast(func(func() fail)->s32, unwrap dlsym(library, "checks".buffer))
+        Swag.print("| ", sees(Shared.Point{11, 0}), " ", sees(12_s32), " ", sees(Shared.Other{1, 2}), " ", checks(ref raise), "\n")
+        discard dlclose(library)
+    }
+    #main
+    {
+        use("@ONE@")
+        use("@TWO@")
+        let near: any = Shared.Point{1, 2}
+        Swag.print(near is Shared.Point, "\n")
+    }
+    """
+
+// A program recognizes the types of the libraries that it loads, one after the other, and they recognize its own.
+#test
+{
+    var work: DriverWorkspace
+    work.add("lib.swg", String.join("\n", "#global public", Common, Raising).toString())
+    work.require("build -f lib.swg -ak shared-library --module-namespace Same -od one -bc release -s", "exit 0\n")
+    work.require("build -f lib.swg -ak shared-library --module-namespace Same -od two -bc devmode -s", "exit 0\n")
+    work.require("build -f lib.swg -ak shared-library --module-namespace Another -od other -bc release -s", "exit 0\n")
+    const Seen = "true false true true 7 no way | 4 false 5 81 true | 11 12 -1 55\n"
+    for configuration in ["devmode", "release"]
+    {
+        for engine in ["native", "jit"]
+        {
+            var source = String.join("\n", Common, Recognizing)
+            source.replace("@ONE@", Path.combine(work.directory, "one/lib.so"))
+            source.replace("@TWO@", Path.combine(work.directory, "two/lib.so"))
+            work.add("program.swg", source)
+            let expected = String.join("", Seen, Seen, "true\nexit 0\n")
+            work.require(Format.toString("run -f program.swg --module-namespace Same -e % -od out -bc % -s", engine, configuration), expected)
+        }
+    }
+
+    // The same text in another module declares other types.
+    const Strange = #raw """
+        #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
+        {
+            func dlopen(path: [*] const u8, flags: s32)->maybe *void
+            func dlsym(library: *void, name: [*] const u8)->maybe *void
+        }
+
+        #main
+        {
+            let library = unwrap dlopen("@OTHER@".buffer, 2)
+            let point   = cast(func()->any, unwrap dlsym(library, "point".buffer))()
+            Swag.print(point is Shared.Point, "\n")
+        }
+        """
+    var source = String.join("\n", Common, Strange)
+    source.replace("@OTHER@", Path.combine(work.directory, "other/lib.so"))
+    work.add("strange.swg", source)
+    work.require("run -f strange.swg --module-namespace Same -e native -od out -bc release -s", "false\nexit 0\n")
+}

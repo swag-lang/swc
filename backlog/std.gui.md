@@ -421,3 +421,9 @@ Operating-system integrations, including native accessibility and input methods,
 - Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
   ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
 - Related: std.core.060, platform.portability.049
+
+### std.gui.076 — Stop the loop of `Wnd.destroyNow` in release
+
+- Evidence: in release, `Wnd.destroyNow` loops for ever on a window that waits to be destroyed, where devmode asserts.
+- Next: reduce it to a test, then make both configurations report the misuse the same way.
+- Done when: a test covers the call, and no configuration loops.

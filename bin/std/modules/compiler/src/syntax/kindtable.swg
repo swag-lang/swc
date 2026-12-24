@@ -2,8 +2,7 @@
 
 // A table with one value for each value of the enum `Kind`, numbered from zero.
 //
-// It is an array indexed by a number, because `swc-cpp` refuses an enum of more than 128 `u8` values as
-// an array dimension.
+// It is an array indexed by the number of the value.
 internal struct KindTable!{Kind, Value, Count: u64}
 {
     values: [Count] Value

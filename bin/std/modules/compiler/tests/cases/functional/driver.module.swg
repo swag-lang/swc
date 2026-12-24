@@ -352,3 +352,31 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     let missing = work.run("test -d u -bc devmode")
     Swag.require(Utf8.contains(cast([..] const u8, missing), "unittest_err_not_raised"), missing.toString())
 }
+
+// What a source hides is unknown to the others. The message tells who hides it only inside a namespace.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/module.swg", Setup)
+    work.add("m/src/a.swg", "private const Hidden = 1\nfunc one()->s32 => Hidden\n")
+    work.add("m/src/b.swg", "#main { discard one(); discard Hidden }\n")
+    let outside = work.run("sema -mf m")
+    Swag.require(Utf8.contains(cast([..] const u8, outside), "error[sema_err_unknown_symbol]: unknown name 'Hidden'"), outside.toString())
+
+    work.add("m/src/a.swg", "namespace N { private const Hidden = 1; func one()->s32 => Hidden }\n")
+    work.add("m/src/b.swg", "#main { discard N.one(); discard N.Hidden }\n")
+    let inside = work.run("sema -mf m")
+    Swag.require(Utf8.contains(cast([..] const u8, inside), "error[sema_err_symbol_private]: 'Hidden' is private to file 'a.swg'"), inside.toString())
+}
+
+// A foreign function that is refused does not make the tests of the other sources look for its library.
+#test
+{
+    var work: DriverWorkspace
+    work.add("m/module.swg", Setup)
+    work.add("m/src/a.swg",
+             "#[Swag.Foreign(\"missing\", callconv: cast(Swag.CallConv, 255))]     // swc-expected-error {{sema_err_foreign_invalid_callconv}}\nfunc wrong()\n")
+    work.add("m/src/b.swg", "#test { Swag.require(true) }\n")
+    let tested = work.run("test -mf m")
+    Swag.require(Utf8.contains(cast([..] const u8, tested), "test ok: 1 passed\n"), tested.toString())
+}

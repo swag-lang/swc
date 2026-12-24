@@ -69,6 +69,7 @@ enum AttributeFlags: u32
     Compiler     = 0x2000000     // `Swag.Compiler`
     ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
     FullInit     = 0x8000000     // `Swag.FullInit`
+    Opaque       = 0x10000000    // `Swag.Opaque`
 }
 
 // Names a calling convention.
@@ -182,7 +183,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Warning", .All, .Warning},
         {"Sanity", .All, .Sanity},
         {"NoDoc", .All, .None},
-        {"Opaque", .Struct, .None},
+        {"Opaque", .Struct, .Flag, .Opaque},
         {"ExportType", .Struct, .Export},
         {"ReflectPublic", .Struct, .Flag, .Reflect},
         {"Compiler", .Function | .Constant | .Global, .Flag, .Compiler},
@@ -556,7 +557,9 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
             if origin.convention == .Unknown
             {
                 program.report(unit, .SemaErrForeignInvalidCallconv, value)
-                origin.convention = .Swag
+
+                // Nothing is written for a function of the system before a call, so its library is not asked for.
+                origin.convention = .C
             }
 
             continue

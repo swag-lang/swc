@@ -224,6 +224,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(not window.isExploring())
     Swag.require(not explorer.address.isVisible() and window.searchGroup.parent == window.searchBar)
     window.closeFile()
+
     // The folder comes back once the work of the viewer has ended.
     completeViewerRetirement(ref host, window)
     Swag.require(explorer.isLocallyVisible() and explorer.selected == selected and explorer.mode == .Details)
@@ -432,7 +433,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         Swag.require(window.choices[window.activeChoiceIndex].key == (name == "epub/sample.epub" ? "epub" : "comic"))
         Swag.require(window.currentView == window.instances[window.activeChoiceIndex].view, name)
         window.closeFile()
-        host.pump()
+        completeViewerRetirement(ref host, window)
         Swag.require(window.isExploring() and not window.viewerCaptionButton.isLocallyVisible())
     }
 }
@@ -470,7 +471,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     completeInformation(ref host, window)
     Swag.require(window.infoSheet.text() == exploredInformation)
     window.closeFile(forExplorer: true)
-    host.pump()
+    completeViewerRetirement(ref host, window)
     Swag.require(window.isExploring())
     Swag.require(window.infoSheet.isLocallyVisible())
     Swag.require(Utf8.contains(window.infoSheet.text(), "comprehensive.txt"))
@@ -750,7 +751,7 @@ internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explore
 
     Swag.require(window.isArchivePreview())
     window.closeFile()
-    host.pump()
+    completeViewerRetirement(ref host, window)
     Swag.require(explorer.isLocallyVisible() and explorer.selected == 0)
 
     explorer.activate(0)

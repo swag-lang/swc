@@ -32,7 +32,7 @@ func requireWholeAddresses(body: *Body, type: TypeId, offset, size: u64, node: N
     return true
 }
 
-// Returns the value of a constant, or an error when it holds a part of an address.
+// Returns the value of a constant, or an error when it holds a part of an address, or one that only another module gives.
 func wholeConstant(body: *Body, value: Operand, node: NodeId)->Operand
 {
     if value.kind != .Data
@@ -48,5 +48,7 @@ func wholeConstant(body: *Body, value: Operand, node: NodeId)->Operand
         size = value.count * types.sizeOf(types.get(value.type).element)
     }
 
-    return requireWholeAddresses(body, value.type, value.bits, size, node) ? value : Operand.error()
+    let isWhole = requireWholeAddresses(body, value.type, value.bits, size, node)
+    let type    = kind == .Slice ? types.get(value.type).element : value.type
+    return isWhole and requireKnownDefaults(body, type, value.bits, size, node) ? value : Operand.error()
 }

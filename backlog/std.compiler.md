@@ -72,6 +72,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: let `SlotMerger` do the writes that fill such a variable where the copy is, directly in the place, when each one
   dominates the copy and nothing else reads the variable. A first version passed the `jit` and `native` suites, but the
   compiler that it built crashed: find the wrong function by building `swc` with the pass on a part of the functions.
+- Next: in `deref p = T{...}`, `VectorLifter` turns the copies of 16 and 32 bytes into loads and stores of vectors before
+  `SlotPromoter` runs, which then keeps the variable in memory. Check that running the promoter first, or letting it
+  split a vector, builds the structure in place.
 - Next: raise `MaxOnlySize` of the inliner from 400 to 1000. It removes 0.7% of these instructions and adds 0.15% to the
   size of `swc`. Times, applications and suites were not checked.
 - Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers
@@ -802,3 +805,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
   with `--os linux` and `--os windows`, in both configurations. Add this step to what publishes a release.
 - Done when: the publication refuses a release for which this run did not pass.
+
+### std.compiler.099 — Give `Math.pow` one result in both configurations
+
+- Evidence: `suite -d tests/native/intrinsics` with a compiler built with `-bc devmode` rejects
+  `math_portable.swg:399`, the compile-time assertion on `powPrint`. The release compiler passes it. The compiler
+  evaluates `pow` with its own code, so the fused products of the release configuration may explain it.
+- Next: find the operation of `pow` whose rounding differs, and tell why the other functions agree.
+- Done when: both compilers pass `tests/native/intrinsics`.

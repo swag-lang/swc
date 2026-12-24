@@ -1,0 +1,640 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// The second walk: which addresses are still good, and which values went elsewhere, at each instruction.
+//
+// Every address of the code has a bit, then every address in a region, then every value that moves. A bit is set once the
+// address was perhaps ended. Reading it is an error, so what is copied from it starts again as a good one: each bit is alone,
+// and what a block does to all of them is known by reading it once.
+
+// Holds what the second walk needs, and reuses its memory.
+struct MemoryFlow
+{
+    count:       u64     // Bits of a state
+    firstWord:   u64     // Bit of the first address in a region
+    firstMove:   u64     // Bit of the first value that moves
+    width:       u64     // 64 bit words of a state
+    holderStart: Array!{u32}     // By region
+    holders:     Array!{u32}     // Bits of the addresses that lead to each region
+    eventStart:  Array!{u32}     // By instruction
+    eventOrder:  Array!{u32}
+    isPlace:     Array!{bool}     // By value: the address of a variable of the function, which is not a view
+    isOuter:     Array!{bool}     // By value that moves: its place belongs to the caller
+    moveAt:      Array!{u32}
+    entries:     Array!{u64}     // By block, what is ended at its start
+    ends:        Array!{u64}     // By block, what it ends
+    keeps:       Array!{u64}     // By block, what it leaves as it was
+    low:         Array!{u64}
+    high:        Array!{u64}
+    seen:        Array!{u32}
+}
+
+impl MemoryFlow
+{
+    private mtd set(bit: u64)
+    {
+        .low[bit / 64]  |= 1_u64 << (bit % 64)
+        .high[bit / 64] |= 1_u64 << (bit % 64)
+    }
+
+    private mtd clear(bit: u64)
+    {
+        .low[bit / 64]  &= ~(1_u64 << (bit % 64))
+        .high[bit / 64] &= ~(1_u64 << (bit % 64))
+    }
+
+    private mtd const isSet(bit: u64)->bool => .low[bit / 64] & 1_u64 << (bit % 64) != 0
+}
+
+impl MemoryChecker
+{
+    // Finds the reads of what was ended or moved.
+    private mtd followViews()
+    {
+        if .events.isEmpty()
+        {
+            return
+        }
+
+        let code = unwrap .code
+        .startFlow()
+        let blocks = code.blocks.count
+        let width  = .flow.width
+        reset(ref .flow.entries, blocks * width, 0_u64)
+        reset(ref .flow.ends, blocks * width, 0_u64)
+        reset(ref .flow.keeps, blocks * width, 0_u64)
+        for ref block, b in code.blocks
+        {
+            reset(ref .flow.low, width, 0_u64)
+            reset(ref .flow.high, width, Swag.U64.Max)
+            for i in block.first until block.first + block.count
+            {
+                .follow(i, false)
+            }
+
+            for k in width
+            {
+                .flow.ends[b * width + k]  = .flow.low[k]
+                .flow.keeps[b * width + k] = .flow.high[k]
+            }
+        }
+
+        // A block goes again to the ones after it only when it has more to say.
+        var waiting: Array!{u32}
+        var isWaiting: Array!{bool}
+        reset(ref isWaiting, blocks, true)
+        for b in reversed(blocks)
+        {
+            waiting.add(cast(u32, b))
+        }
+
+        while not waiting.isEmpty()
+        {
+            let b = waiting.popBack()
+            isWaiting[b] = false
+            let last = code.blocks[b].first + code.blocks[b].count - 1
+            let next = successorsOf(ref code.code[last])
+            for goal in [.isNever(last) ? NoValue : next.first, next.second] where goal != NoValue
+            {
+                var isMore: bool
+                for k in width
+                {
+                    let out   = .flow.ends[b * width + k] | .flow.entries[b * width + k] & .flow.keeps[b * width + k]
+                    let known = .flow.entries[goal * width + k]
+                    if out & ~known
+                    {
+                        .flow.entries[goal * width + k] = known | out
+                        isMore = true
+                    }
+                }
+
+                if isMore and not isWaiting[goal]
+                {
+                    isWaiting[goal] = true
+                    waiting.add(goal)
+                }
+            }
+        }
+
+        for ref block, b in code.blocks
+        {
+            for k in width
+            {
+                .flow.low[k] = .flow.entries[b * width + k]
+            }
+
+            for i in block.first until block.first + block.count
+            {
+                .follow(i, true)
+            }
+        }
+    }
+
+    // Returns whether a branch never goes to its first block: an assignment compares two places that are not the same.
+    private mtd isNever(index: u32)->bool
+    {
+        let block = ref .code!.code
+        let inst  = ref block[index]
+        if inst.op != .Branch or inst.a == inst.b or .writes[inst.dst] != 1
+        {
+            return false
+        }
+
+        if index == 0 or block[index - 1].op != .Eq or block[index - 1].dst != inst.dst
+        {
+            return false
+        }
+
+        let test = ref block[index - 1]
+        if not .isAddress(test.a) or not .isAddress(test.b)
+        {
+            return false
+        }
+
+        let left  = .graph.find(.regionOf[test.a])
+        let right = .graph.find(.regionOf[test.b])
+        return left != right and .isAlone(left) and .isAlone(right)
+    }
+
+    private mtd startFlow()
+    {
+        let code   = unwrap .code
+        let flow   = ref .flow
+        let values = code.values.count
+        flow.firstWord = values
+        flow.firstMove = values + .graph.words.count
+        flow.count     = flow.firstMove + .moved.count
+        flow.width     = (flow.count + 63) / 64
+        reset(ref flow.isPlace, values, false)
+        for ref inst in code.code where (inst.op == .SlotAddress or inst.op == .GlobalAddress) and .writes[inst.dst] == 1 and .typeOf[inst.dst] == Native.Invalid
+        {
+            flow.isPlace[inst.dst] = true
+        }
+
+        reset(ref flow.holderStart, .graph.regions.count + 1, 0_u32)
+        for v in values where .regionOf[v] != NoValue
+        {
+            .regionOf[v] = .graph.find(.regionOf[v])
+            flow.holderStart[.regionOf[v] + 1] += 1
+        }
+
+        for ref word in .graph.words where word.use != .Owned and word.use != .None
+        {
+            flow.holderStart[.graph.find(word.target) + 1] += 1
+        }
+
+        for i in .graph.regions.count
+        {
+            flow.holderStart[i + 1] += flow.holderStart[i]
+        }
+
+        var next: Array!{u32}
+        next = flow.holderStart
+        flow.holders.resize(flow.holderStart[.graph.regions.count])
+        for v in values where .regionOf[v] != NoValue
+        {
+            let region = .regionOf[v]
+            flow.holders[next[region]] = cast(u32, v)
+            next[region] += 1
+        }
+
+        for ref word, w in .graph.words where word.use != .Owned and word.use != .None
+        {
+            let region = .graph.find(word.target)
+            flow.holders[next[region]] = cast(u32, flow.firstWord + w)
+            next[region] += 1
+        }
+
+        reset(ref flow.eventStart, code.code.count + 2, 0_u32)
+        for ref event in .events
+        {
+            flow.eventStart[event.at + 1] += 1
+        }
+
+        for i in code.code.count + 1
+        {
+            flow.eventStart[i + 1] += flow.eventStart[i]
+        }
+
+        next = flow.eventStart
+        flow.eventOrder.resize(.events.count)
+        for ref event, i in .events
+        {
+            flow.eventOrder[next[event.at]] = cast(u32, i)
+            next[event.at] += 1
+        }
+
+        flow.isOuter.clear()
+        for i in .moved.count
+        {
+            let place = .moved[i]
+            .climb(place.region, place.first, place.size, [])
+            var isOuter: bool
+            for root in .climbed where root.flags & .Param and not (root.flags & .Given) or root.flags == .Global
+            {
+                isOuter = true
+            }
+
+            flow.isOuter.add(isOuter)
+        }
+    }
+
+    // Returns whether a region is one place only, so that writing it replaces what was there.
+    private mtd isAlone(region: u32)->bool
+    {
+        let item = ref .graph.regions[region]
+        return item.flags != .Zero and item.firstLink == NoValue and item.firstAlias == NoValue and not item.isLoose
+    }
+
+    private mtd applyEvents(at: u32, isEntry: bool)
+    {
+        for k in .flow.eventStart[at] until .flow.eventStart[at + 1]
+        {
+            let event = ref .events[.flow.eventOrder[k]]
+            if event.isEntry != isEntry
+            {
+                continue
+            }
+
+            for r in event.firstRegion until event.firstRegion + event.regionCount
+            {
+                let region = .ended[r]
+                for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
+                {
+                    let holder = .flow.holders[h]
+                    if holder < .flow.firstWord
+                    {
+                        let base = .baseOf[holder]
+                        if .flow.isPlace[base] or base == event.place.base and event.place.base != NoValue
+                        {
+                            continue
+                        }
+                    }
+
+                    .flow.set(holder)
+                }
+            }
+        }
+    }
+
+    // Follows one instruction, and reports what it should not read.
+    private mtd follow(at: u32, isLast: bool)
+    {
+        let code = unwrap .code
+        let inst = ref code.code[at]
+        .applyEvents(at, true)
+        if isLast and not .isTrusted[at]
+        {
+            .readOperands(at, inst)
+        }
+
+        .applyEvents(at, false)
+        if isLast and inst.op == .MemCopy and not .isTrusted[at]
+        {
+            .readTarget(at, inst.a)
+        }
+
+        if inst.dst != NoValue and inst.op != .Branch
+        {
+            .flow.clear(inst.dst)
+        }
+
+        switch inst.op
+        {
+        case .Store, .AtomicStore:
+            .renew(at, inst.a, inst.op == .Store ? inst.imm : 0_u64, 8)
+
+        case .MemCopy, .MemZero:
+            .renew(at, inst.a, 0, inst.imm)
+
+        case .Call, .CallHost:
+            let callee = .callees[at]
+            if callee != NoValue and inst.imm != 0
+            {
+                let type = .program!.functions[callee].returnType
+                if returnsInMemory(.program, type)
+                {
+                    .renew(at, code.arguments[inst.b], 0, .program.types.sizeOf(type))
+                }
+            }
+
+        default:
+            break
+        }
+
+        for ref place, i in .moved where .moveAts[i] == at
+        {
+            discard place
+            .flow.set(.flow.firstMove + i)
+        }
+    }
+
+    // A value that moves cannot go in what it has inside: the place ends with it.
+    private mtd readTarget(at: u32, address: IrValue)
+    {
+        if not .isAddress(address)
+        {
+            return
+        }
+
+        let region = .graph.find(.regionOf[address])
+        for k in .flow.eventStart[at] until .flow.eventStart[at + 1]
+        {
+            let event = ref .events[.flow.eventOrder[k]]
+            if event.kind == .Moves and Slice.contains(.ended[event.firstRegion until event.firstRegion + event.regionCount], region)
+            {
+                .reportEnded(at, region, .nameOf[address], 0)
+                return
+            }
+        }
+    }
+
+    // A place receives something: what was wrong with it is over.
+    private mtd renew(at: u32, address: IrValue, offset, size: u64)
+    {
+        if not .isAddress(address)
+        {
+            return
+        }
+
+        let region = .graph.find(.regionOf[address])
+        let first  = shifted(.shiftOf[address], offset)
+        for ref place, i in .moved where .graph.find(place.region) == region
+        {
+            // The language empties what it moved, which gives it no value.
+            let code     = ref .code!.code
+            let isEmptied = at >= .moveAts[i] and code[at].position == code[.moveAts[i]].position and at - .moveAts[i] < 8
+            if not isEmptied and (first == place.first or first != AnyOffset and place.first != AnyOffset and first <= place.first and place.first < first + #wrap size)
+            {
+                .flow.clear(.flow.firstMove + i)
+            }
+        }
+
+        if first == AnyOffset or not .isAlone(region)
+        {
+            return
+        }
+
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = ref .graph.words[word]
+            if item.offset != AnyOffset and item.offset >= first and item.offset < first + #wrap size
+            {
+                .flow.clear(.flow.firstWord + word)
+            }
+
+            word = item.next
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Reads
+
+    private mtd readOperands(at: u32, inst: *const IrInst)
+    {
+        while .nextUse < .uses.count and .uses[.nextUse].last < at
+        {
+            .nextUse += 1
+        }
+
+        var use = .nextUse
+        while use < .uses.count and .uses[use].last == at
+        {
+            let mark = .uses[use]
+            .readValue(at, mark.first, mark.position)
+            if mark.what != 0
+            {
+                .readPlace(at, mark.first, mark.what - 1, 1, mark.position)
+            }
+
+            use += 1
+        }
+
+        switch inst.op
+        {
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Trap, .Breakpoint, .Prefetch, .LoadThread:
+            break
+
+        case .Load, .AtomicLoad:
+            .readValue(at, inst.a, 0)
+            .readPlace(at, inst.a, inst.op == .Load ? inst.imm : 0_u64, 1, 0)
+
+        case .MemCopy:
+            .readValue(at, inst.a, 0)
+            .readValue(at, inst.b, 0)
+            .readPlace(at, inst.b, 0, inst.imm, 0)
+
+        case .Branch:
+            .readValue(at, inst.dst, 0)
+
+        case .Return:
+            .readValue(at, inst.a, 0)
+            for i in .moved.count where .flow.isOuter[i] and .flow.isSet(.flow.firstMove + i)
+            {
+                .reportMoved(at, cast(u32, i), 0)
+            }
+
+        case .Call, .CallHost, .CallIndirect:
+            .readCallArguments(at, inst)
+
+        case .MemZero, .Copy, .Neg, .Not, .Vector, .Packed, .ExtendS, .ExtendU, .Truncate:
+            .readValue(at, inst.a, 0)
+
+        default:
+            .readValue(at, inst.a, 0)
+            .readValue(at, inst.b, 0)
+            if inst.op == .Select or inst.op == .AtomicCompare
+            {
+                .readValue(at, cast(u32, inst.imm), 0)
+            }
+        }
+    }
+
+    private mtd readValue(at: u32, value: IrValue, position: u32)
+    {
+        if value >= .flow.firstWord
+        {
+            return
+        }
+
+        let holder = .pairOf[value] != NoValue ? .pairOf[value] : value
+        if .flow.isSet(holder) and .regionOf[holder] != NoValue
+        {
+            .reportEnded(at, .regionOf[holder], .nameOf[holder], position)
+        }
+    }
+
+    // Looks at what is in a place that is read.
+    private mtd readPlace(at: u32, address: IrValue, offset, size: u64, position: u32)
+    {
+        if not .isAddress(address)
+        {
+            return
+        }
+
+        let region = .graph.find(.regionOf[address])
+        .readRegion(at, region, shifted(.shiftOf[address], offset), size, .nameOf[address], position)
+    }
+
+    private mtd readRegion(at, region: u32, first, size: u64, name: NameId, position: u32)
+    {
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = .graph.words[word]
+            if meets(item.offset, item.size, first, size) and .flow.isSet(.flow.firstWord + word) and item.use != .Owned and item.use != .None
+            {
+                .reportEnded(at, .graph.find(item.target), name, position)
+                return
+            }
+
+            word = item.next
+        }
+
+        for ref place, i in .moved where .flow.isSet(.flow.firstMove + i) and .graph.find(place.region) == region and meets(place.first, place.size, first, size)
+        {
+            .reportMoved(at, cast(u32, i), position)
+            return
+        }
+    }
+
+    // What a function receives is good, with all that it leads to.
+    private mtd readCallArguments(at: u32, inst: *const IrInst)
+    {
+        if .isEnd[at]
+        {
+            return
+        }
+
+        let program = unwrap .program
+        let types   = ref program.types
+        let args    = .code!.arguments[inst.b until inst.b + cast(u32, inst.imm)]
+        if inst.op == .CallIndirect
+        {
+            .readValue(at, inst.a, 0)
+        }
+
+        for value in args
+        {
+            .readValue(at, value, 0)
+        }
+
+        var isQuiet = true
+        for k in .flow.firstWord / 64 until .flow.width
+        {
+            isQuiet = isQuiet and .flow.low[k] == 0
+        }
+
+        let callee = .callees[at]
+        if isQuiet
+        {
+            return
+        }
+
+        if callee == NoValue
+        {
+            for value in args where .isAddress(value)
+            {
+                .readReachable(at, .regionOf[value], .shiftOf[value], WholeSize, .nameOf[value])
+            }
+
+            return
+        }
+
+        let info = ref program.functions[callee]
+        var next = returnsInMemory(program, info.returnType) ? 1_u64 : 0
+        for i in info.paramCount
+        {
+            let type   = types.plainOf(program.params[info.firstParam + i].type)
+            let kind   = types.storageKind(type)
+            let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
+            if next < args.count and .isAddress(args[next])
+            {
+                let isOne = TypeTable.isAggregate(kind) or kind == .Pointer
+                let size  = isOne and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
+                .readReachable(at, .regionOf[args[next]], .shiftOf[args[next]], size, .nameOf[args[next]])
+            }
+
+            next += TypeTable.isPair(kind) ? 2_u64 : 1
+        }
+    }
+
+    private mtd readReachable(at, start: u32, first, size: u64, name: NameId)
+    {
+        .readRegion(at, .graph.find(start), first, size, name, 0)
+        .flow.seen.clear()
+        .flow.seen.add(.graph.find(start))
+        var k = 0_u64
+        while k < .flow.seen.count
+        {
+            let region = .flow.seen[k]
+            var word   = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                let item = .graph.words[word]
+                let next = .graph.find(item.target)
+                word = item.next
+                if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size) or Slice.contains(.flow.seen.toSlice(), next)
+                {
+                    continue
+                }
+
+                .flow.seen.add(next)
+                .readRegion(at, next, 0, WholeSize, name, 0)
+            }
+
+            k += 1
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Reports
+
+    private mtd reportEnded(at, region: u32, name: NameId, position: u32)
+    {
+        // The event that comes just before it in the source is the one to name.
+        var found = NoValue
+        for ref event, i in .events where event.at < at or found == NoValue
+        {
+            if Slice.contains(.ended[event.firstRegion until event.firstRegion + event.regionCount], region)
+            {
+                found = cast(u32, i)
+            }
+        }
+
+        let place = .placeOfRead(at, position)
+        let what  = found != NoValue ? String.from(.eventName(ref .events[found])) : String.from("this")
+        if name != 0
+        {
+            .reportAt(.StrictErrEndedView, place, {"sym", String.from(.program!.names.get(name))}, {"what", what})
+        }
+        else
+        {
+            .reportAt(.StrictErrEndedView, place, {"what", what})
+        }
+    }
+
+    private mtd reportMoved(at, move, position: u32)
+    {
+        let base  = .moved[move].base
+        let name  = base != NoValue ? .nameOf[base] : 0_u32
+        let place = .placeOfRead(at, position)
+        if name != 0
+        {
+            .reportAt(.StrictErrMovedValue, place, {"sym", String.from(.program!.names.get(name))})
+        }
+        else
+        {
+            .reportAt(.StrictErrMovedValue, place)
+        }
+    }
+
+    private mtd placeOfRead(at, position: u32)->u32
+    {
+        let unit = ref .program!.units[.info!.unit]
+        return position >= unit.base and position - unit.base < unit.source.count() and position != 0 ? position : .positionAt(at)
+    }
+}

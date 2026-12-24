@@ -549,6 +549,15 @@ enum DiagnosticId: u16
     SemaHelpDereferencePointerOperand
     SemaNoteUnsignedSigned
     SemaNoteCyclicDependencyLink
+    StrictErrEndedView
+    StrictErrMovedValue
+    StrictErrEscapingView
+    StrictErrMissingClause
+    StrictErrWrongResult
+    StrictErrSharedArgument
+    StrictErrUnmarkedPointer
+    StrictErrUpOutsideChildren
+    StrictErrPossibleCircle
 }
 
 // Holds the English text of one message.
@@ -1208,4 +1217,18 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteAssignmentTargetHere,                "sema_note_assignment_target_here",                  .Note,    "while checking this assignment target"},
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
-    {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"}]
+    {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "this place has no value here because it was moved; [help] give it another value first"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view of '{sym}' leaves for a place that outlives it; [help] copy what '{sym}' has, or move '{sym}' itself"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                        .Error,   "'{value}' needs a clause in the signature of this function; [help] add 'where {what}'"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                        .Error,   "'{sym}' has a clause '{tok}' and cannot be called through a type that does not say it; [help] call '{sym}' by its name"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}'"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                       .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},
+    {.StrictErrUnmarkedPointer,                    "strict_err_unmarked_pointer",                      .Error,   "pointer field '{sym}' needs a mark that says who owns what it shows; [help] add '#[Swag.View]', or use an owner such as 'Own'"},
+    {.StrictErrPossibleCircle,                     "strict_err_possible_circle",                       .Error,   "this value can have the '{type}' that receives it inside, and nobody would release them; [help] add a field '#[Swag.Up]' to '{type}', and hold it in 'Children'"},
+    {.StrictErrUpOutsideChildren,                  "strict_err_up_outside_children",                   .Error,   "'{type}' has a field 'Swag.Up' and can only be held by 'Children'; [help] hold it in a field of this type"}]

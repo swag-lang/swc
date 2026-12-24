@@ -1,0 +1,532 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// The first walk: what each instruction does to the places that addresses lead to.
+
+impl MemoryChecker
+{
+    private mtd readCode()
+    {
+        let code     = unwrap .code
+        let marks    = unwrap .marks
+        let program  = unwrap .program
+        var nextTake = 0_u64
+        for ref inst, i in code.code
+        {
+            let at = cast(u32, i)
+            .current = at
+            while nextTake < marks.takes.count and marks.takes[nextTake].at <= at
+            {
+                .readTake(ref marks.takes[nextTake])
+                nextTake += 1
+            }
+
+            if inst.op == .Load and inst.type == .I64 and .writes[inst.dst] == 1
+            {
+                .loads[inst.dst] = at
+            }
+
+            switch inst.op
+            {
+            case .Copy:
+                .derive(inst.dst, inst.a, 0)
+
+            case .Select:
+                .derive(inst.dst, inst.a, 0)
+                .derive(inst.dst, inst.b, 0)
+                .baseOf[inst.dst] = inst.dst
+
+            case .Add where inst.type == .I64:
+                if .isAddress(inst.a)
+                {
+                    .derive(inst.dst, inst.a, .stepOf(inst.a, inst.b))
+                }
+                else if .isAddress(inst.b)
+                {
+                    .derive(inst.dst, inst.b, .stepOf(inst.b, inst.a))
+                }
+
+            case .Mul where .writes[inst.dst] == 1:
+                .scales[inst.dst] = .constants[inst.b] != AnyOffset ? .constants[inst.b] : .constants[inst.a] != AnyOffset ? .constants[inst.a] : 1_u64
+
+            case .Shl where .writes[inst.dst] == 1 and .constants[inst.b] < 32:
+                .scales[inst.dst] = 1_u64 << .constants[inst.b]
+
+            case .Sub where inst.type == .I64:
+                if .isAddress(inst.a) and not .isAddress(inst.b)
+                {
+                    let less = .constants[inst.b]
+                    .derive(inst.dst, inst.a, less == AnyOffset ? AnyOffset : 0_u64 - #wrap less)
+                }
+
+            case .And where inst.type == .I64:
+                if .isAddress(inst.a)
+                {
+                    .derive(inst.dst, inst.a, AnyOffset)
+                }
+
+            case .SlotAddress:
+                .bind(inst.dst, .slotRegion[inst.a], inst.imm)
+
+            case .GlobalAddress:
+                let found = inst.detail == 1 ? null : .signatures!.globalAt(inst.imm)
+                if found != null
+                {
+                    .bind(inst.dst, .globalRegion(found.symbol), inst.imm - found.first)
+                }
+                else
+                {
+                    .bind(inst.dst, .graph.add(.Fixed, 0, Native.Invalid), 0)
+                }
+
+            case .LoadThread:
+                .bind(inst.dst, .graph.add(.Global, 0, Native.Invalid), 0)
+
+            case .Load, .AtomicLoad, .AtomicExchange, .AtomicCompare:
+                if inst.type == .I64 and .isAddress(inst.a) and not Slice.contains(marks.counts, inst.dst)
+                {
+                    .readWord(inst.dst, inst.a, inst.op == .Load ? inst.imm : 0_u64)
+                }
+
+                if inst.op == .AtomicExchange or inst.op == .AtomicCompare
+                {
+                    let value = inst.op == .AtomicExchange ? inst.b : cast(u32, inst.imm)
+                    if inst.type == .I64 and .isAddress(value) and .isAddress(inst.a)
+                    {
+                        .storeView(at, .placeAt(inst.a, 0, 8), value)
+                    }
+                }
+
+            case .FuncAddress:
+                .given[inst.dst] = .signatures!.namedBy(inst)
+                .judgeGiven(at, .given[inst.dst])
+
+            case .Store, .AtomicStore:
+                if inst.type == .I64 and .given[inst.b] != NoValue and .isAddress(inst.a)
+                {
+                    .closures.add({.regionOf[inst.a], .given[inst.b]})
+                }
+
+                if inst.type == .I64 and .isAddress(inst.b) and .isAddress(inst.a)
+                {
+                    .storeView(at, .placeAt(inst.a, inst.op == .Store ? inst.imm : 0_u64, 8), inst.b)
+                }
+
+            case .MemCopy:
+                if .isAddress(inst.a) and .isAddress(inst.b)
+                {
+                    .copyPlace(at, .placeAt(inst.a, 0, inst.imm), .placeAt(inst.b, 0, inst.imm), NoValue)
+                }
+
+            case .Call, .CallHost, .CallIndirect:
+                if inst.op == .CallIndirect
+                {
+                    .callees[i] = .methodCalled(inst)
+                }
+
+                .readCall(at, inst)
+
+            case .Return where inst.type == .I64 and inst.a != NoValue and .isAddress(inst.a):
+                if .canReturn(program)
+                {
+                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: 8})
+                }
+
+            default:
+                break
+            }
+        }
+
+        while nextTake < marks.takes.count
+        {
+            .readTake(ref marks.takes[nextTake])
+            nextTake += 1
+        }
+
+        for ref leave in marks.leaves where .error != NoValue and .isAddress(leave.address)
+        {
+            // An error goes to the caller with what it shows.
+            let place = .placeAt(leave.address, leave.offset, leave.size)
+            let type  = .graph.regions[.graph.find(place.region)].type
+            var shown: Array!{ShownPart}
+            .addShownParts(place.region, place.first, leave.size, type, Native.Invalid, ref shown, 0)
+            for part in shown
+            {
+                .stores.add(MemoryStore{at: leave.at, target: {region: .error}, source: part.region, first: part.first, size: part.size})
+            }
+        }
+    }
+
+    // Finds the method that a call through an interface asks for, or `NoValue`.
+    private mtd methodCalled(inst: *const IrInst)->u32
+    {
+        if .loads[inst.a] == NoValue
+        {
+            return NoValue
+        }
+
+        let types = ref .program!.types
+        let entry = ref .code!.code[.loads[inst.a]]
+        var type  = Native.Invalid
+        if .pairOf[entry.a] != NoValue
+        {
+            type = .pairType(.pairOf[entry.a])
+        }
+        else if .loads[entry.a] != NoValue
+        {
+            let table = ref .code.code[.loads[entry.a]]
+            if .isAddress(table.a) and .shiftOf[table.a] != AnyOffset
+            {
+                let region = .graph.find(.regionOf[table.a])
+                type = .typeAt(.graph.regions[region].type, .shiftOf[table.a] + #wrap table.imm - #wrap 8, 16)
+            }
+        }
+
+        if type == Native.Invalid or types.kindOf(types.plainOf(type)) != .Interface or entry.imm < 8
+        {
+            return NoValue
+        }
+
+        let layout = types.interfaceOf(types.plainOf(type))
+        let method = entry.imm / 8 - 1
+        return method < layout.methodCount ? layout.firstMethod + cast(u32, method) : NoValue
+    }
+
+    // Returns the type of a variable or a parameter that takes two registers.
+    private mtd const pairType(value: IrValue)->TypeId
+    {
+        if .typeOf[value] != Native.Invalid
+        {
+            return .typeOf[value]
+        }
+
+        let info = unwrap .info
+        for ref place, i in .paramPlace where place.base == value and i < info.paramCount
+        {
+            return .program!.types.plainOf(.program.params[info.firstParam + i].type)
+        }
+
+        return Native.Invalid
+    }
+
+    private mtd const canReturn(program: *const Program)->bool
+    {
+        let type = .info!.returnType
+        let kind = program.types.storageKind(type)
+        return kind != .Function and TypeTable.isAddress(kind)
+    }
+
+    // Returns the region that stands for the result, which has no storage when it is in a register.
+    private mtd resultRegion()->u32
+    {
+        if .result == NoValue
+        {
+            .result = .graph.add(.Result, 0, .info!.returnType)
+        }
+
+        return .result
+    }
+
+    // Returns how far a number takes an address: from an element to another one, the place in it is the same.
+    private mtd stepOf(address, number: IrValue)->u64
+    {
+        if .constants[number] != AnyOffset
+        {
+            return .constants[number]
+        }
+
+        let size = .types.sizeOf(.graph.regions[.graph.find(.regionOf[address])].type)
+        return size != 0 and .scales[number] % size == 0 ? 0_u64 : AnyOffset
+    }
+
+    #[Swag.Inline]
+    mtd const isAddress(value: IrValue)->bool => value != NoValue and .regionOf[value] != NoValue
+
+    private mtd derive(target, source: IrValue, shift: u64)
+    {
+        if .isAddress(source)
+        {
+            .bind(target, .regionOf[source], shifted(.shiftOf[source], shift))
+            if .writes[target] == 1 and .typeOf[target] == Native.Invalid
+            {
+                .baseOf[target] = .baseOf[source]
+            }
+        }
+    }
+
+    mtd const placeAt(address: IrValue, offset, size: u64)->MemoryPlace =>
+        {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
+
+    private mtd readWord(target, address: IrValue, offset: u64)
+    {
+        let region = .regionOf[address]
+        let word   = .graph.wordAt(region, shifted(.shiftOf[address], offset), ref .types)
+        let found  = .graph.words[word]
+        if found.use == .None
+        {
+            return
+        }
+
+        .bind(target, found.target, found.shift)
+    }
+
+    // Leaves an address in a place.
+    private mtd storeView(at: u32, target: MemoryPlace, value: IrValue)
+    {
+        let word = .graph.wordAt(target.region, target.first, ref .types)
+        if .graph.words[word].use == .None
+        {
+            return
+        }
+
+        let source = .regionOf[value]
+        let shift  = .shiftOf[value]
+        if .graph.words[word].use != .Owned
+        {
+            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize})
+        }
+
+        .joinWord(word, target.region, source, shift)
+    }
+
+    // Tells that a word shows a region. The one of a variable of the function has the same origins as what it receives.
+    private mtd joinWord(word, holder, source: u32, shift: u64)
+    {
+        let target = .graph.words[word].target
+        if .graph.find(target) == .graph.find(source) or .graph.isFixed(source)
+        {
+            return
+        }
+
+        if .graph.regions[.graph.find(holder)].flags == .Local
+        {
+            .graph.words[word].shift = .graph.words[word].shift == shift or .graph.regions[.graph.find(target)].firstWord == NoValue ? shift : AnyOffset
+            .graph.unite(target, source)
+            return
+        }
+
+        .graph.link(target, {kind: .Inside, region: source, first: 0, size: WholeSize})
+        .graph.regions[.graph.find(target)].isLoose = true
+    }
+
+    // Copies the addresses of a value to another place.
+    mtd copyPlace(at: u32, target, source: MemoryPlace, callee: u32)
+    {
+        var words: Array!{AddressWord}
+        let into   = .graph.find(target.region)
+        let from   = .graph.find(source.region)
+        let shared = .graph.regions[into].type != Native.Invalid ? into : from
+        let type   = .graph.regions[shared].type
+        let start  = shared == into ? target.first : source.first
+        if type == Native.Invalid or start == AnyOffset and target.size == WholeSize
+        {
+            // Every address of one can be anywhere in the other.
+            if source.size >= 8
+            {
+                .copyWord(at, target, source, AnyOffset, AnyOffset, .Unknown, callee)
+            }
+
+            return
+        }
+
+        // An offset in a block of elements is the same in each one.
+        let size = .program!.types.sizeOf(type)
+        let rest = start == AnyOffset or size == 0 ? 0_u64 : start % size
+        .types.addWords(type, 0, ref words)
+        for word in words
+        {
+            let isAny = start == AnyOffset or word.offset == AnyOffset
+            if isAny or word.offset + word.size > rest and (target.size == WholeSize or word.offset < rest + target.size)
+            {
+                let offset = isAny ? AnyOffset : word.offset - #wrap rest
+                .copyWord(at, target, source, offset, offset, word.use, callee)
+            }
+        }
+    }
+
+    private mtd copyWord(at: u32, target, source: MemoryPlace, targetOffset, sourceOffset: u64, use: AddressUse, callee: u32)
+    {
+        let into = .graph.wordAt(target.region, shifted(target.first, targetOffset), ref .types)
+        let from = .graph.wordAt(source.region, shifted(source.first, sourceOffset), ref .types)
+        if .graph.words[from].use == .None or .graph.words[into].use == .None
+        {
+            return
+        }
+
+        let shown = .graph.words[from].target
+        if use == .Owned
+        {
+            // What is owned goes with it, and what this shows is the same.
+            .shareViews(at, target, .graph.words[into].target, shown, callee, 0)
+            return
+        }
+
+        .stores.add(MemoryStore{at: at, target: target, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
+        .joinWord(into, target.region, shown, .graph.words[from].shift)
+    }
+
+    // Tells that what a value owns shows what another one does.
+    private mtd shareViews(at: u32, place: MemoryPlace, target, source: u32, callee, depth: u32)
+    {
+        const MaxDepth = 4_u32
+        let type = .graph.regions[.graph.find(target)].type
+        if .graph.find(target) == .graph.find(source) or not .types.hasView(type) or depth >= MaxDepth
+        {
+            return
+        }
+
+        var words: Array!{AddressWord}
+        if type != Native.Invalid
+        {
+            .types.addWords(type, 0, ref words)
+        }
+
+        for word in words
+        {
+            let into = .graph.wordAt(target, word.offset, ref .types)
+            let from = .graph.wordAt(source, word.offset, ref .types)
+            if .graph.words[from].use == .None or .graph.words[into].use == .None
+            {
+                continue
+            }
+
+            let shown = .graph.words[from].target
+            if word.use == .Owned
+            {
+                .shareViews(at, place, .graph.words[into].target, shown, callee, depth + 1)
+            }
+            else
+            {
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
+                .joinWord(into, place.region, shown, .graph.words[from].shift)
+            }
+        }
+    }
+
+    // A value that goes elsewhere leaves nothing, and its views end.
+    private mtd readTake(mark: *const TakeMark)
+    {
+        if mark.isCopied or not .isAddress(mark.source) or mark.at == 0
+        {
+            return
+        }
+
+        let source = .placeAt(mark.source, mark.sourceOffset, mark.size)
+        .move(mark.at - 1, source, NoValue)
+        if .isAddress(mark.target)
+        {
+            .circles.add({mark.at - 1, .placeAt(mark.target, mark.targetOffset, mark.size), .events.back().place.type})
+        }
+    }
+
+    mtd move(at: u32, source: MemoryPlace, callee: u32)
+    {
+        var place = source
+        let type  = .graph.regions[.graph.find(source.region)].type
+        place.type = place.type != Native.Invalid ? place.type : source.first == 0 ? type : .typeAt(type, source.first, source.size)
+        .events.add(MemoryEvent{at: at, kind: .Moves, place: place, callee: callee, name: .nameOf[source.base]})
+        .moved.add(place)
+        .moveAts.add(at)
+    }
+
+    // Returns the type of a field of a type by its place, or `Invalid`.
+    mtd const typeAt(type: TypeId, offset, size: u64)->TypeId
+    {
+        let types = ref .program!.types
+        var item  = types.plainOf(type)
+        var rest  = offset
+        if offset == AnyOffset
+        {
+            return size == types.sizeOf(item) ? item : 0_u32
+        }
+
+        while item != Native.Invalid
+        {
+            let record = types.get(item)
+            if types.sizeOf(item) == size and rest == 0 and record.kind != .Record
+            {
+                return item
+            }
+
+            if record.kind == .Array
+            {
+                let width = types.sizeOf(record.element)
+                rest = width != 0 ? rest % width : 0_u64
+                item = types.plainOf(record.element)
+                continue
+            }
+
+            if record.kind != .Struct and record.kind != .Record
+            {
+                return 0
+            }
+
+            let layout = types.structOf(item)
+            var next   = Native.Invalid
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                if field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
+                {
+                    next = types.plainOf(field.type)
+                    rest -= field.offset
+                    break
+                }
+            }
+
+            item = next
+        }
+
+        return 0
+    }
+
+    // The end of a block is the one of its variables, whichever way the code leaves it.
+    private mtd readScopes()
+    {
+        let code  = unwrap .code
+        let marks = unwrap .marks
+        var slotOf: Array!{u32}
+        reset(ref slotOf, code.values.count, NoValue)
+        for ref inst in code.code where inst.op == .SlotAddress and .writes[inst.dst] == 1
+        {
+            slotOf[inst.dst] = inst.a
+        }
+
+        for ref scoped in marks.strict where scoped.kind == .Scope
+        {
+            for ref place in marks.places where place.extent == scoped.what and slotOf[place.value] != NoValue and place.kind != .Temporary
+            {
+                let region = .slotRegion[slotOf[place.value]]
+                var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
+                for ref block in code.blocks
+                {
+                    let last = block.first + block.count - 1
+                    if block.first < scoped.last and scoped.last <= last and block.first + block.count > scoped.first
+                    {
+                        // The code goes on after the block.
+                        event.at = scoped.last
+                        .events.add(event)
+                    }
+
+                    if last < scoped.first or last >= scoped.last
+                    {
+                        continue
+                    }
+
+                    let next = successorsOf(ref code.code[last])
+                    for goal in [next.first, next.second] where goal != NoValue
+                    {
+                        let first = code.blocks[goal].first
+                        if first < scoped.first or first >= scoped.last
+                        {
+                            event.at = first
+                            .events.add(event)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

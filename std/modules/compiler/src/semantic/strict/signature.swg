@@ -6,6 +6,43 @@ using Core
 // What the callers of each function know of it: its clauses, the defaults for the rest, and what was found in the body of a
 // function that only its source can call.
 
+// Largest number of addresses that the fields of a place go through.
+const MaxSteps = 4_u32
+
+// Holds a part of what an address shows.
+struct StrictStep
+{
+    first: u64
+    size:  u64
+}
+
+// Holds a place of a signature by its offsets: each part after the first one is behind the address that the part before is.
+struct StrictPlace
+{
+    root:  PlaceRoot
+    index: u32        // Number of the parameter, or symbol of the global
+    type:  TypeId     // Type of the objects of a class, else type of the place
+    count: u32        // Number of steps, or none for the whole
+    steps: [4] StrictStep
+}
+
+// Holds something that a function does to its callers.
+struct StrictFact
+{
+    kind:   ClauseKind
+    place:  StrictPlace
+    source: StrictPlace     // What `Keeps` keeps
+}
+
+// Tells where a variable of the module is in its data.
+struct StrictGlobal
+{
+    first:  u64
+    size:   u64
+    type:   TypeId
+    symbol: SymbolId
+}
+
 // Holds what the callers of a function can expect.
 struct StrictSignature
 {
@@ -14,6 +51,10 @@ struct StrictSignature
     never:       Effects     // What it never does
     isKnown:     bool        // Something can call it, and this is what it says
     needsResult: bool        // It has several views, and does not say which ones its result shows
+    hasResult:   bool        // A clause says what its result shows
+    isInferred:  bool        // Only its source calls it, and it has no clause: `found` is what its body does
+    isFound:     bool        // Its body was read, and `found` holds what it does
+    found:       Array!{StrictFact}
 }
 
 // Holds the signatures of a program. Nothing changes them once the checkers run.
@@ -21,15 +62,70 @@ struct StrictSignatures
 {
     private
     {
-        items:  Array!{StrictSignature}     // By the number of the function in the program
-        owners: Array!{bool}     // Structs that end by themselves what they show, by their number
+        items:   Array!{StrictSignature}     // By the number of the function in the program
+        owners:  Array!{bool}             // Structs that end by themselves what they show, by their number
+        targets: Array!{u32}              // Function of the program of each one of the code, or `NoValue`
+        hosts:   Array!{u32}              // The same for those of a library
+        globals: Array!{StrictGlobal}     // In the order of their places
+        methods: HashTable!{u32, u32}     // By function that implements a method of an interface: this method
+        ending:  Array!{u32}              // Functions `opDrop` that end what their type only shows
     }
+
+    structs: StructFacts
 }
 
 impl StrictSignatures
 {
     // Returns the signature of a function.
     mtd const of(function: u32)->*const StrictSignature => .items.opIndexPtr(function)
+
+    // Returns the signature of a function that has no clause, to add what its body does.
+    mtd change(function: u32)->*StrictSignature => .items.opIndexPtr(function)
+
+    // Returns the method of an interface that a function implements, or `NoValue`.
+    mtd const prototypeOf(function: u32)->u32
+    {
+        let found = .methods.tryFind(function)
+        return found != null ? found.value : NoValue
+    }
+
+    // Lists the functions `opDrop` with clauses that end more than what their type owns.
+    mtd const enders()->[..] const u32 => .ending.toSlice()
+
+    // Returns the function of the program that a call of the code names, or `NoValue`.
+    mtd const calledBy(inst: *const IrInst)->u32
+    {
+        switch inst.op
+        {
+        case .Call:     return .targets[inst.a]
+        case .CallHost: return .hosts[inst.a]
+        default:        return NoValue
+        }
+    }
+
+    // Returns the function of the program that an instruction calls or gives, or `NoValue`.
+    mtd const namedBy(inst: *const IrInst)->u32 => inst.op == .FuncAddress ? .targets[inst.a] : .calledBy(inst)
+
+    // Returns the variable of the module at an offset of its data, or null for a constant.
+    mtd const globalAt(offset: u64)->maybe *const StrictGlobal
+    {
+        var low, high = 0_u64
+        high = .globals.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .globals[middle].first + .globals[middle].size <= offset
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low < .globals.count and .globals[low].first <= offset ? .globals.opIndexPtr(low) : null
+    }
 
     // Reads the signature of every function.
     mtd read(program: *Program)
@@ -41,6 +137,8 @@ impl StrictSignatures
                         hookOf(program, layout.type, .Drop) != 0)
         }
 
+        .structs.read(program, ref .owners)
+        .readTargets(program)
         .items.resize(program.functions.count)
         for i in .items.count
         {
@@ -52,9 +150,75 @@ impl StrictSignatures
             {
                 item.clauses = program.clauses[info.firstClause until info.firstClause + info.clauseCount]
             }
+            else if program.units[info.unit].isStrict and isOnlyInSource(program, info)
+            {
+                item.isInferred = true
+            }
 
             readResult(me, program, info, item)
+            let isMethod = info.container != 0 and
+                           info.symbol != 0 and
+                           info.isMethod and
+                           program.units[info.unit].isStrict and
+                           program.symbols[info.container].kind == .Implementation and
+                           program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
+            let method = isMethod ? interfaceMethod(program, cast(u32, i)) : NoValue
+            if method != NoValue
+            {
+                // A call finds the clauses of the interface, and not what this body does.
+                .methods.add(cast(u32, i), method)
+                item.isInferred = false
+            }
         }
+
+        .readEnders(program)
+    }
+
+    private mtd readEnders(program: *Program)
+    {
+        var types: MemoryTypes
+        types.start(program, ref .structs)
+        for ref layout, i in program.types.structs where .owners[i]
+        {
+            let index = program.symbols[hookOf(program, layout.type, .Drop)].index
+            let info  = ref program.functions[index]
+            for ref clause in .items[index].clauses where clause.kind == .Ends
+            {
+                for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+                {
+                    let place   = placeOf(program, info, written)
+                    let isOther = place.root != .Param or place.count != 0 and types.wordAt(layout.type, place.steps[0].first).use == .View
+                    if isOther and not Slice.contains(.ending.toSlice(), index)
+                    {
+                        .ending.add(index)
+                    }
+                }
+            }
+        }
+    }
+
+    private mtd readTargets(program: *Program)
+    {
+        reset(ref .targets, program.module.functions.count, NoValue)
+        reset(ref .hosts, program.module.hosts.count, NoValue)
+        for ref info, i in program.functions
+        {
+            let isHost = info.kind == .Host or info.kind == .Foreign
+            let list   = isHost ? ref .hosts : ref .targets
+            if info.target < list.count and list[info.target] == NoValue
+            {
+                list[info.target] = cast(u32, i)
+            }
+        }
+
+        for ref symbol, i in program.symbols where symbol.kind == .Global and
+                                                   symbol.state == .Done and
+                                                   symbol.value.kind == .Data
+        {
+            .globals.add(StrictGlobal{symbol.value.bits, program.types.sizeOf(symbol.type), symbol.type, cast(u32, i)})
+        }
+
+        .globals.sort(func(left, right) => left.first <=> right.first)
     }
 
     // Returns whether a value of a type can show something that it does not own.
@@ -90,10 +254,86 @@ impl StrictSignatures
     }
 }
 
+// Returns whether only the source of a function can call it.
+private func isOnlyInSource(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if info.isLambda
+    {
+        return true
+    }
+
+    var at = info.symbol
+    while at != 0
+    {
+        let symbol = ref program.symbols[at]
+        if symbol.isPrivate or symbol.kind == .Block and symbol.index == 0
+        {
+            return true
+        }
+
+        at = symbol.parent
+    }
+
+    return false
+}
+
+// Returns a place of a clause by its offsets.
+func placeOf(program: *const Program, info: *const FunctionInfo, place: *const ClausePlace)->StrictPlace
+{
+    var result = StrictPlace{root: place.root, index: place.index, type: place.type}
+    let types  = ref program.types
+    var item   = Native.Invalid
+    switch place.root
+    {
+    case .Param:                   item = types.plainOf(program.params[info.firstParam + place.index].type)
+    case .Global:                  item = types.plainOf(program.symbols[place.index].type)
+    case .Class where place.fieldCount != 0: item = types.plainOf(place.type)
+    default:                       return result
+    }
+
+    var isStarted: bool
+    for name in program.clauseFields[place.firstField until place.firstField + place.fieldCount]
+    {
+        if TypeTable.isAddress(types.kindOf(item))
+        {
+            // The address of the object itself is the parameter.
+            item = types.plainOf(types.get(item).element)
+            if isStarted and result.count == MaxSteps
+            {
+                return result
+            }
+
+            result.count += isStarted ? 1 : 0
+            isStarted = false
+        }
+
+        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        {
+            return result
+        }
+
+        let layout = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount where types.fields[i].name == name
+        {
+            let field = ref types.fields[i]
+            let step  = ref result.steps[result.count]
+            step.first = (isStarted ? step.first : 0_u64) + field.offset
+            step.size  = types.sizeOf(field.type)
+            isStarted  = true
+            item       = types.plainOf(field.type)
+            break
+        }
+    }
+
+    result.count += isStarted ? 1 : 0
+    return result
+}
+
 private func readResult(signatures: *const StrictSignatures, program: *const Program, info: *const FunctionInfo, item: *StrictSignature)
 {
     for ref clause in item.clauses where clause.kind == .Result
     {
+        item.hasResult = true
         for ref place in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount] where place.root == .Param
         {
             item.result |= 1_u64 << Math.min(place.index, 63)

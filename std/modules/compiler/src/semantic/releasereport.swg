@@ -476,6 +476,11 @@ private func alwaysFails(code: *const IrFunction, marks: *const KeptMarks)->bool
 func reportReleases(program: *Program, findings: *const ReleaseFindings)
 {
     let function = findings.function
+    if isStrictCode(program, function)
+    {
+        return
+    }
+
     for ref finding in findings.items
     {
         // Several instances of a generic function come from one source.

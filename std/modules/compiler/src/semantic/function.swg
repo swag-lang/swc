@@ -557,6 +557,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                    : body.irType(result)
     let builder = ref body.builder
     builder.start(name.toString(), type)
+    builder.isStrict   = program.units[info.unit].isStrict
     body.shown         = {}
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
     builder.target.hasNewResult = inMemory

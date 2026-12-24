@@ -3,18 +3,586 @@
 
 using Core
 
-// Checks owners, views and what ends them.
+// Checks owners, views and what ends them, as `docs/design/safety` says in "Storage and views".
+//
+// The first walk of the code finds the places that each address can lead to, and what each instruction ends. The second one
+// follows which addresses are still good, from block to block. What a call does comes from its signature only.
+
+// Names what an event does to a place.
+enum MemoryEventKind: u8
+{
+    Ends      // A call says that it ends the content
+    Drops     // The value itself ends, with its content
+    Moves     // The value goes elsewhere
+    Leaves    // The block of a variable ends
+    Class     // Every object of a type can end, or a field of each one
+}
+
+// Holds a part of a region.
+struct MemoryPlace
+{
+    region: u32    = NoValue
+    first:  u64
+    size:   u64    = WholeSize
+    type:   TypeId = Native.Invalid     // Of what is there, or `Invalid`
+    base:   u32    = NoValue            // Value that led to it
+    isHeld: bool     // Only what it shows matters: the place itself is a copy
+}
+
+// Holds something that ends a place.
+struct MemoryEvent
+{
+    at:          u32     // Index of the instruction
+    kind:        MemoryEventKind
+    place:       MemoryPlace
+    isStorage:   bool     // The place itself ends too, and not only what it owns
+    isEntry:     bool     // Before the instruction, and not after it
+    isGiven:     bool     // The caller of the function does not see it: a value that goes away at its end
+    callee:      u32 = NoValue     // Function of the program that does it
+    param:       u32 = NoValue     // Its parameter that the place is a part of
+    name:        NameId            // Variable that ends, or zero
+    firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
+    regionCount: u32
+}
+
+// Holds a view that goes to a place.
+struct MemoryStore
+{
+    at:       u32
+    target:   MemoryPlace     // Where it goes
+    source:   u32             // Region that it shows
+    first:    u64             // Which part of it
+    size:     u64
+    callee:   u32 = NoValue
+}
+
+// Holds a closure that a place has.
+struct MemoryClosure
+{
+    region:   u32
+    function: u32     // In the program
+}
+
+// Holds a value that goes in an object, which it can have inside.
+struct MemoryCircle
+{
+    at:     u32
+    target: MemoryPlace
+    type:   TypeId     // Of the value
+}
+
+// Holds a value whose end runs the one of a type.
+struct MemoryDrop
+{
+    at:   u32
+    type: TypeId
+}
+
+// Tells where a part of a region comes from.
+struct MemoryRoot
+{
+    flags:   RegionFlags
+    index:   u32     // Slot, parameter or global
+    first:   u64     // Which part of what the root is
+    size:    u64
+    region:  u32     // The region of the root
+    shown:   u32 = NoValue     // Region that something else shows on the way, the last one before the place
+    hops:    u32               // Regions between this one and the root
+    from:    u64               // Which part of it
+    length:  u64
+}
+
+// Checks owners, views and what ends them. It reuses its memory from one function to the next.
 struct MemoryChecker
 {
-    program: maybe *const Program     // The one of the last function
+    program:    maybe *const Program
+    signatures: maybe *const StrictSignatures
+    code:       maybe *const IrFunction
+    marks:      maybe *const KeptMarks
+    info:       maybe *const FunctionInfo
+    index:      u32
+    findings:   maybe *Array!{StrictFinding}
+    types:      MemoryTypes
+    graph:      RegionGraph
+
+    regionOf:   Array!{u32}     // By value: what it leads to, or `NoValue` for a number
+    shiftOf:    Array!{u64}
+    baseOf:     Array!{u32}     // By value: the one that it was made from
+    pairOf:     Array!{u32}     // By value: the address that it is the count of, or `NoValue`
+    writes:     Array!{u32}     // By value: number of instructions that write it
+    constants:  Array!{u64}     // By value: its bits, or `AnyOffset`
+    scales:     Array!{u64}     // By value: a number that it is a multiple of, or one
+    typeOf:     Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
+    nameOf:     Array!{NameId}     // By value: its variable, or zero
+    slotRegion: Array!{u32}
+    slotName:   Array!{NameId}
+    paramPlace: Array!{MemoryPlace}     // By number of the parameter
+    result:     u32                     // Region of the result, or `NoValue`
+    error:      u32                     // Region of the error, or `NoValue`
+    globals:    HashTable!{u32, u32}
+    loose:      HashTable!{u64, u32}
+    events:     Array!{MemoryEvent}
+    stores:     Array!{MemoryStore}
+    moved:      Array!{MemoryPlace}     // Places whose value went elsewhere
+    moveAts:    Array!{u32}             // Instruction that moves each one
+    ended:      Array!{u32}
+    isEnd:      Array!{bool}      // By instruction: it runs what a value does at its end
+    isTrusted:  Array!{bool}      // By instruction
+
+    // What the signature of the function lets it do.
+    allowed:    Array!{MemoryPlace}
+    classes:    Array!{StrictPlace}
+    isJudging:  bool                    // A place that the clauses name is no way out
+    facts:      Array!{StrictFact}      // What a function without clause does
+    closures:   Array!{MemoryClosure}
+    circles:    Array!{MemoryCircle}
+    callees:    Array!{u32}             // By instruction: function of the program that it calls, or `NoValue`
+    loads:      Array!{u32}             // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
+    drops:      Array!{MemoryDrop}
+    current:    u32                     // Instruction that the first walk reads
+    given:      Array!{u32}             // By value: function of the program that it is the address of, or `NoValue`
+    uses:       Array!{StrictMark}      // What statements read without an instruction, in the order of the code
+    nextUse:    u64
+
+    // Used by the search of what an event ends.
+    backStart:  Array!{u32}
+    backLinks:  Array!{RegionLink}
+    stamps:     Array!{u32}
+    stamp:      u32
+    queue:      Array!{u32}
+    roots:      Array!{MemoryRoot}
+    climbed:    Array!{MemoryRoot}
+    outside:    Array!{u8}      // By region, as [[Compiler.Semantic.MemoryChecker.kindOf]] tells
+
+    flow:       MemoryFlow
 }
 
 impl MemoryChecker
 {
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
+        where .findings keeps findings
     {
-        discard findings
-        .program = function.program
+        .program    = function.program
+        .signatures = function.signatures
+        .code       = function.code
+        .marks      = function.marks
+        .info       = function.info
+        .index      = function.index
+        .findings   = findings
+        .types.start(function.program, ref function.signatures.structs)
+        .start()
+        .readParams()
+        .readMarks()
+        .readCode()
+        .readScopes()
+        .finish()
+        .judgeStores()
+        .judgeEvents()
+        .judgeArguments()
+        .judgeCircles()
+        .judgeDrops()
+        .judgePrototype()
+        .followViews()
+    }
+
+    // Adds to the signature of a function without clause what its body does.
+    mtd tell(signature: *StrictSignature)
+        where ends signature.found
+    {
+        if signature.isInferred
+        {
+            signature.found   = .facts
+            signature.isFound = true
+        }
+    }
+
+    private mtd start()
+    {
+        let code  = unwrap .code
+        let count = code.values.count
+        .graph.clear()
+        .globals.clear()
+        .loose.clear()
+        .events.clear()
+        .stores.clear()
+        .moved.clear()
+        .moveAts.clear()
+        .facts.clear()
+        .uses.clear()
+        .closures.clear()
+        .circles.clear()
+        .drops.clear()
+        reset(ref .given, count, NoValue)
+        reset(ref .loads, count, NoValue)
+        reset(ref .callees, code.code.count, NoValue)
+        for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost
+        {
+            .callees[i] = .signatures!.calledBy(inst)
+        }
+        .nextUse = 0
+        .ended.clear()
+        .allowed.clear()
+        .classes.clear()
+        .paramPlace.clear()
+        .result = NoValue
+        .error  = NoValue
+        reset(ref .regionOf, count, NoValue)
+        reset(ref .shiftOf, count, 0_u64)
+        reset(ref .baseOf, count, NoValue)
+        reset(ref .pairOf, count, NoValue)
+        reset(ref .writes, count, 0_u32)
+        reset(ref .constants, count, AnyOffset)
+        reset(ref .scales, count, 1_u64)
+        reset(ref .typeOf, count, Native.Invalid)
+        reset(ref .nameOf, count, 0_u32)
+        reset(ref .slotRegion, code.slots.count, NoValue)
+        reset(ref .slotName, code.slots.count, 0_u32)
+        reset(ref .isEnd, code.code.count + 1, false)
+        reset(ref .isTrusted, code.code.count + 1, false)
+        for at in .marks!.ends
+        {
+            .isEnd[at] = true
+        }
+
+        for i in count
+        {
+            .baseOf[i] = cast(u32, i)
+        }
+
+        for ref inst in code.code where inst.dst != NoValue and inst.op != .Branch
+        {
+            .writes[inst.dst] += 1
+        }
+
+        for ref inst in code.code where inst.op == .Const and .writes[inst.dst] == 1
+        {
+            .constants[inst.dst] = inst.imm
+        }
+
+        for mark in .marks.strict where mark.kind == .Use
+        {
+            .uses.add(mark)
+        }
+
+        for mark in .marks.strict where mark.kind == .Trusted
+        {
+            for i in mark.first until mark.last
+            {
+                .isTrusted[i] = true
+            }
+        }
+    }
+
+    // Gives a region to each parameter, and reads the clauses of the function.
+    private mtd readParams()
+    {
+        let program = unwrap .program
+        let info    = unwrap .info
+        let types   = ref program.types
+        var at      = 0_u32
+        if returnsInMemory(program, info.returnType)
+        {
+            .result = .graph.add(.Result, 0, info.returnType)
+            .bind(0, .result, 0)
+            at = 1
+        }
+
+        for i in info.paramCount
+        {
+            let param  = ref program.params[info.firstParam + i]
+            let type   = types.plainOf(param.type)
+            let kind   = types.storageKind(type)
+            let isHeld = TypeTable.isAggregate(kind)
+            let target = isHeld ? type : .types.targetOf(type)
+            var place  = MemoryPlace{type: target, base: at, isHeld: isHeld}
+            if isHeld or kind != .Function and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+            {
+                place.region = .graph.add(isHeld ? .Param | .Given : .Param, i, target)
+                .bind(at, place.region, 0)
+            }
+
+            .paramPlace.add(place)
+            .nameOf[at] = param.name
+            if TypeTable.isPair(kind)
+            {
+                .pairOf[at + 1] = at
+            }
+
+            at += TypeTable.isPair(kind) ? 2_u32 : 1
+        }
+
+        let marks = unwrap .marks
+        if marks.errorValue != NoValue
+        {
+            .error = .graph.add(.Result, 1, Native.Invalid)
+            .bind(marks.errorValue, .error, 0)
+            at = Math.max(at, marks.errorValue + 1)
+        }
+
+        if info.isClosure and at < .code!.paramCount
+        {
+            // What the closure captured.
+            let place = MemoryPlace{region: .graph.add(.Param, info.paramCount, Native.Invalid), base: at}
+            .graph.regions[place.region].isShowing = true
+            .bind(at, place.region, 0)
+            .paramPlace.add(place)
+        }
+
+        let signature = .signatures!.of(.index)
+        for ref clause in signature.clauses where clause.kind == .Ends
+        {
+            for ref written in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount]
+            {
+                let place = placeOf(program, info, written)
+                if place.root == .Class
+                {
+                    .classes.add(place)
+                }
+                else
+                {
+                    let found = .resolve(ref place, .paramPlace.toSlice())
+                    if found.region != NoValue
+                    {
+                        .allowed.add(found)
+                    }
+                }
+            }
+        }
+    }
+
+    // Finds the part of the regions that a place of a signature names, once its parameters are `params`.
+    mtd resolve(place: *const StrictPlace, params: [..] const MemoryPlace)->MemoryPlace
+    {
+        var result: MemoryPlace
+        switch place.root
+        {
+        case .Param:
+            if place.index >= params.count
+            {
+                return {}
+            }
+
+            result = params[place.index]
+
+        case .Global:
+            result = {region: .globalRegion(place.index), type: .program!.symbols[place.index].type}
+
+        default:
+            return {}
+        }
+
+        if result.region == NoValue or place.count == 0
+        {
+            return result
+        }
+
+        result.isHeld = false
+        for k in place.count
+        {
+            let step = ref place.steps[k]
+            if k != 0
+            {
+                let word = .graph.wordAt(result.region, result.first, ref .types)
+                result.region = .graph.words[word].target
+                result.first  = .graph.words[word].shift
+            }
+
+            result.first = shifted(result.first, step.first)
+            result.size  = step.size
+        }
+
+        result.type = place.type
+        return result
+    }
+
+    mtd globalRegion(symbol: SymbolId)->u32
+    {
+        let known = .globals.tryFind(symbol)
+        if known != null
+        {
+            return known.value
+        }
+
+        let region = .graph.add(.Global, symbol, .program!.types.plainOf(.program.symbols[symbol].type))
+        .globals.add(symbol, region)
+        return region
+    }
+
+    // Reads the types and the names of the variables.
+    private mtd readMarks()
+    {
+        let code  = unwrap .code
+        let types = ref .program!.types
+        var slotOf: Array!{u32}
+        reset(ref slotOf, code.values.count, NoValue)
+        for ref inst in code.code where inst.op == .SlotAddress and inst.imm == 0 and .writes[inst.dst] == 1
+        {
+            slotOf[inst.dst] = inst.a
+        }
+
+        for i in code.slots.count
+        {
+            .slotRegion[i] = .graph.add(.Local, cast(u32, i), Native.Invalid)
+        }
+
+        for mark in .marks!.strict where mark.kind == .Place and mark.what != 0
+        {
+            let slot = slotOf[mark.first]
+            let type = types.plainOf(mark.what)
+            if slot != NoValue
+            {
+                .hintSlot(slot, type)
+            }
+            else if not TypeTable.isAggregate(types.storageKind(type)) and mark.first >= code.paramCount
+            {
+                .typeOf[mark.first] = type
+                if TypeTable.isPair(types.storageKind(type))
+                {
+                    .pairOf[mark.first + 1] = mark.first
+                }
+            }
+        }
+
+        for ref mark in .marks.places where mark.name != 0
+        {
+            .nameOf[mark.value] = mark.name
+            if slotOf[mark.value] != NoValue
+            {
+                .slotName[slotOf[mark.value]] = mark.name
+            }
+        }
+
+        // What a call writes or reads in a variable tells its type too.
+        for ref inst in code.code where inst.op == .Call or inst.op == .CallHost
+        {
+            let callee = .signatures!.calledBy(inst)
+            if callee == NoValue
+            {
+                continue
+            }
+
+            let info = ref .program.functions[callee]
+            let args = code.arguments[inst.b until inst.b + cast(u32, inst.imm)]
+            var at   = 0_u32
+            if returnsInMemory(.program, info.returnType) and args.count != 0
+            {
+                if slotOf[args[0]] != NoValue
+                {
+                    .hintSlot(slotOf[args[0]], types.plainOf(info.returnType))
+                }
+
+                at = 1
+            }
+
+            for i in info.paramCount
+            {
+                let type = types.plainOf(.program.params[info.firstParam + i].type)
+                let kind = types.storageKind(type)
+                let goal = TypeTable.isAggregate(kind) ? type : kind == .Pointer ? .types.targetOf(type) : 0_u32
+                if at < args.count and goal != Native.Invalid and slotOf[args[at]] != NoValue
+                {
+                    .hintSlot(slotOf[args[at]], goal)
+                }
+
+                at += TypeTable.isPair(kind) ? 2_u32 : 1
+            }
+        }
+    }
+
+    private mtd hintSlot(slot: u32, type: TypeId)
+    {
+        if type != Native.Invalid and .program!.types.sizeOf(type) == .code!.slots[slot].size
+        {
+            .graph.hint(.slotRegion[slot], type)
+        }
+    }
+
+    // Tells what a value leads to, beside what is known already.
+    mtd bind(value: IrValue, region: u32, shift: u64)
+    {
+        if region == NoValue
+        {
+            return
+        }
+
+        if .regionOf[value] == NoValue
+        {
+            .regionOf[value] = region
+            .shiftOf[value]  = shift
+            return
+        }
+
+        .graph.unite(.regionOf[value], region)
+        .shiftOf[value] = .shiftOf[value] == shift ? shift : AnyOffset
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Reports
+
+    // Adds a mistake at an instruction.
+    mtd report(id: DiagnosticId, at: u32, args: StrictArgument...)
+    {
+        .reportAt(id, .positionAt(at), args)
+    }
+
+    mtd reportAt(id: DiagnosticId, position: u32, args: StrictArgument...)
+    {
+        let program = unwrap .program
+        for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+        {
+            // The tokens follow each other.
+            let items = ref unit.syntax.tokens.items
+            let start = position - unit.base
+            var low   = 0_u64
+            var high  = items.count
+            while low < high
+            {
+                let middle = (low + high) / 2
+                if items[middle].start < start
+                {
+                    low = middle + 1
+                }
+                else
+                {
+                    high = middle
+                }
+            }
+
+            var finding = StrictFinding{unit: cast(u32, i), start: start, length: low < items.count and items[low].start == start ? items[low].shortLength : 1, id: id}
+            for k in Math.min(args.count, 3)
+            {
+                finding.args[k] = args[k]
+            }
+
+            .findings!.add(#move finding)
+            return
+        }
+    }
+
+    // Returns the place of an instruction in the source of the function: a macro can be in another one.
+    mtd positionAt(at: u32)->u32
+    {
+        let program  = unwrap .program
+        let unit     = ref program.units[.info!.unit]
+        let code     = ref .code!.code
+        let position = at < code.count ? code[at].position : 0_u32
+        if position >= unit.base and position - unit.base < unit.source.count()
+        {
+            return position
+        }
+
+        var best  = 0_u32
+        var width = Swag.U32.Max
+        for ref mark in .marks!.strict where mark.kind == .Scope and mark.position >= unit.base and mark.position - unit.base < unit.source.count()
+        {
+            if mark.first <= at and at <= mark.last and mark.last - mark.first < width
+            {
+                best  = mark.position
+                width = mark.last - mark.first
+            }
+        }
+
+        return best
     }
 }

@@ -71,7 +71,7 @@ The base is, in this order:
    and only `swc` is kept.
 3. `bin/swc-cpp[.exe]`, when no release is pinned.
 
-Each release has its own version, such as `0.1.1199`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
+Each release has its own version, such as `0.1.1200`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
 
 A release is also what users download, for Windows and for Linux:

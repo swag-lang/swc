@@ -134,7 +134,7 @@ internal func hlodSize(flags: u32, vertices, indices: u64)->u64
 
 internal impl PrimitiveFile
 {
-    mtd const decodeHlod(ranges: [..] [..] const u8)->Primitive fail
+    mtd const decodeHlod(ranges: [..] const ([..] const u8))->Primitive fail
     {
         func take!{T}(target: *Array!{T}, bytes: [..] const u8, offset: *u64, count: u64)
         {

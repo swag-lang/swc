@@ -439,6 +439,13 @@ impl Options
         }
     }
 
+    // Returns whether these options leave every source as it is, as `style = preserve` does.
+    mtd const keepsSource()->bool
+    {
+        let other = Options.of(.Preserve)
+        return .toText() == other.toText()
+    }
+
     // Returns the text of a `.swc-format` file that gives every option its value.
     mtd const toText()->String
     {

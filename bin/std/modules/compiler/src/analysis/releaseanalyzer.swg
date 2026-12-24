@@ -1125,7 +1125,8 @@ private impl ReleaseAnalyzer
         }
 
         let all   = unwrap .summaries
-        let known = inst.op == .Call and all[inst.a].isKnown ? ref all[inst.a] : null
+        let place = inst.op == .CallHost ? (unwrap .lost).count + inst.a : cast(u64, inst.a)
+        let known = inst.op != .CallIndirect and all[place].isKnown ? ref all[place] : null
         if known != null and known.isNever
         {
             .isCut = true

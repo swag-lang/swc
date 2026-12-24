@@ -743,7 +743,7 @@ private func planToSlice(program: *Program, value: Operand, target: TypeId, cont
             return refuse()
         }
 
-        if isWritable and (source.flags & .Const or not value.lendsElements())
+        if isWritable and (source.flags & .Const or not value.hasWritableElements())
         {
             return refuse(.SemaErrCannotCastConst)
         }
@@ -787,7 +787,7 @@ private func planToCString(program: *const Program, value: Operand, target: Type
         return source.flags & .Const and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.Retype)
 
     case .Array:
-        let isReadOnly = source.flags & .Const or not value.lendsElements()
+        let isReadOnly = source.flags & .Const or not value.hasWritableElements()
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
 
     default:
@@ -873,7 +873,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
             return refuse()
         }
 
-        let isReadOnly = source.flags & .Const or not value.lendsElements()
+        let isReadOnly = source.flags & .Const or not value.hasWritableElements()
         return isReadOnly and isWritable ? refuse(.SemaErrCannotCastConst) : plan(.ArrayToPointer)
     }
 
@@ -1487,6 +1487,16 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
 
     default:
         body.report(problem, node, {"type", source}, {"requested-type", wanted})
+    }
+
+    let isHeld = value.flags & .Let and value.local != 0 and not (program.types.get(value.type).flags & .Const)
+    if problem == .SemaErrCannotCastConst and isHeld
+    {
+        let local = ref body.locals[value.local - 1]
+        if local.token != NoToken
+        {
+            program.reportToken(local.source, .SemaNoteLetVariableDeclaredHere, local.token, {"sym", program.names.get(local.name)})
+        }
     }
 
     // An explicit cast is worth suggesting only when it would work.

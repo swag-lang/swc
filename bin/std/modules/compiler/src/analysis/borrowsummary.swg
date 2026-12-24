@@ -55,7 +55,7 @@ struct CallSummary
 // Holds the summaries of the functions of a module.
 struct BorrowSummaries
 {
-    records:  Array!{CallSummary}
+    records:  Array!{CallSummary}     // Those of the functions, then those of the hosts
     regions:  Array!{SummaryRegion}
     entries:  Array!{SummaryEntry}
     places:   Array!{BorrowPlace}     // Their regions are those of the summary that holds them
@@ -83,7 +83,7 @@ impl BorrowSummaries
     // Starts with nothing known of the functions of `module`.
     mtd start(module: *const IrModule)
     {
-        reset(ref .records, module.functions.count, CallSummary{})
+        reset(ref .records, module.functions.count + module.hosts.count, CallSummary{})
         reset(ref .levels, module.functions.count, .Apart)
         for ref item in module.relocations
         {
@@ -133,6 +133,59 @@ impl BorrowSummaries
         }
 
         .records[function] = {isKnown: true, isFixed: true, writes: Swag.U64.Max, firstRegion: cast(u32, .regions.count) - (count - first), regionCount: count - first, firstLost: start, lostCount: cast(u32, .lost.count) - start}
+    }
+
+    // Starts what a declaration states of the function without a body at `target`, which does nothing until then.
+    //
+    // Its results come first, then its stores.
+    mtd openForeign(target: u32)
+    {
+        .records[target] = {
+            isKnown: true,
+            isFixed: true,
+            writes: Swag.U64.Max,
+            firstRegion: cast(u32, .regions.count),
+            firstEntry: cast(u32, .entries.count),
+            firstResult: cast(u32, .places.count),
+            firstLost: cast(u32, .lost.count)}
+    }
+
+    // States that the function can return what it received as argument `param`, or the address it finds there.
+    mtd returnForeign(target, param: u32, isIndirect: bool)
+    {
+        .places.add(BorrowPlace{.foreignRegion(target, param, isIndirect), 0, 0})
+        .records[target].resultCount += 1
+    }
+
+    // States that the function can write such an address where argument `goal` points to, or in a place that lasts
+    // when it is `NoValue`.
+    mtd storeForeign(target, goal, param: u32, isIndirect: bool)
+    {
+        let first = cast(u32, .places.count)
+        .places.add(BorrowPlace{.foreignRegion(target, param, isIndirect), 0, 0})
+        .entries.add(SummaryEntry{
+            region: goal == NoValue ? NoValue : .foreignRegion(target, goal, false),
+            size: 8,
+            firstPlace: first,
+            placeCount: 1,
+            isWeak: true})
+        .records[target].entryCount += 1
+    }
+
+    // States that the function can write anything where argument `param` points to.
+    mtd loseForeign(target, param: u32)
+    {
+        .lost.add(.foreignRegion(target, param, false))
+        .records[target].lostCount += 1
+    }
+
+    private mtd foreignRegion(target, param: u32, isIndirect: bool)->u32
+    {
+        let summary = ref .records[target]
+        let parent  = isIndirect ? .foreignRegion(target, param, false) : NoValue
+        .regions.add(SummaryRegion{parent: parent, index: isIndirect ? 0 : param})
+        summary.regionCount += 1
+        return summary.regionCount - 1
     }
 
     // States that nothing is known of a function.

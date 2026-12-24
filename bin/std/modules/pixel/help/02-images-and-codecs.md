@@ -176,7 +176,7 @@ and reports upright dimensions when probing. The writer carries a recognized
 EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
 with a shared reversible palette. Perceptual quantizer and hybrid log-gamma transfers,
-CMYK pictures, lossless float samples with a full mantissa, and lossy or animated
+CMYK pictures, lossless float samples with a full mantissa, and lossy
 writing require additional codec support. When a file was made from a JPEG without
 loss, [[Pixel.Jxl.reconstructJpeg]] gives back the bytes of that JPEG, and
 [[Pixel.Jxl.hasOriginalJpeg]] tells whether a file allows it.
@@ -377,6 +377,12 @@ Use [[Pixel.Png.AnimationWriter]] to stream lossless 8- or 16-bit RGBA animation
 to an APNG file. Supply one canvas image and a rational duration per frame. The
 writer encodes the changed rectangle of each subsequent frame and keeps the
 first frame readable by a static PNG decoder.
+
+Use [[Pixel.Jxl.AnimationWriter]] to stream a lossless JPEG XL animation. Supply one canvas
+image and a positive duration in milliseconds per frame. [[Pixel.Jxl.AnimationOptions]] sets the
+loop count and the 8- or 16-bit gray or RGB samples to store. Enable
+[[Pixel.Jxl.AnimationOptions.cropChangedFrames]] when only a part of the canvas changes. Call
+[[Pixel.Jxl.AnimationWriter.end]] to write the last frame.
 
 Use [[Pixel.Mng.AnimationWriter]] to stream a lossless MNG-LC animation with full-canvas
 PNG frames. Supply one canvas image and a positive duration in milliseconds per frame.

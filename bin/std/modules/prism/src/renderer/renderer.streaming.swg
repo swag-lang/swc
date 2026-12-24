@@ -144,6 +144,7 @@ internal impl Renderer
                                                 renderer.lightGrid.brightestDirectional() != Swag.U32.Max and
                                                 try renderer.screenSpace.prepareTracedShadow(renderer.device, renderer.deferredPipelines)
                         renderer.shadows.plan(ref renderer.lightGrid, renderer.settings.shadows, prepared.lightingBounds, renderer.tracedCascades(prepared), virtual)
+                        renderer.retainSettledShadows(world)
                         prepared.shadowViews = renderer.shadows.viewCount
                     }
 
@@ -627,6 +628,6 @@ internal impl Renderer
         }
 
         profiler.endJob(traced)
-        .meshStreaming?.resetDrawDemand()
+        .meshStreaming?.resetDrawDemand(holdCasters: .retainShadowAtlas and not .isMeshMemoryTight())
     }
 }

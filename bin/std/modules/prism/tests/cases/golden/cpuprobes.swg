@@ -28,7 +28,7 @@ func renderConverged(gpu: IDevice, name: string, settings: RenderSettings)->Pixe
 #[Swag.TestTag("golden")]
 #test
 {
-    let device = expect openCpuTestDevice()
+    let device = expect openCpuGoldenDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
 

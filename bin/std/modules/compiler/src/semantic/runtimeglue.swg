@@ -3,8 +3,11 @@
 
 using Core
 
-// Names the functions of [[LinkText]] that only a program with shared libraries, or such a library, has.
-const LinkNames = ["__linkVariables", "__viewElsewhere", "__textsElsewhere"]
+// Names the function of [[LinkText]] that only a program with an interface, or one that uses such a library, has.
+const LinkName = "__linkVariables"
+
+// Names those that only a program with [[Compiler.Semantic.Program.meetsOthers]] has.
+const OtherNames = ["__viewElsewhere", "__textsElsewhere"]
 
 // Finds the context of a thread that has none yet, in every file but a library that a program can load itself.
 const OwnContextText = """
@@ -93,7 +96,7 @@ namespace Swag
 }
 """
 
-// What `swc-cpp` writes itself where a program asks for the context of its thread or for what the compiler knows,
+// What the compiler writes itself where a program asks for the context of its thread or for what the compiler knows,
 // over the functions of the runtime.
 //
 // The compiler writes the function that ends the global variables, so that the runtime has none to end.

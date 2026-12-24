@@ -641,6 +641,31 @@ internal impl ProbeVolume
         return result
     }
 
+    // Returns how many probes of the grid lay in the one of `cascades`, the layout of an earlier frame.
+    mtd const keptProbes(cascades: [32] u32)->u32
+    {
+        var result = 0_u32
+        for cascade in .cascadeCount
+        {
+            let base = cascade * 8
+            if cascades[base + 4] != cast #bit (u32, .spacing[cascade])
+            {
+                continue
+            }
+
+            var kept = 1_u32
+            for axis in 3
+            {
+                let shift = Math.abs(cast(s64, .origins[cascade][axis]) - cast(s64, cast #bit (s32, cascades[base + axis])))
+                kept *= cast(u32, Math.max(cast(s64, .counts[axis]) - shift, 0))
+            }
+
+            result += kept
+        }
+
+        return result
+    }
+
     // Fills the layout part of `result`: counts, the rays of the frame `frame` and the rotation
     // of its random rays, the atlas scales, and the parameters of `settings`.
     mtd const fillConstants(result: *GpuProbeVolume, settings: GlobalIlluminationSettings, frame: u32)

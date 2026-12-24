@@ -591,15 +591,48 @@ func loadContext(program: *Program)->bool
     let start = startName(program)
     let stop  = stopName(program)
     let ready = program.hasTests and not program.isFile ? "__readyForTest" : start
-    let isShared = program.describesLinks
-    for name in [start, stop, ready, "__trapped", isShared ? LinkNames[0] : start, isShared ? LinkNames[1] : start, isShared ? LinkNames[2] : start]
+    for name in [start, stop, ready, "__trapped", program.describesLinks ? LinkName : start]
     {
-        let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
-        resolveSignature(program, index)
-        discard targetOf(program, index)
+        keepEntry(program, name)
     }
 
     return true
+}
+
+// Writes a function of the runtime that the code finds with [[Compiler.Semantic.runtimeEntry]].
+private func keepEntry(program: *Program, name: string)
+{
+    let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
+    resolveSignature(program, index)
+    discard targetOf(program, index)
+}
+
+// Lets a program recognize the values of the others of its process, whose types have descriptions of their own.
+//
+// The program can learn late that it loads a library: what looks for a type is only written at the end, and reads
+// [[Compiler.Semantic.Program.meetsOthers]] then.
+func meetOthers(program: *Program)
+{
+    if program.meetsOthers or program.hasRuntime
+    {
+        return
+    }
+
+    program.meetsOthers = true
+    discard loadContext(program)
+    for name in OtherNames
+    {
+        keepEntry(program, name)
+    }
+
+    // The runtime receives the description of what each one looks for. Describing a type can declare functions.
+    for i in program.functions.count
+    {
+        if program.functions[i].kind == .View
+        {
+            discard describe(program, program.functions[i].receiver)
+        }
+    }
 }
 
 // Returns a number that changes with the code that declares the context, and not with its comments or its spaces.

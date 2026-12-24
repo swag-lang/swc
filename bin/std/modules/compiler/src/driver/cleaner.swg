@@ -219,7 +219,7 @@ private func remove(target: *const CleanTarget) fail
     }
 }
 
-// Returns a number of bytes as `swc-cpp` shows it.
+// Returns a number of bytes as it is shown to the reader.
 private func sizeText(bytes: u64)->String
 {
     if bytes < 1024

@@ -30,8 +30,7 @@ update cannot be done safely, preserve all changes and ask the user before repos
 
 The compiler is `swc`, written in Swag. Its module is [bin/std/modules/compiler](bin/std/modules/compiler), which holds
 everything that concerns the language, and its program is [tools/compiler/swc](tools/compiler/swc);
-[its design](docs/design/compiler/README.md) describes both. `swc-cpp`, the C++ compiler of [src/](src), is only a
-fallback until it is deleted: do not change it. The consumer workspaces live in [bin/](bin):
+[its design](docs/design/compiler/README.md) describes both. The consumer workspaces live in [bin/](bin):
 runtime, standard modules, examples, applications, and language-reference tests. Benchmarks and
 their measurement reports live in [bench/](bench/README.md), repository tooling in
 [tools/](tools/README.md), and design specifications in [docs/](docs/design/README.md).
@@ -152,4 +151,4 @@ outcomes stay together so an entry can mature without moving or changing identit
 [backlog/README.md](backlog/README.md) defines ownership and numbering. Keep entries in each file
 in ascending numeric order, with new entries appended to the entry list using the next unused
 identifier after the highest one issued for that file. Problems of `swc`, the compiler written in Swag, go to
-[backlog/std.compiler.md](backlog/std.compiler.md). The retired C++ compiler has no backlog entry of its own.
+[backlog/std.compiler.md](backlog/std.compiler.md).

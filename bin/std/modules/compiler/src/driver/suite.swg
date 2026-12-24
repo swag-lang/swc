@@ -431,7 +431,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
     return runSource(options, sources.toSlice(), ref lowered, ref printed, ref expected, index, starting)
 }
 
-// Returns the name of the module that `swc-cpp` makes of the sources of a directory given by the command.
+// Returns the name of the module made of the sources of a directory given by the command.
 private func spaceOf(options: *const Options, path: string)->String
 {
     if options.moduleNamespace.length

@@ -1,7 +1,5 @@
 bin/*.exe
 bin/swc
-bin/swc-cpp
-bin/swc-cpp.dm
 bin/swc.*
 bin/*.pdb
 .tmp/

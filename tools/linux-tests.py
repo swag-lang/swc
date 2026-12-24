@@ -13,7 +13,7 @@ import tempfile
 import time
 
 
-from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, cpp_stage, tagged_modules,
+from tool import (SOURCE_SUITES, WORKSPACES, COMPILER_SUITES, Stage, tagged_modules,
                   module_names, module_stage, source_stages, workspace_stages, VULKAN_TAG, vulkan_environment)
 
 
@@ -33,7 +33,7 @@ def probe_capabilities():
 SUITES = ('all', 'compiler', *COMPILER_SUITES, *WORKSPACES, 'dynamic-library')
 
 
-def plan(args, scratch, compiler, dev_compiler, output_root=None):
+def plan(args, scratch, compiler, output_root=None):
     """Use the same command builders as the Windows launchers, in an isolated tree."""
     stages = []
     suites = COMPILER_SUITES if args.suite in ('all', 'compiler') else (args.suite,)
@@ -66,12 +66,7 @@ def plan(args, scratch, compiler, dev_compiler, output_root=None):
     def exclusions(workspace, module):
         return [arg for tag in sorted(declared.get((workspace, module), ())) for arg in ('--test-tag', '!' + tag)]
     for suite in suites:
-        if suite == 'cpp':
-            if not dev_compiler:
-                continue
-            stages.append(cpp_stage(dev_compiler, ['--verbose-unittest'],
-                                    full=args.dev_full or args.suite in ('all', 'compiler')))
-        elif suite in SOURCE_SUITES:
+        if suite in SOURCE_SUITES:
             options = common.copy()
             if args.file_filter:
                 options += ['--file-filter', args.file_filter]
@@ -197,8 +192,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('suite', choices=SUITES)
     parser.add_argument('--compiler', type=Path, help='Linux compiler executable (default: the release swc of this checkout)')
-    parser.add_argument('--dev-compiler', type=Path, help='DevMode compiler of src/, which adds the C++ stage to all and compiler')
-    parser.add_argument('--dev-full', action='store_true', help='include filesystem C++ tests (automatic in all and compiler)')
     parser.add_argument('--execution', choices=('both', 'jit', 'native'))
     parser.add_argument('--build-cfg', choices=('devmode', 'release', 'release-safe'), default='devmode')
     parser.add_argument('--file-filter', help='select standalone compiler source inputs')
@@ -225,10 +218,6 @@ def main():
         args.timeout = 900 + (args.run_timeout or 0)
     if args.timeout <= 0:
         parser.error('--timeout needs a positive number of seconds')
-    if args.suite == 'cpp' and not args.dev_compiler:
-        parser.error('cpp needs --dev-compiler, the C++ compiler of src/')
-    if args.dev_full and args.suite != 'cpp':
-        parser.error('--dev-full only applies to cpp; all and compiler already include it')
     if args.execution and args.suite not in ('native', *WORKSPACES, 'dynamic-library'):
         parser.error('--execution only applies to native or a bin workspace')
     if (args.module or args.test_file or args.test_tag) and args.suite not in (*WORKSPACES, 'workspace'):
@@ -239,7 +228,7 @@ def main():
         directory = root / 'bin' / ('unittests/workspace' if args.suite == 'workspace' else args.suite)
         if Path(args.module).name != args.module or args.module in ('.', '..') or not (directory / 'modules' / args.module / 'module.swg').is_file():
             parser.error('--module needs an existing module in the selected workspace')
-    for executable in (args.compiler, args.dev_compiler):
+    for executable in (args.compiler,):
         if executable and (not executable.is_file() or not os.access(executable, os.X_OK)):
             parser.error(f'compiler is not executable: {executable}')
     if args.output_dir:
@@ -259,10 +248,6 @@ def main():
     tree.mkdir()
     compiler = tree / args.compiler.name
     shutil.copy2(args.compiler.resolve(), compiler)
-    dev_compiler = None
-    if args.dev_compiler:
-        dev_compiler = tree / 'swc-cpp.dm'
-        shutil.copy2(args.dev_compiler.resolve(), dev_compiler)
     # Keep the installed bin layout, including data and golden fixtures. Exclude only
     # generated workspace output and caches; never select a subset of source files.
     for name in ('runtime', 'unittests', 'std', *(WORKSPACES[1:] if args.suite == 'all' else (args.suite,) if args.suite in WORKSPACES[1:] else ())):
@@ -275,7 +260,7 @@ def main():
         environment = vulkan_environment(environment)
     if environment.get('SWAG_GOLDEN_CONTINUE') == '1':
         parser.error('SWAG_GOLDEN_CONTINUE=1 hides golden failures; unset it before running tests')
-    stages = plan(args, tree, compiler, dev_compiler, output_root=scratch)
+    stages = plan(args, tree, compiler, output_root=scratch)
     (scratch / 'plan.json').write_text(json.dumps([vars(stage) for stage in stages], indent=2) + '\n')
     if args.dry_run:
         print(f'Planned {len(stages)} stages; no tests executed.', flush=True)

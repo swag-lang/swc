@@ -570,3 +570,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   defect from a group raster one.
 - Done when: the reduced page matches Poppler and a test covers the cause.
 - Related: std.gui.pdf.051
+
+### std.gui.pdf.059 — Profile the JBIG2 bitmap pages, 40 times slower than PDFium
+
+- Evidence: in [the PDF benchmark](../bench/pdf-benchmark/reports/results.md), the `bitmap-*` pages of
+  PDF.js, such as `bitmap-mmr.pdf`, take about 145 ms in Swag and 3.5 ms in PDFium. The stage that costs
+  is not known.
+- Next: measure open, load and render on one of these pages, then profile the dominant stage.
+- Done when: the cost is explained, and reduced or recorded as intended.
+- Related: std.gui.pdf.014, std.gui.pdf.025

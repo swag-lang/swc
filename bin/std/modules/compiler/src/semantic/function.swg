@@ -35,7 +35,7 @@ func lowerProgram(program: *Program)
     if program.describesLinks
     {
         // The programs of the process share its state.
-        discard loadContext(program)
+        meetOthers(program)
     }
 
     lowerNeeded(program)
@@ -179,6 +179,11 @@ func lowerFunction(program: *Program, index: u32)
     if info.unit == 0 and program.names.get(program.symbols[info.symbol].name) == "textsOf"
     {
         program.texts = index + 1
+        if program.isLoaded
+        {
+            meetOthers(program)
+        }
+
         return
     }
 

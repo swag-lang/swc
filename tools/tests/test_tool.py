@@ -20,8 +20,6 @@ class ToolTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / 'tools').mkdir()
         (self.root / 'bin').mkdir()
-        for name in ('swc-cpp', 'swc-cpp.dm', 'swc-cpp.exe', 'swc-cpp.dm.exe'):
-            (self.root / 'bin' / name).touch()
         for configuration in ('release', 'devmode'):
             directory = self.swc(configuration).parent
             directory.mkdir(parents=True)
@@ -35,9 +33,6 @@ class ToolTests(unittest.TestCase):
 
     def swc(self, configuration, name='swc'):
         return self.root / 'tools/compiler/swc/.output' / configuration / name
-
-    def cpp_environment(self):
-        return {'SWC_DEVMODE_COMPILER': str(self.root / 'bin/swc-cpp.dm')}
 
     def invoke(self, arguments, windows=False, environment=None, result=0):
         def execute(stages, env, *, keep_going=False):
@@ -72,8 +67,6 @@ class ToolTests(unittest.TestCase):
     def test_golden_accept_needs_no_compiler_and_preserves_unrelated_files(self):
         folder = self.root / 'bin/std/modules/fixture/tests/goldens'
         folder.mkdir(parents=True)
-        for path in (self.root / 'bin').glob('swc-cpp*'):
-            path.unlink()
         (folder / 'image.png').write_bytes(b'old image')
         (folder / 'image.actual.png').write_bytes(b'reviewed image')
         (folder / 'text.actual.txt').write_text('reviewed text')
@@ -156,7 +149,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(stage.command[1], 'smoke')
 
     def test_vault_builds_the_integration_sources_in_temporary_storage(self):
-        compiler = self.root / 'bin/swc-cpp.exe'
+        compiler = self.swc('release', 'swc.exe')
         with patch.object(tool, 'execute', return_value=0) as execute, \
              patch.object(tool, 'package_vault') as package, \
              patch.object(tool.subprocess, 'call', return_value=7) as run:
@@ -263,8 +256,6 @@ class ToolTests(unittest.TestCase):
             self.invoke(['tests', 'integrations', '--test-tag', 'stress'])
 
         output = io.StringIO()
-        for compiler in (self.root / 'bin').glob('swc-cpp*'):
-            compiler.unlink()
         with redirect_stdout(output):
             self.assertEqual(self.invoke(['tests', 'integrations', '--list']), 0)
         self.assertIn('integration.fonts [explicit]: std/pixel', output.getvalue())
@@ -283,27 +274,6 @@ class ToolTests(unittest.TestCase):
                 self.assertEqual(stage.command[1], 'smoke')
                 self.assertNotIn('--test-tag', stage.command)
             self.assertNotIn('SWAG_RUNTIME_THREADS', self.environment)
-
-    def test_cpp_does_not_receive_program_configuration(self):
-        for cfg in (['-bc', 'release'], ['--build-cfg', 'devmode'], ['--build-cfg=release']):
-            self.invoke(['unittests', 'dm', 'cpp', *cfg, '--num-cores', '1'], environment=self.cpp_environment())
-            command = self.stages[0].command
-            self.assertEqual(command[1:3], ['unittest', '--dev-full'])
-            self.assertFalse(any(arg.startswith('--build-cfg') or arg == '-bc' for arg in command))
-            self.assertEqual(command[-2:], ['--num-cores', '1'])
-
-    def test_cpp_rebuild_options_apply_only_to_swag_stages(self):
-        for windows in (False, True):
-            for flag in ('--rebuild', '--rebuild-module', '--rebuild=true', '--rebuild-module=false'):
-                self.invoke(['tests', 'dm', '-bc', 'release', flag, '--num-cores', '1'], windows=windows,
-                            environment=self.cpp_environment())
-                cpp = self.stages[0].command
-                source = next(stage.command for stage in self.stages if stage.name == 'lexer')
-                self.assertNotIn(flag, cpp)
-                self.assertIn(flag, source)
-                self.assertEqual(cpp[-2:], ['--num-cores', '1'])
-                self.invoke(['unittests', 'dm', 'cpp', flag], windows=windows, environment=self.cpp_environment())
-                self.assertNotIn(flag, self.stages[0].command)
 
     def test_native_diagnostic_fixtures_require_native_execution(self):
         self.invoke(['unittests', 'native', '--no-test-native'])
@@ -328,7 +298,7 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(tool.option_value(stage.command, ('--out-dir',), ''), 'custom output')
             self.assertEqual(tool.option_value(stage.command, ('--work-dir',), ''), 'custom work')
         isolated = self.root / 'isolated'
-        stages = tool.source_stages(self.root / 'bin/swc-cpp', self.root / 'bin', 'native', [], output_root=isolated)
+        stages = tool.source_stages(self.swc('release'), self.root / 'bin', 'native', [], output_root=isolated)
         for stage in stages:
             for option, folder in (('--out-dir', 'out'), ('--work-dir', 'work')):
                 path = Path(tool.option_value(stage.command, (option,), ''))
@@ -404,17 +374,10 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('SWAG_RUNTIME_THREADS', self.environment)
 
     def test_external_compiler_and_exit_status_are_preserved(self):
-        self.assertEqual(self.invoke(['reference'], environment={'SWC_COMPILER': str(self.root / 'bin/swc-cpp.dm')}, result=7), 7)
-        self.assertTrue(self.stages[0].command[0].endswith('swc-cpp.dm'))
-
-    def test_cpp_suite_needs_the_cpp_compiler(self):
-        with self.assertRaisesRegex(ValueError, 'the cpp suite needs'):
-            self.invoke(['unittests', 'dm', 'cpp'])
-        environment = self.cpp_environment()
-        self.invoke(['unittests', 'dm', 'cpp'], environment=environment)
-        self.assertEqual([stage.name for stage in self.stages], ['cpp'])
-        self.invoke(['unittests', 'dm'], environment=environment)
-        self.assertEqual(self.stages[0].name, 'cpp')
+        other = self.root / 'bin/other'
+        other.touch()
+        self.assertEqual(self.invoke(['reference'], environment={'SWC_COMPILER': str(other)}, result=7), 7)
+        self.assertEqual(self.stages[0].command[0], str(other))
 
     def test_application_run_needs_a_name(self):
         with self.assertRaisesRegex(ValueError, 'needs its name'):

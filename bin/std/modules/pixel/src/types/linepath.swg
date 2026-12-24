@@ -901,7 +901,7 @@ impl LinePath
         }
 
         let span  = arc.p1.y - arc.p1.x
-        let count = Math.max(1_u32, cast(u32, Math.ceil(Math.abs(span) / Math.ConstF32.PiBy2)))
+        let count = Math.max(1_u32, cast(u32, Math.ceil(Math.abs(span) / Math.ConstF32.PiBy2 - 0.0001)))
         let step  = span / cast(f32, count)
         let k     = 4.0 / 3.0 * Math.tan(step / 4)
         for i in count

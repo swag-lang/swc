@@ -2704,7 +2704,7 @@ private func appendArcElement(path: *LinePath, state: *const GroupState, center,
 
     // The stored parameterization runs clockwise from the top of the ellipse.
     let sweepAngle = angles.y - angles.x
-    let segCount   = cast(s32, Math.max(Math.ceil(Math.abs(sweepAngle) / (Math.ConstF32.Pi * 0.5)), 1.0))
+    let segCount   = cast(s32, Math.max(Math.ceil(Math.abs(sweepAngle) / (Math.ConstF32.Pi * 0.5) - 0.0001), 1.0))
     let segAngle   = sweepAngle / cast(f32, segCount)
     let k          = 4.0 / 3.0 * Math.tan(segAngle * 0.25)
 
@@ -2843,8 +2843,9 @@ private func appendArc(path: *LinePath, state: *GroupState, x0, y0: f32, rxIn, r
         sweepAngle -= 2 * Math.ConstF32.Pi
     }
 
-    // Split into segments no larger than a quarter turn and emit each as a cubic.
-    let segCount = cast(s32, Math.max(Math.ceil(Math.abs(sweepAngle) / (Math.ConstF32.Pi * 0.5)), 1.0))
+    // Split into segments no larger than a quarter turn and emit each as a cubic. A quarter turn is one of them,
+    // whichever side of it the roundings above leave the angle.
+    let segCount = cast(s32, Math.max(Math.ceil(Math.abs(sweepAngle) / (Math.ConstF32.Pi * 0.5) - 0.0001), 1.0))
     let segAngle = sweepAngle / cast(f32, segCount)
     let k        = 4.0 / 3.0 * Math.tan(segAngle * 0.25)
 

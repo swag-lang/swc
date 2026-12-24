@@ -167,9 +167,8 @@ With `swc` built, `python3 tools/tool.py docs` generates the site into `bin/help
 | [`bin/unittests/`](bin/unittests) | Compiler regression tests, by pipeline stage |
 | [`tools/`](tools) | Build, test, packaging and maintenance |
 | [`bench/`](bench) | Benchmarks and their reports |
-| [`docs/`](docs) | Design specifications and campaign reports |
+| [`docs/`](docs) | Design specifications |
 | [`backlog/`](backlog) | Unfinished work, one file per domain |
-| [`src/`](src) | The previous compiler, in C++: a fallback until it is removed |
 
 ## Working on the repository
 

@@ -172,11 +172,14 @@ struct VulkanDevice
     shaderCache:       ShaderCache
     shaderFeatures:    String     // Device features in every shader key.
     pipelineCache:     VkPipelineCache
+    pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
     imageExecutor:     Swag.Executor
     imagePreparations: Array!{maybe *VulkanImagePreparation}
     imageRetirements:  Array!{maybe *VulkanImageRetirement}
     pipelineLanes:     [VulkanPipelineLane.MaxCount] VulkanPipelineLane
     pipelineLaneLimit: u32            // Lanes that may build at once.
+    pipelineBuildNs:   u64            // Time the lanes spent on pipelines the saved cache lacks.
+    pipelineSave:      Swag.Work      // Saves the pipeline cache once the lanes have nothing left to build.
     pipelineLock:      Swag.Mutex     // Guards the lanes, the waiting cooks, and which prepared jobs started.
     pipelineProfile:   maybe *ProfileSnapshot
     cookJobs:          Array!{*VulkanCookJob}
@@ -225,6 +228,7 @@ struct VulkanDevice
     // Parallel translation of the lists of one submission.
     encodeLock:       Swag.Mutex      // Guards what jobs share: chunks, descriptor pools, variants, pass views.
     parallelCommands: u64             // Commands a submission holds at least to translate in parallel.
+    copyRegions:      Array!{VkBufferCopy}     // Regions of the copy a [[Prism.IDevice.writeBufferRanges]] records.
     encodeOrder:      Array!{u64}     // Lists of a parallel submission, longest first: commands above 16 bits, index below.
 }
 
@@ -243,9 +247,10 @@ impl VulkanDevice
     internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
-        // the default of every other field.
+        // the default of every other field but a unit of work, which holds its identity.
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
+        Swag.init(ref result.pipelineSave, 1)
         defer #fail VulkanDevice.close(result)
         result.options          = options
         result.pipelineProfile  = profile

@@ -345,10 +345,10 @@ impl Emitter
         }
     }
 
-    // Returns whether the function that was prepared has a loop, whose start is aligned.
+    // Returns whether the function that was prepared has a loop that starts on a multiple of 32 bytes.
     mtd const hasLoop()->bool
     {
-        for ref block in .body.blocks where block.isAligned
+        for ref block in .body.blocks where block.isAligned and block.isShort
         {
             return true
         }
@@ -770,7 +770,7 @@ private impl Emitter
         .codeBlock = index
         if block.isAligned
         {
-            .asm.alignLoop()
+            .asm.alignLoop(block.isShort ? 32 : 16)
         }
 
         .labels[index] = .asm.size()
@@ -4076,7 +4076,7 @@ private impl Emitter
             return
         }
 
-        // A 32-bit result is rounded from the 64-bit one, as `swc-cpp` does.
+        // A 32-bit result is rounded from the 64-bit one.
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)

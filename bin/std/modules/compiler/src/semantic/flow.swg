@@ -653,7 +653,7 @@ func addFact(body: *Body, node: NodeId)
     }
 }
 
-// Lets a loop assert again what `swc-cpp` forgets before entering it, although nothing there changes it.
+// Lets a loop assert again what is forgotten before entering it, although nothing there changes it.
 //
 // It forgets what starts with a name that the loop writes to, and every field when one of `me` is written.
 func doubtFacts(body: *Body, nodes: NodeId...)

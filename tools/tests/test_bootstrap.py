@@ -30,14 +30,14 @@ class BootstrapTests(unittest.TestCase):
         contents = iter(contents)
         builders = []
 
-        def build(compiler, is_cpp, directory, configuration='release', system=None, origin='-dev'):
+        def build(compiler, directory, configuration='release', system=None, origin='-dev'):
             builders.append((compiler.read_bytes(), configuration))
             directory.mkdir(parents=True, exist_ok=True)
             target = bootstrap.program(directory)
             target.write_bytes(next(contents))
             return target
         with patch.object(bootstrap, 'build', build), redirect_stdout(io.StringIO()):
-            result = bootstrap.build_generations(self.base, False, self.output)
+            result = bootstrap.build_generations(self.base, self.output)
         return result, builders
 
     def test_a_result_that_builds_itself_is_installed(self):
@@ -66,11 +66,11 @@ class BootstrapTests(unittest.TestCase):
         pin.write_text(json.dumps({'tag': 'swc-1', 'assets': {bootstrap.host(): asset}}))
         with patch.dict(os.environ), redirect_stdout(io.StringIO()):
             os.environ.pop('SWC_BASE', None)
-            base, is_cpp = bootstrap.find_base(None, self.output, pin)
-            self.assertEqual((base.read_bytes(), is_cpp), (b'base', False))
+            base = bootstrap.find_base(None, self.output, pin)
+            self.assertEqual(base.read_bytes(), b'base')
             with zipfile.ZipFile(archive, 'w') as files:
                 files.writestr('swag/swc', b'changed')
-            self.assertEqual(bootstrap.find_base(None, self.output, pin)[0].read_bytes(), b'base')
+            self.assertEqual(bootstrap.find_base(None, self.output, pin).read_bytes(), b'base')
             base.write_bytes(b'damaged')
             with self.assertRaisesRegex(ValueError, 'not the one'):
                 bootstrap.find_base(None, self.output, pin)
@@ -121,12 +121,12 @@ class BootstrapTests(unittest.TestCase):
             self.assertEqual(archive.getmember('a/LICENCE').mode, 0o644)
             self.assertEqual({entry.uname for entry in archive}, {''})
 
-    def test_a_requested_base_wins_and_the_cpp_one_is_recognized(self):
-        cpp = self.root / 'swc-cpp.exe'
-        cpp.touch()
-        self.assertEqual(bootstrap.find_base(str(self.base), self.output), (self.base, False))
-        with patch.dict(os.environ, {'SWC_BASE': str(cpp)}):
-            self.assertEqual(bootstrap.find_base(None, self.output), (cpp, True))
+    def test_a_requested_base_wins(self):
+        other = self.root / 'other.exe'
+        other.touch()
+        self.assertEqual(bootstrap.find_base(str(self.base), self.output), self.base)
+        with patch.dict(os.environ, {'SWC_BASE': str(other)}):
+            self.assertEqual(bootstrap.find_base(None, self.output), other)
         with self.assertRaisesRegex(ValueError, 'base compiler not found'):
             bootstrap.find_base(str(self.root / 'absent'), self.output)
 

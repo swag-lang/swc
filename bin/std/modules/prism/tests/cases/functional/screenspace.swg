@@ -2,7 +2,7 @@
 
 using Core, Core.Math
 
-// A stationary hybrid view spends less on routine updates. A grid shift,
+// A stationary hybrid view spends less on routine updates, a moving one less still. A new grid,
 // a lighting edit or a moved blocker restores the full configured budget.
 #test
 {
@@ -19,6 +19,11 @@ using Core, Core.Math
     Swag.check(gi.volume.rayBudget == 131072)
 
     gi.constants.rays[2] = gi.volume.rayBudget
+    gi.scrollFrame       = 40
+    gi.limitSettledUpdates()
+    Swag.check(gi.constants.rays[2] == 32768)
+
+    gi.constants.rays[2] = gi.volume.rayBudget
     gi.lightingFrame     = 43
     gi.limitSettledUpdates()
     Swag.check(gi.constants.rays[2] == 131072)
@@ -32,6 +37,30 @@ using Core, Core.Math
     gi.gridFrame    = 86
     gi.limitSettledUpdates()
     Swag.check(gi.constants.rays[2] == 131072)
+}
+
+// A grid that takes one step keeps the probes it shares with the one before; a far jump or a new
+// spacing keeps none.
+#test
+{
+    var volume: ProbeVolume
+    volume.counts       = [16, 8, 16]
+    volume.cascadeCount = 1
+    volume.spacing[0]   = 2
+    var constants: GpuProbeVolume
+    volume.fillConstants(ref constants, {}, 1)
+    let layout = constants.cascades
+    Swag.check(volume.keptProbes(layout) == 2048)
+
+    volume.origins[0] = [-1, 0, 2]
+    Swag.check(volume.keptProbes(layout) == 15 * 8 * 14)
+
+    volume.origins[0] = [0, 9, 0]
+    Swag.check(volume.keptProbes(layout) == 0)
+
+    volume.origins[0] = [0, 0, 0]
+    volume.spacing[0] = 1
+    Swag.check(volume.keptProbes(layout) == 0)
 }
 
 // Rejected reprojections restart their sample count; accepted history saturates, a clipped one
@@ -95,8 +124,8 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     Swag.require(Math.isEqualEpsilon(TemporalState.halton(5, 3), 7.0 / 9.0, 1e-6))
 }
 
-// The jitter stays within half a pixel, repeats after its phases, and averages near the pixel
-// center over them.
+// The jitter stays within half a pixel, repeats after its phases, and averages to the pixel center
+// over them, however many they are.
 #test
 {
     let width  = 640_u32
@@ -111,7 +140,21 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
         Swag.require(again.x == jitter.x and again.y == jitter.y)
     }
 
-    Swag.require(Math.abs(sum.x / TemporalState.JitterPhases) < 0.07 and Math.abs(sum.y / TemporalState.JitterPhases) < 0.07)
+    Swag.require(Math.abs(sum.x) < 1e-4 and Math.abs(sum.y) < 1e-4)
+
+    let counts: [?] u32 = [9, 13, 18, 32, TemporalState.MaxJitterPhases]
+    for phases in counts
+    {
+        var upscaled: Vector2
+        for frame in phases
+        {
+            let jitter = TemporalState.jitterOf(frame, width, height, phases)
+            Swag.require(Math.abs(jitter.x * width * 0.5) < 0.5 and Math.abs(jitter.y * height * 0.5) < 0.5)
+            upscaled += {jitter.x * width * 0.5, jitter.y * height * 0.5}
+        }
+
+        Swag.require(Math.abs(upscaled.x) < 1e-3 and Math.abs(upscaled.y) < 1e-3)
+    }
 }
 
 // A jittered projection moves the image by the same clip offset at every depth, and a frame

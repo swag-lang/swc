@@ -245,9 +245,9 @@ impl Assembler
         }
     }
 
-    // Fills with instructions that do nothing up to a multiple of 32 bytes: a loop that starts there
-    // takes fewer fetches.
-    mtd alignLoop()
+    // Fills with instructions that do nothing up to a multiple of `alignment` bytes, 16 or 32: a loop that starts
+    // there takes fewer fetches.
+    mtd alignLoop(alignment: u32)
     {
         const Longest = 11_u32
         const Forms: [9] [9] u8 = [
@@ -262,7 +262,7 @@ impl Assembler
             [0x66, 0x0F, 0x1F, 0x84, 0, 0, 0, 0, 0]]
 
         .need(32)
-        var count = (0 - #wrap .size()) & 31
+        var count = (0 - #wrap .size()) & (alignment - 1)
         while count
         {
             // Each prefix adds a byte to the longest form, `nop word [rax + rax + 0]`.

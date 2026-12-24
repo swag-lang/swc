@@ -14,43 +14,28 @@ in [src/backlog/](../src/backlog/README.md).
 - Next: add a dump of tokens and nodes to `swc syntax`, then a tool under `tools/compiler/` that
   prints the first difference in each file.
 - Done when: the command passes on `bin/` on both hosts, and the known differences are listed in it.
-- Related: std.compiler.002
-
-### std.compiler.002 — Match the last parser diagnostics of the C++ compiler
-
-- Evidence: the errors differ in 3 of the 8367 sources, by the length of the marked range only:
-  `lex_err_string_eol`, `parser_err_empty_case` and `parser_err_unexpected_token` on a string of
-  several lines. In 18 other sources of the error suites, this module also parses after a lexical
-  error, where the C++ compiler stops.
-- Evidence: every source of `bin/unittests/errors/{lexer,parser}` reports its expected identifiers on
-  their lines.
-- Next: decide which range is better in each case and align the other compiler.
-- Done when: the ranges are the same, or the design document lists the ones that differ.
-- Related: std.compiler.001, std.compiler.003
+- Related: std.compiler.003
 
 ### std.compiler.003 — Report where a syntax error came from
 
-- Evidence: the C++ messages carry what this module drops. `parser_err_expected_token` and its family
-  have a `{because}` part that states what was being parsed, and `lex_err_string_eol` has a note at
-  the opening quote.
-- Next: list the messages whose C++ form holds more facts, and restore the note of
-  `lex_err_string_eol` first.
+- Evidence: `parser_err_expected_token` and its family have a `{because}` part in the C++ messages, which states
+  what was being parsed. This module drops it. The 91 sources of `bin/unittests/errors/{lexer,parser}` never fill
+  it: their messages, ranges and notes are the same, except the three helps that the design document lists.
+- Next: find which sources fill `{because}` in the C++ compiler, and list the messages whose C++ form holds more facts.
 - Done when: each syntax error gives at least the facts of its C++ form, and a test compares the
   templates of `src/diagnostics/diagnosticid.swg` with `src/Support/Report/Msg/`.
-- Related: std.compiler.002
+- Related: std.compiler.001
 
-### std.compiler.004 — Measure semantic coverage against the language suite
+### std.compiler.004 — Pass the whole language suite
 
-- Evidence: a throwaway program lowered each source of `bin/unittests/sema`, `jit` and `native` that
-  expects no diagnostic alone, then ran it in the interpreter and as optimized machine code. Of 1976
-  sources, 776 passed with the 1599 tests they hold, none gave a wrong result, and 1200 were refused.
-  The first causes are generics, compile-time execution, type information, interfaces, ownership hooks
-  and macros. The sources of `bin/unittests/errors` were not measured.
-- Next: write the tool that runs the pass on each of these sources and prints one line per file:
-  passed, refused with the first unsupported construct, or wrong. Commit no list of exceptions; the
-  output is the measure.
-- Done when: the tool reports every source as passed, with the expected diagnostics of the error
-  sources.
+- Evidence: `swcs suite -d bin/unittests/<suite> -bc release` is the measure. The 367 sources of `errors/sema` pass.
+  Left: 3 rejected of `jit`, 4 rejected of `sema`, 5 of `safety`, 7 of `native`, 2 wrong of `errors/native`
+  (`sema_err_constant_storage_not_static` never comes) and 15 of `sanity`.
+- Evidence: the suite compares the identifier and the line of a message only. A throwaway script compared the rest with
+  the C++ compiler on `errors/sema`. Of 1220 errors, 86 have another text, 194 have other notes, 10 have other helps
+  and 101 start at another place. Some of them are choices, which the design document lists; most are not.
+- Next: align these texts and notes, report `sema_err_constant_storage_not_static`, then take the other sources one by one.
+- Done when: the tool reports every source as passed, except those that the design document lists.
 - Related: std.compiler.005, std.compiler.006, std.compiler.007, std.compiler.008
 
 ### std.compiler.005 — Instantiate generic functions and types
@@ -105,7 +90,10 @@ in [src/backlog/](../src/backlog/README.md).
 - Evidence: a Linux program holds the C and C++ objects of the archives that `link` names, with their constructors, their
   destructors and their exceptions, and `-ak static-library` writes an archive. The C++ part of
   `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the output directory while the
-  program of `swcs run` starts in the current one. A program for Windows with an archive is refused.
+  program of `swcs run` starts in the current one.
+- Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
+  the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
+  local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
 - Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union can have one field
   with a `opDrop`, `opPostCopy` or `opPostMove`, which it always applies; several are refused, and so is a constant
   of a union that replaces only a part of an address (`bin/unittests/native/types/union_constant_relocations.swg`).
@@ -289,7 +277,7 @@ in [src/backlog/](../src/backlog/README.md).
   `Wnd.destroyNow` still loops for ever on a window that waits to be destroyed, where devmode only asserts.
 - Evidence: `python tools/tool.py swcs` builds the current sources from the base until two results in a row are
   identical, then installs them in `tools/compiler/swcs/.output`, which the other commands use by default. On Windows
-  it takes 2.5 s when the base is a `swcs`. `swc` is the base until `tools/compiler/swcs-base.json` pins a release.
+  it takes 2.5 s when the base is a `swcs`.
 - Evidence: everything that serves only the C++ compiler is under `src/`: its project, its build tools in
   `src/tools/` and its backlog in `src/backlog/`.
 - Evidence: decision of the owner on 2026-12-24: the compiler keeps the name `swcs` after the C++ one is deleted.
@@ -300,10 +288,10 @@ in [src/backlog/](../src/backlog/README.md).
 - Evidence: `performance.md` and the table of `README.md` still give the figures of `swc`, and `why-swag.md` shows
   `sanity_err_collection_mutated`, which `swcs` does not find yet: it runs that program instead (std.compiler.022).
   `bin/help` is generated again when these are settled.
-- Evidence: on 2026-12-24, the files of the release `swcs-0.1.1198` are built from commit `124703986c` and wait for the
-  owner to publish them. Each packaged compiler runs a script that imports `core`, and each application starts and ends
+- Evidence: on 2026-12-24, the release `swcs-0.1.1198` is published from commit `124703986c`, and
+  `tools/compiler/swcs-base.json` pins it, so a clean checkout needs no C++ compiler. Each packaged compiler runs a script that imports `core`, and each application starts and ends
   with exit code 0, in release and in devmode, on Windows 11 and in WSL.
-- Next: publish that release and commit its pin, as `tools/README.md` describes, then finish the
+- Next: finish the
   functional tests of the applications and of `std` (std.compiler.038 to 040).
   Close std.compiler.035 before the golden images are recorded. Read the entries of `compiler.*.md` once: each one either still holds for `swcs` or goes with the C++ sources.
 - Done when: `src/` is removed with its projects, its tools and its rules in `AGENTS.md` and `.agents/skills/`, and

@@ -116,6 +116,11 @@ it, so discuss the contract before the code.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.
+- A failed attempt keeps its messages when its caller asks. `semantic/overloadreport.swg` tries each candidate of
+  a call again and turns the first error of each one into the reason of a note, so an overload and a direct call
+  refuse an argument for the same reason.
+- What an error causes stays silent: a name that has a type with errors, the variables that a function with
+  errors leaves unused, the second use of a variable that a local function cannot reach.
 
 ### Modules
 
@@ -205,15 +210,22 @@ it, so discuss the contract before the code.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
 - A static library is an archive that holds one object. An `export` module makes no file: programs read its sources.
 - No other linker is needed for the code of other languages. When `Swag.Foreign` gives an archive or an object as its
-  `link`, `elf.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
+  `link`, `elf.linker.swg` or `pe.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
   several objects give, weak and common symbols, constructors, destructors and the tables of the exceptions. The result
   is `Native.Linked`, a list of parts that the writer of the file places after the ones of the program.
 - The paths of the archives start at the directory of the compiler. What an archive misses comes from the shared
   libraries that `#foreignlib` names, then from those of C and C++, when this machine has them. A simple name given as
   a `link`, such as `c`, is ignored: the `module` of `Swag.Foreign` already names the library.
-- The constructors run before any code of the program, and `exit` of the C library runs the destructors. The JIT and the
+- For Windows, an archive can also be an import library, whose functions are then those of its `.dll`. What is missing
+  comes from the libraries that `#foreignlib` and the `/DEFAULTLIB` of the objects name, a `.lib` or else a `.dll`, in the
+  directory of the compiler, in those of the variable `LIB`, then in the directory of the system. An object of `swcs`
+  names the library of each import in a section `.swagimp`, so a program can hold it without any of these files.
+- The constructors run before any code of the program, and `exit` of the C library runs the destructors. Windows may
+  have no such library: `pe.linker.swg` then writes `atexit`, the function that touches the pages of a large frame, and
+  the function that runs the destructors before `ExitProcess`, or when the `.dll` is unloaded. The JIT and the
   interpreter cannot hold an archive, so `run` and `test` make a file for such a program.
-- Variables of threads and functions chosen at the start (`IFUNC`) in an archive are refused, with the name of the object.
+- Variables of threads and functions chosen at the start (`IFUNC`) in an archive for Linux are refused, with the name of
+  the object. So are, for Windows, objects of MinGW with constructors and objects made for link-time optimization.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
@@ -390,6 +402,19 @@ The lexer also differs in its results, where the C++ lexer has a defect:
   marks two bytes, which cuts a character that is not ASCII and passes the end of the file.
 - `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
   comment or run of whitespace only.
+
+The semantic messages have the identifiers of the C++ compiler on the lines where it reports them. The suites compare
+nothing more, and std.compiler.004 counts the texts and the notes that still differ. The range or the number of
+messages differs on purpose here:
+
+- The range of a call, an index or a literal between brackets includes its closing token, and the one of a call that no
+  function takes its opening one. The C++ compiler stops before.
+- A variable read before it has a value, or declared without the value its type needs, is marked at its name. The C++
+  compiler marks a whole statement, or the first token of the type.
+- A field that a literal cannot give a type to is marked at its value, not at its name.
+- An error does not hide the independent ones of the same statement, nor those of the next functions.
+- A function that is only announced has a name for `#nameof` and for its overloads. A call to it is an unknown name,
+  where the C++ compiler only finds at the link that it has no code.
 
 The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
 `indent-width`, the C++ formatter indents a little more at each level.

@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // What each command of Swag Vault is for, in the language of the application.

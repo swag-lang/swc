@@ -128,6 +128,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
+- For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused
+  (`tests/strict/open/memory.kept_flag.swg`). `Volume.create`, `Volume.open` and `Volume.createHidden` are written so. The address in a
+  `Swag.RWLock` and in a `Swag.Condition` shows nothing now, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
@@ -190,6 +193,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   method that gives a part of what a closure captured by value was no access of the turn: it is one now.
 - Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the
   loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
+- For the Threads agent, from `swagvault`: the message asks for `where waits`, and the parser takes `waits` alone as an expression
+  (`tests/strict/open/threads.waits_alone.swg`). The clause of a call that waits for a dialog or for a request has no level to name.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

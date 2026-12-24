@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 impl Volume
 {
     // Finds the key slot `password` opens and unwraps the master key from it.

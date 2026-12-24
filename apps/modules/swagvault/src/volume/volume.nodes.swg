@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 // Splits a path into its names, on either separator.
 //
 // Windows never allows '/' inside a name, so a '/' that reaches the volume can only be a
@@ -110,6 +112,8 @@ impl Volume
     // The WinFsp lifecycle uses this to combine create, initial writes, and
     // cleanup metadata into one durable record.
     mtd createNodePending(path: string, directory: bool, attributes: u32, security: [..] const u8)->u64 fail
+        where ends .nodes
+        where ends .touched
     {
         try .requireWritable()
         if not .nextNodeId
@@ -180,6 +184,8 @@ impl Volume
 
     // Creates one node as a complete durable volume operation.
     mtd createNode(path: string, directory: bool, attributes: u32, security: [..] const u8)->u64 fail
+        where ends .nodes
+        where ends .touched
     {
         let result = try .createNodePending(path, directory, attributes, security)
         try .commit()
@@ -204,6 +210,10 @@ impl Volume
 
     // Deletes a file or an empty directory, and commits.
     mtd deleteNode(id: u64) fail
+        where ends .blocks.deferredFree
+        where ends .nodes
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if id == RootNodeId
@@ -234,6 +244,11 @@ impl Volume
     // Moves a node to `newPath`, over an existing target of the same kind when `replace` allows
     // it, and commits.
     mtd renameNode(id: u64, newPath: string, replace: bool) fail
+        where ends .blocks.deferredFree
+        where ends .metadataTouched
+        where ends .nodes
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if id == RootNodeId

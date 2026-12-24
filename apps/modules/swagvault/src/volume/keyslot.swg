@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // One key slot: an independent way to unwrap the same master key.

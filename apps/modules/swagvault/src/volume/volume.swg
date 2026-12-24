@@ -278,6 +278,7 @@ impl Volume
     }
 
     mtd opDrop()
+        where ends .blocks.free
     {
         .close()
     }

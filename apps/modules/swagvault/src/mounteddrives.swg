@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Gui
 
 // One drive Swag Vault currently exposes, and the container behind it.

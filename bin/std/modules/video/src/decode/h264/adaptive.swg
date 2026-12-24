@@ -240,6 +240,13 @@ impl Slice
             }
 
             pair += 1
+            if let map = .groupMap
+            {
+                while pair < pairCount and map[pair] != map[.pair.row * cast(s32, width) + .pair.column]
+                {
+                    pair += 1
+                }
+            }
         }
 
         if not .isCabac and .bits.overran

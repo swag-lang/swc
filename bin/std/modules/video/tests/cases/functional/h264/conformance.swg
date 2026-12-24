@@ -373,7 +373,7 @@ func checkSeeks(name: string)
 func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
 {
     var damaged: Array!{u8}
-    damaged.add(bytes[until bytes.count - (turn & 1 ? turn * 331 : 0)])
+    damaged.add(bytes[until bytes.count - (turn & 1 ? turn * 331 % bytes.count : 0)])
     for hit in 6_u64
     {
         let at = (turn * 7919 + hit * 2657) % damaged.count
@@ -514,6 +514,39 @@ func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
     checkSeeks("jvt-fm2-sva-c.h264")
 }
 
+// A slice group takes one macroblock of a field at a time, and two of a frame that could have been
+// coded as fields.
+#test
+{
+    checkStreamDigest("h264-raw-slice-groups-fields.h264", 9, "1e6824d503b48b2ab83f07569a0552d7b912c3c223d490a05245cd2dae382bb0")
+    checkStreamDigest("h264-raw-slice-groups-pairs.h264", 4, "4dd3e446b5210ad554a6c228ef464ffa7ed0197c2a640a9ca72eb085822c375b")
+    checkStreamDigest("ffmpeg-h264-slice-groups-pairs.h264", 5, "c0ff90e9d979f961cf0cc0819502237cbe337cb434cd656b0a22ff24ee7e26f1")
+}
+
+// The inter macroblocks of SP slices quantize their prediction with their residual.
+#test
+{
+    checkStreamDigest("jvt-sp1-bt-a-start.h264", 40, "7a70dbeaf048b6d4bac47af922a8e575fdc2600bc47860eb7af8b69058ff262a")
+    checkStreamDigest("jvt-sp2-bt-b-start.h264", 60, "693f9b4e5610a673364b7625335fd3183ae7c6628667f919c2358e0044e941d2")
+    checkSeeks("jvt-sp1-bt-a-start.h264")
+}
+
+// The same level, in the first block of a flat picture, changes the picture when it joins the
+// quantized prediction and vanishes when it joins the prediction before that.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("h264-sp-secondary.h264"))
+    var picture: PlanarFrame
+    let first  = [135_u8, 130]
+    for value, turn in first
+    {
+        expect reader.decodeFramePlanesInto(ref picture, turn * 2 + 1)
+        Swag.require(picture.luma[0] == value and picture.luma[3] == value)
+        Swag.require(picture.luma[4] == 130 and picture.luma.back() == 130)
+        Swag.require(picture.chromaB[0] == 128 and picture.chromaR[0] == 128)
+    }
+}
+
 // Slices that carry their residual apart, whole, without its inter part, and with intra blocks that
 // must not depend on that part.
 #test
@@ -522,6 +555,12 @@ func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
     checkStreamDigest("fate-data-partitioning-ab.h264", 10, "2fbd2482dbf336ddad0cc6dad39dfef9d141f32143e6cad4256291d7d627b195")
     checkStreamDigest("fate-data-partitioning-cip.h264", 10, "040e0775fc11d865a92ef18388132b8933138b22b574f7a759c4a1e9a31227d5")
     checkSeeks("fate-data-partitioning.h264")
+}
+
+// Raw macroblocks keep their samples in the partition of intra residuals.
+#test
+{
+    checkStreamDigest("h264-raw-partitions.h264", 2, "414dd0d15ea81093e5173759375ced872e112f78595accf6916ab6e627fcd814")
 }
 
 // The base view of multiview streams, whose other view has sets and slices of its own.
@@ -541,10 +580,31 @@ func decodeDamagedCopy(bytes: [..] const u8, turn: u64)
     checkSeeks("ffmpeg-h264-separate-planes-cabac-b.h264")
 }
 
+// Each plane of an interlaced picture chooses the kind of its macroblock pairs, and its fields
+// predict from the same plane of others.
+#test
+{
+    checkStreamDigest("ffmpeg-h264-separate-planes-pairs-cabac.h264", 8, "144578405fb326ff32970189c442d5d6c962b5dfee8bb7f945ae24b7c6fbd1ea")
+    checkStreamDigest("ffmpeg-h264-separate-planes-pairs-cavlc.h264", 8, "6508a63cee2b600d1400d083a3dc9233090fc86f521ed4e5921b5be1daa9dc84")
+    checkStreamDigest("h264-separate-planes-fields.h264", 3, "dfd8b3ee78b1eb9eb131ea57551697d8e9d5db584db1c6bf759a9a7ed5577512")
+    checkSeeks("ffmpeg-h264-separate-planes-pairs-cabac.h264")
+}
+
 // Damaged and truncated copies of these streams fail, or decode something.
 #test
 {
-    for name in ["ffmpeg-h264-slice-groups.h264", "h264-raw-slice-groups.h264", "jvt-fm2-sva-c.h264", "fate-data-partitioning-cip.h264", "ffmpeg-h264-separate-planes-cabac-b.h264"]
+    for name in ["ffmpeg-h264-slice-groups.h264",
+                 "h264-raw-slice-groups.h264",
+                 "jvt-fm2-sva-c.h264",
+                 "fate-data-partitioning-cip.h264",
+                 "ffmpeg-h264-separate-planes-cabac-b.h264",
+                 "ffmpeg-h264-slice-groups-pairs.h264",
+                 "ffmpeg-h264-separate-planes-pairs-cabac.h264",
+                 "ffmpeg-h264-separate-planes-pairs-cavlc.h264",
+                 "h264-separate-planes-fields.h264",
+                 "h264-raw-partitions.h264",
+                 "h264-sp-secondary.h264",
+                 "jvt-sp2-bt-b-start.h264"]
     {
         let bytes = expect File.readAllBytes(videoFixturePath(name))
         for turn in 12_u64
@@ -610,8 +670,7 @@ func requireBrokenSet(payload: [..] const u8, sps: *H264.Sps)
     Swag.require(rejected.value() is InvalidFormatError)
 }
 
-// Maps that do not fit the picture, slice groups of an interlaced stream, and quantizers out of
-// range are refused.
+// Maps that do not fit the picture and quantizers out of range are refused.
 #test
 {
     // Picture sets for 12 macroblocks: a rectangle that ends one macroblock after the picture, one
@@ -644,8 +703,9 @@ func requireBrokenSet(payload: [..] const u8, sps: *H264.Sps)
     requireBrokenSet(HugeQp, ref sps)
     requireBrokenSet(ChromaOffset, ref sps)
 
-    var rejected: Swag.Error
+    // The map of a stream that can code fields covers the macroblocks of one field.
     sps.frameMbsOnly = false
-    discard catch pps.parse(Valid, ref sps) into rejected
-    Swag.require(rejected.value() is UnsupportedFormatError)
+    requireBrokenSet(Valid, ref sps)
+    sps.mbHeight = 6
+    expect pps.parse(Valid, ref sps)
 }

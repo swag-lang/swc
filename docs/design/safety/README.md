@@ -192,7 +192,15 @@ dialog, mostly. `gui` works like this already. In it, 102 functions need the cla
 [1,918](measures.md#4-classes-and-correct-functions-that-are-refused).
 
 A call through `func`, a closure or an interface follows the clauses of its type. A type without clauses accepts only
-functions that need none. An override cannot do more than what its interface states. A closure can change what it
+functions that need none.
+
+A closure given to a parameter `func||` runs during the call, on the thread of the caller, unless the callee `keeps` it, shows it by its
+result or gives it to a task. This is one rule for all the checkers. Such a closure has the executor of its caller and the locks that
+this one holds there. The clauses of the callee, such as `never locks`, do not count what the closure does: who gives the closure adds
+it to its own effects. A strict function that lets such a parameter run later says it with `keeps`. A plain `func` shows nothing, so that no
+clause says who keeps it: it can run anywhere.
+
+An override cannot do more than what its interface states. A closure can change what it
 captured: the type of the parameter says it, and the call that receives the closure is then the event.
 
 ### What a drop does
@@ -266,7 +274,8 @@ A partition writes only what no other one can reach:
 
 - the element of its own index: `values[index]`, or `values[index * 4 + k]` with `k < 4`. All the accesses to `values`
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
-- the part that a splitter gives it: rows, tiles, chunks, a stride. A splitter is a type of the runtime, checked once;
+- the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
+  checked once. Tiles and strides come when a loop needs them;
 - its own part of a reduction, joined at the end: `reduce sum with +`;
 - atomic and guarded storage.
 
@@ -274,8 +283,9 @@ The storages that a loop writes are apart from each other and from what it reads
 to storage that others can reach, so only what the element owns belongs to the partition. A loop inside another one
 can share only this part.
 
-A partition that the form does not show, such as `values[order[index]]`, goes through `Swag.Partition`, which tests at
-run time that no index comes twice. The test stays in the program.
+A partition that the form does not show, such as `values[order[index]]`, goes through `Swag.Partition`: with
+`let order = Swag.Partition.from(indices)`, a turn writes `values[order[index]]`. It copies the indices, so that nothing changes them
+later, and tests at run time that none comes twice. The test stays in the program.
 
 ### Guarded storage
 

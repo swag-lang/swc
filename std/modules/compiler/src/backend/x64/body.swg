@@ -132,6 +132,8 @@ enum InstForm: u8
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled        // `Add`: `a + (b << imm)`
     SwapBytes     // `Load` and `Store`: the first byte is the highest one
+    Checked       // `Add`, `Sub` and `Mul`: a test after it reads its flags
+    Overflow      // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
@@ -260,6 +262,7 @@ struct Body
         splitter:   TestSplitter
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
+        overflows:  OverflowFlags
         stepper:    IndexStepper
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
@@ -335,6 +338,7 @@ impl Body
         .combiner.run(me)
         .zeroJoiner.run(me)
         .stepper.run(me)
+        .overflows.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()

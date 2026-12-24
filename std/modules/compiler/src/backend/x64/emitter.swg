@@ -2116,7 +2116,7 @@ private impl Emitter
     // Returns whether [[emitAlu]] writes the sum `inst` as an address, which leaves the flags alone.
     mtd const isLea(inst: *const Inst)->bool
     {
-        if inst.op != .Add or not (inst.flags & .ImmB)
+        if inst.op != .Add or not (inst.flags & .ImmB) or inst.form == .Checked
         {
             return false
         }
@@ -2641,7 +2641,7 @@ private impl Emitter
                 return
             }
 
-            if what == .Add and dst != NoReg and left != NoReg and not .wantsCarry(inst, .current)
+            if what == .Add and dst != NoReg and left != NoReg and inst.form != .Checked and not .wantsCarry(inst, .current)
             {
                 .isSum = false
                 .asm.lea(wide, dst, Mem{base: left, disp: imm})
@@ -2683,6 +2683,7 @@ private impl Emitter
            left != NoReg and
            right.reg != NoReg and
            not same and
+           inst.form != .Checked and
            not .wantsCarry(inst, .current)
         {
             .isSum = false
@@ -2739,6 +2740,7 @@ private impl Emitter
         {
             let next      = ref .body.insts[at + 1]
             let isProduct = next.op == .Mul and
+                            next.form == .None and
                             next.type == .I64 and
                             next.flags == inst.flags and
                             next.dst != NoValue
@@ -2774,7 +2776,7 @@ private impl Emitter
             let imm    = cast(s32, cast #bit(s64, inst.imm))
             let target = .intTarget(inst.dst)
             let left   = .source(inst.a, R11)
-            if left.reg != NoReg and (imm == 3 or imm == 5 or imm == 9)
+            if inst.form != .Checked and left.reg != NoReg and (imm == 3 or imm == 5 or imm == 9)
             {
                 .asm.lea(wide, target, Mem{base: left.reg, index: left.reg, scale: imm == 3 ? 1 : imm == 5 ? 2 : 3})
             }
@@ -3269,6 +3271,11 @@ private impl Emitter
         if inst.form == .Carry
         {
             return FlagTest{inst.op == .Ne ? .Below : .AboveEqual, .Ignored}
+        }
+
+        if inst.form == .Overflow
+        {
+            return FlagTest{inst.op == .Ne ? .Overflow : .NoOverflow, .Ignored}
         }
 
         if inst.form == .Bit

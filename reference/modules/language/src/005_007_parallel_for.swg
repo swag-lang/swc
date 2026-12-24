@@ -242,6 +242,39 @@ An accumulator every index writes is shared storage, so it goes through
 }
 
 /**
+# Parts and Orders
+
+'Swag.partsOf' splits a slice into parts of the same size, one for each index.
+'Swag.Partition' copies a table of indices and panics when one of them comes
+twice, so that each index of the loop has an element of its own in any order.
+In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
+an index that it cannot tell from the one of another partition.
+*/
+#test
+{
+    var pixels: [12] u32
+    let rows = Swag.partsOf(pixels, 4)
+    parallel for |rows| index in rows.count
+    {
+        for ref pixel in rows[index]
+        {
+            deref pixel = cast(u32, index)
+        }
+    }
+
+    Swag.require(pixels[3] == 0 and pixels[4] == 1 and pixels[11] == 2)
+
+    var places: [3] u32
+    let order = Swag.Partition.from([2, 0, 1])
+    parallel for |ref places, const order| index in order.count
+    {
+        places[order[index]] = cast(u32, index)
+    }
+
+    Swag.require(places[2] == 0 and places[0] == 1)
+}
+
+/**
 # What Is Worth Distributing
 
 Submitting a partition is not free: the runtime publishes it, a worker claims

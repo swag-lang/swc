@@ -144,13 +144,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slow path of `unlock` looks at. On Linux this is the word of the futex. On Windows `SRWLOCK` is opaque, so it needs a lock
   written on `WaitOnAddress`.
 - Evidence: the lock of a local that no task has needs no clause, neither in the function that takes it nor in its callers.
-- Evidence: an executor that has not started runs a task inside its `submit`, on the thread that submits. Two threads that submit at this
-  time reach what is bound to it together, and nothing checks it. Proposal: in a strict source, `submit` to an executor that never
-  started is a panic. An executor that has no thread at compile time stays as it is.
-- Evidence: a closure that runs at once, such as the comparison of a sort, does not know that it runs on the executor of its function, so
-  it cannot use what is bound there.
-- Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
-  `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
+- Decided: `submit` to an executor that was not started, or that was closed, is a panic in a strict source, with the name of the executor
+  (`__requireStarted`, `tests/native/runtime/executor_strict.swg`). The other sources still run the task inside `submit`.
+- Decided: a closure given to a parameter `func||` that the callee neither keeps, nor shows by its result, nor gives to a task runs during the
+  call, on the thread of the caller. For 004 (`memory.closure_argument.swg`) and 006 (a closure under `never`), one function answers whether a
+  parameter does so: `function.effects.runsDuringCall(callee, param)`, with the number of the function and the one of the parameter.
+  `function.effects.closureUseOf(body)` gives where a closure is given, when nothing else can run it. Both are known before the checks of the
+  functions start. `threads.closures.swg` follows the parameter in each body, and refuses a strict function that lets it run later without
+  a clause. The cases are in `threads.callback.swg`.
+- Next: refused until it is worth the work: a closure that captures the closure of a parameter by `ref` can take any lock, a parameter `func||`
+  put in a field of a local structure needs `keeps`, and a plain `func` never has the executor of its caller.
+- Evidence: `Swag.partsOf(values, size)` and `Swag.Partition` are in the runtime, and `threads.partition_order.swg` has their cases. A
+  method that gives a part of what a closure captured by value was no access of the turn: it is one now.
+- Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the
+  loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

@@ -25,13 +25,3 @@ func readsItsPart(values: [..] const u32)->u64
 
     return sum
 }
-
-func throughATable(order: [..] const u64)
-{
-    var values: [8] u32
-    let parts = Swag.Partition.from(order)
-    parallel for |ref values, parts| index in parts.count
-    {
-        values[parts[index]] = 1
-    }
-}

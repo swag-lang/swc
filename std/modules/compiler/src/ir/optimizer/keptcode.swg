@@ -142,10 +142,11 @@ const WholeData = NoValue - 1
 private const KeptMark = 0x3130_4544_4F43_5753_u64
 private const RowBits  = 6_u64     // Bytes of the data that share an item of `rows`, as a power of two
 
+// Two equal numbers must not cancel each other: `hash` is turned first.
 #[Swag.Inline]
 private func mix(hash, value: u64)->u64
 {
-    let product = (hash ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
+    let product = ((hash << 23 | hash >> 41) ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
     return product ^ (product >> 29)
 }
 
@@ -1050,10 +1051,8 @@ private impl KeptCode
         if copy
         {
             let other = .readCode(copy, index, names)
-
-            // Often the same code: these numbers must not cancel each other.
-            result.now    = mix(mix(result.now, 1), other.now)
-            result.before = mix(mix(result.before, 1), other.before)
+            result.now    = mix(result.now, other.now)
+            result.before = mix(result.before, other.before)
         }
 
         return result

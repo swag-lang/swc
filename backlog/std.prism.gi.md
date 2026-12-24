@@ -3070,6 +3070,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: without `globalIllumination` the excess is 0.3 code. Without the gather it is 9.5
   codes and fades as slowly, so the probes carry it. A `hysteresis` of 0.97 gives 13.5, 6.7 and 2.7.
   A `rayBudget` of 524288 is worse: 35 codes for 120 frames.
+- Evidence: a load shows the same. Under the Cycles rig, Bistro at High differs from Cycles by 4.9 to
+  8.5 codes when 150 frames follow the last streamed page, and by 4.03 to 4.13 after 700. The excess of
+  low frequencies falls from 0.22 to 0.52 stops to 0.10: most of it was light the probes traced while
+  the scene was incomplete. A comparison with Cycles needs those 700 frames.
 - Next: after such a cut, count per frame the fresh, placed and warm probes of each cascade and the
   changes of grid spacing, beside the coverage at the windows. Tell probes that arrive late from
   probes that start too bright, then fix that one.

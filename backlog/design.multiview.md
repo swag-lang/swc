@@ -28,3 +28,41 @@ Related entries track the behavior behind the design.
   change navigation keep all three panes aligned, and inserts on either side leave a visible gap
   in the other panes. The two-file comparison keeps its existing behavior.
 - Related: app.scope.diff.001
+
+### design.multiview.009 — Remove the dead end between a Folder Tree and a file view
+
+- Evidence: `ViewerCommands.OpenPlace` forwards a tree choice only through
+  `openLinkedExplorerFolder`, which reaches an Explorer in the next cell. The tree lists no files,
+  `isReaderEntry` keeps folders out of drags, and neither pane of Tree plus file offers the
+  linked-pane glyph.
+- Next: list files in the tree, let it drive a file view, make folders draggable and give every
+  pane the add-pane button of the [pane design](../docs/design/multiview/panes.md).
+- Done when: from Tree plus file, the tree opens files in the view, a folder can be dragged from
+  Scope onto a pane, and a pane can be added on either side of any pane.
+- Related: design.multiview.010
+
+### design.multiview.010 — Give every pane the same top bar and form selector
+
+- Next: move navigation, path, link and close into one top bar for Explorer and viewers, make Tree
+  a pane form, remove the caption and glyph duplicates, and amend the Silence charter as the
+  [pane design](../docs/design/multiview/panes.md) states.
+- Done when: every pane switches between Tree, Folder and File without losing its place or
+  selection, shows its path in its top bar, and keeps only state and its own actions at the bottom.
+- Related: design.multiview.009, design.multiview.011
+
+### design.multiview.011 — Let each pane choose which pane it follows
+
+- Evidence: a tab holds one `linked` flag and finds targets by cell adjacency, so swapping panes
+  rewires them and no pane shows its source.
+- Next: store the source on the following pane and show it in the top bar and on the divider.
+- Done when: the link rules of the [pane design](../docs/design/multiview/panes.md) hold after
+  swapping, closing, maximizing and changing form.
+- Related: design.multiview.010
+
+### design.multiview.012 — Name the result of a drop before it happens
+
+- Next: show the centre and edge zones over the hovered pane, and add tabs, pane names, tree rows
+  and breadcrumb segments as drag sources.
+- Done when: every drop in the table of the [pane design](../docs/design/multiview/panes.md) shows
+  its result under the pointer and produces it.
+- Related: design.multiview.009

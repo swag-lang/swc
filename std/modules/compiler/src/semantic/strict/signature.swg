@@ -253,12 +253,13 @@ impl StrictSignatures
             return .isView(program, record.element, depth)
 
         case .Struct, .Record:
-            let layout = ref program.types.structs[record.index]
+            let index  = program.types.structIndex(program.types.plainOf(type))
+            let layout = ref program.types.structs[index]
             for i in layout.fieldCount
             {
                 // A struct that ends its content owns it: its own code is trusted for that.
                 let field = ref program.types.fields[layout.firstField + i]
-                if depth >= MaxDepth or not .owners[record.index] and .isView(program, field.type, depth + 1)
+                if depth >= MaxDepth or not .owners[index] and .isView(program, field.type, depth + 1)
                 {
                     return true
                 }

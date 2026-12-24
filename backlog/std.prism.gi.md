@@ -3204,6 +3204,18 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   14, 15, 22, 23, 30, 31) rose from +2.61 on `6545c5d1a5` to +6.48 on `887513bce1`.
   Reversing the run order gave +2.48 and +7.30. At the top edge only one end of the long
   kernel fits. Retaining the compact grid until both ends fit brings the mean to +2.82.
+- Fast turns can still leave the compact grid without support. On `duo-blue.glb` turn
+  1 degree per frame with the same warmup as above. At frame 30 compare the top of
+  the entering pillar (x 0..8, y 6..25) with the same face 24 rows lower, subtracting
+  the settled gradient. Disabling screen diffuse removes the dark rectangle. Keeping
+  the tangent taps when motion exceeds the nearest grid offset reduces the step from
+  7.32 to 0.81 BT.709 levels and from 9.74 to 0.73 on a second run.
+- On `dye-dense.glb` use the Shade Cool travel above. At frame 23 the top 64 rows
+  beside the pillar alternate between dark and bright columns. Changing the cubic
+  history filter alone leaves the stripes. Balancing the weights of centered and
+  off-center phases on smooth tracked surfaces during translation reduces the average
+  deviation from the two adjacent columns (x 888..898) from 3.28 to 0.59 levels.
+  The second run gives 3.44 and 0.39. The motion test checks both local contrasts.
 - Check repeatability on Hall Pin. On one rotation the image at frame 31 after 80 still
   frames differed by 6.24 codes from the same pose revisited after 64 still frames. The
   latter had isolated bright patches. Repeating the run gave 0.94 codes, against 0.95

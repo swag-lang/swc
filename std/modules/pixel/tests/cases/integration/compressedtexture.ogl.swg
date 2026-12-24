@@ -147,10 +147,10 @@ func renderCompressedTexture(renderer: IRenderer, texture: Texture)->Image fail
     var major, minor: GLint
     glGetIntegerv(GL_MAJOR_VERSION, ref major)
     glGetIntegerv(GL_MINOR_VERSION, ref minor)
-    let s3tc    = ogl.hasExtension("GL_EXT_texture_compression_s3tc")
-    let rgtc    = ogl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
-    let bptc    = ogl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
-    let swizzle = ogl.hasExtension("GL_ARB_texture_swizzle") or major > 3 or (major == 3 and minor >= 3)
+    let s3tc    = RenderOgl.hasExtension("GL_EXT_texture_compression_s3tc")
+    let rgtc    = RenderOgl.hasExtension("GL_ARB_texture_compression_rgtc") or major >= 3
+    let bptc    = RenderOgl.hasExtension("GL_ARB_texture_compression_bptc") or major > 4 or (major == 4 and minor >= 2)
+    let swizzle = RenderOgl.hasExtension("GL_ARB_texture_swizzle") or major > 3 or (major == 3 and minor >= 3)
     let compressedRenderer: ICompressedTextureRenderer = ref ogl
     for format in [CompressedTextureFormat.BC1, .BC2, .BC3, .BC4, .BC5]
     {

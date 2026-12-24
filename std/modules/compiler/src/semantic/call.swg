@@ -106,18 +106,6 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
     if target.kind == .Functions
     {
         site.lender = cast(u32, target.bits)
-        let isPlain = site.hasReceiver and not body.program.function(body.program.symbols[target.first].index).isMethod
-        if isPlain and
-           tree.kindOf(callee) == .AutoMemberAccessExpr and
-           body.program.symbols[target.first].parent != 0 and
-           evaluateArguments(body, ref site) and
-           not canTake(body, ref site, target.first)
-        {
-            // A function of the module, which does not take the receiver, can be called with a dot too.
-            site.arguments.removeAtOrdered(0)
-            site.hasReceiver = false
-        }
-
         return callFunctions(body, target.first, target.second, ref site)
     }
 
@@ -747,7 +735,6 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return Operand.error()
     }
 
-    // A function of a type without receiver ignores the value it is called on. The others come first.
     for index in candidates where not site.hasReceiver or takesReceiver(program, index, site)
     {
         if matchArguments(body, site, index, ref order)
@@ -756,36 +743,41 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    if site.hasReceiver and fitting.count == 0
+    // A leading dot writes no value: it can name a function of the type that takes no receiver.
+    if site.hasReceiver and fitting.count == 0 and body.tree().kindOf(site.calleeNode) == .AutoMemberAccessExpr
     {
-        var isPlain = false
-        var plain: Array!{u32}
+        let receiver = site.arguments[0]
+        var takes    = false
+        var members: Array!{u32}
         for index in candidates
         {
-            let info = program.function(index)
-            isPlain = isPlain or not takesReceiver(program, index, site)
-            if not takesReceiver(program, index, site) or info.receiver == Native.Invalid
+            if takesReceiver(program, index, site)
             {
-                plain.add(index)
+                takes = true
+            }
+            else
+            {
+                members.add(index)
             }
         }
 
-        // A plain function that has no parameter for the value is called without it.
-        let receiver = site.arguments[0]
-        site.arguments.removeAtOrdered(0)
-        site.hasReceiver = false
-        for index in plain
+        if not members.isEmpty()
         {
-            if matchArguments(body, site, index, ref order)
+            site.arguments.removeAtOrdered(0)
+            site.hasReceiver = false
+            for index in members
             {
-                fitting.add(index)
+                if matchArguments(body, site, index, ref order)
+                {
+                    fitting.add(index)
+                }
             }
-        }
 
-        if not isPlain and fitting.count == 0
-        {
-            site.arguments.insertAt(0, receiver)
-            site.hasReceiver = true
+            if takes and fitting.count == 0
+            {
+                site.arguments.insertAt(0, receiver)
+                site.hasReceiver = true
+            }
         }
     }
 
@@ -821,6 +813,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
     if next != 0 and fitting.count != 0 and suitsBetter(body, site, next, fitting.toSlice())
     {
         return callFunctions(body, next, 0, site)
+    }
+
+    // A value written before the dot is never dropped.
+    if site.hasReceiver and fitting.count == 0 and not hasReceiverParam(body, candidates.toSlice(), site)
+    {
+        return body.reject(.SemaErrNoReceiver, site.calleeNode, {"sym", program.names.get(program.symbols[first].name)})
     }
 
     // One function that has the right parameters is the one, unless its name is known to have others.
@@ -1477,6 +1475,41 @@ private func takesReceiver(program: *Program, function: u32, site: *const CallSi
     }
 
     return known.receiver == Native.Invalid or known.paramCount != 0 and program.params[known.firstParam].isMe
+}
+
+// Returns whether one of the functions has a parameter for the value before the dot.
+//
+// When the arguments do not fit, a function whose first parameter cannot take the value is reported for the
+// receiver it lacks, not for a count of arguments that includes it.
+private func hasReceiverParam(body: *Body, candidates: [..] const u32, site: *const CallSite)->bool
+{
+    let program = body.program
+    let isAuto  = body.tree().kindOf(site.calleeNode) == .AutoMemberAccessExpr
+    for index in candidates where takesReceiver(program, index, site)
+    {
+        let known = program.function(index)
+        if known.paramCount == 0
+        {
+            continue
+        }
+
+        let param = deref ref program.params[known.firstParam]
+        // With room for the value, a written one is reported on the type of that parameter.
+        let hasRoom = not isAuto and known.paramCount >= site.arguments.count
+        if hasRoom or param.isMe or known.generic != 0
+        {
+            return true
+        }
+
+        let given  = site.arguments[0].value
+        let record = body.typeOf(param.type)
+        if record.kind == .Pointer and record.element == given.type or acceptsReceiver(body, given, param.type, false)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 func acceptsArguments(body: *Body, site: *const CallSite, function: u32)->bool

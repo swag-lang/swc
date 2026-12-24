@@ -177,6 +177,13 @@ interface ISubtitleDecoder
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track
 }
 
+// Internal capability for a container that replaces its tracks while it is indexed.
+internal interface IReplacedTracksDecoder
+{
+    // Releases the replaced tracks, apart from those published together with `playing`.
+    mtd releaseReplacedTracks(playing: maybe *const SoundFile)
+}
+
 // Internal capability for a container that carries subtitles stored as pictures.
 internal interface IPictureSubtitleDecoder
 {
@@ -828,17 +835,38 @@ impl Reader
 
     // Returns sound track `index`, owned by this reader, or `null` past the end.
     //
-    // The track streams from its own file cursor and remains valid until the reader is closed. While
-    // [[Video.Reader.isIndexing]] is true, it can end before the sound of the file does.
+    // The track streams from its own file cursor and remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it.
+    //
+    // While [[Video.Reader.isIndexing]] is true, the track can end before the sound of the file does, and later
+    // calls give tracks with more of it or a later part. [[Audio.Voice.continueWith]] moves a voice to such a
+    // track without a gap.
     mtd const audioTrack(index: u32)->maybe *const SoundFile => .audioDecoder ? .audioDecoder.audioTrack(index) : null
+
+    // Releases the sound and subtitle tracks that this reader no longer gives, and keeps those of `playing`.
+    //
+    // Reading a long Matroska file replaces its tracks from time to time, and the replaced ones stay until
+    // the reader is closed when nothing calls this. `playing` is the sound track that a voice still plays,
+    // if any: the subtitle tracks that came with it stay too. Every other track that
+    // [[Video.Reader.audioTrack]], [[Video.Reader.subtitleTrack]] and [[Video.Reader.pictureSubtitleTrack]]
+    // returned before must no longer be in use, unless they still return it. Call it from the thread that
+    // calls them. Pictures can be decoded on another thread meanwhile.
+    mtd releaseReplacedTracks(playing: maybe *const SoundFile = null)
+    {
+        if .decoder and .audioDecoder
+        {
+            Swag.makeInterface((.decoder).buffer, unwrap .decoderType, IReplacedTracksDecoder)?.releaseReplacedTracks(playing)
+        }
+    }
 
     // Returns the number of decoded subtitle tracks carried by the opened stream.
     mtd const subtitleTrackCount()->u32 => .subtitleDecoder ? .subtitleDecoder.subtitleTrackCount() : 0
 
     // Returns subtitle track `index`, owned by this reader, or `null` past the end.
     //
-    // The returned track remains valid until the reader is closed. Its cues use the same media
-    // timeline as [[Video.Reader.frameTimestamp]].
+    // The returned track remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it. Its cues use the same media timeline as
+    // [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
 
     // Returns the number of subtitle tracks that hold pictures instead of text.
@@ -849,9 +877,9 @@ impl Reader
 
     // Returns picture subtitle track `index`, owned by this reader, or `null` past the end.
     //
-    // The returned track remains valid until the reader is closed, and keeps the cues it lists. Ask
-    // again for the ones indexed since. Cue times are on the timeline of
-    // [[Video.Reader.frameTimestamp]].
+    // The returned track remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it, and keeps the cues it lists. Ask again for the
+    // ones indexed since. Cue times are on the timeline of [[Video.Reader.frameTimestamp]].
     mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
     {
         return .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrack(index) : null
@@ -1116,23 +1144,7 @@ impl Reader
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
         var problem: Swag.Error
-        #static if T == PlanarFrame
-        {
-            catch .planarDecoder.decodeFramePlanes(ref .source, target) into problem
-        }
-        else
-        {
-            if .deepDecoder
-            {
-                catch .deepDecoder.decodeFrameDeep(ref .source, target) into problem
-            }
-            else
-            {
-                catch .planarDecoder.decodeFramePlanes(ref .source, ref target.narrow) into problem
-                target.widen(ref target.narrow)
-            }
-        }
-
+        catch .decodePlanarPicture(target) into problem
         if not .hasPlanarFrames()
         {
             // The layout is refused, whatever the picture is worth.
@@ -1141,6 +1153,27 @@ impl Reader
         }
 
         try .settleFrame(problem, index)
+    }
+
+    // Decodes the picture the decoder stands on.
+    private mtd decodePlanarPicture!{T}(target: *T) fail
+    {
+        #static if T == PlanarFrame
+        {
+            try .planarDecoder!.decodeFramePlanes(ref .source, target)
+        }
+        else
+        {
+            if .deepDecoder
+            {
+                try .deepDecoder.decodeFrameDeep(ref .source, target)
+                return
+            }
+
+            // A picture that fails is still worth what it decoded.
+            defer target.widen(ref target.narrow)
+            try .planarDecoder!.decodeFramePlanes(ref .source, ref target.narrow)
+        }
     }
 
     // Decodes the picture that stands for `seconds` at the least cost: a clean decode point near it.
@@ -1313,20 +1346,29 @@ impl Reader
     //
     // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
     // [[Video.Reader.decodeFramePlanesInto]] for the layout.
-    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
+    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail => try .decodePlanarNear(target, seconds)
+
+    // Decodes the frame presented at `seconds` into `target` at the precision of its codec.
+    //
+    // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
+    // [[Video.Reader.decodeFrameDeepInto]] for the layout.
+    mtd decodeFrameDeepNear(target: *DeepFrame, seconds: f64)->FramePosition fail => try .decodePlanarNear(target, seconds)
+
+    private mtd decodePlanarNear!{T}(target: *T, seconds: f64)->FramePosition fail
     {
         var position: FramePosition
         if .hasPlanarFrames() and (try .seekProvisional(seconds, ref position))
         {
             var problem: Swag.Error
-            catch .planarDecoder!.decodeFramePlanes(ref .source, target) into problem
+            catch .decodePlanarPicture(target) into problem
             try raiseDecodeError(problem)
             target.color.complete(ref .info.color)
             return position
         }
 
         position.index = .wantedFrame(seconds)
-        try .decodeFramePlanesInto(target, position.index)
+        try .decodePlanarInto(target, position.index)
+        target.color.complete(ref .info.color)
         return .finalPosition(position.index)
     }
 

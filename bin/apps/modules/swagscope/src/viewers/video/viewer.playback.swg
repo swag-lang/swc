@@ -107,19 +107,82 @@ impl Panel
     //
     // A jump past the indexed part of a long recording shows its picture at once, under a provisional
     // position. Every other picture is reached by its rank.
-    private mtd decodePlanes(target: *PlanarFrame, position: *FramePosition, index: u64, isJump: bool) fail
+    private mtd decodePlanes!{T}(target: *T, position: *FramePosition, index: u64, isJump: bool) fail
     {
         if isJump and not .video.frameCount()
         {
             let interval = .video.frameTimestamp(index + 1) - .video.frameTimestamp(index)
-            deref position = try .video.decodeFramePlanesNear(target, .video.frameTimestamp(index) + interval * 0.25)
+            let seconds  = .video.frameTimestamp(index) + interval * 0.25
+            #static if T == PlanarFrame
+            {
+                deref position = try .video.decodeFramePlanesNear(target, seconds)
+            }
+            else
+            {
+                deref position = try .video.decodeFrameDeepNear(target, seconds)
+            }
+
             if position.isProvisional or position.index == index
             {
                 return
             }
         }
 
-        try .video.decodeFramePlanesInto(target, index)
+        #static if T == PlanarFrame
+        {
+            try .video.decodeFramePlanesInto(target, index)
+        }
+        else
+        {
+            try .video.decodeFrameDeepInto(target, index)
+        }
+    }
+
+    // Decodes one picture of a high dynamic range stream into a slot, at the precision of its codec.
+    //
+    // Returns false, for this picture and those that follow, when the renderer cannot convert its colors:
+    // the reader then does.
+    private mtd decodeDeepIntoSlot(slot: *Slot, index: u64, isJump: bool, fit: f32)->bool fail
+    {
+        let decoded = fit < 1 ? ref .deepScratch : ref slot.deep
+        try .decodePlanes!{DeepFrame}(decoded, ref slot.position, index, isJump)
+        var failure: Swag.Error
+        catch { discard try decoded.hdrView(); } into failure
+        if not failure.isEmpty()
+        {
+            .isDeep = false
+            return false
+        }
+
+        slot.isDeep = true
+        slot.shown  = shownPictureSize(ref .video, decoded.width, decoded.height)
+        if fit == 1
+        {
+            return true
+        }
+
+        let target = ref slot.deep
+        let width  = Math.max(1, cast(s32, Math.round(cast(f32, decoded.width) * fit)))
+        let height = Math.max(1, cast(s32, Math.round(cast(f32, decoded.height) * fit)))
+        target.resize(width, height, decoded.chromaShift, decoded.fullHeightChroma, decoded.bitDepth, decoded.chromaBitDepth, decoded.alphaBitDepth)
+        target.studioRange = decoded.studioRange
+        target.matrix      = decoded.matrix
+        target.color       = decoded.color
+
+        func scale(source, output: *Array!{u16}, stride: u32, sourceWidth, sourceHeight, width, height: s32)
+            => scaleScenePlane!{u16}(source.storage(), cast(u64, stride), sourceWidth, sourceHeight, output.toSlice(), width, height)
+
+        let chromaWidth       = cast(s32, target.strideChroma)
+        let sourceChromaWidth = cast(s32, decoded.strideChroma)
+        scale(ref decoded.luma, ref target.luma, decoded.strideLuma, decoded.width, decoded.height, width, height)
+        scale(ref decoded.chromaB, ref target.chromaB, decoded.strideChroma, sourceChromaWidth, decoded.chromaHeight(), chromaWidth, target.chromaHeight())
+        scale(ref decoded.chromaR, ref target.chromaR, decoded.strideChroma, sourceChromaWidth, decoded.chromaHeight(), chromaWidth, target.chromaHeight())
+        if not decoded.alpha.isEmpty()
+        {
+            scale(ref decoded.alpha, ref target.alpha, decoded.strideLuma, decoded.width, decoded.height, width, height)
+        }
+
+        return true
     }
 
     // Goes on from the provisional picture on screen as soon as the index gives it a rank. Reports
@@ -167,15 +230,21 @@ impl Panel
     // packed picture itself. Only the queue knows which of the two a slot holds.
     private mtd decodeIntoSlot(slot: u32, index: u64, isJump: bool, viewport: Math.Point) fail
     {
-        let position = ref .slots[cast(u64, slot)].position
-        deref position = {}
+        .slots[cast(u64, slot)].position = {}
         let sourceWidth  = .video.width()
         let sourceHeight = .video.height()
         let fit          = viewport.x > 0 and viewport.y > 0 ?
                            Math.min(viewport.x / cast(f32, sourceWidth), viewport.y / cast(f32, sourceHeight), 1) : 1
+        .slots[cast(u64, slot)].isDeep = false
+        if .isDeep and (try .decodeDeepIntoSlot(ref .slots[cast(u64, slot)], index, isJump, fit))
+        {
+            return
+        }
+
+        let position = ref .slots[cast(u64, slot)].position
         if .planar and fit < 1
         {
-            try .decodePlanes(ref .sceneScratch, position, index, isJump)
+            try .decodePlanes!{PlanarFrame}(ref .sceneScratch, position, index, isJump)
             let source = .sceneScratch.view()
             .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, source.width, source.height)
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
@@ -184,28 +253,28 @@ impl Panel
             target.resize(width, height, source.chromaShift, fullHeightChroma: source.fullHeightChroma, hasAlpha: source.alpha != null)
             target.matrix      = source.matrix
             target.studioRange = source.studioRange
-            scaleScenePlane(source.luma, source.lumaStride, source.width, source.height, target.luma.toSlice(), width, height)
+            scaleScenePlane!{u8}(source.luma, source.lumaStride, source.width, source.height, target.luma.toSlice(), width, height)
             if let alpha = source.alpha
             {
-                scaleScenePlane(alpha, source.alphaStride, source.width, source.height, target.alpha.toSlice(), width, height)
+                scaleScenePlane!{u8}(alpha, source.alphaStride, source.width, source.height, target.alpha.toSlice(), width, height)
             }
 
             let chromaWidth  = cast(s32, target.strideChroma)
             let chromaHeight = target.chromaHeight()
-            scaleScenePlane(source.chromaB,
-                            source.chromaStride,
-                            source.chromaWidth(),
-                            source.chromaHeight(),
-                            target.chromaB.toSlice(),
-                            chromaWidth,
-                            chromaHeight)
-            scaleScenePlane(source.chromaR,
-                            source.chromaStride,
-                            source.chromaWidth(),
-                            source.chromaHeight(),
-                            target.chromaR.toSlice(),
-                            chromaWidth,
-                            chromaHeight)
+            scaleScenePlane!{u8}(source.chromaB,
+                                 source.chromaStride,
+                                 source.chromaWidth(),
+                                 source.chromaHeight(),
+                                 target.chromaB.toSlice(),
+                                 chromaWidth,
+                                 chromaHeight)
+            scaleScenePlane!{u8}(source.chromaR,
+                                 source.chromaStride,
+                                 source.chromaWidth(),
+                                 source.chromaHeight(),
+                                 target.chromaR.toSlice(),
+                                 chromaWidth,
+                                 chromaHeight)
             return
         }
 
@@ -213,7 +282,7 @@ impl Panel
         {
             with ref .slots[cast(u64, slot)]
             {
-                try me.decodePlanes(ref .planes, position, index, isJump)
+                try me.decodePlanes!{PlanarFrame}(ref .planes, position, index, isJump)
                 .shown = shownPictureSize(ref me.video, .planes.width, .planes.height)
             }
 
@@ -431,7 +500,12 @@ impl Panel
 
         let shown = .slots[cast(u64, chosen)].shown
         .imageView.setDisplaySize(shown.width, shown.height)
-        if .planar
+        if .slots[cast(u64, chosen)].isDeep
+        {
+            let picture = expect .slots[cast(u64, chosen)].deep.hdrView()
+            .imageView.updateVideoFrame(ref picture)
+        }
+        else if .planar
         {
             let picture = .slots[cast(u64, chosen)].planes.view()
             .imageView.updateVideoFrame(ref picture)
@@ -1040,7 +1114,7 @@ impl Panel
     }
 }
 
-private func scaleScenePlane(source: [*] const u8, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] u8, width, height: s32)
+private func scaleScenePlane!{T}(source: [*] const T, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] T, width, height: s32)
 {
     let sw = cast(u64, sourceWidth)
     let sh = cast(u64, sourceHeight)

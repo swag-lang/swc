@@ -488,6 +488,42 @@ public impl Voice
         try .seekLocked(frame)
     }
 
+    // Goes on with `next`, another index of the sound that this voice plays, without a gap.
+    //
+    // A long recording can be indexed in parts, each as a [[Audio.SoundFile]] over packets of the same
+    // file. `next` must hold the packet that the voice decodes next. The decoder, the queued buffers, the
+    // volume and the playback state stay, and positions count from the start of `next` from then on.
+    // The voice borrows `next` instead of the previous sound, which can be released on return.
+    //
+    // Fails with [[Core.Errors.BadParameterError]], and keeps the previous sound, when the voice is not
+    // valid, repeats its sound or a range, or has stopped at its end, and when `next` is not a packet
+    // stream of the same file and format that holds that packet and the frame being heard.
+    mtd continueWith(next: *const SoundFile) fail
+    {
+        .dataMutex.lock()
+        defer .dataMutex.unlock()
+        if not .handle or not .file
+        {
+            fail BadParameterError{"voice is not valid"}
+        }
+
+        if .loopEnd or .playFlags.has(.Loop)
+        {
+            fail BadParameterError{"a voice that repeats cannot change its sound"}
+        }
+
+        // A voice that has played to its end no longer knows what comes next.
+        let native = .hasState(.PlayedOnce) ? .playedFramesNative() : .nativeFrameOrigin
+        let heard  = .playbackBaseFrame + (native - Math.min(native, .nativeFrameOrigin))
+        if heard > .readFrame
+        {
+            fail BadParameterError{"the voice has played its sound to the end"}
+        }
+
+        .playbackBaseFrame = try .continueSource(next, heard)
+        .nativeFrameOrigin = native
+    }
+
     // Repeats the sample frames from `start` until `end` without a gap, until [[Audio.Voice.clearLoopRange]].
     //
     // The frame `end` is the first one after the range. A voice before `end` plays up to it, then

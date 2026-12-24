@@ -114,6 +114,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
   because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
   (`threads.locks_allocates.swg`). Proposal: `never locks` leaves out the locks of the runtime, which call nothing of the program.
+- Refusal of a right program, found by the attack: an atomic field of an object cannot be written while a task that has a pointer to the object
+  reads another field, where the table of the storages gives atomic storage to everyone (`threads.defects_order.swg`, the order in
+  which the scheduler publishes a node).
+- Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
+  `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   with `lends values` alone and the captures that move, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
@@ -168,6 +173,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   and use its other field, where a pointer to one field is accepted. 63 capture with `ref` what both only read: right by the design,
   where a view or a pointer is accepted today and `const name` will be (`threads.const_capture.later.swg`). One spawns two
   writers in a loop, and one captures what ends before its group. The last 4 are wrong, and of one kind, which is in 005.
+- Evidence: each row of the tables "How memory is held", "What ends a view", "Clauses", "What a task can reach", "Waits", "Values" and
+  "Effects" was compared with the cases on 2026-12-24. The rows without one were `Swag.Owns`, a `const` receiver that ends, the
+  promises and the splitters. The null, the uninitialized storage and the indices keep the tests of the language.
 - Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

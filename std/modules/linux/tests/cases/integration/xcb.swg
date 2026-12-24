@@ -116,15 +116,14 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
     defer free(reply)
     Swag.require(reply != null and replyError == null)
     Swag.require(reply.width == 120 and reply.height == 90 and reply.root == screen.root)
+    // A window manager can show the window, and so expose it, after the requests above have replied:
+    // block on each next event, which shares the signature of the poll.
+    let waitEvent = xcbTestSymbol!{xcb_poll_for_event_fn}(library, "xcb_wait_for_event")
     var exposed, resized: bool
-    for
+    while not exposed or not resized
     {
-        let event = pollEvent(connection)
-        if not event
-        {
-            break
-        }
-
+        let event = waitEvent(connection)
+        Swag.require(event != null)
         defer free(event)
         let kind = event.response_type & 0x7F
         if kind == 12
@@ -140,8 +139,6 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
 
         Swag.require(kind != 0)
     }
-
-    Swag.require(exposed and resized)
 
     // SendEvent marks the response bit but preserves signed coordinates and input state.
     // Focus packets have a smaller C view; the request still reads a full 32-byte wire event.
@@ -184,8 +181,20 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
         let sendError = check(connection, send(connection, 0, window, 0, bytes))
         defer free(sendError)
         Swag.require(sendError == null)
-        let event = pollEvent(connection)
-        Swag.require(event != null)
+        // The server can still report the window meanwhile: only what 'SendEvent' sent has the high bit.
+        var event: maybe *xcb_generic_event_t
+        for
+        {
+            event = waitEvent(connection)
+            Swag.require(event != null)
+            if event.response_type & 0x80 != 0
+            {
+                break
+            }
+
+            free(event)
+        }
+
         defer free(event)
         Swag.require(event.response_type == (kind | 0x80))
         let received = cast([*]u8, event)

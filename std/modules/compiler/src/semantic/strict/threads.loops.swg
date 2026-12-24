@@ -208,7 +208,9 @@ private impl TurnChecker
         case .CallHost, .CallIndirect:
             for i in cast(u32, inst.imm)
             {
-                .add(at, .function!.code.arguments[inst.b + i], 0, Swag.U64.Max, true)
+                let value = .function!.code.arguments[inst.b + i]
+                .add(at, value, 0, Swag.U64.Max, true)
+                .addShown(at, value, true)
             }
 
         case .Call:
@@ -257,6 +259,30 @@ private impl TurnChecker
             }
 
             .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type))
+            .addShown(at, places.argumentOf(inst, first), true)
+        }
+    }
+
+    // Adds what a value that the closure owns shows, when a call receives this value as a whole.
+    mtd addShown(at: u32, address: IrValue, isWrite: bool)
+    {
+        let function = unwrap .function
+        let place    = .origins.places.placeOf(address)
+        if place.root != .Value or place.index + 1 != function.code.paramCount
+        {
+            return
+        }
+
+        let capture = captureAt(function, place.offset)
+        if capture != null and
+           not capture.isAddress and
+           function.signatures.isView(function.program, capture.type)
+        {
+            .accesses.add({
+                form: {capture: capture.offset, isStorage: true},
+                at: at,
+                position: positionShown(function, at, function.code.code[at].position),
+                isWrite: isWrite and canWrite(function.program, capture.type)})
         }
     }
 

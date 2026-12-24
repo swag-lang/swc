@@ -290,6 +290,18 @@ private impl TaskChecker
                 sent.value    = NoValue
                 .addLoans(at, i, group, isLoop, ref sent)
             }
+
+            if showsViews(program, function.signatures, capture.type, capture.isAddress)
+            {
+                let known = .found.count
+                .origins.findShown(program, function.signatures, ref .found)
+                .found.removeAtOrdered(0, known)
+                sent.isWrite  = writesBelow(program, capture.type, capture.isAddress ? 1 : 0) and (not isLoop or sent.position != NoValue)
+                sent.isShared = false
+                sent.size     = Swag.U64.Max
+                sent.value    = NoValue
+                .addLoans(at, i, group, isLoop, ref sent)
+            }
         }
     }
 
@@ -536,7 +548,9 @@ private impl TaskChecker
         case .CallHost, .CallIndirect where .isStarted:
             for i in cast(u32, inst.imm)
             {
-                .access(at, .function!.code.arguments[inst.b + i], 0, Swag.U64.Max, true)
+                let value = .function!.code.arguments[inst.b + i]
+                .access(at, value, 0, Swag.U64.Max, true)
+                .accessShown(at, value, .canWriteCaptures(value))
             }
 
         default:
@@ -555,14 +569,62 @@ private impl TaskChecker
         let function = unwrap .function
         .others.clear()
         .origins.find(function.program, function.signatures, address, ref .others)
+        .requireFree(at, 0, offset, size, isWrite)
+    }
+
+    // Checks that what an argument shows is not something that a task has.
+    mtd accessShown(at: u32, address: IrValue, isWrite: bool)
+    {
+        let function = unwrap .function
+        .others.clear()
+        .origins.find(function.program, function.signatures, address, ref .others)
+        let known = .others.count
+        .origins.findShown(function.program, function.signatures, ref .others)
+        .requireFree(at, known, 0, Swag.U64.Max, isWrite)
+    }
+
+    // Checks that no task has the storages in `others`, from one of them.
+    mtd requireFree(at: u32, first, offset, size: u64, isWrite: bool)
+    {
         for ref loan, i in .loans where .live[i] and not loan.isShared and (isWrite or loan.isWrite)
         {
-            for ref origin in .others where meets(loan, origin, offset, size)
+            for ref origin in .others[first until .others.count] where meets(loan, origin, offset, size)
             {
                 .reportOnce(.StrictErrLentStorage, at, loan)
                 return
             }
         }
+    }
+
+    // Returns whether a closure of the function, which is called with an address of what it captured, can write what this shows.
+    mtd const canWriteCaptures(value: IrValue)->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        var place    = .origins.places.placeOf(value)
+        if place.root != .Slot or place.offset < #sizeof(u64)
+        {
+            return true
+        }
+
+        place.offset -= #sizeof(u64)
+        let target = .origins.places.functionIn(place)
+        if target == NoValue
+        {
+            return true
+        }
+
+        let info = ref program.functions[program.owners[target]]
+        for i in info.firstCapture until info.firstCapture + info.captureCount
+        {
+            let capture = ref program.closureCaptures[i]
+            if capture.isAddress and capture.flags & .Mutable != .Zero or writesBelow(program, capture.type, 0)
+            {
+                return true
+            }
+        }
+
+        return not info.isClosure
     }
 
     mtd reportOnce(id: DiagnosticId, at: u32, loan: *const Loan)
@@ -667,6 +729,10 @@ private impl TaskChecker
             let value = .origins.places.argumentOf(inst, argumentOf(program, info, i))
             let size  = TypeTable.isAddress(program.types.kindOf(type)) ? program.types.sizeOf(program.types.get(type).element) : Swag.U64.Max
             .access(at, value, 0, size, canWrite(program, type))
+            if showsViews(program, function.signatures, type, false)
+            {
+                .accessShown(at, value, writesBelow(program, type, 1))
+            }
         }
     }
 
@@ -729,6 +795,61 @@ private func describe(program: *const Program, effects: *const ThreadEffects, se
         sent.isShared = effects.isShareable(program, element)
         sent.hasOwner = effects.hasOwner(program, element)
         sent.size     = program.types.kindOf(capture.type) == .Pointer ? program.types.sizeOf(element) : Swag.U64.Max
+    }
+}
+
+// Returns whether what a value shows can show something else in turn. A closure and an interface can hold anything.
+private func showsViews(program: *const Program, signatures: *const StrictSignatures, type: TypeId, isAddress: bool)->bool
+{
+    let record = program.types.get(program.types.plainOf(type))
+    if isAddress or
+       record.kind == .Closure or
+       record.kind == .Any or
+       record.kind == .Interface or
+       TypeTable.isAggregate(program.types.storageKind(type))
+    {
+        return signatures.isView(program, type)
+    }
+
+    let isShown = TypeTable.isAddress(record.kind) or record.kind == .Slice
+    return isShown and signatures.isView(program, record.element)
+}
+
+// Returns whether something can be written through a value, after `skip` pointers.
+private func writesBelow(program: *const Program, type: TypeId, skip: u32, depth = 0_u32)->bool
+{
+    const MaxDepth = 8
+    if depth > MaxDepth
+    {
+        return true
+    }
+
+    let record = program.types.get(program.types.plainOf(type))
+    switch record.kind
+    {
+    case .Pointer, .BlockPointer, .Slice:
+        return skip == 0 and not (record.flags & .Const) or writesBelow(program, record.element, skip == 0 ? 0 : skip - 1, depth + 1)
+
+    case .Any, .Interface, .Closure:
+        return true
+
+    case .Array:
+        return writesBelow(program, record.element, skip, depth + 1)
+
+    case .Struct, .Record:
+        let layout = ref program.types.structs[record.index]
+        for i in layout.fieldCount
+        {
+            if writesBelow(program, program.types.fields[layout.firstField + i].type, 0, depth + 1)
+            {
+                return true
+            }
+        }
+
+        return false
+
+    default:
+        return false
     }
 }
 

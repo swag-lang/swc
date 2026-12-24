@@ -1139,6 +1139,11 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         stored.type = from.element
     }
 
+    if decided.step == .Retype and TypeTable.isAddress(from.kind) and TypeTable.isInteger(body.program.types.storageKind(target))
+    {
+        body.builder.target.readsDigits = true
+    }
+
     if decided.step == .Retype and
        value.kind == .Value and
        TypeTable.isAddress(from.kind) and

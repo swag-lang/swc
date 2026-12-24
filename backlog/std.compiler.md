@@ -34,13 +34,17 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: 35 of the 39 modules of `bin/unittests/workspace` tried in release on Linux pass their tests.
   `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
-  the shared context does not hold. `runtime_context_dynamic_consumer` is in std.compiler.026.
+  the shared context does not hold.
+- Decision of the owner: a library that a program loads itself shares the context of the program. The reference states
+  it, and `runtime_context_dynamic_consumer` checks it.
+- Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
+  one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
 - Next: decide what a `#run` shares with a module linked as a shared library. Try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
-- Related: std.compiler.022, std.compiler.026, platform.portability.003
+- Related: std.compiler.022, platform.portability.003
 
 ### std.compiler.011 — Describe programs to a debugger
 
@@ -180,37 +184,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
 
-### std.compiler.026 — Share the state of a library that a program loads itself
-
-- Evidence: the consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that a library shares the
-  context of the program that loads it, and it looks for names that `swc-cpp` made:
-  `__swc_api_<module name in hexadecimal>__ctx_dynamic_read_context`. swc exports the same function as
-  `ctxDynamicReadContext`. With these names in a copy, the comparison of the contexts included, it passes as a file on
-  Linux in release and devmode, which is how `tools/tool.py` runs it. With its own names it fails.
-- Evidence: on Windows the consumer also looks for `__swc_rt_stage`, which `Core.NativeLibrary` calls when a library has
-  it. Without that part, the copy passes under Wine in release.
-- Evidence: a program that the compiler runs in memory shares nothing, and the copy fails with `--test-jit`. A program that
-  only takes the address of `dlopen` shares nothing either.
-- Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
-  one that `--export-api-dir` put in the output directory of the standard library.
-- Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
-  `const Valid = #run Path.isValidPathName("a")`. The message says so.
-- Decision of the owner: a Swag library that a program loads itself shares the context of the program. The design document
-  says how. Nothing checks yet that both files have the same layout of `Swag.Context`.
-- Open question for the owner: the names that the consumer looks for.
-  - The consumer uses the names of swc, which are those of the sources. This is the smallest change, and is proposed to
-    the owner; `swc-cpp` then fails it.
-  - The sources state the name of an export with an attribute, and the consumer uses it. The names then no longer
-    depend on the compiler.
-  - swc also exports each function by the name of `swc-cpp`. This doubles the exports, and keeps names that nobody can
-    read.
-- Open question for the owner: the hook `__swc_rt_stage`.
-  - It goes away with `swc-cpp`: from `Core.NativeLibrary`, and from the Windows part of the consumer.
-  - The libraries of swc export it, so that the consumer can move them to another thread slot.
-- Next: apply the answers to these two questions. Then refuse a library whose `Swag.Context` has another layout.
-- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc` on both systems.
-- Related: std.compiler.009
-
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
 
 - Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, because the result of a
@@ -224,9 +197,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   Windows alike.
 - Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
   difference is intended and described in `docs/design/compiler/README.md`.
-- Evidence: `lifecycle_return_storage_local.swg:45` counts the moves of a returned local. This compiler makes one
-  move where the test expects none, for locals of separate scopes and for a local that a closure captures by `ref`.
-  In one other case it makes none and the test expects one. The values are right.
 - Evidence: `runtime/error_storage.swg:342` counts the blocks that hold the errors of a thread after each level of
   handling. It expects each level to give its storage back.
 - Evidence: `functions/value_borrow_edges.swg:9` does not hold either, and has no known cause yet.
@@ -314,7 +284,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: these sources of `bin/unittests` fail. `execution_lane`: a `#run` that changes a
   global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
   64 bits, since `WideInteger` in `src/semantic/constant.swg` holds a magnitude of 64.
-- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `lifecycle_return_storage_local`, `error_storage`, `bound_check` and, in
+- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `error_storage`, `bound_check` and, in
   `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a move that
   `docs/design/compiler/README.md` decides to spare.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
@@ -801,16 +771,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   installs none for it.
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
-
-### std.compiler.087 — Refuse a constant computed from the digits of an address
-
-- Evidence: a constant that holds a whole address as a number is refused. One computed from it is not when it has other
-  bits: `const A = cast(u64, "abc".buffer) >> 4`, or the low half of an address that a `#run` returns, depend on where the
-  compiler put the text, without a message.
-- Next: when a short evaluation converts an address to a number, run it again with its data elsewhere, and refuse a result
-  that changes. A remainder by the alignment and a comparison with null then stay constants.
-- Done when: both constants are errors, and the semantic pass of `std` costs no more time.
-- Related: std.compiler.036
 
 ### std.compiler.088 — Keep a field apart from the elements of an array beside it
 

@@ -122,7 +122,7 @@ private const MaxVisits = 16
 impl ValueAnalyzer
 {
     // Judges `function`, whose blocks are complete unless it has no code, and writes the result in `findings`.
-    mtd analyze(function: *IrFunction, marks: *const FunctionMarks)
+    mtd analyze(function: *IrFunction, marks: *const KeptMarks)
     {
         .findings.clear()
         if function.code.isEmpty()
@@ -153,7 +153,7 @@ impl ValueAnalyzer
 
 private impl ValueAnalyzer
 {
-    mtd prepare(function: *IrFunction, marks: *const FunctionMarks)
+    mtd prepare(function: *IrFunction, marks: *const KeptMarks)
     {
         .graph.buildOrder(function)
         let values = function.values.count
@@ -188,7 +188,7 @@ private impl ValueAnalyzer
         }
 
         // An address that a variable holds changes when what it shows is moved.
-        let hasMoves = not marks.moves.isEmpty()
+        let hasMoves = marks.moves.count != 0
         if hasMoves
         {
             for ref view in marks.views where .cellOf[view.value] == NoValue
@@ -262,7 +262,7 @@ private impl ValueAnalyzer
     }
 
     // Goes once through every block that a path reaches.
-    mtd visit(function: *IrFunction, marks: *const FunctionMarks)
+    mtd visit(function: *IrFunction, marks: *const KeptMarks)
     {
         .clearCells()
         .meet(0)
@@ -400,7 +400,7 @@ private impl ValueAnalyzer
         }
     }
 
-    mtd walk(function: *IrFunction, block: u32, marks: *const FunctionMarks)
+    mtd walk(function: *IrFunction, block: u32, marks: *const KeptMarks)
     {
         let range = function.blocks[block]
         .startMarks(marks, range.first)
@@ -429,7 +429,7 @@ private impl ValueAnalyzer
     }
 
     // Finds the first marks that follow instruction `first`.
-    mtd startMarks(marks: *const FunctionMarks, first: u32)
+    mtd startMarks(marks: *const KeptMarks, first: u32)
     {
         var low, high = 0_u64
         high = marks.ranges.count
@@ -842,7 +842,7 @@ private impl ValueAnalyzer
     }
 
     // Judges an access to `count` bytes, from `offset` after the address `base`.
-    mtd access(function: *IrFunction, marks: *const FunctionMarks, base: IrValue, offset, count: u64, position: u32, isWritten: bool)
+    mtd access(function: *IrFunction, marks: *const KeptMarks, base: IrValue, offset, count: u64, position: u32, isWritten: bool)
     {
         let address = .factOf(base)
         if .hasMoved and (address.isOld or not isWritten) and .checks & .Lifecycle
@@ -909,7 +909,7 @@ private impl ValueAnalyzer
         return type == .F32 ? cast(f64, cast #bit(f32, cast(u32, bits & 0xFFFF_FFFF))) : cast #bit(f64, bits)
     }
 
-    mtd follow(function: *IrFunction, marks: *const FunctionMarks, inst: *const IrInst)
+    mtd follow(function: *IrFunction, marks: *const KeptMarks, inst: *const IrInst)
     {
         switch inst.op
         {

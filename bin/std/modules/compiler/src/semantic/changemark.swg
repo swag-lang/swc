@@ -102,7 +102,18 @@ impl ChangeMarks
             item.last  = places[item.last]
         }
     }
+}
 
+// Holds the same for the analysis, once the function is written.
+struct KeptChanges
+{
+    changes: [..] const ChangeMark = []     // In the order of the instructions
+    visits:  [..] const VisitMark  = []
+    turns:   [..] const TurnMark   = []
+}
+
+impl KeptChanges
+{
     // Returns whether an instruction only serves to go from an element to the next one, in the code of a collection.
     mtd const isBetween(at: u32)->bool
     {

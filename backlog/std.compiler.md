@@ -623,12 +623,14 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
-- Evidence: on Linux with two threads, `swc sema` of `gui` and its imports takes 450 MB at its peak, and the build of a
-  script of one line that imports `core` 50 MB. Nothing sets a limit, and nothing reports a build that needs more than
-  before. The largest builds, such as `swagscope` in release, were not measured for this entry.
-- Next: measure the peak of `core`, `gui` and `swagscope` in release, and what holds the memory: trees, types, IR or code.
-  Then free what a stage no longer needs.
-- Done when: each of these builds has a limit that a command checks, and stays under it.
+- Evidence: on Linux with four threads, the peak of a build is 952 MB for `swagscope` in release and 998 MB in devmode,
+  559 and 603 MB for `swagcapture`. It is at the analysis of the views. In `swagscope`, 5.4 million instructions then
+  take 175 MB, the trees 100, the tokens 58, the texts 46, the symbols 57, the marks 49 and the names of the tokens 29.
+- Evidence: the allocator keeps blocks and pages for later, up to 290 MB in the native writer. Freeing the names of the
+  tokens before the analysis changes nothing, for this reason. Its attributes still read the trees.
+- Next: resolve the attributes before the analysis, then free the trees and the names together. Let a command compare a
+  build with its limit.
+- Done when: the builds of `core`, `gui` and `swagscope` have a limit that a command checks, and stay under it.
 - Related: std.compiler.072
 
 ### std.compiler.074 — Read the buffer of a collection once before a loop

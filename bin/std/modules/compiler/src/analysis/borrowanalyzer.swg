@@ -70,7 +70,7 @@ struct BorrowAnalyzer
     missed:   u32                      // Function whose summary was needed and is still to come, or `NoValue`
 
     module:    maybe *const IrModule
-    marks:     maybe *const FunctionMarks
+    marks:     maybe *const KeptMarks
     summaries: maybe *const BorrowSummaries
     reader:    u32     // Number of the function
     function:  maybe *IrFunction
@@ -124,7 +124,7 @@ struct BorrowAnalyzer
 impl BorrowAnalyzer
 {
     // Judges `function`, whose blocks are complete, and writes the result in `findings`.
-    mtd analyze(module: *const IrModule, function: *IrFunction, marks: *const FunctionMarks, summaries: *const BorrowSummaries, level: MergeLevel, reader: u32)
+    mtd analyze(module: *const IrModule, function: *IrFunction, marks: *const KeptMarks, summaries: *const BorrowSummaries, level: MergeLevel, reader: u32)
     {
         .module          = module
         .function        = function
@@ -176,14 +176,14 @@ impl BorrowAnalyzer
 private const EndedSize = 1_u64 << 40
 
 // Returns whether an instruction is in a list of indices, which go up.
-private func isMarked(marks: *const Array!{u32}, at: u32)->bool
+private func isMarked(marks: [..] const u32, at: u32)->bool
 {
     var low, high = 0_u64
     high = marks.count
     while low < high
     {
         let middle = (low + high) / 2
-        if (deref marks)[middle] < at
+        if marks[middle] < at
         {
             low = middle + 1
         }
@@ -193,7 +193,7 @@ private func isMarked(marks: *const Array!{u32}, at: u32)->bool
         }
     }
 
-    return low < marks.count and (deref marks)[low] == at
+    return low < marks.count and marks[low] == at
 }
 
 private impl BorrowAnalyzer
@@ -498,7 +498,7 @@ private impl BorrowAnalyzer
             .nextLeave += 1
         }
 
-        let changes = ref marks.changes.changes
+        let changes = marks.changes.changes
         while .nextChange < changes.count and changes[.nextChange].at < range.first
         {
             .nextChange += 1
@@ -552,7 +552,7 @@ private impl BorrowAnalyzer
     {
         // The hooks and their addresses come between the two.
         const MaxDistance = 6
-        let takes = ref (unwrap .marks).takes
+        let takes = (unwrap .marks).takes
         for i in .nextTake until takes.count
         {
             let mark = ref takes[i]
@@ -670,7 +670,7 @@ private impl BorrowAnalyzer
             }
         }
 
-        if not (unwrap .marks).keepsViews and not .marks.failures.contains(.at)
+        if not (unwrap .marks).keepsViews and not Slice.contains(.marks.failures, .at)
         {
             .judgeResult(position)
         }
@@ -1936,7 +1936,7 @@ private impl BorrowAnalyzer
 
         case .Store, .AtomicStore:
             let offset = inst.op == .Store ? inst.imm : 0_u64
-            let set    = isMarked(ref (unwrap .marks).numbers, .at) ? NoPlace : .factOf(inst.b)
+            let set    = isMarked((unwrap .marks).numbers, .at) ? NoPlace : .factOf(inst.b)
             .store(.table.moved(.factOf(inst.a), offset), sizeOf(inst.type), set, inst.position)
             .noteWritten(.factOf(inst.a))
 
@@ -1970,7 +1970,7 @@ private impl BorrowAnalyzer
         case .AtomicLoad, .AtomicExchange, .AtomicCompare:
             .setNumber(inst.dst, {0, 1})
             let result  = inst.type == .I64 ? .read(.factOf(inst.a), false) : NoPlace
-            let written = inst.op == .AtomicLoad or isMarked(ref (unwrap .marks).numbers, .at) ? NoPlace : .factOf(inst.b)
+            let written = inst.op == .AtomicLoad or isMarked((unwrap .marks).numbers, .at) ? NoPlace : .factOf(inst.b)
             if inst.type == .I64 and written != NoPlace
             {
                 .pieces.clear()
@@ -2146,7 +2146,7 @@ private impl BorrowAnalyzer
     mtd call(inst: *const IrInst)
     {
         let function = unwrap .function
-        let contexts = ref (unwrap .marks).contexts
+        let contexts = (unwrap .marks).contexts
         if .context < contexts.count and contexts[.context].at == .at
         {
             .pieces.clear()
@@ -2174,7 +2174,7 @@ private impl BorrowAnalyzer
             .changes.end(me, .read(.table.moved(.given.back(), request.offset), false), NoPlace)
         }
 
-        if not .given.isEmpty() and .hasMoved(.given[0]) and isMarked(ref .marks.ends, .at)
+        if not .given.isEmpty() and .hasMoved(.given[0]) and isMarked(.marks.ends, .at)
         {
             // Nothing is left to end.
             return
@@ -2345,7 +2345,7 @@ private impl BorrowAnalyzer
             .leak(NoPlace)
         }
 
-        let renewals = ref marks.renewals
+        let renewals = marks.renewals
         while .renewal < renewals.count and renewals[.renewal] < .at
         {
             .renewal += 1
@@ -2353,7 +2353,7 @@ private impl BorrowAnalyzer
 
         let isRenewal = .renewal < renewals.count and renewals[.renewal] == .at
 
-        let isEnd = isMarked(ref .marks.ends, .at)
+        let isEnd = isMarked(.marks.ends, .at)
 
         // Everything is read before anything is written.
         let result = .mappedSet(summary.firstResult, summary.resultCount)
@@ -2518,7 +2518,7 @@ private impl BorrowAnalyzer
     {
         var result = NullPlace
         var set    = all
-        let takes  = ref (unwrap .marks).takes
+        let takes  = (unwrap .marks).takes
         if .nextTake < takes.count and takes[.nextTake].at == .at + 1
         {
             let mark = ref takes[.nextTake]

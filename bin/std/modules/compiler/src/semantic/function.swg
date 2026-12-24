@@ -414,7 +414,7 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    deref ref program.marks[target] = #move deref marks
+    deref ref program.marks[target] = KeptMarks.from(marks)
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.

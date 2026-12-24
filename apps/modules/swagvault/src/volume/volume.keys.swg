@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 impl Volume
 {
     // Finds the key slot `password` opens and unwraps the master key from it.
@@ -116,6 +118,11 @@ impl Volume
     // which refuses to add an unprotected way into a container that has one.
     mtd changePassword(current, replacement: [..] const u8) fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if .file.base and (not replacement.count or (try HiddenLocator.opensOuter(ref .file.stream, replacement)))
@@ -189,6 +196,11 @@ impl Volume
     // protection is [[Volume.changePassword]] with an empty replacement.
     mtd addPassword(additional: [..] const u8)->u64 fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if .file.base and (not additional.count or (try HiddenLocator.opensOuter(ref .file.stream, additional)))
@@ -229,6 +241,11 @@ impl Volume
     // add from being mistaken for a usable way into the container.
     mtd removePassword(password, retainedPassword: [..] const u8) fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         let index = try .findKeySlot(password)

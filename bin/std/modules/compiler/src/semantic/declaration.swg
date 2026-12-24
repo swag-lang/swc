@@ -1325,6 +1325,8 @@ func resolveSymbol(program: *Program, id: SymbolId)
     let parent = symbol.parent
     let kind   = symbol.kind
     symbol.state = .Running
+    openNeed(program, id)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, parent)
     defer leaveDeclaration(program, outer)
     switch kind
@@ -1480,7 +1482,10 @@ private func reportCycle(program: *Program, id: SymbolId)
     symbol.state = .Failed
     symbol.type  = Native.Invalid
     symbol.value = Operand.error()
-    program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
+    if not reportNeeds(program, id)
+    {
+        program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
+    }
 }
 
 // Returns whether a declaration can be `late`: its type needs a null address to tell that it has no value.
@@ -1627,6 +1632,8 @@ private func resolveStruct(program: *Program, index: u32)
     }
 
     program.types.structs[index].state = .Running
+    openNeed(program, layout.symbol)
+    defer closeNeed(program)
     layoutStruct(program, index)
     flushPostponed(program)
 }
@@ -1825,10 +1832,15 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 let token = isSingle ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
                 let name  = program.tokenText(body.unit, token)
                 let outer = deref ref program.symbols[body.parent]
-                if program.types.structOf(innerOf(ref program.types, field.type)).symbol != body.parent and outer.token != NoToken
+                let held  = program.types.structOf(innerOf(ref program.types, field.type)).symbol
+                if held != body.parent and outer.token != NoToken
                 {
                     // It holds the type through others.
-                    program.reportToken(outer.unit, .SemaErrCyclicDependency, outer.token, {"sym", program.names.get(outer.name)})
+                    if not reportNeeds(program, held)
+                    {
+                        program.reportToken(outer.unit, .SemaErrCyclicDependency, outer.token, {"sym", program.names.get(outer.name)})
+                    }
+
                     field.type = Native.Invalid
                     continue
                 }
@@ -2123,6 +2135,8 @@ private func resolveEnum(program: *Program, index: u32)
     }
 
     program.types.enums[index].state = .Running
+    openNeed(program, first.symbol)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, symbol.parent)
     defer leaveDeclaration(program, outer)
     var use     = symbol.attributes.uses
@@ -2348,6 +2362,8 @@ func resolveSignature(program: *Program, index: u32)
     }
 
     program.function(index).signatureState = .Running
+    openNeed(program, info.symbol)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, info.container)
     defer leaveDeclaration(program, outer)
     if info.bindings != 0

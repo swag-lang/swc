@@ -1331,7 +1331,11 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     let info = deref program.function(index)
     if info.bodyState == .Running
     {
-        body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+        if not reportNeeds(program, info.symbol)
+        {
+            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+        }
+
         return NoValue
     }
 

@@ -1973,7 +1973,11 @@ func strideOf(body: *Body, type: TypeId, node: NodeId)->u64
         let layout = deref program.types.structOf(type)
         if layout.state == .Running or layout.isUnset
         {
-            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(layout.name)})
+            if not reportNeeds(program, layout.symbol)
+            {
+                body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(layout.name)})
+            }
+
             return 1
         }
 
@@ -2065,7 +2069,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return listedElement(body, value, index, indexNode)
 
     case .BlockPointer where program.types.plainOf(record.element) == Native.Void:
-        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+        return body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
 
     case .Array, .Slice, .String, .BlockPointer, .CString, .Variadic:
         break
@@ -2243,7 +2247,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let isPointer = record.kind == .BlockPointer or record.kind == .Pointer
     if isPointer and types.plainOf(record.element) == Native.Void
     {
-        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+        return body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
     }
 
     let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or isPointer or record.kind == .CString

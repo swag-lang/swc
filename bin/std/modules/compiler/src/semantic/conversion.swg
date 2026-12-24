@@ -29,6 +29,7 @@ struct CastContext
     isNative: bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
     isAlone:  bool         // The functions of the structs take no part
     isMoved:  bool         // The parameter is declared with `#move`
+    isComputed: bool       // The result of an operator that also assigns, where nothing can be written around it
     isPassed: bool         // In a literal without a type that is an argument, which takes what the argument would
 }
 
@@ -1359,6 +1360,11 @@ private func reportArrays(body: *Body, value: Operand, target: TypeId, node: Nod
 private func givenName(body: *Body, value: Operand, node: NodeId)->String
 {
     let program = body.program
+    if value.kind == .Function and program.types.kindOf(value.type) == .Function
+    {
+        return signatureOf(program, program.owners[value.first])
+    }
+
     let count   = body.openFields.count
     if node == 0 or
        insideParens(body.tree(), node) != body.openRecord or
@@ -1386,18 +1392,26 @@ private func givenName(body: *Body, value: Operand, node: NodeId)->String
     return result
 }
 
+// Returns the name of the type of a constant, which shows that its elements cannot be written.
+private func readOnlyName(program: *Program, type: TypeId)->String
+{
+    let kind = program.types.kindOf(type)
+    return kind == .Array
+           ? program.typeName(program.types.withFlags(type, .Const))
+           : kind == .Struct ? Format.toString("const %", program.typeName(type)) : program.typeName(type)
+}
+
 func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program = body.program
     let result  = program.typeName(target)
     var source  = givenName(body, value, node)
     if problem == .SemaErrCannotCastConst and
-       program.types.kindOf(target) == .Interface and
-       program.types.kindOf(value.type) == .Struct and
-       context.role != .Argument
+       context.role != .Argument and
+       (value.isKnown() or program.types.kindOf(target) == .Interface)
     {
-        // Nothing in the type of the value tells that it is read-only.
-        source = Format.toString("const %", source)
+        // Nothing in the type of a constant tells that it is read-only.
+        source = readOnlyName(program, value.type)
     }
 
     if program.hasErased and context.role != .Explicit and openErased(program, target) != target
@@ -1448,6 +1462,15 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         wanted = fullTypeName(program, target)
     }
 
+    let isNative = program.types.get(value.type).flags & .Native != .Zero
+    let isWanted = program.types.get(target).flags & .Native != .Zero
+    if given == .Function and goalKind == .Function and isNative != isWanted
+    {
+        // Nothing else in the name of a function type tells how it is called.
+        source.insert(0, isNative ? "#[Swag.CallingConvention(.C)] " : "")
+        wanted.insert(0, isWanted ? "#[Swag.CallingConvention(.C)] " : "")
+    }
+
     let name   = program.names.get(context.name)
     let callee = program.names.get(context.callee)
     if problem == .SemaErrBitCastSize
@@ -1489,6 +1512,11 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
         body.report(problem, node, {"type", source}, {"requested-type", wanted})
     }
 
+    if problem == .SemaErrCannotCastPointerNarrowing and program.types.kindOf(target) == .Enum
+    {
+        program.explain(.SemaNoteEnumUnderlyingCast, {"opt-type", program.typeName(program.types.get(target).element)})
+    }
+
     let isHeld = value.flags & .Let and value.local != 0 and not (program.types.get(value.type).flags & .Const)
     if problem == .SemaErrCannotCastConst and isHeld
     {
@@ -1505,6 +1533,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     if problem == .SemaErrCannotCast and
        context.role != .Explicit and
        context.role != .Argument and
+       not context.isComputed and
        planCast(program, value, target, retry).step != .Fail
     {
         body.report(.SemaNoteCastExplicit, node)
@@ -1716,7 +1745,7 @@ private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: N
 
     if isSigned
     {
-        program.explain(.SemaNoteSignedUnsigned)
+        program.explain(isInto ? .SemaNoteUnsignedSigned : .SemaNoteSignedUnsigned)
     }
 
     return Operand.error()
@@ -1906,6 +1935,14 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
         let context = CastContext{role: .Field, name: field.name, callee: layout.name}
         var item    = readLate(body, placeOfField(body, value, ref other), 0)
         item.flags |= isSplit and lifetimeOf(program, item.type) != .Zero ? .Owned : .Zero
+        if item.kind == .Place and
+           item.type == field.type and
+           not (item.flags & .Owned) and
+           lifetimeOf(program, item.type) & .Unique != .Zero
+        {
+            return rejectCopy(body, value.type, node)
+        }
+
         let piece = convert(body, item, field.type, node, context)
         if piece.isError()
         {

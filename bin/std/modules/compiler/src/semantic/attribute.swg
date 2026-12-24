@@ -297,6 +297,22 @@ func readAttributes(program: *Program, unit: u32, node: NodeId, target: Attribut
     return result
 }
 
+private func noteRuntime(program: *Program, name: string)
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    let id    = program.names.intern(name)
+    if program.quiet != 0 or program.find(space, id) == 0 and not loadMissing(program, space, name)
+    {
+        return
+    }
+
+    let symbol = program.find(space, id)
+    if symbol != 0
+    {
+        program.reportToken(program.symbols[symbol].unit, .SemaNoteAttributeDeclaredUsage, program.symbols[symbol].token)
+    }
+}
+
 private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes, use: AttributeUse)
 {
     let tree = program.treeOf(unit)
@@ -343,6 +359,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         }
 
         program.report(unit, .SemaErrAttributeUsage, item, {"sym", full}, {"what", nameOfTarget(target)})
+        noteRuntime(program, text)
         return
     }
 

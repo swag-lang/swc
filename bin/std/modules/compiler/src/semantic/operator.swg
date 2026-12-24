@@ -749,7 +749,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
                 let mixed = leftKind == .Enum ? left.type : right.type
                 if not program.types.enumOf(mixed).isFlags and isBitwise
                 {
-                    return body.reject(.SemaErrInvalidOpEnum, node, {"tok", operator.spelling()}, {"type", program.typeName(mixed)})
+                    return body.rejectToken(.SemaErrInvalidOpEnum, node, {"tok", operator.spelling()}, {"type", program.typeName(mixed)})
                 }
 
                 if program.types.enumOf(mixed).isFlags
@@ -767,7 +767,7 @@ func applyBinary(body: *Body, operator: TokenKind, modifiers: u16, left, right: 
 
         if not program.types.enumOf(left.type).isFlags
         {
-            return body.reject(.SemaErrInvalidOpEnum, node, {"tok", operator.spelling()}, {"type", program.typeName(left.type)})
+            return body.rejectToken(.SemaErrInvalidOpEnum, node, {"tok", operator.spelling()}, {"type", program.typeName(left.type)})
         }
 
         var a = left
@@ -892,19 +892,55 @@ func rejectOperands(body: *Body, left, right: Operand, node, leftNode, rightNode
     let program   = body.program
     let token     = body.tree().node(node).token
     let isLeftBad = not TypeTable.isNumeric(body.kindOf(left.type))
-    let culprit   = isLeftBad ? left : right
-    let first     = program.typeName(left.type)
-    let second    = program.typeName(right.type)
+    let first     = operandType(body, left, leftNode)
+    let second    = operandType(body, right, rightNode)
     program.reportToken(body.unit, id, token, {"tok", program.tokenText(body.unit, token)}, {"left", first}, {"right", second})
-    if id == .SemaErrCompareOperandType and body.kindOf(left.type) == .Struct
+    if id == .SemaErrCompareOperandType and left.kind != .Type and body.kindOf(left.type) == .Struct
     {
         let isEqual = body.operatorOf(node) == .SymEqualEqual or body.operatorOf(node) == .SymBangEqual
         helpMissing(program, left.type, isEqual ? "opEquals" : "opCompare")
         return Operand.error()
     }
 
-    body.report(.SemaNoteOperandHasType, isLeftBad ? leftNode : rightNode, {"type", program.typeName(culprit.type)})
+    body.report(.SemaNoteOperandHasType, isLeftBad ? leftNode : rightNode, {"type", isLeftBad ? first : second})
+    let pointed = body.typeOf(right.type)
+    if pointed.kind == .Pointer and pointed.element == left.type
+    {
+        program.explain(.SemaHelpDereferencePointerOperand, {"type", program.typeName(left.type)})
+    }
+
     return Operand.error()
+}
+
+// Returns the type of an operand for a message: what the source writes, when it is a type or a literal without one.
+private func operandType(body: *Body, value: Operand, node: NodeId)->String
+{
+    let name = body.program.typeName(value.type)
+    if value.kind == .Type
+    {
+        return Format.toString("typeinfo(%)", name)
+    }
+
+    if value.kind == .Function
+    {
+        return signatureOf(body.program, body.program.owners[value.first])
+    }
+
+    let literal = plainLiteral(body.tree(), node)
+    return literal.count != 0 ? String.from(literal) : name
+}
+
+// Returns the kind of a number that is written without a type, or nothing for anything else.
+func plainLiteral(tree: *const SyntaxTree, node: NodeId)->string
+{
+    let given = node == 0 ? 0_u32 : insideParens(tree, node)
+    switch given == 0 ? AstKind.Invalid : tree.kindOf(given)
+    {
+    case .IntegerLiteral, .HexaLiteral, .BinaryLiteral: return "integer"
+    case .FloatLiteral:                                 return "float"
+    case .CharacterLiteral:                             return "character"
+    default:                                            return ""
+    }
 }
 
 private func foldLiterals(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
@@ -1249,7 +1285,7 @@ private func offsetPointer(body: *Body, operator: TokenKind, left, right: Operan
 
     if program.types.plainOf(record.element) == Native.Void
     {
-        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
+        return body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(left.type)})
     }
 
     let builder = ref body.builder

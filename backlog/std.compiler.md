@@ -27,7 +27,8 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   `sanity_err_borrow_invalidated` where `sanity_err_use_after_free` is expected, and the node that `addFront` returns
   is not followed after `clear`. `lifecycle_summary`: a second use of released memory that a global still leads to.
   `borrow_effects`, `borrow_indirect` and `opaque/lifecycle`: an imported function without a summary can read the
-  memory of the caller (std.compiler.044). `opaque/defaults.errors` and `opaque/union.defaults`: `sema_err_expr_not_const`.
+  memory of the caller (std.compiler.044).
+- Evidence: the modules give the same results in `devmode`, and under Wine 9 with the compiler for Windows.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.

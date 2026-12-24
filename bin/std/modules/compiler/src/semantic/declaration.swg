@@ -1587,7 +1587,8 @@ private func resolveVariable(program: *Program, id: SymbolId)
         writeDefault(ref body, type, offset, symbol.token)
     }
 
-    discard requireWholeAddresses(ref body, type, offset, record.size, init != 0 ? init : symbol.node)
+    let place = init != 0 ? init : symbol.node
+    discard requireWholeAddresses(ref body, type, offset, record.size, place) and requireKnownDefaults(ref body, type, offset, record.size, place)
     let isShared = tree.node(symbol.node).modifiers & NodeModifier.StoreTls == 0
     let key      = isShared ? 0_u64 : reserveThreadLocal(program, symbol, type)
     program.symbols[id].type  = type

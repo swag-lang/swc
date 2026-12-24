@@ -583,6 +583,9 @@ The semantic layer:
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
   variables.
+- Neither can hold an address that the default value of an opaque type of another module gives, such as a pointer to its
+  private data: `opaquedefault.swg` refuses it, and a local variable gets the value. The texts and the null pointers of
+  this default value are accepted, and so are the generic types.
 - What a `#run` allocated is copied to the data of the program when a constant leads to it, in a native program too.
   `sema_err_constant_storage_not_static` is left for what cannot be copied.
 - An evaluation whose result holds the address of something as a number is refused, since the number would be the address

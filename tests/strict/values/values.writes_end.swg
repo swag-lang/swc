@@ -21,6 +21,13 @@ impl Holder
     }
 }
 
+func endsInPlace(holder: *Holder)
+    where ends holder
+    where never writes
+{
+    Swag.drop(holder)     // swc-expected-error {{strict_err_effect}}
+}
+
 struct Counted
 {
     count: u32
@@ -56,7 +63,7 @@ func endsWhatTheCallerHas(holder: *Holder)
     where ends holder
     where never writes
 {
-    deref holder = Holder{1}     // swc-expected-error {{strict_err_effect}} {{strict_err_effect}}
+    deref holder = Holder{1}     // swc-expected-error {{strict_err_effect}}
 }
 
 // Right: the text ends with the function.

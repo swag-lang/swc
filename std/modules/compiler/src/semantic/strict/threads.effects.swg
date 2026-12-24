@@ -825,7 +825,14 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"",          "__holdValue",         .Test},
     {"",          "__leaveHeld",         .Test},
     {"",          "helpUntil",           .Help},
-    {"",          "__failWith",          .Stop}]
+    {"",          "__failWith",          .Stop},
+    {"",          "__indexPanic",        .Stop},
+    {"",          "__sliceBoundsPanic",  .Stop},
+    {"",          "__loopCountPanic",    .Stop},
+    {"",          "__stopWithError",     .Stop},
+    {"",          "__messagePlace",      .Test},
+    {"",          "__messageBlock",      .Test},
+    {"",          "__closeMessages",     .Test}]
 
 // Returns whether a method without a body is one of `Swag.IAllocator`.
 private func isOfAllocator(program: *const Program, function: u32)->bool

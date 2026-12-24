@@ -111,13 +111,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
-- Hole found by the attack: a view that a closure takes with `#move` lends nothing, so its owner can be changed, given to a second task or
-  ended before the `join` (`threads.move_view.swg`). A copied view is seen.
 - Hole found by the generator: once a task has a local with a guarded field, the function that declares it can still use the field
   without the lock (`threads.guarded_local.swg`). The same file has the opposite: a field of this local that is assigned before the
   tasks start, or after their `join`, makes the lock or the task an error.
-- Refusals of right programs, found by the generator: a structure with a view, lent to a group that has ended, is said to end before the
-  task when the owner of the view is replaced later (`threads.lend_after_scope.swg`). `Own!{Item}` is taken for a type whose end takes any lock, even
+- Refusal of right programs, found by the generator: `Own!{Item}` is taken for a type whose end takes any lock, even
   when `Item` only releases a text, so nothing owned can be added or removed under a lock (`threads.drop_under_lock.swg`). The design
   computes what the end of each type does.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write

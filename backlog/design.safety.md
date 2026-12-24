@@ -92,6 +92,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
   (`memory.interface_view.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
   which goes with the drop that reads its parent.
+- Hole: a `defer` that ends the owner of a `string` that the function returns is accepted, also when a variable holds the text
+  (`memory.defer_return.swg`). The same function that returns a pointer to an element is refused. People often make this mistake.
+- Hole: a variable shows either a field of an object or what a public function found in the same object, whose signature says that it
+  shows any part of it. The end of the owner is then not seen, also for the other views of the object in the function, and a clause
+  `ends` that is right is refused as missing (`memory.picked_part.swg`).
 - Refusal of a right program, found by the attack: two records with a text and a number of 8 bits cannot change places, since a text shows
   numbers of this type (`memory.swapped_records.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are

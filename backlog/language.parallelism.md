@@ -6,7 +6,7 @@ both simultaneous CPU execution and concurrent operations that mostly wait.
 
 All new Swag types of this concurrency system belong to `bin/runtime`. Library algorithms and
 consumer migration stay in [std.core.md](std.core.md), general memory-safety prerequisites in
-[compiler.safety.md](compiler.safety.md), and operating-system adapters in
+[compiler.safety.md](../src/backlog/compiler.safety.md), and operating-system adapters in
 [platform.portability.md](platform.portability.md).
 
 ## Vocabulary

@@ -21,6 +21,11 @@ in [platform.portability.md](platform.portability.md).
 Design specifications and images live in [docs/design/](../docs/design/README.md). Their
 unfinished work follows the same domain file format as the rest of the backlog.
 
+The compiler written in Swag, `swcs`, is in [std.compiler.md](std.compiler.md). What concerns only the
+C++ compiler, `swc`, is in [src/backlog/](../src/backlog/README.md), next to its sources, and goes away with
+them. Do not mix the two: record a problem in the file of the compiler that shows it. When both show it, record
+it in `std.compiler.md`, and name the entry of `swc` in `Related:`.
+
 The table below is a navigation index, ordered by file name. Add or remove a row with its domain
 file. Do not add status, dates, or progress summaries to the index.
 
@@ -66,17 +71,6 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.xlsx.md](app.scope.xlsx.md) | Swag Scope XLSX viewer |
 | [app.scope.xml.md](app.scope.xml.md) | Swag Scope XML viewer |
 | [app.vault.md](app.vault.md) | Swag Vault |
-| [compiler.build.md](compiler.build.md) | Workspace compilation, caching, parallelism and compiler build performance |
-| [compiler.codegen.md](compiler.codegen.md) | Lowering, ABI, Micro backend and emitted-code generation |
-| [compiler.command.doc.md](compiler.command.doc.md) | Compiler `doc` command |
-| [compiler.command.format.md](compiler.command.format.md) | Compiler `format` command |
-| [compiler.command.help.md](compiler.command.help.md) | Help and examples commands |
-| [compiler.command.md](compiler.command.md) | Shared compiler command contracts |
-| [compiler.command.test.md](compiler.command.test.md) | Test selection and failure reporting |
-| [compiler.frontend.md](compiler.frontend.md) | Lexer, parser, semantic analysis and diagnostics |
-| [compiler.optimization.md](compiler.optimization.md) | Transformations and performance of generated Swag programs |
-| [compiler.query.md](compiler.query.md) | Semantic queries and verified source edits |
-| [compiler.safety.md](compiler.safety.md) | Memory safety and runtime guards |
 | [design.multiview.md](design.multiview.md) | Swag Scope tabs, split views, comparison and synchronized grids |
 | [design.silence.md](design.silence.md) | Silence charter migration: themes, controls, dialogs and applications under `bin/` |
 | [language.design.md](language.design.md) | Swag language and syntax |

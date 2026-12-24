@@ -3,8 +3,8 @@
 This backlog covers image decoding, encoding, metadata, multi-image containers, and SVG input
 owned by `bin/std/modules/pixel`. Module-wide rendering, effects, image transformations, surface,
 texture-sampling, vector-output, and geometry work lives in [std.pixel.md](std.pixel.md).
-Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+Compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
+[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.
 
 PNG decoding includes the 8-bit BGR and premultiplied BGRA CgBI stills distributed with

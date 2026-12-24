@@ -60,19 +60,15 @@ func loadVerdict(program: *Program)->bool
 }
 
 // Lowers `Swag.check`, whose condition tells nothing about the code that follows.
-func lowerCheck(body: *Body, node: NodeId, list: [..] const u32)->Operand
+func lowerCheck(body: *Body, node: NodeId, given: *const GivenAssertion)->Operand
 {
     let builder = ref body.builder
     let facts   = saveFacts(body)
     let passed  = builder.addBlock()
     let failed  = builder.addBlock()
-    if list.count != 0
-    {
-        discard lowerCondition(body, list[0], passed, failed)
-    }
-
+    discard lowerCondition(body, given.value, passed, failed)
     beginAfter(builder, failed)
-    lowerMessage(body, node, list, .Check)
+    lowerMessage(body, node, given, .Check)
     body.locate(node)
     if not builder.isDead
     {

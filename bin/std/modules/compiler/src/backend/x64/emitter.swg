@@ -2109,7 +2109,14 @@ private impl Emitter
             .emitCopy(inst.dst, inst.a)
 
         case .Add:
-            .emitAlu(inst, .Add)
+            if inst.form == .Scaled
+            {
+                .emitScaledSum(inst)
+            }
+            else
+            {
+                .emitAlu(inst, .Add)
+            }
 
         case .Sub:
             .emitAlu(inst, .Sub)
@@ -2588,6 +2595,28 @@ private impl Emitter
         .load(target, inst.a)
         .asm.alu(what, wide, target, right)
         .noteZeroFlag(target, wide)
+        .storePlace(inst.dst, target)
+    }
+
+    // Adds a value with a few zeros after it.
+    mtd emitScaledSum(inst: *const Inst)
+    {
+        let wide  = inst.type == .I64
+        let shift = cast(u8, inst.imm)
+        let index = .registerOf(inst.b, R11)
+        if .wantsCarry(inst, .current)
+        {
+            // The instruction that computes addresses leaves the flags alone.
+            .isSum = true
+            .asm.lea(wide, R11, Mem{index: index, scale: shift})
+            .load(R10, inst.a)
+            .asm.alu(.Add, wide, R10, regOperand(R11))
+            .storePlace(inst.dst, R10)
+            return
+        }
+
+        let target = .intTarget(inst.dst)
+        .asm.lea(wide, target, Mem{base: .registerOf(inst.a, R10), index: index, scale: shift})
         .storePlace(inst.dst, target)
     }
 

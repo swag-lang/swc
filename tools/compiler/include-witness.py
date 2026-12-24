@@ -37,13 +37,13 @@ def generate(workspace, workers):
             path = directory / f'{index}.bin'
             path.write_bytes(b'x')
             assets.append(path)
-            counts.append(f'    #include("../assets/{worker}/{index}.bin"),\n')
+            counts.append(f'    #include("../assets/{worker}/{index}.bin")[0],\n')
         # One declaration per worker: its job reads all its files in order.
         (module / 'src' / f'part{worker}.swg').write_text(f'const Part{worker} = [\n{"".join(counts)}]\n', newline='\n')
     parts = ', '.join(f'Part{worker}' for worker in range(workers))
     (module / 'src' / 'main.swg').write_text(
         '#main\n{\n    var total: u64\n'
-        f'    for part in [{parts}]\n    {{\n        for count in part\n        {{\n            total += count[0]\n        }}\n    }}\n'
+        f'    for part in [{parts}]\n    {{\n        for first in part\n        {{\n            total += first\n        }}\n    }}\n'
         '    Swag.print("include-witness-total=", total, "\\n")\n}\n', newline='\n')
     return assets
 

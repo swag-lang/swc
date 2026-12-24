@@ -745,6 +745,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 ### std.compiler.092 — Infer the size of an array of constant elements
 
 - Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
-  `[3] u32` to `[?] const u32`. `swc-cpp` accepts it, and `swc` accepts `[?] u32` and the prefix form in a parser test.
+  `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.

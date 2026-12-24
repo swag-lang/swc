@@ -720,7 +720,7 @@ private impl Emitter
         .emitPrologue()
         .atBody = true
 
-        for i in .body.blocks.count where .isSkipped.isEmpty() or not .isSkipped[i]
+        for i in .body.blocks.count where not .isLeftOut(cast(u32, i))
         {
             let block = .body.blocks[i]
             .block     = cast(u32, i)
@@ -1185,6 +1185,10 @@ private impl Emitter
 
         .asm.ret()
         .noteFrame(inside)
+        if steps >= MinSharedSteps
+        {
+            .leaveFromReturns()
+        }
     }
 
     // Records where the return address is from here on: `offset` bytes above `base`. `saved` is the

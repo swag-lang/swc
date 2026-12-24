@@ -304,3 +304,57 @@
             let p = ref arr[2]; let q = p[to 2]; Swag.print(q.count, #typeof(q)) }"""
     expectOutput(source, "3[..] const s32")
 }
+
+// Values whose default is made of zeros are cleared at once, whatever their number, and the others one by one.
+#test
+{
+    let source =
+        """struct Zeros { a: u8; b: u16; c: [3] u8 }
+           struct Others { a: u8; b: u16 = 0x1234 }
+           #[Swag.NoInline] func clear(place: [*] u8, count: u64) { Swag.init(place, count) }
+           #[Swag.NoInline] func clearZeros(place: [*] Zeros, count: u64) { Swag.init(place, count) }
+           #[Swag.NoInline] func clearOthers(place: [*] Others, count: u64) { Swag.init(place, count) }
+           #main
+           {
+               var bad = 0
+               for count in 70_u64
+               {
+                   var bytes: [80] u8
+                   Swag.memset(ref bytes[0], 7, 80)
+                   clear(ref bytes[1], count)
+                   for i in bytes.count { if bytes[i] != (i >= 1 and i < 1 + count ? 0_u8 : 7) { bad += 1 } }
+
+                   var zeros: [80] Zeros
+                   Swag.memset(ref zeros[0], 7, #sizeof(zeros))
+                   clearZeros(ref zeros[1], count)
+                   for i in zeros.count { if zeros[i].c[2] != (i >= 1 and i < 1 + count ? 0_u8 : 7) { bad += 1 } }
+
+                   var others: [80] Others
+                   Swag.memset(ref others[0], 7, #sizeof(others))
+                   clearOthers(ref others[1], count)
+                   for i in others.count { if others[i].b != (i >= 1 and i < 1 + count ? 0x1234_u16 : 0x0707) { bad += 1 } }
+               }
+               Swag.print(bad)
+           }"""
+    expectOutput(source, "0")
+
+    // Only the last function goes through its values.
+    let file = SourceFile.fromText("test.swg", source)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    let program = lowerSources([LoweringSource{ref file, ref unit}])
+    var found   = 0_u32
+    for ref function in program.module.functions where function.name == "clear" or function.name == "clearZeros" or function.name == "clearOthers"
+    {
+        var calls = 0_u32
+        for ref inst in function.code where inst.op == .Call and program.module.functions[inst.a].name == "Swag.memory.fill"
+        {
+            calls += 1
+        }
+
+        found += 1
+        Swag.require(calls == (function.name == "clearOthers" ? 0_u32 : 1), function.name)
+    }
+
+    Swag.require(found == 3)
+}

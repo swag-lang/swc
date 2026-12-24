@@ -6,7 +6,9 @@ using Core
 //
 // The address of `cells[i, j]` has a product of `i` with the size of a row. When `i` grows by one at each
 // turn, that product grows by the size of a row. It becomes a variable of its own: each instruction that
-// writes the counter is followed by one that writes the product, so it is right wherever it is read.
+// writes the counter is followed by one that writes the product, so it is right wherever it is read. The product of the
+// low 32 bits of the counter is the low half of that variable: `(x * scale) >> 8` tells which pixel to read when an
+// image is scaled.
 //
 // Only innermost loops are looked at, and what a shift or an addition can compute stays as it is.
 struct StrengthReducer
@@ -68,7 +70,7 @@ private func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
 {
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue
     {
-        for at in block.first until block.first + block.count where function.code[at].op == .Mul and function.code[at].type == .I64
+        for at in block.first until block.first + block.count where function.code[at].op == .Mul and function.code[at].type >= .I32 and isInteger(function.code[at].type)
         {
             return true
         }
@@ -79,7 +81,7 @@ private func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
 
 private impl StrengthReducer
 {
-    // Finds the values that a sum in the same block, or the access itself, adds to an address.
+    // Finds the values that the same block computes an address from, with sums, shifts and masks.
     mtd findAddresses(function: *IrFunction)
     {
         reset(ref .isAddress, function.values.count, false)
@@ -92,10 +94,20 @@ private impl StrengthReducer
                 {
                     .isAddress[inst.a] = true
                 }
-                else if inst.op == .Add and inst.type == .I64 and .isAddress[inst.dst]
+                else if writesValue(inst) and .isAddress[inst.dst]
                 {
-                    .isAddress[inst.a] = true
-                    .isAddress[inst.b] = true
+                    switch inst.op
+                    {
+                    case .Add:
+                        .isAddress[inst.a] = true
+                        .isAddress[inst.b] = true
+
+                    case .ShrU, .Shl, .And, .ExtendU, .Truncate:
+                        .isAddress[inst.a] = true
+
+                    default:
+                        break
+                    }
                 }
             }
         }
@@ -121,26 +133,69 @@ private impl StrengthReducer
 
             for at in block.first until block.first + block.count
             {
-                let inst   = ref function.code[at]
-                let factor = .factorOf(function, inst)
-                if factor and .productOf(inst.a, factor, loop) == NoValue and .products.count < MaxProducts
+                let inst    = ref function.code[at]
+                let counter = .counterOf(function, inst, cast(u32, i))
+                if counter == NoValue
                 {
-                    .products.add(CounterProduct{counter: inst.a, factor: factor, loop: loop, value: 0, next: .firstOf[inst.a]})
-                    .firstOf[inst.a] = cast(u32, .products.count - 1)
+                    continue
+                }
+
+                let factor = .factorOf(function, inst, counter)
+                if factor and .productOf(counter, factor, loop) == NoValue and .products.count < MaxProducts
+                {
+                    .products.add(CounterProduct{counter: counter, factor: factor, loop: loop, value: 0, next: .firstOf[counter]})
+                    .firstOf[counter] = cast(u32, .products.count - 1)
                 }
             }
         }
     }
 
-    // Returns the constant that `inst` multiplies a variable by, or zero when this is not worth a counter.
-    mtd factorOf(function: *IrFunction, inst: *const IrInst)->u64
+    // Returns the variable of 64 bits that `inst`, in block `block`, multiplies, or whose low half it multiplies, or
+    // `NoValue`.
+    mtd counterOf(function: *IrFunction, inst: *const IrInst, block: u32)->u32
     {
-        if inst.op != .Mul or
-           inst.type != .I64 or
-           not .isAddress[inst.dst] or
+        if inst.op != .Mul or inst.type == .I64
+        {
+            return inst.op == .Mul ? inst.a : NoValue
+        }
+
+        let at = .definitions.at[inst.a]
+        if inst.type != .I32 or .definitions.isVariable[inst.a] or at == NoValue or .definitions.block[inst.a] != block
+        {
+            return NoValue
+        }
+
+        // The variable must still hold what was truncated.
+        let half = function.code[at]
+        if half.op != .Truncate or function.values[half.a] != .I64
+        {
+            return NoValue
+        }
+
+        for k in at until function.code.count
+        {
+            let other = ref function.code[k]
+            if other == inst
+            {
+                return half.a
+            }
+
+            if writesValue(other) and other.dst == half.a
+            {
+                break
+            }
+        }
+
+        return NoValue
+    }
+
+    // Returns the constant that `inst` multiplies `counter` by, or zero when this is not worth a variable.
+    mtd factorOf(function: *IrFunction, inst: *const IrInst, counter: u32)->u64
+    {
+        if not .isAddress[inst.dst] or
            .definitions.isVariable[inst.dst] or
-           not .definitions.isVariable[inst.a] or
-           inst.a < function.paramCount
+           not .definitions.isVariable[counter] or
+           counter < function.paramCount
         {
             return 0
         }
@@ -248,10 +303,10 @@ private impl StrengthReducer
             for at in block.first until block.first + block.count
             {
                 let inst    = function.code[at]
-                let product = .replacementOf(function, ref inst)
+                let product = .replacementOf(function, ref function.code[at], cast(u32, i))
                 if product != NoValue
                 {
-                    .code.add(IrInst{op: .Copy, type: .I64, dst: inst.dst, a: product, position: inst.position})
+                    .code.add(IrInst{op: inst.type == .I64 ? .Copy : .Truncate, type: inst.type, dst: inst.dst, a: product, position: inst.position})
                     continue
                 }
 
@@ -272,15 +327,16 @@ private impl StrengthReducer
     // Returns the variable that holds the product `inst` computes, or `NoValue`.
     //
     // It is right everywhere, so another loop that has the same product reads it too.
-    mtd replacementOf(function: *IrFunction, inst: *const IrInst)->u32
+    mtd replacementOf(function: *IrFunction, inst: *const IrInst, block: u32)->u32
     {
-        if inst.op != .Mul or inst.type != .I64 or .firstOf[inst.a] == NoValue
+        let counter = .counterOf(function, inst, block)
+        if counter == NoValue or .firstOf[counter] == NoValue
         {
             return NoValue
         }
 
         let factor = .constantOf(function, inst.b)
-        var it     = .firstOf[inst.a]
+        var it     = .firstOf[counter]
         while it != NoValue
         {
             if .products[it].value != NoValue and .products[it].factor == factor

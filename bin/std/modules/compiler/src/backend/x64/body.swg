@@ -123,6 +123,7 @@ enum InstForm: u8
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
+    Scaled        // `Add`: `a + (b << imm)`
     SwapBytes     // `Load` and `Store`: the first byte is the highest one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }

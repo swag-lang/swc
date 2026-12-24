@@ -90,8 +90,14 @@ impl Emitter
     // Returns the block that is written after the current one.
     mtd const following()->u32
     {
-        var next = .block + #wrap 1
-        while next < .labels.count and .isLeftOut(next)
+        if .fallsInto != NoValue
+        {
+            return .fallsInto
+        }
+
+        let isLate = .isWrittenLate(.block)
+        var next   = .block + 1
+        while next < .labels.count and (.isLeftOut(next) or .isWrittenLate(next) != isLate)
         {
             next += 1
         }

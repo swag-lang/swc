@@ -100,6 +100,7 @@ struct Interval
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
     isShared:  bool     // Another value has the same place
+    isWidened: bool     // On the stack, its 32 bits are also read as 64
 }
 
 // Gives every value of a function a register or a stack slot, by a linear scan over the live
@@ -167,7 +168,11 @@ impl Allocator
         .leaveInMemory(body)
         .assignSlots(body, entry)
         .placeMerged()
+        .findWidened(body)
     }
+
+    // Returns whether the place of `value` on the stack must hold zeros above its 32 bits.
+    mtd const isWidened(value: u32)->bool => .intervals[.ownerOf(value)].isWidened
 
     // Returns whether parameter `value` is read before it is written.
     mtd const isLiveAtEntry(value: u32)->bool => .intervals[value].atEntry
@@ -175,6 +180,25 @@ impl Allocator
 
 private impl Allocator
 {
+    // Finds the values of 32 bits that share their place on the stack with the same one in 64 bits: writing the whole
+    // place spares a read and a write.
+    mtd findWidened(body: *const Body)
+    {
+        if .spilled.isEmpty()
+        {
+            return
+        }
+
+        for ref inst in body.insts where inst.op == .ExtendU and body.values[inst.a].type == .I32
+        {
+            let place = .places[inst.a]
+            if place == .places[inst.dst] and place >= SpillBase and place < LoadedBase and not body.values[inst.a].dirty and not body.values[inst.a].remat
+            {
+                .intervals[.ownerOf(inst.a)].isWidened = true
+            }
+        }
+    }
+
     mtd reset(body: *const Body)
     {
         let count = body.values.count
@@ -821,8 +845,14 @@ private impl Allocator
     mtd mergeCopies(body: *const Body)
     {
         var isReady = false
+        var block   = 0_u32
         for ref inst, i in body.insts
         {
+            while i >= body.blocks[block].end
+            {
+                block += 1
+            }
+
             switch inst.op
             {
             case .Copy, .Truncate, .ExtendU: break
@@ -836,8 +866,13 @@ private impl Allocator
 
             let source = .ownerOf(inst.a)
             let target = .ownerOf(inst.dst)
-            if source == target or
-               .intervals[source].range == NoValue or
+            if source == target
+            {
+                .intervals[source].cost -= 2 * .costs[block]
+                continue
+            }
+
+            if .intervals[source].range == NoValue or
                .intervals[target].range == NoValue or
                not .overlaps(ref .intervals[source], ref .intervals[target])
             {
@@ -857,7 +892,11 @@ private impl Allocator
                 // the one whose first value is read.
                 let isOwner = body.values[source].isParam and
                               (.intervals[source].atEntry or not body.values[target].isParam)
-                .merge(isOwner ? source : target, isOwner ? target : source)
+                let owner = isOwner ? source : target
+                .merge(owner, isOwner ? target : source)
+
+                // In one place, the copy reads and writes nothing.
+                .intervals[owner].cost -= 2 * .costs[block]
             }
         }
     }
@@ -1309,17 +1348,9 @@ private impl Allocator
         .spilled.add(value)
     }
 
-    // Gives a register to the spilled values that one can hold after all. The scan spills a value as soon
-    // as another one needs its register, without looking for another register.
-    mtd retrySpilled(body: *const Body, abi: *const Abi)
+    // Lists again all the values of each register, with all their ranges: the scan drops what ended.
+    mtd restoreHeads()
     {
-        const MaxChecks = 20000
-
-        if .spilled.isEmpty()
-        {
-            return
-        }
-
         for i in 32
         {
             .heads[i] = NoValue
@@ -1335,7 +1366,20 @@ private impl Allocator
                 .heads[place]   = cast(u32, i)
             }
         }
+    }
 
+    // Gives a register to the spilled values that one can hold after all. The scan spills a value as soon
+    // as another one needs its register, without looking for another register.
+    mtd retrySpilled(body: *const Body, abi: *const Abi)
+    {
+        const MaxChecks = 20000
+
+        if .spilled.isEmpty()
+        {
+            return
+        }
+
+        .restoreHeads()
         .retries.clear()
         for value in .spilled
         {
@@ -1554,7 +1598,7 @@ private impl Allocator
         .slotEnds.clear()
         for at in .starts.count
         {
-            if .spilled.isEmpty()
+            if .spilled.isEmpty() and .saved.isEmpty()
             {
                 break
             }

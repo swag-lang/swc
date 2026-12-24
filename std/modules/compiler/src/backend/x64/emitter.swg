@@ -283,6 +283,7 @@ impl Emitter
             abi.reserved |= 1_u32 << Rbp
         }
 
+        .findLastCalls()
         .allocator.run(ref .body, ref abi, ref entry)
         .skipEmptyBlocks()
         .findLateBlocks()
@@ -960,7 +961,7 @@ private impl Emitter
             hasRoutines = true
         }
 
-        for ref inst in .body.insts where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        for ref inst in .body.insts where (inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect) and inst.form != .Last
         {
             var cursor: ArgumentCursor
             .hasCalls = true
@@ -1306,20 +1307,20 @@ private impl Emitter
     }
 
     // Leaves the function. A second return goes back to what the first one wrote when a jump is shorter: the
-    // instructions and their unwind rows are there once.
-    mtd emitEpilogue()
+    // instructions and their unwind rows are there once. With `next`, it goes to this function instead.
+    mtd emitEpilogue(next = NoValue)
     {
         const MinSharedSteps = 3_u32     // Registers and frame to give back
 
         let steps = Math.countOnes(.saved) + (.moved ? 1_u32 : 0)
-        if .epilogue != NoLabel and steps >= MinSharedSteps
+        if next == NoValue and .epilogue != NoLabel and steps >= MinSharedSteps
         {
             .asm.jumpBack(.epilogue)
             return
         }
 
         .asm.frameReg = NoReg
-        .epilogue     = .asm.size()
+        .epilogue     = next == NoValue ? .asm.size() : .epilogue
         .moveSavedVectors(false)
         var offset = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
         let inside = offset + (.moved ? .frame : 0)
@@ -1340,10 +1341,22 @@ private impl Emitter
             }
         }
 
-        .asm.ret()
-        .noteFrame(inside)
+        if next == NoValue
+        {
+            .asm.ret()
+        }
+        else
+        {
+            .asm.jumpTo(.Function, next)
+        }
+
+        if steps
+        {
+            .noteFrame(inside)
+        }
+
         .asm.frameReg = .frameReg
-        if steps >= MinSharedSteps
+        if next == NoValue and steps >= MinSharedSteps
         {
             .leaveFromReturns()
         }
@@ -1831,7 +1844,7 @@ private impl Emitter
         }
         else
         {
-            .asm.store(.typeOf(value) == .I64 ? 3 : 2, .homeOf(place), src)
+            .asm.store(.typeOf(value) == .I64 or .allocator.isWidened(value) ? 3 : 2, .homeOf(place), src)
         }
 
         if place >= 32
@@ -2357,7 +2370,10 @@ private impl Emitter
             }
 
             .emitCall(inst)
-            .moveSaved(index, true)
+            if inst.form != .Last
+            {
+                .moveSaved(index, true)
+            }
 
         case .Jump:
             if inst.form == .Table
@@ -2374,6 +2390,11 @@ private impl Emitter
             .emitBranch(inst, at)
 
         case .Return:
+            if inst.form == .Last
+            {
+                break
+            }
+
             if .body.hasWide and .body.wideBlocks[.block]
             {
                 .asm.clearHighVectors()
@@ -2493,8 +2514,9 @@ private impl Emitter
             return
         }
 
-        let wide  = sizeLog2(inst.type) == 3
-        let value = wide ? cast #bit(s64, inst.imm) : signExtend(.I32, inst.imm)
+        let isWidened = inst.type == .I32 and .allocator.isWidened(inst.dst)
+        let wide      = sizeLog2(inst.type) == 3 or isWidened
+        let value     = isWidened ? cast(s64, inst.imm & 0xFFFF_FFFF) : wide ? cast #bit(s64, inst.imm) : signExtend(.I32, inst.imm)
         if fits32(value)
         {
             .asm.storeImm(wide ? 3 : 2, .homeOf(place), cast(s32, value))
@@ -2544,7 +2566,8 @@ private impl Emitter
         let left  = .regOf(inst.a)
         let place = .allocator.places[inst.dst]
         .isSum = (what == .Add or what == .Sub) and inst.type >= .I32
-        let same = place == .allocator.places[inst.a] and not .body.values[inst.a].remat
+        let same = place == .allocator.places[inst.a] and not .body.values[inst.a].remat and
+            (dst != NoReg or wide or not .allocator.isWidened(inst.dst))
         if inst.flags & .ImmB
         {
             let imm = cast(s32, cast #bit(s64, inst.imm))
@@ -4051,6 +4074,12 @@ private impl Emitter
     {
         let from   = .typeOf(inst.a)
         let target = .intTarget(inst.dst)
+        let place  = .allocator.places[inst.dst]
+        if from == .I32 and place >= 32 and place == .allocator.places[inst.a] and not .body.values[inst.a].remat and .allocator.isWidened(inst.a)
+        {
+            return
+        }
+
         let source = .source(inst.a, target)
         if source.reg == NoReg
         {
@@ -4792,6 +4821,12 @@ private impl Emitter
         switch inst.op
         {
         case .Call:
+            if inst.form == .Last
+            {
+                .emitEpilogue(inst.a)
+                return
+            }
+
             asm.callTo(.Function, inst.a)
 
         case .CallHost:

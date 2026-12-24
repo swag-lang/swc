@@ -1,0 +1,245 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Writes functions that return early for some arguments, and that call another one for the other ones.
+struct EarlyWriter
+{
+    dice:   IrDice
+    b:      IrBuilder
+    values: Array!{u32}
+    shared: u32     // Block that returns `result`
+    result: u32
+}
+
+impl EarlyWriter
+{
+    mtd write(seed: u64)
+    {
+        .dice = IrDice{seed}
+        let touch = .b.begin("touch", .I64, [.I64, .I64])
+        .b.ret(.I64, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, 0, .b.constant(.I64, 31)), 1))
+        .b.module.functions[touch].isKept = true
+
+        let count = 1 + .dice.below(3)
+        var types: Array!{IrType}
+        for count
+        {
+            types.add(.dice.pick([IrType.I64, .I64, .I32, .I8, .F64]))
+        }
+
+        discard .b.begin("early", .I64, types.toSlice())
+        .b.current().isKept = true
+        for i in cast(u32, count)
+        {
+            .values.add(i)
+        }
+
+        .result = .b.value(.I64)
+        .shared = .b.newBlock()
+        let slot = .b.slot(16)
+        if .dice.chance(30)
+        {
+            .values.add(.b.constant(.I64, 0x1234_5678_9ABC_DEF1))
+        }
+
+        let others: [2] u32 = [.b.newBlock(), .b.newBlock()]
+        for 1 + .dice.below(4)
+        {
+            .compute()
+            let next  = .b.newBlock()
+            let away  = .dice.chance(60) ? .b.newBlock() : others[.dice.below(2)]
+            let isYes = .dice.chance(50)
+            .b.branch(.condition(), isYes ? next : away, isYes ? away : next)
+            if away != others[0] and away != others[1]
+            {
+                .b.enter(away)
+                .leave()
+            }
+
+            .b.enter(next)
+        }
+
+        for i in 3
+        {
+            // The rest: it calls, it has a variable in memory, and it goes to a common end.
+            let memory = .b.emit(.SlotAddress, .I64, .I64, slot, NoValue)
+            .b.store(.I64, memory, .wide(.pick()))
+            for 1 + .dice.below(3)
+            {
+                .compute()
+                .values.add(.b.call(.Call, .I64, 0, [.wide(.pick()), .wide(.pick())]))
+            }
+
+            .b.copy(.result, .b.binary(.Xor, .I64, .b.load(.I64, memory), .wide(.pick())))
+            .values.resize(count)
+            .b.jump(.shared)
+            if i < 2
+            {
+                .b.enter(others[i])
+            }
+        }
+
+        .b.enter(.shared)
+        .b.ret(.I64, .result)
+
+        // Everything that runs a module gives four integers to the last function.
+        discard .b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+        var args: Array!{IrValue}
+        for type, i in types
+        {
+            let value = cast(u32, i) & 3
+            switch type
+            {
+            case .I64: args.add(i < 4 ? value : .b.binary(.Add, .I64, value, .b.constant(.I64, i)))
+            case .F64: args.add(.b.emit(.IntToFloatS, .F64, .F64, .b.binary(.And, .I64, value, .b.constant(.I64, 0xFFFF))))
+            default:   args.add(.b.emit(.Truncate, type, type, value))
+            }
+        }
+
+        .b.ret(.I64, .b.call(.Call, .I64, 1, args.toSlice()))
+    }
+
+    mtd pick()->u32 => .dice.pick(.values.toSlice())
+
+    // Returns `value` as an integer of 64 bits.
+    mtd wide(value: u32)->u32
+    {
+        let type = .b.current().values[value]
+        switch type
+        {
+        case .I64: return value
+        case .F64: return .b.emit(.BitCast, .I64, .I64, value)
+        default:   return .b.emit(.ExtendU, .I64, .I64, value)
+        }
+    }
+
+    mtd compute()
+    {
+        for .dice.below(2)
+        {
+            .values.add(.b.binary(.dice.pick([IrOp.Add, .Xor, .Mul]), .I64, .wide(.pick()), .wide(.pick())))
+        }
+    }
+
+    mtd condition()->u32
+    {
+        let left = .wide(.pick())
+        return .dice.chance(50) ? .b.compare(.Eq, .I64, .b.binary(.And, .I64, left, .b.constant(.I64, 1)), .b.constant(.I64, 0))
+               : .b.compare(.LtU, .I64, left, .wide(.pick()))
+    }
+
+    // Returns at once, or through the common end.
+    mtd leave()
+    {
+        let value = .wide(.pick())
+        if .dice.chance(50)
+        {
+            .b.ret(.I64, value)
+            return
+        }
+
+        .b.copy(.result, value)
+        .b.jump(.shared)
+    }
+}
+
+// Cutting functions in two keeps their results, for both numbers of registers.
+#test
+{
+    for isWindows in [false, true]
+    {
+        let seeds = seedCount(300)
+        var cut   = 0_u32
+        for seed in seeds
+        {
+            var writer: EarlyWriter
+            writer.write(seed)
+            let source = ref writer.b.module
+            let state  = verifyModule(source)
+            Swag.require(state.isValid(), state.message.toString())
+
+            // The main function stays the last one.
+            var module = deref source
+            var main   = module.functions.popBack()
+            if seed & 1
+            {
+                optimizeModule(ref module, .Full)
+            }
+
+            let count = module.functions.count
+            splitEntries(ref module, isWindows)
+            cut += cast(u32, module.functions.count - count)
+            module.functions.add(#move main)
+            let after = verifyModule(ref module)
+            Swag.require(after.isValid(), after.message.toString())
+            Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        }
+
+        Swag.require(cut > seeds / 3, Format.toString("% of %", cut, seeds).toString())
+    }
+}
+
+// A function that only gives the result of another one jumps there, and needs no frame.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("double", .I64, [.I64, .I64])
+    b.ret(.I64, b.binary(.Add, .I64, b.binary(.Mul, .I64, 0, b.constant(.I64, 5)), 1))
+    b.module.functions[0].isKept = true
+
+    // The result goes through a common end, under another name.
+    discard b.begin("last", .I64, [.I64, .I64, .I64, .I64])
+    let other = b.newBlock()
+    let next  = b.newBlock()
+    let end   = b.newBlock()
+    let value = b.value(.I64)
+    b.branch(b.compare(.LtU, .I64, 0, 1), next, other)
+    b.enter(next)
+    b.copy(value, b.call(.Call, .I64, 0, [1, 0]))
+    b.jump(end)
+    b.enter(other)
+    b.copy(value, b.call(.Call, .I64, 0, [2, 3]))
+    b.jump(end)
+    b.enter(end)
+    b.ret(.I64, value)
+    Swag.require(verifyModule(ref b.module).isValid())
+    Swag.require(checkModule(ref b.module))
+
+    var emitter = X64.Emitter{module: ref b.module, abi: X64.abiOf(.SystemV), isNative: true}
+    emitter.begin()
+    emitter.emit(1)
+    Swag.require(emitter.map.frames.count == 0, Format.toString("% rows", emitter.map.frames.count).toString())
+}
+
+// The function that comes next must not lose a variable of the one before, nor its arguments on the stack.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("read", .I64, [.I64, .I64])
+    b.ret(.I64, b.binary(.Add, .I64, b.load(.I64, 0), 1))
+    b.module.functions[0].isKept = true
+
+    let many: [8] IrType = [.I64, .I64, .I64, .I64, .I64, .I64, .I64, .I64]
+    discard b.begin("sum", .I64, many)
+    var sum = 0_u32
+    for i in 1_u32 until 8
+    {
+        sum = b.binary(.Add, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 3)), i)
+    }
+
+    b.ret(.I64, sum)
+    b.module.functions[1].isKept = true
+
+    discard b.begin("variable", .I64, [.I64, .I64])
+    let memory = b.emit(.SlotAddress, .I64, .I64, b.slot(64), NoValue)
+    b.store(.I64, memory, 0)
+    b.ret(.I64, b.call(.Call, .I64, 0, [memory, 1]))
+    b.module.functions[2].isKept = true
+
+    discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+    b.ret(.I64, b.call(.Call, .I64, 1, [0, 1, 2, 3, b.call(.Call, .I64, 2, [0, 3]), 3, 2, 1]))
+    Swag.require(verifyModule(ref b.module).isValid())
+    Swag.require(checkModule(ref b.module))
+}

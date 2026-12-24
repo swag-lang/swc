@@ -21,12 +21,19 @@ struct CallMove
     isLoad:  bool    // Something reads the register before another call destroys it
 }
 
+// Cost of saving a value around a call: a write, a read, and a bit more. A copy that costs nothing in the end counts as two
+// accesses to the value, and many instructions read memory for little.
+private const CallCost = 2.5_f32
+
 // Registers for the values that live across few calls.
 //
 // Few registers survive a call, and no vector register does for the programs of Linux. A value that finds
 // none of them would stay in memory for its whole life, even when the calls are on a path that is taken
 // rarely. Another register is better when the value is used much more often than these calls are made:
 // it is then written to the stack before each call and read back after it.
+//
+// The registers that survive a call are not free either: a function that uses one saves it at its start and reads it
+// back at its end. When its values can all live elsewhere for less than that, it is given back.
 impl Allocator
 {
     // Gives such a register to the spilled values that deserve it.
@@ -36,9 +43,15 @@ impl Allocator
 
         .saved.clear()
         .moves.clear()
-        if .spilled.isEmpty() or .clobbers.isEmpty()
+        if .clobbers.isEmpty()
         {
             return
+        }
+
+        if .spilled.isEmpty()
+        {
+            .restoreHeads()
+            .retries.clear()
         }
 
         // They are in the order of their weights since the registers were given again.
@@ -50,6 +63,11 @@ impl Allocator
             {
                 break
             }
+        }
+
+        for reg in abi.intOrder where .used & abi.calleeSaved & (1_u32 << reg)
+        {
+            .giveBack(body, abi, reg)
         }
 
         if .moves.isEmpty()
@@ -69,10 +87,6 @@ impl Allocator
 
     private mtd trySaving(body: *Body, abi: *const Abi, value: u32, steps: *u32)
     {
-        // A call costs a write and a read, and a bit more: a copy that costs nothing in the end counts as two
-        // accesses to the value, and many instructions read memory for little.
-        const CallCost = 2.5_f32
-
         // What a single instruction computes again needs no copy.
         let interval = ref .intervals[value]
         let def      = body.onlyDef(value)
@@ -82,9 +96,80 @@ impl Allocator
             return
         }
 
+        var cost = 0_f32
+        discard .saveIn(body, abi, value, abi.reserved, interval.cost, ref cost, steps)
+    }
+
+    // Moves the values of `reg`, which survives the calls, to other registers when they cost less than saving it.
+    private mtd giveBack(body: *Body, abi: *const Abi, reg: Reg)
+    {
+        const SaveCost  = 2_f32     // A write at the start of the function, a read at its end
+        const MaxValues = 8
+        const MaxMoves  = 8
+
+        var values: [MaxValues] u32
+        var count = 0_u32
+        var next  = .heads[reg]
+        while next != NoValue
+        {
+            if count == MaxValues
+            {
+                return
+            }
+
+            values[count] = next
+            count         += 1
+            next          = .intervals[next].active
+        }
+
+        let firstMove  = .moves.count
+        let firstSaved = .saved.count
+        var cost       = 0_f32
+        var steps      = 0_u32
+        for i in count
+        {
+            let value = values[i]
+            if .saveIn(body, abi, value, abi.reserved | abi.calleeSaved, SaveCost, ref cost, ref steps) and
+               .moves.count - firstMove <= MaxMoves
+            {
+                continue
+            }
+
+            // Every value goes back, the last one first.
+            var k = i + 1
+            while k
+            {
+                k -= 1
+                let place = .places[values[k]]
+                if place != reg
+                {
+                    .heads[place]              = .intervals[values[k]].active
+                    .places[values[k]]          = reg
+                    .intervals[values[k]].saved = NoValue
+                }
+            }
+
+            for other, at in values where at < count
+            {
+                .intervals[other].active = at + 1 < count ? values[at + 1] : NoValue
+            }
+
+            .moves.resize(firstMove)
+            .saved.resize(firstSaved)
+            return
+        }
+
+        .heads[reg] = NoValue
+        .used       &= ~(1_u32 << reg)
+    }
+
+    // Gives `value` a register that is not in `avoided`, and saves it around the calls that destroy it. Returns false when `cost`,
+    // to which that adds what it costs, goes past `limit`, or when there is no such register.
+    private mtd saveIn(body: *Body, abi: *const Abi, value, avoided: u32, limit: f32, cost: *f32, steps: *u32)->bool
+    {
+        let interval  = ref .intervals[value]
         let firstMove = cast(u32, .moves.count)
-        var calls     = 0_f32
-        var forbidden = abi.reserved
+        var forbidden = avoided
         var index     = interval.range
         while index != NoValue
         {
@@ -103,11 +188,11 @@ impl Allocator
                     continue
                 }
 
-                calls += clobber.cost
-                if calls * CallCost > interval.cost
+                deref cost += clobber.cost * CallCost
+                if deref cost > limit
                 {
                     .moves.resize(firstMove)
-                    return
+                    return false
                 }
 
                 .moves.add(CallMove{at: clobber.at / 4, isStore: true, isLoad: true})
@@ -115,14 +200,19 @@ impl Allocator
         }
 
         let type = .sharedType(body, value)
-        let reg  = .moves.count == firstMove ? NoReg : .registerFor(type, interval, forbidden, abi)
+        let reg  = .registerFor(type, interval, forbidden, abi)
         if reg == NoReg
         {
             .moves.resize(firstMove)
-            return
+            return false
         }
 
         .assign(value, reg)
+        if .moves.count == firstMove
+        {
+            return true
+        }
+
         .trimMoves(body, value, firstMove)
         interval.saved = cast(u32, .saved.count)
         for i in firstMove until cast(u32, .moves.count)
@@ -131,6 +221,7 @@ impl Allocator
         }
 
         .saved.add(CallSaved{type: type, reg: reg})
+        return true
     }
 
     // Returns a type that holds all the values that share the place of `owner`.
@@ -175,22 +266,32 @@ impl Allocator
 
     private mtd const registerFor(type: IrType, interval: *const Interval, forbidden: u32, abi: *const Abi)->Reg
     {
-        let order: [..] const Reg = isInXmm(type) ? abi.floatOrder : abi.intOrder
-        for reg in order where not (forbidden & (1_u32 << reg)) and .isUsable(reg, interval, abi)
+        // A parameter had better stay where it is.
+        let hint = interval.hintReg
+        if hint != NoReg and not (forbidden & (1_u32 << hint)) and .isUsable(hint, interval, abi) and .isUnused(hint, interval)
         {
-            var other = .heads[reg]
-            while other != NoValue and not .overlaps(ref .intervals[other], interval)
-            {
-                other = .intervals[other].active
-            }
+            return hint
+        }
 
-            if other == NoValue
-            {
-                return reg
-            }
+        let order: [..] const Reg = isInXmm(type) ? abi.floatOrder : abi.intOrder
+        for reg in order where not (forbidden & (1_u32 << reg)) and .isUsable(reg, interval, abi) and .isUnused(reg, interval)
+        {
+            return reg
         }
 
         return NoReg
+    }
+
+    // Returns whether no value of `reg` is alive together with `interval`, whose ranges are all there.
+    private mtd const isUnused(reg: Reg, interval: *const Interval)->bool
+    {
+        var other = .heads[reg]
+        while other != NoValue and not .overlaps(ref .intervals[other], interval)
+        {
+            other = .intervals[other].active
+        }
+
+        return other == NoValue
     }
 
     // Drops what the calls of a same block need not do when they follow each other.

@@ -124,7 +124,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   before the rename, which needs every session to pause.
 - Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.028, 036, 038, 039 and 040, then these tools.
+- Next: settle std.compiler.036, 038, 039 and 040, then these tools.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
   workspace.
 - Related: std.compiler.035, std.compiler.042

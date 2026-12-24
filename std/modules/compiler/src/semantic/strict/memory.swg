@@ -220,6 +220,9 @@ struct MemoryChecker
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these
+    reached:     Array!{u32}            // Regions that a search from a place found
+    reachedSeen: RegionVisits           // These
+    endedSeen:   RegionVisits           // Regions that the event under judgment ends
     outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
     looseTypes:  MarkTable       // Types with a region that can be any part of something
     wordTargets: MarkTable       // By region and offset: an address at this offset shows it

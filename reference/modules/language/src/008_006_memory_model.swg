@@ -38,6 +38,7 @@ One access happens before another in these cases, and through any chain of them:
 - entering a 'parallel for' happens before each partition starts, and the end of each
   partition happens before the statement after the loop;
 - the end of one task of a 'Swag.Executor' happens before the next one starts;
+- giving the value of a 'Swag.Promise' happens before the 'wait' that receives it returns;
 - an atomic write happens before an atomic read that returns the value it wrote, with the
   orders described below.
 
@@ -59,6 +60,16 @@ the code after a join reads what the partitions wrote.
     {
         Swag.require(squares[index] == index * index)
     }
+}
+
+// A promise carries one value from a task to the code that waits for it.
+#test
+{
+    let (giver, receiver) = Swag.promise!{u32}()
+    var group: Swag.TaskGroup
+    group.spawn(func|#move giver|() { giver.give(42); })
+    Swag.require((expect receiver.wait()) == 42)
+    expect group.join()
 }
 
 /**

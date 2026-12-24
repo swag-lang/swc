@@ -99,6 +99,7 @@ struct ThreadEffects
         readCode: maybe *const IrFunction
         ownedBy:  maybe *const TaskChecker     // Tells the variables that no task has, while a function is read again
         globals:  Array!{ThreadGlobal}         // Variables of the program, in the order of their places
+        promises: bool     // The program has a promise
     }
 }
 
@@ -165,6 +166,11 @@ impl ThreadEffects
         }
 
         .globals.sort(func(a, b) => a.offset <=> b.offset)
+
+        for ref layout in program.types.structs
+        {
+            .promises = .promises or isGiver(program, layout.type)
+        }
 
         .closures.readParams(program, signatures, me)
 
@@ -398,6 +404,9 @@ impl ThreadEffects
 
         return layout.fieldCount != 0
     }
+
+    // Returns whether the program can owe a promise.
+    mtd const hasPromises()->bool => .promises
 
     // Returns whether an object leads to the one that owns it, with a field marked by `Swag.Up`.
     mtd const hasOwner(program: *const Program, type: TypeId)->bool
@@ -1291,6 +1300,7 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Condition", "waitFor",             .WaitLimited},
     {"Semaphore", "acquire",             .Wait},
     {"Barrier",   "arrive",              .Meet},
+    {"Promised",  "wait",                .Meet},
     {"TaskGroup", "spawn",               .Start},
     {"TaskGroup", "join",                .Join},
     {"TaskGroup", "wait",                .Join},

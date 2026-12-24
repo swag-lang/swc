@@ -163,6 +163,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   a clause. The cases are in `threads.callback.swg`.
 - Next: refused until it is worth the work: a closure that captures the closure of a parameter by `ref` can take any lock, a parameter `func||`
   put in a field of a local structure needs `keeps`, and a plain `func` never has the executor of its caller.
+- Evidence: `Swag.promise!{T}()` is in the runtime, and `threads.promise.swg` has the cases. The checker follows each end that gives, from
+  where it is made or received to where it is given, dropped or handed over. A wait while one is left is refused, whatever the wait is.
+- Limit: a promise has no level. So who owes one cannot wait for another one, even when both are in a fixed order. Proposal: keep it until
+  a program needs it, since a level needs a place to be written, on the type or on the variable.
+- Limit: a promise of a type that has views is refused, `string` included: `give` would need to say what the other end shows.
+- For design.safety.004: the closure of a task cannot move what it captured with `#move` in a variable of its own (`strict_err_moved_value`),
+  as in `memory.move_capture.swg`. It has to use the promise where it is.
 - Evidence: `Swag.partsOf(values, size)` and `Swag.Partition` are in the runtime, and `threads.partition_order.swg` has their cases. A
   method that gives a part of what a closure captured by value was no access of the turn: it is one now.
 - Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the

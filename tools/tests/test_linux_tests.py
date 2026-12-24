@@ -25,7 +25,7 @@ class LinuxCampaignTests(unittest.TestCase):
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
         (self.root / 'logs').mkdir()
-        for workspace, modules in {'unittests/workspace': ('sandbox_consumer', 'runtime_context_dynamic_consumer', 'runtime_context_dynamic_dll'),
+        for workspace, modules in {'tests/workspace': ('sandbox_consumer', 'runtime_context_dynamic_consumer', 'runtime_context_dynamic_dll'),
                                    'std': ('core',), 'apps': ('swagcapture',), 'examples': ('gui1',), 'reference': ('language',)}.items():
             for module in modules:
                 path = self.root / workspace / 'modules' / module

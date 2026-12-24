@@ -16,7 +16,7 @@ and its neighbours together: horizontal density, vertical sprawl, and jumps to h
 attention. When those goals conflict, preserve the visible reasoning and the operation's contract.
 
 Use every Swag programming task as a probe of the whole platform. When clean Swag code is blocked
-or made needlessly awkward, investigate whether `bin/std`, the compiler, an optimization, or the
+or made needlessly awkward, investigate whether `std`, the compiler, an optimization, or the
 language design should change. Fix the underlying issue when it belongs in the current task;
 otherwise capture the lead with evidence and a next step in the matching
 [backlog domain](../../../backlog/README.md), following `modify-swag-codebase`. Do not
@@ -29,7 +29,7 @@ silently teach a workaround as the idiom.
 3. Distinguish deliberate compiler-test syntax from incidental support code. Preserve the exact
    construct when it is the behavior under test; modernize its surrounding harness.
 4. Apply [validate-swag-changes](../validate-swag-changes/SKILL.md) for repository validation and `design-swag-bin-modules` plus
-   `write-swag-public-api-docs` when a public declaration under `bin/` changes.
+   `write-swag-public-api-docs` when a public declaration in the Swag workspaces changes.
 
 ## Review Diagnostics Before Repairing Rejected Code
 

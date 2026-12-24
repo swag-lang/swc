@@ -11,5 +11,5 @@
 # endings are a property of the working tree, so the built-in style preserves
 # them; this tree is checked out with CRLF (`.gitattributes`), and pinning the
 # value at the root repairs the files that an editor or a bulk tool silently
-# rewrote to LF - under `bin/` and under `tools/` alike.
+# rewrote to LF - in the Swag workspaces and under `tools/` alike.
 end-of-line-style = crlf

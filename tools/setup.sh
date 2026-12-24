@@ -27,7 +27,7 @@ while (($#)); do
 done
 
 checkout=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-library=$checkout/bin
+library=$checkout
 shell_name=${SHELL:-}
 shell_name=${shell_name##*/}
 if [[ -z $profile ]]; then

@@ -1,7 +1,7 @@
 # Swag Capture Backlog
 
 This file records the product outcomes and investigations for Swag Capture, including its
-use of shared `bin/std` facilities.
+use of shared `std` facilities.
 
 Evidence, investigations, and intended outcomes owned by the application stay together here.
 Operating-system work belongs in [platform.portability.md](platform.portability.md); compiler issues belong in [std.compiler.md](std.compiler.md); language changes belong in

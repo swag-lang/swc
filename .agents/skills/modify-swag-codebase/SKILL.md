@@ -39,7 +39,7 @@ The repository root `AGENTS.md` requires this check for every repository session
 the exact safe procedure whenever it is loaded for a code, review, or validation task.
 
 The repository is written in English. Every comment, identifier, message, and
-documentation line — in the compiler sources, in `bin/`, and in every other file —
+documentation line — in the compiler sources, in the Swag workspaces, and in every other file —
 is English; never leave French (or any other language) in the tree, whatever the
 language of the conversation.
 
@@ -49,12 +49,12 @@ Put temporary reproducers, probe scripts, logs, response files, API snapshots, b
 copies, and experimental build outputs in a session-specific directory outside every checkout,
 for example under the operating system's temporary directory. Resolve that directory to an
 absolute path before writing files. An ignored directory inside the repository is not a scratch
-directory: do not use the repository root, `bin/`, `bin/.tmp/`, or a nested checkout-shaped tree
+directory: do not use the repository root, a Swag workspace, its `.tmp/`, or a nested checkout-shaped tree
 for agent working files, and do not add ignore rules to hide them.
 
 Keep the project's normal build outputs in their established locations. For a preserved or
 instrumented compiler, place its copy outside the checkout and configure its resource paths
-explicitly; `swc` finds `bin/` from its own directory or from the current one.
+explicitly; `swc` finds the checkout from its own directory or from the current one.
 To build another version of `swc`, give `swc build` an `--out-dir` outside the checkout.
 Run temporary reproducers from the external scratch directory, with absolute compiler and source
 paths, and set output/cache directories where supported so default paths cannot create artifacts
@@ -79,7 +79,7 @@ its branch. Do not leave a worktree or a branch behind when the work it holds is
 
 ## Keep The Compiler Version Stable During Ordinary Changes
 
-[version.swg](../../../bin/std/modules/compiler/src/version.swg) holds the version that a program can read.
+[version.swg](../../../std/modules/compiler/src/version.swg) holds the version that a program can read.
 Keep its build number during ordinary source changes, including optimization iterations: only
 `python tools/tool.py swc published` increments it, once a release is public.
 
@@ -100,12 +100,12 @@ Keep native constants and ABI types with those bindings too.
 
 The runtime bootstrap cannot depend on the standard library, and language/compiler tests or
 reference pages demonstrating foreign imports test that syntax itself; those are deliberate
-boundaries, not precedents for applications. Review `bin/PORTABILITY.md` when changing a binding or native backend.
+boundaries, not precedents for applications. Review `docs/portability.md` when changing a binding or native backend.
 
 ## Improve The Platform Along The Way
 
 Treat every repository task, especially every Swag programming task, as an opportunity to
-improve, debug, or optimize `bin/std`, the compiler, and the language itself. Do not normalize an
+improve, debug, or optimize `std`, the compiler, and the language itself. Do not normalize an
 awkward library API, a compiler defect, a missed optimization, or a suspicious language rule as a
 local workaround merely because the original request exposed it indirectly.
 
@@ -200,14 +200,14 @@ Two test surfaces exist, and they are not interchangeable:
 
 | Surface | Location | What belongs there |
 | --- | --- | --- |
-| Language suites | `bin/unittests/<suite>/` | The language and the compiler, reduced to a standalone source |
-| Module tests | `<module>/tests/` | The behavior a `bin/` module or application publishes, and the internals of the compiler module |
+| Language suites | `tests/<suite>/` | The language and the compiler, reduced to a standalone source |
+| Module tests | `<module>/tests/` | The behavior a module of a Swag workspace or application publishes, and the internals of the compiler module |
 
 `unittests` names the language suites and nothing else. A module never has one: its tests live in
-`tests/`, beside `src/`, whether the module sits under `bin/std/modules` or under `bin/apps`.
+`tests/`, beside `src/`, whether the module sits under `std/modules` or under `apps`.
 
-- Add relevant tests for every new Swag language feature under the appropriate `bin/unittests` folder.
-- Put the tests of the internals of the compiler in `bin/std/modules/compiler/tests`.
+- Add relevant tests for every new Swag language feature under the appropriate `tests` folder.
+- Put the tests of the internals of the compiler in `std/modules/compiler/tests`.
 - Keep each individual test below 40 seconds of runtime, excluding compilation time.
 - Judge a test by assertions on its result. Measure execution time outside the test runner's cases.
   Use timestamps or a controlled clock as inputs when testing time-dependent behavior. Let the
@@ -216,7 +216,7 @@ Two test surfaces exist, and they are not interchangeable:
 
 ### Lay Out A Module's Tests The Same Way Every Time
 
-Every module under `bin/` — standard library and application alike — uses one
+Every module in the Swag workspaces — standard library and application alike — uses one
 layout. A new module copies it without deciding anything:
 
 ```
@@ -315,8 +315,8 @@ layout. A new module copies it without deciding anything:
 
 ## Close Every Downstream Regression With A Suite Test
 
-`bin/unittests` is the net. A compiler defect that a script, an example, an application or a
-`bin/std` module exposed is a defect the suites should have caught first, and the fix is not
+`tests` is the net. A compiler defect that a script, an example, an application or a
+`std` module exposed is a defect the suites should have caught first, and the fix is not
 finished until they would.
 
 - Add the test to the suite that could have seen it: `lexer`, `parser` and `sema` for a
@@ -324,7 +324,7 @@ finished until they would.
   emitted code, `workspace` for anything crossing a module boundary.
 - Watch it fail without the fix before keeping it. A test that passes either way records nothing.
 - Reduce it to the language construct. A suite source is standalone: a case that still needs
-  `gui` to reproduce is a `bin/std` test, not a suite test.
+  `gui` to reproduce is a `std` test, not a suite test.
 - Record an entry in [std.compiler.md](../../../backlog/std.compiler.md) when the case genuinely does not reduce, saying why. That is the only accepted outcome other than a
   new test.
 
@@ -388,14 +388,14 @@ Remove temporary files and folders created during investigation or validation.
 
 At the end of every work session, explicitly inspect test source trees for ignored build
 artifacts, because `git status` does not report them. Remove test-created folders that landed
-outside the intended output or temporary roots. Both `bin/unittests/.output` and
-`bin/unittests/workspace/.output` are canonical output roots owned by the test tooling; keep them.
+outside the intended output or temporary roots. Both `tests/.output` and
+`tests/workspace/.output` are canonical output roots owned by the test tooling; keep them.
 Only investigate other nested `.output` folders under test fixtures or source directories, and
 confirm that each candidate is misplaced generated output rather than an intentional fixture
 before deleting it.
 
 ```powershell
-Get-ChildItem bin/unittests -Directory -Recurse -Force -Filter .output
+Get-ChildItem tests -Directory -Recurse -Force -Filter .output
 ```
 
 Before returning control, prune noise from the working tree so the modified-file list only

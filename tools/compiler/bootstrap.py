@@ -33,12 +33,13 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCES = ROOT / 'tools/compiler/swc'
 PIN = ROOT / 'tools/compiler/swc-base.json'
-VERSION = ROOT / 'bin/std/modules/compiler/src/version.swg'
+VERSION = ROOT / 'std/modules/compiler/src/version.swg'
 BUILD_NUMBER = re.compile(r'(?<=const CompilerBuildNum = )\d+')
 # What makes the compiler: a change there that has no commit is said in its version.
-COMPILER_SOURCES = ('tools/compiler/swc', 'bin/runtime', 'bin/std/modules/core', 'bin/std/modules/compiler')
+COMPILER_SOURCES = ('tools/compiler/swc', 'runtime', 'std/modules/core', 'std/modules/compiler')
 # swc finds the runtime and `std` from the directories above its own.
 OUTPUT = SOURCES / '.output'
+LIBRARY_FOLDERS = ('runtime', 'std', 'examples', 'reference')
 SYSTEMS = ('windows', 'linux')
 APPLICATIONS = ('swagcapture', 'swagscope', 'swagvault')
 ARCHIVE_WORKERS = 6
@@ -204,7 +205,7 @@ def check_started_by_name(compiler):
 def check(compiler):
     """Run the tests of the compiler module with `compiler`."""
     check_started_by_name(compiler)
-    command = [str(compiler), 'test', '--workspace', str(ROOT / 'bin/std'), '--workspace-module', 'compiler',
+    command = [str(compiler), 'test', '--workspace', str(ROOT / 'std'), '--workspace-module', 'compiler',
                '-bc', 'release', '--num-cores', '0']
     if subprocess.run(command, cwd=ROOT, check=False).returncode:
         raise ValueError('the tests of the compiler module do not pass')
@@ -233,10 +234,11 @@ def version_in(source=VERSION):
 
 
 def library_files():
-    """Return the whole `bin/` of the repository, which a user of the compiler needs beside it."""
-    listed = subprocess.run(['git', 'ls-files', '-z', 'bin'], cwd=ROOT,
+    """Return what a user of the compiler needs beside it: the runtime, the standard library without its tests, the
+    examples and the reference."""
+    listed = subprocess.run(['git', 'ls-files', '-z', *LIBRARY_FOLDERS, ':(exclude)std/modules/*/tests/*'], cwd=ROOT,
                             stdout=subprocess.PIPE, check=True).stdout.decode('utf-8').split('\0')
-    return [(ROOT / name, name[len('bin/'):]) for name in listed if name]
+    return [(ROOT / name, name) for name in listed if name]
 
 
 def program_files(directory):
@@ -256,7 +258,7 @@ def guide(name, version, directory):
 
 def write_archive(target, name, files, programs):
     """Write `files` under the folder `name`, as a zip for Windows and as a tar for Linux."""
-    files = [*files, (ROOT / 'LICENCE', 'LICENCE'), (ROOT / 'bin/THIRDPARTY.md', 'THIRDPARTY.md')]
+    files = [*files, (ROOT / 'LICENCE', 'LICENCE'), (ROOT / 'THIRDPARTY.md', 'THIRDPARTY.md')]
     chosen = {place: source for source, place in reversed(files)}
     if target.suffix == '.zip':
         with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
@@ -295,14 +297,14 @@ def package_programs(compiler, output, version, system_builds):
         jobs.append((target, name, files, {'swc'}))
     for configuration in ('release', 'devmode'):
         # An application evaluates code of its system while it compiles, so each system builds its own.
-        subprocess.run([str(compiler), 'build', '--workspace', str(ROOT / 'bin/apps'), '-bc', configuration], cwd=ROOT,
+        subprocess.run([str(compiler), 'build', '--workspace', str(ROOT / 'apps'), '-bc', configuration], cwd=ROOT,
                        stdout=subprocess.DEVNULL, check=True)
         for app in APPLICATIONS:
-            built = ROOT / 'bin/apps/.output' / app / 'executable' / configuration / 'x86_64'
+            built = ROOT / 'apps/.output' / app / 'executable' / configuration / 'x86_64'
             if app == 'swagvault' and host() == 'windows':
                 sys.path.insert(0, str(ROOT / 'tools'))
                 from tool import package_vault
-                package_vault(ROOT / 'bin', app, ['-bc', configuration])
+                package_vault(ROOT, app, ['-bc', configuration])
             files = [entry for entry in program_files(built) if host() == 'windows' or not entry[1].endswith(FOREIGN)]
             files.append((guide(app, version, texts), 'README.md'))
             jobs.append(archive_jobs(directory, version, host(), configuration, app, files))

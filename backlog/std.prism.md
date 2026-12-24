@@ -40,7 +40,7 @@ follows these rules even while the engine is small:
 - Prism uses the parallelism of the language and its runtime (`parallel for`, `Swag.Task`,
   `Swag.TaskGroup`, `Swag.Executor`) through the task graph of `std/core`, and never builds a
   scheduler, thread pool or job system of its own. When the runtime falls short, the fix goes into
-  `bin/runtime` under [language.parallelism.md](language.parallelism.md), so every Swag program
+  `runtime` under [language.parallelism.md](language.parallelism.md), so every Swag program
   gains it.
 - A frame is a dependency graph of short jobs scheduled by `Core.Threading.TaskGraph`
   (std.core.064), and the render graph of passes is part of that same graph, not a
@@ -118,7 +118,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 ### std.prism.008 — Prove the deterministic CPU render on Windows
 
 - Evidence: `Prism.CpuDevice` renders through `Prism.SoftGpu` and the CPU goldens under
-  `bin/std/modules/prism/tests/goldens` pass in Release on Linux. No Windows run exists, and the
+  `std/modules/prism/tests/goldens` pass in Release on Linux. No Windows run exists, and the
   recorded images and hashes come from Linux only.
 - Next: run `python tools/tool.py coverage --configuration release --suite goldens --workspace std --module prism`
   and the `softgpu` determinism tests on Windows (std.softgpu.001), and record every pixel that
@@ -731,9 +731,9 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Decision: every device of a process resolves its tables through `Vulkan.Loader.process`, the one
   loader of the process.
 - Next: package the baked set with Swag Scope. It needs, first, a name that fits the publication
-  rule of `AGENTS.md` (shipped executables directly in `bin/`, app sidecars prefixed with the
+  rule of `AGENTS.md` (shipped executables directly in one folder, app sidecars prefixed with the
   stem): the device looks for `prism-shaders` beside the executable, which every Prism
-  application in `bin/` would share, so either the set is one shared Prism sidecar or Swag Scope
+  application of that folder would share, so either the set is one shared Prism sidecar or Swag Scope
   names `swagscope-prism-shaders` through `VulkanDeviceOptions.bakedShaders`. Second, coverage:
   the cook key holds the device features of the prelude (storage textures, ray queries), so a
   set baked on one device misses the stages of a device with other features; the bake must run

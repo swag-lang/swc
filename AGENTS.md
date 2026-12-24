@@ -28,10 +28,11 @@ update cannot be done safely, preserve all changes and ask the user before repos
 
 ## Start Here
 
-The compiler is `swc`, written in Swag. Its module is [bin/std/modules/compiler](bin/std/modules/compiler), which holds
+The compiler is `swc`, written in Swag. Its module is [std/modules/compiler](std/modules/compiler), which holds
 everything that concerns the language, and its program is [tools/compiler/swc](tools/compiler/swc);
-[its design](docs/design/compiler/README.md) describes both. The consumer workspaces live in [bin/](bin):
-runtime, standard modules, examples, applications, and language-reference tests. Benchmarks and
+[its design](docs/design/compiler/README.md) describes both. The consumer workspaces are at the root:
+[runtime/](runtime), [std/](std), [examples/](examples), [apps/](apps) and [reference/](reference); the tests of the
+language are in [tests/](tests). Benchmarks and
 their measurement reports live in [bench/](bench/README.md), repository tooling in
 [tools/](tools/README.md), and design specifications in [docs/](docs/design/README.md).
 
@@ -44,8 +45,8 @@ only in the generated documentation.
 Use [tools/README.md](tools/README.md) for the authoritative tool syntax and focused commands.
 Build/test guidance is in the two skills named below;
 prefer a focused command for the changed behavior over a repository-wide test pass.
-For routine validation under `bin/`, use `swc` with `-bc release`, through `tools/tool.py`. For `bin/std` and
-`bin/apps` coverage, use
+For routine validation in the Swag workspaces, use `swc` with `-bc release`, through `tools/tool.py`. For `std` and
+`apps` coverage, use
 `python tools/tool.py coverage --configuration release` (`functional` by default), narrowed with
 `--workspace` and `--module` as needed. See [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset)
 for the repository health campaign, which uses the Release compiler and validates the
@@ -67,10 +68,10 @@ same composition in both themes; test palette roles and contrast with assertions
 Choose the theme arbitrarily once when writing each golden test and keep that choice fixed.
 Cover the other theme in different tests, never in a palette loop within the same golden test.
 Use `python tools/tool.py` or a compiler from the intended checkout when multiple worktrees may be
-present. Treat [bin/help/](bin/help/) as generated output: edit its source under `bin/reference` or the
+present. Treat [site/](site/) as generated output: edit its source under `reference` or the
 relevant module, then regenerate it through `python tools/tool.py docs`.
 
-Keep the build number of [version.swg](bin/std/modules/compiler/src/version.swg) during ordinary
+Keep the build number of [version.swg](std/modules/compiler/src/version.swg) during ordinary
 compiler changes: only `python tools/tool.py swc published` increments it, once a release is public. The kept code of the
 scripts can be cleared with `swc clean --cache` before validating a changed compiler.
 
@@ -88,7 +89,7 @@ Before adding or changing any Swag source (`.swg` or `.swgs`), including tests,
 examples, scripts, and documentation code samples, also read and follow
 [write-idiomatic-swag-code](.agents/skills/write-idiomatic-swag-code/SKILL.md).
 
-When adding, changing, reviewing, or normalizing a public module API under `bin/`, also read
+When adding, changing, reviewing, or normalizing a public module API in the Swag workspaces, also read
 and follow [design-swag-bin-modules](.agents/skills/design-swag-bin-modules/SKILL.md): module
 boundaries, naming, ownership, failure behavior, operation families, and compatibility must be
 reviewed as one contract.
@@ -101,14 +102,14 @@ When the change adds, removes, or renames language surface syntax (a keyword, `#
 [reflect-swag-syntax-changes](.agents/skills/reflect-swag-syntax-changes/SKILL.md): the
 language reference must be updated to match.
 
-When the change adds or updates public declarations or documentation comments under `bin/`,
+When the change adds or updates public declarations or documentation comments in the Swag workspaces,
 also read and follow
 [write-swag-public-api-docs](.agents/skills/write-swag-public-api-docs/SKILL.md).
 
 When the change touches a brand asset, a stylesheet, a page layout, an icon, a color, or
 the editor theme, also read and follow
 [design-swag-identity](.agents/skills/design-swag-identity/SKILL.md): the mark, the
-palette, and the 45 degree cut are one system. Every GUI surface under `bin/` follows the Silence
+palette, and the 45 degree cut are one system. Every GUI surface in the Swag workspaces follows the Silence
 charter in [docs/design/silence/README.md](docs/design/silence/README.md), whose six laws that skill states.
 
 When the change touches a GUI theme or a control's look — a palette token, a semantic color,
@@ -118,13 +119,13 @@ theme sheet — also read and follow
 every color derived from their tokens, and the result judged in `gui10` and against the charter
 pictures.
 
-When the change touches a modal box — a dialog under `bin/std/modules/gui/src/dialogs`, a
+When the change touches a modal box — a dialog under `std/modules/gui/src/dialogs`, a
 composite hosted in one, or an application's own modal — also read and follow
 [design-swag-dialogs](.agents/skills/design-swag-dialogs/SKILL.md): the floating sheet, its
 inset, its title, its actions, and the way a box fits itself to its content are one composition.
 
 When adding, migrating, renaming, styling, packaging, or testing an official application under
-`bin/apps`, also read and follow
+`apps`, also read and follow
 [build-swag-standard-apps](.agents/skills/build-swag-standard-apps/SKILL.md): every shipped app
 uses a two-word `Swag Name` display identity and a lowercase technical stem, a specific generated icon, the Silence window
 (nothing on screen but the work), and the application-workspace validation flow.

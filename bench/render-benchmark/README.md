@@ -190,7 +190,7 @@ WebGL capture exercises the renderer's material path. Measure frame rate on a GP
 [Vitrine](../../../filesamples/samples/scene3d/Prism/ComparisonInputs/ImportedScenes/transparency-vitrine.glb)
 assembles five public models behind overlapping clear and tinted glass, translucent film
 and a reflective metal frame. Three orbit views exercise intersections between independently
-placed props and windows. The [fixture sources and licenses](../../bin/std/modules/prism/tests/README.md#vitrine-transparency-scene)
+placed props and windows. The [fixture sources and licenses](../../std/modules/prism/tests/README.md#vitrine-transparency-scene)
 credit the original models.
 
 | Model in Vitrine | Source and reference |
@@ -239,7 +239,7 @@ Compare that patch to the nearby exposed floor using the same camera and sky. Re
 search samples the camera's depth buffer and mainly adds contact shading. The probes trace the
 scene geometry and account for the sky blocked by the tabletop, including when that floor is
 seen through a pane. The raised-table test in
-[`probeocclusion.swg`](../../bin/std/modules/prism/tests/cases/integration/probeocclusion.swg)
+[`probeocclusion.swg`](../../std/modules/prism/tests/cases/integration/probeocclusion.swg)
 checks this with a uniform sky and a tinted pane.
 Set `-gi false` when measuring the transparency passes without the probe workload and
 record that setting with the captures.

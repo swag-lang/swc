@@ -39,7 +39,7 @@ Inspect the final diff and decide, in order:
    file, module test file, application consumer, smoke, generated diff, or golden.
 
 `dm` chooses the devmode `swc`. `-bc release` chooses the configuration of the
-Swag program the compiler builds. Routine validation under `bin/` uses the release `swc`
+Swag program the compiler builds. Routine validation in the Swag workspaces uses the release `swc`
 and explicitly selects the Release program configuration. The repository health campaign also
 uses the Release compiler. It validates the Windows `release` and `devmode` program configurations
 before testing Linux in Release. See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset).
@@ -55,7 +55,7 @@ can reach it.
 
 ## Choose The Compiler Executable
 
-- Use the release `swc` by default for builds and tests under `bin/`. Select the compiled program
+- Use the release `swc` by default for builds and tests in the Swag workspaces. Select the compiled program
   configuration separately with `-bc` or `--configuration`.
 - Use the devmode `swc` (`dm`) when debugging compiler problems, including compiler
   source changes that need its assertions and safety guards. For Release-only failures, or shipped compiler
@@ -73,7 +73,7 @@ The registered presets are the contract:
 | Configuration | Relevant properties | Select it for |
 | --- | --- | --- |
 | `devmode` | backend optimization; safety and sanity guards; lighter allocator diagnostics; automatic inlining | focused diagnosis of a Release-specific failure or a check that explicitly requires the guarded preset |
-| `release` | backend optimization; no runtime safety guards; sanity guards; automatic inlining, SSE2 vectorization, aggressive FP policy | repository health campaign and routine builds and tests under `bin/` |
+| `release` | backend optimization; no runtime safety guards; sanity guards; automatic inlining, SSE2 vectorization, aggressive FP policy | repository health campaign and routine builds and tests in the Swag workspaces |
 | `release-safe` | release optimization and static sanity; runtime safety guards; no allocator diagnostics; no unsafe nonfinite FP assumptions | Optimized shipped programs that retain located runtime checks |
 
 The `test` command enables `.Assert` by default in every preset; explicit local `Swag.Safety`
@@ -103,7 +103,7 @@ Apply these reductions:
 
 ### Use The Development Coverage Modes
 
-For routine `bin/std` and `bin/apps` feedback, use the `functional` pass. It selects headless
+For routine `std` and `apps` feedback, use the `functional` pass. It selects headless
 functional tests, including `stress` cases, and excludes tests tagged `golden`. Narrow a wider
 feedback run to the owning workspace and module:
 
@@ -156,7 +156,7 @@ A runtime gain needs a controlled before/after measurement on the affected workl
   Release, run `python tools/tool.py docs -bc release`, and inspect the generated HTML diff. Run no GUI
   campaign unless another command path changed.
 - Formatter-only compiler work (`src/format` of the compiler module, the `format` command, or its private helpers): build
-  Release, run `swc format -d bin`, and inspect the source diff. That full `bin/` formatting result
+  Release, run `swc format` on `std`, `apps`, `examples`, `reference`, `runtime` and `tests`, and inspect the source diff. That full formatting result
   is the test; do not add compiler suites or format unrelated repository trees.
 - Repository prose, backlog, or skill-only work: run the relevant static validator or search and
   inspect the diff. No compiler build is evidence for prose.
@@ -190,7 +190,7 @@ Run the regression file first. Extend to its suite only when neighboring cases s
 mechanism. Extend to a linked application, reference, or workspace only when the contract crosses
 that boundary.
 
-Changes under `bin/runtime` follow behavior, not directory: allocator changes use allocator
+Changes under `runtime` follow behavior, not directory: allocator changes use allocator
 tests, panic/safety changes use safety tests, ABI/startup changes use native tests, and lifecycle
 across modules uses the workspace suite.
 
@@ -200,7 +200,7 @@ For Prism frame timing, use `prism.view.profile` to capture CPU jobs and GPU pas
 `timeline.json` in Perfetto and compare **Frames** with **Prism CPU** and **Prism GPU**.
 See the [Prism profiling guide](../../../tools/std/prism/profile.md#read-the-timeline).
 
-- Test the owning `bin/std` module. Test an importer only when changing public behavior, ABI,
+- Test the owning `std` module. Test an importer only when changing public behavior, ABI,
   exported representation, shared runtime state, or a path the owning module cannot activate.
   Do not walk every importer mechanically.
 - In an application, run the test file that owns the behavior. Add `build` for module setup,
@@ -224,7 +224,7 @@ See the [Prism profiling guide](../../../tools/std/prism/profile.md#read-the-tim
 
 ## Focus Test Files Without Dropping Implementation
 
-Use `--test-file <substring>` for `bin/std`, application, example, or reference modules. It
+Use `--test-file <substring>` for `std`, application, example, or reference modules. It
 compiles the whole owning module and executes only `#test` functions whose source path matches.
 Repeat it to select a union:
 

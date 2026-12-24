@@ -1,7 +1,7 @@
 # Pixel Image Backlog
 
 This backlog covers image decoding, encoding, metadata, multi-image containers, and SVG input
-owned by `bin/std/modules/pixel`. Module-wide rendering, effects, image transformations, surface,
+owned by `std/modules/pixel`. Module-wide rendering, effects, image transformations, surface,
 texture-sampling, vector-output, and geometry work lives in [std.pixel.md](std.pixel.md).
 Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.

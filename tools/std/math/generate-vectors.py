@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate the reference values that test the runtime math functions.
 
-Writes `bin/unittests/native/intrinsics/math_vectors.swg`: for every function, arguments that stress it
+Writes `tests/native/intrinsics/math_vectors.swg`: for every function, arguments that stress it
 (around its thresholds, close to the multiples of pi / 2, next to one, at both ends of the range) and
 the correctly rounded result, computed with 60 digits or more by mpmath.
 
@@ -22,7 +22,7 @@ try:
 except ImportError:
     sys.exit("generate-vectors.py needs mpmath: pip install mpmath")
 
-OUTPUT = Path(__file__).resolve().parents[3] / 'bin' / 'unittests' / 'native' / 'intrinsics' / 'math_vectors.swg'
+OUTPUT = Path(__file__).resolve().parents[3] / 'tests' / 'native' / 'intrinsics' / 'math_vectors.swg'
 FORMATS = {64: ('<d', '<Q', 53, -1074, 1024), 32: ('<f', '<I', 24, -149, 128)}
 
 

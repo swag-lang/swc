@@ -1,7 +1,7 @@
 # Swag Scope Binary Viewer Backlog
 
 This backlog covers the structured, read-only report under
-`bin/apps/modules/swagscope/src/viewers/binary`. Format decoders turn bounded file bytes into a
+`apps/modules/swagscope/src/viewers/binary`. Format decoders turn bounded file bytes into a
 hierarchical Field / Value / Offset / Meaning report with previews. Archive browsing lives in
 [app.scope.archive.md](app.scope.archive.md).
 
@@ -144,7 +144,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 ### app.scope.binary.014 — A program database is only identified
 
 - Evidence: `.pdb` matches only the MSF 7.00 signature. The PE report already shows the CodeView
-  GUID and age a PDB must match, and this repository writes PDBs (`bin/std/modules/compiler/src/backend/native/pdb.swg`).
+  GUID and age a PDB must match, and this repository writes PDBs (`std/modules/compiler/src/backend/native/pdb.swg`).
   [llvm-pdbutil](https://github.com/llvm/llvm-project/blob/main/llvm/tools/llvm-pdbutil/llvm-pdbutil.cpp)
   exposes the stream directory and named streams.
 - Next: add an MSF reader that reports the superblock and stream directory, then decode the PDB

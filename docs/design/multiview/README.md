@@ -45,7 +45,7 @@ of tabs inside a scene.
 
 ## Scenes in tabs
 
-![An active scene and a hovered scene in Encre](../../../bin/apps/modules/swagscope/tests/goldens/scene.tabs.active-hover.encre.png)
+![An active scene and a hovered scene in Encre](../../../apps/modules/swagscope/tests/goldens/scene.tabs.active-hover.encre.png)
 
 - The caption strip holds one tab per scene, including when a single scene is open.
 - The active tab has a raised ground and a thin Arc outline inside its rounded edge. A hovered
@@ -113,7 +113,7 @@ of tabs inside a scene.
 | Command line: `swagscope a b` | One scene side by side |
 | MCP: `open_files` with a grid layout | One scene in a grid |
 
-![Dropping a file](../../../bin/apps/modules/swagscope/tests/goldens/scene.drop.encre.png)
+![Dropping a file](../../../apps/modules/swagscope/tests/goldens/scene.drop.encre.png)
 
 During a single file drag, an Arc outline follows the targeted cell under the pointer. Dropping
 fills that cell or replaces its document, then activates it. On the home page the same gesture opens the file.

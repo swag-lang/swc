@@ -5,7 +5,7 @@
     python tools/std/math/compare-libm.py exhaustive --compiler <compiler>   # f32, all 2^32 arguments, or as many random pairs: an hour
     python tools/std/math/compare-libm.py speed --compiler <compiler>        # throughput and latency, in TSC ticks
 
-Run it after any change to `bin/runtime/math*.swg`. `--functions sin,cos` narrows a run. The accuracy
+Run it after any change to `runtime/math*.swg`. `--functions sin,cos` narrows a run. The accuracy
 run fails on a result of the wrong kind or above one unit in the last place; the exhaustive run fails
 above 0.501. Needs gcc and the MPFR headers (`libmpfr-dev`).
 """
@@ -208,7 +208,7 @@ def build(compiler, folder, lines):
     subprocess.run(['gcc', '-O2', '-shared', '-fPIC', HERE / 'compare-libm.c', '-o', folder / 'libcompare.so', '-lmpfr', '-lm'], check=True)
     (folder / 'compare.swg').write_text('\n'.join(lines) + '\n', encoding='utf-8')
     environment = dict(os.environ, LIBRARY_PATH=str(folder), LD_LIBRARY_PATH=str(folder))
-    environment.setdefault('SWAG_PATH', str(HERE.parents[2] / 'bin'))
+    environment.setdefault('SWAG_PATH', str(HERE.parents[2]))
     result = subprocess.run([compiler, 'build', '-f', folder / 'compare.swg', '-od', folder / 'out', '-bc', 'release'],
                             env=environment, capture_output=True, text=True)
     if result.returncode:

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Generate the tables and polynomials of the runtime math functions.
 
-`bin/runtime/math.swg` computes the transcendental functions of `Swag` (`Swag.sin` to `Swag.pow`)
-from the constants in `bin/runtime/math.tables.swg`, which this script writes. Every table is
+`runtime/math.swg` computes the transcendental functions of `Swag` (`Swag.sin` to `Swag.pow`)
+from the constants in `runtime/math.tables.swg`, which this script writes. Every table is
 evaluated with 60 digits, and every polynomial is a minimax fit found by the Remez exchange, with its
 coefficients rounded one at a time while the others are fitted again. Nothing is copied from another
 math library.
@@ -24,7 +24,7 @@ except ImportError:
     sys.exit("generate-tables.py needs mpmath: pip install mpmath")
 
 mp.dps = 60
-OUTPUT = Path(__file__).resolve().parents[3] / 'bin' / 'runtime' / 'math.tables.swg'
+OUTPUT = Path(__file__).resolve().parents[3] / 'runtime' / 'math.tables.swg'
 LN2 = m.log(2)
 EXP_BITS = 7
 LOG_BITS = 7

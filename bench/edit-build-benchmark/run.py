@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Measure the edit-build loop of the std `core` module for one or more compilers.
 
-Every compiler is staged with its own copy of the same `bin/runtime` and `bin/std` sources, so
+Every compiler is staged with its own copy of the same `runtime` and `std` sources, so
 the revisions compared read identical inputs. Each round builds `core` three ways and records the
 wall time and the peak resident memory of the compiler process:
 
@@ -65,13 +65,13 @@ class Stage:
     def __init__(self, label, compiler, scratch, args):
         self.label = label
         self.root = scratch / label
-        self.bin = self.root / 'bin'
+        self.bin = self.root / 'tree'
         self.bin.mkdir(parents=True)
         self.compiler = self.bin / compiler.name
         shutil.copy2(compiler, self.compiler)
         ignore = shutil.ignore_patterns('.output', '.tmp')
         for name in ('runtime', 'std'):
-            shutil.copytree(ROOT / 'bin' / name, self.bin / name, ignore=ignore)
+            shutil.copytree(ROOT / name, self.bin / name, ignore=ignore)
         self.env = dict(os.environ, SWAG_PATH=str(self.bin))
         self.log = self.root / 'build.log'
         self.args = args

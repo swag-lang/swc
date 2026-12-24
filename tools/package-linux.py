@@ -32,7 +32,7 @@ def package(app: str, build_dir: Path, output: Path, prefix: PurePosixPath, chec
         header = stream.read(4)
     if header != b'\x7fELF':
         raise SystemExit(f'Expected an executable Linux ELF at {binary}')
-    icon = checkout / 'bin' / 'apps' / 'modules' / app / 'datas' / 'appicon.png'
+    icon = checkout / 'apps' / 'modules' / app / 'datas' / 'appicon.png'
     if not icon.is_file():
         raise SystemExit(f'Missing application icon: {icon}')
     if output.exists() or output.is_symlink():
@@ -112,7 +112,7 @@ def main() -> None:
     parser.add_argument('--prefix', type=prefix_path, default=PurePosixPath('/usr/local'))
     args = parser.parse_args()
     checkout = Path(__file__).resolve().parent.parent
-    build_dir = args.build_dir or (checkout / 'bin' / 'apps' / '.output' / args.app / 'executable' /
+    build_dir = args.build_dir or (checkout / 'apps' / '.output' / args.app / 'executable' /
                                    args.configuration / 'x86_64')
     package(args.app, build_dir.resolve(), args.output.absolute(), args.prefix, checkout)
 

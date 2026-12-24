@@ -51,6 +51,7 @@ struct SourceProgram
         watch:       Time.Stopwatch        // Time of the two parts of the command
         isReady:     bool                  // The second part has something to do
         made:        Array!{u8}            // Bytes of the file to write
+        checks:      String                // What `--show-checks` writes
         madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
         madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
         madeCount:   u64                   // Number of functions of the program it holds
@@ -1483,6 +1484,7 @@ impl SourceProgram
             hasDebugInfo: .options.hasDebugInfo,
             isTest: artifact == .Test,
             workers: .options.workers,
+            countsChecks: .options.showsChecks,
             directory: .options.directory.toString(),
             native: native}
 
@@ -1551,6 +1553,7 @@ impl SourceProgram
         .made      = #move program.bytes
         .madeDebug = #move program.debugFile
         .linked    = #move program.linked
+        .checks    = .options.showsChecks ? program.checks.describe() : String{}
         if artifact == .StaticLibrary
         {
             var defined: Array!{string}
@@ -1691,6 +1694,7 @@ impl SourceProgram
         }
 
         .stage("build", [countText(.madeCount, "function").toString(), file.toString()], .making.elapsedMicroseconds(), .writer.errorCount)
+        .writer.write(.checks)
         return path
     }
 

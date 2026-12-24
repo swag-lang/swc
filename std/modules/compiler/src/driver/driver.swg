@@ -299,7 +299,7 @@ private impl Session
         var inputs = BuildInputs{options: .options, set: set}
         record.open(.options, inputs.keyOf(0), program.outputPath(), .writer)
         program.record = record
-        if .options.isRebuild or not record.isCurrent()
+        if .options.isRebuild or .options.showsChecks or not record.isCurrent()
         {
             return false
         }
@@ -536,7 +536,7 @@ private impl ModuleRun
         {
             .record.open(ref .options, inputs.keyOf(index), .program.outputPath(), ref .writer)
             .program.record = ref .record
-            .isKept         = not .options.isRebuild and .record.isCurrent()
+            .isKept         = not .options.isRebuild and not .options.showsChecks and .record.isCurrent()
         }
 
         if not isReadOnly(command) and not .isKept

@@ -86,6 +86,12 @@ func grow(numbers: *Array!{u32})
     numbers.add(1)
 }
 
+func firstOf(names: *Array!{String})->*String
+    where result from names => ref names[0]
+
+func choose(left, right: string)->string
+    where result from left or right => flips() ? left : right
+
 func shows(shown: *Shown, text: string)
     where shown keeps text
 {
@@ -186,7 +192,13 @@ impl StrictWriter
             let text   = .find(.Text)
             if not text.isEmpty() and .dice.chance(25)
             {
-                return .dice.chance(50) ? text : Format.toString("same(%)", text)
+                let other = .find(.Text)
+                switch .dice.below(3)
+                {
+                case 0:  return text
+                case 1:  return Format.toString("same(%)", text)
+                default: return Format.toString("choose(%, %)", text, other)
+                }
             }
 
             let shown = .find(.Shown)
@@ -214,7 +226,7 @@ impl StrictWriter
 
         case .Row:
             let names = .find(.Names)
-            return names.isEmpty() ? "" : Format.toString("ref %[0]", names)
+            return names.isEmpty() ? "" : Format.toString(.dice.chance(60) ? "ref %[0]" : "firstOf(ref %)", names)
 
         case .Some:
             let numbers = .find(.Numbers)
@@ -418,9 +430,13 @@ impl StrictWriter
         {
             .visit()
         }
-        else if choice < 91
+        else if choice < 90
         {
             .lock()
+        }
+        else if choice < 92
+        {
+            .closure()
         }
         else
         {
@@ -464,6 +480,29 @@ impl StrictWriter
         }
 
         .close()
+    }
+
+    // Changes something in a closure, which runs later in the same task.
+    private mtd closure()
+    {
+        let place = .places[.dice.below(.places.count)]
+        if place.kind == .Text or place.kind == .Shown
+        {
+            return
+        }
+
+        let name = .newName()
+        .line(Format.toString(place.kind >= .Text ? "let % = func|%|()" : "let % = func|ref %|()", name, place.base))
+        .open()
+        .line(Format.toString("discard %", place.base))
+        .change(place.text, place.kind)
+        .close()
+        if .dice.chance(60)
+        {
+            .statement()
+        }
+
+        .line(Format.toString("%()", name))
     }
 
     // Declares a group, starts a task or waits for them.

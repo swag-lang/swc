@@ -183,6 +183,7 @@ impl ViewerSearchResults
     }
 
     mtd retranslate()
+        where ends any Header.items
     {
         let texts = appStrings()
         .overview.toolTip = texts.ui_SearchResultOverview
@@ -226,6 +227,7 @@ impl ViewerSearchResults
     }
 
     mtd open()
+        where ends any Header.items
     {
         .unavailable = false
         .retranslate()
@@ -349,6 +351,7 @@ impl ViewerSearchResults
     mtd isContextExpanded()->bool => .canShowContext() and .contextIndex == .list.focusIndex
 
     mtd setContextRadius(radius: u64)
+        where ends any Application
     {
         if not .canShowContext() or not Slice.contains(ContextRadiusChoices, radius)
         {
@@ -400,6 +403,7 @@ impl ViewerSearchResults
     }
 
     mtd showContextMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd
     {
         if not .canShowContext()
         {
@@ -439,6 +443,7 @@ impl ViewerSearchResults
     }
 
     mtd toggleContext()
+        where ends any Application
     {
         if .contextIndex != Swag.U32.Max and .contextIndex == .list.focusIndex
         {
@@ -626,6 +631,8 @@ impl ViewerSearchResults
     }
 
     mtd tick()
+        where ends any Application
+        where ends any Timer
     {
         .window.stopTimer(ref .timer)
         .advance()

@@ -250,6 +250,7 @@ impl Decoder
 
     // Decodes every scan of a progressive image into its coefficients.
     mtd decodeProgressiveScans() fail
+        where ends .metadata
     {
         let laneCount = .parallelLanes()
         var queue: ScanQueue

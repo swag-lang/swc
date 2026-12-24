@@ -348,6 +348,8 @@ func closureFrom(body: *Body, value: Operand, type: TypeId)->Operand
 
 // Returns the place in the data of a closure that is null.
 func nullClosure(program: *Program)->u64
+    where ends program.dataMap.starts
+    where ends program.module.variables
 {
     if program.noClosure == 0
     {

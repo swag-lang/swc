@@ -81,6 +81,7 @@ impl ImageStore
 {
     // Starts to decode the images of `textures`, which are texture objects.
     mtd decodeAhead(textures: Array!{u32})
+        where ends any ImageDecodes.items
     {
         if Swag.workerCount() < 2
         {

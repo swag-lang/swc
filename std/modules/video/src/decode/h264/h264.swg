@@ -261,6 +261,8 @@ impl Decoder
     // Parses an ISO-BMFF `avcC` decoder configuration: NAL length size plus the initial
     // sequence and picture parameter sets.
     mtd configure(record: [..] const u8) fail
+        where ends .ppsSet
+        where ends .spsSet
     {
         if record.count < 7
         {
@@ -364,6 +366,7 @@ impl Decoder
 
     // Abandons a parsed picture when its container pipeline is flushed by a seek.
     mtd discardAccessUnit()
+        where ends .pictureSlices
     {
         .waitReconstructionJobs()
         .failPreparedAccessUnit()
@@ -1556,6 +1559,8 @@ impl Decoder
     //
     // Returns its identifier, and whether its definition differs from the one in force.
     mtd readParameterSet(nal: [..] const u8, readVuiTiming = false)->{ id: u32, isNew: bool } fail
+        where ends .ppsSet
+        where ends .spsSet
     {
         let isNew = not .repeatsParameterSet(nal)
         if (nal[0] & 31) == 8 and isNew and .dropsPictureSet()
@@ -2155,6 +2160,8 @@ impl Decoder
 
     // Inserts a long-term reference keeping the list sorted by index.
     mtd insertLong(frame: *Frame)
+        where .longRefs keeps frame
+        where ends .longRefs
     {
         for position in .longRefs.count where .longRefs[position].longTermIdx > frame.longTermIdx
         {

@@ -33,6 +33,7 @@ impl WorldCell
     // Supply the cell at the end of the engine's prediction horizon. After a teleport use
     // the destination as both current and predicted until a new movement estimate is available.
     mtd const plan(predicted: WorldCell, cells: *Array!{WorldCell}, radius: u8 = 1, ahead: u8 = 4)->u64
+        where ends cells
     {
         func append(cells: *Array!{WorldCell}, x, z: s64)
         {

@@ -352,6 +352,7 @@ impl ChartPlot
     }
 
     func axisFormat(model: *const ChartModel, axis: *const ChartAxis, family: ChartFamily)->string
+        where result from model or axis
     {
         if not axis.format.isEmpty() and not axis.linked
         {

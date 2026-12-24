@@ -85,6 +85,7 @@ public impl NameMatcher
     // alive and unchanged until the matcher is no longer used, and compiles it with the same case
     // behavior selected by `options`.
     func create(query: string, options: NameMatchOptions = {}, expression: maybe *Parser.RegExp = null)->NameMatcher fail
+        where result from expression
     {
         var result: #returntype
         result.query   = query
@@ -106,6 +107,10 @@ public impl NameMatcher
 
     // Returns whether the query has at least one non-empty match in `candidate`.
     mtd isMatch(candidate: string)->bool
+        where .borrowedExpression keeps candidate
+        where .expression keeps candidate
+        where ends .expression
+        where ends any Parser.RegExp
     {
         if .query.isEmpty()
         {
@@ -128,6 +133,10 @@ public impl NameMatcher
 
     // Appends each non-overlapping, non-empty match as a byte range in `candidate`.
     mtd findAll(candidate: string)->Array!{NameSpan}
+        where .borrowedExpression keeps candidate
+        where .expression keeps candidate
+        where ends .expression
+        where ends any Parser.RegExp
     {
         var result: #returntype
         if .query.isEmpty()

@@ -725,6 +725,8 @@ private func hostFor(body: *Body, function: u32, arguments: [..] const IrValue, 
 
 // Returns the place in the hosts of a foreign function whose address is taken.
 func addressedHost(program: *Program, function: u32)->u32
+    where ends program.foreignHosts
+    where ends program.module.hosts
 {
     for ref known in program.foreignHosts where known.function == function
     {
@@ -750,6 +752,8 @@ func addressedHost(program: *Program, function: u32)->u32
 }
 
 func addHost(program: *Program, function: u32, params: Array!{IrType}, type: IrType, words: [2] const IrType)->u32
+    where ends program.foreignHosts
+    where ends program.module.hosts
 {
     if function == NoValue
     {
@@ -797,6 +801,9 @@ func entryOf(program: *Program, index: u32)->u32
 
 // Returns the function that a call by the program itself reaches when it names one that C calls.
 func withoutEntry(program: *Program, target: u32)->u32
+    where ends program.module.functions
+    where ends program.needed
+    where ends program.owners
 {
     let info = deref program.function(program.owners[target])
     return info.kind == .Entry ? targetOf(program, info.entry - 1) : target

@@ -111,6 +111,8 @@ impl SyntaxTree
 {
     // Forgets every node and keeps the storage.
     mtd clear()
+        where ends .nodes
+        where ends .pool
     {
         .nodes.clear()
         .pool.clear()
@@ -121,6 +123,8 @@ impl SyntaxTree
 
     // Grows the storage for a source of `tokenCount` tokens.
     mtd reserve(tokenCount: u64)
+        where ends .nodes
+        where ends .pool
     {
         .nodes.reserve(tokenCount + 16)
         .pool.reserve(tokenCount + 16)
@@ -136,6 +140,7 @@ impl SyntaxTree
     // Adds a node of a kind that has at most two slots.
     #[Swag.NoInline]
     mtd add(kind: AstKind, token: TokenId, a = 0_u32, b = 0_u32, flags = 0_u8, modifiers = 0_u16)->NodeId
+        where ends .nodes
     {
         let id   = cast(u32, .nodes.count)
         let node = ref .nodes.emplaceAddress()[0]
@@ -150,6 +155,8 @@ impl SyntaxTree
 
     // Adds a node of a kind that has more than two slots, all given in `slots`.
     mtd addWide(kind: AstKind, token: TokenId, flags: u8, modifiers: u16, slots: u32...)->NodeId
+        where ends .nodes
+        where ends .pool
     {
         let first = cast(u32, .pool.count)
         for slot in slots
@@ -162,6 +169,7 @@ impl SyntaxTree
 
     // Stores a list and returns the value of the slot that refers to it, zero when it is empty.
     mtd addList(items: [..] const u32)->u32
+        where ends .pool
     {
         if items.count == 0
         {
@@ -230,6 +238,7 @@ impl SyntaxTree
 
     // Appends the children of a node to `result`, in source order, without the absent ones.
     mtd const children(id: NodeId, result: *Array!{NodeId})
+        where ends result
     {
         let layout = .nodes[id].kind.layoutPtr()
         for i in cast(u32, layout.count)

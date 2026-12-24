@@ -119,6 +119,8 @@ impl HalfEdges
 
     // Finds a corner of each point and counts them, once `points` is filled.
     mtd linkPoints()
+        where ends .cornerCounts
+        where ends .firstCorners
     {
         .firstCorners.resize(.pointCount)
         .firstCorners.fill(NoCorner)
@@ -161,6 +163,7 @@ impl HalfEdges
     // Replaces `ring` with the corners around `point`, which has some. An open ring starts at the
     // boundary.
     mtd const readRing(point: u64, ring: *CornerRing)
+        where ends ring.corners
     {
         let first = .firstCorners[point]
         let count = .cornerCounts[point]

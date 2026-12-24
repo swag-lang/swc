@@ -355,6 +355,7 @@ impl GridLayoutCtrl
 {
     // Creates an empty grid with `numColumns` columns and `numRows` rows.
     func create(parent: *Wnd, numColumns, numRows: s32, position: Math.Rectangle = {})->*GridLayoutCtrl
+        where ends parent.children
     {
         Swag.assert(numColumns > 0 and numRows > 0)
 
@@ -368,6 +369,9 @@ impl GridLayoutCtrl
 
     // Recomputes track sizes and arranges every assigned child.
     mtd computeLayout()
+        where ends .columnTracks
+        where ends .layout
+        where ends .rowTracks
     {
         if .children.isEmpty()
         {
@@ -432,6 +436,9 @@ impl GridLayoutCtrl
 
     // Sets one column to a fixed pixel size.
     mtd setColumnSize(column: s32, size: f32)
+        where ends .columnTracks
+        where ends .layout
+        where ends .rowTracks
     {
         .ensureStorage()
         Swag.assert(column >= 0 and column < .numColumns)
@@ -440,6 +447,9 @@ impl GridLayoutCtrl
 
     // Sets one row to a fixed pixel size.
     mtd setRowSize(row: s32, size: f32)
+        where ends .columnTracks
+        where ends .layout
+        where ends .rowTracks
     {
         .ensureStorage()
         Swag.assert(row >= 0 and row < .numRows)
@@ -451,6 +461,9 @@ impl GridLayoutCtrl
     // `value` is the size in logical pixels for [[Gui.GridTrackKind.Fixed]] and the weight for
     // [[Gui.GridTrackKind.Fraction]]. A `maximum` of zero leaves the track unbounded.
     mtd setColumnTrack(column: s32, kind: GridTrackKind, value: f32 = 1, minimum: f32 = 0, maximum: f32 = 0)
+        where ends .columnTracks
+        where ends .layout
+        where ends .rowTracks
     {
         .ensureStorage()
         Swag.assert(column >= 0 and column < .numColumns)
@@ -461,6 +474,9 @@ impl GridLayoutCtrl
 
     // Configures the sizing policy of `row`, with the same parameters as [[Gui.GridLayoutCtrl.setColumnTrack]].
     mtd setRowTrack(row: s32, kind: GridTrackKind, value: f32 = 1, minimum: f32 = 0, maximum: f32 = 0)
+        where ends .columnTracks
+        where ends .layout
+        where ends .rowTracks
     {
         .ensureStorage()
         Swag.assert(row >= 0 and row < .numRows)
@@ -474,6 +490,10 @@ impl GridLayoutCtrl
     // Reassigning a child moves it from its previous cells. Overlap with another assigned
     // child is rejected.
     mtd setCell(child: *Wnd, column, row: s32, columnSpan: s32 = 1, rowSpan: s32 = 1)
+        where .layout keeps child
+        where ends .columnTracks
+        where ends .layout
+        where ends .rowTracks
     {
         .ensureStorage()
         Swag.assert(child.parent == me)

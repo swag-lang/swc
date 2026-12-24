@@ -243,6 +243,7 @@ func setMulticastMembership(handle: u64, group: IpAddress, options: MulticastOpt
 
 // Asks the system resolver for TCP addresses; release the list with [[freeAddresses]].
 func resolveAddresses(host: string, service: maybe [*] const u8, filter: AddressFamilyFilter)->maybe *AddressInfo fail
+    where result from nothing
 {
     var hints: AddressInfo
     hints.ai_socktype = Linux.SOCK_STREAM

@@ -28,6 +28,10 @@ impl PolygonCutter
     // A polygon with fewer than three corners, or without area, gives none. One that crosses itself
     // is cut as far as it can be and finished as a fan. Every corner must be finite.
     mtd cut(corners: [..] const Vector3)
+        where ends .active
+        where ends .offsets
+        where ends .points
+        where ends .triangles
     {
         .triangles.clear()
         if corners.count < 3

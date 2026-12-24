@@ -86,6 +86,8 @@ impl Rasterizer
 {
     // Prepares the rasterizer for a draw over `attachments`.
     mtd begin(state: *const RasterState, attachments: *const Attachments, runner: IFragmentRunner) fail
+        where .merger.depth keeps attachments
+        where .runner keeps runner
     {
         .state  = deref state
         .runner = runner
@@ -245,6 +247,7 @@ impl Rasterizer
 
     // Converts a clip space vertex to window space; returns false when its position is not finite.
     mtd toWindow(vertex: *const VertexOutput, result: *WindowVertex)->bool
+        where result.source keeps vertex
     {
         let invW = 1.0 / vertex.position.w
         let ndcX = vertex.position.x * invW
@@ -290,6 +293,8 @@ impl Rasterizer
 
     // Draws the vertices as `topology` primitives; `indices` selects them when `indexed` is set.
     mtd run(vertices: [..] const VertexOutput, indices: [..] const u32, indexed: bool) fail
+        where .corners keeps vertices
+        where .window keeps vertices
     {
         let count   = indexed ? indices.count : vertices.count
         let restart = indexed and .state.primitiveRestart
@@ -322,12 +327,15 @@ impl Rasterizer
 
     // Returns the vertex at position `i` of the assembled sequence.
     mtd const fetch(vertices: [..] const VertexOutput, indices: [..] const u32, indexed: bool, i: u64)->*const VertexOutput
+        where result from vertices
     {
         return indexed ? ref vertices[indices[i]] : ref vertices[i]
     }
 
     // Assembles the primitives of the run `start` to `stop` and draws them.
     mtd assemble(vertices: [..] const VertexOutput, indices: [..] const u32, indexed: bool, start, stop: u64)
+        where .corners keeps vertices
+        where .window keeps vertices
     {
         let count = stop - start
         switch .state.topology
@@ -407,6 +415,9 @@ impl Rasterizer
 
     // Clips, culls and draws one triangle; `provoking` supplies the `flat` varyings.
     mtd triangle(a, b, c, provoking: *const VertexOutput)
+        where .window keeps a
+        where .window keeps b
+        where .window keeps c
     {
         let codeA = .clipper.outcode(a.position)
         let codeB = .clipper.outcode(b.position)
@@ -478,6 +489,8 @@ impl Rasterizer
 
     // Draws a line as a rectangle of `lineWidth` pixels centered on the segment.
     mtd line(a, b: *const VertexOutput)
+        where .corners keeps a
+        where .corners keeps b
     {
         let codeA = .clipper.outcode(a.position)
         let codeB = .clipper.outcode(b.position)

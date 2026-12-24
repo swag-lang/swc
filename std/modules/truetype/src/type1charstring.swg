@@ -454,6 +454,8 @@ func type1CharstringWidth(font: *const Type1Font, gid: u32)->f64 fail
 // Pass a null `builder` to resolve the width alone, which stops at the sidebearing operator
 // every charstring opens with.
 func runType1Charstring(font: *const Type1Font, gid: u32, builder: maybe *OutlineBuilder)->f64 fail
+    where ends any FaceImpl.outlineContours
+    where ends any FaceImpl.outlinePoints
 {
     if gid >= font.charstrings.count
     {

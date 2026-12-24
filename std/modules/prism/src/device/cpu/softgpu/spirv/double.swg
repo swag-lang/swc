@@ -22,6 +22,8 @@ impl Decoder
 {
     // Emits an instruction whose first operand has 64-bit floats.
     mtd emitDouble(at: u32, opcode: SpvOp) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let res = .word(at, 2)
         let d   = .slotOf(res)
@@ -86,12 +88,16 @@ impl Decoder
 
     // Emits `lanes` operations on 64-bit floats.
     mtd emitDoubleOp(op, d, a, b, lanes, bStep: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .emitTyped(.Double, [op, d, a, b, lanes, bStep])
     }
 
     // Emits the product of a matrix of `columns` columns at `a` by the vector at `v`.
     mtd emitDoubleColumns(d, a, v, columns, rows: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         for c in columns
         {
@@ -101,6 +107,9 @@ impl Decoder
 
     // Emits a function of GLSL.std.450 on 64-bit floats.
     mtd emitDoubleFunction(at, len: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let op     = cast(GlslOp, .word(at, 4))
         let res    = .word(at, 2)
@@ -608,6 +617,7 @@ impl Machine
     // Checks a `TypedFamily.DoubleFunction`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
     mtd checkDoubleFunction(mod: *const Module, lane: *Lane, args: [*] u32)
+        where ends .faults
     {
         let unset = lane.unset.storage()
         let mem   = lane.mem.storage()

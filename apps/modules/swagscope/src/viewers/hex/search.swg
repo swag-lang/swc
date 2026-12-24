@@ -52,6 +52,7 @@ impl SearchPattern
 
     // Appends every occurrence, including overlaps, inside one streamed source window.
     mtd collectMatches(source: string, baseOffset: u64, result: *Array!{Viewer.SearchMatch})
+        where ends result
     {
         if .values.isEmpty() or source.count < .values.count
         {

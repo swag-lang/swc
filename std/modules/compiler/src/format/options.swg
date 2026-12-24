@@ -549,6 +549,7 @@ internal impl ConfigReader
     }
 
     mtd const withoutComment(text: string)->string fail
+        where result from text
     {
         // An odd number of quotes leaves the end of the line inside one.
         let comment = findUnquoted(text, '#')
@@ -632,7 +633,8 @@ internal impl ConfigReader
         fail .errorOf("this option does not accept this value")
     }
 
-    mtd const errorOf(message: string)->ConfigError => {base: {message}, line: .line}
+    mtd const errorOf(message: string)->ConfigError
+        where result from message => {base: {message}, line: .line}
 }
 
 private const InsideQuotes = Swag.U64.Max - 1     // The text ends inside quotes

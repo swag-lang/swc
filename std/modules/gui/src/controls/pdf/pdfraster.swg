@@ -411,6 +411,9 @@ impl PdfRasterJob
     }
 
     mtd queue(page: *PdfResidentPage, request: PdfRasterRequest, owner: *RenderOgl, ownerContext: RenderContext)
+        where .owner keeps owner
+        where .ownerContext.renderHandle keeps ownerContext
+        where .page keeps page
     {
         .page         = page
         .request      = request
@@ -437,6 +440,7 @@ impl PdfRasterJob
     mtd const isDone()->bool => .dispatched and .task.isDone()
 
     mtd cancel()
+        where ends .tiles
     {
         if .dispatched
         {
@@ -449,6 +453,7 @@ impl PdfRasterJob
     }
 
     mtd clear()
+        where ends .tiles
     {
         if .owner
         {

@@ -75,6 +75,7 @@ func reorderItems(items: *Array!{String}, order: [..] const String)
 
 // Applies the edits of a stronger opinion to the list `items` of the weaker ones.
 func applyListOp(items: *Array!{String}, op: ListOp!{String})
+    where ends items
 {
     if op.isExplicit
     {

@@ -26,6 +26,7 @@ internal struct NativeSurface
 }
 
 internal func postLinuxSurfaceCommand(surface: *Surface, kind: SysCommandEvent.Kind)
+    where ends any Surface
 {
     if surface.wnd.isPendingDestroy
     {
@@ -552,16 +553,20 @@ impl Surface
     }
 
     // Requests closure through the surface's ordinary deferred close command.
-    mtd requestClose() { postLinuxSurfaceCommand(me, .Close) }
+    mtd requestClose()
+        where ends any Surface { postLinuxSurfaceCommand(me, .Close) }
 
     // Requests minimization through the surface's ordinary system-command route.
-    mtd requestMinimize() { postLinuxSurfaceCommand(me, .Minimize) }
+    mtd requestMinimize()
+        where ends any Surface { postLinuxSurfaceCommand(me, .Minimize) }
 
     // Requests maximization through the surface's ordinary system-command route.
-    mtd requestMaximize() { postLinuxSurfaceCommand(me, .Maximize) }
+    mtd requestMaximize()
+        where ends any Surface { postLinuxSurfaceCommand(me, .Maximize) }
 
     // Requests restoration through the surface's ordinary system-command route.
-    mtd requestRestore() { postLinuxSurfaceCommand(me, .Restore) }
+    mtd requestRestore()
+        where ends any Surface { postLinuxSurfaceCommand(me, .Restore) }
 
     // Shows a maximized surface and remembers its current normal placement.
     mtd showMaximized() { .showMaximized(#copy .position) }

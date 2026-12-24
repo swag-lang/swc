@@ -17,6 +17,7 @@ impl Body
     // Decorates `NoContraction` the float operations that a `precise` variable depends on, through
     // the values and the variables of the function, as glslang does.
     mtd markPrecise()
+        where ends any FunctionIr.decorations
     {
         let words = .code.code.words.toSlice()
         var search: PreciseSearch

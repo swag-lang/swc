@@ -44,6 +44,15 @@ impl StoreCarrier
 {
     // Replaces the loads, and tells whether there was one. `graph` must know the loops.
     mtd run(function: *IrFunction, graph: *FlowGraph, indices: *IndexSimplifier)->bool
+        where indices.definitions keeps graph
+        where ends .carriers
+        where ends .latches
+        where ends .stores
+        where ends .terms
+        where ends function.values
+        where ends indices.firstWriter
+        where ends indices.terms
+        where ends indices.writers
     {
         .carriers.clear()
         .terms.clear()

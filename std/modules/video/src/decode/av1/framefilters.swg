@@ -28,6 +28,7 @@ impl FrameFilters
 {
     // Applies every filter the header of a frame chooses.
     mtd filter!{T}(state: *FrameState)
+        where .spares keeps state
     {
         let header   = ref state.header
         let picture  = unwrap state.picture

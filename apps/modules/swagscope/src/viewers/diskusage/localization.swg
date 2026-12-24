@@ -78,6 +78,7 @@ private var g_Texts: Texts
 func texts()->*const Texts => ref g_Texts
 
 func registerTexts(app: *Application)
+    where ends app
 {
     app.resources.addEmbedded("lang/fr/scope.diskusage.tweak", French)
     Gui.registerStrings!{Texts}(ref g_Texts, "scope.diskusage")

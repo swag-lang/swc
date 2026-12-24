@@ -84,6 +84,8 @@ impl Layout
 {
     // Records what a track says about itself, before the reader keeps or drops it.
     mtd describeTrack(track: *Track)
+        where ends .chapterTrackIds
+        where ends .trackInfos
     {
         track.infoIndex = cast(u32, .trackInfos.count)
         if .trackInfos.count >= MaxDescribedTracks
@@ -142,6 +144,10 @@ impl Decoder
     //
     // `videoOrigin` is the media time of the first picture.
     mtd openDescriptions(source: *ByteSource, layout: *Layout, videoOrigin: s64)
+        where .container.tracks keeps layout
+        where ends .container.chapters
+        where ends .container.pictureSubtitleTracks
+        where ends .pictureSubtitles
     {
         let movieOrigin = .movieOrigin(source, layout, videoOrigin)
         var budget      = MaxTextBytes

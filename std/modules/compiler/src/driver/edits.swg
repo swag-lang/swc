@@ -100,6 +100,7 @@ impl EditedFile
 {
     // Adds a change, unless it is there already.
     mtd add(edit: SourceEdit)
+        where ends .edits
     {
         for ref known in .edits where known.first == edit.first and known.last == edit.last and known.text == edit.text
         {

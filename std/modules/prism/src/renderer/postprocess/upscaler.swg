@@ -118,6 +118,8 @@ impl Upscaler
     // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
     // task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let temporal = ScreenSpaceLighting.source(UpscaleSource)
         let spatial  = ScreenSpaceLighting.source(UpscaleSource, SpatialDefine)
@@ -178,6 +180,7 @@ impl Upscaler
     // A lock lasts `jitterPhases` frames, the length of the jitter sequence, after its feature was
     // last seen.
     mtd declareTemporal(graph: *RenderGraph, screenSpace: *const ScreenSpaceLighting, sceneColor: GraphResource, width, height: u32, historyValid: bool, settings: ScreenSpaceSettings, jitterPhases: u32)->GraphResource
+        where ends graph
     {
         let colors  = graph.createHistory("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let weights = graph.createHistory("upscale weights", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
@@ -234,6 +237,7 @@ impl Upscaler
     // by `height`; returns the upscaled image, whose recorder is `.upscale`. `color` is a target
     // declared with descriptors, or a texture such as the anti-aliased scene color.
     mtd declareSpatial(graph: *RenderGraph, color: GraphResource, width, height: u32)->GraphResource
+        where ends graph
     {
         let result    = graph.createTexture("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let constants = TemporalUpscaleConstants{outputWidth: width, outputHeight: height}
@@ -251,6 +255,7 @@ impl Upscaler
     // into a new output color of `width` by `height`, read with sampler table entry `sampler`, and
     // returns it; its recorder is `.sharpen`. A sharpness of zero copies the scene color.
     mtd declareSharpen(graph: *RenderGraph, source: GraphResource, width, height: u32, sharpness: f32, sampler: u32)->GraphResource
+        where ends graph
     {
         let target = graph.createTarget("output color", outputDesc(width, height), descriptors: true)
         .sharpen = SharpenPass{pipeline: .sharpenPipeline, source: source, target: target, sampler: sampler,

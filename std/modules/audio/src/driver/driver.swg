@@ -203,6 +203,12 @@ impl Driver
     }
 
     mtd create(kind: DriverKind = .Default) fail
+        where ends .activeVoices
+        where ends .buses
+        where ends .pendingRecycleVoices
+        where ends .toRecycleVoices
+        where ends .updateTh
+        where ends .voicesToUpdate
     {
         Swag.assert(not .isCreated)
         .driverIsClosing     = false
@@ -244,6 +250,12 @@ impl Driver
     }
 
     mtd rollbackCreate()
+        where ends .activeVoices
+        where ends .buses
+        where ends .pendingRecycleVoices
+        where ends .toRecycleVoices
+        where ends .updateTh
+        where ends .voicesToUpdate
     {
         if .updateTh.isValid()
         {
@@ -343,6 +355,8 @@ impl Driver
     }
 
     mtd updateVoice(voice: *Voice, cmd: UpdateCommand)
+        where .voicesToUpdate keeps voice
+        where ends .voicesToUpdate
     {
         // The no-sound driver has no real-time buffer feeding: its playback is advanced
         // deterministically by explicit updateNative() calls (used by tests). Letting the

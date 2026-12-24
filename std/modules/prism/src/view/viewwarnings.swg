@@ -53,6 +53,7 @@ internal impl ViewWarnings
 
     // Shows the warning `key` with `message` for at least [[HoldMs]] from `now`.
     mtd raise(key, message: string, severity: DebugDraw.HudSeverity, now: u64)
+        where ends .items
     {
         for ref item in .items where item.warning.key == key
         {
@@ -73,6 +74,7 @@ internal impl ViewWarnings
 
     // Removes the warnings no frame raised for [[HoldMs]] up to `now`.
     mtd expire(now: u64)
+        where ends .items
     {
         for index in reversed(.items.count) where now - Math.min(now, .items[index].raisedAt) >= HoldMs
         {
@@ -87,6 +89,7 @@ internal impl ViewWarnings
     // its use falls under 97 percent of it. A streaming budget warns while it is nine tenths full
     // and evicts levels the frames need.
     mtd check(memory: RendererMemory, now: u64)
+        where ends .items
     {
         let device = memory.device
         let budget = device.localBudget()

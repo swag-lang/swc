@@ -27,6 +27,9 @@ impl NameTable
 
     // Forgets every name and keeps the storage.
     mtd clear()
+        where ends .buckets
+        where ends .hashes
+        where ends .starts
     {
         .text.clear()
         .starts.clear()
@@ -41,6 +44,9 @@ impl NameTable
 
     // Returns the number of `name`, adding it the first time.
     mtd intern(name: string)->NameId
+        where ends .buckets
+        where ends .hashes
+        where ends .starts
     {
         if name.count == 0
         {

@@ -14,6 +14,8 @@ impl Renderer
     //
     // Fails with `BadParameterError` for a variant the scene does not have.
     mtd setVariant(scene: *const Scene, variant: u32) fail
+        where ends .cullMeshes
+        where ends .cullPrimitives
     {
         if variant == .variant
         {
@@ -32,6 +34,8 @@ internal impl Renderer
 {
     // Does what [[Prism.Renderer.setVariant]] does once no frame reads the primitives.
     mtd applyVariant(scene: *const Scene, variant: u32) fail
+        where ends .cullMeshes
+        where ends .cullPrimitives
     {
         if variant != NoVariant and variant >= scene.variants.count
         {

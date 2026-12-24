@@ -226,6 +226,9 @@ impl FileRing
 
     // Queues reads for the thread, which pushes each to `completions` once it has completed.
     mtd post(reads: [..] const (*Read), completions: *CompletionQueue)
+        where .posted keeps completions
+        where .posted keeps reads
+        where ends .posted
     {
         scope
         {
@@ -251,6 +254,7 @@ impl FileRing
     // Closes the file `name` before the reads posted from now on start, once its reads in the
     // ring have ended.
     mtd reopen(name: string)
+        where ends .reopened
     {
         .mutex.lock()
         defer .mutex.unlock()

@@ -421,6 +421,7 @@ const CaseMark = 0x8000_0000_u32
 
 // Remembers what an expression tells about a tagged union.
 func noteCase(body: *Body, node: NodeId, path: u32, type: TypeId, member: u32)
+    where ends body.caseTests
 {
     body.caseTests.add({body.unit, node, path, type, member})
 }
@@ -442,6 +443,9 @@ func findCaseTest(body: *const Body, node: NodeId)->u32
 
 // Remembers that a union holds one of several cases, given by their places in the tag.
 func proveCases(body: *Body, path: u32, type: TypeId, members: [..] const u32)
+    where ends body.checked
+    where ends body.paths
+    where ends body.variablePaths
 {
     if path == 0
     {
@@ -478,6 +482,9 @@ private func excludeCase(body: *Body, path, member: u32)
 
 // Adds what the outcome of `value is .Case` proves.
 func proveTested(body: *Body, node: NodeId, isTrue: bool)
+    where ends body.checked
+    where ends body.paths
+    where ends body.variablePaths
 {
     let index = findCaseTest(body, node)
     if index != 0

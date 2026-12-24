@@ -97,6 +97,7 @@ impl ChunkReader
     // Reads the next chunk, or returns false after the last one. The few bytes that some files have
     // after it are ignored.
     mtd next(chunk: *Chunk)->bool fail
+        where chunk.body.bytes keeps me
     {
         if .left() < HeaderBytes
         {

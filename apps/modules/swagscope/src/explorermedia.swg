@@ -34,6 +34,7 @@ impl ExplorerMedia
 
     // Returns the facts to change, creating empty ones when the entry has none.
     mtd edit()->*ExplorerMediaFacts
+        where ends .facts
     {
         if .facts.isEmpty()
         {
@@ -45,6 +46,7 @@ impl ExplorerMedia
     }
 
     mtd setMovie(movie: MovieSummary)
+        where ends .facts
     {
         if not .isEmpty() or not movie.isEmpty()
         {
@@ -54,6 +56,7 @@ impl ExplorerMedia
     }
 
     mtd setMusic(music: MusicSummary)
+        where ends .facts
     {
         if not .isEmpty() or not music.isEmpty()
         {
@@ -63,6 +66,7 @@ impl ExplorerMedia
     }
 
     mtd setMosaic(mosaic: FolderMosaic)
+        where ends .facts
     {
         if not .isEmpty() or not mosaic.isEmpty()
         {

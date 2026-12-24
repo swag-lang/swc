@@ -85,6 +85,7 @@ impl Merger
 {
     // Binds the merger to a draw.
     mtd bind(state: *const RasterState, attachments: *const Attachments)
+        where .depth keeps attachments
     {
         .state      = deref state
         .colorCount = attachments.colorCount

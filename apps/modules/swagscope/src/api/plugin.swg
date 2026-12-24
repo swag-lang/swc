@@ -185,6 +185,7 @@ impl Plugin
 
     // Adds every `;` separated selector of `list`.
     mtd addSelectors(list: string)
+        where ends .selectors
     {
         for selector in Tokenize.split(list, ';'_u8)
         {
@@ -194,6 +195,7 @@ impl Plugin
 
     // Adds one selector per element of `list`.
     mtd addSelectors(list: [..] const String)
+        where ends .selectors
     {
         for selector in list
         {

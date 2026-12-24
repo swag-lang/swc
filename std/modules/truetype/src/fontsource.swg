@@ -218,6 +218,7 @@ impl FontSource
 
     // A shared table can occur on faces with different glyph bounds.
     mtd const cachedCMap(bytes: [..] const u8, glyphCount: u32)->CMapSelection fail
+        where result from me or bytes
     {
         let storage = .storage.getMutable()
         if not storage

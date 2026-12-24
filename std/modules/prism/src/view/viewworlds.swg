@@ -146,6 +146,10 @@ internal impl ViewWorlds
     // slot's. A changed world, or a frame that draws the other one, drops the shadows the
     // renderer retained.
     mtd prepare(view: *View, renderer: *Renderer, mirrored: bool, slot: u32)
+        where .source keeps view
+        where ends .mirror.casters
+        where ends .mirror.materials
+        where ends .pose.players
     {
         let profiler = renderer.profiler()
         var changed  = mirrored != .mirrored

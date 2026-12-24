@@ -343,6 +343,8 @@ public impl VulkanDevice
     // already prepared and not yet created, or one the device cannot build, is skipped; its
     // creation reports the error.
     mtd preparePipeline(desc: PipelineDesc)
+        where ends .preparedJobs
+        where ends any DebugDraw.Hud.groups
     {
         discard .queueGraphicsPipeline(desc)
     }
@@ -381,6 +383,8 @@ public impl VulkanDevice
     // Starts building the compute pipeline of `desc` off the calling thread, for a creation
     // later, as [[Prism.VulkanDevice.preparePipeline]] does for a graphics pipeline.
     mtd prepareComputePipeline(desc: ComputePipelineDesc)
+        where ends .preparedJobs
+        where ends any DebugDraw.Hud.groups
     {
         discard .queueComputePipeline(desc)
     }
@@ -389,6 +393,8 @@ public impl VulkanDevice
 impl VulkanDevice
 {
     mtd queueComputePipeline(desc: ComputePipelineDesc)->maybe *VulkanPreparedPipeline
+        where ends .preparedJobs
+        where ends any DebugDraw.Hud.groups
     {
         if not desc.shaders.name.count or not desc.shaders.glslCompute.count or not .caps.compute
         {
@@ -447,6 +453,8 @@ impl VulkanDevice
 
     // Checks whether a frame can adopt the native compute pipeline without waiting or compiling.
     mtd preparedComputeReady(desc: ComputePipelineDesc)->bool
+        where ends .preparedJobs
+        where ends any DebugDraw.Hud.groups
     {
         let job = .queueComputePipeline(desc)
         Sync.scopedLock(ref .pipelineLock)
@@ -455,6 +463,7 @@ impl VulkanDevice
 
     // Stores `pipeline` under a new handle.
     mtd addPipeline(pipeline: #move VulkanPipeline)->PipelineHandle
+        where ends .pipelines
     {
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
         .pipelines[id - 1] = #move pipeline
@@ -510,6 +519,9 @@ impl VulkanDevice
 
     // Registers the filled prepared pipeline `job`, ready for a lane.
     mtd queuePrepared(job: *VulkanPreparedPipeline)
+        where .preparedJobs keeps job
+        where ends .preparedJobs
+        where ends any DebugDraw.Hud.groups
     {
         .pipelineLock.lock()
         job.queuedNs = .pipelineProfile ? snapshotNow() : 0
@@ -534,6 +546,7 @@ impl VulkanDevice
     }
 
     mtd beginPipelineWork(operation: string)->ProfileWork
+        where result from me or operation
     {
         if let profile = .pipelineProfile where profile.isRecording()
         {
@@ -844,6 +857,7 @@ impl VulkanDevice
 
     // Reserves a handle whose shaders and stated attachment variant are built by a pipeline lane.
     mtd queueMaterialPipeline(desc: PipelineDesc, essential = false)->PipelineHandle fail
+        where ends .pipelines
     {
         try desc.shaders.checkName()
         var state = try .pipelineState(desc)

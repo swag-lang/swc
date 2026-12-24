@@ -65,6 +65,8 @@ impl StagingArena
 
     // Returns a block to the free list of its class. Giving the zero block does nothing.
     mtd give(block: StagingBlock)
+        where .classes keeps block
+        where ends .classes
     {
         if not block.memory
         {

@@ -132,6 +132,7 @@ impl FormCallout
     // Sample a corner arc (a0Deg..a1Deg, screen convention: +x right, +y down) into an
     // already-started path.
     func addArc(path: *LinePath, cx, cy, r, a0Deg, a1Deg: f32)
+        where ends path
     {
         const Seg = 8
         for k in Seg + 1
@@ -144,6 +145,7 @@ impl FormCallout
     // Splices the tail into an outline being drawn: out from base point `a` to the tip, and
     // back in through base point `b`.
     func spliceTail(path: *LinePath, a, tip, b: Math.Vector2)
+        where ends path
     {
         path.lineTo(a.x, a.y)
         path.lineTo(tip.x, tip.y)
@@ -155,6 +157,7 @@ impl FormCallout
     // tail fuse seamlessly with the body: no overlapping fills/strokes to misalign at the
     // corner where they meet.
     func buildOutline(path: *LinePath, b: Math.Rectangle, r: f32, p0, p1, tip: Math.Vector2, edge: TailEdge)
+        where ends path
     {
         // Top edge, left → right.
         path.start(b.x + r, b.y)

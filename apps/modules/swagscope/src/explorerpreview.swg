@@ -493,6 +493,7 @@ impl ExplorerPreview
     }
 
     mtd clearTemporary()
+        where ends any Archive.PreviewPool
     {
         if .temporary.isEmpty()
         {

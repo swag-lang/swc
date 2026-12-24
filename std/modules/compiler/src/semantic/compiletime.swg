@@ -52,6 +52,7 @@ impl OptimizedFunctions
 {
     // Forgets every function.
     mtd clear()
+        where ends .functions
     {
         .functions.clear()
         .versions.clear()
@@ -1724,6 +1725,7 @@ func trapText(trap: IrTrap)->string
 
 // Returns the condition of the assertion whose name is `token`, as the source writes it, or nothing.
 func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: TokenId)->string
+    where result from source
 {
     let items = ref tokens.items
     var first = cast(u64, token) + 2
@@ -1807,6 +1809,7 @@ impl ResultReader
 {
     // Copies a value as [[read]] does, then the values that its pointers lead to, once each.
     mtd readResult(type: TypeId, source, target: u64)->bool
+        where ends .doubts
     {
         if not .read(type, source, target)
         {
@@ -1835,6 +1838,7 @@ impl ResultReader
     // Copies a value of type `type` at the address `source` to zeroed module data. Returns false when
     // it refers to memory that does not outlive the evaluation.
     mtd read(type: TypeId, source, target: u64)->bool
+        where ends .doubts
     {
         let types  = ref .program.types
         let record = deref types.get(type)

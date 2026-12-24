@@ -20,6 +20,9 @@ impl Decoder
 
     // Emits a demotion, after which a load of `HelperInvocation` reads true.
     mtd emitDemote()
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         .usesDiscard = true
         .op(.Demote)

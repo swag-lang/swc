@@ -66,6 +66,7 @@ impl TransparentVisibilityPass
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32, region: TransmissionRegion, resolution: ScreenSpaceResolution, reach: f32, frame: u32, proxyGuard, temporal: bool)
+        where ends graph
     {
         // Full screen-space AO uses half resolution here; the reduced presets use quarter
         // resolution. The cap keeps the ray budget independent of transparent overdraw.
@@ -89,6 +90,7 @@ impl TransparentVisibilityPass
     }
 
     mtd filter(graph: *RenderGraph, pipeline: PipelineHandle, constants: TransparentVisibilityFilterConstants, temporal, previous: bool, dispatch: *ScreenDispatch)->GraphResource
+        where ends graph
     {
         let width  = .constants.passParams[0]
         let height = .constants.passParams[1]

@@ -61,6 +61,8 @@ impl Decoder
     // Reads the headers a container states apart from the pictures. Decoding then accepts access
     // units that repeat none of them.
     mtd configure(config: [..] const u8) fail
+        where ends .rowSlices
+        where ends .slices
     {
         .hasSequence = false
         var padded: Array!{u8}
@@ -96,6 +98,8 @@ impl Decoder
     // The payload gains the padding the bit reader needs. With `skipsBidirectional` a picture no
     // other one predicts from is passed over without being reconstructed.
     mtd decode(payload: *Array!{u8}, sample: u64, skipsBidirectional: bool) fail
+        where ends .rowSlices
+        where ends .slices
     {
         let size = payload.count
         padPayload(payload)

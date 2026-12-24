@@ -19,6 +19,7 @@ func isNamedStruct(type: maybe typeinfo, name: maybe string)->bool
 // Returns the reflected method `name` of a struct type, or null when it does not exist.
 #[ConstExpr]
 func findMethod(type: maybe typeinfo, name: maybe string)->maybe *const TypeValue
+    where result from nothing
 {
     if not isStruct(type)
     {
@@ -37,6 +38,7 @@ func findMethod(type: maybe typeinfo, name: maybe string)->maybe *const TypeValu
 // Returns the reflected field `name` of a struct type, or null when it does not exist.
 #[ConstExpr]
 func findField(type: maybe typeinfo, name: maybe string)->maybe *const TypeField
+    where result from nothing
 {
     if not isStruct(type)
     {

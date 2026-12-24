@@ -57,6 +57,7 @@ struct ExplorerFolderDisk
     restoring:  bool                    // Whether `read` was open in an earlier session, and opens only if it can be read.
     probes:     Array!{FolderProbe}     // Closed folders to look into when there is nothing to list.
     showHidden: bool                    // Whether a hidden subfolder counts.
+    wantFiles:  bool                    // Whether the listing and the glances keep files.
     shown:      Array!{String}          // Closed folders on screen, whose changes are worth a report.
     describing: bool                    // Whether to read the name and the free space of the drive.
     answered:   bool                    // Whether the drive was read, so a share can be asked for them.
@@ -89,6 +90,8 @@ impl ExplorerFolderDisk
     const ProbeBudget = 40_u64
 
     mtd start(owner: *Wnd)
+        where .owner keeps owner
+        where .task keeps owner
     {
         if not .executor.isStarted()
         {
@@ -133,7 +136,7 @@ private impl ExplorerFolderDisk
         let watch   = .watchOf(.wholeDrive ? .root.toString() : .read.toString())
         let watched = Path.equals(watch.path, .read)
         .readable = true
-        .folders  = catch Directory.enumerate(.read, {wantFiles: false})
+        .folders  = catch Directory.enumerate(.read, {wantFiles: .wantFiles})
         {
             .readable    = false
             watch.failed = watch.failed or watched
@@ -147,7 +150,13 @@ private impl ExplorerFolderDisk
             watch.retryAt = 0
         }
 
-        .folders.sort(func(a, b)->s32 { return Text.compareNames(a.fullName, b.fullName) })
+        // Folders lead, as in a listing.
+        .folders.sort(func(a, b)->s32
+        {
+            let aFile = not a.attributes.has(.Directory)
+            let bFile = not b.attributes.has(.Directory)
+            return aFile != bFile ? (aFile ? 1 : -1) : Text.compareNames(a.fullName, b.fullName)
+        })
         .policy = File.MountPrivacy.query(.read)
     }
 
@@ -196,15 +205,15 @@ private impl ExplorerFolderDisk
                 return
             }
 
-            probe.answer  = glance(probe.path, .showHidden)
+            probe.answer  = glance(probe.path, .showHidden, .wantFiles)
             probe.elapsed = Time.monotonicMilliseconds() - before
         }
     }
 
     // `Directory` has no enumeration that stops at the first match, so the whole folder is read.
-    internal func glance(path: string, showHidden: bool)->FolderGlance
+    internal func glance(path: string, showHidden: bool, wantFiles = false)->FolderGlance
     {
-        let folders = catch Directory.enumerate(path, {wantFiles: false}) { return .Unreadable; }
+        let folders = catch Directory.enumerate(path, {wantFiles: wantFiles}) { return .Unreadable; }
         for ref folder in folders
         {
             let name = Path.fileName(folder.fullName) orelse ""
@@ -254,7 +263,8 @@ private impl ExplorerFolderDisk
                 watch.retryAt = now + .retryInterval
                 if mayListen
                 {
-                    watch.watcher = catch Directory.watch(watch.path, {filter: .DirectoryName, recurse: .wholeDrive}) orelse {}
+                    let filter    = .wantFiles ? Directory.WatchFilter.DirectoryName | .FileName : Directory.WatchFilter.DirectoryName
+                    watch.watcher = catch Directory.watch(watch.path, {filter: filter, recurse: .wholeDrive}) orelse {}
                 }
 
                 // Nothing reported what happened here until now.

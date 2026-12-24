@@ -49,6 +49,8 @@ impl StoredCaptions
 
     // Takes the next picture, shown at `time` seconds. `head` holds its first bytes.
     mtd accept(head: [..] const u8, time: f64)
+        where ends .data.pairs
+        where ends .times
     {
         if .isOver
         {
@@ -63,6 +65,7 @@ impl StoredCaptions
 
     // Takes the start of the second field of the last picture.
     mtd addPart(head: [..] const u8)
+        where ends .data.pairs
     {
         if .kind == .Mpeg2
         {

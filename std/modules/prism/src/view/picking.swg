@@ -125,6 +125,7 @@ internal impl PickingPass
     // Records the draws into `target`, reading the pass's frame record at buffer table entry
     // `frameRecord`.
     mtd const recordTarget(target: TargetHandle, commands: *CommandList, frameRecord: u32)
+        where ends commands.commands
     {
         commands.beginPass(target, {})
         recordDraws(.renderer, .world, .renderer.recordedDraws.keys, .Picking, commands, frameRecord)

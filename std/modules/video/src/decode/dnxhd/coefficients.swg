@@ -40,6 +40,7 @@ struct CodeBook
 impl CodeBook
 {
     mtd build(table: *const CodeTable)
+        where .values keeps table
     {
         .values = table.values
         var code  = 0_u32

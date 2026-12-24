@@ -164,6 +164,7 @@ impl RenderCpu
     // updates to it. Premultiplied and linear inputs use an owned conversion, as with
     // [[Pixel.IRenderer.addImage]].
     mtd addBorrowedImage(image: *const Image)->Texture
+        where ends .textures
     {
         if image.alphaMode == .Premultiplied or image.colorEncoding == .Linear
         {

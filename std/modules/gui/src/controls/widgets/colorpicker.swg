@@ -689,6 +689,8 @@ impl ColorPicker
     // active gradient axis by `1/255`; the single-axis modes accept only the matching arrow pair.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ColorPicker
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{ColorPicker}(parent, null, position, id)

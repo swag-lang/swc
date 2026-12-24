@@ -217,6 +217,7 @@ impl Movie
 
     // Reads a child of the movie box that is not a track.
     mtd parseMovieBox(source: *ByteSource, box: Box) fail
+        where ends .fragmentDefaults
     {
         if box.kind == FragmentDefaultsId
         {

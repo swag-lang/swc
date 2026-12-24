@@ -3,6 +3,7 @@ using Core, Pixel
 // The opener stays on its own surface. A quiet selected ground identifies it without
 // extending its border into the popup or casting a second shadow.
 internal func paintPopupOpener(popup: *Wnd, painter: *Painter, anchorRect: Math.Rectangle, button: maybe *IconButton = null)
+    where ends painter
 {
     var ground = anchorRect
 

@@ -15,6 +15,8 @@ struct LinkOwners
 impl LinkOwners
 {
     mtd read(module: *const IrModule, workers = 0_u32)
+        where ends .places
+        where ends .targets
     {
         .ends = readDistances(module)
         let count = module.relocations.count
@@ -126,6 +128,7 @@ impl DataLinks
 
     // Counts the value that byte `offset` belongs to as reached.
     mtd reach(module: *const IrModule, offset: u64)
+        where ends .waiting
     {
         if not .isWhole
         {
@@ -135,6 +138,7 @@ impl DataLinks
 
     // Counts a value as reached, or all of them for [[Compiler.NoValue]].
     mtd reachValue(index: u32)
+        where ends .waiting
     {
         if .isWhole
         {
@@ -164,6 +168,8 @@ impl DataLinks
 
     // Follows the links of what was reached, and adds the functions that they lead to.
     mtd follow(module: *const IrModule, functions: *Array!{u32})
+        where ends .waiting
+        where ends functions
     {
         while not .waiting.isEmpty()
         {
@@ -188,6 +194,9 @@ impl DataLinks
     //
     // Returns the new index of each value, or nothing when all of them stay.
     mtd dropOthers(module: *IrModule)->Array!{u32}
+        where ends module.distances
+        where ends module.relocations
+        where ends module.variables
     {
         var moved: #returntype
         if .isWhole

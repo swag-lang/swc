@@ -122,6 +122,7 @@ impl Timeline
     }
 
     mtd setRange(start, length: f64)
+        where ends any Application.toolTip
     {
         if not .document.count
         {
@@ -145,9 +146,11 @@ impl Timeline
 
     mtd const minimumSpan()->f64 => Math.max(0.001, .document.duration * 1e-14)
 
-    mtd fit() => .setRange(0, .document.duration)
+    mtd fit()
+        where ends any Application.toolTip => .setRange(0, .document.duration)
 
     mtd zoom(scale: f64, anchor = 0.5_f64)
+        where ends any Application.toolTip
     {
         if not .document.count
         {
@@ -159,6 +162,7 @@ impl Timeline
     }
 
     mtd frame()
+        where ends any Application.toolTip
     {
         if not .document.contains(.selection)
         {
@@ -183,6 +187,8 @@ impl Timeline
     }
 
     mtd select(location: Location, reveal = false, frame = true)
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .pickTimer)
         .selection = location
@@ -308,6 +314,7 @@ impl Timeline
     }
 
     mtd scrollRows(offset: f32, pinned = false)
+        where ends any Application.toolTip
     {
         let area    = .rowsArea(.plot(), pinned)
         let content = pinned ? .pinnedHeight : .contentHeight - .pinnedHeight
@@ -411,6 +418,7 @@ impl Timeline
     }
 
     mtd clearHover()
+        where ends any Application.toolTip
     {
         if .hovered.track != NoIndex
         {

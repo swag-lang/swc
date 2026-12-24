@@ -70,17 +70,27 @@ impl ConstantTable
         }
 
         mtd s32Constant(value: s32)->Ref
+            where ends .constants
+            where ends .parts
         {
             let bits = cast #bit(u32, value)
             return bits < SmallCount ? RefConstant | bits : .scalar(TypeInt, bits)
         }
 
-        mtd boolean(value: bool)->Ref    => .scalar(TypeBool, value ? 1 : 0)
-        mtd u32Constant(value: u32)->Ref => .scalar(TypeUInt, value)
-        mtd f32Constant(value: f32)->Ref => .f64Constant(value)
+        mtd boolean(value: bool)->Ref
+            where ends .constants
+            where ends .parts    => .scalar(TypeBool, value ? 1 : 0)
+        mtd u32Constant(value: u32)->Ref
+            where ends .constants
+            where ends .parts => .scalar(TypeUInt, value)
+        mtd f32Constant(value: f32)->Ref
+            where ends .constants
+            where ends .parts => .f64Constant(value)
 
         // Returns a constant of a `Float`, `Double` or `Float16` type.
         mtd f64Constant(value: f64, type: TypeId = TypeFloat)->Ref
+            where ends .constants
+            where ends .parts
         {
             let bits = cast #bit(u64, value)
             return .scalar(type, cast(u32, bits & Swag.U32.Max), cast(u32, bits >> 32))
@@ -98,6 +108,8 @@ impl ConstantTable
 
     // Empties the table, then adds the small integers.
     mtd reset()
+        where ends .constants
+        where ends .parts
     {
         .clear()
         .parent = null
@@ -109,6 +121,7 @@ impl ConstantTable
 
     // Empties the table and makes it an overlay of `parent`, which must not change while it serves.
     mtd resetOverlay(parent: *const ConstantTable)
+        where .parent keeps parent
     {
         .clear()
         .parent = parent
@@ -123,22 +136,32 @@ impl ConstantTable
 
     // Returns the constant of a scalar `type` with the bits `low` and `high`.
     mtd scalar(type: TypeId, low: u32, high: u32 = 0)->Ref
+        where ends .constants
+        where ends .parts
     {
         return .add(Constant{kind: .Scalar, type: type, low: low, high: high}, [])
     }
 
     // Returns the zero of any type that holds no opaque object.
-    mtd zero(type: TypeId)->Ref      => .add(Constant{kind: .Null, type: type}, [])
-    mtd undefined(type: TypeId)->Ref => .add(Constant{kind: .Undefined, type: type}, [])
+    mtd zero(type: TypeId)->Ref
+        where ends .constants
+        where ends .parts      => .add(Constant{kind: .Null, type: type}, [])
+    mtd undefined(type: TypeId)->Ref
+        where ends .constants
+        where ends .parts => .add(Constant{kind: .Undefined, type: type}, [])
 
     // Returns the scalar `layout(constant_id = specId)` declares, with its default bits.
     mtd specialization(type: TypeId, specId, low: u32, high: u32 = 0)->Ref
+        where ends .constants
+        where ends .parts
     {
         return .add(Constant{kind: .Specialization, type: type, low: low, high: high, specId: specId}, [])
     }
 
     // Returns the vector, matrix, array or struct made of `parts`.
     mtd composite(type: TypeId, parts: [..] const Ref)->Ref
+        where ends .constants
+        where ends .parts
     {
         var kind = ConstantKind.Composite
         for part in parts where .isSpecialization(part)
@@ -151,6 +174,8 @@ impl ConstantTable
 
     // Returns `opcode` applied to `operands`, of which one at least can change with the pipeline.
     mtd operation(type: TypeId, opcode: SpvOp, operands: [..] const u32)->Ref
+        where ends .constants
+        where ends .parts
     {
         let count = cast(u32, operands.count)
         return .add(Constant{kind: .SpecOperation, type: type, opcode: cast(u32, opcode), count: count}, operands)
@@ -158,6 +183,8 @@ impl ConstantTable
 
     // Returns the constant equal to `constant`, adding it when no table holds it.
     mtd add(constant: Constant, parts: [..] const Ref)->Ref
+        where ends .constants
+        where ends .parts
     {
         let hash = hashOf(ref constant, parts)
         if let parent = .parent

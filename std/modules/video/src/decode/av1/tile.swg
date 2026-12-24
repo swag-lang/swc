@@ -97,6 +97,9 @@ impl Tile
 {
     // Prepares a worker for the tiles of a frame.
     mtd prepare(state: *FrameState)
+        where .search.state keeps state
+        where .state keeps state
+        where ends .abovePalettes
     {
         let columns = cast(u64, (state.header.columns + 63) & ~31_u32)
         .state        = state
@@ -117,6 +120,7 @@ impl Tile
 
     // Decodes a tile whose symbols fill `bytes`.
     mtd decode(bytes: [..] const u8, tileColumn, tileRow: u32) fail
+        where .reader.bytes keeps bytes
     {
         let state  = .state
         let header = ref state.header

@@ -65,6 +65,8 @@ func sceneGrid(count: u64)->SceneLayout
 impl ViewerWindow
 {
     mtd addSceneCommands()
+        where ends .keyShortcuts
+        where ends any Lens.View
     {
         // In the command menu, the Tabs family also gathers the commands that fill the tab.
         let tabsLabel   = func()->string => appStrings().scene_SceneList
@@ -88,6 +90,7 @@ impl ViewerWindow
             .registerKeyShortcut(.CtrlAlt, SceneCommands.ArrowKeys[index], id)
         }
 
+        .lens.addCommands(func()->string => appStrings().scene_Controls, PaneCommands.All, inMenu: false)
         .lens.addSource(.Action, func|document = me|(results) { document.describeScenes(results, atRest: false) })
         .registerKeyShortcut(.Control, .T, TabCommands.New)
         .registerKeyShortcut(.Control, .W, ViewerCommands.Close)
@@ -105,6 +108,7 @@ impl ViewerWindow
     }
 
     mtd describeScenes(results: *Lens.Results, atRest: bool)
+        where ends results.sections
     {
         let workspace = unwrap .workspace
         if workspace.canSetLayout()
@@ -184,6 +188,7 @@ impl ViewerWindow
     }
 
     mtd computeSceneCommand(evt: *CommandStateEvent)->bool
+        where evt.icon.imageList keeps me
     {
         let workspace = .workspace
         if not workspace
@@ -301,6 +306,41 @@ impl ViewerWindow
             name     = scene and scene.maximized ? text.scene_RestoreLayout : text.scene_Maximize
             hidden   = not scene or workspace.vacancy != null or scene.views.count < 2
             disabled = workspace.focusOnGrid
+
+        case PaneCommands.SetKind:
+            evt.help             = text.help_PaneSetKind
+            evt.argumentHelp     = "Use kind: Tree, Folder or File."
+            evt.argumentType     = PaneKindOptions
+            evt.argumentRequired = true
+            name                 = text.scene_PaneForm
+            icon                 = .theme().icon(.Options, size)
+            hidden               = not scene
+
+        case PaneCommands.Add:
+            evt.help             = text.help_PaneAdd
+            evt.argumentHelp     = "Use side: Left or Right and kind: Tree, Folder or File."
+            evt.argumentType     = PaneAddOptions
+            evt.argumentRequired = true
+            name                 = text.scene_PaneAdd
+            icon                 = .theme().icon(.Plus, size)
+            hidden               = not scene or not workspace.canAddPane()
+
+        case PaneCommands.Follow:
+            evt.help             = text.help_PaneFollow
+            evt.argumentHelp     = "Use source: with the number of the pane to follow, or 0."
+            evt.argumentType     = PaneFollowOptions
+            evt.argumentRequired = true
+            name                 = text.scene_PaneFollow
+            icon                 = .theme().icon(.Link, size)
+            hidden               = not scene or scene.views.count < 2
+
+        case PaneCommands.Open:
+            evt.help             = text.help_PaneOpen
+            evt.argumentHelp     = "Use path: and placement: Here, Left, Right, Below or Tab."
+            evt.argumentType     = PaneOpenOptions
+            evt.argumentRequired = true
+            name                 = text.scene_PaneOpen
+            icon                 = .theme().icon(.OpenFile, size)
 
         case SceneCommands.Equalize:
             name   = text.scene_Equalize
@@ -460,6 +500,7 @@ impl ViewerWindow
 
         case SceneCommands.ExplorerPane:
             return workspace.toggleExplorerPane(me)
+
 
         case SceneCommands.Compare:
             workspace.toggleComparison()

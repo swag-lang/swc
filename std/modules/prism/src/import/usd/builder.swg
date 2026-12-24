@@ -113,6 +113,7 @@ impl SceneBuilder
 
     // Lists once in `Scene.ignoredExtensions` a feature of the stage that the scene cannot hold.
     mtd ignore(feature: string)
+        where ends .scene.ignoredExtensions
     {
         .scene.noteIgnored(feature)
     }

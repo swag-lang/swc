@@ -1042,6 +1042,7 @@ private impl Panel
     }
 
     internal mtd requestPivotPage(sheetIndex, pivotIndex: u64, choices: [..] const u32, edited: bool)
+        where ends .pivotLoadChoices
     {
         if .pivotLoad.started
         {
@@ -1379,6 +1380,7 @@ impl Panel
 {
     // Describes the loaded workbook and its active sheet in the information sheet.
     internal mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         var data: MediaInfoData
         .workbook.properties.describe(ref data)
@@ -1413,6 +1415,7 @@ impl Panel
     }
 
     mtd const describeTableStyle(data: *MediaInfoData, label: string, style: *const TableStyleDefinition)
+        where ends data.rows
     {
         if style.name.isEmpty()
         {

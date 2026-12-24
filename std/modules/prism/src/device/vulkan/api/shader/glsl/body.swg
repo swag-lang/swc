@@ -108,6 +108,11 @@ impl Body
 {
     // Binds the body to the tables it works on. `code` can change from one function to the next.
     mtd bind(unit: *Unit, types: *TypeTable, constants: *ConstantTable, code: *FunctionIr)
+        where .code keeps code
+        where .constants keeps constants
+        where .tokens keeps unit
+        where .types keeps types
+        where .unit keeps unit
     {
         .unit      = unit
         .types     = types
@@ -241,6 +246,7 @@ impl Body
     {
         // Appends an instruction with a result and returns its id.
         mtd emit(op: SpvOp, type: TypeId, a: u32)->Ref
+            where ends any FunctionIr.code.words
         {
             let id = .code.newId()
             .code.code.add(op, type, id, a)
@@ -248,6 +254,7 @@ impl Body
         }
 
         mtd emit(op: SpvOp, type: TypeId, a, b: u32)->Ref
+            where ends any FunctionIr.code.words
         {
             let id = .code.newId()
             .code.code.add(op, type, id, a, b)
@@ -255,6 +262,7 @@ impl Body
         }
 
         mtd emit(op: SpvOp, type: TypeId, a, b, c: u32)->Ref
+            where ends any FunctionIr.code.words
         {
             let id = .code.newId()
             .code.code.add(op, type, id, a, b, c)
@@ -262,6 +270,7 @@ impl Body
         }
 
         mtd emit(op: SpvOp, type: TypeId, operands: [..] const u32)->Ref
+            where ends any FunctionIr.code.words
         {
             let id = .code.newId()
             .code.code.addList(op, [type, id], operands)
@@ -269,20 +278,27 @@ impl Body
         }
 
         // Appends an instruction without a result.
-        mtd emitVoid(op: SpvOp) { .code.code.add(op); }
-        mtd emitVoid(op: SpvOp, operands: [..] const u32) { .code.code.addList(op, operands, []); }
+        mtd emitVoid(op: SpvOp)
+            where ends any FunctionIr.code.words { .code.code.add(op); }
+        mtd emitVoid(op: SpvOp, operands: [..] const u32)
+            where ends any FunctionIr.code.words { .code.code.addList(op, operands, []); }
 
         mtd decorate(target: Ref, kind: SpvDecoration)
+            where ends any FunctionIr.decorations
         {
             .code.decorations.add({target: target, kind: kind})
         }
 
         // Returns `value` of an `int` constant.
-        mtd index(value: u32)->Ref => .constants.s32Constant(cast #bit (s32, value))
+        mtd index(value: u32)->Ref
+            where ends any ConstantTable.constants
+            where ends any ConstantTable.parts => .constants.s32Constant(cast #bit (s32, value))
     }
 
     // Appends a float operation, which `precise` keeps from being contracted.
     mtd emitArithmetic(op: SpvOp, type: TypeId, a, b: u32)->Ref
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
     {
         let id = .emit(op, type, a, b)
         if .precise and isFloating(scalarOf(type))
@@ -297,12 +313,14 @@ impl Body
 
     // Ends the current block with `op`. What follows is dead until [[openBlock]].
     mtd terminate(op: SpvOp, operands: [..] const u32)
+        where ends any FunctionIr.code.words
     {
         .emitVoid(op, operands)
         .markDead()
     }
 
-    mtd branch(label: Ref) { .terminate(.Branch, [label]); }
+    mtd branch(label: Ref)
+        where ends any FunctionIr.code.words { .terminate(.Branch, [label]); }
 
     // Opens the block `label`. The previous one has ended. A block that no path reaches holds
     // `OpUnreachable`: it exists because a merge instruction names it.
@@ -310,6 +328,9 @@ impl Body
     // Nothing happens inside of dead code: the caller passes `inLiveCode` as false when the
     // statement the block belongs to is dead itself.
     mtd openBlock(label: Ref, inLiveCode, reachable: bool)
+        where ends any FunctionIr.calls
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
     {
         if not inLiveCode
         {
@@ -330,6 +351,9 @@ impl Body
 
     // Removes the instructions that no path reaches.
     mtd dropDeadCode()
+        where ends any FunctionIr.calls
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
     {
         if .dead
         {
@@ -355,6 +379,9 @@ impl Body
 
     // Adds a variable of storage `Function` and returns its pointer. `name` can be zero.
     mtd newVariable(type: TypeId, name: NameId = 0, initializer: Ref = NoRef)->Ref
+        where ends any FunctionIr.names
+        where ends any FunctionIr.variables.words
+        where ends any TypeTable.types
     {
         let id      = .code.newId()
         let pointer = .types.pointer(.Function, type)
@@ -412,6 +439,7 @@ impl Body
 
     // Leads a place on by one index: the place then reaches an element, a member, a column or a component.
     mtd addIndex(place: *Operand, index: Ref, type, memoryType: TypeId)
+        where ends .indices
     {
         .indices.resize(place.firstIndex + place.indexCount)
         .indices.add(index)
@@ -422,6 +450,9 @@ impl Body
 
     // Returns the pointer a place without a swizzle names.
     mtd pointerTo(place: Operand)->Ref fail
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
+        where ends any TypeTable.types
     {
         if place.kind != .Place or place.swizzleCount
         {
@@ -433,6 +464,9 @@ impl Body
 
     // Returns the pointer a place names, before its swizzle.
     mtd address(place: Operand)->Ref
+        where ends any FunctionIr.code.words
+        where ends any FunctionIr.decorations
+        where ends any TypeTable.types
     {
         if not place.indexCount
         {
@@ -515,6 +549,7 @@ impl Body
 
     // Returns the components of a vector a swizzle of two or more selects.
     mtd shuffle(id: Ref, type: TypeId, swizzle: [4] u8, count: u32)->Ref
+        where ends any FunctionIr.code.words
     {
         let result = .code.newId()
         let at     = .code.code.begin(.VectorShuffle, 5 + count)
@@ -722,6 +757,8 @@ impl Body
 
     // Returns the constant whose components are all `value`, of an integer type.
     mtd splat(type: TypeId, value: u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         let part = .constants.scalar(TypeTable.scalarType(scalarOf(type)), value, 0)
         let rows = rowsOf(type)

@@ -398,6 +398,7 @@ impl Decoder
     }
 
     mtd findEoi() fail
+        where ends .metadata
     {
         if not .progressiveFlag
         {

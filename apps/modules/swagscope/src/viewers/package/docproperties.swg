@@ -106,6 +106,7 @@ impl DocumentProperties
 
     // Appends what the document says of itself to the information sheet, under a heading of its own.
     mtd const describe(data: *MediaInfoData)
+        where ends data.rows
     {
         if .isEmpty()
         {

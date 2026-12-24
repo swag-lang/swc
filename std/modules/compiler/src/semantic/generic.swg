@@ -201,6 +201,8 @@ func noteInstances(program: *Program)
 
 // Records a generic declaration and returns its place in the table.
 func addGeneric(program: *Program, item: Symbol, before: NodeId, traits: Traits, params, constraints: u32)->u32
+    where ends program.genericParams
+    where ends program.generics
 {
     let tree = program.treeOf(item.unit)
     var decl = GenericDecl{
@@ -1182,6 +1184,9 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
 
 // Checks the code of a function whose generic parameters are all erased, even when nothing calls it.
 func checkErased(program: *Program, index: u32)
+    where ends program.module.functions
+    where ends program.needed
+    where ends program.owners
 {
     let info = deref program.function(index)
     if not program.hasErased or info.generic == 0

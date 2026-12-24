@@ -131,6 +131,8 @@ func lossyPlaneOffset(x, y: s32, stride: u64)->u64 => cast(u64, y + FramePadding
 impl LossyCoder
 {
     mtd create(width, height: s32, mbWidth, mbHeight, qp: u32)
+        where ends .mbs
+        where ends .priorMotion
     {
         .width    = width
         .height   = height
@@ -367,6 +369,7 @@ impl LossyCoder
     // of them, as section 8.4.2.2.1 defines it, built in `samples`, sixteen samples a row.
     #[Swag.Inline]
     mtd predictedLuma(x, y: s32, vector: LossyVector, width, height: s32, samples: [*] u8, stride: *u64)->[*] u8
+        where result from me or samples
     {
         let pitch     = .reference().strideLuma
         let at        = lossyPlaneOffset(x + (vector.x >> 2), y + (vector.y >> 2), pitch)
@@ -2210,6 +2213,7 @@ impl LossyCoder
 
     // Describes the part of a macroblock a search is about.
     mtd searchBlock(mbX, mbY: u32, part: LossyPart, predicted: LossyVector, samples: [*] u8)->LossyBlock
+        where result from me or samples
     {
         // Vectors stay inside the samples the reference picture carries around itself.
         let mbLeft = cast(s32, mbX) * 16
@@ -2280,6 +2284,10 @@ impl LossyCoder
     // samples, from the sums of its rows and then of its columns. The estimate is only a
     // candidate: the search measures it like any other, so a wrong one costs one comparison.
     mtd const regionMotion(firstRow, lastRow: u32, region: u64, workspace: *LossyMotionWorkspace)->LossyRegionResult
+        where ends workspace.before
+        where ends workspace.columns
+        where ends workspace.columnsBefore
+        where ends workspace.profile
     {
         if not .hasPrior
         {

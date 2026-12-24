@@ -268,6 +268,7 @@ impl Layout
     }
 
     mtd paginateText() fail
+        where ends .rows
     {
         .face = try embeddedTypeFace(true, .Regular)
         var cache: FontCache
@@ -339,6 +340,7 @@ impl Layout
     }
 
     mtd const drawText(painter: *Painter, index: u64) fail
+        where ends painter
     {
         let font  = painter.renderer().fontCache().createFont(unwrap .face, TextSize, .Msdf)
         let first = index * .rowsPerPage

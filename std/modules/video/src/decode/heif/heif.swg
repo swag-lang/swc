@@ -931,6 +931,7 @@ impl Layout
     // Attaches what the item says of its colors: its profile, or its code points when they do not name sRGB. They replace
     // the profile of an embedded file.
     mtd const writeColors(signal: ColorSignal, image: *Image)
+        where ends image
     {
         if not .icc.count and not signal.needsConversion()
         {
@@ -979,6 +980,7 @@ impl Layout
     }
 
     mtd readColor(stream: *ByteStream) fail
+        where .icc keeps stream
     {
         let kind = try stream.readBigEndian!{u32}()
         switch kind
@@ -1007,6 +1009,7 @@ impl Layout
 impl Container
 {
     mtd const writeMetadata(id: u32, layout: *const Layout, signal: ColorSignal, image: *Image)
+        where ends image
     {
         if not image.pixelFormat.isFloat()
         {
@@ -1404,6 +1407,9 @@ impl Container
 
     // Decodes the tiles into planes that share their chroma samples. Exactly one target is set.
     mtd const decodeGrid(grid: *const Grid, layout: *const Layout, options: DecodeOptions, picture: maybe *PlanarFrame, mask: maybe *Image, deep: maybe *DeepPlanes)->GridColor fail
+        where ends deep.chromaB
+        where ends deep.chromaR
+        where ends deep.luma
     {
         let tile = ref grid.tiles[0]
         if picture

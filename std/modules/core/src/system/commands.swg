@@ -196,6 +196,7 @@ impl Catalog
     // target has no operations, or if any of its commands lacks a name, a purpose or the help of
     // its arguments, as [[Core.Commands.Spec.validate]] checks, or repeats a name.
     mtd add(target, label: string, bindings: [..] const Binding) fail
+        where ends .registrations
     {
         if not target.count or not bindings.count
         {
@@ -220,6 +221,7 @@ impl Catalog
 
     // Removes `target` and its bindings, returning whether it was registered.
     mtd remove(target: string)->bool
+        where ends .registrations
     {
         let index = .findTarget(target)
         if index == Swag.U64.Max
@@ -340,6 +342,7 @@ impl Catalog
     // arguments, as [[Core.Commands.Spec.validate]] checks, or repeats a name already bound to the
     // target.
     mtd join(target, label: string, bindings: [..] const Binding) fail
+        where ends .registrations
     {
         let index = .findTarget(target)
         if index == Swag.U64.Max

@@ -245,6 +245,8 @@ impl VulkanDevice
     // Opens a device as [[Prism.VulkanDevice.open]] does, through `loader` in place of the loader of
     // the process when it is given: the tests lend devices to one another through theirs.
     internal func openObserved(options: VulkanDeviceOptions, onCompile: maybe func||(), profile: maybe *ProfileSnapshot = null, loader: maybe *const Loader = null)->*VulkanDevice fail
+        where result from nothing
+        where ends profile.startupWork
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
         // the default of every other field but a unit of work, which holds its identity.
@@ -313,6 +315,7 @@ impl VulkanDevice
 
     // Waits for the device, then releases every resource, the device and the instance.
     func close(device: *VulkanDevice)
+        where ends device
     {
         Memory.delete(device)
     }
@@ -419,6 +422,8 @@ internal impl VulkanDevice
 {
     // Creates the instance, under the validation layer and its messenger when asked.
     mtd createInstance(profile: maybe *ProfileSnapshot, loader: maybe *const Loader) fail
+        where .loader keeps loader
+        where ends profile.startupWork
     {
         var stageStart = profile ? snapshotNow() : 0
         .loader    = loader orelse try Loader.process()

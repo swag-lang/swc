@@ -222,6 +222,7 @@ func recordVisibilityResolve(renderer: *const Renderer,
                              frameRecord: u32,
                              tiles: VisibilityTileFrame,
                              materialBuffer: GraphResource)
+    where ends commands.commands
 {
     if not tiles.isValid()
     {
@@ -273,6 +274,7 @@ impl Renderer
     // the device cannot make them or the level is a packed cluster page, which the resolve reads
     // from its chunk of the page pool.
     mtd visibilityStorage(gpu: *GpuPrimitive, level = NoLevel)->maybe *const VisibilityStorage
+        where result from me or gpu
     {
         if level == NoLevel
         {

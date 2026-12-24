@@ -63,6 +63,7 @@ impl BorrowEntry
     //
     // An element that shows itself, at an index that is not known, says nothing of the fields around it.
     mtd const shownTo(table: *BorrowTable, place: BorrowPlace)->PlaceSet
+        where ends table
     {
         let isElsewhere = .stride != 0 and not .isRange and .place() != place
         return isElsewhere ? table.without(.set, table.only(.place()), 8) : .set
@@ -182,6 +183,7 @@ impl BorrowState
 
     // Writes a register.
     mtd setRegister(value: IrValue, set: PlaceSet)
+        where ends .entries
     {
         let index = .find(RegisterRegion, value)
         let isSet = index < .entries.count and
@@ -292,6 +294,7 @@ impl BorrowState
 
     // Returns where the value that was at `place`, whose offset is known, has gone.
     mtd const goalAt(table: *BorrowTable, place: BorrowPlace)->PlaceSet
+        where ends table
     {
         for i in .find(place.region, 0) until .entries.count
         {
@@ -312,6 +315,8 @@ impl BorrowState
 
     // Forgets what the entries tell about `size` bytes at `place`, whose offset is known.
     mtd cut(table: *BorrowTable, place: BorrowPlace, size: u64)
+        where ends .entries
+        where ends table
     {
         let end   = place.offset + #wrap size
         var index = .find(place.region, 0)
@@ -352,6 +357,8 @@ impl BorrowState
 
     // Adds an entry at its place. Returns whether it is a new one, rather than more about the same bytes.
     mtd insert(table: *BorrowTable, entry: BorrowEntry)->bool
+        where ends .entries
+        where ends table
     {
         var index = .find(entry.region, entry.offset)
         while index < .entries.count and .entries[index].isBefore(ref entry)
@@ -376,6 +383,8 @@ impl BorrowState
 
     // Adds what some bytes can also be.
     mtd addWeak(table: *BorrowTable, entry: BorrowEntry)
+        where ends .entries
+        where ends table
     {
         var index = .find(entry.region, entry.offset)
         while index < .entries.count and
@@ -528,6 +537,12 @@ impl BorrowState
 
     // Keeps what the memory can be on this path or on another one. Returns whether that says more than before.
     mtd meet(table: *BorrowTable, other: *BorrowState, scratch: *Array!{BorrowEntry})->bool
+        where .entries keeps scratch
+        where scratch keeps me
+        where ends .entries
+        where ends other.entries
+        where ends scratch
+        where ends table
     {
         // Many paths change nothing.
         if .isSame(other)

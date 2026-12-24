@@ -48,6 +48,8 @@ impl TextPath
 
 // Lists the points of a path and the length up to each of them.
 func measureTextPath(paths: *LinePathList, points: *Array!{Vector2}, lengths: *Array!{f32})
+    where ends lengths
+    where ends points
 {
     // The curves stay smooth at the size of a large screen, whatever the units of the drawing are.
     const Resolution = 4096.0_f32

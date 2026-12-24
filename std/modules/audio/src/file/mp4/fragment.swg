@@ -161,6 +161,7 @@ impl Movie
 {
     // Reads the sample defaults the movie declares for each of its fragmented tracks.
     mtd parseFragmentDefaults(source: *ByteSource, end: u64) fail
+        where ends .fragmentDefaults
     {
         while source.position() + BoxHeaderSize <= end
         {
@@ -406,6 +407,7 @@ impl Movie
 
     // Takes the samples of one movie fragment, all stored in `mediaData`.
     mtd addFragments(fragments: *Array!{FragmentTrackSamples}, mediaData: Box, tracks: IMovieTracks) fail
+        where ends fragments
     {
         for ref fragment in deref fragments
         {

@@ -344,6 +344,7 @@ impl Grid
     }
 
     mtd paintValidationButton(painter: *Painter, data: Math.Rectangle)
+        where ends painter
     {
         let button = .validationButtonRect(data)
         if button.width >= 5 and button.height >= 5

@@ -23,6 +23,7 @@ struct SampleRun
 
 // Lists the runs of a chunk whose rows interleave their channels, as the file stores them.
 func listSampleRuns(planes: [..] const ChunkPlane, firstRow, rows: u64, runs: *Array!{SampleRun})
+    where ends runs
 {
     runs.clear()
     var offset: u64

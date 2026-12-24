@@ -9,6 +9,7 @@ impl Renderer
     // The renderer owns the history until [[Prism.Renderer.destroyView]] or its own destruction.
     // The view borrows a target and other inputs separately for each draw.
     mtd createView()->RenderViewHandle
+        where ends .views
     {
         let state = Memory.new!{RenderViewState}()
         deref state = RenderViewState.create()
@@ -318,6 +319,7 @@ internal impl Renderer
     }
 
     mtd releaseViewState(state: *RenderViewState)
+        where ends any Environment
     {
         if let environment = state.solarEnvironment
         {

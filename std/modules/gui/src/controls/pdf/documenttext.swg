@@ -26,6 +26,7 @@ struct DocumentText
 // Frees `worker` once its task has finished, and reports whether it did. With `join`, waits for the
 // task: only a terminal shutdown can afford it.
 func releaseWorker!{T}(worker: *T, join: bool)->bool
+    where ends worker
 {
     if not join and worker.task.isPending()
     {
@@ -91,6 +92,7 @@ impl DocumentText
 
     // Retires this extraction immediately. Its snapshot is freed when the worker exits.
     mtd stop(app: *Application)
+        where ends app
     {
         if .worker
         {

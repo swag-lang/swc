@@ -188,6 +188,7 @@ impl DragData
     // A source offers its files in the order it adds them, and that is the order the target
     // reads them back in.
     mtd addFile(path: String)
+        where ends .files
     {
         .files.add(path)
     }
@@ -196,6 +197,7 @@ impl DragData
     //
     // `name` is the file name the target creates, with no folder part, and `bytes` is copied.
     mtd addContent(name: String, bytes: [..] const u8)
+        where ends .contents
     {
         .contents.add(DragContent.from(name, bytes))
     }
@@ -208,6 +210,7 @@ impl DragData
     // frame that calls [[Gui.Wnd.startDrag]] does by construction, since that call blocks until
     // the gesture ends.
     mtd addContent(name: String, producer: func||()->Array!{u8})
+        where ends .contents
     {
         .contents.add(DragContent.from(name, producer))
     }
@@ -388,13 +391,15 @@ impl Application
     // pointer arrives and exactly once when it goes. `surface` is the one whose drop target the
     // platform called, and `screenPos` is in physical screen pixels, like every other position
     // crossing the platform boundary.
-    internal mtd dragUpdate(surface: *Surface, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect => .dragUpdateTo(skipDisabled(surface.windowAt(screenPos)), screenPos, data, allowed, modifiers)
+    internal mtd dragUpdate(surface: *Surface, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
+        where .dragEnterWnd keeps surface => .dragUpdateTo(skipDisabled(surface.windowAt(screenPos)), screenPos, data, allowed, modifiers)
 
     // Moves the drag to `target`, already resolved, and returns the effect it commits to.
     //
     // A harness driving a gesture without a desktop under it says which window the pointer is
     // over instead of hit-testing a surface it never registered.
     internal mtd dragUpdateTo(target: maybe *Wnd, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
+        where .dragEnterWnd keeps target
     {
         .dragScreenPos = screenPos
 

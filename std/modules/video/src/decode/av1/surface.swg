@@ -31,6 +31,7 @@ impl Surface
     //
     // The view borrows the decoder or `converted`.
     mtd const view(converted: *PlanarFrame)->YuvPlanarView
+        where result from me or converted
     {
         if .bitDepth != 8 or .planeCount == 1
         {
@@ -68,6 +69,10 @@ impl Surface
 
     // Copies the picture with every bit of its samples.
     mtd const copyDeep(target: *DeepFrame)
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), .shiftX > .shiftY, .bitDepth, .bitDepth)
         target.studioRange = not .fullRange

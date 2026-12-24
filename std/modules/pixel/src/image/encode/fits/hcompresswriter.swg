@@ -677,6 +677,9 @@ func encodeHCompressWords!{Coefficient}(codec: *HCompressTileWriter, input: [*] 
 }
 
 internal func encodeHCompress(codec: *HCompressTileWriter, input: [*] const u8, width, height, planes, bytes: u64)->[..] const u8 fail
+    where result from codec
+    where ends codec.coefficients
+    where ends codec.intermediate
 {
     let count = width * height
     if planes == 1 and count >= 4096

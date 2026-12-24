@@ -50,6 +50,8 @@ impl FormDlg
     // box reads.
     #[Swag.Discardable]
     func create(from: *Surface, options: FormDlgOptions = {})->*FormDlg
+        where result from nothing
+        where ends from
     {
         Swag.assert(from != null)
         Swag.assert(options.width >= 0 and options.height > 0, "a form dialog needs a nonnegative width and a positive height")
@@ -96,6 +98,8 @@ impl FormDlg
     // The form is docked into the body, so the width it wraps at is the width it already has;
     // measuring at any other one answers for a wrapping that will not happen.
     internal mtd adaptSizeToForm()
+        where ends any Application
+        where ends any Theme
     {
         .applyLayout()
         .fitHeightToContent(.form.measure(Math.Point{.form.position.width, 0}).preferred.y)

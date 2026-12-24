@@ -213,6 +213,9 @@ impl Emitter
 {
     // Divides by a constant through a multiplication by its scaled inverse.
     mtd emitDivideMagic(inst: *const Inst)
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let asm        = ref .asm
         let plan       = .body.planDivision(inst)

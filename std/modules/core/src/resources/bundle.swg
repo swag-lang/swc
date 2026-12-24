@@ -46,6 +46,7 @@ impl Bundle
     // Folders registered first win over folders registered later, and every folder
     // wins over embedded bytes.
     mtd addFolder(path: string)
+        where ends .folders
     {
         .folders.add(path)
     }
@@ -56,6 +57,7 @@ impl Bundle
     // such as the result of `#include`. Registering the same name again replaces the
     // previous bytes, so registration is idempotent.
     mtd addEmbedded(name: string, bytes: [..] const u8)
+        where ends .embedded
     {
         .setEmbedded({name, bytes, false, 0})
     }
@@ -65,6 +67,7 @@ impl Bundle
     // `load` transparently returns the decoded resource with the same owned-byte contract as
     // [[addEmbedded]]. Compression is useful for large, lossless resources such as bundled fonts.
     mtd addEmbeddedZlib(name: string, bytes: [..] const u8, uncompressedSize: u64)
+        where ends .embedded
     {
         .setEmbedded({name, bytes, true, uncompressedSize})
     }

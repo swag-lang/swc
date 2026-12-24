@@ -77,6 +77,8 @@ struct Grid
 impl Grid
 {
     func create(parent: *Wnd, sheet: *Sheet, styles: *CellStyles, formats: *const CellFormats, showHidden: bool, thumbnail = false)->*Grid
+        where result from nothing
+        where ends parent.children
     {
         let scroll = Wnd.create!{ScrollWnd}(parent, "", {})
         scroll.dockStyle = .Center
@@ -1661,6 +1663,7 @@ impl Grid
 
     // Default rules are centered on cell edges. Cover their stroke before drawing authored borders.
     mtd paintSolidFill(painter: *Painter, rect: Math.Rectangle, fill: u32)
+        where ends painter
     {
         if rect.width <= 0 or rect.height <= 0
         {
@@ -1689,6 +1692,7 @@ impl Grid
     }
 
     mtd paintInheritedBlanks(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32, borders: bool)
+        where ends painter
     {
         if firstColumn > lastColumn
         {
@@ -1780,6 +1784,7 @@ impl Grid
     }
 
     mtd paintFills(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32)
+        where ends painter
     {
         .paintInheritedBlanks(painter, firstRow, lastRow, firstColumn, lastColumn, borders: false)
         let sheet = unwrap .sheet
@@ -1831,6 +1836,7 @@ impl Grid
     }
 
     mtd paintBorders(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32)
+        where ends painter
     {
         .paintInheritedBlanks(painter, firstRow, lastRow, firstColumn, lastColumn, borders: true)
         let sheet = unwrap .sheet

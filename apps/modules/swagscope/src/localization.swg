@@ -39,6 +39,20 @@ struct AppStrings
     scene_ExplorerFile:         string = "Folder / File"
     scene_ExplorerExplorerFile: string = "Folder / Folder / File"
     scene_ExplorerPane:         string = "Linked Viewer"
+    scene_PaneForm:             string = "Pane Form"
+    scene_FormTree:             string = "Tree"
+    scene_FormFolder:           string = "Folder"
+    scene_FormFile:             string = "File"
+    scene_Following:            string = "Follows %"
+    scene_AddLeft:              string = "Left:"
+    scene_AddRight:             string = "Right:"
+    scene_PaneAdd:              string = "Add Pane"
+    scene_PaneFollow:           string = "Follow Pane"
+    scene_PaneOpen:             string = "Open in Pane"
+    help_PaneSetKind:           string = "Show the pane as a tree, a folder listing or a file."
+    help_PaneAdd:               string = "Open a pane on the left or right of this one."
+    help_PaneFollow:            string = "Make this pane show what another pane chooses."
+    help_PaneOpen:              string = "Open a file or folder in this pane, beside it or in a new tab."
     scene_LinkedExplorer:       string = "Linked Explorer"
     scene_Stacked:              string = "Stacked"
     scene_Grid2:                string = "Grid 2 × 2"
@@ -1387,6 +1401,7 @@ private func resolveArgumentText(key: string)->maybe string
 // The resource is published before the table is registered: [[Gui.registerStrings]] translates a
 // table only after it can find that table's translation file.
 func registerAppStrings(bundle: *Core.Resources.Bundle)
+    where ends bundle.embedded
 {
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)
 

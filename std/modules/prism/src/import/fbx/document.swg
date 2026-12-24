@@ -63,6 +63,7 @@ impl Document
 {
     // Appends an element after `previous`, the last child `parent` has.
     mtd addElement(parent, previous: u32, name: string)->u32 fail
+        where ends .elements
     {
         if .elements.count >= MaxElements
         {
@@ -90,6 +91,7 @@ impl Document
 
     // Appends a value to `element`, the last element added.
     mtd addValue(element: u32, value: Value) fail
+        where ends .values
     {
         if .values.count >= MaxValues
         {
@@ -302,6 +304,7 @@ impl Document
 
 // Gives an empty array `count` elements that the caller writes before it reads them.
 func setSize!{T}(array: *Array!{T}, count: u64)
+    where ends array
 {
     array.reserve(count)
     array.count = count

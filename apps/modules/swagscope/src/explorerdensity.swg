@@ -134,6 +134,7 @@ impl Explorer
     // Fits the columns to a page whose width changed. A separator the reader drags changes no
     // width of the page, so it is never moved back under the pointer.
     mtd fitDetailColumns()
+        where ends any Header.items
     {
         let room = .list.listView.paddedClientRect().width
         if .mode != .Details or .grid.rows or room <= 0 or room == .columnsRoom
@@ -147,6 +148,7 @@ impl Explorer
 
     // Fits the columns again although the page did not move: the mode or the order did.
     mtd refitDetailColumns()
+        where ends any Header.items
     {
         .columnsRoom = 0
         .fitDetailColumns()

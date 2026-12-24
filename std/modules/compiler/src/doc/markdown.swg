@@ -42,6 +42,7 @@ impl Markdown
 {
     // Writes a text. `headingOffset` moves its headings down.
     mtd write(text: string, headingOffset: u32 = 0)
+        where ends .lines
     {
         let first = .lines.count
         appendLines(ref .lines, text)
@@ -50,6 +51,7 @@ impl Markdown
 
     // Writes lines that are already cut.
     mtd write(lines: [..] const string, headingOffset: u32 = 0)
+        where ends .lines
     {
         let first = .lines.count
         .lines.add(lines)
@@ -58,6 +60,7 @@ impl Markdown
 
     // Writes lines that are already pushed, and keeps them.
     mtd writeRange(first, last: u64, headingOffset: u32)
+        where ends .lines
     {
         .depth += 1
         .writeBlocks(first, last, headingOffset)

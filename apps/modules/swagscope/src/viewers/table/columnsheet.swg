@@ -187,6 +187,7 @@ impl Panel
 
     // Moves `column` to `place` among the columns shown.
     mtd moveColumn(column, place: u32)
+        where ends .layout.order
     {
         if .layout.move(column, place)
         {
@@ -233,6 +234,9 @@ impl Panel
 
     // Opens the settings of one column under its heading, or of the cell the reader pointed at.
     mtd openColumnSheet(slot: u32, at: Math.Point, row = Swag.U64.Max)
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends me
     {
         if slot < .slots.count and .slots[slot] != RowNumberSlot
         {
@@ -343,6 +347,7 @@ impl Panel
 
     // Asks for the condition of a filter on `column`.
     mtd createFilterDialog(column: u32)->*EditDlg
+        where ends any Surface
     {
         let strings = texts()
         let name    = cellLabel(.document.columns[column])
@@ -387,6 +392,7 @@ impl Panel
     // Registers the commands that shape the view and offers the ones on one column to a query, since
     // a table has as many of each as it has columns.
     mtd describeViewCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let strings = texts()
         let view    = me

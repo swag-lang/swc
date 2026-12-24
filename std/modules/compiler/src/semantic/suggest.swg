@@ -16,6 +16,7 @@ struct NameSearch
 impl NameSearch
 {
     mtd add(name: string)
+        where .best keeps name
     {
         if name.count == 0
         {
@@ -32,6 +33,7 @@ impl NameSearch
 
     // Adds what a scope declares and that a source sees.
     mtd addScope(program: *const Program, unit: u32, parent: SymbolId)
+        where .best keeps program
     {
         for ref symbol in program.symbols where symbol.parent == parent and (not symbol.isPrivate or symbol.unit == unit)
         {

@@ -17,6 +17,7 @@ const EncreArc: Color = 0xFF38BDF8
 // Paints a round selection handle centred on `x`, `y`: a white disc ringed in `ink`, so it reads
 // on any pixel of a capture. A hovered handle is filled with its ink.
 func paintSelectionHandle(painter: *Painter, x, y, radius: f32, ink: Color, hot: bool)
+    where ends painter
 {
     let side = radius * HandleScale
     painter.fillCircle(x, y, side, hot ? ink : Argb.White)
@@ -136,6 +137,7 @@ impl GizmoPoints
     }
 
     mtd paint(_: maybe *Application, painter: *Painter, hot: bool, col: Color)
+        where ends painter
     {
         for c in .anchors
         {

@@ -83,6 +83,7 @@ impl OfficeTheme
     }
 
     mtd read(source: string)
+        where ends .scriptFonts
     {
         var scan          = Scanner.create(source)
         var token: Token

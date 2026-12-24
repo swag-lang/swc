@@ -54,6 +54,8 @@ impl ViewerRegexSearch
     }
 
     mtd nextMatch(source: string, start = 0_u64)->{found: bool, span: Parser.Span}
+        where .expression keeps source
+        where ends .expression
     {
         var result: #returntype
         var offset = start

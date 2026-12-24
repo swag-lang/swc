@@ -83,6 +83,7 @@ public func wglGetExtensionsStringARB(hDc: HDC)->maybe string
 // context must be current first. Returns `null` when the driver does not publish the extension
 // or refuses the attributes; `GetLastError` then tells why. `shareContext` may be `null`.
 public func wglCreateContextAttribsARB(hDc: HDC, shareContext: HGLRC, attribs: [..] const s32)->HGLRC
+    where result from nothing
 {
     Swag.assert(attribs.count != 0 and attribs[attribs.count - 1] == 0, "the attribute list must end with zero")
     let entry = cast(maybe WglCreateContextAttribsProc, getExtensionAddress(("wglCreateContextAttribsARB").buffer))

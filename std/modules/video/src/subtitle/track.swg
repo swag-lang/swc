@@ -1070,6 +1070,7 @@ impl Track
 
     // Creates an empty track for a container decoder.
     func create(name: string = "", language: string = "", format = Format.MatroskaText)->Track
+        where result from nothing
     {
         with var result: #returntype
         {
@@ -1089,6 +1090,7 @@ impl Track
     // `fileName` selects the syntax by extension, with a content fallback for unnamed input.
     // `withWebVttSource` retains the decoded WebVTT cue blocks and their source lines.
     func decode(fileName, source: string, withWebVttSource = false)->Track fail
+        where result from nothing
     {
         var result: #returntype
         try Track.decodeInto(ref result, fileName, source, withWebVttSource)
@@ -1099,6 +1101,8 @@ impl Track
     //
     // Accepts the source retention option of [[Video.Subtitle.Track.decode]].
     func decodeInto(result: *Track, fileName, source: string, withWebVttSource = false) fail
+        where ends result.cues
+        where ends result.voiceAnnotations
     {
         result.name.clear()
         result.language.clear()
@@ -1152,6 +1156,8 @@ impl Track
     //
     // Accepts the source retention option of [[Video.Subtitle.Track.load]].
     func loadInto(result: *Track, fileName: string, withWebVttSource = false) fail
+        where ends result.cues
+        where ends result.voiceAnnotations
     {
         let bytes    = try File.readAllBytes(fileName)
         let encoding = Text.detectEncoding(bytes.toSlice())
@@ -1194,6 +1200,7 @@ impl Track
     // Releases a track returned by [[Video.Subtitle.Track.loadOwned]].
     #[Swag.NoInline]
     func destroy(track: *Track)
+        where ends track
     {
         let allocator = track.allocationAllocator
         if allocator
@@ -1211,6 +1218,8 @@ impl Track
     // Empty text, non-finite times, and non-positive ranges are ignored. Call
     // [[Video.Subtitle.Track.sortCues]] after appending container cues that are not already ordered.
     mtd addCue(startSeconds, endSeconds: f64, text: string)
+        where ends .cues
+        where ends .voiceAnnotations
     {
         let noVoices = Array!{String}{}
         .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
@@ -1218,6 +1227,8 @@ impl Track
 
     // Appends what a screen showed, or extends the last cue when it goes on with the same text.
     internal mtd addShownCue(startSeconds, endSeconds: f64, text: string)
+        where ends .cues
+        where ends .voiceAnnotations
     {
         if not .cues.isEmpty() and
            .cues.back().endSeconds == startSeconds and
@@ -1276,6 +1287,8 @@ impl Track
     // ASS and SSA containers prepend event fields which are not presentation text; this method
     // removes those fields together with inline markup before retaining the cue.
     mtd addEncodedCue(startSeconds, endSeconds: f64, text: string)
+        where ends .cues
+        where ends .voiceAnnotations
     {
         let content = .format == .SubStationAlpha ? commaTail(text, 7) : text
         var clean: String
@@ -1292,6 +1305,8 @@ impl Track
 
     // Appends one WebVTT cue whose identifier and settings a container stores apart from its payload.
     internal mtd addWebVttCue(startSeconds, endSeconds: f64, payload, identifier, timingSettings: string)
+        where ends .cues
+        where ends .voiceAnnotations
     {
         var text:   String
         var voices: Array!{String}

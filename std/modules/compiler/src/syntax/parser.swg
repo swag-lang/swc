@@ -15,6 +15,8 @@ struct ParseOptions
 // `tree` is replaced. A source with syntax errors still gets a tree: the parser drops or completes
 // what it cannot read, reports it once, and goes on with what follows.
 func parseTokens(source: *const SourceFile, tokens: *const TokenList, tree: *SyntaxTree, diagnostics: *DiagnosticList, options: ParseOptions = {})
+    where ends tree.nodes
+    where ends tree.pool
 {
     var parser = SyntaxParser{source, tokens, tree, diagnostics, options, tokens.items.storage()}
     parser.last = cast(u32, tokens.items.count - 1)

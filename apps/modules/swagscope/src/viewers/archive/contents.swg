@@ -132,6 +132,7 @@ impl ContentsCollector
     // Declares the next member. Returns whether the caller must now give its bytes to
     // [[ContentsCollector.take]]. `locator` is a number the reader can use to find it again.
     mtd wants(name: string, size: u64, locator = 0_u64)->bool
+        where ends .entries
     {
         let position = .count
         .count += 1
@@ -165,6 +166,7 @@ impl ContentsCollector
 
     // Declares a member whose bytes are at hand. An empty one is left out.
     mtd offer(name: string, bytes: [..] const u8, locator = 0_u64)
+        where ends .entries
     {
         if bytes.count and .wants(name, bytes.count, locator)
         {
@@ -175,6 +177,7 @@ impl ContentsCollector
     // Declares object `node` of a scene, which a reader writes to a file of its own on demand.
     // `storage` bounds the size of that file.
     mtd offerObject(node: u32, name: string, storage: u64)
+        where ends .entries
     {
         if .wants(name, storage, node)
         {
@@ -415,6 +418,7 @@ private const ContentsSignatures: [18] ContentsLabel = [
 
 // Returns the extension the first bytes of a member call for, or `fallback` when they do not tell.
 func contentsExtension(bytes: [..] const u8, fallback = ".bin")->string
+    where result from fallback
 {
     if contentsMatch(bytes, 1, "PNG\r\n")
     {

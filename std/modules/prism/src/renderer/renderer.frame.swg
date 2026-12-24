@@ -208,6 +208,9 @@ impl Renderer
 internal impl Renderer
 {
     func scheduleCamera(graph: *Threading.TaskGraph, world: *const RenderWorld, request: *const RenderView, state: *RenderViewState, frame: *CameraFrame, items: *Array!{DrawItem}, features: *const DeviceFeatures, lighting: bool, viewCount: u64, filter: CullFilter)->Threading.TaskNode
+        where result from graph
+        where frame.clusterSeeds keeps filter
+        where ends graph
     {
         let body = func|request, frame, features, lighting|(_: Threading.TaskJob) fail
         {
@@ -227,6 +230,9 @@ internal impl Renderer
     // Adds a job that uses the device to `graph`: pinned to the device thread when the renderer
     // has one, run by the thread that runs the graph otherwise.
     mtd addDeviceJob(graph: *Threading.TaskGraph, body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+        where result from graph
+        where graph keeps me
+        where ends graph
     {
         if let executor = .deviceThread
         {
@@ -242,6 +248,8 @@ internal impl Renderer
     // frame writes table `table` of the renderer, and the frames that follow use it too. With
     // `culling`, a view of the frame culls on the GPU and the table writes what it reads.
     mtd scheduleDrawTable(graph: *Threading.TaskGraph, world: *const RenderWorld, profiler: *FrameProfiler, table: u32, culling: bool)->Threading.TaskNode
+        where result from graph
+        where ends graph
     {
         let renderer = me
         return .addDeviceJob(graph, func|renderer, world, profiler, table, culling|(_) fail
@@ -263,6 +271,8 @@ internal impl Renderer
     // Probes and shadows enclose the live instances, including moved and deformed meshes. An
     // empty world, or one whose lights the settings do not shadow, leaves `bounds` empty.
     mtd scheduleLightingBounds(graph: *Threading.TaskGraph, world: *const RenderWorld, settings: *const RenderSettings, bounds: *Bounds, profiler: *FrameProfiler)->Threading.TaskNode
+        where result from graph
+        where ends graph
     {
         let renderer = me
         let work     = func|renderer, world, settings, bounds, profiler|(_: Threading.TaskJob) fail
@@ -336,6 +346,8 @@ internal impl Renderer
     // Prepares the environment, the probe volume and the screen-space view of a view whose
     // preparation began, once the frame before has completed: the passes of that frame read them.
     mtd beginView(world: *const RenderWorld, cameraFrame: *const CameraFrame) fail
+        where ends .environments
+        where ends any Environment
     {
         if let device = .deferredPipelines
         {
@@ -400,6 +412,7 @@ internal impl Renderer
     // The previous view's recorders have completed. Reuse the array storage and clear the
     // per-view state, whose passes hold references to the previous world and frame.
     mtd resetViewPasses()->*ViewPasses
+        where ends any ViewPasses.movingPages.draws
     {
         var result = .viewPasses
         if result
@@ -461,6 +474,8 @@ internal impl Renderer
     }
 
     mtd executeViewGraph(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
+        where .graph keeps profiler
+        where ends .graph
     {
         let pieces = try .beginViewExecution(recorders, profiler)
         .graph.recordPieces(pieces, recorders)
@@ -470,6 +485,8 @@ internal impl Renderer
     // Compiles the declared graph of a view and returns the pieces of its passes to record
     // ([[RenderGraph.beginExecution]]); [[Prism.Renderer.endViewExecution]] submits them.
     mtd beginViewExecution(recorders: [..] const IRenderPass, profiler: maybe *FrameProfiler)->u64 fail
+        where .graph keeps profiler
+        where ends .graph
     {
         .graph.profiler = profiler
         defer #fail
@@ -484,6 +501,7 @@ internal impl Renderer
     // Submits the recorded passes of a view, and tracks the tickets of its submissions. `marks` is
     // the frame slot of the virtual shadow maps of the view, `VirtualShadowMaps.NoSlot` for none.
     mtd endViewExecution(recorders: [..] const IRenderPass, feedback: maybe *StreamingDepthSlot = null, marks = VirtualShadowMaps.NoSlot) fail
+        where ends .graph
     {
         var published = false
         defer

@@ -39,6 +39,15 @@ impl DivisionMerger
 {
     // Merges the divisions of `function`, block by block, and tells whether there were some.
     mtd run(function: *IrFunction)->bool
+        where .blocks keeps function
+        where .code keeps function
+        where function.blocks keeps me
+        where function.code keeps me
+        where ends .blocks
+        where ends .code
+        where ends .open
+        where ends .parts
+        where ends function.values
     {
         .parts.clear()
         for ref block in function.blocks

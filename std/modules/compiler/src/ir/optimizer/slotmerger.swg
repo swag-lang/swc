@@ -63,6 +63,15 @@ impl SlotMerger
 {
     // Rewrites `function`, and tells whether a copy was removed. `graph` must be built.
     mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)->bool
+        where .code keeps function
+        where .definitions keeps graph
+        where function.code keeps me
+        where ends .code
+        where ends .exposures
+        where ends .places
+        where ends .states
+        where ends function.values
+        where ends graph
     {
         .definitions = graph.describeValues(function)
         .findPlaces(function)

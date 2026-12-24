@@ -13,6 +13,7 @@ func configureTimingPane(pane: *Wnd)
 }
 
 func paintTimingPane(pane: *Wnd, painter: *Painter)
+    where ends painter
 {
     let box    = pane.clientRect()
     let colors = pane.themeColors()

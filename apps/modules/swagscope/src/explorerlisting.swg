@@ -202,7 +202,8 @@ impl ExplorerEntry
     }
 
     // Returns the member of `archive` this entry lists, or null for a folder it does not record.
-    mtd const archiveMember(archive: *const Viewers.Archive.Zip)->maybe *const Viewers.Archive.ZipEntry =>
+    mtd const archiveMember(archive: *const Viewers.Archive.Zip)->maybe *const Viewers.Archive.ZipEntry
+        where result from archive =>
         .archiveIndex < archive.entries.count ? ref archive.entries[.archiveIndex] : null
 }
 

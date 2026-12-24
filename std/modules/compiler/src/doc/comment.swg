@@ -7,6 +7,7 @@ using Core
 //
 // A blank line separates a comment from what follows it, and a comment behind some code belongs to that code.
 func appendLeadingComment(lines: *Array!{string}, text: string, start, stop: u64)
+    where ends lines
 {
     let first = lines.count
     var at    = start
@@ -45,6 +46,7 @@ func appendLeadingComment(lines: *Array!{string}, text: string, start, stop: u64
 
 // Appends the comment that follows `offset` on its line, if there is one.
 func appendTrailingComment(lines: *Array!{string}, text: string, offset: u64)
+    where ends lines
 {
     var at = offset
     while at < text.count and text[at] != '\r' and text[at] != '\n'
@@ -121,6 +123,8 @@ private func startsLine(text: string, at: u64)->bool
 // The texts about the file or its license are not part of the documentation of what follows them. `first` is the
 // first line of the documentation, which a block comment cleans of its blank ends.
 func appendComment(lines: *Array!{string}, comment: string, first: u64)
+    where lines keeps comment
+    where ends lines
 {
     const Ignored = ["//!", "// @LICENCE:", "// @LICENSE:", "// @ORIGIN:", "// @MODIFIED:", "// @NOTICE:"]
 
@@ -193,6 +197,7 @@ private func countBlanks(line: string)->u64
 //
 // Two groups of such lines are two paragraphs.
 func appendFileComment(lines: *Array!{string}, text: string)
+    where ends lines
 {
     var all: Array!{string}
     appendLines(ref all, text)
@@ -219,6 +224,7 @@ func appendFileComment(lines: *Array!{string}, text: string)
 
 // Appends the comment that starts a file: the introduction of its module.
 func appendHeaderComment(lines: *Array!{string}, text: string)
+    where ends lines
 {
     let content = trim(text)
     if hasAt(content, 0, "/*")

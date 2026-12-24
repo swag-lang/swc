@@ -112,6 +112,8 @@ impl RadioButton
     // Creates a radio button with an optional command identifier and initial options.
     #[Swag.Discardable]
     func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, flags = RadioButtonFlags.None)->*RadioButton
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = createMarkerButton!{RadioButton}(parent, name, position, id)
@@ -123,6 +125,7 @@ impl RadioButton
     //
     // Selecting a grouped button clears its selected siblings.
     mtd setChecked(checked: bool)
+        where ends any Application.animator.animations
     {
         if .checked == checked
         {
@@ -150,6 +153,10 @@ impl RadioButton
     }
 
     internal mtd selectFromUser()
+        where ends .id
+        where ends any Application.animator.animations
+        where ends any Application.postedEvents
+        where ends me
     {
         if .checked
         {

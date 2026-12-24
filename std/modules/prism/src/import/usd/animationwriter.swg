@@ -61,6 +61,7 @@ impl ClipTracks
     // Appends the seconds at which `sampler` must be sampled for USD to reproduce it. `isBent`
     // tells that what USD stores is not in proportion to its values.
     mtd const addTimes(times: *Array!{f32}, sampler: *const AnimationSampler, isBent = false)
+        where ends times
     {
         let isSampled     = isBent and sampler.interpolation == .Linear
         let interpolation = isSampled ? Interpolation.CubicSpline : sampler.interpolation
@@ -79,6 +80,7 @@ impl ClipTracks
     // Appends the time of every key of `sampler` and of every time code between them, for a value
     // that depends on it in another way than USD interpolates.
     mtd const addDenseTimes(times: *Array!{f32}, sampler: *const AnimationSampler)
+        where ends times
     {
         let keys = sampler.times.toSlice()
         for time, key in keys
@@ -137,6 +139,7 @@ impl ClipTracks
 
     // Sorts `times` and removes the repeated ones, as time samples require.
     func order(times: *Array!{f32})
+        where ends times
     {
         times.sort()
         var kept = 0_u64

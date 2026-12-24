@@ -21,6 +21,9 @@ const SortOptions = [ViewerCommands.SortName, ViewerCommands.SortType, ViewerCom
 const ArchiveSortOptions = [ViewerCommands.SortPacked, ViewerCommands.SortMethod, ViewerCommands.SortPermissions]
 enum ExplorerKindFilter { All, Videos, Images, Audio, Documents, Subtitles, Archives, Folders }
 enum ExplorerArtworkSource { Online, Local }
+
+// Whether the tree lists files: by what follows it, or as the reader chose.
+enum TreeFilesChoice { Automatic, Shown, Hidden }
 const ExplorerModeValues:          [6] ExplorerMode          = [.Names, .Details, .Small, .Medium, .Large, .Auto]
 const ExplorerKindFilterValues:    [8] ExplorerKindFilter    = [.All, .Videos, .Images, .Audio, .Documents, .Subtitles, .Archives, .Folders]
 const ExplorerArtworkSourceValues: [2] ExplorerArtworkSource = [.Online, .Local]
@@ -197,8 +200,9 @@ struct Explorer
         modeMenu:       *IconButton     // Opens the Explorer's view options.
         sortButton:     *IconButton     // Opens the sort choices for the tiles.
         pinFolder:      *IconButton
-        leftPaneButton: *IconButton
-        paneButton:     *IconButton     // Opens or closes the content cell linked beside the Explorer.
+        paneForm:       *PaneSelector     // Tree, Folder or File.
+        addButton:      *IconButton       // Opens a pane beside this one.
+        closeButton:    *IconButton       // Closes the pane.
         backButton:     *IconButton
         forwardButton:  *IconButton
         upButton:       *IconButton
@@ -237,6 +241,8 @@ struct Explorer
     freeSpace:             u64        // The room left on the volume of `freeSpaceFolder`, zero when unknown.
     folderTree:            maybe *ExplorerFolderTree
     treeMode:              bool
+    treeFiles:             TreeFilesChoice
+    treeFile:              String     // The file last chosen in the tree.
     placesActive:          bool
     mode:                  ExplorerMode          = .Medium     // The layout currently shown.
     modeChoice:            ExplorerMode          = .Auto       // The reader's choice for this location.
@@ -610,15 +616,7 @@ impl Explorer
             .backgroundStyle = .Transparent
         }
 
-        with .leftPaneButton = IconButton.createQuiet(line, ViewerCommands.FolderTree, menu: false)
-        {
-            .setIcon(me.window.scopeIcon(.LinkedExplorer, iconSize))
-            .resize(ControlSize, ControlSize)
-            .updateFlags(add: .Toggle | .IconOnly)
-            .setCheckIndicator(.None)
-            .toolTip = appStrings().explore_FolderTree
-            .hide()
-        }
+        .paneForm = PaneSelector.create(line, .window)
 
         // The navigation acts on this cell's own history.
         with .backButton = IconButton.createQuiet(line, menu: false)
@@ -815,16 +813,33 @@ impl Explorer
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
         }
 
-        // The Linked Pane opens the content cell beside a lone Explorer, the tab's own preview.
-        with .paneButton = IconButton.createQuiet(.tools, SceneCommands.ExplorerPane, menu: false)
+        with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")
         {
             .layoutSpec.alignY = .Center
-            .setIcon(me.window.scopeIcon(.LinkedViewer, iconSize))
+            .setIcon(theme.icon(.Plus, iconSize))
             .resize(ControlSize, ControlSize)
-            .updateFlags(add: .Toggle | .IconOnly)
-            .setCheckIndicator(.None)
-            .toolTip = appStrings().scene_ExplorerPane
-            .hide()
+            .updateFlags(add: .IconOnly)
+            .toolTip    = appStrings().scene_PaneAdd
+            .sigPressed += func|view = me|(_) { view.window.showAddPaneMenu(view.addButton) }
+        }
+
+        with .closeButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.close")
+        {
+            .layoutSpec.alignY = .Center
+            .setIcon(theme.icon(.WndClose, iconSize))
+            .resize(ControlSize, ControlSize)
+            .updateFlags(add: .IconOnly)
+            .sigPressed += func|view = me|(_)
+            {
+                if view.window.workspace
+                {
+                    view.window.workspace.closeDocument(view.window)
+                }
+                else
+                {
+                    view.window.closeFile()
+                }
+            }
         }
 
         // The breadcrumb names the folder: the title stays hidden and only holds the location's
@@ -847,11 +862,17 @@ impl Explorer
 
     // Shows the listing presentation and its thumbnail options in one compact sheet.
     mtd showModeMenu()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         .createViewOptionsSheet().doModal(.modeMenu, autoDestroy: true)
     }
 
-    mtd createViewOptionsSheet()->*OptionSheet.View =>
+    mtd createViewOptionsSheet()->*OptionSheet.View
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me =>
         OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
@@ -878,6 +899,9 @@ impl Explorer
 
     // Shows the order choices of the listing under the sort anchor.
     mtd showSortMenu()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.sortButton, func|view = me|(page) { view.describeSortOptions(page) }, owner: me)
         sheet.doModal(.sortButton, autoDestroy: true)
@@ -1212,8 +1236,8 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip       = text.explore_View
         .searchButton.toolTip   = text.ui_FilterFiles
-        .leftPaneButton.toolTip = text.explore_FolderTree
-        .paneButton.toolTip     = text.scene_ExplorerPane
+        .addButton.toolTip = text.scene_PaneAdd
+        .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
 
@@ -1412,6 +1436,7 @@ impl Explorer
     }
 
     mtd createMusicChoiceDialog(previous: string)->*EditDlg
+        where ends any Surface
     {
         return EditDlg.createSingleLine(unwrap .window.surface, {title: appStrings().explore_ChooseMusic,
                                                                  message: appStrings().explore_ChooseMusicHelp,
@@ -1736,6 +1761,7 @@ impl Explorer
         }
 
         let tree   = unwrap .folderTree
+        tree.setShowsFiles(.treeShowsFiles())
         let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
         if target.showingPlaces()
         {
@@ -2120,6 +2146,7 @@ impl Explorer
     mtd nativeArchivePath()->string => .listing.isArchive ? .sourceArchivePath(.listing.path) : ""
 
     mtd sourceArchivePath(path: string)->string
+        where result from me or path
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3323,6 +3350,7 @@ impl Explorer
     // hidden comes back as wide as it was; without `keepWidths` the widths are those of `columnWidths`.
     // The columns the page has no room for are left out, unless `everyColumn` asks for them.
     mtd buildColumns(keepWidths = true, everyColumn = false)
+        where ends any Header.items
     {
         let header = .list.header
 
@@ -3363,6 +3391,7 @@ impl Explorer
 
     // Shows the columns of `columns` in the Details listing, ordered as they always are.
     mtd setColumns(columns: ExplorerColumns, remember = true)
+        where ends any Header.items
     {
         if columns.mask == .columns.mask
         {
@@ -3380,6 +3409,7 @@ impl Explorer
 
     // Shows or hides one column of the Details listing. The name stays.
     mtd showColumn(column: ExplorerColumn, shown: bool)
+        where ends any Header.items
     {
         var columns = .columns
         columns.set(column, shown)
@@ -3388,6 +3418,7 @@ impl Explorer
 
     // Gives the Details listing the columns, and their widths, it starts with.
     mtd resetColumns()
+        where ends any Header.items
     {
         if .grid.rows
         {
@@ -3486,7 +3517,8 @@ impl Explorer
     }
 
     // Names the folder of a search result.
-    mtd locationOf(entry: *const ExplorerEntry)->string =>
+    mtd locationOf(entry: *const ExplorerEntry)->string
+        where result from entry =>
         entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
     private mtd fitNameColumn()
@@ -3673,7 +3705,7 @@ impl Explorer
             if row < .shown.count
             {
                 let entry = ref .entries[.shown[row]]
-                if .isReaderEntry(.shown[row]) and not entry.path.isEmpty()
+                if .isDraggableEntry(.shown[row]) and not entry.path.isEmpty()
                 {
                     .dragPath    = entry.path
                     .dragEntry   = .shown[row]
@@ -3759,6 +3791,16 @@ impl Explorer
         return true
     }
 
+    // Carries a place of the tree out of it, as a row of a listing does.
+    mtd dragPlace(source: *Wnd, path: string)
+    {
+        var data: DragData
+        data.addFile(path)
+        .draggingFile = true
+        defer .draggingFile = false
+        discard source.startDrag(ref data, .Copy)
+    }
+
     mtd suspend()
     {
         for preview in .previews
@@ -3829,6 +3871,7 @@ impl Explorer
     }
 
     mtd displayPath(path: string)->string
+        where result from me or path
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3841,6 +3884,7 @@ impl Explorer
     // Retains archive ancestry without the presentation spaces used by displayPath.
     // Path operations consume this name; filesystem operations still consume the temporary file.
     mtd const logicalPath(path: string)->string
+        where result from me or path
     {
         for file in .temporaryFiles where file.file == path
         {
@@ -3884,6 +3928,7 @@ impl Explorer
 
     // Releases abandoned branches once no current reader, operation or history references them.
     mtd releasePreviews()
+        where ends any ViewerWindow.archivePreviews
     {
         for index in reversed(.temporaryFiles.count)
         {
@@ -4022,6 +4067,11 @@ impl Explorer
         .activate(.selected)
     }
 
+    // A file can be dragged out to a reader, and a folder of the disk to any pane to be listed there.
+    mtd const isDraggableEntry(index: u64)->bool
+        => .isReaderEntry(index) or
+           (index < .entries.count and .entries[index].directory and not .listing.isArchive and not .listing.isFileStore)
+
     mtd const isReaderEntry(index: u64)->bool
     {
         let entry = ref .entries[index]
@@ -4078,6 +4128,60 @@ impl Explorer
         .pendingOpen       = index
         .pendingOpenAction = null
         .requestPreview()
+    }
+
+    // Opens a file chosen in the tree, down the chain of panes that follow it: a listing shows it
+    // in its folder and a reader opens it. A tree nothing follows opens it in its own pane.
+    mtd openTreeFile(path: string)
+    {
+        .treeFile = path
+        let following = .window.workspace?.linkedFollowingExplorer(.window)
+        following?.showFile(path)
+        if not (.window.workspace?.openLinkedExplorerFile(.window, path) orelse false) and not following
+        {
+            .window.queueFile(path, restoreResume: true)
+        }
+    }
+
+    // Lists the folder of `path` and selects it there.
+    mtd showFile(path: string)
+    {
+        let folder = Path.directoryName(path) orelse ""
+        if .listingMatchesRequest and not .showingPlaces() and Path.equals(.listing.path, folder)
+        {
+            for slot, row in .shown where Path.equals(.entries[slot].path, path)
+            {
+                .revealRow(row)
+                break
+            }
+
+            return
+        }
+
+        var state = ExplorerFolderState.capture(me)
+        state.path     = folder
+        state.folder   = ""
+        state.query    = ""
+        state.selected = path
+        state.scroll   = {}
+        .navigate(folder, restore: state)
+    }
+
+    // The tree lists files until a pane listing folders follows it, unless the reader chose.
+    mtd treeShowsFiles()->bool
+    {
+        if .treeFiles != .Automatic
+        {
+            return .treeFiles == .Shown
+        }
+
+        return .window.workspace?.linkedFollowingExplorer(.window) == null
+    }
+
+    mtd setTreeFiles(choice: TreeFilesChoice)
+    {
+        .treeFiles = choice
+        .folderTree?.setShowsFiles(.treeShowsFiles())
     }
 
     mtd activate(index: u64)
@@ -5070,6 +5174,9 @@ impl ExplorerGrid
 
     // Reuses standard animated marks for every visible tile waiting for a final preview.
     mtd ensureSpinners(count: u64)
+        where ends .busy
+        where ends .children
+        where ends .spinners
     {
         while .spinners.count < count
         {
@@ -5227,6 +5334,7 @@ impl ExplorerGrid
 
     // Gives each archive column the width the reader chose, or its share of the page.
     mtd fitArchiveColumns()
+        where ends any Header.items
     {
         let header = .explorer.archiveHeader
         let room   = .archiveColumnRoom()
@@ -5644,6 +5752,7 @@ impl ExplorerGrid
 
     // A missing album image stays a neutral sleeve, never a byte-map page masquerading as art.
     mtd paintBlankCover(painter: *Painter, tile: Math.Rectangle)
+        where ends painter
     {
         let colors = .themeColors()
         let radius = Math.max(12.0, Math.min(tile.width, tile.height) * 0.32)
@@ -5816,6 +5925,8 @@ impl ExplorerGrid
     }
 
     mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
+        where ends any FontCache
+        where ends painter
     {
         let header = .explorer.archiveHeader
         let width  = header.itemWidthAt(column)

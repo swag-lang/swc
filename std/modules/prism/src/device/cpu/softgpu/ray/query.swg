@@ -403,6 +403,7 @@ impl Query
     // Without a scene, or with a ray that is not valid ([[Prism.SoftGpu.Ray.Query.isValidRay]]), it
     // hits nothing.
     mtd begin(scene: maybe *const TopLevel, flags, mask: u32, origin: [3] f32, tMin: f32, direction: [3] f32, tMax: f32)
+        where .scene keeps scene
     {
         .scene = scene
         .flags = flags

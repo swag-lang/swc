@@ -112,6 +112,7 @@ impl WorksheetFilter
     }
 
     mtd setValue(column: u32, value: string)
+        where ends .criteria
     {
         if not .isHeader({.first.row, column}) or .usesSavedVisibility(column)
         {
@@ -133,6 +134,7 @@ impl WorksheetFilter
     }
 
     mtd setValues(column: u32, values: [..] const string)
+        where ends .criteria
     {
         if not .isHeader({.first.row, column}) or .usesSavedVisibility(column)
         {
@@ -603,6 +605,7 @@ impl Grid
     }
 
     mtd paintFilterHeaders(painter: *Painter, data: Math.Rectangle)
+        where ends painter
     {
         let sheet = unwrap .sheet
         .paintFilterRange(painter, data, ref sheet.autoFilter)
@@ -759,6 +762,8 @@ impl Grid
     }
 
     mtd editPivotFilter(index: u64, header: Address)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let pivot  = ref .sheet!.pivots[index]
         let column = header.row == pivot.columns.header.row and
@@ -847,6 +852,7 @@ impl Grid
     }
 
     mtd editColumnFilter(header: Address)
+        where ends any Surface
     {
         let filter = .sheet!.filterAt(header)
         if not filter

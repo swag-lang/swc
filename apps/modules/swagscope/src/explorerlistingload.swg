@@ -33,6 +33,8 @@ impl ExplorerReplacedListing
 {
     // Takes `entries`, which no longer hold a texture, and leaves an empty list in their place.
     mtd release(entries: *Array!{ExplorerEntry})
+        where .entries keeps entries
+        where entries keeps me
     {
         .wait()
         swap(ref .entries, entries)
@@ -51,6 +53,10 @@ impl ExplorerListingLoad
 {
     // `plugins` lets the worker read what each name says of its file, which the page needs of every row.
     mtd start(path, folder: string, sortColumn: u32, descending: bool, owner: *Wnd, pool: maybe *Viewers.Archive.PreviewPool = null, plugins: maybe *const ViewerPluginRegistry = null)
+        where .owner keeps owner
+        where .task keeps owner
+        where .task keeps plugins
+        where .task keeps pool
     {
         let replaceWatch = .restartWatch or .path != path or not .watcher.isOpen()
         .path         = path
@@ -208,6 +214,7 @@ impl ExplorerListingLoad
     }
 
     mtd trackOpenWrite(path: string)
+        where ends .openWrites
     {
         if not .hasOpenWrite(path)
         {
@@ -229,6 +236,7 @@ impl ExplorerListingLoad
     mtd sortEntries() => sortExplorerEntries(.result.entries.toSlice(), .sortColumn, .descending, ref .result.archive)
 
     mtd finish(result: *ExplorerListing)->String
+        where result.path keeps me
     {
         .wait()
         deref result = #move .result

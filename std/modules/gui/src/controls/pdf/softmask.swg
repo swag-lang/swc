@@ -137,6 +137,7 @@ struct SoftMaskGroup
 // A dictionary with no `/G`, and the name `/None`, both clear the mask rather than failing the
 // page: a graphics state may legitimately turn masking off.
 internal func readSoftMask(parser: *PdfParser, entry: u32, ctm: Transform2)->SoftMaskRef
+    where ends parser
 {
     var result: #returntype
     let maskId = parser.dict(entry, "SMask")

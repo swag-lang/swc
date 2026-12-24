@@ -24,7 +24,7 @@ using Audio, Gui
     workspace.selectView(1)
 
     var input = Testing.DesktopInput.create(ref journey.app, journey.surface)
-    input.click(left.cellCaption.title)
+    input.click(left.documentPanel)
     Swag.require(workspace.activeDocument() == left)
     journey.chooseFile(left, film, input: ref input)
     Swag.require(workspace.scenes.count == 1 and workspace.scene() == scene and scene.layout == .SideBySide)

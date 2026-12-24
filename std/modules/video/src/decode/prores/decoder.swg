@@ -35,6 +35,8 @@ impl Decoder
     // Decodes one stored frame into `frame`. `declaredMatrix` is the colour matrix the container
     // states. Alpha takes time of its own, and is decoded in the form that `alpha` asks for.
     mtd decode(stored: [..] const u8, declaredMatrix: u16, alpha: AlphaForm) fail
+        where ends .frame.deepAlpha
+        where ends .slices
     {
         let bytes = frameContent(stored)
         var at    = try .header.read(bytes)

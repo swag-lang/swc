@@ -206,6 +206,10 @@ impl ObjectGraph
 
     // Indexes the connections of the objects, by parent and by child.
     mtd link(connections: Array!{Connection})
+        where ends .children.links
+        where ends .children.starts
+        where ends .parents.links
+        where ends .parents.starts
     {
         .children.build(connections.toSlice(), .objects.count, byParent: true)
         .parents.build(connections.toSlice(), .objects.count, byParent: false)

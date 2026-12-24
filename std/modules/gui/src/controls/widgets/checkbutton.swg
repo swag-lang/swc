@@ -111,6 +111,8 @@ impl CheckButton
     // Creates a check button with an optional command identifier and initial options.
     #[Swag.Discardable]
     func create(parent: *Wnd, name: string, position: Math.Rectangle = {}, id: maybe WndId = null, flags = CheckButtonFlags.None)->*CheckButton
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = createMarkerButton!{CheckButton}(parent, name, position, id)
@@ -120,6 +122,10 @@ impl CheckButton
 
     // Advances to the next state and emits the same notifications as a user action.
     mtd toggle()
+        where ends .id
+        where ends any Application.animator.animations
+        where ends any Application.postedEvents
+        where ends me
     {
         switch .state
         {
@@ -135,6 +141,7 @@ impl CheckButton
 
     // Changes the displayed state without emitting a change signal or command.
     mtd setState(newState: CheckState)
+        where ends any Application.animator.animations
     {
         if .state == newState
         {

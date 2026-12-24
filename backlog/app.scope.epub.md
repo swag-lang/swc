@@ -154,3 +154,14 @@ runtime dependencies.
 - Done when: two passages in the same chapter have distinct jumpable locations that keep their
   meaning after font, display mode or column reflow.
 - Related: app.scope.epub.001, app.scope.epub.006.
+
+### app.scope.epub.010 — Reopen an EPUB flow at the line it was left on
+
+- Evidence: in `tests/cases/functional/viewerresume.swg`, the flow position of
+  `epub/navigation.epub` read after scrolling to 45% of the range in a 604 px tall view reports a
+  fraction of 0 within its line, and 0.022 after the reopen: the source and text offsets match. A
+  640 px tall view gives the same fraction both times. The test keeps the taller page.
+- Next: find whether that scroll position falls between two lines, and which of the capture or
+  the restore rounds it.
+- Done when: the same scroll position is restored whatever the height of the view.
+

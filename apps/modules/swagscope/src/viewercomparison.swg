@@ -224,6 +224,7 @@ impl SceneComparison
     mtd hasLineNumbers()->bool => .kind == .Text or .kind == .Structured
 
     mtd collectMatches(query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch}, capped: *bool)->ViewerRegexSearchStatus
+        where ends matches
     {
         if .operation.started
         {
@@ -293,6 +294,7 @@ impl SceneComparison
     }
 
     mtd describeLine(results: *Lens.Results)
+        where ends results.sections
     {
         if results.prefix != .Line or .operation.started
         {
@@ -405,6 +407,7 @@ impl SceneComparison
     }
 
     mtd showPictureMenu(button: *IconButton)
+        where ends any Surface
     {
         let owner = .workspace.activeDocument()
         let menu  = MenuCtrl.createPopup(owner, owner: owner)
@@ -413,6 +416,7 @@ impl SceneComparison
     }
 
     mtd showZoomMenu(button: *IconButton)
+        where ends any Surface
     {
         let owner = .workspace.activeDocument()
         let menu  = MenuCtrl.createPopup(owner, owner: owner)
@@ -421,6 +425,8 @@ impl SceneComparison
     }
 
     mtd paintText(painter: *Painter, area: Math.Rectangle)
+        where ends any FontCache
+        where ends painter
     {
         let colors = .themeColors()
         let app    = appStrings()

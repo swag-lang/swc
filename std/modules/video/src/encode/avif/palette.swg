@@ -285,6 +285,7 @@ private const FullPalettePositions = #run fullPalettePositions()
 impl SymbolWriter
 {
     mtd writeUniform(value, count: u32)
+        where ends .pending
     {
         let bits   = bitWidth(count - 1)
         let cutoff = (1_u32 << bits) - count
@@ -299,6 +300,7 @@ impl SymbolWriter
     }
 
     mtd writePalette!{Chroma: bool = false, Compact: bool = false, Sample = u8, Depth: u32 = 8}(palette, above, left: *const SamplePalette!{Sample})
+        where ends .pending
     {
         let cache = paletteCache(above, left)
         var cached:   [8] bool
@@ -380,6 +382,7 @@ impl SymbolWriter
     }
 
     mtd writePaletteMap!{Chroma: bool, Adaptive: bool}(indexes: [*] const u8, count: u32, models: *[5] AdaptiveCdf)
+        where ends .pending
     {
         .writeUniform(indexes[0], count)
         for i in 63

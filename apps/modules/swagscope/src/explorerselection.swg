@@ -23,6 +23,7 @@ impl ExplorerSelection
 
     // Chooses the entry `index`, which keeps its place when it is chosen already.
     mtd add(index: u64)
+        where ends .order
     {
         if .members.contains(index)
         {

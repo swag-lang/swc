@@ -32,6 +32,8 @@ struct CpuStructure
 
 // Builds a hierarchy of SoftGpu with [[buildBvh]].
 func buildCpuHierarchy(boxes: [..] const SoftGpu.Ray.Box, nodes: *Array!{SoftGpu.Ray.Node}, order: *Array!{u32})
+    where ends nodes
+    where ends order
 {
     var bounds: Array!{Bounds}
     bounds.reserve(boxes.count)

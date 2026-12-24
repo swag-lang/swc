@@ -51,6 +51,7 @@ impl SceneWriter
     // They are the same prims with the same attributes at every time of the clip, which changes
     // their numbers alone: what an animated property hides at one time is written all the same.
     mtd writeNetworks(material: u32, source: Material, look: MaterialLook) fail
+        where ends .layer.prims
     {
         try .writeSurface(material, source, look.isColored)
         if look.isLayered
@@ -291,6 +292,7 @@ impl SceneWriter
     }
 
     mtd addShader(material: u32, name, id: string)->u32
+        where ends .layer.prims
     {
         let result = .layer.addPrim(material, name, "Shader")
         .layer.prims[result].authorToken("info:id", id, uniform: true)
@@ -472,6 +474,7 @@ impl Prim
     // scale, turns the other way round, and moves the origin from the top to the bottom. A skewed
     // one follows the node [[Prism.Usd.Prim.authorTurn]] fills.
     mtd authorTransform(transform: TextureTransform)
+        where ends .properties
     {
         let axes  = transform.axes()
         var turn  = transform.rotation
@@ -491,6 +494,7 @@ impl Prim
 
     // Appends the input of the node that turns the coordinates before a skewed transform.
     mtd authorTurn(transform: TextureTransform)
+        where ends .properties
     {
         .author("inputs:rotation", "float", scalarValue!{f32}(.Float, unskewed(transform).first.toDegrees()))
     }

@@ -32,6 +32,10 @@ impl CfgSimplifier
 {
     // Simplifies `function`, and tells whether anything changed.
     mtd run(function: *IrFunction)->bool
+        where ends .appended
+        where ends .following
+        where ends .predecessorCount
+        where ends .stack
     {
         if function.blocks.count == 1 and successorsOf(function.terminatorOf(0)).count == 0
         {
@@ -319,6 +323,8 @@ private impl CfgSimplifier
 // Exchanges two arrays without copying their elements.
 #[Swag.Inline]
 func swap!{T}(first, second: *Array!{T})
+    where first keeps second
+    where second keeps first
 {
     let saved = #move deref first
     deref first  = #move deref second

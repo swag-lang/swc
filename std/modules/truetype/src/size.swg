@@ -60,6 +60,7 @@ public struct Size
 impl Size
 {
     mtd initialize(face: *Face)
+        where .face keeps face
     {
         .face = face
     }

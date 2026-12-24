@@ -32,6 +32,8 @@ impl Optimizer
     }
 
     mtd simplifyExtract(work: [*] u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         const FirstIndex = 4_u32
         for
@@ -210,6 +212,8 @@ impl Optimizer
     }
 
     mtd simplifyConstruct(work: [*] u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         const First = 3_u32
         let count = work[0] >> 16
@@ -326,6 +330,8 @@ impl Optimizer
     }
 
     mtd simplifyShuffle(work: [*] u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         const First = 5_u32
         let count = work[0] >> 16
@@ -458,6 +464,8 @@ impl Optimizer
 
     // Returns component `index` of a constant vector, or [[NoRef]] when it is not known.
     mtd constantPart(vector: Ref, index: u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         let constant = .constants.get(vector)
         let element  = .types.get(constant.type).element
@@ -471,6 +479,8 @@ impl Optimizer
     }
 
     mtd simplifyInsert(work: [*] u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         const FirstIndex = 5_u32
         let count = work[0] >> 16

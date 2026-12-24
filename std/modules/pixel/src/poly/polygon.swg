@@ -32,6 +32,7 @@ struct Polygon
 impl Polygon
 {
     internal mtd appendClipperPath(path: *Clipper.ClipperPath)
+        where ends path
     {
         var count = .points.count
         if count > 1 and .points[0].distanceSquaredTo(.points[count - 1]) < 0.5 * 0.5
@@ -167,6 +168,7 @@ impl Polygon
     // exact corner of a needle lies so far away that a detail smaller than a pixel would otherwise
     // be filled over many of them.
     internal mtd const fillOffsetDirections(target: *Array!{Vector2})
+        where ends target
     {
         target.clear()
         if .points.isEmpty()
@@ -247,6 +249,7 @@ impl Polygon
     // With `closed`, the edge from the last point back to the first is subdivided too. Call
     // [[Pixel.Polygon.recompute]] afterwards.
     mtd subdivideEdges(maxDistance: f32, closed: bool = true)
+        where ends .points
     {
         Swag.assert(maxDistance > 0)
         if .points.count < 2
@@ -299,6 +302,7 @@ impl Polygon
 
     // Appends a point; call [[Pixel.Polygon.recompute]] once the contour is complete.
     mtd add(v: Vector2)
+        where ends .points
     {
         .points.add(v)
     }
@@ -525,6 +529,7 @@ impl Polygon
     }
 
     internal mtd storeClipperResult(res: Clipper.ClipperPath)
+        where ends .points
     {
         .clear()
         if not res.count
@@ -549,6 +554,7 @@ impl Polygon
     }
 
     internal mtd addOffsetInputs(off: *Clipper.Offset, joinType: Clipper.JoinType)
+        where ends off
     {
         if .isSimple
         {
@@ -603,6 +609,7 @@ impl Polygon
     // `toler` is the round-join approximation tolerance, in pixels. Only the first resulting
     // contour is kept; [[Pixel.Polygon.offsetPaths]] returns all of them.
     mtd offset(value: f32, joinStyle: JoinStyle, toler: f32 = 0.5)
+        where ends .points
     {
         var res: Clipper.ClipperPaths
 
@@ -689,6 +696,7 @@ impl Polygon
     // Only the first resulting contour is kept; [[Pixel.Polygon.cleanedPaths]] returns all of
     // them.
     mtd clean()
+        where ends .points
     {
         var res: Clipper.ClipperPaths
         .cleanInto(ref res)

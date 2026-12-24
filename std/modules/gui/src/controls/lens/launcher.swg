@@ -31,14 +31,22 @@ impl Launcher
     // The surface owns the button and the owner must outlive it. The control does not take
     // keyboard focus; applications can also route `Ctrl Space` to their lens.
     #[Swag.Discardable]
-    func create(owner: *Wnd, command: WndId)->*Launcher => Launcher.createImpl(owner, command, null)
+    func create(owner: *Wnd, command: WndId)->*Launcher
+        where result from nothing
+        where ends any SurfaceWnd.captionButtons
+        where ends any SurfaceWnd.children
+        where ends any SurfaceWnd.leadingCaptionButtons => Launcher.createImpl(owner, command, null)
 
     // Creates an icon-only caption control beside the application mark.
     //
     // It opens a popup built solely from `menuLens`'s registered commands. The surface owns the
     // button; `owner` and `menuLens` must outlive it. Route `Ctrl Space` to the lens separately.
     #[Swag.Discardable]
-    func createMenu(owner: *Wnd, menuLens: *View)->*Launcher => Launcher.createImpl(owner, "", menuLens)
+    func createMenu(owner: *Wnd, menuLens: *View)->*Launcher
+        where result from nothing
+        where ends any SurfaceWnd.captionButtons
+        where ends any SurfaceWnd.children
+        where ends any SurfaceWnd.leadingCaptionButtons => Launcher.createImpl(owner, "", menuLens)
 
     private func createImpl(owner: *Wnd, command: WndId, menuLens: maybe *View)->*Launcher
     {

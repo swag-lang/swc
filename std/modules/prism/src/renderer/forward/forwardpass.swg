@@ -304,6 +304,7 @@ impl DrawRange
 // instance, so consecutive draws that differ only by their instance become one indirect draw of
 // several records.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {}, gate: DrawGate = {})
+    where ends commands.commands
 {
     let draws  = ref renderer.recordedDraws
     let gated  = gate.isValid()

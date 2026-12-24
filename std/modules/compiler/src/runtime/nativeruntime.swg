@@ -29,6 +29,8 @@ struct NativeRuntime
 // index and their place, and the new ones follow. A host that supplies its own functions sets
 // [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
 func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux, isTest = false)->NativeRuntime
+    where ends module.functions
+    where ends module.variables
 {
     var names: ModuleNames
     names.read(module)
@@ -37,6 +39,8 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
 
 // Does it for a module whose names are known, and leaves them up to date.
 internal func addNativeRuntime(module: *IrModule, names: *ModuleNames, sources: [..] const LoweringSource, system: Swag.TargetOs, isTest: bool)->NativeRuntime
+    where ends module.functions
+    where ends module.variables
 {
     var runtime = lowerRuntime(system)
     var result: #returntype

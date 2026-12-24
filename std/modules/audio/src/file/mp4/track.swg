@@ -332,6 +332,7 @@ impl Track
 
     // Reads the sync sample table, converting indices to zero-based sample numbers.
     mtd parseSyncSamples(source: *ByteSource, end: u64) fail
+        where ends .syncSamples
     {
         if 8 > end - source.position()
         {
@@ -386,6 +387,7 @@ impl Track
     }
 
     mtd parseCompositionOffsets(source: *ByteSource, end: u64) fail
+        where ends .ctsEntries
     {
         if 8 > end - source.position()
         {
@@ -416,6 +418,7 @@ impl Track
     }
 
     mtd parseTimeToSample(source: *ByteSource, end: u64) fail
+        where ends .times
     {
         if 8 > end - source.position()
         {
@@ -437,6 +440,7 @@ impl Track
     }
 
     mtd parseSampleToChunk(source: *ByteSource, end: u64) fail
+        where ends .chunks
     {
         if 8 > end - source.position()
         {
@@ -468,6 +472,7 @@ impl Track
     // Reads the sizes. [[completeTables]] gives samples that all have one size theirs.
     #[Swag.Propagate]
     mtd parseSampleSizes(source: *ByteSource, end: u64) fail
+        where ends .sizes
     {
         if 12 > end - source.position()
         {
@@ -507,6 +512,7 @@ impl Track
     //
     // A sound track with too many samples is marked and stays empty, since that only matters when it is played.
     mtd completeTables(sourceSize: u64) fail
+        where ends .sizes
     {
         .foldNegativeOffsets()
         if .fixedCount
@@ -546,6 +552,7 @@ impl Track
     }
 
     mtd parseChunkOffsets(source: *ByteSource, end: u64, wide: bool) fail
+        where ends .offsets
     {
         if 8 > end - source.position()
         {
@@ -569,6 +576,10 @@ impl Track
 
     // Adds one sample of a movie fragment, in decoding order, to the tables of the track.
     mtd addFragmentSample(sample: FragmentSample) fail
+        where ends .fragments
+        where ends .sizes
+        where ends .syncSamples
+        where ends .times
     {
         if .fragments.count >= Swag.U32.Max
         {
@@ -620,6 +631,8 @@ impl Track
 
     // Turns the classic sample tables of the track into the samples of a first fragment.
     mtd moveSamplesToFragments(source: *ByteSource) fail
+        where ends .fragments
+        where ends .sizes
     {
         if .sizes.isEmpty()
         {
@@ -724,6 +737,9 @@ impl Track
 
     // Shortens the sample tables to what comes before the first sample `sourceSize` cuts.
     mtd trimToSource(sourceSize: u64) fail
+        where ends .ctsEntries
+        where ends .sizes
+        where ends .times
     {
         var kept       = 0_u64
         var tableIndex = 0_u64

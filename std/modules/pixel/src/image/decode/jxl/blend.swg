@@ -300,6 +300,9 @@ impl PatchReader
 impl PatchSet
 {
     internal mtd read(input: *BitInput, extras: u32, slots: *const ([4] Canvas), width, height: u32) fail
+        where ends .places
+        where ends .rules
+        where ends .sources
     {
         var reader = PatchReader{input: input, coding: try readEntropy(input, 10)}
         reader.run.state = try beginEntropy(input, ref reader.coding)

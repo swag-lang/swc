@@ -395,16 +395,20 @@ impl PasswordEdit
     mtd selectAll() => .edit.selectAll()
 
     // Changes the placeholder displayed while the password is empty.
-    mtd setPlaceholder(placeholder: maybe string) => .edit.setPlaceholder(placeholder)
+    mtd setPlaceholder(placeholder: maybe string)
+        where ends any EditBox.name => .edit.setPlaceholder(placeholder)
 
     // Changes the edit-box background and border form.
     mtd setForm(form: EditBoxForm) => .edit.setForm(form)
 
     // Changes the leading icon.
-    mtd setIcon(icon: Icon) => .edit.setIcon(icon)
+    mtd setIcon(icon: Icon)
+        where .edit.icon.imageList keeps icon => .edit.setIcon(icon)
 
     // Clears the plaintext and visible mask, optionally emitting [[Gui.PasswordEdit.sigChanged]].
     mtd clear(notify = true)
+        where ends any Application.hookOnEvent
+        where ends any EditBox.children
     {
         .setRevealed(false)
         let changed = .byteCount != 0

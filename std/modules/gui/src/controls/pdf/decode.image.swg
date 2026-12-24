@@ -874,6 +874,7 @@ func deviceSpace(kind: ImageSpaceKind, components: u32)->ImageSpace
 
 // Returns the color a space starts at when it becomes current.
 func initialSpaceColor(space: *const ImageSpace, parser: maybe *PdfParser = null)->Color
+    where ends parser
 {
     let count = Math.min(space.components, 8_u32)
     var values: [8] f32
@@ -897,6 +898,7 @@ func initialSpaceColor(space: *const ImageSpace, parser: maybe *PdfParser = null
 // An operator may carry fewer operands than its space declares; the missing ones stay at zero
 // instead of reading whatever the previous color left behind.
 func spaceColor(space: *const ImageSpace, values: [..] const f32, parser: maybe *PdfParser = null)->Color
+    where ends parser
 {
     var operands: [8] f32
     for i in Math.min(values.count, 8_u64)
@@ -961,6 +963,7 @@ private func sampleAt(data: [..] const u8, rowBase: u64, index: u64, bits: u32)-
 // A name that is not a device space is defined by the resource dictionary in force, which is
 // why the content stream cannot resolve one on its own.
 func resolveNamedColorSpace(parser: *PdfParser, name: string, resourcesId: u32, depth: u32, forPaint = false)->ImageSpace fail
+    where ends parser
 {
     switch name
     {
@@ -982,6 +985,7 @@ func resolveNamedColorSpace(parser: *PdfParser, name: string, resourcesId: u32, 
 // Reduces a color space object, however it is spelled, to the family and component count
 // the sample decoder and the color operators both work from.
 func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u32, forPaint = false)->ImageSpace fail
+    where ends parser
 {
     var result: #returntype
     if depth >= 8

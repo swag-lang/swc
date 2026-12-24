@@ -773,6 +773,7 @@ internal impl Reader
     }
 
     mtd visit(offset: u32, directory: Directory) fail
+        where ends .stack
     {
         if .visits.count >= 1024
         {
@@ -911,6 +912,7 @@ internal impl Reader
     }
 
     mtd walk(offset: u32, directory: Directory) fail
+        where ends .stack
     {
         try .visit(offset, directory)
         while .stack.count

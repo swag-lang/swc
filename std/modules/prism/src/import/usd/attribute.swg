@@ -183,6 +183,7 @@ impl Prim
 
     // Returns the token `name` holds at `code`, else `fallback`.
     mtd const tokenAt(name: string, code: f64, fallback: string)->string
+        where result from me or fallback
     {
         let value = .property(name)?.valueAt(code)
         return value == null or value.strings.isEmpty() ? fallback : value.text()

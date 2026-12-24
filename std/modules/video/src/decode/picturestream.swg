@@ -63,9 +63,11 @@ interface IPictureTrack
     // configured decoder is kept. `undisplayed` holds the samples that show no picture; formats that
     // reorder their pictures have none.
     mtd replace(frames, undisplayed: [..] const SampleEntry) fail
+        where ends me
 
     // Extends the window with samples the reader has since indexed. A decode in flight goes on.
     mtd append(frames, undisplayed: [..] const SampleEntry) fail
+        where ends me
 
     // Returns how many pictures the window shows.
     mtd const frameCount()->u64
@@ -107,10 +109,19 @@ interface IPictureDecoder
 
     // Decodes the picture with the current display rank at the depth of the codec.
     mtd decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends me
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
 }
 
 // Decodes the next picture of a codec that decodes eight bits.
 func decodeWidened(decoder: IPictureDecoder, source: *ByteSource, target: *DeepFrame) fail
+    where ends target.alpha
+    where ends target.chromaB
+    where ends target.chromaR
+    where ends target.luma
 {
     try decoder.decodeNextPlanes(source, ref target.narrow)
     target.widen(ref target.narrow)
@@ -409,7 +420,8 @@ impl PictureStream
 
     // Returns the first rank that decodes without the samples before the installed ones, when the
     // first of these comes from the middle of a track.
-    mtd firstRankOfWindow(source: *ByteSource)->u64 fail => .kind == .Avc ? try .avc.firstRankOfWindow(source) : 0
+    mtd firstRankOfWindow(source: *ByteSource)->u64 fail
+        where ends .avc => .kind == .Avc ? try .avc.firstRankOfWindow(source) : 0
 
     mtd releasePending() { .track().releasePending() }
     mtd decodeNext(source: *ByteSource, target: *Image) fail             => try .decoder().decodeNext(source, target)

@@ -18,6 +18,7 @@ private func checkedArraySize(elementSize, count: u64, loc: Swag.SourceCodeLocat
 // Panics when the type cannot be default-initialized. Runtime type information does not expose
 // alignment, so pass `alignment` when the concrete type requires more than the default allocator alignment.
 func new(type: typeinfo, allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->*u8
+    where result from nothing
 {
     let userHint = hint orelse type.fullname
     if not canDefaultInit(type)
@@ -45,6 +46,7 @@ func new!{T}(allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe
 // The storage must come from `allocator`, or from the context allocator when it is null. A null
 // `ptr` does nothing.
 func delete!{T}(ptr: maybe *T, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
+    where ends ptr
 {
     if not ptr
     {
@@ -61,6 +63,7 @@ func delete!{T}(ptr: maybe *T, allocator: maybe IAllocator = null, hint: maybe s
 //
 // A null `ptr` does nothing.
 func delete(ptr: maybe *void, type: typeinfo, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
+    where ends ptr
 {
     if not ptr
     {

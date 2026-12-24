@@ -45,6 +45,8 @@ private const MinVisibleArea = 1.0 / 512
 // indices and never retain borrowed paths after the operation. A contour of fewer
 // than three points bounds nothing and joins no region, but still closes the one before it.
 internal func fillRegions(pathList: *LinePathList, contours: *Array!{u64}, regions: *Array!{FillRegion})
+    where ends contours
+    where ends regions
 {
     contours.clear()
     regions.clear()
@@ -240,6 +242,7 @@ private func closeFillInterval(path: *LinePath, edges: [..] FillEdge, index: u64
 // cannot follow an edge or loses one. A slab contains no contour endpoints, so intersections stay in
 // left-to-right order and successive pairs enclose its filled intervals.
 internal func tessellateFillSlabs(path: *LinePath, paths: [..] const (*LinePath), contours: [..] const u64, outward: f32)
+    where ends path
 {
     var edges:   Array!{FillEdge}
     var heights: Array!{f32}
@@ -688,6 +691,9 @@ public impl Painter
     // painter.fillPath(ref glyph, brush, .NonZero)
     // ```
     mtd fillPath(pathList: *LinePathList, brush: Brush, rule: PathFillRule)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
     {
         if brush.type == .SolidColor and .recordScanFill(pathList, brush.color, rule)
         {
@@ -705,6 +711,9 @@ public impl Painter
 
     // Fills a list of paths under an explicitly named fill rule with a solid color.
     mtd fillPath(pathList: *LinePathList, color: Color, rule: PathFillRule)
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
     {
         .fillPath(pathList, Brush.createSolid(color), rule)
     }
@@ -742,6 +751,10 @@ public impl Painter
     // Returns false with the region unchanged when the path list is empty or this drawing
     // state needs a polygon fallback.
     mtd trySetClippingPathIntersection(paths: [..] const ClippingPath)->bool
+        where ends .commandBuffer
+        where ends .scanClipShapes
+        where ends .scanContourEnds
+        where ends .scanPoints
     {
         if not paths.count or
            not .useScanlineFills or
@@ -789,6 +802,9 @@ public impl Painter
     }
 
     internal mtd recordScanFill(pathList: *LinePathList, color: Color, rule: PathFillRule)->bool
+        where ends .commandBuffer
+        where ends .scanContourEnds
+        where ends .scanPoints
     {
         if not .canRecordScanPath(allowAdvanced: true)
         {
@@ -847,6 +863,7 @@ public impl Painter
     //
     // A non-convex contour is first cleaned into simple contours, each filled on its own.
     mtd fillPolygon(path: *LinePath, color: Color)
+        where ends path
     {
         if .isInvisible(color)
         {
@@ -858,6 +875,7 @@ public impl Painter
     }
 
     mtd fillPolygon(path: *LinePath, brush: Brush)
+        where ends path
     {
         if .isInvisible(brush)
         {

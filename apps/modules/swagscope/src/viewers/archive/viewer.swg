@@ -133,6 +133,10 @@ impl ZipEntryExtract
               owner: maybe *Wnd = null,
               budget: PreviewBudget = {},
               pool: maybe *PreviewPool = null)
+        where .entry.path keeps entry
+        where .owner keeps owner
+        where .pool keeps pool
+        where .task keeps owner
     {
         Swag.assert(not .started)
         .archiveFileName = archiveFileName
@@ -693,6 +697,7 @@ private impl Panel
     }
 
     internal mtd collectMatches(text: string, options: Viewer.SearchOptions, result: *Array!{Viewer.SearchMatch})
+        where ends result
     {
         var matcher = catch Viewer.createNameMatcher(text, options) { return; }
         for ref entry, index in .archive.entries

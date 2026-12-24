@@ -73,6 +73,7 @@ impl Reference
     // `step` is the distance between two lines in lines of the frame. A block that leaves the
     // picture, or whose samples change, is built in `scratch`.
     mtd const locate(x, y, width, height, step: s32, scratch: [*] u8, stride: *u64)->[*] const u8
+        where result from me or scratch
     {
         let isInside = x >= 0 and y >= 0 and x + width <= .width and y + (height - 1) * step < .height
         if isInside and not .isMapped
@@ -165,6 +166,7 @@ impl Frame
 
     // Sizes the picture for a sequence and forgets what it held.
     mtd prepare(sequence: *const Sequence, resolution: u32)
+        where ends .vectors
     {
         .resolution = resolution
         .columns    = halvedCount(sequence.macroblockColumns(), resolution & 1)

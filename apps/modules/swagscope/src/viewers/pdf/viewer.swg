@@ -1060,6 +1060,7 @@ private impl Panel
     // at the top of the view. At the end of the document a later bookmark cannot rise to the top,
     // so one the reader chose there stays marked.
     internal mtd followReading()
+        where ends any ListCtrl
     {
         if not .outline
         {
@@ -1092,6 +1093,7 @@ private impl Panel
     // Shows the place a bookmark names, remembering the one the reader leaves. A bookmark that
     // only groups others, or whose destination the document does not resolve, moves nothing.
     internal mtd showBookmark(index: u64)
+        where ends .history.backVisits
     {
         if index >= .bookmarks.count
         {
@@ -1115,6 +1117,7 @@ private impl Panel
 
     // Returns to the place the last jump left, at the zoom it was read at.
     internal mtd goBack()
+        where ends .history.forwardVisits
     {
         if .history.canGoBack()
         {
@@ -1124,6 +1127,7 @@ private impl Panel
 
     // Undoes the last return.
     internal mtd goForward()
+        where ends .history.backVisits
     {
         if .history.canGoForward()
         {
@@ -1890,6 +1894,7 @@ impl Panel
     // The decoder's own messages stay out of the sheet: each reading names the kind of content
     // and whether this viewer lacks support for it or the file is damaged.
     mtd describeOmissions(sheet: *InfoSheet)
+        where ends sheet
     {
         let labels = texts()
         let index  = .pdfView.pageIndex

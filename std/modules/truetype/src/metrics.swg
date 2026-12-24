@@ -138,6 +138,7 @@ struct VerticalMetricTable
 impl VerticalMetricTable
 {
     func create(bytes: [..] const u8, glyphCount, longCount: u32, allocator: IAllocator)->*VerticalMetricTable
+        where result from nothing
     {
         let table = Memory.new!{VerticalMetricTable}(allocator)
         table.bytes       = bytes

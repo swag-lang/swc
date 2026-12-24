@@ -36,6 +36,8 @@ impl Scanner
     func create(source: [..] const u8, start, parentDepth: u64)->Scanner => {source: source, at: start, start: start, parent: parentDepth}
 
     mtd next(token: *Token)->bool fail
+        where token.bytes keeps me
+        where token.control.word keeps me
     {
         while .at < .source.count
         {

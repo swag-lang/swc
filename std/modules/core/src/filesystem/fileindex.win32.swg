@@ -186,6 +186,7 @@ private func usnValue!{T}(bytes: [..] const u8, offset: u64)->T
 }
 
 func volumeNamesNative(root: string, records: *Array!{VolumeName}, stamp: *JournalStamp, checkpoint: maybe Checkpoint, progressPath: string, denied: maybe *bool)->bool
+    where ends records
 {
     if Env.isSandboxed() or not checkIndexWork(checkpoint)
     {
@@ -378,6 +379,7 @@ func journalPathNative(root: string, reference: u64)->String
 }
 
 func journalChangesNative(root: string, stamp: *JournalStamp, changes: *Array!{JournalChange})->JournalRead
+    where ends changes
 {
     if not stamp.id
     {
@@ -503,6 +505,7 @@ private func readJournalPacket(handle: HANDLE, input: *READ_USN_JOURNAL_DATA_V0,
 }
 
 func appendJournalChanges(bytes: [..] const u8, changes: *Array!{JournalChange}, allowUnnamed = false)->bool
+    where ends changes
 {
     if bytes.count < 8
     {
@@ -692,6 +695,7 @@ private func readVolumeName(bytes: [..] const u8, name: *VolumeName)->bool
 
 // Enumerates volume-relative names of a hard-linked file.
 func volumeLinksNative(path: string, names: *Array!{String})->bool
+    where ends names
 {
     let name = Utf16.toZeroTerminated(path)
     var buffer: Array!{u16}

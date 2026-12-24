@@ -158,6 +158,7 @@ func lineEnd(from: [*] const u8)->[*] const u8
 // Returns the place after the `*/` that ends the comment whose text starts at `from`, or null when
 // the text ends first. Adds the lines it crosses to `line`.
 func blockCommentEnd(from, limit: [*] const u8, line: *u32)->maybe [*] const u8
+    where result from from
 {
     var at = from
     while at < limit

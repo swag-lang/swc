@@ -110,6 +110,7 @@ impl Serializer
 
     // Starts writing to `output` through `encoder`.
     mtd startWrite(encoder: IEncoder, output: *ConcatBuffer) fail
+        where .encode keeps encoder
     {
         .named   = null
         .encode  = encoder
@@ -119,6 +120,7 @@ impl Serializer
 
     // Starts reading the borrowed `input` through `decoder`.
     mtd startRead(decoder: IDecoder, input: [..] const u8) fail
+        where .decode keeps decoder
     {
         .named   = null
         .decode  = decoder
@@ -131,6 +133,9 @@ impl Serializer
     // A write replaces `fields` with an empty map. A read leaves absent fields unchanged.
     // Optional substitution callbacks are borrowed until [[Core.Serialization.Serializer.end]].
     mtd startNamed(fields: *Value, writing: bool, encode: maybe TagBin.NamedValueEncoder = null, decode: maybe TagBin.NamedValueDecoder = null) fail
+        where .named keeps fields
+        where .namedDecode keeps decode
+        where .namedEncode keeps encode
     {
         if writing
         {

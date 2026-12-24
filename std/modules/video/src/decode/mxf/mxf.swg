@@ -201,6 +201,8 @@ impl StreamIndex
     }
 
     mtd build(source: *ByteSource, isPrefix: bool, options: IndexOptions, cancel: maybe *u32) fail
+        where ends .container.tracks
+        where ends .places
     {
         discard cancel
         .packets.skipsSounds = options.pictureOnly
@@ -390,6 +392,10 @@ impl StreamIndex
 
     // Reads the pictures shown from `first` to `last`.
     mtd readPart(source: *ByteSource, window: *StreamIndex, first, last: f64, cancel: maybe *u32)->bool fail
+        where ends .packets
+        where ends .places
+        where ends window.tables.parts
+        where ends window.tables.segments
     {
         let track = window.track
         if not track or (window.coded.isBare and not wrapsUnits(track))

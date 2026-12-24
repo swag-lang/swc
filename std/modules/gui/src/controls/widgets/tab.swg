@@ -717,6 +717,7 @@ private impl Tab
 
     // Measures the bounded name of a tab, without its icon, count or padding.
     public func measureLabel(owner: *Wnd, name: string, font: *Font)->f32
+        where ends any FontCache
     {
         return Math.min(Painter.measureStringSnapped(name, font, deviceScale: owner.deviceScale()),
                         owner.themeMetrics().tabItem_MaxLabelWidth)
@@ -724,6 +725,7 @@ private impl Tab
 
     // Fits a plain tab name to its available width and the theme's name limit, keeping its ends.
     public func fitLabel(owner: *Wnd, name: string, font: *Font, available: f32)->String
+        where ends any FontCache
     {
         let width = Math.min(available, owner.themeMetrics().tabItem_MaxLabelWidth)
         return Painter.elideStringMiddle(name, font, width, owner.deviceScale())
@@ -900,6 +902,8 @@ impl Tab
     // Creates an empty, keyboard-focusable tab control.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Tab
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{Tab}(parent, null, position, id)
@@ -994,6 +998,13 @@ impl Tab
     // The first tab added becomes the selected one; the page of any later tab starts hidden.
     #[Swag.Discardable]
     mtd addItem(name: string, icon: Icon = {}, view: maybe *Wnd = null)->*TabItem
+        where .children keeps view
+        where view.parent keeps me
+        where ends .children
+        where ends .items
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends view
     {
         let isFirst = .selectedIndex == Swag.U32.Max
         if view
@@ -1168,6 +1179,7 @@ impl Tab
 
     // Selects one tab and emits a change signal when the effective item changes.
     mtd setSelectedIndex(index: u32)
+        where ends any Application.animator.animations
     {
         Swag.assert(index < .items.count)
         let selectedItem = unwrap .items[index]

@@ -221,6 +221,7 @@ struct SliceRange
 
 // Lists the slices of the picture that begins at `start`. Returns the offset of its end.
 func readPicture(frame: [..] const u8, start: u64, header: *const FrameHeader, slices: *Array!{SliceRange})->u64 fail
+    where ends slices
 {
     let left = frame.count - start
     if left < PictureHeaderSize

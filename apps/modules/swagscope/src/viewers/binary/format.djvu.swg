@@ -198,6 +198,7 @@ private func reportDjvuBundle(image: *BinaryImage, report: *Report, root: DjvuCh
 
 // Reads container structure and page geometry without expanding compressed image or text chunks.
 func reportDjvu(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     let local = texts()
     image.bigEndian   = true

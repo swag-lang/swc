@@ -729,6 +729,7 @@ private func readEmbeddedChart(source: string)->Xlsx.WorksheetChart fail
 
 // Reads the chart an embedded object holds, or an empty chart. The document's replacement preview is left inert.
 func readChartObject(parts: *const Package.PartReader, target: string)->Xlsx.WorksheetChart
+    where result from nothing
 {
     if Utf8.contains(target, ":") or Utf8.contains(target, "#") or Utf8.contains(target, "?")
     {

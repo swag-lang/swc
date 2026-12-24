@@ -403,6 +403,7 @@ impl GridView
     mtd contentWidth()->f32         => .contentWidthFor(.bytesPerRow)
 
     mtd setFontSize(size: u32)
+        where ends any FontCache
     {
         let next = Math.clamp(size, MinFontSize, MaxFontSize)
         if .fontSize == next
@@ -417,12 +418,14 @@ impl GridView
     }
 
     mtd adjustFontSize(delta: s32)
+        where ends any FontCache
     {
         let next = Math.clamp(cast(s32, .fontSize) + delta, cast(s32, MinFontSize), cast(s32, MaxFontSize))
         .setFontSize(cast(u32, next))
     }
 
     mtd resetFontSize()
+        where ends any FontCache
     {
         .setFontSize(.themeMetrics().defaultFixedFontSize)
     }
@@ -820,6 +823,7 @@ impl GridView
     }
 
     mtd setSearchMatches(matches: maybe *Array!{Viewer.SearchMatch})
+        where .searchHits keeps matches
     {
         .searchHits = matches
         .invalidate()
@@ -885,6 +889,8 @@ impl GridView
     }
 
     mtd stopSelection()
+        where ends any Application
+        where ends any Timer
     {
         .selecting = false
         .stopTimer(ref .selectionTimer)
@@ -1000,6 +1006,7 @@ impl GridView
 
     // Asks for an offset and moves there, centered so its neighbourhood is readable.
     mtd promptGoToOffset()
+        where ends any Surface
     {
         let surface = .surface
         if not surface or not .doc.fileSize
@@ -1042,6 +1049,8 @@ impl GridView
     }
 
     mtd showContextMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         // A copy of the whole of a large file would be the one operation that materializes it, so
         // it is bounded — and the bound is named on the commands it applies to rather than left to
@@ -1130,6 +1139,7 @@ impl GridView
     // Fills the cells of `[first, last]` in both columns, one rounded run per group of eight bytes:
     // the air between two groups stays open, so a selection still shows where the groups part.
     mtd fillRange(painter: *Painter, first, last: u64, originX, y: f32, color: Color)
+        where ends painter
     {
         let firstColumn = first % .bytesPerRow
         let lastColumn  = last % .bytesPerRow
@@ -1171,6 +1181,7 @@ struct OffsetCommandOptions
 impl GridView
 {
     mtd runOffsetCommand(arguments: [..] const string)
+        where ends any Surface
     {
         if not arguments.count
         {
@@ -1671,6 +1682,7 @@ impl GridView
 {
     // Creates an empty grid inside a scroll frame.
     func create(parent: *Wnd)->*GridView
+        where ends parent
     {
         let scroll = Wnd.create!{ScrollWnd}(parent, "", {})
         scroll.dockStyle = .Center
@@ -1698,6 +1710,8 @@ impl GridView
 
     // Publishes a document opened outside the GUI thread.
     mtd exchangeDocument(document: *Document)
+        where .doc.stream keeps document
+        where document.stream keeps me
     {
         swap(ref .doc, document)
         .caret  = 0

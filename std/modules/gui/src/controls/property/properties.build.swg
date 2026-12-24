@@ -180,6 +180,8 @@ internal impl Properties
     }
 
     mtd styleListDescription(label: *Label)
+        where label.style keeps me
+        where ends any FontCache
     {
         let theme = .theme()
         label.style.setFont(theme.createDefaultFontFamily(Math.max(theme.metrics.defaultFontSize, 2) - 1))

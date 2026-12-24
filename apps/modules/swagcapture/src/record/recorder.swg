@@ -97,10 +97,12 @@ impl Recorder
     // Records `area`, in physical virtual-desktop pixels, until the reader stops, cancels or the
     // limit is reached. Returns the new animation capture, or null when nothing was kept.
     func record(main: *MainWnd, area: Math.Rectangle)->maybe *Capture fail
+        where ends any Theme
         => try record(main, CaptureTarget.create(area, 0))
 
     // Records a fixed area or one attached to a live window.
     func record(main: *MainWnd, target: CaptureTarget)->maybe *Capture fail
+        where ends any Theme
     {
         Swag.assert(not g_Recorder)
 
@@ -465,6 +467,8 @@ impl Recorder
 
     // Changes the screen while the live recording is waiting for Record.
     mtd selectScreen(index: u64)
+        where ends any IconButton.name
+        where ends any MainWnd
     {
         if .state != .Preparing or
            not .screenSelection or

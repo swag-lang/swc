@@ -92,6 +92,7 @@ public impl SequencePlayer
     // The notes a group is sounding fade out when it is silenced. One that is heard again plays from
     // its next note.
     mtd setAudibleGroups(audible: [..] const bool)
+        where ends .silenced
     {
         .lock.lock()
         defer .lock.unlock()

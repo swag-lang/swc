@@ -332,6 +332,7 @@ impl Renderer
 
     // Returns the options of the environment baker of a renderer created with `options`.
     internal func bakerOptions(options: RendererOptions, cache: maybe *Cook.Cache)->EnvironmentBakerOptions
+        where result from cache
     {
         var result: EnvironmentBakerOptions
         result.cache = options.cook.environments ? cache : null

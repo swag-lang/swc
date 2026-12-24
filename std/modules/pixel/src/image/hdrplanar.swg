@@ -296,6 +296,10 @@ internal struct DisplayTables
 internal impl DisplayTables
 {
     mtd prepare(transfer: HdrTransfer, primaries: ColorPrimaries) fail
+        where ends .bytes
+        where ends .curve
+        where ends .gain
+        where ends .slope
     {
         if .isReady and
            .transfer == transfer and
@@ -432,6 +436,10 @@ public impl HdrDisplay
     // The opacity is left out. Fails with [[Core.Errors.InvalidFormatError]] when the primaries do not span
     // a color space.
     mtd convertToPlanes(view: *const HdrPlanarView, red, green, blue: [*] u8, stride: u64) fail
+        where ends .tables.bytes
+        where ends .tables.curve
+        where ends .tables.gain
+        where ends .tables.slope
     {
         Swag.assert(view.isValidLayout() and stride >= cast(u64, view.width), "HDR planar view has an invalid layout")
         try .tables.prepare(view.transfer, view.primaries)
@@ -454,6 +462,10 @@ public impl HdrDisplay
     // It is straight `RGBA8` for a picture with an opacity, and `RGB8` for an opaque one. Fails with
     // [[Core.Errors.InvalidFormatError]] when the primaries do not span a color space.
     mtd convertToImage(view: *const HdrPlanarView, target: *Image) fail
+        where ends .tables.bytes
+        where ends .tables.curve
+        where ends .tables.gain
+        where ends .tables.slope
     {
         Swag.assert(view.isValidLayout(), "HDR planar view has an invalid layout")
         try .tables.prepare(view.transfer, view.primaries)

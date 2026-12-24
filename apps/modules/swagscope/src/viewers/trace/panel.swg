@@ -267,6 +267,8 @@ impl Panel
     }
 
     mtd showZoomMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let timeline = unwrap .timeline
         let menu     = MenuCtrl.createPopup(me, owner: me)

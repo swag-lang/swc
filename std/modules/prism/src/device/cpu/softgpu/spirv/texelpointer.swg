@@ -44,6 +44,8 @@ impl Decoder
 {
     // Emits `OpImageTexelPointer`.
     mtd emitTexelPointer(at: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let image = .typeOf(.ids[.word(at, 3)].type).elem
         let texel = .typeOf(.typeOf(.ids[.word(at, 2)].type).elem)
@@ -62,6 +64,7 @@ impl Machine
     // Executes `Ins.TexelPtr`, `[op, d, image, coord, coordWords, sample, type]`.
     #[Swag.Safety(.All, false)]
     mtd texelPointer(mod: *const Module, bindings: IBindings, lane: *Lane, rec: [*] u32)
+        where ends .bufs
     {
         let mem      = lane.mem.storage()
         let d        = rec[1]
@@ -119,6 +122,7 @@ impl Machine
 
     // Checks an atomic operation on a texel, and returns the mask of the value that it reads.
     mtd checkTexelAtomic(mod: *const Module, lane: *Lane, offset, operand: u32)->u32
+        where ends .faults
     {
         if offset == TexelOutside
         {

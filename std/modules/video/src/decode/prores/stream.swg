@@ -26,6 +26,8 @@ impl Stream
     // Installs the samples of a track. `config` begins as its first sample does: a container states
     // nothing about the pictures that their own headers do not.
     mtd open(config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8) fail
+        where ends .packets.displayed
+        where ends .packets.samples
     {
         discard try .setup.read(frameContent(config))
         .width  = cast(s32, .setup.width)

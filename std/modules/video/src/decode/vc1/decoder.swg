@@ -76,6 +76,7 @@ impl PictureDecoder
     // Reads what a container states about the stream: the headers of the advanced profile, or the
     // structure without a start code of the other ones.
     mtd configure(config: [..] const u8) fail
+        where ends .units
     {
         if not .tables.tile.nodes.count
         {
@@ -182,6 +183,7 @@ impl PictureDecoder
 
     // Decodes the picture of an access unit and says whether it holds one that can be shown.
     mtd nextPicture(bytes: [..] const u8)->bool fail
+        where ends .units
     {
         if not .isPending
         {

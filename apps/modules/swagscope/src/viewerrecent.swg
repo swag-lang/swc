@@ -411,6 +411,8 @@ impl ViewerWindow
     }
 
     mtd clearViewerRecent()
+        where ends .viewerRecent
+        where ends any ViewerWindow.viewerRecent
     {
         let viewer = String.from(.recentViewerKey())
         if viewer.isEmpty() or .recentViewerPrivate()

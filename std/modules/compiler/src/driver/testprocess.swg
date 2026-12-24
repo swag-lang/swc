@@ -157,6 +157,7 @@ impl TestProcess
 {
     // Starts the tests of a file from `first`.
     func start(compiler, path: string, first: u64)->TestProcess fail
+        where result from path
     {
         let number = Format.toString("%", first)
         let info   = Env.StartInfo{fileName: compiler, arguments: [TestProcessArgument, path, number.toString()], standardOutput: .Pipe}

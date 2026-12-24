@@ -27,6 +27,7 @@ impl Optimizer
     // The ids of a copied body are shifted past those of the caller. Its parameters become copies of
     // the arguments and the result of the call a copy of the returned value.
     mtd readInput()
+        where ends .input
     {
         let words = .code.code.words.storage()
         let count = cast(u32, .code.code.words.count)

@@ -138,6 +138,7 @@ impl Panel
 {
     // Describes the book in the information sheet: its chapters, then what its package says of it.
     internal mtd describeInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         if not .book.chapters.count
         {
@@ -925,6 +926,7 @@ private impl Panel
     // Plain searches read one chapter per callback. Regex queries publish only after their
     // worker retires. Both name passages of the chapter's text as it reads, markup left out.
     internal mtd collectSearchMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
+        where ends matches
     {
         if .load.isPending()
         {
@@ -1577,6 +1579,7 @@ private impl Panel
     }
 
     internal mtd describeLens(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         Viewer.describeZoomPresets(entries, "scope.epub.setZoom", .zoomPercent, me, func(view, percent) { view.setZoom(percent) })
         .steps.addPageJump(entries)

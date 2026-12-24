@@ -585,6 +585,8 @@ internal impl PdfView
 
     // Groups the pages into the rows the layout shows, and stacks the rows.
     mtd buildRows()
+        where ends .pageRows
+        where ends .rowOfPage
     {
         .pageRows.clear()
         .rowOfPage.clear()
@@ -662,6 +664,9 @@ internal impl PdfView
 
     // Appends every non-overlapping match in one page's text, in text order.
     func appendPageMatches(result: *Array!{PdfTextMatch}, source: string, pageIndex: u64, text: string, options: PdfTextSearchOptions, expression: maybe *Parser.RegExp)
+        where expression keeps source
+        where ends expression
+        where ends result
     {
         if expression
         {
@@ -882,6 +887,7 @@ internal impl PdfView
     // composed on top of where the movement in flight was heading, so a fast run of them is one
     // continuous glide.
     mtd scrollByWheel(notches: f32, modifiers: Input.KeyModifiers)
+        where ends any Application
     {
         let target = .scroll.scrollTarget()
         let step   = notches * WheelScrollStep
@@ -933,6 +939,9 @@ internal impl PdfView
 
     // Has a worker raise one page's flattening to `wanted` when the page does not hold it.
     mtd requestPrepare(entry: *PdfResidentPage, wanted: f32)
+        where .preparingPage keeps entry
+        where ends any Application.timers
+        where ends any Application.timersToAdd
     {
         if .preparing or wanted <= entry.preparedScale
         {
@@ -1032,6 +1041,8 @@ internal impl PdfView
     }
 
     mtd ensurePollTimer()
+        where ends any Application.timers
+        where ends any Application.timersToAdd
     {
         if not .pollTimer
         {
@@ -1040,6 +1051,8 @@ internal impl PdfView
     }
 
     mtd stopPollTimer()
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         if .pollTimer
         {
@@ -1049,6 +1062,8 @@ internal impl PdfView
     }
 
     mtd stopZoomPreview()
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         if .zoomTimer
         {
@@ -1230,6 +1245,7 @@ internal impl PdfView
 
     // Paints viewer-only omission markers and the selection over the retained page pixels.
     mtd paintPageOverlays(painter: *Painter, index: u64, entry: *PdfResidentPage, box: Math.Rectangle, scale: f32)
+        where ends painter
     {
         if not entry.page.omissions.isEmpty()
         {
@@ -1645,6 +1661,7 @@ impl IWnd for PdfView
 internal impl PdfCanvas
 {
     mtd clearOmissionTip()
+        where ends any Application.toolTip
     {
         if .omissionTipPage == Swag.U64.Max
         {
@@ -1656,6 +1673,7 @@ internal impl PdfCanvas
     }
 
     mtd updateOmissionTip(local, surfacePos: Math.Point)
+        where ends any Application.toolTip
     {
         let hit   = .owner.documentPointAt(local)
         let entry = .owner.cache.resident(hit.pageIndex)
@@ -1906,6 +1924,8 @@ impl PdfView
     // Creates an empty PDF viewer.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*PdfView
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{PdfView}(parent, null, position, id)
@@ -1977,6 +1997,7 @@ impl PdfView
     // to keep what a damaged page can still show. On return they own the content that previously
     // belonged to the view, if any.
     mtd exchangeDocument(reader: *Pdf.Reader, page: *Pdf.Page)
+        where ends .cache
     {
         Swag.assert(reader.pageCount() != 0)
         .adoptDocument(reader)
@@ -2010,6 +2031,7 @@ impl PdfView
     // The decoded pages, their textures, and the text extracted for search are released. Cached
     // typefaces remain owned by Pixel until module shutdown.
     mtd close()
+        where ends any Application.retiredPdfWorkers
     {
         .releasePages()
         .stopDocumentText()
@@ -2063,6 +2085,7 @@ impl PdfView
     // [[Gui.PdfView.textCoverage]] can answer without one; [[Gui.PdfView.sigTextExtracted]] tells
     // when it is done. Extraction runs once per document, so a call after it started does nothing.
     mtd extractText()
+        where ends any Application.frameEvents
     {
         .ensureDocumentText()
     }
@@ -2118,6 +2141,7 @@ impl PdfView
     //
     // An out-of-range index, or no open document, reports [[Core.Errors.BadParameterError]].
     mtd loadPageImages(index: u64)->Array!{Pdf.PageImage} fail
+        where ends .reader.parser
     {
         if not .hasDocument
         {
@@ -2131,6 +2155,7 @@ impl PdfView
     //
     // With no open document the call reports [[Core.Errors.BadParameterError]].
     mtd readAttachment(attachment: Pdf.Attachment, maxBytes = Swag.U64.Max)->Array!{u8} fail
+        where ends .reader.parser
     {
         if not .hasDocument
         {
@@ -2144,6 +2169,7 @@ impl PdfView
     //
     // With no open document the call reports [[Core.Errors.BadParameterError]].
     mtd readImageStream(image: Pdf.PageImage)->Pdf.ImageStream fail
+        where ends .reader.parser
     {
         if not .hasDocument
         {
@@ -2187,6 +2213,7 @@ impl PdfView
     // As with [[Gui.Pdf.Reader.pageGeometry]], this reads page attributes without decoding page
     // contents. With no open document, the query reports [[Core.Errors.BadParameterError]].
     mtd currentPageGeometry()->Pdf.PageGeometry fail
+        where ends .reader.parser
     {
         if not .hasDocument
         {
@@ -2668,6 +2695,7 @@ impl PdfView
     // coordinates; pass one of its entries to [[Gui.PdfView.revealTextMatch]] while this document
     // remains open. An invalid regular expression returns an empty array.
     mtd findTextMatches(text: string, options: PdfTextSearchOptions = {})->Array!{PdfTextMatch}
+        where ends any Application.frameEvents
     {
         var result: #returntype
         if not .hasDocument or not text.count
@@ -2691,6 +2719,8 @@ impl PdfView
     // with `deref page` at zero. Matches arrive in page order, then in text order within a page; an
     // invalid regular expression ends the search with nothing appended.
     mtd collectTextMatches(text: string, options: PdfTextSearchOptions, page: *u64, result: *Array!{PdfTextMatch})->bool
+        where ends any Application.frameEvents
+        where ends result
     {
         if not .hasDocument or not text.count
         {
@@ -2899,6 +2929,7 @@ impl PdfView
 
     // Starts extracting the document's text for search, once per document.
     internal mtd ensureDocumentText()
+        where ends any Application.frameEvents
     {
         if .documentText.isStarted() or not .hasDocument
         {
@@ -2910,6 +2941,7 @@ impl PdfView
     }
 
     internal mtd stopDocumentText()
+        where ends any Application.retiredPdfWorkers
     {
         if .documentText.isStarted()
         {

@@ -38,6 +38,8 @@ impl TextComparison
     const LookAhead = 64_u64
 
     mtd compare(left, right: string, options: ComparisonOptions)
+        where ends .changes
+        where ends .rows
     {
         .left  = .lines(left, options)
         .right = .lines(right, options)
@@ -45,6 +47,8 @@ impl TextComparison
     }
 
     mtd compareBytes(left, right: [..] const u8)
+        where ends .changes
+        where ends .rows
     {
         .left  = .hexLines(left)
         .right = .hexLines(right)
@@ -52,6 +56,8 @@ impl TextComparison
     }
 
     mtd compareReports(left, right: *const Viewers.Binary.Report)
+        where ends .changes
+        where ends .rows
     {
         .left  = reportLines(left)
         .right = reportLines(right)
@@ -368,6 +374,8 @@ struct ComparisonLoad
 impl ComparisonLoad
 {
     mtd start(parent: *Wnd, paths: [2] String, options: ComparisonOptions, kind: ComparisonKind, reports: [2] maybe *Viewers.Binary.Report = [null, null])
+        where .owner keeps parent
+        where .task keeps parent
     {
         .paths   = paths
         .options = options

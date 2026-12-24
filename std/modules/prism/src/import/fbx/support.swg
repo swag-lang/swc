@@ -6,12 +6,15 @@ using Core, Core.Math
 // high byte first when `swapped`.
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
+    where result from nothing
     => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 
 func unsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
+    where result from nothing
     => Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
 
 func limitError(format: string, values: ...)->Errors.OverflowError
+    where result from nothing
     => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 
 // Reads the integer of type `T` at `offset`, stored big-endian when the document is `swapped`.

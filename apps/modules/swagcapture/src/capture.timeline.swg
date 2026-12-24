@@ -297,10 +297,12 @@ impl Capture
 
     // Makes the capture an animation over the frame file recorded beside its file, and shows the
     // first frame.
-    mtd adoptRecording() fail => try .adoptMedia(.Animation)
+    mtd adoptRecording() fail
+        where ends any TimedReader => try .adoptMedia(.Animation)
 
     // Makes a newly completed MP4 the editable timed media of this capture.
-    mtd adoptVideo() fail => try .adoptMedia(.Video)
+    mtd adoptVideo() fail
+        where ends any TimedReader => try .adoptMedia(.Video)
 
     // Imports a video with an independent library original unless it comes from a private mount.
     func importVideo(path: string, privateSource: File.MountPrivacy)->*Capture fail
@@ -364,6 +366,7 @@ impl Capture
     // Opens the frame file of a timed capture and shows the frame at the playhead. A file that is
     // missing, unreadable or was replaced since the recording marks the media missing.
     mtd openMedia()
+        where ends any TimedReader
     {
         .closeMedia()
         .mediaMissing = true
@@ -544,6 +547,7 @@ impl Capture
 
     // Closes the frame file of a timed capture.
     mtd closeMedia()
+        where ends any TimedReader
     {
         if not .frames
         {
@@ -576,6 +580,7 @@ impl Capture
     // Presents video without converting its decoded YUV planes to RGB on the interface thread.
     // The editable RGB image is restored when an edit or an explicit seek needs it.
     mtd showPlaybackFrame(frame: u64) fail
+        where ends any TimedReader.video
     {
         if .media != .Video or not .frames!.video.hasPlanarFrames()
         {
@@ -592,6 +597,8 @@ impl Capture
 
     // Takes a decoded playback picture without copying its full-resolution planes.
     mtd presentPlaybackFrame(planes: *PlanarFrame, frame: u64)
+        where .playbackPlanes.luma keeps planes
+        where planes.luma keeps me
     {
         var spare = #move .playbackPlanes
         .playbackPlanes = #move deref planes

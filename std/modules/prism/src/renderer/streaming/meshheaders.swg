@@ -114,6 +114,8 @@ impl MeshHeaderQueue
     }
 
     mtd publish(streaming: *MeshStreaming, clock: Time.Stopwatch)
+        where streaming keeps me
+        where ends streaming
     {
         if .work.isPending()
         {

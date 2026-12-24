@@ -50,6 +50,9 @@ impl Decoder
 {
     // Reserves the counters of the loops of the function at `at`, and clears them at its entry.
     mtd beginLoops(at: u32)
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         if not .mod.tangled
         {
@@ -78,6 +81,9 @@ impl Decoder
 
     // Closes the loops that merge at the block at `at`, and counts an iteration when it is a loop header.
     mtd enterLoopBlock(at: u32)
+        where ends any Module.code
+        where ends any Module.loops
+        where ends any Module.sites
     {
         let label = .word(at, 1)
         for i in .firstLoop until cast(u32, .mod.loops.count)
@@ -147,6 +153,8 @@ impl Decoder
 
     // Emits a subgroup operation, and returns whether `opcode` is one.
     mtd emitSubgroup(at, len: u32, opcode: SpvOp)->bool fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let rotate = opcode == SpvOp.GroupNonUniformRotateKHR
         if not rotate and (opcode < SpvOp.GroupNonUniformElect or opcode > SpvOp.GroupNonUniformQuadSwap)
@@ -392,6 +400,7 @@ impl Machine
     // They read each other's operand and no other lane: each has computed it in this invocation, so the
     // decoder does not declare it with [[Prism.SoftGpu.Spirv.Decoder.shareValue]].
     mtd execSubgroups(mod: *const Module, pc: u32)
+        where ends .faults
     {
         var first = 0_u32
         while first < .laneCount
@@ -431,6 +440,7 @@ impl Machine
     // `first`. `reached` is the mask of the invocations that execute it.
     #[Swag.Safety(.All, false)]
     mtd execSubgroup(mod: *const Module, rec: [*] u32, first, id, reached: u32)
+        where ends .faults
     {
         let lane   = ref .lanes[first + id]
         let mem    = lane.mem.storage()
@@ -535,6 +545,7 @@ impl Machine
     // Returns the invocation of the subgroup whose value a broadcast, a shuffle or a quad operation
     // reads for invocation `id`, or a number outside the subgroup.
     mtd sourceInvocation(mod: *const Module, rec: [*] u32, lane: *Lane, id, active: u32)->u32
+        where ends .faults
     {
         let op = cast(SpvOp, rec[1])
         if op == SpvOp.GroupNonUniformBroadcastFirst
@@ -612,6 +623,7 @@ impl Machine
 
     // Executes an operation on a ballot, which each lane does alone.
     mtd execBallot(mod: *const Module, rec: [*] u32, lane: *Lane, id: u32)
+        where ends .faults
     {
         let mem    = lane.mem.storage()
         let value  = mem + rec[3]

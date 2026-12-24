@@ -61,6 +61,7 @@ impl ImageDecodes
     // Records that image `index` is decoded from `bytes`, or from the `fileSize` bytes of `file`
     // when it is not empty, by `decoder` when it is not null.
     mtd assign(index: u64, uri: string, bytes: [..] const u8, file: String, fileSize: u64, decoder: maybe IImageDecoder, mimeType: string)
+        where ends .sources
     {
         let size = file.isEmpty() ? bytes.count : fileSize
         .files[index] = file
@@ -69,6 +70,7 @@ impl ImageDecodes
 
     // Starts one job for every assigned image, largest first, and returns at once.
     mtd start()
+        where ends .graph
     {
         .sources.sort(func(x, y: ImageSource)->s32 => x.size != y.size ? y.size <=> x.size : x.index <=> y.index)
         let context = me
@@ -85,6 +87,7 @@ impl ImageDecodes
     // `compressed`. Fails with the failure of the image with the lowest index, whatever order the
     // jobs ran in.
     mtd finish(compressed: *Array!{CompressedImage})->Array!{Pixel.Image} fail
+        where compressed keeps me
     {
         try .graph.join()
         for failure in .failures where not failure.isEmpty()

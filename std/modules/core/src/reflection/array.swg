@@ -205,6 +205,7 @@ func swapRuntimeValues(basePointer: maybe *void, valueType: maybe typeinfo, inde
 // non-null interfaces. Panics when a pointer is null or when a default value is requested
 // for a type that has none.
 func appendDynamicArrayElement(arrayPointer: maybe *void, elementType: maybe typeinfo, initialize: bool = true)->*void
+    where result from nothing
 {
     if not arrayPointer or not elementType
     {

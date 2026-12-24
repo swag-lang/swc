@@ -126,6 +126,7 @@ impl Watcher
 {
     // Releases the watcher and cancels an outstanding read; repeated calls do nothing.
     mtd close()
+        where ends .native
     {
         .closeNative()
     }

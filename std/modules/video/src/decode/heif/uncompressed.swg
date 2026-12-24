@@ -66,6 +66,7 @@ impl UncompressedLayout
 }
 
 func readUncompressedLayout(configuration, definitions: [..] const u8)->UncompressedLayout fail
+    where result from nothing
 {
     if not configuration.count
     {

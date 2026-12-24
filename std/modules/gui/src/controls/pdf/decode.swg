@@ -4550,6 +4550,7 @@ private func boxRectangle(parser: *PdfParser, boxId: u32)->Math.Rectangle
 // same way the file shows everywhere else. A malformed crop is ignored rather than costing the
 // page.
 internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCropBox: u32, rotate: s64)->PageRegion fail
+    where ends parser
 {
     let mediaId = parser.dict(pageId, "MediaBox")
     let media   = mediaId != InvalidNode ? mediaId : inheritedMediaBox
@@ -5080,6 +5081,8 @@ private func resolvedInfo(parser: *PdfParser, infoRaw: u32)->u32
 }
 
 internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Array!{PageSource}, password: [..] const u8 = [], authenticated: maybe *const ReaderAuthentication = null) fail
+    where ends pages
+    where ends parser
 {
     try checkDecodeCancellation()
     try parser.locateHeader()

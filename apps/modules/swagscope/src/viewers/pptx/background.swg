@@ -30,6 +30,7 @@ struct ThemeBackgroundCache
 impl ThemeBackgroundCache
 {
     mtd resolve(parts: *const Package.PartReader, part, source: string, index: u64, placeholder: string, theme: *const SlideTheme, size: Math.Vector2 = {1280, 720})->ThemeBackground
+        where ends .entries
     {
         let map = Format.toString("%/%/%/%", theme.colorMap[0], theme.colorMap[1], theme.colorMap[2], theme.colorMap[3])
         for ref entry in .entries where entry.part == part and
@@ -69,6 +70,7 @@ impl ThemeBackgroundCache
 
     // Reads the `bgPr` element that `part` states itself. Slides that repeat one picture share its markup.
     mtd resolveDirect(parts: *const Package.PartReader, part, source: string, size: Math.Vector2, theme: *const SlideTheme, placeholder: string = "")->ThemeBackground
+        where ends .entries
     {
         let fill = directFill(source)
         switch fill.kind

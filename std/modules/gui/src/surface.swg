@@ -334,6 +334,7 @@ impl Surface
     }
 
     internal mtd bindPainterToRenderer(renderer: IRenderer)
+        where .painter keeps renderer
     {
         .painter.setRenderer(renderer)
     }
@@ -467,6 +468,8 @@ impl Surface
     }
 
     internal func create(surface: *Surface, x, y, width, height: s32, flags: SurfaceFlags, mainSurface: maybe *Surface) fail
+        where ends any ThemeStyleRef
+        where ends surface
     {
         #static if #os == Swag.TargetOs.Windows
         {
@@ -571,6 +574,7 @@ impl Surface
 
     // Changes the icon displayed in the surface title bar.
     mtd setIcon(icon: Icon)
+        where .wnd.icon.imageList keeps icon
     {
         .wnd.icon = icon
         .invalidate()
@@ -581,6 +585,7 @@ impl Surface
     // The title strip displays it, and the task bar and window switcher use it to name the
     // window.
     mtd setTitle(name: maybe string)
+        where ends any SurfaceWnd.name
     {
         .wnd.name.set(name)
         .applyNativeTitle()
@@ -1386,6 +1391,7 @@ impl Surface
 
     // Remembers the accepted focus for the next activation of this surface.
     internal mtd noteFocus(wnd: *Wnd, reason: FocusReason, allowNone: bool)
+        where .focusWnd keeps wnd
     {
         .focusWnd        = wnd
         .focusAllowsNone = allowNone
@@ -1545,6 +1551,13 @@ impl Surface
 
     // Replaces and destroys the current user view, then attaches `view` to this surface.
     mtd setView(view: *Wnd)
+        where .wnd.view keeps view
+        where me keeps view
+        where view.parent keeps me
+        where ends any SurfaceWnd.children
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends any Wnd.children
     {
         if .wnd.view != null
         {
@@ -1563,6 +1576,7 @@ impl Surface
     }
 
     internal mtd serializeState(ser: *Serializer) fail
+        where ends any Value
     {
         // Save position and surface state
         if .wnd.view != null and .wnd.view.id != null

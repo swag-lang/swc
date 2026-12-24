@@ -19,6 +19,7 @@ interface IBackend
 {
     mtd create() fail
     mtd destroy()
+        where ends me
 
     // Halts the audio thread. No mixer pass and no voice callback runs after it returns.
     mtd stopEngine()
@@ -32,10 +33,12 @@ interface IBackend
     // Creates the native voice of `voice.file`, and chooses the encoding that it plays.
     mtd createVoice(voice: *Voice) fail
     mtd destroyVoice(voice: *Voice)
+        where ends voice
 
     // Submits decoded buffers until the queue of the voice is full. Returns whether the voice still
     // has something to play.
     mtd feedVoice(voice: *Voice)->bool fail
+        where ends voice
     mtd startVoice(voice: *Voice, batchId: u32) fail
     mtd stopVoice(voice: *Voice, batchId: u32) fail
 
@@ -55,6 +58,7 @@ interface IBackend
 
     mtd createBus(bus: *Bus, channelCount: u32, parent: maybe *Bus) fail
     mtd destroyBus(bus: *Bus)
+        where ends bus.handle
 
     // The gain of a voice or of a bus, whichever `handle` belongs to.
     mtd setVolume(handle: *void, volume: f32, batchId: u32) fail

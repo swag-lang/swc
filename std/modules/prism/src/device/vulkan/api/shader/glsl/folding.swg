@@ -103,6 +103,8 @@ impl Body
 
     // Returns constituent `index` of a constant composite of `type`.
     mtd constantPart(id: Ref, type: TypeId, index: u32)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         if .constants.get(id).kind == .Null
         {
@@ -166,6 +168,8 @@ impl Body
 
     // Returns the constant of `type` with these components.
     mtd writeConstant(type: TypeId, value: Folded)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         if value.count() == 1
         {
@@ -191,6 +195,8 @@ impl Body
 
     // Returns the scalar constant of these bits: an f64 for every float type.
     mtd writeScalar(type: TypeId, bits: u64)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         let low    = cast #wrap (u32, bits)
         let scalar = scalarOf(type)
@@ -200,6 +206,8 @@ impl Body
 
     // Applies a binary operator to two known constants whose types were made to agree.
     mtd foldBinary(op: TokenKind, type: TypeId, left, right: Ref)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         var a, b: Folded
         .readConstant(left, ref a)
@@ -231,6 +239,8 @@ impl Body
 
     // Applies `-`, `~` or `!` to a known constant.
     mtd foldUnary(op: TokenKind, type: TypeId, id: Ref)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         var value: Folded
         .readConstant(id, ref value)
@@ -257,6 +267,8 @@ impl Body
 
     // Converts a known constant to `type`, of the same shape.
     mtd foldTo(type: TypeId, id: Ref)->Ref
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         var value: Folded
         .readConstant(id, ref value)
@@ -272,6 +284,8 @@ impl Body
 
     // Returns whether two known constants of one type are equal, the way `==` compares them.
     mtd constantsEqual(type: TypeId, left, right: Ref)->bool
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         if isNumeric(type)
         {

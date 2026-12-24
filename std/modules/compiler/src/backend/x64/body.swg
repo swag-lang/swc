@@ -727,6 +727,7 @@ private impl Body
     }
 
     internal mtd addTemporary(type: IrType)->u32
+        where ends .values
     {
         .values.add(ValueInfo{type: type})
         return cast(u32, .values.count - 1)
@@ -1297,6 +1298,7 @@ private impl Body
     }
 
     internal mtd addAddress(address: Address)->u32
+        where ends .addresses
     {
         .addresses.add(address)
         return cast(u32, .addresses.count - 1)

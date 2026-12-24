@@ -38,6 +38,7 @@ public func readDisplayRange(metadata: [..] const ImageMetadata, minimum, maximu
 // Maps finite samples of a GrayF32 image to [0, 1]. Other samples and those equal to `missing` become zero.
 #[Swag.Safety(.NaN, false)]
 internal func applyDisplayRange(image: *Image, preserveRange: bool, missing: f32 = Swag.F32.NaN)
+    where ends image
 {
     let samples = cast([*] f32, image.pixels.storage())
     let count   = image.byteCount / 4

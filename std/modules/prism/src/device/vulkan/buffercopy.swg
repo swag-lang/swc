@@ -7,6 +7,7 @@ impl VulkanDevice
     // Copies the preserved prefix of a growing device buffer in the upload command stream.
     // Both buffers must stay alive until the upload stream releases its references.
     mtd copyUploadBufferPrefix(source, target: BufferHandle, size: u64) fail
+        where ends any VulkanStreamBatch.copies
     {
         let from = try .buffer(source)
         let into = try .buffer(target)

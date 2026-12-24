@@ -140,6 +140,7 @@ impl Packer
 {
     // Tells what the accesses that [[areDisjoint]] compares belong to.
     mtd setTarget(body: *Body, hasNewResult: bool)
+        where .target keeps body
     {
         .target       = body
         .hasNewResult = hasNewResult
@@ -147,6 +148,8 @@ impl Packer
 
     // Converts the blocks of the target, whose instructions were folded.
     mtd run()
+        where ends .latest
+        where ends .taken
     {
         let body = .body()
         .latest.clear()
@@ -1598,6 +1601,9 @@ impl Emitter
 {
     // Writes the pack `inst`: the operations, then the stores.
     mtd emitPack(inst: *const Inst)
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let pack = .body.vectorLoops[inst.a]
         .asm.need(cast(u64, pack.end - pack.first + 1) * 8 * MaxInstruction)

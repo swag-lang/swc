@@ -856,3 +856,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `swc clean --cache`.
 - Next: remove in `limit` the temporary files whose process is gone.
 - Done when: a test leaves such a file, and the next build that writes a memory removes it.
+
+### std.compiler.102 — Accept the sort of values that hold an array of owners
+
+- Evidence: `Array!{Item}.sort(...)` where `Item` has a field `[3] String` is refused with `sanity_err_borrow_escape` in
+  `slice/sort.swg:53`, `buffer[j] = #relocate buffer[j - 1]`: the analysis says that `value`, a local just above, escapes. The
+  same `Item` with one `String` instead of the array is accepted and sorts well. `StrictFinding` sorts numbers instead.
+- Next: see what the marks of `#relocate` say of the elements of an array field, which seem to be missing.
+- Done when: a case of `tests/sema` sorts such values, and nothing of `tests/sanity` is lost.

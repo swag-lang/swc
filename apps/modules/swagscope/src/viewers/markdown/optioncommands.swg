@@ -59,6 +59,7 @@ impl ZoomButton
     }
 
     mtd describeReadingCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|zoom = me|(args) { zoom.applyReadingOptions(args) }, list: false, argumentHelp: "Use width: with Narrow, Medium, Wide or Fluid, theme: with App, GitHub, Newsprint, Night, Pixyll or Whitey, or zoom: with a whole percentage.", argumentType: ReadingOptions)
         if entries.query.isEmpty() and entries.prefix == .None

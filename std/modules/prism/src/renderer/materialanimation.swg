@@ -100,6 +100,7 @@ impl Renderer
     // The first job that prepares the draws of a frame calls it: the passes of the frame before no
     // longer read what it changes, and the table goes to the buffer of the frame's slot.
     mtd applyWorldMaterials(world: *const RenderWorld)
+        where .animatedMaterials keeps world
     {
         if .materialRevision == world.materialRevision or .animatedMaterials.isEmpty()
         {

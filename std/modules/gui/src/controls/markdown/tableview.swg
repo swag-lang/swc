@@ -149,6 +149,9 @@ impl TableView
     }
 
     mtd addRow(parent: *Wnd, cells: [..] const String, row: u32, header: bool)
+        where ends .cells
+        where ends any View.inlineOrder
+        where ends parent.children
     {
         for column in .columnCount
         {
@@ -191,6 +194,8 @@ impl TableView
     }
 
     mtd layout(width: f32)->f32
+        where ends .columnWidths
+        where ends .rowHeights
     {
         if width <= 0 or not .columnCount
         {
@@ -272,9 +277,14 @@ impl TableView
         return y
     }
 
-    mtd preferredHeight(width: f32)->f32 => .layout(width)
+    mtd preferredHeight(width: f32)->f32
+        where ends .columnWidths
+        where ends .rowHeights => .layout(width)
 
     func create(owner: *View, parent: *Wnd, source: string)->*TableView
+        where result from nothing
+        where ends owner
+        where ends parent
     {
         let result = Wnd.create!{TableView}(parent, "gui.markdown.table")
         result.owner = owner

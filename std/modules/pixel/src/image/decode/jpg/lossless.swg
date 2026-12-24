@@ -254,6 +254,7 @@ impl Decoder
 
     // Decodes every scan of a lossless image. A probe reads the first header only.
     mtd decodeLosslessScans(planes: *SamplePlanes) fail
+        where ends .metadata
     {
         for component in .compsInFrame
         {

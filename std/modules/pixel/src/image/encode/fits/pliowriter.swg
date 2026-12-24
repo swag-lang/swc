@@ -100,6 +100,7 @@ func encodePlioRuns!{Sample, Step: u64}(packet: *Array!{u16}, input: [*] const S
 }
 
 internal func encodePlio(packet: *Array!{u16}, input: [*] const u8, count, planes, bytes: u64) fail
+    where ends packet
 {
     packet.clear()
     packet.resize(PlioHeaderWords)

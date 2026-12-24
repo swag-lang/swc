@@ -66,6 +66,7 @@ impl Explorer
     }
 
     mtd appendContainerBreadcrumbs(path: string)
+        where ends any BreadcrumbCtrl.items
     {
         if let parent = .containerParent(path)
         {
@@ -80,6 +81,7 @@ impl Explorer
     }
 
     mtd appendArchiveFolders(path, folder: string, followedByMember: bool)
+        where ends any BreadcrumbCtrl.items
     {
         var start: u64
         for offset in folder.count where folder[offset] == '/'_u8

@@ -51,6 +51,7 @@ impl FileMarks
 {
     // Adds the chapters of the default edition to the markers of a sound of `frameCount` frames.
     mtd addChapters(chapters: *const Film.ChapterMarks, sampleRate: u32, frameCount: u64)
+        where ends .landmarks
     {
         .hasOmitted = .hasOmitted or chapters.hasSkippedChapters
         let duration = cast(f64, frameCount) / cast(f64, Math.max(sampleRate, 1))

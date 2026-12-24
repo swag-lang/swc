@@ -156,6 +156,7 @@ impl WorldStreaming
     // Fails with `BadParameterError` when the renderer starts its streams at upload or the
     // resource catalogs are uninitialized or have different mesh layouts.
     func create(renderer: *Renderer, world: *RenderWorld)->WorldStreaming fail
+        where ends renderer
     {
         if renderer.streamOnUpload or
            renderer.meshFirst.isEmpty() or
@@ -177,6 +178,7 @@ impl WorldStreaming
     // original address until the target is removed. See [[Core.Commands.Catalog.add]]
     // for registration errors.
     mtd registerCommands(catalog: *Commands.Catalog, target, label: string) fail
+        where ends catalog
     {
         let renderer = unwrap .renderer
         let hasStats = renderer.device is VulkanDevice
@@ -232,6 +234,8 @@ impl WorldStreaming
     // start when a cell referencing them is prefetched. The pack object can be dropped after
     // this call. Its file must remain available until the renderer's catalog is released.
     mtd mountPack(pack: *const WorldPack)->WorldPackMount fail
+        where ends any Renderer.cellImageRefs
+        where ends any Renderer.cellMeshRefs
     {
         let renderer = unwrap .renderer
         let world    = unwrap .world
@@ -463,6 +467,7 @@ impl WorldStreaming
     // Returns whether `id` is registered. Setting the same visibility again is idempotent.
     #[Swag.Discardable]
     mtd setVisible(id: u64, visible: bool)->bool
+        where ends any RenderWorld.freeSlots
     {
         let found = .cells.tryFind(id)
         if not found
@@ -507,6 +512,7 @@ impl WorldStreaming
     // cells and shows the replacement, keeping both sets requested. Repeating the selection
     // preserves instance handles. Use [[Prism.WorldStreaming.remove]] to retire hidden cells.
     mtd trySetDetail(proxy: u64, children: [..] const u64, detailed: bool, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
+        where ends any RenderWorld.freeSlots
     {
         if not children.count
         {
@@ -601,6 +607,7 @@ impl WorldStreaming
     // or hiding a participant immediately restores full coverage on the opposite side.
     // A group without a visible starting representation switches as soon as ready.
     mtd advanceDetail(proxy: u64, children: [..] const u64, detailed: bool, elapsedSeconds: f32, durationSeconds: f32 = 0.25, readiness = WorldCellReadiness.SecondaryTextureFallbacks)->bool
+        where ends any RenderWorld.freeSlots
     {
         if not children.count or
            elapsedSeconds < 0 or
@@ -781,6 +788,7 @@ impl WorldStreaming
     // Releases `id` and its instances, returning whether it was registered.
     #[Swag.Discardable]
     mtd remove(id: u64)->bool
+        where ends any RenderWorld.freeSlots
     {
         let found = .cells.tryFind(id)
         if not found
@@ -854,6 +862,8 @@ internal impl Renderer
 {
     // Grows ownership tables to match the renderer catalog without resetting existing cells.
     mtd resizeCellAssetRefs()
+        where ends .cellImageRefs
+        where ends .cellMeshRefs
     {
         .cellMeshRefs.resize(.meshFirst.count - 1)
         .cellImageRefs.resize(.imageStreaming?.images.count orelse 0)

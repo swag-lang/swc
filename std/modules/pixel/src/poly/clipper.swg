@@ -163,6 +163,9 @@ struct PolyNode
 impl PolyNode
 {
     mtd addChild(child: *PolyNode)
+        where .childs keeps child
+        where child.parent keeps me
+        where ends .childs
     {
         let cnt = cast(u32, .childs.count)
         .childs.add(child)
@@ -341,6 +344,7 @@ impl Transform
     // yet produced one; the alternative — finishing the sweep on a beam that was never applied —
     // would hand back geometry no caller could tell apart from a good result.
     public mtd execute(clipT: ClipType, solution: *ClipperPaths, subjFillT, clipFillT: PolyFillType)
+        where ends solution
     {
         .subjFillType  = subjFillT
         .clipFillType  = clipFillT
@@ -559,6 +563,8 @@ impl Transform
     }
 
     func initEdge(e, eNext, ePrev: *Edge, pt: IntPoint)
+        where e.next keeps eNext
+        where e.prev keeps ePrev
     {
         e.next   = eNext
         e.prev   = ePrev
@@ -608,6 +614,7 @@ impl Transform
     }
 
     mtd addJoin(op1, op2: *OutPt, offPt: IntPoint)
+        where ends .joinList
     {
         let j = Memory.new!{Join}()
         j.outPt1 = op1
@@ -919,6 +926,7 @@ impl Transform
     }
 
     mtd insertScanbeam(y: CInt)
+        where ends .scanBeamList
     {
         // Keep scanBeamList sorted ascending via a binary-search insertion so it stays
         // a simple max-stack for popScanbeam(). The previous code re-sorted the whole
@@ -950,6 +958,7 @@ impl Transform
     }
 
     mtd reset()
+        where ends .scanBeamList
     {
         .currentLM = 0
         if .currentLM == .minimaList.count
@@ -988,6 +997,7 @@ impl Transform
     mtd localMinimaPending()->bool => .currentLM != .minimaList.count
 
     mtd deleteFromSEL(e: *Edge)
+        where .sortedEdges keeps e
     {
         let selPrev = e.prevInSEL
         let selNext = e.nextInSEL
@@ -1014,6 +1024,7 @@ impl Transform
     }
 
     mtd popEdgeFromSEL(edge: *maybe *Edge)->bool
+        where edge keeps me
     {
         if not .sortedEdges
         {
@@ -1082,6 +1093,7 @@ impl Transform
     }
 
     mtd addGhostJoin(op: *OutPt, offPt: IntPoint)
+        where ends .ghostJoinList
     {
         let j = Memory.new!{Join}()
         j.outPt1 = op
@@ -1323,6 +1335,9 @@ impl Transform
     }
 
     mtd updateEdgeIntoAEL(e: *Edge)->*Edge
+        where result from e
+        where .activeEdges keeps e
+        where ends .scanBeamList
     {
         let eNew = unwrap e.nextInLML
         eNew.outIdx = e.outIdx
@@ -1358,6 +1373,16 @@ impl Transform
     }
 
     mtd swapPositionsInAEL(edge1, edge2: *Edge)
+        where .activeEdges keeps edge1
+        where .activeEdges keeps edge2
+        where edge1.nextInAEL keeps edge2
+        where edge1.nextInAEL.prevInAEL keeps edge2
+        where edge1.prevInAEL keeps edge2
+        where edge1.prevInAEL.nextInAEL keeps edge2
+        where edge2.nextInAEL keeps edge1
+        where edge2.nextInAEL.prevInAEL keeps edge1
+        where edge2.prevInAEL keeps edge1
+        where edge2.prevInAEL.nextInAEL keeps edge1
     {
         if edge1.nextInAEL == edge1.prevInAEL or edge2.nextInAEL == edge2.prevInAEL
         {
@@ -1442,6 +1467,7 @@ impl Transform
     }
 
     mtd deleteFromAEL(e: *Edge)
+        where .activeEdges keeps e
     {
         let aelPrev = e.prevInAEL
         let aelNext = e.nextInAEL
@@ -1571,6 +1597,8 @@ impl Transform
     }
 
     mtd doSimplePolygons()
+        where ends .outRecBlocks
+        where ends .polyOuts
     {
         var outrecIndex = 0_u64
         while outrecIndex < .polyOuts.count
@@ -2093,6 +2121,12 @@ impl Transform
     }
 
     mtd dupOutPt(outPt: *OutPt, insertAfter: bool)->*OutPt
+        where .outPtBlocks keeps outPt
+        where outPt.next keeps me
+        where outPt.next.prev keeps me
+        where outPt.prev keeps me
+        where outPt.prev.next keeps me
+        where ends .outPtBlocks
     {
         let result = .newOutPt()
         result.pt  = outPt.pt
@@ -2230,6 +2264,8 @@ impl Transform
     }
 
     mtd fixupFirstLefts2(innerOutRec, outerOutRec: *OutRec)
+        where .polyOuts keeps innerOutRec
+        where .polyOuts keeps outerOutRec
     {
         let orfl = outerOutRec.firstLeft
         for outRecIt in .polyOuts
@@ -2262,6 +2298,7 @@ impl Transform
     }
 
     mtd fixupFirstLefts1(oldOutRec, newOutRec: *OutRec)
+        where .polyOuts keeps newOutRec
     {
         for outRecIt in .polyOuts
         {
@@ -2278,6 +2315,7 @@ impl Transform
     }
 
     mtd fixupFirstLefts3(oldOutRec, newOutRec: *OutRec)
+        where .polyOuts keeps newOutRec
     {
         for outRecIt in .polyOuts
         {
@@ -2739,6 +2777,9 @@ impl Transform
     }
 
     mtd processIntersectList()
+        where ends .outPtBlocks
+        where ends .outRecBlocks
+        where ends .polyOuts
     {
         for iNodeIt in .intersectList
         {
@@ -2752,6 +2793,16 @@ impl Transform
     }
 
     mtd swapPositionsInSEL(edge1, edge2: *Edge)
+        where .sortedEdges keeps edge1
+        where .sortedEdges keeps edge2
+        where edge1.nextInSEL keeps edge2
+        where edge1.nextInSEL.prevInSEL keeps edge2
+        where edge1.prevInSEL keeps edge2
+        where edge1.prevInSEL.nextInSEL keeps edge2
+        where edge2.nextInSEL keeps edge1
+        where edge2.nextInSEL.prevInSEL keeps edge1
+        where edge2.prevInSEL keeps edge1
+        where edge2.prevInSEL.nextInSEL keeps edge1
     {
         if not edge1.nextInSEL and not edge1.prevInSEL
         {
@@ -2928,6 +2979,7 @@ impl Transform
     }
 
     mtd popLocalMinima(y: CInt, locMin: *maybe *const LocalMinimum)->bool
+        where locMin keeps me
     {
         if .currentLM == .minimaList.count or .minimaList[.currentLM].y != y
         {
@@ -2964,6 +3016,18 @@ impl Transform
     }
 
     mtd insertEdgeIntoAEL(edge: *Edge, startE: maybe *Edge)
+        where .activeEdges keeps edge
+        where .activeEdges.nextInAEL keeps edge
+        where .activeEdges.prevInAEL keeps edge
+        where edge.nextInAEL keeps me
+        where edge.nextInAEL keeps startE
+        where edge.prevInAEL keeps me
+        where edge.prevInAEL keeps startE
+        where me keeps edge
+        where startE keeps edge
+        where startE.nextInAEL keeps edge
+        where startE.nextInAEL.nextInAEL keeps edge
+        where startE.nextInAEL.prevInAEL keeps edge
     {
         var startEdge = startE
         if not .activeEdges
@@ -3242,6 +3306,8 @@ impl Transform
     }
 
     mtd createOutRec()->*OutRec
+        where ends .outRecBlocks
+        where ends .polyOuts
     {
         let result = .newOutRec()
         .polyOuts.add(result)
@@ -3250,6 +3316,7 @@ impl Transform
     }
 
     mtd setHoleState(e: *Edge, outrec: *OutRec)
+        where outrec.firstLeft keeps me
     {
         var e2 = e.prevInAEL
         var eTmp: maybe *Edge
@@ -3285,6 +3352,9 @@ impl Transform
 
     #[Swag.Discardable]
     mtd addOutPt(e: *Edge, pt: IntPoint)->*OutPt
+        where ends .outPtBlocks
+        where ends .outRecBlocks
+        where ends .polyOuts
     {
         if e.outIdx < 0
         {
@@ -3394,6 +3464,9 @@ impl Transform
     }
 
     mtd addEdgeToSEL(edge: *Edge)
+        where .sortedEdges keeps edge
+        where .sortedEdges.prevInSEL keeps edge
+        where edge.nextInSEL keeps me
     {
         if not .sortedEdges
         {
@@ -3560,6 +3633,7 @@ impl Transform
     }
 
     func getLowermostRec(outRec1, outRec2: *OutRec)->*OutRec
+        where result from outRec1 or outRec2
     {
         outRec1.bottomPt = outRec1.bottomPt orelse getBottomPt(nnOutPt(outRec1.pts))
         outRec2.bottomPt = outRec2.bottomPt orelse getBottomPt(nnOutPt(outRec2.pts))
@@ -3720,6 +3794,9 @@ impl Transform
     }
 
     mtd addLocalMaxPoly(e1, e2: *Edge, pt: IntPoint)
+        where ends .outPtBlocks
+        where ends .outRecBlocks
+        where ends .polyOuts
     {
         .addOutPt(e1, pt)
         if e2.windDelta == 0
@@ -3757,6 +3834,9 @@ impl Transform
     }
 
     mtd intersectEdges(e1, e2: *Edge, pt: IntPoint)
+        where ends .outPtBlocks
+        where ends .outRecBlocks
+        where ends .polyOuts
     {
         let e1Contributing = e1.outIdx >= 0
         let e2Contributing = e2.outIdx >= 0
@@ -4078,6 +4158,7 @@ impl Transform
     }
 
     mtd buildResult(polys: *ClipperPaths)
+        where ends polys
     {
         polys.reserve(.polyOuts.count)
         for i in (.polyOuts).count

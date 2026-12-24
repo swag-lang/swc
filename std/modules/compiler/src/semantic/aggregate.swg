@@ -1101,6 +1101,7 @@ private func joinRecords(body: *Body, left, right: TypeId)->TypeId
 // Returns the array type that holds the elements of two others of the same size, or `Invalid`. Two records
 // join by their fields.
 func joinArrays(body: *Body, left, right: TypeId)->TypeId
+    where ends any Program.types
 {
     let types  = ref body.program.types
     let first  = deref types.get(left)

@@ -117,6 +117,9 @@ impl DeepPlanes
 {
     // Allocates the planes. `chromaFormat` is the `chroma_format_idc` of the pictures.
     mtd resize(width, height: s32, chromaFormat: u8, bitDepth: u32)
+        where ends .chromaB
+        where ends .chromaR
+        where ends .luma
     {
         .width      = width
         .height     = height

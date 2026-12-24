@@ -96,6 +96,7 @@ struct ViewerReadingState
 impl ViewerReadingState
 {
     mtd validateEpubIdentity(fileName: string)->bool
+        where ends .scrolls
     {
         if .viewer != "epub"
         {
@@ -406,6 +407,7 @@ impl ViewerReadingState
 
     // Applies the recorded reading scale to the reloaded `session`, then arms [[ViewerReadingState.restore]].
     mtd applySettings(session: *ViewerSession, fileName: string = "")
+        where ends .scrolls
     {
         discard .validateEpubIdentity(fileName)
 
@@ -507,6 +509,7 @@ impl ViewerReadingState
     //
     // It waits for the initial viewport, applies the saved position once, then lets streaming settle.
     mtd restore(session: *ViewerSession, fileName: string = "")->bool
+        where ends .scrolls
     {
         discard .validateEpubIdentity(fileName)
 

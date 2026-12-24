@@ -8,6 +8,7 @@ private const ContentsTextLimit = 256 * 1024 * 1024_u64
 
 // SCC chunk IDs identify payloads independently of their directory order or display names.
 func collectChunks(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     var reader: Scc.Reader
     try reader.initialize(path)
@@ -33,6 +34,7 @@ func collectChunks(path: string, collector: *ContentsCollector) fail
 }
 
 func collectMessage(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     var document: Viewers.Binary.Document
     if not document.open(path)
@@ -53,6 +55,7 @@ func collectMessage(path: string, collector: *ContentsCollector) fail
 // The attachments come first, then each picture once, in the order of the pages. Only pictures
 // the document keeps as complete image files are listed.
 func collectPdf(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     var reader = #move try Pdf.Reader.open(path)
 
@@ -215,6 +218,7 @@ private func readRtfPicture(source: [..] const u8, at: *u64)->Array!{u8}
 }
 
 func collectRtf(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()
@@ -288,6 +292,7 @@ private func readSplitBase64(source: [..] const u8, at: *u64, closing: u8)->Arra
 }
 
 func collectNotebook(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()
@@ -371,6 +376,7 @@ private func mediaTypeExtension(mediaType: string)->string
 
 // Lists the base64 payload of one `data:` address. `name` replaces the numbered name when given.
 func collectDataUri(uri: string, name: string, collector: *ContentsCollector)
+    where ends collector.entries
 {
     const Marker = ";base64,"
     let marker = Utf8.indexOf(uri[0 until Math.min(uri.count, 160)], Marker)
@@ -393,6 +399,7 @@ func collectDataUri(uri: string, name: string, collector: *ContentsCollector)
 }
 
 func collectMarkup(path: string, collector: *ContentsCollector) fail
+    where ends collector.entries
 {
     let source = #move try ContentsSource.open(path)
     let bytes  = source.bytes()

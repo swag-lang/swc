@@ -196,6 +196,8 @@ struct BlockGrid
 impl BlockGrid
 {
     mtd resize(columns, rows: u32)
+        where ends .blocks
+        where ends .cells
     {
         let count = cast(u64, columns) * rows
         .columns = columns

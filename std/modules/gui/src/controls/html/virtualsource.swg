@@ -148,6 +148,8 @@ impl HtmlView
 
     // Requests another window before the viewport reaches the end of the resident one.
     mtd followVirtualScroll(oldY, newY: f32)
+        where ends any Application.timers
+        where ends any Application.timersToAdd
     {
         if not .virtualSource or .virtualHeight <= 0 or .fileSize <= .virtualContentStart
         {

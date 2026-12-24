@@ -62,6 +62,8 @@ impl RenderThread
     // The caller must serialize all adapter calls on its own thread. The backend must support
     // creation and use on a worker thread. Failure to start a native thread raises a panic.
     mtd start(backend: IRenderer)
+        where .backend keeps backend
+        where ends .thread
     {
         Swag.assert(not .thread.isValid(), "render worker is already running")
         .backend          = backend
@@ -130,6 +132,7 @@ impl RenderThread
     //
     // Repeated calls do nothing. The adapter may subsequently be started with another backend.
     mtd close()
+        where ends .thread
     {
         if not .isStarted()
         {

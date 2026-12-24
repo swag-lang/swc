@@ -386,6 +386,8 @@ func boxArea(box: Bounds)->f32
 // leaf's `first` is `base` plus its first position in `order`. Node indices count from the start
 // of `nodes`, so several hierarchies can share one array.
 func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, order: *Array!{u32})->u32
+    where ends nodes
+    where ends order
 {
     const Bins   = 12_u64
     const Splits = Bins - 1
@@ -790,6 +792,8 @@ impl RayScene
 
     // Releases the GPU copies and forgets the scene.
     mtd release(device: IDevice)
+        where ends .emission
+        where ends .retired
     {
         device.destroyDescriptor(.brdfDescriptor)
         .brdfTexture    = {}
@@ -1314,6 +1318,7 @@ internal impl RayScene
     // A change of emission weighs the light list again, and one of the flags that candidate hits
     // test lists the instances of the top level again.
     mtd applyMaterials(renderer: *const Renderer)
+        where ends .materialsDirty.indices
     {
         if .materialRevision == renderer.materialRevision
         {
@@ -1359,6 +1364,7 @@ internal impl RayScene
 
     // Replaces a single material slot, including when several slots read the same placeholder.
     mtd retexture(index, slot, texture: u32, normalZ: f32 = 0)
+        where ends .materialsDirty.indices
     {
         let material = ref .materials[index]
         switch slot
@@ -1402,6 +1408,7 @@ internal impl RayScene
 
     // Writes the materials that changed since the last write, each run of them in one write.
     mtd writeMaterials(device: IDevice) fail
+        where ends .materialsDirty.runs
     {
         try .materialsDirty.write(device, ref .materialArray, elementsOf(.materials.toSlice()), #sizeof(TracedMaterial) / #sizeof(Vector4))
     }
@@ -1441,6 +1448,9 @@ internal impl RayScene
     // With `simplifyTo` positive, the geometry is whole: it is first simplified, on the task
     // pool, until its surface would move by more than `simplifyTo` local units.
     mtd stage(primitive: u32, geometry: GeometryView, error: f32, simplifyTo: f32 = 0)
+        where ends .leaving
+        where ends .retired
+        where ends .staged
     {
         .unstage(primitive)
         if .spans[primitive].streamed
@@ -1476,6 +1486,8 @@ internal impl RayScene
     // Takes streamed primitive `primitive` out of the traced scene at the next update, and
     // forgets its staged proxy.
     mtd withdraw(primitive: u32)
+        where ends .leaving
+        where ends .retired
     {
         .unstage(primitive)
         if .spans[primitive].streamed

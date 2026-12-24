@@ -35,6 +35,7 @@ private
 impl StructureTabs
 {
     func create(parent: *Wnd)->*StructureTabs
+        where ends parent.children
     {
         with let result = Wnd.create!{StructureTabs}(parent, "scope.hex.tabs", {})
         {
@@ -47,6 +48,7 @@ impl StructureTabs
 
     // Shows the tabs of `structure`, or hides the strip when it names none.
     mtd setStructure(structure: *Structure)
+        where .structure keeps structure
     {
         .structure = structure
         .active    = Swag.U64.Max

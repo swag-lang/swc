@@ -217,6 +217,8 @@ impl Inspector
     // Creates an empty inspector floating over `parent`, unfolded.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*Inspector
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{Inspector}(parent, null, {}, id)
         {
@@ -257,6 +259,7 @@ impl Inspector
 
     // Appends a section label opening the rows that follow.
     mtd addSection(label: string)
+        where ends .rows
     {
         .rows.add(InspectorRow{label: label})
         .relayout()
@@ -293,6 +296,13 @@ impl Inspector
     // own. The inspector then stands the whole height of its parent.
     #[Swag.Discardable]
     mtd setContent(content: *Wnd)->*Wnd
+        where result from content
+        where .children keeps content
+        where .content keeps content
+        where content.parent keeps me
+        where ends .children
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         if content.parent != me
         {
@@ -308,6 +318,7 @@ impl Inspector
     //
     // The content set by [[Gui.Inspector.setContent]] stays.
     mtd clear()
+        where ends .rows
     {
         for row in .rows where row.editor
         {
@@ -328,6 +339,7 @@ impl Inspector
 
     // Folds the inspector to its edge tab, or unfolds it.
     mtd setFolded(folded: bool)
+        where ends any Application.animator.animations
     {
         if .folded == folded
         {
@@ -353,7 +365,8 @@ impl Inspector
     }
 
     // Folds an unfolded inspector and unfolds a folded one, as its key does.
-    mtd toggleFolded() => .setFolded(not .folded)
+    mtd toggleFolded()
+        where ends any Application.animator.animations => .setFolded(not .folded)
 
     // Returns the height the body needs to hold the header and every row.
     mtd measureBody()->f32

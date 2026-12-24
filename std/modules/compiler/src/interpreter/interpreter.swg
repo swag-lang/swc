@@ -193,6 +193,10 @@ impl Interpreter
 
     // Forgets the module and frees the memory.
     mtd release()
+        where ends .decoder.signatures
+        where ends .frames
+        where ends .memory
+        where ends .registers
     {
         if .memory
         {
@@ -340,6 +344,7 @@ impl Interpreter
 
     // Lets the program access the `size` bytes of the host at `address`.
     mtd allowMemory(address: [*] const void, size: u64)
+        where ends .ranges
     {
         .ranges.add(MemoryRange{cast(u64, address), size})
     }
@@ -370,6 +375,7 @@ impl Interpreter
     //
     // It must be called after [[Compiler.Interpreter.load]], which forgets the previous bodies.
     mtd bindHost(index: u32, body: InterpreterHostBody)
+        where .hosts keeps body
     {
         .hosts[index].body = body
     }

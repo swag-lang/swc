@@ -5,6 +5,7 @@ using Core
 
 // Sorts, groups and places the attribute lists.
 func arrangeAttributes(model: *Model)
+    where ends model
 {
     if model.options.sortAttributeArguments == .Yes
     {

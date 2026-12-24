@@ -316,6 +316,8 @@ impl ViewerWindow
 
     // Drops the point of `fileName`, if it has one.
     mtd forgetResume(fileName: string)
+        where ends .resumePoints
+        where ends any ViewerWindow.resumePoints
     {
         let points = ref .historyWindow().resumePoints
         for point, index in points where Path.equals(point.file, fileName)
@@ -327,6 +329,7 @@ impl ViewerWindow
 
     // Keeps the points of the files still in the history, and only those.
     mtd pruneResume()
+        where ends .resumePoints
     {
         for i in reversed(.resumePoints.count) where not .recent.contains(.resumePoints[i].file)
         {

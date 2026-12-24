@@ -314,6 +314,8 @@ private func decodeDirectPizSamples(bits: *PizBits, direct: [*] const u32, rootB
 
 // Expands the run-length Huffman code that PIZ chunks and DWA coefficients share.
 func decodePizHuffman(packed: [..] const u8, output: [..] u16, scratch: *PizScratch) fail
+    where ends scratch.direct
+    where ends scratch.symbols
 {
     if packed.count < 20
     {
@@ -574,6 +576,10 @@ private func undoPizChannel!{FullRange: bool}(samples: [*] u16, width, rows, sam
 }
 
 func decodePizScanlines(packed: [..] const u8, expected: u64, planes: [..] const ChunkPlane, scratch: *PizScratch, output: *Array!{u8}) fail
+    where ends scratch.direct
+    where ends scratch.palette
+    where ends scratch.samples
+    where ends scratch.symbols
 {
     if packed.count < 8
     {

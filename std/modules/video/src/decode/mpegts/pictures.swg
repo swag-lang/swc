@@ -43,9 +43,11 @@ interface IPictureParser
     // Reads one unit. It can complete `current`, the picture in progress, and fills `next` when
     // it returns `UnitRole.Picture`. `sample` is the index the next picture will get.
     mtd readUnit(unit: *const CodedUnit, sample: u32, current, next: *PictureHeader)->UnitRole fail
+        where ends me
 
     // Adds the closed captions that a unit holds to `captions`.
     mtd readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+        where ends captions.pairs
 
     // Records that the picture described last enters the index.
     mtd acceptPicture()
@@ -158,7 +160,8 @@ impl PictureIndex
         }
     }
 
-    mtd addTime(time: ProgramTime) { .times.add({.splitter.position, time}) }
+    mtd addTime(time: ProgramTime)
+        where ends .times { .times.add({.splitter.position, time}) }
 
     // Ends the access unit in progress at the current position. When bytes were lost there, it is
     // incomplete, and the pictures after it miss a reference.
@@ -446,6 +449,8 @@ impl PictureIndex
 
     // Ends the index: the last refresh can lack its end. Returns false when no picture is left.
     mtd finish()->bool
+        where ends .frames
+        where ends .timings
     {
         .placeDelayed(.stored)
         if .isRefreshing
@@ -465,6 +470,7 @@ impl PictureIndex
 
     // Configures the decoder with the pictures of the index.
     mtd openStream(stream: *PictureStream) fail
+        where stream.avc keeps me
     {
         stream.avc.refreshes = #move .refreshes
         try .parser!.openStream(stream, #move .frames)
@@ -472,6 +478,8 @@ impl PictureIndex
 
     // Ends the index of a part of a stream, whose last picture can be cut.
     mtd leaveOutLast()
+        where ends .frames
+        where ends .timings
     {
         if not .finish()
         {
@@ -491,6 +499,8 @@ impl PictureIndex
     // The pictures stored before a sync picture are shown before the ones stored after it, so what
     // is left keeps its rank. Returns false when nothing is left.
     mtd keepWholeGroups()->bool
+        where ends .frames
+        where ends .timings
     {
         var count = .frames.count
         while count
@@ -538,6 +548,7 @@ impl PictureIndex
 
     // Completes the times on their own clocks and tells the program clock what they cover.
     mtd settleTimes(clock: *ProgramClock) fail
+        where ends clock.epochs
     {
         try .deriveTimes()
 
@@ -597,6 +608,8 @@ impl PictureIndex
     //
     // `marks` receives the clock of one picture out of `interval`, and of the first one of each clock.
     mtd resolveTimes(clock: *const ProgramClock, marks: *Array!{ClockMark}, interval: u64)
+        where ends .timings
+        where ends marks
     {
         var count = interval
         var epoch = 0_u32
@@ -630,6 +643,7 @@ impl PictureIndex
     // A picture without a time follows the one before it. This replaces `settleTimes` and
     // `resolveTimes` for a container that numbers its pictures.
     mtd placeInSlots()
+        where ends .timings
     {
         const Nobody = Swag.U64.Max
         var next  = 0_s64

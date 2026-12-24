@@ -143,6 +143,7 @@ impl Writer
 
     // Adds `section`, which holds what follows `offset`, and returns its index.
     mtd endSection(section: Section, offset: u64)->u32
+        where ends .sections
     {
         var added = section
         added.offset = offset
@@ -240,6 +241,7 @@ impl Writer
 
     // Writes the sections of the debug information. `text` is the address of the code, and `data` the one of the module data.
     mtd debugInfo(program: *const Native.Program, text, data: u64)->Dwarf.DebugInfo
+        where ends .sections
     {
         func fill(bytes: *Array!{u8}, fields: *const Array!{Dwarf.DebugField}, text, data: u64)
         {
@@ -267,6 +269,7 @@ impl Writer
 
     // Writes the section table, then the header at the start of the file, where its bytes were left.
     mtd finish(type: FileType, entry: u64, segmentCount: u16)
+        where ends .sections
     {
         var names:       Names
         var nameOffsets: Array!{u32}

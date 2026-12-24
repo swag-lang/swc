@@ -110,6 +110,10 @@ impl PreprocessorStorage
     // Forgets the shader before, whose names are still in `names`, and defines the predefined
     // macros.
     mtd reset(names: *NameTable, stage: Stage)
+        where ends .bodies
+        where ends .macros
+        where ends names.entries
+        where ends names.slots
     {
         for ref macro in .macros where macro.name < names.entries.count
         {
@@ -262,6 +266,9 @@ impl MacroExpander
     //
     // A call can span several lines when `acrossLines`, which a directive does not allow.
     mtd expand(token: *Token, acrossLines: bool)->Expansion fail
+        where ends any PreprocessorStorage.arguments
+        where ends any PreprocessorStorage.inputs
+        where ends any PreprocessorStorage.scratch
     {
         let place = .macroOf(token.value)
         if not place or token.flags & .Expanded
@@ -323,6 +330,8 @@ impl MacroExpander
 
     // Joins `token` with what follows it when that is `##`.
     mtd paste(first: Token)->Token fail
+        where ends any TokenStream.names.entries
+        where ends any TokenStream.names.slots
     {
         if first.kind == .Paste
         {
@@ -393,7 +402,8 @@ impl MacroExpander
     }
 
     #[Swag.Inline]
-    mtd push(token: Token) { .storage.inputs.add(Input{kind: .Single, token: token}); }
+    mtd push(token: Token)
+        where ends any PreprocessorStorage.inputs { .storage.inputs.add(Input{kind: .Single, token: token}); }
 }
 
 private impl MacroExpander

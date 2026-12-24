@@ -15,6 +15,8 @@ impl ModuleSet
 {
     // Finds the modules that the options select, and returns whether they can be compiled.
     mtd load(options: *const Options, writer: *RecordWriter)->bool
+        where ends .modules
+        where ends .order
     {
         let errors = writer.errorCount
         if options.script.length

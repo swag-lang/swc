@@ -812,6 +812,7 @@ internal func readInventory(parser: *PdfParser, sources: [..] const PageSource)-
 }
 
 internal func imageEncoding(parser: *PdfParser, image: u32)->ImageEncoding
+    where ends parser
 {
     var last   = String{}
     let filter = parser.dict(image, "Filter")
@@ -897,6 +898,7 @@ private func collectImages(parser: *PdfParser, resources: u32, result: *Array!{P
 }
 
 internal func readPageImages(parser: *PdfParser, source: PageSource)->Array!{PageImage}
+    where ends parser
 {
     var result:  #returntype
     var visited: HashTable!{u32, bool}

@@ -20,7 +20,8 @@ struct RangeGrid
 
 impl RangeGrid
 {
-    mtd addMissing() { .points.add(MissingPoint) }
+    mtd addMissing()
+        where ends .points { .points.add(MissingPoint) }
 
     mtd const isMeasured(index: u64, positions: [..] const Vector3)->bool
         => .points[index] != MissingPoint and isFinitePoint(positions[.points[index]])

@@ -228,6 +228,10 @@ internal impl ParameterMarkers
 
     // Reads one marker segment. Returns false when the marker holds no parameters.
     mtd read(marker: u16, segment: [..] const u8, components: u32)->bool fail
+        where .quantization keeps segment
+        where ends .componentCodings
+        where ends .componentQuantities
+        where ends .roiShifts
     {
         if marker != 0xFF52 and
            marker != 0xFF53 and
@@ -282,6 +286,7 @@ internal impl ParameterMarkers
     // Combines the markers with the parameters of the main header, which are null while reading
     // it. A marker of this header wins over the main one, even when it is less specific.
     mtd const resolve(main: maybe *const Parameters, components: u32)->Parameters fail
+        where result from me or main
     {
         var result: #returntype
         if not .coding.layers and not main

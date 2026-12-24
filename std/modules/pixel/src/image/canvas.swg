@@ -166,6 +166,7 @@ impl ImageCanvas
     // The ground is written with alpha enabled, so a canvas can produce either an opaque image
     // or one that keeps its transparency, and it is remembered for the frames that follow.
     mtd clear(color: Color)
+        where ends .painter.commandBuffer
     {
         .background = color
         .painter.setColorMaskFull()

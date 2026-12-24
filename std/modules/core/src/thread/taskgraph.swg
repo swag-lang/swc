@@ -131,6 +131,8 @@ impl TaskJob
     // raises cancels the graph and is raised by [[Core.Threading.TaskGraph.run]] or
     // [[Core.Threading.TaskGraph.join]].
     mtd const spawn(body: func||(TaskJob) fail)->TaskNode
+        where me keeps body
+        where ends any TaskGraph.blocks
     {
         let node = .graph().reserve(.node)
         node.body = body
@@ -144,6 +146,8 @@ impl TaskJob
     // of its work to jobs ordered among themselves without waiting for a graph of its own. The
     // graph must have a caller job, so that the thread that started it runs the ones it spawns.
     mtd const spawnCaller(body: func||(TaskJob) fail)->TaskNode
+        where me keeps body
+        where ends any TaskGraph.blocks
     {
         let graph = .graph()
         Swag.assert(graph.hasCaller, "a graph without caller jobs has no thread to run a spawned caller job")
@@ -175,6 +179,8 @@ impl TaskGraph
     // Jobs added to a running graph come from [[Core.Threading.TaskJob.spawn]]. An error the job
     // raises cancels the graph; [[Core.Threading.TaskGraph.run]] raises the first one.
     mtd add(body: func||(TaskJob) fail)->TaskNode
+        where .blocks keeps body
+        where ends .blocks
     {
         let node = .reserveRoot()
         node.body = body
@@ -187,6 +193,8 @@ impl TaskGraph
     // Start and wait for a graph with caller jobs on the same thread. A caller job can spawn
     // pool jobs through [[Core.Threading.TaskJob.spawn]].
     mtd addCaller(body: func||(TaskJob) fail)->TaskNode
+        where .blocks keeps body
+        where ends .blocks
     {
         let node = .reserveRoot()
         node.body     = body
@@ -202,6 +210,7 @@ impl TaskGraph
     // already completed, the edge is satisfied. A cycle among jobs that have not started is
     // reported when they are released.
     mtd precede(before, after: TaskNode)
+        where ends any TaskGraphNode.successors
     {
         let first  = unwrap before.node
         let second = unwrap after.node

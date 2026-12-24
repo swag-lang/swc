@@ -171,6 +171,7 @@ impl Document
 
     // Replaces the resident window with the one a worker read.
     mtd adoptWindow(content: *WindowContent)
+        where .window keeps content
     {
         .windowStart = content.start
         .window      = #move content.bytes

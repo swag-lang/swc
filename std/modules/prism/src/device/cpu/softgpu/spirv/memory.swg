@@ -77,6 +77,7 @@ impl Decoder
     // Returns the offset of `stride` times the index `indexId`, or keeps the product in `dynamic` and returns zero
     // when the index is not a constant.
     mtd addStep(dynamic: *Array!{[2] u32}, indexId, stride: u32)->u32
+        where ends dynamic
     {
         let index = ref .ids[indexId]
         if index.constant
@@ -91,6 +92,8 @@ impl Decoder
     // Emits an access chain: the constant part folds into the pointer, the dynamic part becomes
     // arithmetic on the pointer.
     mtd emitChain(at, len: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let resId    = .word(at, 2)
         let base     = .ids[.word(at, 3)]
@@ -229,6 +232,8 @@ impl Decoder
 
     // Emits a load of the value that a pointer designates.
     mtd emitLoad(at: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let resId     = .word(at, 2)
         let ptrId     = .word(at, 3)
@@ -269,6 +274,8 @@ impl Decoder
 
     // Emits a store through a pointer.
     mtd emitStore(ptrId, valueId: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let ptr       = .ids[ptrId]
         let ptrType   = .typeOf(ptr.type)
@@ -311,6 +318,8 @@ impl Decoder
 
     // Emits the initial value of a variable of a function, which it gets every time the function is entered.
     mtd emitInitialValue(at, len: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         let first = .ids[.word(at, 2)].ptrW1
         let words = .typeOf(.typeOf(.ids[.word(at, 2)].type).elem).words
@@ -328,6 +337,8 @@ impl Decoder
 
     // Emits `OpCopyMemory`.
     mtd emitCopyMemory(at: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let dstPtr  = .ids[.word(at, 1)]
         let srcPtr  = .ids[.word(at, 2)]
@@ -351,6 +362,8 @@ impl Decoder
 
     // Emits an atomic operation.
     mtd emitAtomic(at, len: u32, ins: Ins)
+        where ends any Module.code
+        where ends any Module.sites
     {
         switch ins
         {

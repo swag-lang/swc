@@ -127,6 +127,7 @@ impl SymbolWriter
 {
     #[Swag.Inline]
     mtd writeModel!{Adaptive: bool}(symbol: u32, fixed: [..] const u16, model: *AdaptiveCdf)
+        where ends .pending
     {
         #static if Adaptive
         {
@@ -144,6 +145,7 @@ impl SymbolWriter
 {
     #[Swag.Inline]
     mtd writeAdaptiveMap(symbol: u32, model: *AdaptiveCdf)
+        where ends .pending
     {
         .writeSymbol(symbol, model.bounds[0 until model.symbols])
         model.updateMap(symbol, Math.Simd.load(model.bounds))

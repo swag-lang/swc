@@ -30,6 +30,7 @@ impl ReorderedFrames
     //
     // Fails when `order` does not name each of the `channels` once, or when a packet ends inside a frame.
     mtd index(packets: [..] const SoundPacket, order: [..] const u8, unitSize, channels: u32, fileSize: u64)->Array!{SoundPacket} fail
+        where ends .entries
     {
         if order.count != channels
         {

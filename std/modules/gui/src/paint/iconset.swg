@@ -204,6 +204,8 @@ impl IconSet
 {
     // Establishes the rasterized document and the renderer that owns the frame textures.
     mtd setup(renderer: Pixel.IRenderer, atlas: *IconAtlas)
+        where .atlas keeps atlas
+        where .renderer keeps renderer
     {
         .renderer = renderer
         .atlas    = atlas

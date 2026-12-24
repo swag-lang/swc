@@ -60,6 +60,10 @@ struct ExplorerTraversal
 impl ExplorerTraversal
 {
     mtd start(owner: maybe *Wnd = null)
+        where .owner keeps owner
+        where .task keeps owner
+        where ends .found
+        where ends .skipped
     {
         .progress = {}
         .found.clear()
@@ -79,6 +83,8 @@ impl ExplorerTraversal
 
     // Moves the matches found since the last call out of the worker, with the current readings.
     mtd take(found: *Array!{ExplorerEntry}, skipped: *Array!{ExplorerSkippedPlace})->ExplorerSearchProgress
+        where found keeps me
+        where skipped keeps me
     {
         Sync.scopedLock(ref .lock)
         deref found   = #move .found
@@ -273,6 +279,7 @@ impl ExplorerTraversal
 
 // Returns `folder` as written from `root`, or nothing for the root itself.
 func relativeFolder(root, folder: string)->string
+    where result from folder
 {
     var start = root.count
     while start < folder.count and Path.isDirectorySeparator(folder[start])
@@ -520,6 +527,9 @@ impl Explorer
 
     // Forgets the results without touching the page: its rows are being replaced, or are leaving.
     mtd dropSearch()
+        where ends .search.skipped
+        where ends any Application
+        where ends any Timer
     {
         .search.traversal.task.cancel()
         .search.active   = false

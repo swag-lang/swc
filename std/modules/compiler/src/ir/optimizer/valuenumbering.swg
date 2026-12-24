@@ -56,6 +56,8 @@ struct Signatures
 impl Signatures
 {
     mtd start(module: *const IrModule)
+        where ends .first
+        where ends .types
     {
         .first.clear()
         .types.clear()

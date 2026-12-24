@@ -54,6 +54,10 @@ impl DeepFrame
     // `chromaShift` and `fullHeightChroma` have the meaning of the fields. An `alphaBitDepth` of zero makes the
     // picture opaque. What describes the colors stays.
     mtd resize(width, height, chromaShift: s32, fullHeightChroma: bool, bitDepth, chromaBitDepth: u32, alphaBitDepth = 0_u32)
+        where ends .alpha
+        where ends .chromaB
+        where ends .chromaR
+        where ends .luma
     {
         .width            = width
         .height           = height
@@ -160,6 +164,10 @@ internal impl DeepFrame
 
     // Takes an eight-bit picture over.
     mtd widen(source: *const PlanarFrame)
+        where ends .alpha
+        where ends .chromaB
+        where ends .chromaR
+        where ends .luma
     {
         .resize(source.width, source.height, source.chromaShift, source.fullHeightChroma, 8, 8)
         .studioRange = source.studioRange
@@ -185,6 +193,10 @@ internal impl DeepFrame
 
     // Sizes this frame to weave two pictures like `field` into it.
     mtd prepareWeave(field: *const DeepFrame)
+        where ends .alpha
+        where ends .chromaB
+        where ends .chromaR
+        where ends .luma
     {
         .resize(field.width, field.height * 2, field.chromaShift, field.fullHeightChroma, field.bitDepth, field.chromaBitDepth)
         .studioRange = field.studioRange

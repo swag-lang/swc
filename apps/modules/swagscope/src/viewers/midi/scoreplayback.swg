@@ -28,6 +28,7 @@ impl ScorePlayback
 {
     // Takes the messages of `document`. A score that is empty, not playable or too long stays unready.
     mtd load(document: *Document)
+        where .player keeps document
     {
         if not document.isPlayable or document.performance.isEmpty() or document.durationSeconds <= 0
         {
@@ -45,6 +46,7 @@ impl ScorePlayback
     // The driver that plays nothing keeps no time either, so it counts as no output unless
     // `acceptsNoSound`.
     mtd connect(acceptsNoSound = false)
+        where ends any Voice
     {
         if .voice or not .isReady or not Sound.acquireEngine()
         {
@@ -94,6 +96,7 @@ impl ScorePlayback
 
     // Plays from the current position, or from the start when the score stands at its end.
     mtd play()
+        where ends any Voice
     {
         if not .isReady or .isPlaying
         {
@@ -116,6 +119,7 @@ impl ScorePlayback
     }
 
     mtd pause()
+        where ends any Voice
     {
         if not .isPlaying
         {
@@ -132,6 +136,7 @@ impl ScorePlayback
 
     // Stops and goes back to the start.
     mtd stop()
+        where ends any Voice
     {
         .isPlaying = false
         if .voice
@@ -144,6 +149,7 @@ impl ScorePlayback
 
     // Moves to `seconds`, within the score, and goes on playing when it was.
     mtd seek(seconds: f64)
+        where ends any Voice
     {
         .origin = Math.clamp(seconds, 0, .duration)
         .clock.restart()
@@ -183,6 +189,7 @@ impl ScorePlayback
 
     // Closes the audio output. The voice lets go of the player before this returns.
     mtd disconnect()
+        where ends any Voice
     {
         if .voice
         {

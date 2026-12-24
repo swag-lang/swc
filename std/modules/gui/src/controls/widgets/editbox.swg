@@ -983,6 +983,7 @@ private impl EditBox
 
     // Returns the room the reading takes at the trailing edge, its air before it included.
     internal mtd readingRoom()->f32
+        where ends any FontCache
     {
         if .reading.isEmpty()
         {
@@ -993,10 +994,12 @@ private impl EditBox
     }
 
     // Returns the face of the reading: a measure, in the fixed-width face one step smaller.
-    internal mtd readingFont()->*Font => .theme().createDefaultFontFs(.themeMetrics().defaultFontSize - 2)
+    internal mtd readingFont()->*Font
+        where ends any FontCache => .theme().createDefaultFontFs(.themeMetrics().defaultFontSize - 2)
 
     // Returns the left padding for text rendering (accounts for icon).
     internal mtd leftTextMargin()->f32
+        where ends any FontCache
     {
         var rect = .editRect()
         if .icon.isValid()
@@ -1424,6 +1427,7 @@ internal impl EditBox
     // widget space after the current horizontal scroll (i.e. exactly what paint draws
     // and clips). Exposed for tests asserting the caret is not clipped at either edge.
     mtd caretClip()->{ caret: Math.Rectangle, view: Math.Rectangle }
+        where ends any FontCache
     {
         var caret = .caretRect()
         caret.x -= .scrollPosX
@@ -1436,6 +1440,8 @@ impl EditBox
     // Creates a single-line edit box.
     #[Swag.Discardable]
     func create(parent: *Wnd, content: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: EditBoxFlags = .None)->*EditBox
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         var pos = position
@@ -1460,6 +1466,7 @@ impl EditBox
 
     // Deletes the selected text.
     mtd deleteSelection()
+        where ends .children
     {
         if .flags.has(.ReadOnly)
         {
@@ -1491,6 +1498,7 @@ impl EditBox
 
     // Changes the placeholder displayed while content is empty.
     mtd setPlaceholder(placeholder: maybe string)
+        where ends .name
     {
         .name.set(placeholder)
         .invalidate()
@@ -1501,6 +1509,7 @@ impl EditBox
     // Each rune goes through the same checks as typing: runes past the maximum length, and
     // runes the input mode rejects without an error state, are dropped.
     mtd setText(str: maybe string, notify = true)
+        where ends .children
     {
         if .textStorage == str
         {
@@ -1530,6 +1539,7 @@ impl EditBox
 
     // Restores the text captured when focus was gained.
     mtd restoreOriginalText()
+        where ends .children
     {
         .setText(.originalText)
     }
@@ -1540,6 +1550,7 @@ impl EditBox
     // [[Gui.EditBox.sigFocusLost]] still runs, but [[Gui.EditBox.sigCommitted]] does not.
     // Bind value-writing callbacks to `sigCommitted` so cancelling leaves the model unchanged.
     mtd cancelEdit(target: *Wnd)
+        where ends .children
     {
         .sigCommitted.disable()
         defer .sigCommitted.enable()
@@ -1622,6 +1633,7 @@ impl EditBox
 
     // Adds and removes interaction options.
     mtd updateFlags(add: EditBoxFlags = .None, remove = EditBoxFlags.None)
+        where ends .children
     {
         var newFlags = .flags
         newFlags.add(add)
@@ -1638,6 +1650,7 @@ impl EditBox
 
     // Changes the leading icon.
     mtd setIcon(icon: Icon)
+        where .icon.imageList keeps icon
     {
         .icon = icon
         .invalidate()
@@ -1708,6 +1721,7 @@ impl EditBox
 
     // Changes the custom validator; null restores built-in validation.
     mtd setValidator(validator: maybe func||(*EditBox)->EditBoxCheckResult)
+        where .validator keeps validator
     {
         .validator = validator
         discard .revalidate()
@@ -1737,6 +1751,7 @@ impl EditBox
 // A column of values — beside sliders, after a colour swatch — then reads as a column of figures,
 // as the property pictures write it, and still says it can be typed in the moment it is.
 internal func setReadingForm(ed: *EditBox)
+    where ends any FontCache
 {
     let metrics = ed.themeMetrics()
     ed.setForm(.Transparent)

@@ -101,6 +101,7 @@ impl CabacReader
 
     // Starts the arithmetic engine on byte-aligned substream data, clause 9.3.2.5.
     mtd start(data: [*] const u8, size: u64) fail
+        where .data keeps data
     {
         .data     = data
         .size     = size

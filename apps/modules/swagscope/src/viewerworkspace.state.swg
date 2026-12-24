@@ -18,6 +18,7 @@ struct SavedSceneView
     leftPane:    bool
     treeMode:    bool
     openFolders: Array!{String}     // Open branches of the tree.
+    follows:     u64                // One more than the index of the followed view, or zero.
 }
 
 struct SavedScene
@@ -214,6 +215,16 @@ impl ViewerWorkspace
                 }
             }
 
+            // Links are written as indices of the saved views; one to a view left out is dropped.
+            if record.views.count == scene.views.count
+            {
+                for ref view, index in record.views
+                {
+                    let source = scene.sourceOf(index)
+                    view.follows = source == Swag.U64.Max ? 0 : source + 1
+                }
+            }
+
             if record.views.isEmpty() and (not scene.manual or not scene.views.isEmpty())
             {
                 continue
@@ -241,6 +252,7 @@ impl ViewerWorkspace
 
     // Resolving an alias or an offline share can block inside the filesystem.
     mtd scanSavedScenes()
+        where ends .restoreScan
     {
         for ref record in .restored
         {
@@ -378,6 +390,14 @@ impl ViewerWorkspace
                 }
             }
 
+            if scene.views.count == record.views.count
+            {
+                for ref view, index in record.views where view.follows and view.follows <= scene.views.count
+                {
+                    discard scene.follow(index, view.follows - 1)
+                }
+            }
+
             if scene.views.isEmpty() and (not record.manual or not record.views.isEmpty())
             {
                 continue
@@ -410,6 +430,12 @@ impl ViewerWorkspace
             scene.compared = record.compared and scene.views.count == 2
             scene.linked   = record.linked and (scene.views.count > 1 or record.links.explorer and scene.cellCount() > 1)
             scene.links    = record.links
+
+            // Sessions written before panes named their source linked neighbouring cells.
+            if scene.linked and scene.links.explorer and not scene.hasLinks()
+            {
+                scene.deriveFollows()
+            }
 
             // Older sessions stored Stop with Shortest as their default.
             if not record.savedEndMode and scene.links.end == .Shortest

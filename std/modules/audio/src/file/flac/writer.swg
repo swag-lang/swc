@@ -314,6 +314,8 @@ impl Writer
     // Input is copied or encoded before returning. The 36-bit FLAC sample count is checked
     // before appending; a malformed input leaves the file and writer state unchanged.
     mtd addFrames(samples: [..] const s16) fail
+        where ends .pending
+        where ends .widePending
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3
@@ -335,6 +337,8 @@ impl Writer
     // a number is silence. A 16-bit file has the nearest value that it can store.
     // The other rules are those of [[Audio.Flac.Writer.addFrames]].
     mtd addFloat32Frames(samples: [..] const f32) fail
+        where ends .pending
+        where ends .widePending
     {
         try .checkFrames(samples.count)
         if .sampleBytes == 3

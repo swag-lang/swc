@@ -23,6 +23,8 @@ const RatingGlyphSize = 12.0
 
 // File metadata uses atlas marks, so a fixed-pitch font never needs a star or heart glyph.
 func paintLibraryFacts(host: *Wnd, painter: *Painter, rect: Math.Rectangle, date: string, favorite: bool, rating: u8)
+    where ends any FontCache
+    where ends painter
 {
     let font = host.theme().createDefaultFontFs(host.themeMetrics().fileTile_FactsFontSize)
     let ink  = host.themeColors().faintText
@@ -666,6 +668,8 @@ impl LibraryView
 
     // Joins the workers that read the items: the loader, and the ranking by similarity.
     mtd stopLoading()
+        where ends .rankThread
+        where ends .thread
     {
         .stopRanking()
         if not .thread.isValid()
@@ -751,6 +755,9 @@ impl LibraryView
     // Opens `item` in the editor and leaves the library: an image as a new capture, a capture
     // from the front of the recent strip.
     mtd openItem(item: *LibraryItem)
+        where ends any Capture
+        where ends any Gui.Timer
+        where ends any Surface
     {
         if item.kind == .Image
         {
@@ -820,6 +827,7 @@ impl LibraryView
 
     // Gives the library item of `capture` its new preview.
     mtd updateRecent(capture: *Capture)
+        where me keeps capture
     {
         for it in .items
         {
@@ -887,6 +895,7 @@ impl LibraryView
     // Selects and focuses again the cells showing the files of `selection`, wherever the
     // rebuild placed them.
     mtd restoreSelection(selection: LibrarySelection)
+        where ends .selModel
     {
         .selModel.clear()
         .focusItem = Swag.U32.Max
@@ -1263,6 +1272,7 @@ impl LibraryView
 
     // Drops the ranking under way. The items it was ranking keep no rank.
     mtd stopRanking()
+        where ends .rankThread
     {
         if not .rankThread.isValid()
         {
@@ -1377,6 +1387,8 @@ impl LibraryView
 
     // Sorts the shown items by the selected criterion, keeping the selection.
     mtd sort()
+        where ends .rankThread
+        where ends .selModel
     {
         let selection = .rememberSelection()
         .orderItems()
@@ -1424,6 +1436,7 @@ impl LibraryView
     // Lists the items of the folder the page shows, applies the filters, and starts loading
     // their previews.
     mtd fill() fail
+        where ends .allItems
     {
         .stopLoading()
 
@@ -1468,6 +1481,7 @@ impl LibraryView
 
     // Keeps the focused cell in the selection, including when a Ctrl-click removes it.
     mtd selectAt(index: u32, extend: bool, toggle: bool)
+        where ends .selModel
     {
         if index >= .items.count
         {
@@ -1526,6 +1540,7 @@ impl LibraryView
     }
 
     mtd setFocusItem(focus: u32)
+        where ends .selModel
     {
         .selModel.clear()
         .focusItem = focus

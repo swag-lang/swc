@@ -157,6 +157,7 @@ impl EssenceTrack
 
     // Takes what the metadata states about `other`, whose sets have to stay.
     mtd describeAs(other: *const EssenceTrack)
+        where .description keeps other
     {
         .trackId     = other.trackId
         .origin      = other.origin
@@ -339,6 +340,7 @@ impl Index
     // Cuts the one element of `track`, which holds a whole clip without start codes, into its edit units. Only the
     // index tables say where they are, SMPTE ST 2037 clause 7.2.
     mtd splitClip(source: *ByteSource, track: *EssenceTrack) fail
+        where ends track.elements
     {
         var tables: IndexTables
 
@@ -388,6 +390,8 @@ impl Index
     // Reads the packets from `position` on, where the edit unit `unit` of the track `known` starts, up to the
     // first of its elements after the unit `last`. The metadata stays with `known`.
     mtd buildPart(source: *ByteSource, known: *const EssenceTrack, position, unit, last: u64) fail
+        where ends .containers
+        where ends .tracks
     {
         .skipsSounds = true
         .position    = position
@@ -396,7 +400,8 @@ impl Index
     }
 
     // Takes `element`, a piece of the one that holds the track `known` whole.
-    mtd takeClip(known: *const EssenceTrack, element: Element) { .addTrackLike(known).elements.add(element); }
+    mtd takeClip(known: *const EssenceTrack, element: Element)
+        where ends .tracks { .addTrackLike(known).elements.add(element); }
 
     private mtd addTrackLike(known: *const EssenceTrack)->*EssenceTrack
     {

@@ -26,6 +26,7 @@ public func encode(value: any)->String fail
 // Fields named in `required` must be present. The caller owns the returned allocation and releases
 // it with [[Core.Memory.delete]].
 public func decode!{T}(input: string, required: [..] const string = [])->*T fail
+    where result from nothing
 {
     if required.count
     {

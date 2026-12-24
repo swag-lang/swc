@@ -48,6 +48,7 @@ impl RunAllocator
 
     // Gives back a run that `allocate` handed out.
     mtd release(run: PoolRun)
+        where ends .free
     {
         if not run.count
         {
@@ -201,6 +202,7 @@ impl ClusterPagePool
 
     // Releases every chunk.
     mtd releaseAll(device: IDevice)
+        where ends .chunks
     {
         for ref chunk in .chunks
         {

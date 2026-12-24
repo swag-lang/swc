@@ -1797,6 +1797,7 @@ impl HtmlPainter
 
     // Draws one box and everything under it.
     mtd paintBox(box: u32, parentOffset: Math.Point, alpha: f32)
+        where ends any Painter
     {
         let style = .layout.constStyle(.layout.constBox(box).style)
         if style.display == .None

@@ -435,6 +435,8 @@ impl Decoder
 
     // Emits `OpCopyObject`. A copy of a pointer keeps what is known of it.
     mtd emitCopyObject(at: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         let res = .word(at, 2)
         let src = .ids[.word(at, 3)]
@@ -458,6 +460,9 @@ impl Decoder
 
     // Emits `OpCompositeConstruct`.
     mtd emitConstruct(at, len: u32)
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.unset
     {
         let res    = .word(at, 2)
         var offset = 0_u32
@@ -489,6 +494,8 @@ impl Decoder
 
     // Emits `OpVectorShuffle`.
     mtd emitShuffle(at, len: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         let res    = .word(at, 2)
         let first  = .word(at, 3)
@@ -544,6 +551,8 @@ impl Decoder
 
     // Emits a selection. A value of 64 bits moves both words of each component together.
     mtd emitSelect(at: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         let cond   = .operand(at, 3)
         let scalar = .operandWords(at, 3) == 1
@@ -564,6 +573,9 @@ impl Decoder
 
     // Emits a derivative.
     mtd emitDerivative(at: u32, kind: Derivative)
+        where ends .sharedSlots
+        where ends any Module.code
+        where ends any Module.sites
     {
         .shareValue(.operand(at, 3), .operandWords(at, 3))
         .emitIns(.Deriv, [.operand(at, 2), .operand(at, 3), .operandWords(at, 3), cast(u32, kind)])
@@ -571,6 +583,8 @@ impl Decoder
 
     // Emits an instruction of GLSL.std.450.
     mtd emitExtInst(at, len: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         if .word(at, 3) != .glslSet
         {

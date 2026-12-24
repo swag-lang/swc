@@ -34,6 +34,7 @@ internal impl Renderer
     // Sends the visibility sample produced by the frame. The scheduler reads the sample
     // at its next admission boundary. No plan or delivery is a dependency of the draw.
     mtd requestVisibleAssets(world: *const RenderWorld, views: [..] const RenderView, frames: [..] const CameraFrame, profiler: *FrameProfiler)
+        where ends any MeshStreaming.clusterDemand
     {
         .meshStreaming?.resetClusterDemand()
         if .hasStreamingDemand()
@@ -88,6 +89,9 @@ internal impl Renderer
     // the passes of the frame before no longer read ([[Prism.Renderer.holdDraws]]), and leave
     // their results in `viewPreparation`.
     mtd scheduleViewPreparation(jobs: FrameJobs, world: *const RenderWorld, request: *const RenderView, frame: *const CameraFrame, picking, gpuCulling: bool, table = Threading.TaskNode{})->PreparationJobs
+        where result from jobs
+        where ends any TaskGraph
+        where ends any TaskGraphNode
     {
         let renderer = me
         let profiler = ref .frameProfiler
@@ -215,6 +219,9 @@ internal impl Renderer
     // frame read. With `sharedPoses`, a view drawn before from the same batch uploaded the
     // deformation: another upload would make the current poses the previous ones.
     mtd scheduleViewUploads(jobs: FrameJobs, world: *const RenderWorld, frame: *const CameraFrame, prepared: PreparationJobs, inFlight: bool, sharedPoses = false)->ViewUploads
+        where result from jobs
+        where ends any TaskGraph
+        where ends any TaskGraphNode
     {
         let renderer = me
         let profiler = ref .frameProfiler

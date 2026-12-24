@@ -105,6 +105,9 @@ private func stageBit(stage: Stage)->u32 => 1_u32 << cast(u32, stage)
 
 // Declares the variables GLSL predefines for the stage of the shader, those that its text names.
 func declareBuiltinVariables(unit: *Unit) fail
+    where ends any Scope.entries
+    where ends any ShaderModule.globals
+    where ends any ShaderModule.types.types
 {
     let stage = stageBit(unit.module.stage)
     let types = ref unit.module.types

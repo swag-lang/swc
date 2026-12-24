@@ -160,6 +160,16 @@ impl Result
 impl Edge
 {
     mtd set(p1, p2: *Point)
+        where .p keeps p1
+        where .p keeps p2
+        where .q keeps p1
+        where .q keeps p2
+        where p1.border keeps me
+        where p1.edges keeps me
+        where p2.border keeps me
+        where p2.edges keeps me
+        where ends p1.edges
+        where ends p2.edges
     {
         .p = p1
         .q = p2
@@ -615,6 +625,7 @@ impl Triangle
     mtd contains(p1, p2: *Point)->bool => .contains(p1) and .contains(p2)
 
     mtd markNeighbor(p1, p2: *Point, t: *Triangle)
+        where .neighbors keeps t
     {
         if (p1 == .points[2] and p2 == .points[1]) or (p1 == .points[1] and p2 == .points[2])
         {
@@ -635,6 +646,8 @@ impl Triangle
     }
 
     mtd markNeighbor(t: *Triangle)
+        where .neighbors keeps t
+        where t.neighbors keeps me
     {
         if t.contains(.points[1], .points[2])
         {
@@ -654,6 +667,7 @@ impl Triangle
     }
 
     mtd legalize(opoint, npoint: *Point)
+        where .points keeps npoint
     {
         let idx = .index(opoint)
         if idx == 0
@@ -822,6 +836,8 @@ impl Tessellate
         }
 
         mtd deletePoint(ptr: *Point)
+            where .freePoints keeps ptr
+            where ends .freePoints
         {
             .freePoints.add(ptr)
         }
@@ -839,6 +855,8 @@ impl Tessellate
         }
 
         mtd deleteEdge(ptr: *Edge)
+            where .freeEdges keeps ptr
+            where ends .freeEdges
         {
             .freeEdges.add(ptr)
         }
@@ -847,6 +865,9 @@ impl Tessellate
         // its point array has no null to start from, and every other field is result state the
         // sweep fills as it goes.
         mtd newTriangle(a, b, c: *Point)->*Triangle
+            where .freeTriangles keeps a
+            where .freeTriangles keeps b
+            where .freeTriangles keeps c
         {
             var target: *Triangle
             if .freeTriangles.count
@@ -863,6 +884,8 @@ impl Tessellate
         }
 
         mtd deleteTriangle(ptr: *Triangle)
+            where .freeTriangles keeps ptr
+            where ends .freeTriangles
         {
             .freeTriangles.add(ptr)
         }
@@ -880,6 +903,8 @@ impl Tessellate
         }
 
         mtd deleteNode(ptr: *Node)
+            where .freeNodes keeps ptr
+            where ends .freeNodes
         {
             .freeNodes.add(ptr)
         }
@@ -1113,6 +1138,9 @@ impl Tessellate
 
     // Adds one point to the polygon border being registered.
     public mtd addPoint(pt: Math.Vector2)
+        where ends .dupNext
+        where ends .dupPoint
+        where ends .points
     {
         let p = .newPoint()
         p.x = pt.x
@@ -1125,6 +1153,8 @@ impl Tessellate
     //
     // Coincident consecutive points and zero-area spikes are dropped from the border.
     public mtd endPolyLine()
+        where ends .edges
+        where ends .freePoints
     {
         mtd initEdges(polyline: [..] *Point)
         {
@@ -1443,6 +1473,7 @@ impl Tessellate
     }
 
     mtd nextFlipTriangle(o: Orientation, t, ot: *Triangle, p, op: *Point)->*Triangle
+        where result from t or ot
     {
         if o == .CCW
         {
@@ -1461,6 +1492,7 @@ impl Tessellate
     }
 
     mtd nextFlipPoint(ep, eq: *Point, ot: *Triangle, op: *Point)->*Point
+        where result from ot
     {
         let o2d = orient2d(eq, op, ep)
         if o2d == .CW
@@ -1502,6 +1534,7 @@ impl Tessellate
     }
 
     mtd addEdgeEvent2(edge: *Edge, node: *Node)
+        where .edgeEvent.constrainedEdge keeps edge
     {
         .edgeEvent.constrainedEdge = edge
         .edgeEvent.right = edge.p.x > edge.q.x
@@ -1528,6 +1561,7 @@ impl Tessellate
     }
 
     mtd fillRightAboveEdgeEvent(edge: *Edge, n: *Node)
+        where ends .triangles
     {
         var node = n
         while not .failedSweep and node.next and node.next.point.x < edge.p.x
@@ -1550,6 +1584,7 @@ impl Tessellate
     }
 
     mtd fillRightBelowEdgeEvent(edge: *Edge, node: *Node)
+        where ends .triangles
     {
         if not .failedSweep and node.point.x < edge.p.x
         {
@@ -1577,6 +1612,7 @@ impl Tessellate
     }
 
     mtd fillRightConcaveEdgeEvent(edge: *Edge, node: *Node)
+        where ends .triangles
     {
         let remove = node.next
         if not remove or not remove.next
@@ -1600,6 +1636,7 @@ impl Tessellate
     }
 
     mtd fillRightConvexEdgeEvent(edge: *Edge, node: *Node)
+        where ends .triangles
     {
         let next = node.next
         if not next
@@ -1627,6 +1664,7 @@ impl Tessellate
     }
 
     mtd fillLeftAboveEdgeEvent(edge: *Edge, n: *Node)
+        where ends .triangles
     {
         var node = n
         while not .failedSweep and node.prev and node.prev.point.x > edge.p.x
@@ -1649,6 +1687,7 @@ impl Tessellate
     }
 
     mtd fillLeftBelowEdgeEvent(edge: *Edge, node: *Node)
+        where ends .triangles
     {
         if not .failedSweep and node.point.x > edge.p.x
         {
@@ -1676,6 +1715,7 @@ impl Tessellate
     }
 
     mtd fillLeftConvexEdgeEvent(edge: *Edge, node: *Node)
+        where ends .triangles
     {
         let prev = node.prev
         if not prev
@@ -1703,6 +1743,7 @@ impl Tessellate
     }
 
     mtd fillLeftConcaveEdgeEvent(edge: *Edge, node: *Node)
+        where ends .triangles
     {
         let remove = node.prev
         if not remove or not remove.prev
@@ -1794,6 +1835,10 @@ impl Tessellate
     }
 
     mtd fillBasin(node: *Node)
+        where .basin.bottomNode keeps node
+        where .basin.leftNode keeps node
+        where .basin.rightNode keeps node
+        where ends .triangles
     {
         let next = nnNode(node.next)
         if orient2d(node.point, next.point, nnNode(next.next).point) == .CCW
@@ -1837,6 +1882,7 @@ impl Tessellate
     }
 
     mtd fillBasinReq(n: *Node)
+        where ends .triangles
     {
         var node = n
         if .isShallow(node)
@@ -1972,6 +2018,10 @@ impl Tessellate
     }
 
     mtd fill(node: *Node)
+        where .freeTriangles keeps node
+        where node keeps me
+        where node.triangle.neighbors keeps me
+        where ends .triangles
     {
         let prev     = nnNode(node.prev)
         let next     = nnNode(node.next)
@@ -1993,6 +2043,15 @@ impl Tessellate
     }
 
     mtd newFrontTriangle(point: *Point, node: *Node)->*Node
+        where .freeNodes keeps node
+        where .freeNodes keeps point
+        where .freeTriangles keeps node
+        where .freeTriangles keeps point
+        where node.next keeps me
+        where node.next.prev keeps me
+        where node.triangle.neighbors keeps me
+        where ends .nodes
+        where ends .triangles
     {
         let oldNext  = nnNode(node.next)
         let triangle = .newTriangle(point, node.point, oldNext.point)
@@ -2148,6 +2207,10 @@ impl Tessellate
     }
 
     func rotateTrianglePair(t: *Triangle, p: *Point, ot: *Triangle, op: *Point)
+        where ot.neighbors keeps t
+        where ot.points keeps p
+        where t.neighbors keeps ot
+        where t.points keeps op
     {
         let n1 = t.neighborCCW(p)
         let n2 = t.neighborCW(p)
@@ -2335,6 +2398,7 @@ impl Tessellate
     }
 
     mtd createAdvancingFront()
+        where ends .triangles
     {
         let triangle = .newTriangle(.points[0], nnPoint(.head), nnPoint(.tail))
 

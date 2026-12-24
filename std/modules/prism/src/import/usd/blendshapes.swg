@@ -87,6 +87,7 @@ impl ShapeWeights
     // Adds to `times` those between `start` and `end` where the path turns, while the weight goes
     // from `from` to `goal`.
     mtd const addTurns(start, end, from, goal: f32, times: *Array!{f32})
+        where ends times
     {
         for index in 1 until .knots.count - 1
         {
@@ -157,6 +158,7 @@ private func blendShapeAt(builder: *const SceneBuilder, path: string)->u32
 // mesh lists them: the full shape, then its inbetweens by weight. A blend shape that cannot be
 // found leaves an empty target, so that the weights keep their places.
 func addBlendShapes(builder: *SceneBuilder, prim: u32, primitive: *Primitive, pointOf: [..] const u32) fail
+    where ends primitive.targets
 {
     let mesh   = ref builder.stage.prims[prim]
     let names  = mesh.property("skel:blendShapes")

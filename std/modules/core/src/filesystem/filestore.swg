@@ -638,6 +638,7 @@ impl Writer
 
     // Records a GUID reference at a byte offset inside an uncompressed payload chunk.
     mtd addReference(reference: Reference, payloadBytes: [..] const u8) fail
+        where ends .referenceItems
     {
         if not .initialized or
            .info.isFolder or

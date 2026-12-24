@@ -141,6 +141,8 @@ impl ShadowCulling
 
     // Keeps on the CPU the primitives with neither a regular draw nor an admitted seed.
     mtd refreshEligibility(renderer: *const Renderer)
+        where ends .meshes
+        where ends .primitives
     {
         .primitives.clear()
         .meshes.clear()
@@ -272,6 +274,7 @@ impl Renderer
     // current frame, those drawn again, and returns how many; none when the frame's shadow views
     // do not cull on the GPU. The draw table of the frame must be uploaded.
     mtd numberShadowViews(world: *const RenderWorld, views: u64)->u32
+        where ends .shadowCulling.ordinals
     {
         let culling = ref .viewState.shadowCulling
         culling.ordinals.clear()
@@ -465,6 +468,9 @@ impl Renderer
     // nothing without a bucket. A pass that seeds the cut writes `cut`, the cut buffer, between the
     // reset of the cut and its traversal ([[declareClusterCut]]).
     mtd declareShadowCulling(graph: *RenderGraph, recorders: *Array!{IRenderPass}, cut: GraphResource = {})->GraphResource
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let culling = ref .viewState.shadowCulling
         if culling.declared or (culling.buckets.isEmpty() and not culling.seedsCut)
@@ -501,6 +507,7 @@ impl Renderer
 // five words per bucket. A single indexed draw uses all five as arguments,
 // other runs use the first as a count ([[Renderer.planVirtualSlotDraws]]).
 func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, buckets: [..] const ShadowClusterBucket, commands: *CommandList, frameRecord: u32, counts: DrawGate = {}, binBase: u32 = 0)
+    where ends commands.commands
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max
@@ -604,6 +611,7 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
 // order of their `index`, whose first instance places the instances the GPU kept for its page in
 // the same buffer ([[Renderer.planVirtualSlotDraws]]).
 func recordShadowCulledDraws(renderer: *const Renderer, draws: ShadowCulledDraws, buckets: [..] const ShadowCullBucket, commands: *CommandList, frameRecord: u32, gate: DrawGate = {})
+    where ends commands.commands
 {
     let pipelines = renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline  = Swag.U32.Max

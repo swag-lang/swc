@@ -272,6 +272,10 @@ impl Emitter
 
     // Chooses the instructions and the registers of function `index`.
     mtd prepare(index: u32)
+        where ends .isLate
+        where ends .isSkipped
+        where ends .slotUses
+        where ends .slots
     {
         .function = index
         .body.build(.module, index)
@@ -291,6 +295,9 @@ impl Emitter
 
     // Writes the function that was prepared. It can be written several times.
     mtd write()
+        where ends .asm.fixups
+        where ends .map.shownPlaces
+        where ends .reach
     {
         .emitStub()
 
@@ -359,6 +366,7 @@ impl Emitter
 
     // Returns the offset of a constant in the pool, where it is added if needed.
     mtd poolOffset(bits: u64)->s32
+        where ends .pool
     {
         // Only the recent entries are worth searching.
         var i = .pool.count
@@ -377,6 +385,7 @@ impl Emitter
 
     // Returns the offset of 32 bytes that go together.
     mtd poolOffset(parts: [4] u64)->s32
+        where ends .pool
     {
         var i = .pool.count
         while i > .firstConstant and i + 64 > .pool.count

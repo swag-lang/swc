@@ -84,6 +84,8 @@ func trim(text: string)->string
 
 // Appends the lines of `text`, ended by `\n`, `\r` or `\r\n`. A text that ends a line has an empty last one.
 func appendLines(lines: *Array!{string}, text: string)
+    where lines keeps text
+    where ends lines
 {
     var start = 0_u64
     for i in text.count

@@ -1,0 +1,138 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Strict safety: what the compiler cannot prove in a source with `Swag.StrictSafety` is refused.
+//
+// Three checkers look at each function alone, with the signatures of what it calls: see `docs/design/safety`. They do not
+// know each other, and only read the program, so that several threads can run them at once.
+
+// Tells a checker what it looks at.
+struct StrictFunction
+{
+    program:    *const Program
+    signatures: *const StrictSignatures
+    index:      u32     // Number of the function in the program
+    info:       *const FunctionInfo
+    code:       *const IrFunction     // Its code, before the optimizer
+    marks:      *const KeptMarks      // What the code generator knows of this code
+}
+
+// Fills one placeholder of a message, or none when it has no name.
+struct StrictArgument
+{
+    name:  string = ""
+    value: String
+}
+
+// A mistake that a checker found.
+struct StrictFinding
+{
+    unit:   u32
+    start:  u32     // Offset of the text to show
+    length: u32     // Its length in bytes
+    id:     DiagnosticId
+    args:   [3] StrictArgument     // Values of the message
+}
+
+// Reuses its memory from one function to the next.
+private struct StrictWorker
+{
+    memory:   MemoryChecker
+    threads:  ThreadChecker
+    values:   ValueChecker
+    findings: Array!{StrictFinding}
+}
+
+// Checks the strict functions of a program, which has a cost for these only.
+func checkStrict(program: *Program, workers = 0_u32)
+{
+    var list: Array!{u32}
+    for ref info, i in program.functions where info.bodyState == .Done and
+                                               info.target < program.module.functions.count and
+                                               program.units[info.unit].isStrict
+    {
+        list.add(cast(u32, i))
+    }
+
+    if list.isEmpty()
+    {
+        return
+    }
+
+    var signatures: StrictSignatures
+    signatures.read(program)
+
+    // Each thread takes the functions that have its number in turn.
+    let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
+    var states: Array!{StrictWorker}
+    discard states.emplaceInitAddress(threads)
+
+    let shared = cast(*const Program, program)
+    Driver.forEachIndex(threads, threads, func|shared, ref states, ref list, ref signatures|(number: u64)
+    {
+        let state = ref states[number]
+        var at    = number
+        while at < list.count
+        {
+            let info     = shared.functions.opIndexPtr(list[at])
+            let function = StrictFunction{
+                program: shared,
+                signatures: ref signatures,
+                index: list[at],
+                info: info,
+                code: ref shared.module.functions[info.target],
+                marks: ref shared.marks[info.target]}
+            state.memory.check(ref function, ref state.findings)
+            state.threads.check(ref function, ref state.findings)
+            state.values.check(ref function, ref state.findings)
+            at += states.count
+        }
+    })
+
+    report(program, ref states)
+}
+
+// Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
+private func report(program: *Program, states: *Array!{StrictWorker})
+{
+    var all: Array!{StrictFinding}
+    for ref state in states
+    {
+        for ref item in state.findings
+        {
+            all.add(#move item)
+        }
+    }
+
+    var order: Array!{u32}
+    for i in all.count
+    {
+        order.add(cast(u32, i))
+    }
+
+    order.sort(func|ref all|(left, right)
+    {
+        let first   = ref all[left]
+        let second  = ref all[right]
+        let byUnit  = first.unit <=> second.unit
+        let byStart = byUnit != 0 ? byUnit : first.start <=> second.start
+        return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
+    })
+
+    for index, i in order
+    {
+        let item = ref all[index]
+        if i != 0
+        {
+            let last = ref all[order[i - 1]]
+            if last.unit == item.unit and last.start == item.start and last.id == item.id
+            {
+                continue
+            }
+        }
+
+        program.reportAt(item.unit, item.id, item.start, item.length, {item.args[0].name, item.args[0].value.toString()}, {item.args[1].name, item.args[1].value.toString()}, {item.args[2].name, item.args[2].value.toString()})
+    }
+}

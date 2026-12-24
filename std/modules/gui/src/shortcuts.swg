@@ -10,6 +10,7 @@ internal struct ShortcutOverride
 }
 
 internal func shortcutOverride(bindings: [..] const ShortcutOverride, id: WndId)->maybe *const ShortcutOverride
+    where result from bindings
 {
     for ref binding in bindings where binding.command == id
     {
@@ -20,6 +21,7 @@ internal func shortcutOverride(bindings: [..] const ShortcutOverride, id: WndId)
 }
 
 internal func setShortcutOverride(bindings: *Array!{ShortcutOverride}, id: WndId, modifiers: Input.KeyModifiers, key: Input.Key, source = false)
+    where ends bindings
 {
     for ref binding in deref bindings where binding.command == id
     {
@@ -33,6 +35,7 @@ internal func setShortcutOverride(bindings: *Array!{ShortcutOverride}, id: WndId
 }
 
 internal func resetShortcutOverride(bindings: *Array!{ShortcutOverride}, id: WndId)
+    where ends bindings
 {
     for binding, index in deref bindings where binding.command == id
     {
@@ -54,6 +57,7 @@ internal func hasShortcutChord(shortcuts: [..] const KeyShortcut, shortcut: KeyS
 }
 
 internal func effectiveShortcuts(defaults: [..] const KeyShortcut, bindings: [..] const ShortcutOverride, result: *Array!{KeyShortcut})
+    where ends result
 {
     for shortcut in defaults where not shortcutOverride(bindings, shortcut.id)
     {
@@ -78,6 +82,10 @@ public impl Application
     // command. A saved binding replaces all its defaults, and an explicitly cleared binding
     // registers nothing. A native registration failure leaves the default in the options.
     mtd registerUserHotKey(modifiers: Input.KeyModifiers, key: Input.Key, id: WndId, target: *Wnd) fail
+        where .hotKeys keeps id
+        where .hotKeys keeps target
+        where ends .defaultUserHotKeys
+        where ends .hotKeys
     {
         let configured        = shortcutOverride(.shortcutOverrides.toSlice(), id)
         var alreadyRegistered = false

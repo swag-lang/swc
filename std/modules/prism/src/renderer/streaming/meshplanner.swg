@@ -19,6 +19,8 @@ impl MeshPlanScratch
     // the screen needs or a draw still shows (`needed`); one it did not draw keeps its resident
     // levels as candidates, least needed of all, until their memory goes to others.
     mtd planMeshes!{T}(meshes: [..] T, active: [..] const u32, budget, wholeBytes: u64, levelError, shadowError: f32)->u64
+        where ends .keys
+        where ends .steps
     {
         var fixed  = wholeBytes
         var detail = 0_u64
@@ -278,6 +280,9 @@ impl MeshPlanner
     }
 
     mtd capture(streaming: *const MeshStreaming, budget: u64, clock: Time.Stopwatch)
+        where ends .active
+        where ends .entries
+        where ends .levels
     {
         // Removing an active primitive moves the last entry into its position.
         if .inputRevision != streaming.active.revision

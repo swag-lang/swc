@@ -222,6 +222,7 @@ impl FileLayout
     }
 
     mtd const readEntry(field: [*] const u8)->Entry
+        where result from field
     {
         let type = rd16(field + 2, .littleEndian)
         return {type, .readOffset(field + 4), field + (.big ? 12 : 8)}
@@ -229,6 +230,7 @@ impl FileLayout
 
     // Returns the bytes of a field with `size`-byte values, stored inline or at an offset.
     mtd const fieldBytes(entry: Entry, size: u32)->[..] const u8 fail
+        where result from me or entry
     {
         if entry.count > .bytes.count / size
         {
@@ -246,6 +248,7 @@ impl FileLayout
 
     // Validates the complete field even if the caller needs only its first value.
     mtd const readValues(field: [*] const u8)->Values fail
+        where result from me or field
     {
         let entry = .readEntry(field)
         let size  = integerSize(entry.type)
@@ -275,6 +278,11 @@ impl Directory
     // Index the field addresses in one pass. Keep the first value of a
     // duplicate tag, including in files with unordered directories.
     mtd init(layout: FileLayout, offset: u64) fail
+        where .fields keeps layout
+        where .iccProfile keeps layout
+        where .lerc keeps layout
+        where .noData keeps layout
+        where .xmp keeps layout
     {
         let table = try layout.entries(offset)
         var field = table.buffer
@@ -318,6 +326,7 @@ impl Directory
 
     // Returns the text of an ASCII field without its terminator, or nothing when the tag is absent.
     mtd const readText(layout: FileLayout, tag: u32)->string fail
+        where result from me or layout
     {
         let field = .find(tag)
         if not field

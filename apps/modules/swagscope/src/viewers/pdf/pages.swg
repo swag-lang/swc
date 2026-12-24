@@ -87,6 +87,7 @@ impl Panel
     }
 
     mtd installThumbnails(batch: *ThumbnailBatch)
+        where ends .previewTextures
     {
         .clearThumbnails()
         .thumbnailStart = batch.first

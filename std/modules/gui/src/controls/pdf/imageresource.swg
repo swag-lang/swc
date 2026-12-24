@@ -71,6 +71,7 @@ struct EncodedImageStream
 impl EncodedImageStream
 {
     mtd retainMask(mask: #move EncodedSoftMask)
+        where ends .softMasks
     {
         .softMasks.clear()
         .softMasks.add(#move mask)

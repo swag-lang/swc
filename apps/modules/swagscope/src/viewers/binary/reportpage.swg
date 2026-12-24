@@ -50,6 +50,7 @@ private
 impl ReportPage
 {
     func create(parent: *Wnd)->*ReportPage
+        where ends parent.children
     {
         with let result = Wnd.create!{ReportPage}(parent, "scope.binary.page", {})
         {
@@ -62,6 +63,7 @@ impl ReportPage
 
     // Shows the overview of `document`, under the file name `title`.
     mtd setDocument(document: *Document, title: string)
+        where .document keeps document
     {
         .document = document
         .title    = title

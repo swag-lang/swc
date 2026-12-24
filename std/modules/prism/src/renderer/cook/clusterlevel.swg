@@ -137,6 +137,7 @@ impl ClusterLevel
 
     // Adds to `output` the clusters the cut at `threshold` draws, by group, finest first.
     func clustersOf!{G, C}(groups: [..] const G, clusters: [..] const C, threshold: f32, output: *Array!{u32})
+        where ends output
     {
         for group in groups where group.error > threshold
         {

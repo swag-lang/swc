@@ -395,6 +395,7 @@ impl Decoder
 
     // Keeps the default picture of a file whose animation chunks contradict each other.
     mtd dropAnimation()
+        where ends .animation.frames
     {
         .animation.frames.clear()
         .frameData.clear()
@@ -406,6 +407,8 @@ impl Decoder
     //
     // Every sequence number must follow the previous one, so a missing or moved chunk is noticed.
     mtd readAnimationChunk(ch: ChunkHeader, state: *AnimationState, seenIDAT: bool)->bool fail
+        where state.payload keeps me
+        where ends .animation.frames
     {
         var isIntact: bool
         let chunk = try .readChunkUnverified(ch, ref isIntact)
@@ -1133,6 +1136,7 @@ impl Decoder
     }
 
     mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
+        where ends .dstPixels
     {
         if previewFactor > 1
         {

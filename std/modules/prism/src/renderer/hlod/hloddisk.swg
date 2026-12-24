@@ -469,11 +469,13 @@ impl Scene
     // indices or an index larger than maxIndexBytes fail without appending meshes.
     // The loader checks each payload when it is requested.
     mtd loadHlodLevel(path: string, cellSize: u32, maxIndexBytes: u64 = 64 * 1024 * 1024)->Array!{HlodCell} fail
+        where ends .meshes
     {
         return try .readHlodLevel(path, cellSize, maxIndexBytes, .materials.count)
     }
 
     internal mtd readHlodLevel(path: string, cellSize: u32, maxIndexBytes, materialCount: u64)->Array!{HlodCell} fail
+        where ends .meshes
     {
         // The descriptors name the file, which is read long after the current directory may have changed.
         let location = try Path.absolute(path)
@@ -723,6 +725,7 @@ impl WorldStreaming
     // Attaches a prepared region immediately, completing any steps already taken on this
     // controller. See [[Prism.WorldStreaming.mountHlodStep]] for lifetime and errors.
     mtd mountHlod(region: *HlodRegion)->Array!{HlodCell} fail
+        where ends region.meshIds
     {
         return try .mountHlodStep(region, {Swag.U32.Max, Swag.U32.Max, 0})
     }
@@ -741,6 +744,7 @@ impl WorldStreaming
     // consumed region, a different controller, grid mismatch or unknown material, or
     // OverflowError for catalog overflow.
     mtd mountHlodStep(region: *HlodRegion, budget: HlodMountBudget = {})->Array!{HlodCell} fail
+        where ends region.meshIds
     {
         if not budget.maxPrimitives or
            not budget.maxNodes or

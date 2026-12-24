@@ -519,6 +519,7 @@ impl Encoder
 {
     // Selects a palette allowed by the options. The result is false when the image keeps its samples.
     mtd selectPalette(image: Image)->bool fail
+        where ends .indexed.colors
     {
         let options = ref .userOptions
         if options.palette == .None

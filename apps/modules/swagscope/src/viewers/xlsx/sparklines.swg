@@ -188,6 +188,8 @@ private func readSparkline(scan: *Package.Scanner, group: u32)->Sparkline
 impl Sheet
 {
     mtd readSparklines(source: string, colors: *const CellColors, budget: u64) fail
+        where ends .sparklineGroups
+        where ends .sparklines
     {
         var scan = Package.Scanner.create(source)
         var token: Package.Token
@@ -498,6 +500,7 @@ private func paintSparkline(painter: *Painter, cell: Math.Rectangle, spark: *con
 impl Grid
 {
     mtd paintSparklines(painter: *Painter, data: Math.Rectangle, firstRow, lastRow, firstColumn, lastColumn: u32)
+        where ends painter
     {
         let sheet = unwrap .sheet
         for sortIndex in sheet.firstSparkline(firstRow) until sheet.sparklines.count

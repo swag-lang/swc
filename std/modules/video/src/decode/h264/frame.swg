@@ -626,6 +626,10 @@ impl Frame
 
     // Copies the visible window of the frame with every bit of its samples.
     mtd copyDeep(target: *DeepFrame)
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         target.resize(.width, .height, .chromaShift, .chromaShift != .chromaShiftY, .bitDepth, .bitDepth)
         target.matrix      = .matrix

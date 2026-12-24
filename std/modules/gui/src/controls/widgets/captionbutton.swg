@@ -54,6 +54,7 @@ impl CaptionButton
     // [[Gui.Wnd.toolTip]] to name it.
     #[Swag.Discardable]
     func create(surface: *Surface, icon: ThemeIcons, id: maybe WndId = null)->*CaptionButton
+        where result from nothing
     {
         return .createAt(surface, icon, id, leading: false)
     }
@@ -64,6 +65,7 @@ impl CaptionButton
     // [[Gui.Wnd.toolTip]] to name it.
     #[Swag.Discardable]
     func createLeading(surface: *Surface, icon: ThemeIcons, id: maybe WndId = null)->*CaptionButton
+        where result from nothing
     {
         return .createAt(surface, icon, id, leading: true)
     }

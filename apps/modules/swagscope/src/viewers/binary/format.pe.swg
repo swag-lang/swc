@@ -424,6 +424,7 @@ func reportPeImage(image: *BinaryImage, report: *Report)
 
 // Adds the sections and symbols of a COFF object, which carries no image header of its own.
 func reportCoffObject(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = false
 

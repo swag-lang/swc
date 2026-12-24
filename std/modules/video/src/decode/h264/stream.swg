@@ -550,6 +550,7 @@ impl AvcStream
     //
     // Returns the maximum value when it is neither, or when its refresh ends outside the window.
     mtd firstRankOfWindow(source: *ByteSource)->u64 fail
+        where ends .refreshes
     {
         if not .frames.count
         {

@@ -323,6 +323,7 @@ impl ViewCommands
     // `summary` and `players`, which the host advances itself; each change is offered to
     // `acceptPlayers`, then handed to the view with [[Prism.View.setAnimation]].
     internal mtd const registerScene(catalog: *Commands.Catalog, target, label: string) fail
+        where ends catalog
     {
         let cameraDisabled = not .cameraReady
         let cameraReason   = cameraDisabled ? "The view's camera is unavailable" : ""

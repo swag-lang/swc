@@ -47,6 +47,7 @@ impl FileStream
     // The platform opener calls this once, with the access the caller asked for. Everything it
     // sets is fixed for the life of the stream.
     internal mtd open(name: string, handle: FileHandle, canRead, canWrite, canSeek: bool)
+        where .handle keeps handle
     {
         .name     = name
         .handle   = handle

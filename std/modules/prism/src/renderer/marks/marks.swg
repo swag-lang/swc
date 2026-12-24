@@ -243,6 +243,7 @@ impl SceneMarks
 
     // Releases the marks of the scene, which no frame in flight may read.
     mtd clear(device: IDevice)
+        where ends .sets
     {
         for ref set in .sets
         {
@@ -257,6 +258,7 @@ impl SceneMarks
     }
 
     mtd release(device: IDevice)
+        where ends .sets
     {
         .clear(device)
         for index in SampleKinds
@@ -283,6 +285,8 @@ impl SceneMarks
 
     // Lists in `draws` the marks that `world` shows inside `planes`.
     mtd cull(world: *const RenderWorld, planes: CullPlanes, draws: *Array!{MarkDraw})
+        where ends .instances
+        where ends draws
     {
         draws.clear()
         if .isEmpty()
@@ -370,6 +374,7 @@ impl SceneMarks
     // Records `draws` of `world` seen through `view`, with the values `renderer` gives to their
     // materials.
     mtd const record(renderer: *const Renderer, world: *const RenderWorld, draws: [..] const MarkDraw, view: MarkView, pass: MarkPass, samples: u32, commands: *CommandList)
+        where ends commands.commands
     {
         var isBound = false
         for draw in draws

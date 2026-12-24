@@ -112,7 +112,8 @@ impl FragmentedPacketCursor
     }
 
     // Releases the source file; repeated calls do nothing.
-    mtd close() => .source.close()
+    mtd close()
+        where ends .source => .source.close()
 
     // Returns the video width in pixels.
     mtd const width()->s32 => .layout.track.width

@@ -101,6 +101,7 @@ func keyboardWidthText(index: u32)->string
 
 // Registers this viewer's string table with the application.
 func registerTexts(app: *Application)
+    where ends app
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
     Gui.registerStrings!{Texts}(ref g_Texts, "scope.midi")

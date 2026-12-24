@@ -224,6 +224,9 @@ impl ClipSet
 {
     // Finds the clips of the set that `info` describes. `anchor` is the layer that names them.
     mtd open(layers: *LayerSet, info: ClipInfo, anchor: u32) fail
+        where ends .active
+        where ends .knots
+        where ends .layers
     {
         let text = func|ref info|(name: string)->String
         {

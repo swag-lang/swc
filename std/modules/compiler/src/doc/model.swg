@@ -107,6 +107,7 @@ interface ISemantics
     //
     // [[Answer.No]] leaves the name without link.
     mtd const findName(source: u32, node: NodeId, name: *string)->Answer
+        where name keeps me
 
     // Returns whether the condition at `node` holds.
     mtd const evaluate(source: u32, node: NodeId)->Answer
@@ -506,6 +507,7 @@ private func appendGenerics(names: *Array!{string}, table: *const ScopeTable, id
 
 // Returns the generic parameters of a declaration.
 internal func genericsOf(table: *const ScopeTable, decl: *const Decl)->[..] const u32
+    where result from table
 {
     if not decl.isGeneric
     {
@@ -533,6 +535,7 @@ private func categoryOf(directory, path: string)->string
 
 // Returns a path from a folder, or the name of the file when it is elsewhere.
 internal func relativePath(directory, path: string)->string
+    where result from path
 {
     let isInside = directory.count and hasAt(path, 0, directory) and hasAt(path, directory.count, "/")
     return isInside ? cut(path, directory.count + 1) : fileName(path)

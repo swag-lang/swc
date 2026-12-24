@@ -5,6 +5,7 @@ using Gui, Pixel
 
 // Creates a square command button showing `icon`, sized like every action of a command bar.
 func createActionButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.None)->*IconButton
+    where ends parent.children
 {
     let metrics     = parent.themeMetrics()
     let size        = themeActionButtonSize(metrics)
@@ -19,6 +20,7 @@ func createActionButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.
 // Creates an icon-only button that opens a menu or a sheet: no arrow, the opened surface anchors to
 // the button, which stays pressed while it is open.
 func createActionMenuButton(parent: *Wnd, icon: ThemeIcons)->*IconButton
+    where ends parent.children
 {
     let metrics     = parent.themeMetrics()
     let size        = themeActionButtonSize(metrics)
@@ -32,6 +34,7 @@ func createActionMenuButton(parent: *Wnd, icon: ThemeIcons)->*IconButton
 
 // Creates the button that opens the option sheet of a viewer: an icon alone, so no arrow.
 func createOptionsButton(parent: *Wnd)->*IconButton
+    where ends parent.children
 {
     with let result = createActionMenuButton(parent, .Options)
     {
@@ -48,6 +51,7 @@ const InfoOptionsWidth = ReadingCellSize
 // Creates a button of the line of readings: a quiet cell of [[ReadingCellSize]] holding a glyph of the
 // row size. The line of readings keeps its icons smaller than a command bar does.
 func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.None)->*IconButton
+    where ends parent.children
 {
     let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent,
@@ -68,6 +72,8 @@ func createReadingButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags
 // [[createReadingButton]], whose glyph, name and tooltip come from the command `id` once it is
 // described, so that the cell carries no margin and no shape of its own.
 func createReadingCommandButton(parent: *Wnd, id: WndId)->*IconButton
+    where result from nothing
+    where ends parent.children
 {
     let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent,
@@ -88,6 +94,7 @@ func createReadingCommandButton(parent: *Wnd, id: WndId)->*IconButton
 // Creates the menu part of a split command on the line of readings: the glyph and the arrow that says
 // it opens variants.
 func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
+    where ends parent.children
 {
     let metrics     = parent.themeMetrics()
     with let result = IconButton.create(parent,
@@ -112,6 +119,7 @@ func createReadingDropDown(parent: *Wnd, icon: ThemeIcons)->*IconButton
 // beside it. The glyph is alone, so it carries no arrow; the zoom keeps its own, as a value. A viewer with real commands keeps its
 // options among them, in its command group.
 func createInfoOptionsButton(info: *Wnd)->*IconButton
+    where ends info.children
 {
     with let result = createReadingButton(info, .Options)
     {

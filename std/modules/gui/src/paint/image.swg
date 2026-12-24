@@ -87,6 +87,7 @@ impl PaintImage
 
     // Renders one callback and returns the resulting image.
     public mtd draw(call: func||(*Application, *Painter))->Image
+        where .paint keeps call
     {
         .paint = call
         .surface.invalidate()

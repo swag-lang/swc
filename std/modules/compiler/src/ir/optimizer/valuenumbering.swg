@@ -277,30 +277,9 @@ private impl ValueNumbering
     }
 
     // Adds a number about which nothing is known.
-    mtd newNumber(result: IrType)->u32 => .addFact(.Nop, .Void, result, 0, 0, 0, false, NoValue, NoValue)
-
-    // Adds a number.
-    //
-    // Each field goes directly where it belongs: the processor would wait for the parts of a structure that is
-    // written elsewhere, then copied.
-    #[Swag.Inline]
-    mtd addFact(op: IrOp, type, result: IrType, a, b: u32, imm: u64, isBool: bool, next, root: u32)->u32
+    mtd newNumber(result: IrType)->u32
     {
-        let fact = append(ref .facts)
-        fact.imm    = imm
-        fact.a      = a
-        fact.b      = b
-        fact.op     = op
-        fact.type   = type
-        fact.result = result
-        fact.isBool = isBool
-        fact.known  = 0
-        fact.holder = NoValue
-        fact.spare  = NoValue
-        fact.next   = next
-        fact.stored = NoValue
-        fact.equal  = NoValue
-        fact.root   = root
+        deref append(ref .facts) = Fact{op: .Nop, type: .Void, result: result}
         return cast(u32, .facts.count - 1)
     }
 
@@ -423,10 +402,10 @@ private impl ValueNumbering
             at = fact.next
         }
 
-        let isBool = .isBoolean(op, left, right, imm)
-        let number = .addFact(op, type, result, left, right, imm, isBool, head, .rootOf(op, left, right))
-        deref append(ref .undo) = Undo{.Bucket, cast(u32, bucket), head}
-        .buckets[bucket]        = number
+        let number = cast(u32, .facts.count)
+        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head, root: .rootOf(op, left, right)}
+        deref append(ref .undo)  = Undo{.Bucket, cast(u32, bucket), head}
+        .buckets[bucket]         = number
         return number
     }
 
@@ -460,19 +439,12 @@ private impl ValueNumbering
 
     mtd numberOfConstant(type: IrType, bits: u64)->u32 => .numberOfExpression(.Const, type, type, 0, 0, bits & maskOf(type))
 
-    // Adds an instruction to the new code. The operands were often just written: see [[ValueNumbering.addFact]].
     #[Swag.Inline]
     mtd emit(inst: IrInst)
     {
         let added = append(ref .code)
-        added.op       = inst.op
-        added.type     = inst.type
-        added.dst      = inst.dst
-        added.a        = inst.a
-        added.b        = inst.b
+        deref added    = inst
         added.position = .position
-        added.detail   = inst.detail
-        added.imm      = inst.imm
     }
 
     // Returns a value that holds `number`, emitting it when it is a constant that nothing holds.
@@ -1164,7 +1136,7 @@ private impl ValueNumbering
         var total  = offset
         for
         {
-            let fact = ref .facts[number]
+            let fact = .facts[number]
             if fact.op == .Add
             {
                 // The operands of a commutative operation are sorted by number.
@@ -1199,7 +1171,7 @@ private impl ValueNumbering
         var offset = inst.imm
         for
         {
-            let fact  = ref .facts[number]
+            let fact  = .facts[number]
             let left  = fact.op == .Add ? .constantOf(fact.a) : Folded{}
             let right = fact.op == .Add ? .constantOf(fact.b) : Folded{}
             if not left.isKnown and not right.isKnown
@@ -1240,11 +1212,6 @@ private impl ValueNumbering
             {
                 .keepContent(loads[i])
             }
-        }
-
-        if .zeroCount == 0
-        {
-            return
         }
 
         let zeros     = .zeros

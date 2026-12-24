@@ -164,9 +164,9 @@ impl PlaceWriter
         // One of two addresses, and the code does not tell which one.
         let {at: one, from: first}    = .place()
         let {at: other, from: second} = .place()
-        let condition       = .b.compare(.Ne, .I64, .b.binary(.And, .I64, 1, .number(1)), .number(0))
+        let condition = .b.compare(.Ne, .I64, .b.binary(.And, .I64, 1, .number(1)), .number(0))
         .unknown = .b.emit(.Select, .I64, .I64, .b.binary(.Add, .I64, one, .number(first)), .b.binary(.Add, .I64, other, .number(second)), condition)
-        .total = .b.value(.I64)
+        .total   = .b.value(.I64)
         .b.copy(.total, 2)
         .writeLoop(0)
         .writeLoop(1)

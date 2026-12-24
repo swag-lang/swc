@@ -159,6 +159,7 @@ internal struct Optimizer
     columns:   ColumnPacker
     totals:    TotalPacker
     twins:     TwinPacker
+    work:      WorkSinker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
@@ -258,6 +259,20 @@ internal impl Optimizer
             changed = true
         }
 
+        // What the cases of a choice share goes in each of them before a branch becomes a selection: it would
+        // otherwise always read what only one side needs, and the next turn would wait for it.
+        if level == .Full
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph, minTargets: 2)
+            {
+                changed = true
+                .graph.forgetValues()
+                discard .cfg.run(function)
+            }
+        }
+
         if level == .Full and .convertBranches(function)
         {
             // The jumps between tests can be selections now.
@@ -307,6 +322,13 @@ internal impl Optimizer
             {
                 .graph.forgetValues()
                 .numberValues(module, function)
+            }
+
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph)
+            {
+                .graph.forgetValues()
             }
         }
 

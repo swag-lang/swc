@@ -49,6 +49,7 @@ enum PlaceMarkKind: u8
     Parameter     // Until the end of the function that received it
     Temporary     // Until the end of the statement that built it
     Frame         // The same as a variable, without a name
+    Cast          // Until the end of the function: a cast to a type known at run time keeps there what its result can show
     Caught        // Until the end of the handler that names an error, with everything that the error leads to
 }
 
@@ -159,6 +160,7 @@ struct FunctionMarks
     expansions:     Array!{ExpansionMark}     // In the order of the instructions
     scopes:         Array!{u32}               // Scope around each one, which comes before it
     errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
+    changes:        Semantic.ChangeMarks      // What the source changes while views can show it
     keepsViews:     bool                      // What the function returns is copied before its variables end
     encoded:        Array!{IrValue}           // Addresses that the code turns into numbers
     returnsAddress: bool                      // The result of the function is a pointer
@@ -242,6 +244,7 @@ impl FunctionMarks
         .errorValue = NoValue
         .keepsViews = false
         .encoded.clear()
+        .changes.clear()
         .isAnalyzed = false
     }
 
@@ -327,6 +330,8 @@ impl FunctionMarks
         {
             .moves.removeBack()
         }
+
+        .changes.rewind(count)
     }
 
     // Follows the instructions, once what was added before each one starts at the place that `places` tells.
@@ -348,6 +353,8 @@ impl FunctionMarks
         {
             item.at = places[item.at]
         }
+
+        .changes.moveTo(places)
 
         for ref item in .places
         {

@@ -647,6 +647,11 @@ func evaluateStaticCondition(body: *Body, node: NodeId)->bool
 {
     let value  = evaluateConstant(body, node, Native.Invalid, 0)
     let result = convert(body, value, Native.Bool, node, {role: .Explicit})
+    if not result.isError()
+    {
+        noteCondition(body, node, result.bits != 0)
+    }
+
     return not result.isError() and result.bits != 0
 }
 

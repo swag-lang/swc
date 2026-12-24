@@ -160,10 +160,12 @@ struct Program
     otherChecks:     SafetyChecks                       // The same for the imported modules
     marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
+    spare:           SpareNames                         // Names declared for nothing, whose report a wrong view takes back
     module:          IrModule                           // Result
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
+    facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data

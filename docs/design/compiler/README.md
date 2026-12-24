@@ -355,7 +355,30 @@ it, so discuss the contract before the code.
   does not. The address of what a variable owns, such as the buffer of an array, ends with the variable.
 - `ReleaseAnalyzer` finds what is true on every path: a block used or given back again after its release, and the
   release of an address that no allocator gave. It names each value, and forgets what an unknown call can write.
+  Its summary tells which addresses of the caller a new block holds.
 - What a value owns goes where the value is moved, and its views with it.
+- `ViewChanges` finds the views that are read after their storage was changed. The analysis gives it each change:
+  a method that releases or moves what its receiver owns, an error that takes the place of another one, and a tagged
+  union that gets another case. Then it walks the paths, for the few variables that show what changes: from the change
+  back to where the variable was given its value, and from the change to an instruction that reads it.
+- Only a variable that the source names is judged there. The ones that a collection declares to go from an element to
+  the next are not, nor is a view of what a variable shows without owning it.
+- A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
+  source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
+  collection provides.
+- A collection cannot change while a loop visits it, unless the loop ends there. `swc` refuses every method without
+  `const`; here one that does not write its receiver, such as a `toSlice` that gives a mutable slice, is accepted.
+- An owned field that was emptied, or that was given another block, no longer leads to the views taken before.
+- The code under `if false` is written and judged, although nothing goes there. The optimizer removes it.
+- A wrong view hides the names that its function declares for nothing, since the correction can need them. These are
+  reported with the body, and `retractUnused` takes them back.
+- The memory that unknown code gives can belong to others: a view stored there is judged at the end, unless the
+  function lent it to a call before.
+- A function that looks for a type in a dynamic value has no summary, because it can go through any number of them.
+  `viewedBy` follows its code instead when the description that it receives is known. A cast to a type known at run
+  time can give a view of storage of the function: `PlaceMarkKind.Cast` names it.
+- A summary also tells which address of the caller is in the memory of the caller when a check fails. What a function
+  writes later to take the address back does not run then, and the handler of the failure can read it.
 - What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
   wrong.
 - After a move or a copy, the new value shows its own content and no longer the old place. A type with
@@ -411,12 +434,15 @@ it, so discuss the contract before the code.
 - `makeModel` reads the public API of a module from its trees, with the trees of the modules it imports
   and of the runtime. `makeApiPage` writes the page of a model. A tool that needs the API and no page
   stops at the model.
-- The trees are enough: no body is checked, no code is generated, and an import is read from its sources
-  instead of the interface that a build publishes.
-- `ISemantics` answers what a tree cannot say: the type of an inferred variable, the declaration behind a
-  name, a condition. A host that has compiled the module gives one, and `Unknown` falls back to the tree.
-  Nothing implements it yet. `Model.unread` and `Model.inexact` count what was left without an answer;
-  both are zero for the modules of `bin/std`.
+- The trees are nearly always enough, and an import is read from its sources instead of the interface that a
+  build publishes. `Model.unread`, `Model.inexact` and `Model.unknown` count the conditions, the types and the
+  names of a signature that they leave without an answer. Of the modules of `bin/std`, only `prism` has one.
+- `ISemantics` answers these questions, and no other: what a tree says never changes with a compilation. The
+  `doc` command compiles a module only when its model has such a count, then makes the model again. This runs
+  the code that the module runs when it is compiled. An error is not reported and leaves the text of the source.
+- `Semantic.SourceFacts` receives the answers while the module is compiled: the function that each call chose, the
+  enum value behind a name after a dot, the outcome of each condition, and the type of each field. What two
+  instances of a generic declaration answer differently stays without an answer.
 - The page of a declaration has its complete name as its anchor. A link is written only to an anchor that
   exists.
 - Nothing in `src/doc` reads or writes a file. The `doc` command of the driver does.
@@ -479,8 +505,10 @@ the C++ generator has a defect:
   The link of `Core.Array!{T}` is on `Array`, and the runtime page links to its own namespaces.
 - `maybe` is written once when an alias already says it, and a type that another module cannot name has no
   link.
-- One link is missing: `settings.setQuality(.High)`, in the block that computes a constant of `prism`,
-  needs the type of a local variable.
+- In a code sample, a value after a dot, such as `.Multiply`, has no link: nothing tells its enum there. The C++
+  compiler links it to the only declaration with this name, which can be another one.
+- The value of an enum has its link after a comparison with a generic parameter, and in the arguments of an
+  attribute.
 
 The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
 imported modules where `swc` counts their published interfaces.

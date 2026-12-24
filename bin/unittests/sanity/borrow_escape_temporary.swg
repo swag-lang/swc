@@ -630,7 +630,7 @@ impl TempReader
 }
 
 #[Swag.NoInline]
-func copyPart(source: *const TempWhole)->TempPart => source.part
+func copyPart(source: *const TempWhole)->TempPart => TempPart{source.part.bytes, source.part.owned, source.part.size}
 
 #[Swag.NoInline]
 func afterFirst(text: string)->string => text[1 to]

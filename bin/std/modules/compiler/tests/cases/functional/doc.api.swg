@@ -549,3 +549,40 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
     requirePart(page, "#M_Shown\">Shown</a>")
     requireNoPart(page, "\">Hidden</a>")
 }
+
+// The type of a parameter tells the enum of a value after a dot: that of a generic function, or of an attribute.
+#test
+{
+    var sample: DocSample
+    sample.input.space = "M"
+    sample.add("a.swg", """#global public
+enum Kind { Add, Sub }
+attr Takes(first: s32 = 0, kind: Kind = .Add)
+attr Lists(kinds: Kind...)
+func apply!{op: Kind}() where op == .Sub {}
+struct Holder!{op: Kind} {}
+impl Holder { func inner() where .Add == op {} }
+#[Takes(kind: .Sub), Lists(.Add, .Sub)]
+func marked() {}
+""")
+    let model = Doc.makeModel(ref sample.input)
+    Swag.require(model.unknown == 0)
+    let page = sample.makePage()
+    requirePart(page, "op == .<span class=\"SCst\"><a href=\"#M_Kind_Sub\">Sub</a>")
+    requirePart(page, "#M_Kind_Add\">Add</a></span> == op")
+    Swag.require(countParts(page, "#M_Kind_Sub\">Sub</a>") >= 3)
+}
+
+// A member of a value whose type the text does not give is left to a compilation.
+#test
+{
+    var known = KnownNames{}
+    var sample: DocSample
+    sample.add("a.swg", "#global public\nconst X: s32 = #run { let a = other(); return a.count(.Fast) }")
+    Swag.require(Doc.makeModel(ref sample.input).unknown == 2)
+    requireNoPart(sample.makePage(), "\">count</a>")
+
+    sample.input.semantics = cast(Doc.ISemantics, ref known)
+    let model = Doc.makeModel(ref sample.input)
+    Swag.require(model.unknown == 0 and model.items[0].declarations[0].references[1].name == "Known.Target")
+}

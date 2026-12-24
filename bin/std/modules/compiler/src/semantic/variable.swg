@@ -785,6 +785,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         let made = isDropped ? setLiteral(body, target, right) : Operand.nothing()
         if made.kind != .Nothing
         {
+            markCase(body, target)
             return
         }
 
@@ -942,6 +943,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
        lifetimeOf(body.program, target.type) != .Zero
     {
         assignOwned(body, target, result, node, valueNode, isDropped)
+        markCase(body, target)
         return
     }
 
@@ -953,6 +955,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
     {
         body.store(keepIdentity(body, target), result)
         leaveMoved(body, target, result, valueNode)
+        markCase(body, target)
     }
 }
 

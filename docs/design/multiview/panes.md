@@ -40,11 +40,8 @@ The top bar says where the reader is. The bottom line says what is being read.
 - A narrow pane shows the selector as one icon with a menu, drops back and forward, shortens the
   path to `... > name`, and moves View As and Information into the path menu. Nothing that changes
   the form or adds a pane disappears.
-- The top bar stays with a single pane. In full screen it hides and returns when the pointer
-  reaches the top edge.
-
-The top bar adds 44 px that [Silence](../silence/README.md) does not allow today. The charter is
-amended together with the implementation.
+- The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
+  with the viewer's own commands: both bars behave the same way.
 
 ## Changing form
 

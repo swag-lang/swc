@@ -16,6 +16,7 @@ enum ThreadCall: u8
     Unlock          // Gives one back
     UnlockTwo       // Gives two back
     Wait            // Waits for what nobody owes, without a limit of time
+    Help            // Runs any task of the program until something is true, without a limit of time
     Meet            // Waits for the other parts of a barrier
     WaitLimited     // Gives back the lock that it receives, waits, and takes it again
     Start           // Starts a task, or runs it when nothing else can
@@ -590,6 +591,10 @@ private impl ThreadEffects
             case .Request:
                 item.level = .levels.lowest(item.level, .levels.bottomOf(RuntimeModule))
 
+            case .Help:
+                item.level = AnyLevel
+                item.waits = true
+
             case .Wait, .Meet:
                 item.waits = true
 
@@ -778,6 +783,7 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Task",      "opDrop",              .Join},
     {"",          "__parallelRange",     .Start},
     {"",          "parallelRange",       .Start},
+    {"",          "helpUntil",           .Help},
     {"",          "__failWith",          .Stop}]
 
 // Returns what a function of the runtime does, by its name.

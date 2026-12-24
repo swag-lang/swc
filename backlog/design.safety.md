@@ -104,21 +104,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
 - Evidence: a lock without a level that a function takes is below every level of its module. An allocator that the program brings belongs
   to the runtime for the levels: one that takes a lock of the program is not seen.
-- Question: a function can only name one level in `locks`, so one that takes locks of two modules that have no order says nothing.
-  Taken instead: `locks Beta`, the name of a module, stands for all of its locks.
-- Evidence, found by the attack: a closure that captured `low` by value, takes `low.lock` and then uses `low.count`, is refused, in a task
-  as in a partition: `threads.captured_guard.swg`. A capture by value does not change.
-- Hole, found by the attack: `Swag.helpUntil` without a lock is accepted, in a task and elsewhere. The design refuses it in a task, and
-  wants a time limit elsewhere: `threads.help_until.swg`.
-- Hole, found by the generator: the call of a closure is not seen as a use of what it captured by reference. A task and a closure
-  of the same function then race: `threads.lend_closure.swg`.
+- Evidence: a turn of a loop that calls a closure captured from outside is refused, unless the closure can write nothing, since its
+  type does not say what it writes.
 - Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
   against the loops of the body, nor takes a moved capture as storage of the task alone.
-- Question: the design does not say what a lock without a level is. Taken: it is right alone or under a lock of a module that imports
-  this one, and refused with any other one.
-- Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  with `const name` in a capture and `lends values` alone, then the stale values, then the waits of the runtime.
+  with `lends values` alone and the captures that move, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

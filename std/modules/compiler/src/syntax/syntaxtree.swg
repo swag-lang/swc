@@ -43,6 +43,7 @@ namespace NodeFlag
     const LambdaParamGenerated = 0x02_u8     // LambdaParam: made by a `parallel for`
     const CaptureAddress       = 0x01_u8     // ClosureArgument: `ref name`
     const CaptureVar           = 0x02_u8     // ClosureArgument: `var name`
+    const CaptureConst         = 0x04_u8     // ClosureArgument: `const name`
     const CaptureMove          = 0x08_u8     // ClosureArgument: `#move name`
     const NameInDefined        = 0x01_u8     // Identifier: inside `#defined(...)`
     const NameCallee           = 0x02_u8     // Identifier: called by its parent

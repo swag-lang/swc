@@ -86,6 +86,23 @@ reach the original storage.
 }
 
 /**
+# Capturing Variables for Reading
+
+Use 'const' to capture the variable's address and only read it. Nothing is copied,
+so any type is right, and the closure sees what the variable becomes. A strict
+source lends the variable this way to several tasks, which can all read it.
+*/
+#test
+{
+    var names = [1, 2, 3]
+
+    let first: func||()->s32 = func|const names|()->s32 { return names[0] }
+
+    names[0] = 10
+    Swag.require(first() == 10)
+}
+
+/**
 # Aliased Address Capture
 
 The 'ref' form can also be used with an alias when the captured expression is

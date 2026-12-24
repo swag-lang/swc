@@ -252,11 +252,23 @@ internal struct ShadowView
     filterSlots:    u32             // Position of `filterKeys` in the frame's draw slot table.
     dynamicSlots:   u32             // Position of `dynamicKeys` in the frame's draw slot table.
     sortScratch:    Array!{u64}     // Shared by the depth and filter sorts of this view.
+    draws:          u32             // Frames in a row that drew what the view shows now, zero once something it shows changed ([[Renderer.retainSettledShadows]]).
+    drawnPlan:      u32             // Plan of the mesh streaming at the last of them.
+    texels:         f32             // Texels a world unit covered then, which choose the levels of its casters.
 }
 
 internal impl ShadowView
 {
     const FilterLimit = 512_u32
+
+    // Frames a view of a streamed scene draws unchanged before it is retained. The cut of the
+    // clusters settles between clusters and classic levels from what earlier frames read back.
+    const SettledDraws = 6_u32
+
+    // Plans of the mesh streaming a retained view lasts. Its casters ask for their geometry only
+    // where they are drawn, and geometry nothing asks for leaves after
+    // `MeshStreaming.RetainedPlans` plans.
+    const RetainedPlans = 48_u32
 
     // Marks the key of a page of a virtual shadow map.
     const PageKey = 1_u64 << 63
@@ -362,6 +374,27 @@ internal struct ShadowRequest
     importance: f32     // Pixels of the screen its sphere may cover.
 }
 
+// The streamed geometry of a mesh, as the shadow views last drew it.
+internal struct CasterGeometry
+{
+    resident:   u32     // Finest resident level of detail.
+    indexCount: u32
+    clusters:   u64     // Residency count of its cluster hierarchy.
+}
+
+internal impl CasterGeometry
+{
+    // Reports whether a caster of `next` can cast a better shadow than one of this geometry. An
+    // eviction leaves the depths already drawn usable without their source.
+    mtd const improves(next: CasterGeometry)->bool
+    {
+        return next.clusters != .clusters or
+               next.resident < .resident or
+               (next.resident == .resident and next.indexCount != .indexCount) or
+               (.indexCount == 0 and next.indexCount != 0)
+    }
+}
+
 // Plans, culls and owns the shadow views of a frame and the atlas they are drawn into.
 //
 // [[ShadowMaps.plan]] gives views to the lights of a built [[Prism.LightGrid]] and writes them into
@@ -386,7 +419,12 @@ internal struct ShadowMaps
     cullBatches:      Array!{Array!{DrawItem}}     // Casters kept by each parallel job.
     cascadeEye:       Vector3
     cascadeEyePlaced: bool
-    virtual:          VirtualShadowMaps     // The virtual shadow maps of the directional lights.
+    geometry:         Array!{CasterGeometry}     // What each streamed mesh drew with at the last plan.
+    changedCasters:   HashSet!{u32}              // Primitives whose streamed geometry improved since.
+    castersShort:     bool                       // Whether a cut read back a caster that lacked room for its clusters.
+    cutsOnGpu:        bool                       // How the last plan's casters were cut,
+    levelError:       f32                        // and the level error they had.
+    virtual:          VirtualShadowMaps          // The virtual shadow maps of the directional lights.
 }
 
 internal impl ShadowMaps
@@ -411,6 +449,17 @@ internal impl ShadowMaps
         .atlasEntry = {}
         .atlasSize  = 0
         .resetCascadeEye()
+    }
+
+    // Reports whether the frame retains some of its views.
+    mtd const retainsViews()->bool
+    {
+        for index in .viewCount where .views[index].retained
+        {
+            return true
+        }
+
+        return false
     }
 
     // Starts the cascade placement again for a new scene.
@@ -758,6 +807,11 @@ private impl ShadowMaps
                         .tile.y == tile.y and
                         .tile.size == tile.size and
                         .viewProjection.m == viewProjection.m
+            if not .retained
+            {
+                .draws = 0
+            }
+
             .viewProjection = viewProjection
             .planes         = CullPlanes.from(viewProjection)
             .tile           = tile
@@ -882,6 +936,7 @@ private impl ShadowMaps
             with let view = ref .views[.viewCount]
             {
                 .retained       = false
+                .draws          = 0
                 .paged          = true
                 .group          = cast(u32, index)
                 .viewProjection = page.viewProjection

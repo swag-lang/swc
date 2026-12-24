@@ -82,12 +82,23 @@ impl TemporalState
     // units for an image of `width` by `height` pixels: the Halton points of bases 2 and 3 from
     // index 1, centered on the pixel.
     //
+    // The points average to the center of the pixel over the phases. The mean of the first Halton
+    // points lies beside it, by a twentieth of a pixel for eight of them: a still image, the mean of
+    // its phases, would then slide by as much each time the camera starts or stops.
+    //
     // The phases cover the pixel evenly, which is what an accumulation over a few frames converges
     // with.
     func jitterOf(frame: u64, width, height: u32, phases: u32 = JitterPhases)->Vector2
     {
+        var mean: Vector2
+        for index in phases
+        {
+            mean += {halton(index + 1, 2), halton(index + 1, 3)}
+        }
+
+        mean /= cast(f32, phases)
         let index = cast(u32, frame % phases) + 1
-        let pixel = Vector2{halton(index, 2) - 0.5, halton(index, 3) - 0.5}
+        let pixel = Vector2{halton(index, 2) - mean.x, halton(index, 3) - mean.y}
         return {pixel.x * 2 / width, pixel.y * 2 / height}
     }
 

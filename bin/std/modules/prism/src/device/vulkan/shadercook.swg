@@ -485,6 +485,8 @@ impl VulkanDevice
         {
             let driver = .beginPipelineWork("Vulkan create compute pipeline")
             defer driver.finish(asset: name)
+            .pipelineCacheLock.lockShared()
+            defer .endDriverBuild()
             try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref result.pipeline), "vkCreateComputePipelines")
         }
 
@@ -959,6 +961,8 @@ impl VulkanDevice
         {
             lane.executor.close()
         }
+
+        .pipelineSave.wait()
     }
 
     // Destroys the objects of `owned` once the GPU no longer uses them.

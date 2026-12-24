@@ -568,7 +568,7 @@ namespace Swag
 
     // Asks for the strict safety rules in a file. `swc audit` counts the files without it.
     //
-    // The compiler checks the use of the locks today: see [[Swag.GuardedBy]] and [[Swag.Level]].
+    // The compiler checks today the use of the locks and what tasks reach: see [[Swag.GuardedBy]] and [[Swag.Level]].
     #[AttrUsage(AttributeUsage.File)]
     attr StrictSafety()
 

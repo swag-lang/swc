@@ -37,6 +37,37 @@ struct StrictFinding
     args:   [3] StrictArgument     // Values of the message
 }
 
+// Returns the text of an instruction of a function, which has no finding yet. In a macro of another source, it is the call.
+func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
+{
+    let program  = function.program
+    let unit     = ref program.units[function.info.unit]
+    let position = function.code.code[at].position
+    if position >= unit.base and position - unit.base < unit.source.count()
+    {
+        let start = position - unit.base
+        for ref token, i in unit.syntax.tokens.items where token.start == start
+        {
+            return {function.info.unit, start, unit.syntax.tokens.lengthOf(cast(u32, i)), .StrictErrEffect}
+        }
+    }
+
+    var node   = function.info.node
+    var number = function.marks.expansionAt(at)
+    while number != 0
+    {
+        let call = ref program.expansionCalls[number - 1]
+        if call.unit == function.info.unit
+        {
+            node = call.node
+        }
+
+        number = call.outer
+    }
+
+    return program.placeOf(function.info.unit, node)
+}
+
 // Reuses its memory from one function to the next.
 private struct StrictWorker
 {
@@ -46,11 +77,23 @@ private struct StrictWorker
     findings: Array!{StrictFinding}
 }
 
+// Tells whether a body comes from a source, and not from the compiler or from another library.
+private func isWritten(kind: FunctionKind)->bool
+{
+    switch kind
+    {
+    case .Normal, .Test, .Main, .Run, .Init, .PreMain, .Drop, .Compute: return true
+    default:                                                          return false
+    }
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
     var list: Array!{u32}
     for ref info, i in program.functions where info.bodyState == .Done and
+                                               info.attributes.foreign == 0 and
+                                               isWritten(info.kind) and
                                                info.target < program.module.functions.count and
                                                program.units[info.unit].isStrict
     {
@@ -66,6 +109,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     var effects:    ThreadEffects
     signatures.read(program)
     effects.read(program, ref list)
+    readLends(program, ref signatures, ref effects)
 
     // Each thread takes the functions that have its number in turn.
     let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
@@ -95,7 +139,45 @@ func checkStrict(program: *Program, workers = 0_u32)
         }
     })
 
+    checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
     report(program, ref states)
+}
+
+// Finds what the functions that only their source can call leave to tasks, for their callers.
+private func readLends(program: *const Program, signatures: *const StrictSignatures, effects: *ThreadEffects)
+{
+    var checker: TaskChecker
+    var lends:   Array!{TaskLend}
+    var writes:  Array!{TaskWrite}
+    let list = effects.calledFirst()
+    for index in list
+    {
+        let info = program.functions.opIndexPtr(index)
+        if not program.units[info.unit].isStrict or
+           info.target >= program.module.functions.count or
+           effects.mustSay(program, index)
+        {
+            continue
+        }
+
+        lends.clear()
+        let function = StrictFunction{
+            program: program,
+            signatures: signatures,
+            index: index,
+            info: info,
+            code: ref program.module.functions[info.target],
+            marks: ref program.marks[info.target],
+            effects: effects}
+        checker.readLends(ref function, ref lends)
+        effects.setLends(index, ref lends)
+        if info.isClosure
+        {
+            writes.clear()
+            checker.readWrites(ref function, ref writes)
+            effects.setWrites(index, ref writes)
+        }
+    }
 }
 
 // Adds a mistake at a position of the sources, which is shown up to the end of its word.

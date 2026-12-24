@@ -555,6 +555,11 @@ enum DiagnosticId: u16
     StrictErrMissingClause
     StrictErrEffect
     StrictErrUntrustedOperation
+    StrictErrLentStorage
+    StrictErrNotSendable
+    StrictErrSharedWrite
+    StrictErrSharedArgument
+    StrictErrEscapingView
 }
 
 // Holds the English text of one message.
@@ -1227,6 +1232,14 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
-    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"}]
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},
+    {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
+    {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
+    {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{sym}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

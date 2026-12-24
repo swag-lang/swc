@@ -10,6 +10,7 @@ enum ThreadRoot: u8
     Slot        // A variable of the stack
     Value       // What one instruction or a parameter gives, which stays the same until it runs again
     Global      // The variables of the program
+    Capture     // What a closure received, by its place there
 }
 
 // Holds an address that can be compared with another one of the same function.
@@ -155,8 +156,11 @@ impl ThreadPlaces
         var result = NoValue
         for ref inst in code.code where inst.op == .Store or inst.op == .MemCopy
         {
-            let target = .placeOf(inst.a)
-            if target.root != .Slot or target.index != place.index or inst.op == .Store and not target.at(inst.imm).isSame(place)
+            let target  = .placeOf(inst.a)
+            let isThere = inst.op == .Store
+                          ? target.at(inst.imm).isSame(place)
+                          : target.offset <= place.offset and place.offset < target.offset + inst.imm
+            if target.root != .Slot or target.index != place.index or not isThere
             {
                 continue
             }
@@ -223,17 +227,55 @@ impl ThreadPlaces
         return at
     }
 
-    // Returns whether a value is a constant, which `result` receives.
-    mtd const isConstant(value: IrValue, result: *u64)->bool
+    // Returns whether a value is a constant, or is made of constants. `result` receives it.
+    mtd const isConstant(value: IrValue, result: *u64, depth = 0_u32)->bool
     {
-        if value >= .defined.count or .defined[value] == 0 or .defined[value] == Many
+        const MaxDepth = 8
+        if value >= .defined.count or
+           .defined[value] == 0 or
+           .defined[value] == Many or
+           depth > MaxDepth
         {
             return false
         }
 
         let inst = .code!.code.opIndexPtr(.defined[value] - 1)
-        deref result = inst.imm
-        return inst.op == .Const
+        if inst.op == .Const
+        {
+            deref result = inst.imm
+            return true
+        }
+
+        var left, right, test: u64
+        switch inst.op
+        {
+        case .Copy:
+            return .isConstant(inst.a, result, depth + 1)
+
+        case .Add, .Sub, .Mul, .LtU where inst.type == .I64:
+            if not .isConstant(inst.a, ref left, depth + 1) or not .isConstant(inst.b, ref right, depth + 1)
+            {
+                return false
+            }
+
+            deref result = inst.op == .Add
+                           ? left + #wrap right
+                           : inst.op == .Sub
+                           ? left - #wrap right
+                           : inst.op == .Mul
+                           ? left * #wrap right
+                           : left < right
+                           ? 1_u64
+                           : 0
+            return true
+
+        case .Select:
+            return .isConstant(cast(u32, inst.imm), ref test, depth + 1) and
+                   .isConstant(test ? inst.a : inst.b, result, depth + 1)
+
+        default:
+            return false
+        }
     }
 
     // Returns the only value that a place of the stack receives, or `NoValue`.
@@ -404,7 +446,7 @@ private impl ThreadPlaces
 }
 
 // Returns the number of bytes that a store of a type writes.
-private func widthOf(type: IrType)->u32
+func widthOf(type: IrType)->u32
 {
     switch type
     {

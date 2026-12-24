@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Scalar namespace data that can change without rewriting a file's block map or security data.

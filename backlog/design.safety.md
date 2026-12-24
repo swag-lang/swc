@@ -186,7 +186,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   writes`, as `keeps` and `lends` already start with a place. The body of the function is checked with this promise for its calls to `body`.
   At each call, a closure written there is read like a private function, a function given by its name needs the clause, and a value of the
   caller needs the same clause on its own parameter. A field or a variable of a function type cannot say it, so that a call through it stays
-  refused under `never`. `func(u32) never writes` as a part of the type was the other way: it would make two types of one signature, and
+  refused under `never`. The design says that the type of the callback has the clauses, as in `func(u32) never writes`: it would make two types of one signature, and
   each conversion, generic argument and overload would have to choose.
 - Question: `where never writes besides body` for functions such as `sort`, which do what the closure does. Proposal: leave it out. Without a clause
   on the parameter, the function does not promise anything, as today.

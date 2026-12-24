@@ -1011,6 +1011,9 @@ impl SoundFile
 
         let sourceSize = source.size()
 
+        var speakerMask       = options.speakerMask
+        var hasUnmappedLayout = options.hasUnmappedLayout
+
         // A codec that takes the same encoding in place of the built-in one sees what the container states.
         var frameScale = 1_u32
         var usesBandReplication = false
@@ -1037,11 +1040,14 @@ impl SoundFile
 
                 frameCount *= frameScale
             }
+
+            let layout = Aac.programLayout(decoderConfig, channels)
+            speakerMask       = layout.speakerMask ? layout.speakerMask : speakerMask
+            hasUnmappedLayout = hasUnmappedLayout or layout.isUnmapped
         }
 
         // Dependent substreams add their channels to the ones of the independent frame. A container can count
         // channels that the packets do not have.
-        var speakerMask = options.speakerMask
         var losslessBits:  u32
         var layeredConfig: Array!{u8}
         if encoding == .Eac3
@@ -1114,7 +1120,7 @@ impl SoundFile
             .mediaLanguage.add(cast([..] const u8, options.language))
         }
 
-        if not result.waveSpeakerMask and not options.hasUnmappedLayout
+        if not result.waveSpeakerMask and not hasUnmappedLayout
         {
             switch channels
             {
@@ -1131,7 +1137,7 @@ impl SoundFile
 
         result.restored       = #move restored
         result.reordered      = #move reordered
-        result.unmappedLayout = options.hasUnmappedLayout
+        result.unmappedLayout = hasUnmappedLayout
         result.leadingTrim    = Math.min(options.leadingTrimFrames, frameCount) * frameScale
         result.trailingTrim   = Math.min(options.trailingTrimFrames, frameCount) * frameScale
         result.packets.reserve(packets.count)

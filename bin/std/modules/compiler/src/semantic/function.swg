@@ -374,6 +374,7 @@ func lowerFunction(program: *Program, index: u32)
     body.builder.marks.keepsViews     = info.kind == .Run or info.kind == .Compute
     body.builder.target.isKept        = info.attributes.flags & .NoInline != .Zero or not body.builder.target.shown.isEmpty()
     body.builder.target.isOpening     = body.builder.target.name == "Swag.__openContext" or body.builder.target.name == "Swag.__findContext"
+    body.builder.target.findsContext  = body.builder.target.name == "Swag.__contextOf"
     body.builder.target.isInlined     = info.attributes.flags & .Inline != .Zero
     if info.attributes.flags & .StrictFloat
     {

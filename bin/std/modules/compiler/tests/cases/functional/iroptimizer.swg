@@ -62,7 +62,7 @@ using Core
     b.store(.I64, kept, kept)
     b.ret(b.op(.Add, .I64, b.op(.Load, .I64, second), b.op(.ExtendS, .I64, field)))
     Swag.require(optimizer.slots.run(b.function()))
-    optimizer.deadCode.run(b.function())
+    optimizer.deadCode.run(ref module, b.function())
     optimizer.deadCode.compact(b.function())
     const Expected = """func slots(v0: I64, v1: I32)->I64
                         {
@@ -151,7 +151,7 @@ using Core
     optimizer.webs.definitions.build(b.function(), ref optimizer.graph)
     signatures.start(ref module)
     optimizer.numbers.run(ref module, b.function(), ref optimizer.graph, ref optimizer.webs.definitions, ref signatures)
-    optimizer.deadCode.run(b.function())
+    optimizer.deadCode.run(ref module, b.function())
     discard optimizer.cfg.run(b.function())
     optimizer.deadCode.compact(b.function())
     const Expected = """func numbers(v0: I64, v1: I64)->I64
@@ -193,7 +193,7 @@ using Core
     b.branch(b.op(.LtS, .I64, 0, 1), end, loop)
     b.begin(end)
     b.ret(0)
-    optimizer.deadCode.run(b.function())
+    optimizer.deadCode.run(ref module, b.function())
     optimizer.deadCode.compact(b.function())
     const Expected = """func dead(v0: I64, v1: I64)->I64
                         {
@@ -751,5 +751,125 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
     for value in [0_u64, 25, 49, 60, 99, 100, 1000]
     {
         Swag.require(runOnce(ref module, 3, [value]).value == runOnce(ref original, 3, [value]).value)
+    }
+}
+
+#test
+{
+    // The context of the thread is looked for once until another call, and not at all when nothing uses it.
+    var module:     IrModule
+    var signatures: Signatures
+    var optimizer:  Optimizer
+    var other = IrWriter.start(ref module, "other", .Void)
+    other.emit({op: .Return, type: .Void, dst: NoValue, a: NoValue})
+    var find = IrWriter.start(ref module, "find", .I64)
+    find.ret(find.integer(.I64, 0))
+    find.function().findsContext = true
+
+    var b     = IrWriter.start(ref module, "caller", .I64, [.I64])
+    let left  = b.addBlock()
+    let end   = b.addBlock()
+    let first = b.call(.Call, .I64, 1)
+    b.store(.I64, first, 0)
+    let second = b.call(.Call, .I64, 1)
+    b.branch(b.op(.Ne, .I64, first, second), end, left)
+    b.begin(left)
+    let third = b.call(.Call, .I64, 1)
+    discard b.call(.Call, .Void, 0)
+    let fourth = b.call(.Call, .I64, 1)
+    b.store(.I64, fourth, third)
+    b.jump(end)
+    b.begin(end)
+    discard b.call(.Call, .I64, 1)
+    let last = b.call(.Call, .I64, 1)
+    b.ret(last)
+    optimizer.graph.build(b.function())
+    optimizer.webs.definitions.build(b.function(), ref optimizer.graph)
+    signatures.start(ref module)
+    optimizer.numbers.run(ref module, b.function(), ref optimizer.graph, ref optimizer.webs.definitions, ref signatures)
+    optimizer.deadCode.run(ref module, b.function())
+    optimizer.deadCode.compact(b.function())
+    const Expected = """func caller(v0: I64)->I64
+                        {
+                            b0:
+                                v1 = Call.I64 find()
+                                Store.I64 [v1], v0
+                                Jump b1
+                            b1:
+                                Call other()
+                                v2 = Call.I64 find()
+                                Store.I64 [v2], v1
+                                Jump b2
+                            b2:
+                                v3 = Call.I64 find()
+                                Return.I64 v3
+                        }
+                        """
+    requireFunction(ref module, 2, Expected)
+}
+
+#test
+{
+    var module:    IrModule
+    var optimizer: Optimizer
+    var find = IrWriter.start(ref module, "find", .I64)
+    find.ret(find.integer(.I64, 0))
+    find.function().findsContext = true
+
+    var b = IrWriter.start(ref module, "caller", .I64, [.I64])
+    discard b.call(.Call, .I64, 0)
+    b.ret(0)
+    optimizer.deadCode.run(ref module, b.function())
+    Swag.require(b.function().code.count == 1)
+}
+
+#test
+{
+    // A function that asks to be copied stays one when it calls others and is long, except in a loop.
+    for isInLoop in [false, true]
+    {
+        var module: IrModule
+        var other = IrWriter.start(ref module, "other", .Void)
+        other.function().isKept = true
+        other.store(.I64, other.integer(.I64, 4096), other.integer(.I64, 1))
+        other.emit({op: .Return, type: .Void, dst: NoValue, a: NoValue})
+
+        var long = IrWriter.start(ref module, "long", .I64, [.I64])
+        long.function().isInlined = true
+        var value = 0_u32
+        for i in 30
+        {
+            value = long.op(.Mul, .I64, value, long.op(.Xor, .I64, value, long.integer(.I64, i + 3)))
+        }
+
+        discard long.call(.Call, .Void, 0)
+        long.ret(value)
+
+        // Two calls: the copy of the only one would replace the function.
+        var b    = IrWriter.start(ref module, "main", .I64, [.I64])
+        let x    = b.value(.I64)
+        let loop = b.addBlock()
+        let end  = b.addBlock()
+        b.copy(x, b.integer(.I64, 0))
+        if not isInLoop
+        {
+            b.copy(x, b.call(.Call, .I64, 1, [0]))
+            b.copy(x, b.call(.Call, .I64, 1, [x]))
+        }
+
+        b.jump(loop)
+        b.begin(loop)
+        if isInLoop
+        {
+            b.copy(x, b.call(.Call, .I64, 1, [x]))
+            b.copy(x, b.call(.Call, .I64, 1, [x]))
+        }
+
+        b.copy(0, b.op(.Sub, .I64, 0, b.integer(.I64, 1)))
+        b.branch(b.op(.LtS, .I64, b.integer(.I64, 0), 0), loop, end)
+        b.begin(end)
+        b.ret(x)
+        optimizeModule(ref module)
+        Swag.require((countOf(ref module, 2, .Mul) == 0) != isInLoop)
     }
 }

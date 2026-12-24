@@ -259,7 +259,7 @@ func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 
 // Prepares the evaluation of a constant inside the code of `outer`, whose names it sees.
 //
-// A variable has no value there: `usesVariable` tells afterwards whether one was needed.
+// A variable has no value there: `usedVariable` tells afterwards whether one was needed.
 func openConstant(outer: *Body)->Body
 {
     var body = Body.forConstants(outer.program, outer.unit, outer.parent)
@@ -515,9 +515,14 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return Operand.error()
     }
 
-    if not body.readsGlobals and (body.isPure and image.hasHosts or usesVariable(program, ref image))
+    if not body.readsGlobals
     {
-        return rejectNotConst(body, node)
+        let isHosted = body.isPure and image.hasHosts
+        let used     = isHosted ? 0_u32 : usedVariable(program, ref image)
+        if isHosted or used != 0
+        {
+            return rejectNotConst(body, node, used)
+        }
     }
 
     // A function that always fails is not run: its mistake is reported where it is.
@@ -673,6 +678,26 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         }
 
         return rejectResult(body, ref reader, node)
+    }
+
+    if used <= ShortSteps and readsDigits(program, ref image)
+    {
+        // An address is not a number that the program can keep: the result must be the same with the memory elsewhere.
+        var second: Interpreter
+        var other:  CompilerMemory
+        defer other.release()
+        other.canPrint = memory.canPrint
+        discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: false}, list, known)
+        bindHosts(program, ref image, ref second, ref other)
+        second.budget = ShortSteps
+        let again = second.call(0, [])
+        second.touch(moved, record.size)
+        var comparer = ResultComparer{program: program, first: ref interpreter, second: ref second, memory: ref memory, other: ref other}
+        if not again.isFinished() or not comparer.isSame(value.type, cast(u64, interpreter.dataAddress(moved)), cast(u64, second.dataAddress(moved)))
+        {
+            reader.refusal = .Address
+            return rejectResult(body, ref reader, node)
+        }
     }
 
     keepWrites(body, ref reader)
@@ -831,6 +856,17 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
 
     keepWrites(body, ref reader)
     return body.loadData(value.type, offset)
+}
+
+// Returns whether a function of an image can take an address for a number.
+private func readsDigits(program: *const Program, image: *const Image)->bool
+{
+    for i in cast(u32, image.sources.count) where image.functionAt(program, i).readsDigits
+    {
+        return true
+    }
+
+    return false
 }
 
 // Reports the result of an evaluation that cannot be a constant.
@@ -1279,10 +1315,10 @@ private func readsValue(function: *const IrFunction, value: IrValue)->bool
     return function.arguments.contains(value)
 }
 
-// Tells whether a constant depends on a variable of the program, which its functions read or change.
+// Returns a variable of the program that the functions of a constant read or change, or zero.
 //
 // Only `#run` can ask for the value that a variable has at first. A function marked `Swag.ConstExpr` can too.
-private func usesVariable(program: *Program, image: *Image)->bool
+private func usedVariable(program: *Program, image: *Image)->SymbolId
 {
     var waiting: Array!{u32}
     var isSeen:  Array!{bool}
@@ -1302,7 +1338,7 @@ private func usesVariable(program: *Program, image: *Image)->bool
                    not program.units[program.symbols[known.value].unit].isOwn and
                    readsValue(function, inst.dst)
                 {
-                    return true
+                    return known.value
                 }
             }
 
@@ -1319,7 +1355,7 @@ private func usesVariable(program: *Program, image: *Image)->bool
         }
     }
 
-    return false
+    return 0
 }
 
 // Gives null for the address of a function being written, which the description of its type has in the functions that an
@@ -1382,7 +1418,11 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     let info = deref program.function(index)
     if info.bodyState == .Running
     {
-        body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+        if not reportNeeds(program, info.symbol)
+        {
+            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(program.symbols[info.symbol].name)})
+        }
+
         return NoValue
     }
 

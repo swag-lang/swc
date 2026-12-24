@@ -214,9 +214,11 @@ in the `compiler.*` files.
   with 1 refused, 2 rejected and 2 wrong. The compiler that `swc` built and the one that `swcs` built give the same
   counts, and the first, second and third generations are identical files.
 - Evidence: two of the wrong sources are in no entry of this file: `native/runtime/allocator.swg:672`, and
-  `safety/value_borrow_allocator.swg`, which panics on a write of 32 bytes over 24 borrowed bytes. They were not
-  tried on Linux.
-- Next: run these two sources on Linux. Then let the suite count apart a source that its `#global if` leaves out.
+  `safety/value_borrow_allocator.swg`, which panics on a write of 32 bytes over 24 borrowed bytes.
+- Evidence: on Linux, `allocator.swg` passes, since the check of line 672 is for a program of Windows only: the call
+  stack that the allocator records there is empty. `value_borrow_allocator.swg` fails on both systems.
+- Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
+  let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
   systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010

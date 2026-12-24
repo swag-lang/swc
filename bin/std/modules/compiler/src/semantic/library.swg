@@ -236,7 +236,7 @@ func loadMissing(program: *Program, place: SymbolId, name: string)->bool
 
 // What `iteration.swg` declares.
 private const ReversedNames: [?] string = ["range", "rangeTo", "IterationRange", "reversed", "reverseSlice", "ReversedSlice", "ConstReversedSlice", "ReversedCount",
-                                           "ReversedRange", "ReversedCString"]
+                                           "ReversedRange", "ReversedCString", "Pairs", "pairs", "pairsView"]
 
 // Returns whether the runtime has functions of a name, as far as it can be told without reading it.
 func isSharedName(program: *Program, name: NameId)->bool

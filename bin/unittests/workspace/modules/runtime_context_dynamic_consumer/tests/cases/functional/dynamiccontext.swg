@@ -1,5 +1,23 @@
 using Core
 
+struct ContextProbe
+{
+    readContext: func()->*Swag.Context
+    context:     maybe *Swag.Context
+    isShared:    bool
+    isStable:    bool
+}
+
+// Reads the context of the running thread on both sides.
+func probeContext(probe: *ContextProbe)
+{
+    probe.context  = probe.readContext()
+    probe.isShared = probe.context == Swag.getContext()
+    probe.isStable = probe.context == probe.readContext()
+}
+
+func probeThread(thread: *const Threading.Thread) { probeContext(cast(*ContextProbe, unwrap thread.userParam)) }
+
 func verifyDynamicallyLoadedRuntimeContext()
 {
     const Prefix = "--dynamic-runtime-library="
@@ -18,8 +36,17 @@ func verifyDynamicallyLoadedRuntimeContext()
     // The library shares the context of a program of its own. In memory, where the first argument is a
     // source, the process is the compiler: the library has a runtime of its own.
     let isInMemory = Path.extension(Env.executablePath()) == ".swg"
-    Swag.assert((readContext() == Swag.getContext()) == not isInMemory)
-    Swag.assert(readContext() == readContext())
+    var probe      = ContextProbe{readContext: readContext}
+    probeContext(ref probe)
+    Swag.assert(probe.isStable and probe.isShared == not isInMemory)
+
+    // The same holds in a thread that the library sees for the first time.
+    let mainContext = probe.context
+    var thread: Threading.Thread
+    expect thread.init(ref probeThread, ref probe)
+    expect thread.start()
+    Swag.assert(expect thread.waitFor(Time.Duration.fromSeconds(10)))
+    Swag.assert(probe.isStable and probe.isShared == not isInMemory and probe.context != mainContext)
 
     let symbol = library.symbol("ctxDynamicCatchesCoreFailure")
     Swag.assert(symbol != null)

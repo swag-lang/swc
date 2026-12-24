@@ -142,7 +142,7 @@ so it still answers on a tree that no longer builds.
 | '--workspace PATH' | The '.output' directory of that workspace |
 | '--workspace-module NAME' | That module's artifacts |
 | '--module PATH' | The '.output' directory under that module root, and '--out-dir' and '--work-dir' when they are set |
-| '--cache' | The code that is kept for the next run of the scripts |
+| '--cache' | The code that is kept for the next run of the scripts, and what is kept of the builds |
 | '--cache-days N' | With '--cache', only the copies unused for at least N days |
 
 ```text

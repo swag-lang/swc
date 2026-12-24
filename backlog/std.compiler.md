@@ -514,8 +514,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
-- Evidence: `swc build` starts from nothing, even when no file changed. Only the scripts keep something: their code when
-  nothing changed, and the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
+- Evidence: `swc build` keeps the files of a module when none of its inputs changed, and otherwise starts from nothing. Only
+  the scripts keep the syntax of the modules. On Linux with four threads, on 2026-12-24, in seconds:
 
   | | `swagcapture` release | devmode | `swagscope` release | devmode |
   | --- | --- | --- | --- | --- |
@@ -536,9 +536,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   10 ms. Writing them takes 0.3 s. The semantic pass uses 0.8 GB at its peak for `swagcapture`, 1.5 GB for `swagscope`.
 - Evidence: the sources of the imports come before those of the module, so an edit of the module moves no position of theirs.
 - Next, in this order, each step being useful alone:
-  1. When no input changed, keep the file. The list of the inputs is the one of the scripts.
   2. Keep the results of the long evaluations, under a key made of their code and of the data that it reads. One that
-     asks the clock, a file or the environment is not kept.
+     asks the clock, a file or the environment is not kept: `NativeRun.askedSystem` knows all of them but the clock.
   3. Keep the memory of the semantic pass once the imported modules are checked, in a file mapped at a fixed address, private
      to the process. The key holds the compiler, the options and the imports. When the address is not free, build from nothing.
      The functions that the last build needed are written first, and the order in the final file must not depend on it.

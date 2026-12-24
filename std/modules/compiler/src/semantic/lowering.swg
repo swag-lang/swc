@@ -151,6 +151,10 @@ struct LoweredProgram
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
 
+    // What ran at compile time asked the system for what can change between two builds, such as a file or the environment.
+    // Neither the memory, the threads nor the clock count.
+    public asksSystem: bool
+
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
 }
@@ -623,10 +627,11 @@ internal impl Lowering
             Semantic.describeLinks(ref .program, ref result)
         }
 
-        result.included = #move .program.included
-        result.linked   = #move .program.linked
-        result.printed  = #move .program.printed
-        result.module   = #move .program.module
+        result.included   = #move .program.included
+        result.asksSystem = .program.asksSystem
+        result.linked     = #move .program.linked
+        result.printed    = #move .program.printed
+        result.module     = #move .program.module
         return result
     }
 
@@ -662,12 +667,13 @@ internal impl Lowering
             program.module.functions[info.target].isKept = true
         }
 
-        split.slotData  = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
-        split.calls     = program.addData(count, 1, isVariable: true)
-        result.module   = program.module
-        result.included = program.included
-        result.linked   = program.linked
-        result.printed  = #move program.printed
+        split.slotData    = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
+        split.calls       = program.addData(count, 1, isVariable: true)
+        result.module     = program.module
+        result.included   = program.included
+        result.asksSystem = program.asksSystem
+        result.linked     = program.linked
+        result.printed    = #move program.printed
         return result
     }
 

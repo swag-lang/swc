@@ -31,12 +31,12 @@ struct ModuleSetup
     outputs:   String     // Absolute path of the directory of the written files that the command line gives, or nothing
     work:      String     // Same for the work directory
 
-    isIgnored:    bool            // The commands on the workspace leave the module out
-    isExternal:   bool            // Only read because another module needs it
-    isInterface:  bool            // The directory holds the interface of the module, which its library goes with
-    kept:         Array!{String}  // Absolute paths of the only sources to take from it, or nothing for all of them
-    isScript:     bool            // `directory` is the path of a script, which has its own imports
-    dependencies: Array!{u32}     // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
+    isIgnored:    bool               // The commands on the workspace leave the module out
+    isExternal:   bool               // Only read because another module needs it
+    isInterface:  bool               // The directory holds the interface of the module, which its library goes with
+    kept:         Array!{String}     // Absolute paths of the only sources to take from it, or nothing for all of them
+    isScript:     bool               // `directory` is the path of a script, which has its own imports
+    dependencies: Array!{u32}        // Modules of its imports in the [[Compiler.Driver.ModuleSet]]
 }
 
 impl ModuleSetup
@@ -302,6 +302,19 @@ impl ModuleSetup
         .isIgnored = .config.ignoreInWorkspace
     }
 
+    // Writes the configuration, without its addresses.
+    mtd const writeConfig(writer: *CacheWriter)
+    {
+        var plain = .config
+        for offset in Semantic.textsOf(#typeof(Swag.Build.Config))
+        {
+            writer.text(textAt(ref .config, offset))
+            deref cast(*(maybe string), cast(u64, ref plain) + offset) = null
+        }
+
+        writer.value(plain)
+    }
+
     // Returns the directory that the locations of the imports start from.
     mtd const place()->string => .isScript ? Path.directoryName(.directory) orelse "" : .directory.toString()
 
@@ -381,9 +394,9 @@ private func kindOf(artifact: Artifact)->Swag.Build.BackendKind
     switch artifact
     {
     case .Executable, .Test, .Default: return .Executable
-    case .SharedLibrary: return .SharedLibrary
-    case .StaticLibrary, .Object: return .StaticLibrary
-    case .Export:        return .Export
+    case .SharedLibrary:               return .SharedLibrary
+    case .StaticLibrary, .Object:      return .StaticLibrary
+    case .Export:                      return .Export
     }
 }
 

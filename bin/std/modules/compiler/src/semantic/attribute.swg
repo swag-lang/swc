@@ -84,6 +84,7 @@ struct ForeignOrigin
 {
     library:    NameId         // Shared library that holds it, or zero
     symbol:     NameId         // Name in the library, or zero for the name of the function
+    archive:    NameId         // Archive that holds it for a file, or zero
     convention: Convention     // How it is called
 }
 
@@ -503,6 +504,17 @@ private func readConvention(program: *Program, unit: u32, node: NodeId)->Convent
     }
 }
 
+// Returns whether a name to link is that of an archive or of an object.
+func isLinkedFile(name: string)->bool
+{
+    for extension in [".a", ".o", ".lib", ".obj"] where Utf8.endsWith(cast([..] const u8, name), extension, .Latin1NoCase)
+    {
+        return true
+    }
+
+    return false
+}
+
 // Reads the arguments of `Swag.Foreign`, and returns whether this compiler understands them.
 private func readForeign(program: *Program, unit: u32, list: [..] const u32, result: *Attributes)->bool
 {
@@ -543,8 +555,8 @@ private func readForeign(program: *Program, unit: u32, list: [..] const u32, res
         case "module":   origin.library = text.count ? program.names.intern(text) : 0
         case "function": origin.symbol = text.count ? program.names.intern(text) : 0
 
-        // Nothing here gives a program to a linker, which alone uses the name of an import library.
-        case "link": break
+        // The name of an import library means nothing: the program finds its libraries by itself.
+        case "link": origin.archive = isLinkedFile(text) ? program.names.intern(text) : 0
         default:     return false
         }
     }

@@ -203,6 +203,17 @@ it, so discuss the contract before the code.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
+- A static library is an archive that holds one object. An `export` module makes no file: programs read its sources.
+- No other linker is needed for the code of other languages. When `Swag.Foreign` gives an archive or an object as its
+  `link`, `elf.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
+  several objects give, weak and common symbols, constructors, destructors and the tables of the exceptions. The result
+  is `Native.Linked`, a list of parts that the writer of the file places after the ones of the program.
+- The paths of the archives start at the directory of the compiler. What an archive misses comes from the shared
+  libraries that `#foreignlib` names, then from those of C and C++, when this machine has them. A simple name given as
+  a `link`, such as `c`, is ignored: the `module` of `Swag.Foreign` already names the library.
+- The constructors run before any code of the program, and `exit` of the C library runs the destructors. The JIT and the
+  interpreter cannot hold an archive, so `run` and `test` make a file for such a program.
+- Variables of threads and functions chosen at the start (`IFUNC`) in an archive are refused, with the name of the object.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
@@ -226,10 +237,11 @@ it, so discuss the contract before the code.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
   becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
-- `--debug` shows the variables too, in any configuration. `shownvariable.swg` copies each local variable to a slot
-  marked `isShown` when it starts and after each store, and the optimizer keeps these copies. The program computes as
-  without them, and a debugger that changes one of these copies does not change the program. A name already in memory needs
-  no copy. A function with shown variables is only inlined when `Swag.Inline` asks for it.
+- Only `--debug` writes debug information, in any configuration: the lines and the variables.
+  `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
+  the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these
+  copies does not change the program. A name already in memory needs no copy. A function with shown variables is only
+  inlined when `Swag.Inline` asks for it.
 - `IrModule.shown` holds the types, the globals and the variables. `shownscopes.swg` finds the code where each
   name exists from the line rows, and the emitter gives the places in the frame. `debug.variables.swg` writes them as DWARF 4,
   and `codeview.swg` as the records that a `.pdb` and a COFF object share. An object leaves the addresses to the linker.

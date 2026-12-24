@@ -50,6 +50,8 @@ enum Artifact: u8
     Executable        // A program that runs `#main`
     SharedLibrary     // A library that programs load
     Object            // A relocatable object, for a linker
+    StaticLibrary     // An archive with such an object
+    Export            // Nothing: programs only use the sources of the module
     Test              // A program that runs the `#test` functions
     Default           // What the module asks for, or a program that runs `#main`
 }
@@ -57,7 +59,7 @@ enum Artifact: u8
 // Names a set of choices about the generated code.
 enum BuildConfiguration: u8
 {
-    DevMode         // Checks, a quick optimization and debug information
+    DevMode         // Checks, and a quick optimization
     ReleaseSafe     // Checks and every optimization
     Release         // Every optimization, without checks
 }
@@ -257,7 +259,7 @@ private const Specs: [?] OptionSpec = [
     {"--warn-as-error",         "-we",  .WarnAsError,     "",                                         "!clean, new, fix, info, format",            "Report these warnings as errors; separate the names with '|', use 'all' for every warning, or repeat the option"},
     {"--warn-as-warning",       "-ww",  .WarnAsWarning,   "",                                         "!clean, new, fix, info, format",            "Report these warnings as warnings, even when another option names 'all'"},
     {"--warn-disable",          "-wo",  .WarnDisable,     "",                                         "!clean, new, fix, info, format",            "Do not report these warnings"},
-    {"--artifact-kind",         "-ak",  .ArtifactKind,    "executable, shared-library, object, test", "sema, doc, test, build, run",               "Set the kind of file to write; the tests of an executable also run as a file"},
+    {"--artifact-kind",         "-ak",  .ArtifactKind,    "executable, shared-library, static-library, object, export, test", "sema, doc, test, build, run",               "Set the kind of file to write; the tests of an executable also run as a file"},
     {"--artifact-name",         "-n",   .ArtifactName,    "",                                         "sema, doc, test, build, run",               "Set the name of the file, without its extension"},
     {"--module-namespace",      "",     .ModuleNamespace, "",                                         "sema, doc, test, build, run, suite",        "Set the name of the module of the sources, which holds their declarations"},
     {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",           "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code"},
@@ -897,7 +899,7 @@ private impl ArgumentReader
                 return .refuseChoice(argument, value, values, suggestionOf(value, choices.toSlice()))
             }
 
-            const Artifacts:      [4] Artifact = [.Executable, .SharedLibrary, .Object, .Test]
+            const Artifacts:      [6] Artifact = [.Executable, .SharedLibrary, .StaticLibrary, .Object, .Export, .Test]
             const Configurations: [3] BuildConfiguration = [.DevMode, .ReleaseSafe, .Release]
             const Engines:        [3] Engine   = [.Jit, .Interpreter, .Native]
             switch spec.kind

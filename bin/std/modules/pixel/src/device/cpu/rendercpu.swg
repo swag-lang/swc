@@ -25,6 +25,7 @@ struct RenderCpu
         generation: TextureGeneration
         textures:   Array!{CpuTexture}
 
+        hdrDisplay:  HdrDisplay
         surface:     Image
         scanScratch: ScanScratch
         areaScratch: AreaScratch
@@ -8843,6 +8844,42 @@ impl RenderCpu
                         view.chromaR + cast(u64, y) * view.chromaStride,
                         cast(u64, target.chromaWidth))
         }
+    }
+
+    // Converts a high dynamic range picture into a renderer-owned sRGB texture.
+    internal mtd addImageImpl(view: *const HdrPlanarView)->Texture
+    {
+        var image: Image
+        if not view.isValidLayout() or not .convertHdr(view, ref image)
+        {
+            return {}
+        }
+
+        return .addImageImpl(ref image)
+    }
+
+    // Replaces the picture of a texture created from a high dynamic range view.
+    internal mtd updateHdrImpl(texture: Texture, view: *const HdrPlanarView)->bool
+    {
+        if not view.isValidLayout() or
+           not texture.isValid() or
+           view.width != texture.width or
+           view.height != texture.height or
+           texture.pixelFormat != (view.alpha ? PixelFormat.RGBA8 : PixelFormat.RGB8)
+        {
+            return false
+        }
+
+        let storage = .findTexture(texture.handle)
+        Swag.assert(storage != null, "texture is not owned by this renderer")
+        return not storage.borrowed and .convertHdr(view, ref storage.image)
+    }
+
+    private mtd convertHdr(view: *const HdrPlanarView, image: *Image)->bool
+    {
+        var failure: Swag.Error
+        catch .hdrDisplay.convertToImage(view, image) into failure
+        return failure.isEmpty()
     }
 
     // Copies an image into a renderer-owned CPU texture.

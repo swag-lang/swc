@@ -382,6 +382,20 @@ impl IRenderer for RenderThread
         return result
     }
 
+    mtd impl addImage(view: *const HdrPlanarView)->Texture
+    {
+        var result: #returntype
+        .execute(func|me, view, ref result|() { result = me.backend.addImage(view) })
+        return result
+    }
+
+    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool
+    {
+        var result: bool
+        .execute(func|me, ref texture, view, ref result|() { result = me.backend.updateTexture(texture, view) })
+        return result
+    }
+
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool
     {
         var result: bool

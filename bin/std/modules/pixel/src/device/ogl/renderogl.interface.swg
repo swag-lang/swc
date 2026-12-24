@@ -206,8 +206,10 @@ impl IRenderer for RenderOgl
     mtd impl releaseExternalImage(texture: Texture) fail => try .releaseExternalImageImpl(texture)
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
+    mtd impl addImage(view: *const HdrPlanarView)->Texture => .addImageImpl(view)
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .updateHdrImpl(texture, view)
 
     mtd impl updateTexture(texture: Texture, pixels: *const u8)->bool => .updateTextureImpl(texture, pixels)
 

@@ -249,6 +249,45 @@ func requireClose(value, expected: u8) { Swag.require(Math.abs(cast(s32, value) 
 
 #test
 {
+    // The view of a deep frame gives a renderer the colors of the planes, and its picture by time is the one by rank.
+    var planes:   PlanarFrame
+    var frame:    DeepFrame
+    var nearby:   DeepFrame
+    var display:  HdrDisplay
+    var image:    Image
+    var expected: Image
+    for name in ["ffmpeg-hevc-pq.mp4", "ffmpeg-h264-pq.mp4", "ffmpeg-av1-pq.mp4", "ffmpeg-vp9-hlg.mp4"]
+    {
+        var reader = openFixture(name)
+        expect reader.decodeFrameDeepInto(ref frame, 2)
+        expect reader.decodeFramePlanesInto(ref planes, 2)
+        let view = expect frame.hdrView()
+        expect display.convertToImage(ref view, ref image)
+        planes.view().convertToRgb(ref expected)
+        Swag.require(image.pixels == expected.pixels)
+
+        let position = expect reader.decodeFrameDeepNear(ref nearby, reader.frameTimestamp(2))
+        Swag.require(position.index == 2 and not position.isProvisional)
+        Swag.require(nearby.luma == frame.luma and
+                     nearby.chromaB == frame.chromaB and
+                     nearby.color.transfer == frame.color.transfer)
+    }
+
+    var standard = openFixture("ffmpeg-prores-4444.mov")
+    expect standard.decodeFrameDeepInto(ref frame, 0)
+    requireError(try frame.hdrView())
+
+    // Those samples described as PQ keep their opacity.
+    frame.color.transfer  = 16
+    frame.color.primaries = 9
+    let view = expect frame.hdrView()
+    Swag.require(view.isValidLayout() and view.alpha != null and view.alphaBitDepth == 16)
+    frame.color.primaries = 3
+    requireError(try frame.hdrView())
+}
+
+#test
+{
     // The same coded picture looks alike as a still and as a frame of a video, and has the same light.
     Heif.registerImageDecoder()
     Avif.registerImageDecoder()

@@ -1,0 +1,100 @@
+#global private
+
+using Core, Core.Errors
+
+// Each color is the definition of the curves, encoded for sRGB: the full range of every component, over
+// samples that need no matrix.
+#test
+{
+    const Side = 33_s32
+    let primaries = expect ColorPrimaries.fromCicp(9)
+    var display: HdrDisplay
+    var image:   Image
+    for transfer in [HdrTransfer.Pq, .Hlg]
+    {
+        let color = expect HdrColor.create(transfer, primaries)
+        var planes: Array!{u16}
+        let size  = cast(u64, Side * Side * Side)
+        planes.resize(size * 3)
+        for at in size
+        {
+            const Step = 1023_u64 / cast(u64, Side - 1)
+            planes[at]            = cast(u16, at / cast(u64, Side * Side) * Step)
+            planes[size + at]     = cast(u16, at / cast(u64, Side) % cast(u64, Side) * Step)
+            planes[size * 2 + at] = cast(u16, at % cast(u64, Side) * Step)
+        }
+
+        let view = HdrPlanarView{
+            luma: planes.storage(),
+            chromaB: planes.storage() + size,
+            chromaR: planes.storage() + size * 2,
+            lumaStride: cast(u64, Side),
+            chromaStride: cast(u64, Side),
+            width: Side,
+            height: Side * Side,
+            chromaShift: 0,
+            matrix: .Identity,
+            studioRange: false,
+            transfer: transfer,
+            primaries: primaries}
+        expect display.convertToImage(ref view, ref image)
+        Swag.require(image.pixelFormat == .RGB8)
+        for at in size
+        {
+            let light = color.toLinear(Math.Vector3{cast(f32, planes[size * 2 + at]), cast(f32, planes[at]), cast(f32, planes[size + at])} * (1_f32 / 1023))
+            let shown = image.pixelColor(cast(s32, at) % Side, cast(s32, at) / Side)
+            for pair in [[shown.r, linearToSrgbByte(light.x)], [shown.g, linearToSrgbByte(light.y)], [shown.b, linearToSrgbByte(light.z)]]
+            {
+                Swag.require(Math.abs(cast(s32, pair[0]) - cast(s32, pair[1])) <= 1)
+            }
+        }
+    }
+}
+
+#test
+{
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
+    renderer.init()
+    assertHdrPlanarConversion(renderer)
+}
+
+// Layouts whose samples would lie outside their rows are refused, and primaries on one line have no colors.
+#test
+{
+    var samples: [12] u16
+    let view = HdrPlanarView{
+        luma: ref samples[0],
+        chromaB: ref samples[0],
+        chromaR: ref samples[0],
+        lumaStride: 3,
+        chromaStride: 2,
+        width: 3,
+        height: 3,
+        transfer: .Pq,
+        primaries: expect ColorPrimaries.fromCicp(9)}
+    Swag.require(view.isValidLayout() and view.chromaWidth() == 2 and view.chromaHeight() == 2)
+
+    func requireInvalid(source: HdrPlanarView, change: func(*HdrPlanarView))
+    {
+        var other = source
+        change(ref other)
+        Swag.require(not other.isValidLayout())
+    }
+
+    requireInvalid(view, func(v) { v.lumaStride = 2; })
+    requireInvalid(view, func(v) { v.chromaStride = 1; })
+    requireInvalid(view, func(v) { v.bitDepth = 7; })
+    requireInvalid(view, func(v) { v.chromaBitDepth = 17; })
+    requireInvalid(view, func(v) { v.chromaShift = 2; })
+    requireInvalid(view, func(v) { v.matrix = .Identity; })
+    requireInvalid(view, func(v) { v.width = 0; })
+    requireInvalid(view, func(v) { v.alpha = v.luma; v.alphaStride = 2; })
+    requireInvalid(view, func(v) { v.alpha = v.luma; v.alphaStride = 3; v.alphaBitDepth = 4; })
+
+    var flat = view
+    flat.primaries = {[0.1, 0.2, 0.3, 0.3127], [0.1, 0.2, 0.3, 0.3290]}
+    var display: HdrDisplay
+    var image:   Image
+    requireError(try display.convertToImage(ref flat, ref image))
+}

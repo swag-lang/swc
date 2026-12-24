@@ -452,6 +452,7 @@ impl SourceProgram
             showsVariables: .options.hasDebugInfo,
             configuration: configurationName(.options.configuration),
             describesLinks: .options.exportDirectory.length != 0 or .hasLibraries(),
+            isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
             system: .options.os,

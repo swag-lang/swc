@@ -174,20 +174,30 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
 
-### std.compiler.026 — Share the state of a library that a program loads itself
+### std.compiler.026 — Name what a program finds in a library that it loads itself
 
-- Evidence: a library loaded at run time holds its own runtime, so `Swag.getContext()` is not the one of the program
-  that loads it. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that both share
-  it, and looks for the symbols by the names that `swc-cpp` made, such as `__swc_api_<module>__ctx_dynamic_read_context`.
-  With the names of swc and without the comparison of the contexts, it passes on Linux in release and devmode.
-- Evidence: each image has its own default allocator, and a library that closes can leave the context pointing into it.
+- Evidence: a library that a program loads itself now has the context and the allocator of that program, on Linux and on
+  Windows. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` still fails, only because it
+  looks for names that `swc-cpp` made: `__swc_api_<module name in hexadecimal>__ctx_dynamic_read_context`. swc exports
+  the same function as `ctxDynamicReadContext`. With these names in a copy of the consumer, and nothing else changed, it
+  passes as a file on Linux in release and devmode, which is how `tools/tool.py` runs it.
+- Evidence: on Windows the consumer also looks for `__swc_rt_stage`, which `Core.NativeLibrary` calls when a library has
+  it. Without that part, the copy passes under Wine in release.
+- Open decision, for the owner. Either the consumer uses the names of swc, which are those of the sources; this is the
+  smallest change, and `swc-cpp` then fails it. Or the sources state the name of an export, with an attribute, and the
+  consumer uses it; the names then no longer depend on the compiler. Or swc also exports each function by the name of
+  `swc-cpp`, which doubles the exports and keeps names that nobody can read.
+- Open decision: remove the call of `__swc_rt_stage` from `Core.NativeLibrary` and from the Windows part of the consumer
+  with `swc-cpp`, or export this function from the libraries of swc.
+- Evidence: a program that the compiler runs in memory lends nothing, so a library that it loads has a runtime of its own,
+  and the copy fails with `--test-jit`.
+  A program that only takes the address of `dlopen` lends nothing either.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
   `const Valid = #run Path.isValidPathName("a")`. The message says so.
-- Next: give the loader of a library a way to call its `name#start` with the tables of the program, or state that such
-  a library has a runtime of its own and change the consumer.
-- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`, or the reference states the other rule.
+- Next: decide the names, then change the consumer or the exports.
+- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`.
 - Related: std.compiler.009
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver

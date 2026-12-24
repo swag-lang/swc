@@ -6,6 +6,85 @@ using Core
 // Names the functions of [[LinkText]] that only a program with shared libraries, or such a library, has.
 const LinkNames = ["__linkVariables", "__viewElsewhere", "__textsElsewhere"]
 
+// Finds the context of a thread that has none yet, in every file but a library that a program can load itself.
+const OwnContextText = """
+namespace Swag
+{
+    #[Swag.NoInline]
+    func __findContext()->*Context
+    {
+        let known = Swag.atomicLoad(ref __contextSlot)
+        let slot  = known != 0 ? known : __openContextSlot()
+        return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
+    }
+}
+"""
+
+// The same for a library that a program can load itself: it takes the contexts of the program that loads it, when this
+// program lent them. The allocator comes with the context, so nothing that the program keeps goes away with the library.
+//
+// Another program, such as one written in C, lends nothing: the library then has a runtime of its own.
+const LentContextText = """
+namespace Swag
+{
+    var __lender: maybe func()->*Context
+
+    #[Swag.NoInline]
+    func __findContext()->*Context
+    {
+        if let find = __lender { return find() }
+        let known = Swag.atomicLoad(ref __contextSlot)
+        let slot  = known != 0 ? known : __openContextSlot()
+        return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
+    }
+
+    func __startLoaded()
+    {
+        let place = __hostProcessStorage(__LentContextKey, 8)
+        let known = place == null ? 0_u64 : Swag.atomicLoad(cast(*u64, place))
+        if place { __closeStorage(place, 8) }
+        if known == 0
+        {
+            __startProgram()
+            return
+        }
+
+        __lender = cast(func()->*Context, cast(*const void, known))
+        __hook   = ref __callHook
+        let context = __findContext()
+        __contextOffset = __hostTlsThreadOffset(context.runtimeTlsIdPlusOne - 1)
+        Swag.atomicStore(ref __contextSlot, context.runtimeTlsIdPlusOne)
+        __checkCpuBaseline(context.runtimeFlags)
+        discard __hostSetupProcessArguments()
+    }
+
+    // The code goes away: its threads end first, and no thread may call it when it ends itself.
+    func __stopLoaded()
+    {
+        if __lender == null
+        {
+            if __isLent != 0
+            {
+                // The next library must not find this one.
+                if let place = __hostProcessStorage(__LentContextKey, 8)
+                {
+                    discard Swag.atomicCompareExchange(cast(*u64, place), cast(u64, ref __findContext), 0)
+                    __closeStorage(place, 8)
+                }
+            }
+
+            __stopProgram()
+            return
+        }
+
+        __shutdownScheduler()
+        releaseAllocatorThreadCache()
+        if defaultAllocator().installed() { defaultAllocator().release() }
+        __closeAllocatorKeys()
+    }
+}
+"""
+
 // What `swc-cpp` writes itself where a program asks for the context of its thread or for what the compiler knows,
 // over the functions of the runtime.
 //
@@ -15,6 +94,7 @@ namespace Swag
 {
     var __contextSlot:   u64     // Key of the system that holds the context of each thread plus one
     var __contextOffset: u64
+    const __LentContextKey = 8_u32
 
     #[Swag.NoInline]
     func __openContextSlot()->u64
@@ -45,12 +125,19 @@ namespace Swag
         return __findContext()
     }
 
+    // Lends the context to the libraries that this program loads itself: they find this function in the memory that all
+    // the copies of the runtime share. The program calls it before it loads one, so one that never does pays nothing.
+    var __isLent: u32
+
     #[Swag.NoInline]
-    func __findContext()->*Context
+    func __lendContext()
     {
-        let known = Swag.atomicLoad(ref __contextSlot)
-        let slot  = known != 0 ? known : __openContextSlot()
-        return cast(*Context, unwrap __tlsGetPtr(slot - 1, ref __contextOffset))
+        if __isInterpreted != 0 or __isCompiler != 0 or Swag.atomicExchange(ref __isLent, 1) != 0 { return; }
+        if let place = __hostProcessStorage(__LentContextKey, 8)
+        {
+            discard Swag.atomicCompareExchange(cast(*u64, place), 0, cast(u64, ref __findContext))
+            __closeStorage(place, 8)
+        }
     }
 
     // What a program shares with the others of its process, which `runtime/links.swg` writes.

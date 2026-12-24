@@ -581,13 +581,14 @@ func loadContext(program: *Program)->bool
     library.contextUnit = cast(u32, program.units.count)
     addRuntime(program)
     discard addLibrary(program, "context.link", LinkText, RootSymbol)
+    discard addLibrary(program, "context.find", program.isLoaded ? LentContextText : OwnContextText, RootSymbol)
     discard addLibrary(program, "context.borrow", BorrowText, RootSymbol)
     discard addLibrary(program, "context.text", ContextText, RootSymbol)
     discard addLibrary(program, "context.trap", TrapText, RootSymbol)
     finishLibrary(program, first)
     noteInterpreted(program)
-    let start = program.isFile ? "__startProgram" : "__startHosted"
-    let stop  = program.isFile ? "__stopProgram" : "__stopHosted"
+    let start = startName(program)
+    let stop  = stopName(program)
     let ready = program.hasTests and not program.isFile ? "__readyForTest" : start
     let isShared = program.describesLinks
     for name in [start, stop, ready, "__trapped", isShared ? LinkNames[0] : start, isShared ? LinkNames[1] : start, isShared ? LinkNames[2] : start]
@@ -599,6 +600,10 @@ func loadContext(program: *Program)->bool
 
     return true
 }
+
+// Names the functions that start and end the runtime.
+func startName(program: *const Program)->string => program.isLoaded ? "__startLoaded" : program.isFile ? "__startProgram" : "__startHosted"
+func stopName(program: *const Program)->string  => program.isLoaded ? "__stopLoaded" : program.isFile ? "__stopProgram" : "__stopHosted"
 
 // Returns the code of a function of [[ContextText]].
 func runtimeEntry(program: *Program, name: string)->u32

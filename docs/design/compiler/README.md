@@ -246,6 +246,15 @@ it, so discuss the contract before the code.
   no slot and no table.
 - The program calls `name#start` of each library when its runtime is ready, in the order of the imports, then its own
   `#init`. It calls `name#stop` in the other order at the end.
+- A shared library without an interface is one that a program loads itself, with `dlopen` or `LoadLibrary`. It starts
+  while the system loads it, before the program can give it anything, so there is no `name#start` to call. The program
+  lends the function that finds the context of a thread instead: it calls `Swag.__lendContext` before each call that
+  loads a library, which writes the address in the memory that every copy of the runtime in the process can find. The
+  start of the library takes it. Both then have the same context in each thread, and the allocator of the program, so a
+  block can cross and nothing points into a library that is gone. The library keeps its own globals and its own
+  scheduler, since its threads must end before its code goes away. A program without such a call has none of this. A
+  program in C lends nothing, and the library then has a runtime of its own; so has one that a program loads while
+  the compiler runs it in memory. Both files must come from a compiler with the same `Swag.Context`.
 - A dynamic cast compares addresses of descriptions, which are different in each library. When none is known, a program
   that uses libraries asks the runtime, which compares what the descriptions say. The same is done for the texts of an
   error that comes from another library.

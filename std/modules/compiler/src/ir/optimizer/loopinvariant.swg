@@ -13,7 +13,7 @@ struct LoopInvariantMover
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         writers:     Array!{Merge}     // Blocks that define each variable, as linked lists
         firstWriter: Array!{u32}
         home:        Array!{u32}      // Innermost loop around the definition of each value
@@ -85,7 +85,7 @@ private impl LoopInvariantMover
 {
     mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         reset(ref .firstWriter, function.values.count, NoValue)
         reset(ref .home, function.values.count, NoValue)
         reset(ref .isChanging, graph.loops.count, false)
@@ -132,7 +132,7 @@ private impl LoopInvariantMover
     // Tells whether `value` holds the same thing during all the turns of `loop`.
     mtd isInvariant(graph: *const FlowGraph, value, loop: u32)->bool
     {
-        if not .definitions.isVariable[value]
+        if not .definitions!.isVariable[value]
         {
             return not isInside(graph, .home[value], loop)
         }
@@ -157,7 +157,7 @@ private impl LoopInvariantMover
     mtd outermostLoop(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32, certain: bool)->u32
     {
         let traits = traitsOf(inst.op)
-        if not (traits & .Writes) or traits & .Effect or .definitions.isVariable[inst.dst]
+        if not (traits & .Writes) or traits & .Effect or .definitions!.isVariable[inst.dst]
         {
             return NoValue
         }
@@ -229,7 +229,7 @@ private impl LoopInvariantMover
             return
         }
 
-        if not isInteger(inst.type) or .definitions.isVariable[inst.dst]
+        if not isInteger(inst.type) or .definitions!.isVariable[inst.dst]
         {
             return
         }
@@ -243,7 +243,7 @@ private impl LoopInvariantMover
 
         let kept  = isFirst ? inst.a : inst.b
         let inner = isFirst ? inst.b : inst.a
-        if .definitions.isVariable[inner] or .home[inner] != loop or .definitions.at[inner] == NoValue
+        if .definitions!.isVariable[inner] or .home[inner] != loop or .definitions.at[inner] == NoValue
         {
             return
         }
@@ -296,7 +296,7 @@ private impl LoopInvariantMover
             return false
         }
 
-        let at = .definitions.at[inst.b]
+        let at = .definitions!.at[inst.b]
         if .definitions.writes[inst.b] == 1 and at != NoValue and function.code[at].op == .Const
         {
             return true
@@ -324,7 +324,7 @@ private impl LoopInvariantMover
 
     mtd hasSafeDivisor(function: *IrFunction, inst: *const IrInst)->bool
     {
-        let at = .definitions.at[inst.b]
+        let at = .definitions!.at[inst.b]
         return .definitions.writes[inst.b] == 1 and
                at != NoValue and
                not trapsWithDivisor(inst, ref function.code[at])
@@ -333,7 +333,7 @@ private impl LoopInvariantMover
     // Tells whether a load reads inside of a stack variable, at an offset known now.
     mtd isValidAddress(function: *IrFunction, inst: *const IrInst)->bool
     {
-        let at = .definitions.at[inst.a]
+        let at = .definitions!.at[inst.a]
         if inst.op != .Load or
            .definitions.writes[inst.a] != 1 or
            at == NoValue or

@@ -15,7 +15,7 @@ struct LoadForwarder
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         lastWrite:   Array!{u32}     // Last instruction of the block that writes each value, or `NoValue`
         writeCount:  Array!{u32}     // Number of the ones that do
         steps:       Array!{Step}
@@ -94,7 +94,7 @@ impl LoadForwarder
         {
             if not isReady
             {
-                graph.describeValues(function, ref .definitions)
+                .definitions = graph.describeValues(function)
                 bounds.prepare(function, graph)
                 reset(ref .lastWrite, function.values.count, NoValue)
                 reset(ref .writeCount, function.values.count, 0)
@@ -189,7 +189,7 @@ private impl LoadForwarder
 
     mtd constantOf(function: *IrFunction, value: u32, bits: *u64)->bool
     {
-        let at = .definitions.at[value]
+        let at = .definitions!.at[value]
         if .definitions.isVariable[value] or at == NoValue or function.code[at].op != .Const
         {
             return false
@@ -283,7 +283,7 @@ private impl LoadForwarder
         if source == NoValue
         {
             // The address of a variable can come from outside of the loop.
-            let from = .definitions.at[value]
+            let from = .definitions!.at[value]
             if not .definitions.isVariable[value] and from != NoValue
             {
                 let inst = ref function.code[from]

@@ -158,9 +158,9 @@ impl FlowGraph
 
     // Gives the definitions of the values of `function`, for which the graph is built.
     //
-    // They are found once for all the passes that leave the code as it is. After any other change of
-    // `function`, [[Compiler.FlowGraph.forgetValues]] must be called.
-    mtd describeValues(function: *IrFunction, result: *Definitions)
+    // They are found once for all the passes that leave the code as it is, and stay until the next call that finds
+    // other ones. After any other change of `function`, [[Compiler.FlowGraph.forgetValues]] must be called.
+    mtd describeValues(function: *IrFunction)->*Definitions
     {
         if not .hasDefinitions or .definitions.isVariable.count != function.values.count
         {
@@ -171,12 +171,13 @@ impl FlowGraph
         {
             #static if #safety(Swag.SafetyWhat.Assert)
             {
-                result.build(function, me)
-                Swag.assert(result.isSame(ref .definitions), "a pass changed the code without a call to forgetValues")
+                var expected: Definitions
+                expected.build(function, me)
+                Swag.assert(expected.isSame(ref .definitions), "a pass changed the code without a call to forgetValues")
             }
         }
 
-        result.copy(ref .definitions)
+        return ref .definitions
     }
 
     // States that the code of the function has changed.

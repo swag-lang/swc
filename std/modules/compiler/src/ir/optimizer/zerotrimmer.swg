@@ -10,7 +10,7 @@ struct ZeroTrimmer
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         places:      Array!{SlotPlace}
         isExposed:   Array!{bool}     // The address of the slot goes elsewhere: anything can access it
         trims:       Array!{ZeroTrim}
@@ -42,7 +42,7 @@ impl ZeroTrimmer
     // Rewrites `function`, and tells whether it changed. `graph` must be built.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         .findPlaces(function)
         .findExposed(function)
         .trims.clear()
@@ -69,12 +69,12 @@ private impl ZeroTrimmer
     mtd findPlaces(function: *IrFunction)
     {
         reset(ref .places, function.values.count, SlotPlace{})
-        for i in function.paramCount where not .definitions.isVariable[i]
+        for i in function.paramCount where not .definitions!.isVariable[i]
         {
             .places[i].isForeign = true
         }
 
-        for ref inst in function.code where writesValue(inst) and not .definitions.isVariable[inst.dst]
+        for ref inst in function.code where writesValue(inst) and not .definitions!.isVariable[inst.dst]
         {
             switch inst.op
             {
@@ -90,7 +90,7 @@ private impl ZeroTrimmer
             case .Add:
                 let isLeft = .places[inst.a].slot != NoValue or .places[inst.a].isForeign
                 var place  = .places[isLeft ? inst.a : inst.b]
-                let other  = .definitions.at[isLeft ? inst.b : inst.a]
+                let other  = .definitions!.at[isLeft ? inst.b : inst.a]
                 let isStep = other != NoValue and function.code[other].op == .Const and not .definitions.isVariable[function.code[other].dst]
                 if isStep
                 {
@@ -119,7 +119,7 @@ private impl ZeroTrimmer
             switch inst.op
             {
             case .SlotAddress:
-                if .definitions.isVariable[inst.dst]
+                if .definitions!.isVariable[inst.dst]
                 {
                     .isExposed[inst.a] = true
                 }

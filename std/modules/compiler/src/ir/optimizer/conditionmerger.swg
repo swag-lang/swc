@@ -11,7 +11,7 @@ struct ConditionMerger
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         sets:        Array!{ValueSet}
         setOf:       Array!{u32}     // Set of each truth value, or `NoValue`
         isMerged:    Array!{bool}    // The truth values to compute again from their set
@@ -92,7 +92,7 @@ impl ConditionMerger
             return false
         }
 
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         var found = .findSets(function, graph)
         if not .sets.count
         {
@@ -340,7 +340,7 @@ private impl ConditionMerger
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
-                if not writesValue(inst) or function.values[inst.dst] != .I8 or .definitions.isVariable[inst.dst]
+                if not writesValue(inst) or function.values[inst.dst] != .I8 or .definitions!.isVariable[inst.dst]
                 {
                     continue
                 }
@@ -498,7 +498,7 @@ private impl ConditionMerger
 
     mtd constantOf(function: *IrFunction, value: u32, bits: *u64)->bool
     {
-        if .definitions.isVariable[value] or .definitions.at[value] == NoValue
+        if .definitions!.isVariable[value] or .definitions.at[value] == NoValue
         {
             return false
         }
@@ -519,7 +519,7 @@ private impl ConditionMerger
         }
 
         let value = isSecond ? inst.a : inst.b
-        if .definitions.isVariable[value]
+        if .definitions!.isVariable[value]
         {
             return false
         }
@@ -698,7 +698,7 @@ private impl ConditionMerger
                 continue
             }
 
-            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions.isVariable[inst.dst] or isOptional(inst)
+            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions!.isVariable[inst.dst] or isOptional(inst)
             {
                 return false
             }

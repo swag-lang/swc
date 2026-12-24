@@ -19,7 +19,7 @@ struct JumpThreader
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         known:       Array!{PathValue}     // What the path wrote, the last one winning
         isHeader:    Array!{bool}
         copied:      Array!{u32}           // Blocks of the path to copy
@@ -54,7 +54,7 @@ impl JumpThreader
             return false
         }
 
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         .code.clear()
         .blocks.clear()
         .budget = Swag.min(MaxGrowth, cast(u32, function.code.count))
@@ -263,7 +263,7 @@ private impl JumpThreader
             }
         }
 
-        if .definitions.isVariable[value] or .definitions.at[value] == NoValue
+        if .definitions!.isVariable[value] or .definitions.at[value] == NoValue
         {
             return false
         }
@@ -275,7 +275,7 @@ private impl JumpThreader
     // Returns the value, written once, that the last blocks before the join stored where `load` reads, or `NoValue`.
     mtd storedAt(function: *IrFunction, graph: *const FlowGraph, before: u32, load: *const IrInst)->u32
     {
-        if .definitions.isVariable[load.a]
+        if .definitions!.isVariable[load.a]
         {
             return NoValue
         }
@@ -338,7 +338,7 @@ private impl JumpThreader
             }
         }
 
-        if not .definitions.isVariable[value]
+        if not .definitions!.isVariable[value]
         {
             let constant = .constantOf(function, value)
             return constant.isKnown ? constant : .testedBefore(function, graph, before, value)
@@ -377,7 +377,7 @@ private impl JumpThreader
     // Returns the bits of `value`, written once, when its definition is a constant.
     mtd const constantOf(function: *IrFunction, value: u32)->Folded
     {
-        let at = .definitions.at[value]
+        let at = .definitions!.at[value]
         return at != NoValue and function.code[at].op == .Const ? Folded{true, function.code[at].imm} : {}
     }
 

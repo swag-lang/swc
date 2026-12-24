@@ -288,6 +288,10 @@ it, so discuss the contract before the code.
 - An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.
+- `mergeTails` makes the blocks of a function that end in the same way share their last instructions, once each function
+  is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
+  instruction that can stop the program is only shared with one of the same source line. The pass does not run when
+  any instruction can fault, or when a debugger shows them all.
 - Only `--debug` writes debug information, in any configuration: the lines and the variables.
   `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
   the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these

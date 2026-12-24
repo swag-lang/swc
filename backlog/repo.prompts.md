@@ -13,18 +13,18 @@ historical context unless the prompt says otherwise; measure again when a campai
 | [3. Safety without annotations](#3-safety-without-annotations) | Rust-class guarantees with nothing for the user to write |
 | [4. Compilation speed](#4-compilation-speed) | The fastest thing that does this work |
 | [5. Compiler memory](#5-compiler-memory) | A fraction of the resident set, at the same speed |
-| [6. Compiler code health](#6-compiler-code-health) | Apply risk-free mechanical cleanup to swcs itself |
+| [6. Compiler code health](#6-compiler-code-health) | Apply risk-free mechanical cleanup to swc itself |
 | [7. Swag code health](#7-swag-code-health) | Review runtime and app-used standard modules, including APIs |
 | [8. Executable size](#8-executable-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
 
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
-cleanup of swcs belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
+cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
 must not cost memory and memory must not cost speed, so measure both before claiming a
 quantitative win. Campaign 7 covers `bin/runtime/` and the standard modules used by shipped
 applications, in substance and presentation alike; a formatter pass alone completes neither.
 
-The compiler of every campaign is `swcs`, written in Swag: its module is `bin/std/modules/compiler` and its
-program is `tools/compiler/swcs`. `python tools/tool.py swcs` builds it with its predecessor, in release and in
+The compiler of every campaign is `swc`, written in Swag: its module is `bin/std/modules/compiler` and its
+program is `tools/compiler/swc`. `python tools/tool.py swc` builds it with its predecessor, in release and in
 devmode, and the other commands of `tools/tool.py` use it. Open work of the compiler is in
 [std.compiler.md](std.compiler.md).
 
@@ -54,8 +54,8 @@ These rules apply to every campaign. A prompt that departs from one says so expl
   prevent such a repair. A failed idea with no defect is simply reverted. A genuine external
   blocker is described precisely and does not complete the campaign.
 - Keep the build number of `bin/std/modules/compiler/src/version.swg` unchanged: only
-  `python tools/tool.py swcs package` increments it, for a release. Clear the kept code of the scripts with
-  `swcs clean --cache` when an older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
+  `python tools/tool.py swc package` increments it, for a release. Clear the kept code of the scripts with
+  `swc clean --cache` when an older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
   outside the checkout.
 - The backlog records unresolved work. Add an entry only for a
   new, concrete, actionable issue not already recorded; update one only when new evidence changes
@@ -69,7 +69,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Validate the repository on Windows first, then on native Linux. Use the release swcs for
+Validate the repository on Windows first, then on native Linux. Use the release swc for
 campaign builds and tests under bin/. On Windows, validate both release and devmode program
 configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
 program configuration as independent choices when diagnosing a failure.
@@ -93,13 +93,13 @@ Execution order
    Keep manual locking and managed policies in force. If the desktop becomes unavailable,
    record the affected checks and resume them on the active desktop.
 
-   Record the hash of the release swcs of each host. Build both from the same committed sources, each
+   Record the hash of the release swc of each host. Build both from the same committed sources, each
    one in its own checkout, and keep each host's build outputs and caches separate.
 
-2. On Windows, run shared step A to build swcs and the bin/ workspaces.
+2. On Windows, run shared step A to build swc and the bin/ workspaces.
    Also compile the core standard module once with `--debug` to verify debug output generation;
    this is a compilation check, not an additional test pass.
-3. Run repository maintenance once with the release swcs. Rebuild only targets whose
+3. Run repository maintenance once with the release swc. Rebuild only targets whose
    inputs changed during maintenance.
 4. On Windows, run shared step B, then the host checks in release and devmode.
    Resolve failures and commit the validated batch on master. Prefix campaign commits with
@@ -122,7 +122,7 @@ exactly which checks remain pending.
 
 Shared build and test pass
 
-   A. Build swcs and run the tests of its module, then build std, examples, apps and reference
+   A. Build swc and run the tests of its module, then build std, examples, apps and reference
       in that order. Start with the aggregate commands below. The
       workspaces handle dependency builds, including the runtime. Test-only fixtures,
       scripts and expected diagnostics are covered at the test or smoke boundary that
@@ -130,7 +130,7 @@ Shared build and test pass
 
    B. Run the functional and golden passes separately. The functional pass includes scale cases.
       Run lexer, parser, sema, jit, safety, sanity, native and workspace fixtures with the
-      release swcs. Use the tests of the compiler module as a focused check for a suspected
+      release swc. Use the tests of the compiler module as a focused check for a suspected
       compiler defect.
       Headless fixtures always render on CPU. Run the golden pass once per host in release,
       the configuration selected by the golden launcher.
@@ -145,7 +145,7 @@ Shared build and test pass
 
    On Windows
 
-     A. python tools/tool.py swcs check
+     A. python tools/tool.py swc check
         python tools/tool.py build -bc release
         python tools/tool.py std build core -bc release --debug
      B. For release, then devmode:
@@ -158,7 +158,7 @@ Shared build and test pass
 
    In WSL 2
 
-     A. python tools/tool.py wsl exec python3 tools/tool.py swcs check
+     A. python tools/tool.py wsl exec python3 tools/tool.py swc check
         python tools/tool.py wsl exec python3 tools/tool.py <workspace> build -bc release
         Run the workspace command in order for std, examples, apps and reference.
         python tools/tool.py wsl exec python3 tools/tool.py std build core -bc release --debug
@@ -170,7 +170,7 @@ Shared build and test pass
 
    The WSL wrapper sets the paths. The shared tool uses the outputs of the Linux checkout for both
    builds and tests. On a native Linux host, run the Python commands directly. tools/README.md says
-   which base builds swcs on a machine that has none.
+   which base builds swc on a machine that has none.
 
 Failure diagnosis and reruns
 
@@ -193,14 +193,14 @@ Failure diagnosis and reruns
 
    Use the equivalent tool.py commands on Linux. Reproduce on the failing host with the
    original program configuration. If a compiler defect is suspected, switch only the focused
-   reproducer to the devmode swcs, which dm selects. Keep the same -bc value to test the
+   reproducer to the devmode swc, which dm selects. Keep the same -bc value to test the
    same program configuration. Compare configurations on the focused reproducer when relevant.
    Confirm the correction in each affected configuration and resume from the affected stage.
    Use assertions and runner status to validate tests. Keep test code free of prints, log
    checks and output files used as pass markers.
 
    Group failures by root cause. Fix them in batches, add focused regression coverage where
-   needed, and verify the failing boundary first. Rebuild swcs only when the batch
+   needed, and verify the failing boundary first. Rebuild swc only when the batch
    changes its inputs. Rerun failed, newly
    unblocked, unvisited and invalidated work. A workspace-only fix ordinarily affects its
    own checks and any affected consumers. Broaden reruns when the change can reach shared
@@ -258,7 +258,7 @@ Progress and final report
    the current command and the next one. When reporting test counts, use runner evidence
    and count reruns separately. Keep validation checks separate from test-case totals.
 
-   Report the final revision and the hash of each swcs, the result of each pass, the focused reruns,
+   Report the final revision and the hash of each swc, the result of each pass, the focused reruns,
    and any blockers. If work remains, record the exact next command and resume from it.
 ```
 
@@ -308,7 +308,7 @@ SIMD, different runtime or best shipping configuration that changes those contra
 Describe missing tools or platforms precisely.
 
 Verify the same outputs or checksums before comparing execution. Look at the final native
-disassembly, and at the IR of swcs before and after its optimizer to explain the Swag lowering. Identify the actual inlined or
+disassembly, and at the IR of swc before and after its optimizer to explain the Swag lowering. Identify the actual inlined or
 out-of-line region, trip counts, dependencies, loads, stores, spills, calls and branches.
 Weight the changed path by its executions. Check matching and mismatching inputs and shared
 paths reached by the change. Instruction counts and assembly similarity alone do not establish
@@ -319,7 +319,7 @@ WORK IN FOCUSED ROUNDS
 
   1. State the observed cost, the relevant compiler reference, the general property that
      could remove the cost, and the observable behavior that the property preserves.
-  2. Preserve the baseline swcs outside the checkout, and the revision of its sources. Capture
+  2. Preserve the baseline swc outside the checkout, and the revision of its sources. Capture
      the baseline code of the target and the reachable hot paths relevant to the mechanism.
      Keep sources, options and inputs identical across Swag revisions. Force regeneration
      and isolate caches and output directories. Keep build and toolchain identities.
@@ -487,7 +487,7 @@ committing. Collect elapsed-time, CPU and peak-memory measurements in a separate
 investigation when they are needed. If a change needs timing to establish that it saves work, discard it and
 try a change whose saving can be proved from the code.
 
-You are running a compiler-speed campaign on swcs. Read AGENTS.md and the skills it points to first.
+You are running a compiler-speed campaign on swc. Read AGENTS.md and the skills it points to first.
 Search `backlog/std.compiler.md` for unresolved entries, such as 013, 024, 025, 029 and 030,
 about compilation time or compiler work. Confirm each lead against current code, and check Git
 history and any available prior reports before repeating an experiment. Start editing compiler
@@ -495,8 +495,8 @@ code after this review.
 
 CORRECTNESS REFERENCE
 
-Validate planned speed work with the devmode swcs, whose guards show an invalid access that the
-release one hides. Use a recent green run as the correctness reference. swcs builds itself, so
+Validate planned speed work with the devmode swc, whose guards show an invalid access that the
+release one hides. Use a recent green run as the correctness reference. swc builds itself, so
 three generations must also be identical, with one thread and with several.
 
 GOAL
@@ -514,12 +514,12 @@ measured command. The same source inputs must go through the same required compi
 produce equivalent output. A cache or pipeline change belongs to another campaign even if it
 improves one of the edit-loop numbers below.
 
-Targets, with the release swcs and six workers:
+Targets, with the release swc and six workers:
 
   - Full `std/core` build: under 1.0 s.
   - Hello world, source to linked executable: under 50 ms.
 
-swcs compiles a program from its sources each time, so a build after the edit of one file is a full
+swc compiles a program from its sources each time, so a build after the edit of one file is a full
 build. Measure the present values once, separately, before any claim. A quantitative comparison needs
 matched revisions and inputs. Keep the generated program's runtime comparisons in prompt 2.
 
@@ -535,14 +535,14 @@ THE LOOP — PRIORITIZE CODE ITERATIONS
   1. Use a recent profile to select one costly internal stage. Give one concrete hypothesis and a
      predicted effect; spend minutes, not hours, on investigation before the first edit.
   2. Group related edits into a coherent code batch. Inspect the final diff for equivalent output
-     and a clear reduction in compiler work, then rebuild swcs once for the batch. Rebuild
+     and a clear reduction in compiler work, then rebuild swc once for the batch. Rebuild
      earlier only when compiler output determines the next edit. Discard an uncertain tradeoff
      rather than timing it in this campaign.
   3. Retain a structurally proven saving after its focused correctness check. Record the operation
      removed without assigning a percentage or claiming a measured speedup. At a milestone,
      review accumulated changes for hidden CPU, memory, and generated-code tradeoffs; send any
      change that needs measurement to its owning campaign.
-  4. Before retaining a speed batch, use a focused check with the devmode swcs that exercises it.
+  4. Before retaining a speed batch, use a focused check with the devmode swc that exercises it.
      Broader checks follow the common milestone and risk rules.
   5. Keep failed experiments out of retained batches; summarize their reason briefly so the same
      dead end is not retried.
@@ -606,7 +606,7 @@ rejected ideas in a sentence each. Do not commit raw logs or long chronological 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
 
-You are running a memory campaign on swcs. Read AGENTS.md and the skills it points to first, then
+You are running a memory campaign on swc. Read AGENTS.md and the skills it points to first, then
 docs/design/compiler/README.md and backlog/std.compiler.md.
 
 Use the last accepted memory and compile-time measurements as context. Start with the highest
@@ -616,7 +616,7 @@ the same session, recording peak working set and wall time together.
 
 GOAL
 
-Make swcs need a fraction of what it needs today, at the same speed. Memory is what bounds how many
+Make swc need a fraction of what it needs today, at the same speed. Memory is what bounds how many
 modules can compile at once, and it is what makes the difference between a language you can run as
 a script and one you cannot.
 
@@ -639,7 +639,7 @@ profile on one affected workload when existing owner data cannot identify the ne
 
 TWO SUSPECTS WORTH CHECKING EARLY
 
-Neither is confirmed on swcs:
+Neither is confirmed on swc:
 
   - Little is released between stages. Once the IR exists, the trees, the tokens and the semantic records
     may still be resident for the whole program.
@@ -661,7 +661,7 @@ THE LOOP
   4. Measure peak AND wall time on the affected workload when the batch's benefit or speed cost
      cannot be established from source. Compare with a baseline from the same measurement session.
      A memory win that costs speed is not a win here.
-  5. At a measurement milestone, compare the devmode and release swcs on the affected workloads as needed
+  5. At a measurement milestone, compare the devmode and release swc on the affected workloads as needed
      for a quantitative campaign claim; record peak memory and wall time together.
 
 DO NOT STOP AT THE FIRST FAILURE
@@ -702,7 +702,7 @@ workload - always both, so a trade is visible the moment it happens.
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
 
-You are running a mechanical code-health campaign on the swcs compiler itself. Read AGENTS.md and
+You are running a mechanical code-health campaign on the swc compiler itself. Read AGENTS.md and
 the skills it points to first, especially modify-swag-codebase, write-idiomatic-swag-code,
 design-swag-bin-modules and validate-swag-changes, then docs/design/compiler/README.md. This is an
 implementation campaign, not an audit, but its safety boundary is absolute: make only changes whose
@@ -713,7 +713,7 @@ validating the source still follows the common repair rule.
 
 SCOPE
 
-Restrict edits to bin/std/modules/compiler, its tests and helpers, and tools/compiler/swcs. Exclude
+Restrict edits to bin/std/modules/compiler, its tests and helpers, and tools/compiler/swc. Exclude
 language behavior, the public API of the module, diagnostic wording, command-line behavior, serialized
 formats, ABI, runtime contracts and cache formats.
 
@@ -807,7 +807,7 @@ THE LOOP — PRIORITIZE CODE ITERATIONS
   2. Make the smallest complete edit. Keep lightweight types by value. Search for all exact references and update them in the same batch.
   3. Inspect the completed batch's diff. Reject unrelated formatting, line-ending churn,
      reordered code, or an edit whose safety depends on an assumption not visible in the source.
-  4. Choose the evidence for the changed surface: `python tools/tool.py swcs` for code, whose program
+  4. Choose the evidence for the changed surface: `python tools/tool.py swc` for code, whose program
      must have the same behavior, or a static diff check for comments.
      Use a focused test when moved or refactored behavior has a meaningful test seam. Broader
      checks follow the common milestone and risk rules.
@@ -819,8 +819,8 @@ but each transformation must remain locally obvious.
 
 EVIDENCE
 
-Run `python tools/tool.py swcs check` when a mechanical batch crosses several layers or files that a
-system selects. The files that swcs writes for one unchanged program must stay identical. Do not run performance measurements for a purely
+Run `python tools/tool.py swc check` when a mechanical batch crosses several layers or files that a
+system selects. The files that swc writes for one unchanged program must stay identical. Do not run performance measurements for a purely
 mechanical cleanup; if an edit needs benchmarking to establish equivalence, it is outside this
 campaign's mechanical work.
 
@@ -860,7 +860,7 @@ Read and follow the common rules in backlog/repo.prompts.md.
 
 You are running the Swag code-health campaign for `bin/runtime/` and the standard modules under
 `bin/std/modules/` that shipped applications use, directly or through module dependencies. Improve
-both their substance and presentation, just as prompt 6 cleans up swcs itself. Read AGENTS.md, then
+both their substance and presentation, just as prompt 6 cleans up swc itself. Read AGENTS.md, then
 the skills modify-swag-codebase, validate-swag-changes, write-idiomatic-swag-code and its
 references/readability.md, design-swag-bin-modules, and write-swag-public-api-docs. Read
 tools/README.md, backlog/README.md, and the relevant domain backlogs. Apply the application,
@@ -1134,7 +1134,7 @@ time shipping isolated sub-megabyte savings while a credible multi-megabyte oppo
 
 BASELINES AND COMPARISONS
 
-  - Record the starting revision and exact swcs, target, configuration, and relevant flags. swcs links
+  - Record the starting revision and exact swc, target, configuration, and relevant flags. swc links
     the files itself. Capture byte sizes for each official Release executable on Linux and Windows.
     Keep the app source and build inputs fixed in every before/after comparison.
   - Compare final Release artifacts with the same stripping, debug-info, runtime, and hardening

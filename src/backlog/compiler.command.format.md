@@ -1,6 +1,6 @@
 # Format Command Backlog
 
-This backlog covers `swc format`, measured against clang-format, rustfmt, gofmt,
+This backlog covers `swc-cpp format`, measured against clang-format, rustfmt, gofmt,
 prettier, black and `zig fmt`. The compiler that hosts it is
 [compiler.build.md](compiler.build.md).
 
@@ -24,7 +24,7 @@ Evidence, investigations, and intended outcomes for the command stay together he
 
 ### compiler.command.format.002 — Format stdin to stdout
 
-- Evidence: `swc format` only reads paths and rewrites files in place, so an editor cannot
+- Evidence: `swc-cpp format` only reads paths and rewrites files in place, so an editor cannot
   format an unsaved buffer without a filesystem round trip.
 - Next: add a standard-input mode that formats the buffer with the selected style and writes
   the result to standard output, with a distinct exit status for unparsable input. Accept a virtual
@@ -36,7 +36,7 @@ Evidence, investigations, and intended outcomes for the command stay together he
 
 ### compiler.command.format.003 — Format a selected source range
 
-- Evidence: `swc format` accepts no line or offset range, so an editor cannot format a
+- Evidence: `swc-cpp format` accepts no line or offset range, so an editor cannot format a
   selection.
 - Next: define how a requested range expands to syntactic boundaries and which returned edits
   may fall outside it, then accept a line or offset range.

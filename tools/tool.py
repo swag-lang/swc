@@ -3,8 +3,8 @@
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
 Validation commands: tests, unittests, coverage, batches, goldens, vault.
-Host commands: compiler, swcs, setup, wsl, linux-tests, linux-host, package-linux.
-These commands use swcs, the compiler written in Swag. `tool.py swcs` builds it.
+Host commands: compiler, swc, setup, wsl, linux-tests, linux-host, package-linux.
+These commands use swc, the compiler written in Swag. `tool.py swc` builds it.
 Use dm immediately after a workspace or validation command to select its DevMode build.
 Use `tool.py tests [dm] [functional|goldens|smoke|integrations] [swc options]` to run a pass.
 The default functional pass includes stress tests.
@@ -37,7 +37,7 @@ HOST_TOOLS = {
     'linux-tests': 'linux-tests.py',
     'linux-host': '../src/tools/linux-host.py',
     'package-linux': 'package-linux.py',
-    'swcs': 'compiler/bootstrap.py',
+    'swc': 'compiler/bootstrap.py',
 }
 TEST_TAG = re.compile(r'^\s*#\[\s*Swag\.TestTag\(\s*"([^"]+)"\s*\)\s*\]', re.MULTILINE)
 FILE_GUARD = re.compile(r'^#global if ([^\r\n]+)', re.MULTILINE)
@@ -51,14 +51,14 @@ class Stage:
 
 
 def default_compiler(root, *, devmode, windows):
-    """Return the swcs that `tool.py swcs` installs in the checkout."""
-    return (root / 'tools/compiler/swcs/.output' / ('devmode' if devmode else 'release') /
-            ('swcs.exe' if windows else 'swcs'))
+    """Return the swc that `tool.py swc` installs in the checkout."""
+    return (root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') /
+            ('swc.exe' if windows else 'swc'))
 
 
 def is_cpp_compiler(compiler):
     """Tell whether `compiler` is the C++ one, which alone has internal tests written in C++."""
-    return Path(compiler).name.split('.')[0] == 'swc'
+    return Path(compiler).name.split('.')[0] == 'swc-cpp'
 
 
 def option_values(options, names):
@@ -568,7 +568,7 @@ def main(arguments=None):
     compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
     coverage_help = tool == 'coverage' and any(flag in arguments for flag in ('-h', '--help'))
     if not compiler.is_file() and not coverage_help:
-        advice = '; build it with `tool.py swcs`' if compiler == default else ''
+        advice = '; build it with `tool.py swc`' if compiler == default else ''
         raise ValueError(f'compiler not found: {compiler}{advice}')
     environment = os.environ.copy()
     action, module = 'test', None

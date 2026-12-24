@@ -4,19 +4,19 @@ This file owns command help, the first-project path, and discovery and reuse of 
 
 ### compiler.command.help.001 — The first command does not close the first-program loop
 
-- Evidence: `swc help` shows `new script`, `new module` and their follow-up commands, but its
+- Evidence: `swc-cpp help` shows `new script`, `new module` and their follow-up commands, but its
   links lead to the website and GitHub's moving `master` branch
-  (`CommandLineParser.Help.cpp`). `swc new` embeds only a script and a module starter
+  (`CommandLineParser.Help.cpp`). `swc-cpp new` embeds only a script and a module starter
   (`Command.New.cpp`). An offline user has no local route from a command,
   an error, or a generated starter to version-matched explanation.
-- Next: give every command a local documentation topic in `swc help <command>`, with
+- Next: give every command a local documentation topic in `swc-cpp help <command>`, with
   examples, defaults, side effects and destructive behavior. Add named embedded templates
-  to `swc new` (workspace executable, tests, command-line arguments, files, errors, minimal
+  to `swc-cpp new` (workspace executable, tests, command-line arguments, files, errors, minimal
   GUI). Include the first test or verification command for each starter. Extend the existing
   collision-safe creation result with expected output and a local topic. Reuse `--dry-run`
   for the creation plan.
 - Done when: an offline newcomer can complete a script and workspace tutorial with
-  `swc` and its local resources, inspect a build before it runs, and recover from an intentional syntax error and a
+  `swc-cpp` and its local resources, inspect a build before it runs, and recover from an intentional syntax error and a
   missing-toolchain error without a browser or repository.
 - Related: compiler.command.doc.011, compiler.command.help.002, compiler.command.doc.012, language.design.049.
 

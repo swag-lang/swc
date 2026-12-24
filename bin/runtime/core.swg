@@ -968,7 +968,7 @@ func __resetRuntimeContext()
 // so it stays reachable on the very CPU that cannot execute the rest.
 //
 // Only a standalone program reaches an unchecked host. Under the compiler the answer is already
-// known -- 'swcs' refused to start below the baseline before it could run any of this -- and the
+// known -- 'swc' refused to start below the baseline before it could run any of this -- and the
 // compiler is reached three ways: JIT code, the JIT-run test entry (which carries no flag of its
 // own), and the native modules the compiler loads. Ending the process in any of them would kill
 // the compiler instead of reporting.
@@ -999,7 +999,7 @@ func __setupRuntime(flags: RuntimeFlags)
 
     // A native run owns its command line, and every artifact keeps its own 'Swag.processInfo()', so the
     // executable seeds its copy here and hands it down the hook chain to the modules it imports.
-    // Under the compiler the real command line belongs to 'swcs' itself; the host has already
+    // Under the compiler the real command line belongs to 'swc' itself; the host has already
     // filled the slot with the one the program is effectively launched with, so leave it alone.
     if not (flags & .FromCompiler) and not __hostSetupProcessArguments()
     {

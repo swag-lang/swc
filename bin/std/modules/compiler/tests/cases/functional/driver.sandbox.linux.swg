@@ -48,7 +48,7 @@ private func rootOfSources()->String
 """))
 
     // This process can be isolated too, in a directory with the same number.
-    let kept = Path.combine(Env.getSpecialDirectory(.Temp), "swcs-kept.txt")
+    let kept = Path.combine(Env.getSpecialDirectory(.Temp), "swc-kept.txt")
     expect File.writeAllText(kept, "kept")
     defer expect File.delete(kept)
 

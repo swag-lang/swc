@@ -105,10 +105,10 @@ the command line. A name without a value means 'true'; 'false' removes the tag. 
 values are accepted, and the last occurrence of each allocator tag wins.
 
 ```text
-swcs build --module mymodule --build-cfg release --tag Swag.AllocatorDiagnostics
-swcs build --module mymodule --build-cfg release --tag Swag.AllocatorSafety --tag Swag.AllocatorDiagnostics
-swcs build --module mymodule --build-cfg devmode --tag Swag.AllocatorDiagnostics=false
-swcs build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false --tag Swag.AllocatorDiagnostics=false
+swc build --module mymodule --build-cfg release --tag Swag.AllocatorDiagnostics
+swc build --module mymodule --build-cfg release --tag Swag.AllocatorSafety --tag Swag.AllocatorDiagnostics
+swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorDiagnostics=false
+swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false --tag Swag.AllocatorDiagnostics=false
 ```
 
 These are capabilities, not requests to activate every diagnostic mode. With diagnostics
@@ -148,8 +148,8 @@ const TargetEndian = #gettag("Swag.Endian", string, "unknown")
 
 '#command' reports one of three source-compilation modes:
 
-- 'Swag.CompilerCommand.Test' for 'swcs test';
-- 'Swag.CompilerCommand.Format' for 'swcs format';
+- 'Swag.CompilerCommand.Test' for 'swc test';
+- 'Swag.CompilerCommand.Format' for 'swc format';
 - 'Swag.CompilerCommand.Build' for 'build', 'run', 'smoke', 'syntax', 'sema', 'doc', and the
   compiler-internal 'unittest' path.
 

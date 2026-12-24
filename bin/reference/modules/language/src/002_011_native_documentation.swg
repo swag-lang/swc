@@ -3,7 +3,7 @@
 /**
 # Documentation Is Part of the Source
 
-'swcs doc' parses and type-checks a module, then renders its documentation as
+'swc doc' parses and type-checks a module, then renders its documentation as
 static HTML. It uses ordinary comments for API contracts and Markdown for longer
 guides. Documentation comments do not change visibility or runtime behavior.
 
@@ -204,8 +204,8 @@ compiled or executed. Put runnable checks in '#test' blocks outside the prose.
 For a workspace containing a module named 'messages':
 
 ```text
-swcs doc -w path/to/workspace -m messages --doc-output-dir path/to/docs
-swcs test -w path/to/workspace -m messages
+swc doc -w path/to/workspace -m messages --doc-output-dir path/to/docs
+swc test -w path/to/workspace -m messages
 ```
 
 'doc' checks the source and renders pages; 'test' executes the examples. One does

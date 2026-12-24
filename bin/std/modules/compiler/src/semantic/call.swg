@@ -1909,7 +1909,7 @@ func countText(count: u64)->String
 
 // Returns whether a method accepts the value it is called on.
 //
-// As in `swc`, an operator can also be called on a constant that it could change.
+// As in `swc-cpp`, an operator can also be called on a constant that it could change.
 private func acceptsReceiver(body: *Body, value: Operand, type: TypeId, isOperator: bool)->bool
 {
     let record = body.typeOf(type)
@@ -1973,7 +1973,7 @@ func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, fu
     // A function that is no method names what it writes.
     let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
 
-    // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
+    // As in `swc-cpp`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
     // first, as in `.part.act()`, and the result of a call. One that is proven to change the value is refused.
     //
     // The address of an element does not outlive a value that goes away.
@@ -2573,7 +2573,7 @@ private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size &
 
 // Returns whether a parameter of a type is a struct or a closure that the caller lends.
 //
-// Nothing can write to it before the call ends: a program that does is wrong, and `swc` checks that in
+// Nothing can write to it before the call ends: a program that does is wrong, and `swc-cpp` checks that in
 // its `devmode` configuration. No function needs a copy of it.
 func isLentStruct(program: *Program, type: TypeId)->bool
 {

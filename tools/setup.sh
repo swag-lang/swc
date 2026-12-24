@@ -34,16 +34,16 @@ if [[ -z $profile ]]; then
     case "$shell_name" in
         bash) profile=$HOME/.bashrc ;;
         zsh) profile=$HOME/.zshrc ;;
-        *) printf 'Unsupported shell: %s. Use %q file.swgs\n' "$shell_name" "$checkout/tools/compiler/swcs/.output/release/swcs" >&2; exit 2 ;;
+        *) printf 'Unsupported shell: %s. Use %q file.swgs\n' "$shell_name" "$checkout/tools/compiler/swc/.output/release/swc" >&2; exit 2 ;;
     esac
 fi
 
 if [[ $action == install ]]; then
     if [[ -z $compiler ]]; then
-        compiler=$checkout/tools/compiler/swcs/.output/release/swcs
+        compiler=$checkout/tools/compiler/swc/.output/release/swc
     fi
     if [[ $compiler != /* || ! -x $compiler ]]; then
-        printf 'Compiler missing. Run python3 tools/tool.py swcs first, or pass --compiler /absolute/path/to/swcs.\n' >&2
+        printf 'Compiler missing. Run python3 tools/tool.py swc first, or pass --compiler /absolute/path/to/swc.\n' >&2
         exit 2
     fi
     compiler=$(realpath -- "$compiler")
@@ -106,5 +106,5 @@ PY
 if [[ $action == install ]]; then
     printf 'Open a new %s shell, then run: %s file.swgs\n' "$shell_name" "$(basename -- "$compiler")"
 elif [[ $action == status ]]; then
-    printf 'Bare .swgs execution is unsupported. Run: swcs file.swgs.\n'
+    printf 'Bare .swgs execution is unsupported. Run: swc file.swgs.\n'
 fi

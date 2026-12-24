@@ -196,7 +196,7 @@ def run_stage(stage, scratch, environment, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('suite', choices=SUITES)
-    parser.add_argument('--compiler', type=Path, help='Linux compiler executable (default: the release swcs of this checkout)')
+    parser.add_argument('--compiler', type=Path, help='Linux compiler executable (default: the release swc of this checkout)')
     parser.add_argument('--dev-compiler', type=Path, help='DevMode compiler of src/, which adds the C++ stage to all and compiler')
     parser.add_argument('--dev-full', action='store_true', help='include filesystem C++ tests (automatic in all and compiler)')
     parser.add_argument('--execution', choices=('both', 'jit', 'native'))
@@ -213,7 +213,7 @@ def main():
     args = parser.parse_args()
     root = Path(__file__).resolve().parent.parent
     if args.compiler is None:
-        args.compiler = root / 'tools/compiler/swcs/.output/release/swcs'
+        args.compiler = root / 'tools/compiler/swc/.output/release/swc'
     if sys.platform != 'linux' or platform.machine() != 'x86_64':
         parser.error('the test host must be Linux x86-64')
     if args.run_timeout is not None and args.run_timeout <= 0:
@@ -261,7 +261,7 @@ def main():
     shutil.copy2(args.compiler.resolve(), compiler)
     dev_compiler = None
     if args.dev_compiler:
-        dev_compiler = tree / 'swc.dm'
+        dev_compiler = tree / 'swc-cpp.dm'
         shutil.copy2(args.dev_compiler.resolve(), dev_compiler)
     # Keep the installed bin layout, including data and golden fixtures. Exclude only
     # generated workspace output and caches; never select a subset of source files.

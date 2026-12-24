@@ -115,6 +115,9 @@ internal interface IDeferredDecoder
     mtd frameCount()->u64
     mtd frameRate()->FrameRate
     mtd durationInSeconds()->f64
+
+    // Whether another thread still indexes the stream.
+    mtd isIndexing()->bool
     mtd requestCancel()
 }
 
@@ -573,6 +576,7 @@ impl Reader
     // at open. A longer one opens from its beginning while a background thread reads the rest:
     // [[Video.Reader.frameCount]] is zero and the duration an estimate until it is done, and decoding
     // a picture past the part read so far waits for it. A stream in memory is always read whole.
+    // Flash Video and Material Exchange Format files open the same way, those that hold sound alone too.
     //
     // A Matroska file can hold an ordered edition: a default list of chapters that plays parts of the file in
     // another order, some of them several times. The reader presents what that list plays as one timeline.
@@ -793,6 +797,14 @@ impl Reader
     // Returns the number of frames, or zero when the format cannot report it.
     mtd const frameCount()->u64 => .deferred ? .deferred.frameCount() : .info.frameCount
 
+    // Returns whether the reader still indexes the rest of the stream on another thread.
+    //
+    // Until this is false, the frame count can be zero, the duration an estimate, and a sound track can stop where
+    // the index does. Call [[Video.Reader.audioTrack]] again to get the longer one. The answer is also false once the
+    // index stopped at damage or because of [[Video.Reader.requestCancel]], and before a Matroska file, which starts
+    // its index with the first frame, has decoded one.
+    mtd const isIndexing()->bool => .deferred ? .deferred.isIndexing() : false
+
     // Requests cancellation of deferred container indexing.
     //
     // This operation is safe from another thread and does nothing when the decoder has no
@@ -816,7 +828,8 @@ impl Reader
 
     // Returns sound track `index`, owned by this reader, or `null` past the end.
     //
-    // The track streams from its own file cursor and remains valid until the reader is closed.
+    // The track streams from its own file cursor and remains valid until the reader is closed. While
+    // [[Video.Reader.isIndexing]] is true, it can end before the sound of the file does.
     mtd const audioTrack(index: u32)->maybe *const SoundFile => .audioDecoder ? .audioDecoder.audioTrack(index) : null
 
     // Returns the number of decoded subtitle tracks carried by the opened stream.

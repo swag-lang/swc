@@ -403,7 +403,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
         else if binder != 0 and body.locals.count > count
         {
-            // The caller writes this name. As in `swc`, a loop of the macro can have no use for it.
+            // The caller writes this name. As in `swc-cpp`, a loop of the macro can have no use for it.
             body.locals.backPtr().isMixed = code.site.expansion != 0
             body.locals.backPtr().isUsed  = body.locals.backPtr().isUsed or isInLoop and not code.isLoop
         }

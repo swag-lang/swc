@@ -120,7 +120,7 @@ impl Information
 func compilerName(options: *const Options)->String
 {
     let name = Path.fileNameWithoutExtension(options.compiler.toString()) orelse ""
-    return name.count ? name : "swcs"
+    return name.count ? name : "swc"
 }
 
 // Returns whether a name leads to a directory inside another one, and to no other place.

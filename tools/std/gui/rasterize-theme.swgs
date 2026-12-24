@@ -1,5 +1,5 @@
 // Regenerates the lossless theme rasters beside their SVG masters.
-// Run with: swcs run -f tools/std/gui/rasterize-theme.swgs -bc devmode
+// Run with: swc run -f tools/std/gui/rasterize-theme.swgs -bc devmode
 #import("pixel", location: "swag@std")
 
 using Core, Pixel

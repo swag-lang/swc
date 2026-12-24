@@ -2,7 +2,7 @@
 
 This file owns compilation of workspaces: dependency scheduling, incremental reuse, caches,
 parallelism, memory budgets, artifact publication, linking orchestration, and the cost of compiling
-swc. Language analysis belongs in [compiler.frontend.md](compiler.frontend.md), generated-code
+swc-cpp. Language analysis belongs in [compiler.frontend.md](compiler.frontend.md), generated-code
 emission in [compiler.codegen.md](compiler.codegen.md), and transformations of compiled programs in
 [compiler.optimization.md](compiler.optimization.md).
 
@@ -442,7 +442,7 @@ backends are the supported architecture. Refresh measurements before using them 
 
 ### compiler.build.126 — A second `sema` of an unchanged executable module fails
 
-- Evidence: `swc sema -w bin/apps -m swagscope -bc release` succeeds once, then answers
+- Evidence: `swc-cpp sema -w bin/apps -m swagscope -bc release` succeeds once, then answers
   `cmd_err_native_artifact_missing` in under a second on every later run, until a source changes or
   `--rebuild-module` is given. Swag Vault and Swag Capture do not fail.
 - Lead: the module is judged up to date from the manifest the first `sema` wrote, and
@@ -456,7 +456,7 @@ backends are the supported architecture. Refresh measurements before using them 
 
 ### compiler.build.127 — Report two modules that import each other
 
-- Evidence: `swc sema -w` on a workspace where the setup files of `alpha` and `beta` import each other
+- Evidence: `swc-cpp sema -w` on a workspace where the setup files of `alpha` and `beta` import each other
   ends with a segmentation fault (exit code 139) and no message, on every run.
 - Next: detect the cycle when the dependencies are ordered, before any setup code runs.
 - Done when: the command names the modules of the cycle and the location of each import, and a test

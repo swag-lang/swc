@@ -260,7 +260,7 @@ Its narrow `bitwise-chain-column-limit = 100` rule splits an unbroken chain of a
 at the same parenthesis depth remain an author decision. Call prefixes and trailing comments do
 not make a compact chain expand. Both rules preserve authored multiline chains and do not simplify
 logic. The formatter normalizes authored break placement (for example, bringing a call's first argument back beside its opening parenthesis), and preserves
-the choice of a block or one-line named function. Run `swcs format` instead of padding
+the choice of a block or one-line named function. Run `swc format` instead of padding
 continuations, declaration columns, or trailing comments by hand, then read its output again.
 For a vertical argument or parameter list, place the second item on its own line: the default
 source-selected layout can join later breaks when the first two items share a source line.

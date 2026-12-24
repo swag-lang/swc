@@ -4,7 +4,7 @@ A `.swgs` file is a standalone Swag program that you run the way you would run a
 shell script. There is no
 project to create, no build step to remember, and no executable left behind.
 
-`swcs` compiles the file and runs its lifecycle hooks through the JIT. That makes
+`swc` compiles the file and runs its lifecycle hooks through the JIT. That makes
 scripts a good fit for build tools, asset processing, data crunching, experiments, and
 whole small applications: the repository's games, simulations and visualizations are
 all single-file scripts.
@@ -16,8 +16,8 @@ move its source into a workspace module without rewriting it.
 ## Create and run a script
 
 ```text
-swcs new script hello
-swcs hello.swgs
+swc new script hello
+swc hello.swgs
 ```
 
 The generated file contains a `#main` hook:
@@ -35,14 +35,14 @@ configures the compilation, and everything after it is the script's own command
 line, reaching it through `Swag.args()` and the Core environment helpers.
 
 ```text
-swcs -bc release hello.swgs --colors 16 report.txt
+swc -bc release hello.swgs --colors 16 report.txt
 ```
 
 `-bc release` is read by the compiler and `--colors 16 report.txt` by the
 script, whatever the words look like. A script therefore owns its own grammar,
 including options that spell like the compiler's own.
 
-The script is recognized wherever it sits, so `swcs` may still be given ordinary
+The script is recognized wherever it sits, so `swc` may still be given ordinary
 `run` options as long as they precede the path. `--run-arg` remains the way a
 *module* receives arguments; a script has no use for it.
 
@@ -69,7 +69,7 @@ than reported missing, so a script runs from a checkout that has never been
 registered or built. The compiler takes the imported modules in from their sources.
 
 It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a
-module that it imports, nor the compiler has changed. Run `swcs clean --cache` to remove this code.
+module that it imports, nor the compiler has changed. Run `swc clean --cache` to remove this code.
 Use `--show-config` to inspect resolved paths and tools.
 
 ## Split a script across files

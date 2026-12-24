@@ -1,7 +1,7 @@
 # Tools of the C++ compiler
 
-Everything here serves `swc`, the earlier compiler in C++, and goes away with `src/`. The repository uses
-`swcs`, which [tools/README.md](../../tools/README.md) describes.
+Everything here serves `swc-cpp`, the earlier compiler in C++, and goes away with `src/`. The repository uses
+`swc`, which [tools/README.md](../../tools/README.md) describes.
 
 ## Build
 
@@ -34,9 +34,9 @@ directory.
 DevMode and Release compilers build on Linux x86-64. The target defaults to the compiler host:
 Linux selects the System V C ABI; `--os linux` and `--os windows` override that choice. JIT execution, ELF
 executables, GNU static archives and shared modules are available, including transitive imports
-and shared runtime initialization. `swc` links ELF executables, shared libraries and
+and shared runtime initialization. `swc-cpp` links ELF executables, shared libraries and
 archives itself. An installed compiler needs the Linux runtime libraries but no `cc`, assembler,
-`ar`, or external linker. GCC is needed to build `swc` itself, not to use it. Shared libraries are position-independent and reject dynamic
+`ar`, or external linker. GCC is needed to build `swc-cpp` itself, not to use it. Shared libraries are position-independent and reject dynamic
 text relocations; relocated constants become read-only after loading. Native `--debug` emits DWARF 4
 source lines, functions, basic types and recorded stack-home variables. Dedicated executable/shared
 fixtures pass readelf/addr2line checks, and GDB stepping and variable inspection work. Optimized-away
@@ -64,9 +64,9 @@ the runtime and invoke Linux workspaces directly:
 ```sh
 mkdir -p /absolute/build/devmode/runtime
 cp -a bin/runtime/. /absolute/build/devmode/runtime/
-SWAG_PATH="$PWD/bin" /absolute/build/devmode/swc.dm build \
+SWAG_PATH="$PWD/bin" /absolute/build/devmode/swc-cpp.dm build \
   --workspace bin/std --workspace-module pixel
-SWAG_PATH="$PWD/bin" /absolute/build/devmode/swc.dm test \
+SWAG_PATH="$PWD/bin" /absolute/build/devmode/swc-cpp.dm test \
   --workspace bin/std --workspace-module pixel \
   --artifact-kind executable --no-test-jit --test-tag integration.renderer.opengl
 ```
@@ -86,7 +86,7 @@ python3 tools/tool.py compiler --build-dir /absolute/build --configuration relea
 mkdir -p /absolute/build/windows/release/runtime
 cp -a bin/runtime/. /absolute/build/windows/release/runtime/
 SWAG_PATH='Z:\absolute\repo\bin' WindowsSdkDir='Z:\absolute\windows-sdk' \
-  WindowsSDKVersion=10.0.26100.0 wine /absolute/build/windows/release/swc.exe build \
+  WindowsSDKVersion=10.0.26100.0 wine /absolute/build/windows/release/swc-cpp.exe build \
   --workspace 'Z:\absolute\repo\bin\apps' --workspace-module swagscope \
   -bc release --rebuild
 ```
@@ -124,6 +124,6 @@ rejects the host before C++ constructors run, even when built for x86-64-v3. A n
 is built in the external temporary directory; it does not stand in for the Swag foreign-call ABI.
 `devmode` enables host assertions; `release` checks optimized code without those assertions.
 These are host-test build modes, not Swag program configurations. This launcher does not build
-`swc`, execute Swag sources, or establish Linux target-ABI support. See
+`swc-cpp`, execute Swag sources, or establish Linux target-ABI support. See
 [the capability inventory](../../bin/PORTABILITY.md#host-capability-inventory) and
 [the portability backlog](../../backlog/platform.portability.md) for the remaining boundaries.

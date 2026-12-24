@@ -2,21 +2,43 @@
 
 using Core
 
-const FixtureName   = "ffmpeg-mxf-mpeg2"
-const FixtureFrames = 10_u64
-const Copies        = 40_u64
-const PaddingSize   = 1024 * 1024_u64
-
-// Where the parts of the fixture are: its body partition, its essence, its footer and the index segment
-// in there.
-const BodyPack    = 6144_u64
-const Essence     = 6656_u64
-const FooterPack  = 76_288_u64
-const Segment     = 76_800_u64
-const SegmentSize = 297_u64
+const Copies      = 40_u64
+const PaddingSize = 1024 * 1024_u64
 const PackHead    = 20_u64     // Key and length.
-const EntrySize   = 15_u64
-const EssenceSize = FooterPack - Essence
+
+// Where the parts of a fixture are: its body partition, its essence, its footer and the index segment in there.
+struct Piece
+{
+    name:        string
+    frames:      u64
+    units:       u64 = 1     // Edit units of a frame.
+    bodyPack:    u64
+    essence:     u64
+    footerPack:  u64
+    segment:     u64
+    segmentSize: u64
+    entrySize:   u64
+}
+
+const FramePiece = Piece{
+    name: "ffmpeg-mxf-mpeg2",
+    frames: 10,
+    bodyPack: 6144,
+    essence: 6656,
+    footerPack: 76_288,
+    segment: 76_800,
+    segmentSize: 297,
+    entrySize: 15}
+const FieldPiece = Piece{
+    name: "generated-mxf-h264-fields",
+    frames: 50,
+    units: 2,
+    bodyPack: 5120,
+    essence: 5632,
+    footerPack: 14_438,
+    segment: 14_562,
+    segmentSize: 1217,
+    entrySize: 11}
 
 func setInteger(bytes: *Array!{u8}, at, value, size: u64)
 {
@@ -46,20 +68,22 @@ enum TableForm
     Missing
 }
 
-// Writes copies of the fixture that follow each other, each one a partition with room before its essence.
-func writeCopies(path: string, form: TableForm)
+// Writes copies of `from` that follow each other, each one a partition with room before its essence.
+func writeCopies(path: string, from: Piece, form: TableForm)
 {
     const Fill = [0x06_u8, 0x0E, 0x2B, 0x34, 1, 1, 1, 2, 3, 1, 2, 0x10, 1, 0, 0, 0, 0x83]
-    let piece = expect File.readAllBytes(videoFixturePath(Format.toString("%.mxf", FixtureName)))
+    let piece       = expect File.readAllBytes(videoFixturePath(Format.toString("%.mxf", from.name)))
+    let essenceSize = from.footerPack - from.essence
+    let unitCount   = from.frames * from.units
     var bytes: Array!{u8}
     var parts: Array!{u64}
-    bytes.reserve(Copies * (EssenceSize + PaddingSize + 1024) + 128 * 1024)
-    bytes.add(piece.toSlice()[until BodyPack])
+    bytes.reserve(Copies * (essenceSize + PaddingSize + 1024) + 128 * 1024)
+    bytes.add(piece.toSlice()[until from.bodyPack])
 
     // The sequences state how many edit units there are.
-    for index in BodyPack - 12 where Slice.equals(bytes.toSlice()[index until index + 4], [2_u8, 2, 0, 8])
+    for index in from.bodyPack - 12 where Slice.equals(bytes.toSlice()[index until index + 4], [2_u8, 2, 0, 8])
     {
-        setInteger(ref bytes, index + 4, Copies * FixtureFrames, 8)
+        setInteger(ref bytes, index + 4, Copies * unitCount, 8)
     }
 
     parts.add(0)
@@ -67,14 +91,14 @@ func writeCopies(path: string, form: TableForm)
     {
         let start = bytes.count
         parts.add(start)
-        bytes.add(piece.toSlice()[BodyPack until Essence])
+        bytes.add(piece.toSlice()[from.bodyPack until from.essence])
         setInteger(ref bytes, start + PackHead + 8, start, 8)
-        setInteger(ref bytes, start + PackHead + 52, copy * EssenceSize, 8)
+        setInteger(ref bytes, start + PackHead + 52, copy * essenceSize, 8)
         bytes.add(Fill)
         bytes.resize(bytes.count + 3)
         setInteger(ref bytes, bytes.count - 3, PaddingSize, 3)
         bytes.resize(bytes.count + PaddingSize)
-        bytes.add(piece.toSlice()[Essence until FooterPack])
+        bytes.add(piece.toSlice()[from.essence until from.footerPack])
     }
 
     let footer = bytes.count
@@ -85,19 +109,19 @@ func writeCopies(path: string, form: TableForm)
     }
 
     parts.add(footer)
-    bytes.add(piece.toSlice()[FooterPack until Segment])
+    bytes.add(piece.toSlice()[from.footerPack until from.segment])
     setInteger(ref bytes, footer + PackHead + 8, footer, 8)
-    setInteger(ref bytes, footer + PackHead + 40, Copies * SegmentSize, 8)
+    setInteger(ref bytes, footer + PackHead + 40, Copies * from.segmentSize, 8)
     for copy in Copies
     {
         let start = bytes.count
-        bytes.add(piece.toSlice()[Segment until Segment + SegmentSize])
-        setInteger(ref bytes, findProperty(ref bytes, start, 0x3F0C), copy * FixtureFrames, 8)
+        bytes.add(piece.toSlice()[from.segment until from.segment + from.segmentSize])
+        setInteger(ref bytes, findProperty(ref bytes, start, 0x3F0C), copy * unitCount, 8)
         let entries = findProperty(ref bytes, start, 0x3F0A) + 8
-        for index in FixtureFrames
+        for index in unitCount
         {
-            let at     = entries + index * EntrySize + 3
-            var offset = copy * EssenceSize
+            let at     = entries + index * from.entrySize + 3
+            var offset = copy * essenceSize
             for byte, rank in bytes.toSlice()[at until at + 8]
             {
                 offset += cast(u64, byte) << cast(u32, 8 * (7 - rank))
@@ -106,7 +130,7 @@ func writeCopies(path: string, form: TableForm)
             switch form
             {
             case .OffPackets: offset += 1000
-            case .OffUnits:   offset = Math.min(offset + EssenceSize, (Copies - 1) * EssenceSize)
+            case .OffUnits:   offset = Math.min(offset + essenceSize, (Copies - 1) * essenceSize)
             default:          break
             }
 
@@ -138,9 +162,13 @@ func writeCopies(path: string, form: TableForm)
     defer discard catch File.delete(path)
     for form in [TableForm.Right, .Missing, .OffPackets]
     {
-        writeCopies(path, form)
-        videoRequireNearbyPictures(path, FixtureName, Copies, FixtureFrames, isPlaced: form == .Right)
+        writeCopies(path, FramePiece, form)
+        videoRequireNearbyPictures(path, FramePiece.name, Copies, FramePiece.frames, isPlaced: form == .Right)
     }
+
+    // The units of these tables are fields.
+    writeCopies(path, FieldPiece, .Right)
+    videoRequireNearbyPictures(path, FieldPiece.name, Copies, FieldPiece.frames, isPlaced: true)
 }
 
 // Tables that point to other pictures show those, which then get their own rank.
@@ -149,16 +177,16 @@ func writeCopies(path: string, form: TableForm)
     const Wanted = 255_u64
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("video-nearby-%.mxf", Guid128.random()))
     defer discard catch File.delete(path)
-    writeCopies(path, .OffUnits)
+    writeCopies(path, FramePiece, .OffUnits)
     var reader   = expect Reader.open(path)
     var picture: PlanarFrame
     let position = expect reader.decodeFramePlanesNear(ref picture, (cast(f64, Wanted) + 0.5) / 25)
-    videoRequirePicture(ref picture, FixtureName, Wanted % FixtureFrames)
+    videoRequirePicture(ref picture, FramePiece.name, Wanted % FramePiece.frames)
     while not reader.frameCount()
     {
         Threading.Thread.sleep(1_ms)
     }
 
     let final = expect reader.resolvePosition(position)
-    Swag.require(final.index == Wanted + (position.isProvisional ? FixtureFrames : 0))
+    Swag.require(final.index == Wanted + (position.isProvisional ? FramePiece.frames : 0))
 }

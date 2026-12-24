@@ -357,7 +357,7 @@ impl SourceProgram
         }
     }
 
-    // Returns what the program receives after its name: the arguments of the options, then what `swc` gives to tests.
+    // Returns what the program receives after its name: the arguments of the options, then what `swc-cpp` gives to tests.
     //
     // They ask the library to keep the tests away from the machine: what these write goes to a directory of their
     // own, or to the workspace that holds their sources.
@@ -680,7 +680,7 @@ impl SourceProgram
         }
     }
 
-    // Runs the program with the engines of `swc`: the JIT, then a file for the tests of an executable.
+    // Runs the program with the engines of `swc-cpp`: the JIT, then a file for the tests of an executable.
     private mtd executeEach(passed, refused: *u32)
     {
         let options = .options

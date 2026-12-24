@@ -54,8 +54,8 @@ for agent working files, and do not add ignore rules to hide them.
 
 Keep the project's normal build outputs in their established locations. For a preserved or
 instrumented compiler, place its copy outside the checkout and configure its resource paths
-explicitly; `swcs` finds `bin/` from its own directory or from the current one.
-To build another version of `swcs`, give `swcs build` an `--out-dir` outside the checkout.
+explicitly; `swc` finds `bin/` from its own directory or from the current one.
+To build another version of `swc`, give `swc build` an `--out-dir` outside the checkout.
 Run temporary reproducers from the external scratch directory, with absolute compiler and source
 paths, and set output/cache directories where supported so default paths cannot create artifacts
 in the checkout. Permanent regression tests and deliberately maintained result artifacts belong
@@ -81,11 +81,11 @@ its branch. Do not leave a worktree or a branch behind when the work it holds is
 
 [version.swg](../../../bin/std/modules/compiler/src/version.swg) holds the version that a program can read.
 Keep its build number during ordinary source changes, including optimization iterations: only
-`python tools/tool.py swcs package` increments it, for a release.
+`python tools/tool.py swc package` increments it, for a release.
 
 When a changed compiler may produce different cached artifacts, isolate or clear the affected
 caches before validating it against an older binary's output. The compiler cache can be cleared
-with `swcs clean --cache`; use the checkout-local compiler and avoid deleting another
+with `swc clean --cache`; use the checkout-local compiler and avoid deleting another
 session's live artifacts. A stable build number alone cannot distinguish those binaries, so do
 not trust a cached result as evidence of the new compiler's behavior.
 

@@ -57,14 +57,14 @@
         <LinkIncremental>false</LinkIncremental>
         <OutDir>$(SwcOutputDir)</OutDir>
         <IntDir>../.tmp/x64/release/</IntDir>
-        <TargetName>swc</TargetName>
+        <TargetName>swc-cpp</TargetName>
         <IncludePath>./;support/memory/mimalloc/include</IncludePath>
     </PropertyGroup>
     <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='DevMode|x64'">
         <LinkIncremental>true</LinkIncremental>
         <OutDir>$(SwcOutputDir)</OutDir>
         <IntDir>../.tmp/x64/devmode/</IntDir>
-        <TargetName>swc.dm</TargetName>
+        <TargetName>swc-cpp.dm</TargetName>
         <IncludePath>./;support/memory/mimalloc/include</IncludePath>
     </PropertyGroup>
     <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">

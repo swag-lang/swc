@@ -1105,7 +1105,7 @@ func memberOf(body: *Body, left: Operand, node: NodeId, access: NodeId = 0)->Ope
         body.kindOf(left.type) == .CString or
         body.isPair(left.type))
     {
-        // An empty collection can have no address: as in `swc`, what receives it is not proven.
+        // An empty collection can have no address: as in `swc-cpp`, what receives it is not proven.
         var result = bufferOf(body, left, node)
         result.flags |= .Unproven
         return result
@@ -1241,7 +1241,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             var part = readLate(body, placeOfField(body, subject, ref field), 0)
             part = subject.path == 0 ? part : withPath(body, part, findPath(body, subject.path, field.name))
 
-            // As in `swc`, what is borrowed through a pointer that can be null asks for no proof.
+            // As in `swc-cpp`, what is borrowed through a pointer that can be null asks for no proof.
             part.flags |= .Checked
             let inner = followPointer(body, part, node)
             if inner.isError()
@@ -2529,7 +2529,7 @@ private func evaluateUnwrap(body: *Body, node: NodeId, expected: TypeId)->Operan
     let operator = body.operatorOf(node)
     if operator != .SymBang and operator != .KwdUnwrap
     {
-        // As in `swc`, what the operand proves is not known after it when nothing uses its value.
+        // As in `swc-cpp`, what the operand proves is not known after it when nothing uses its value.
         let facts       = saveFacts(body)
         let isDiscarded = body.isDiscarding
         let result      = evaluateGuarded(body, node, expected)

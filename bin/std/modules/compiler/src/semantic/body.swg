@@ -165,7 +165,7 @@ struct Body
     bareEnum:       TypeId                       // Enum whose members can be written without a dot, or `Invalid`
     looseFloat:     TypeId                       // Type of a choice between float literals, or `Invalid` for the usual one
     reproven:       Array!{u32}                  // Paths that the code of a macro or of a mixin proved
-    doubted:        Array!{u32}                  // Proven paths that `swc` does not know in the current loop
+    doubted:        Array!{u32}                  // Proven paths that `swc-cpp` does not know in the current loop
     isRefused:      bool                         // Something that decides where the code goes was refused
     startErrors:    u32                          // Errors of the program before this code
     isArgument:     bool                         // The literal being evaluated is an argument, or a part of one

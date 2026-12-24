@@ -43,12 +43,12 @@
 <h2 id="Examples_to_run_today">Examples to run today</h2>
 <p>Not everything needs an installer. The repository's <a href="https://github.com/swag-lang/swc/tree/master/bin/examples">`bin/examples`</a> tree runs straight from the compiler:</p>
 <ul>
-<li><b>Scripts</b> are single files you start with <span class="code-inline">swcs file.swgs</span>: 2048, chess, Pac-Man, Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.</li>
+<li><b>Scripts</b> are single files you start with <span class="code-inline">swc file.swgs</span>: 2048, chess, Pac-Man, Pong, Snake, Space Invaders, Minesweeper, Flappy Bird, Conway's Game of Life, a Mandelbrot explorer, a Verlet physics sandbox, a pendulum, a calculator and more.</li>
 <li><b>Module examples</b> show the GUI toolkit (<span class="code-inline">gui1</span> to <span class="code-inline">gui11</span>), the vector renderer (<span class="code-inline">pixel1</span> to <span class="code-inline">pixel8</span>).</li>
 <li><b>Advent of Code</b> solutions for every year from 2015 to 2024 exercise the language on algorithmic work.</li>
 </ul>
 <p>For example, from the repository root:</p>
-<div class="code-block"><span class="SCde">swcs bin/examples/scripts/snake.swgs</span></div>
+<div class="code-block"><span class="SCde">swc bin/examples/scripts/snake.swgs</span></div>
 <p>The <a href="flappy.html">Flappy Bird walkthrough</a> reads one complete script from imports to audio, line by line.</p>
 <h2 id="Build_the_applications">Build the applications</h2>
 <p>Each application lives in the <span class="code-inline">bin/apps</span> workspace and builds with the repository's tools. Swag Scope and Swag Capture also package for Linux. See <a href="how-to-build-swag.html">Build Swag from source</a> for the compiler, then:</p>
@@ -57,7 +57,7 @@ python tools/tool.py apps run swagscope</span></div>
 <p>On Linux, use <span class="code-inline">python3 tools/tool.py apps build swagscope -bc release</span> and <span class="code-inline">python3 tools/tool.py apps run swagscope</span>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swcs</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

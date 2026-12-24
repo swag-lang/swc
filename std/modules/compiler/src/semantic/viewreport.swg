@@ -51,7 +51,7 @@ func reportViews(program: *Program, workers = 0_u32)
 
     findDroppers(program, ref summaries)
     var order: CallGroups
-    summaries.start(ref program.module)
+    summaries.start(ref program.module, program.relocatedPlaces())
     fixAllocators(program, ref summaries)
     fixForeign(program, ref summaries)
     addStated(program, ref summaries)

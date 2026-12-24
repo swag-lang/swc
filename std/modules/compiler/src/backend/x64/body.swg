@@ -122,6 +122,9 @@ enum InstForm: u8
     AndNot        // `And`: `~a & b`
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
+    LowBits       // `And`: the low bits of `a`, as many as the low bits of `b` tell
+    Field         // `And`: one or two bytes of `a`, from bit `imm >> 16` on, with `imm` as their mask
+    Last          // `Call`: the function ends by a jump to this one; `Return`: the call before did it
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled        // `Add`: `a + (b << imm)`
     SwapBytes     // `Load` and `Store`: the first byte is the highest one
@@ -622,11 +625,19 @@ private impl Body
         {
             let source = function.blocks[.order[i]]
             let block  = ref .blocks[i + offset]
+            let ending = .lastCallOf(function, source)
             let tail   = .isLoop ? .tailCallSize(function, source) : 0
             block.first = cast(u32, .insts.count)
             for k in source.count - tail
             {
                 let inst = ref function.code[source.first + k]
+                if ending != 0 and k + 1 == ending
+                {
+                    .copyInst(function, inst)
+                    .copyInst(function, IrInst{.Return, function.returnType, NoValue, inst.dst, NoValue, inst.position})
+                    break
+                }
+
                 if inst.op == .Return and .sum != NoValue
                 {
                     .copySumReturn(function, inst)
@@ -644,6 +655,40 @@ private impl Body
 
             block.end = cast(u32, .insts.count)
         }
+    }
+
+    // Returns the number of instructions of `block` up to a call, when what comes next only returns what it gave, or zero.
+    mtd const lastCallOf(function: *const IrFunction, block: IrBlock)->u32
+    {
+        let last = ref function.code[block.first + block.count - 1]
+        if block.count < 2 or last.op != .Jump or .sum != NoValue
+        {
+            return 0
+        }
+
+        // What the call gave can have another name there.
+        var count = block.count - 1
+        var call  = ref function.code[block.first + block.count - 2]
+        var name  = call.dst
+        if call.op == .Copy and block.count > 2
+        {
+            let source = call.a
+            count -= 1
+            call  = ref function.code[block.first + block.count - 3]
+            if call.dst != source
+            {
+                return 0
+            }
+        }
+
+        let target = function.blocks[.resolveJump(function, last.a)]
+        let end    = ref function.code[target.first]
+        if call.op != .Call or target.count != 1 or end.op != .Return or (end.type != .Void and end.a != name)
+        {
+            return 0
+        }
+
+        return count
     }
 
     // Returns the sum of the calls turned into loops with the value of `inst`.
@@ -988,6 +1033,9 @@ private impl Body
 
         return since > .first and info.lastDef < since
     }
+
+    // Tells whether two accesses are known not to share a byte.
+    internal mtd areApart(first, firstSize, second, secondSize: u32)->bool => .packer.areDisjoint(first, firstSize, second, secondSize)
 
     internal mtd const isRecomputable(inst: *const Inst)->bool
     {

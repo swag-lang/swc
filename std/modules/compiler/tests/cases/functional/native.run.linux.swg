@@ -244,7 +244,9 @@ func program(entry: u32)->NativeOptions => NativeOptions{output: .Executable, en
         let result = b.call(.Call, .I32, 1, [0_u32])
         b.ret(b.op(.Add, .I32, result, b.op(.Load, .I32, place)))
         b = IrWriter.start(ref module, "main", .I32, [.I32])
-        b.ret(b.call(.Call, .I32, 2, [0_u32]))
+
+        // Giving the result as it is would leave no frame to walk.
+        b.ret(b.op(.Add, .I32, b.call(.Call, .I32, 2, [0_u32]), b.integer(.I32, 1)))
 
         let imports = [NativeImport{null, "libc.so.6"}, NativeImport{null, "libc.so.6"}]
         var options = program(Main)

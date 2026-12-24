@@ -4,11 +4,12 @@
 using Core
 
 // Tells where a value lives: a register below 32, a spill slot from [[SpillBase]], a stack
-// argument of the function from [[IncomingBase]], or nowhere.
+// argument of the function from [[IncomingBase]], the address it was loaded from after [[LoadedBase]], or nowhere.
 alias Place = u32
 
 const NoPlace      = Swag.U32.Max
 const SpillBase    = 0x100_u32
+const LoadedBase   = 0x2000_0000_u32
 const IncomingBase = 0x4000_0000_u32
 
 // The largest copy or clear written as plain moves, then as a loop of vector moves. Past it, a string
@@ -99,6 +100,7 @@ struct Interval
     hintReg:   Reg = NoReg
     atEntry:   bool     // A parameter read before it is written
     isShared:  bool     // Another value has the same place
+    isWidened: bool     // On the stack, its 32 bits are also read as 64
 }
 
 // Gives every value of a function a register or a stack slot, by a linear scan over the live
@@ -129,6 +131,7 @@ struct Allocator
         crossing:  Array!{u32}     // Values that cross blocks
         groups:    Array!{LiveGroup}
         exits:     Array!{BlockExit}
+        costs:     Array!{f32}     // How often each block runs for one run of the function, more or less
         nearest:   Array!{u32}     // First block that goes to each block, or `NoValue`
         farthest:  Array!{u32}     // Last block that goes to each block, or zero
         liveIn:    Array!{u64}     // For the group being solved, values alive at the start of each block
@@ -151,6 +154,7 @@ impl Allocator
     mtd run(body: *Body, abi, entry: *const Abi)
     {
         .reset(body)
+        .estimateCosts(body)
         .findCrossing(body, abi)
         .solveLiveness(body)
         .buildRanges(body, abi)
@@ -161,9 +165,14 @@ impl Allocator
         .saveAroundCalls(body, abi)
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
+        .leaveInMemory(body)
         .assignSlots(body, entry)
         .placeMerged()
+        .findWidened(body)
     }
+
+    // Returns whether the place of `value` on the stack must hold zeros above its 32 bits.
+    mtd const isWidened(value: u32)->bool => .intervals[.ownerOf(value)].isWidened
 
     // Returns whether parameter `value` is read before it is written.
     mtd const isLiveAtEntry(value: u32)->bool => .intervals[value].atEntry
@@ -171,6 +180,25 @@ impl Allocator
 
 private impl Allocator
 {
+    // Finds the values of 32 bits that share their place on the stack with the same one in 64 bits: writing the whole
+    // place spares a read and a write.
+    mtd findWidened(body: *const Body)
+    {
+        if .spilled.isEmpty()
+        {
+            return
+        }
+
+        for ref inst in body.insts where inst.op == .ExtendU and body.values[inst.a].type == .I32
+        {
+            let place = .places[inst.a]
+            if place == .places[inst.dst] and place >= SpillBase and place < LoadedBase and not body.values[inst.a].dirty and not body.values[inst.a].remat
+            {
+                .intervals[.ownerOf(inst.a)].isWidened = true
+            }
+        }
+    }
+
     mtd reset(body: *const Body)
     {
         let count = body.values.count
@@ -190,6 +218,94 @@ private impl Allocator
         {
             .heads[i] = NoValue
         }
+    }
+
+    // Estimates how often each block runs, from the loops around it and from the conditions that lead to it.
+    //
+    // A call that is made once in a while must not cost its registers to a whole loop.
+    mtd estimateCosts(body: *const Body)
+    {
+        const Rarest = 1_f32 / 64
+
+        let count = cast(u32, body.blocks.count)
+        .costs.clear()
+        .costs.resize(count)
+        .costs[0] = 1
+        for ref block, index in body.blocks
+        {
+            let k    = cast(u32, index)
+            let part = Math.clamp(.costs[k], Rarest, 1)
+            .costs[k] = part * loopCost(block.depth)
+            let last = ref body.insts[block.end - 1]
+            if last.op == .Jump and last.form == .Table
+            {
+                let table = body.tables[last.b]
+                let share = part / cast(f32, table.entryCount)
+                for i in table.entryCount
+                {
+                    .addPath(k, body.tableEntries[table.firstEntry + i], share)
+                }
+            }
+            else if last.op == .Jump
+            {
+                .addPath(k, last.a, part)
+            }
+            else if last.op == .Branch
+            {
+                let chance = .chanceOf(body, k, last)
+                .addPath(k, last.a, part * chance)
+                .addPath(k, last.b, part * (1 - chance))
+            }
+        }
+    }
+
+    // Records that `share` of the turns, or of the runs, go from a block to a next one.
+    mtd addPath(from, target: u32, share: f32)
+    {
+        if target > from
+        {
+            .costs[target] += share
+        }
+    }
+
+    // Returns how often the branch `last`, at the end of block `from`, goes to its first target.
+    mtd chanceOf(body: *const Body, from: u32, last: *const Inst)->f32
+    {
+        const Rare = 0.25_f32
+
+        // A loop goes on until it ends, and what comes next runs as often as what comes before.
+        let depth = body.blocks[from].depth
+        if last.a <= from or last.b <= from
+        {
+            return last.a <= from ? 0 : 1
+        }
+
+        let isInside = body.blocks[last.a].depth >= depth
+        if isInside != (body.blocks[last.b].depth >= depth)
+        {
+            return isInside ? 1 - Rare : Rare
+        }
+
+        let isCalling = body.hasCall(last.a, last.a)
+        if isCalling != body.hasCall(last.b, last.b)
+        {
+            return isCalling ? Rare : 1 - Rare
+        }
+
+        // Two values that can be anything are rarely equal.
+        if not (last.flags & .Fused) or last.form != .None
+        {
+            return 0.5
+        }
+
+        let test = ref body.insts[last.c]
+        if (test.op == .Eq or test.op == .Ne) and test.form == .None and
+           not (test.type == .I8 and (test.flags & .ImmB) and test.imm < 2)
+        {
+            return (test.op == .Eq) == (last.flags & .Invert == .Zero) ? 0.35 : 0.65
+        }
+
+        return 0.5
     }
 
     // Records the first reference of `value` in `block`.
@@ -265,7 +381,7 @@ private impl Allocator
                 let mask = clobbersOf(body, inst, abi)
                 if mask
                 {
-                    .clobbers.add(Clobber{i * 4 + 2, mask, loopCost(block.depth)})
+                    .clobbers.add(Clobber{i * 4 + 2, mask, .costs[index]})
                     .used |= mask & abi.calleeSaved
                 }
             }
@@ -540,7 +656,7 @@ private impl Allocator
             k -= 1
             let block = body.blocks[k]
             let from  = block.first * 4
-            let cost  = loopCost(block.depth)
+            let cost  = .costs[k]
             for group, w in .groups where k >= group.first and k <= group.last
             {
                 var live = .liveOut[group.base + k - group.first]
@@ -673,7 +789,7 @@ private impl Allocator
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not, .AddF, .SubF, .MulF, .DivF,
              .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
-            .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
+            .intervals[inst.dst].hintValue = inst.form == .None or inst.b == NoValue or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:
             let op = vectorOpOf(cast(u32, inst.imm))
@@ -734,8 +850,14 @@ private impl Allocator
     mtd mergeCopies(body: *const Body)
     {
         var isReady = false
+        var block   = 0_u32
         for ref inst, i in body.insts
         {
+            while i >= body.blocks[block].end
+            {
+                block += 1
+            }
+
             switch inst.op
             {
             case .Copy, .Truncate, .ExtendU: break
@@ -749,8 +871,13 @@ private impl Allocator
 
             let source = .ownerOf(inst.a)
             let target = .ownerOf(inst.dst)
-            if source == target or
-               .intervals[source].range == NoValue or
+            if source == target
+            {
+                .intervals[source].cost -= 2 * .costs[block]
+                continue
+            }
+
+            if .intervals[source].range == NoValue or
                .intervals[target].range == NoValue or
                not .overlaps(ref .intervals[source], ref .intervals[target])
             {
@@ -770,7 +897,11 @@ private impl Allocator
                 // the one whose first value is read.
                 let isOwner = body.values[source].isParam and
                               (.intervals[source].atEntry or not body.values[target].isParam)
-                .merge(isOwner ? source : target, isOwner ? target : source)
+                let owner = isOwner ? source : target
+                .merge(owner, isOwner ? target : source)
+
+                // In one place, the copy reads and writes nothing.
+                .intervals[owner].cost -= 2 * .costs[block]
             }
         }
     }
@@ -1222,17 +1353,9 @@ private impl Allocator
         .spilled.add(value)
     }
 
-    // Gives a register to the spilled values that one can hold after all. The scan spills a value as soon
-    // as another one needs its register, without looking for another register.
-    mtd retrySpilled(body: *const Body, abi: *const Abi)
+    // Lists again all the values of each register, with all their ranges: the scan drops what ended.
+    mtd restoreHeads()
     {
-        const MaxChecks = 20000
-
-        if .spilled.isEmpty()
-        {
-            return
-        }
-
         for i in 32
         {
             .heads[i] = NoValue
@@ -1248,7 +1371,20 @@ private impl Allocator
                 .heads[place]   = cast(u32, i)
             }
         }
+    }
 
+    // Gives a register to the spilled values that one can hold after all. The scan spills a value as soon
+    // as another one needs its register, without looking for another register.
+    mtd retrySpilled(body: *const Body, abi: *const Abi)
+    {
+        const MaxChecks = 20000
+
+        if .spilled.isEmpty()
+        {
+            return
+        }
+
+        .restoreHeads()
         .retries.clear()
         for value in .spilled
         {
@@ -1324,6 +1460,128 @@ private impl Allocator
         }
     }
 
+    // Reads again, where they are used, the spilled values that a load gives and that nothing writes in between. They
+    // need no slot, and no copy to it.
+    mtd leaveInMemory(body: *Body)
+    {
+        const MaxSteps = 20000_u32
+
+        var steps = 0_u32
+        for value in .spilled where .places[value] == SpillBase and not .intervals[value].isShared and steps < MaxSteps
+        {
+            let info = body.values[value]
+            let def  = body.onlyDef(value)
+            if not def or
+               def.op != .Load or
+               def.form != .None or
+               def.flags != .Zero or
+               def.type != info.type or
+               info.isParam or
+               sizeLog2(info.type) < 2 or
+               not .isAddressKept(body, value, def.c) or
+               .isWrittenOver(body, value, def, ref steps)
+            {
+                continue
+            }
+
+            var isLocal = false
+            for ref local in .locals where local.value == value
+            {
+                isLocal = true
+                break
+            }
+
+            if not isLocal
+            {
+                .places[value] = LoadedBase + def.c
+                def.flags      |= .Fused
+            }
+        }
+    }
+
+    // Tells whether an address is still in registers wherever `value` is used, and past the instruction that uses it.
+    mtd const isAddressKept(body: *const Body, value, index: u32)->bool
+    {
+        let address = ref body.addresses[index]
+        if address.disp != cast(s64, cast #wrap(s32, address.disp)) or (address.kind == .Data and address.index != NoValue)
+        {
+            return false
+        }
+
+        for part in [address.kind == .Value ? address.base : NoValue, address.index] where part != NoValue
+        {
+            let interval = ref .intervals[part]
+            if .places[part] >= 32 or
+               body.values[part].remat or
+               body.values[part].defs != 1 or
+               interval.merged != NoValue or
+               interval.isShared or
+               interval.saved != NoValue
+            {
+                return false
+            }
+
+            var use  = .intervals[value].first
+            var kept = interval.first
+            while use != NoValue
+            {
+                let end = Memory.align(.ranges[use].end, 4)
+                while kept != NoValue and .ranges[kept].end < end
+                {
+                    kept = .ranges[kept].next
+                }
+
+                if kept == NoValue or .ranges[kept].from > .ranges[use].from
+                {
+                    return false
+                }
+
+                use = .ranges[use].next
+            }
+        }
+
+        return true
+    }
+
+    // Tells whether an instruction can write what `load` read while `value` is in use.
+    mtd const isWrittenOver(body: *Body, value: u32, load: *const Inst, steps: *u32)->bool
+    {
+        let address = ref body.addresses[load.c]
+        let base    = address.kind == .Value ? address.base : NoValue
+        let size    = 1_u32 << sizeLog2(load.type)
+        var use     = .intervals[value].first
+        while use != NoValue
+        {
+            // The load itself is before the range that it starts.
+            let range = .ranges[use]
+            for i in (range.from + 3) / 4 until (range.end + 3) / 4
+            {
+                deref steps += 1
+                let inst = ref body.insts[i]
+                if inst.op == .Store
+                {
+                    if not body.areApart(inst.c, 1_u32 << sizeLog2(inst.type), load.c, size)
+                    {
+                        return true
+                    }
+                }
+                else if (inst.op == .Nop and inst.flags & .Vector) or (traits(inst.op) & .Writes)
+                {
+                    return true
+                }
+
+                if inst.dst != NoValue and (inst.dst == base or inst.dst == address.index)
+                {
+                    return true
+                }
+            }
+
+            use = range.next
+        }
+
+        return false
+    }
+
     // Gives the spilled values their stack slots, shared by those that are never alive together.
     mtd assignSlots(body: *const Body, abi: *const Abi)
     {
@@ -1345,7 +1603,7 @@ private impl Allocator
         .slotEnds.clear()
         for at in .starts.count
         {
-            if .spilled.isEmpty()
+            if .spilled.isEmpty() and .saved.isEmpty()
             {
                 break
             }

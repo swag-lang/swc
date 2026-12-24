@@ -1175,3 +1175,20 @@
            #main { Swag.print(s(), " ", s(1), " ", s(1, 2, 3)) }"""
     expectOutput(source, "0 101 306")
 }
+
+// A method that changes its receiver is refused on the result of a function, whatever leads to this function.
+#test
+{
+    const Types = """struct D { v: s32 }
+impl D { func make()->D => {1}; mtd get()->s32 { .v += 1; return .v } }
+func fresh()->D => {1}
+namespace N { struct D { v: s32 }; impl D { func make()->D => {1}; mtd get()->s32 { .v += 1; return .v } }; func fresh()->D => {1} }
+namespace O { namespace P { struct D { v: s32 }; impl D { func make()->D => {1}; mtd get()->s32 { .v += 1; return .v } } } }
+"""
+    for item in ["D.make()", "N.D.make()", "O.P.D.make()", "fresh()", "N.fresh()"]
+    {
+        let source   = Format.toString("%#main { discard %.get() }", Types, item)
+        let expected = "6:17 sema_err_cannot_cast_const: 'get' needs a receiver of type '*D', but it is called on 'D'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"
+        expectMessages(source.toString(), expected)
+    }
+}

@@ -336,6 +336,9 @@ it, so discuss the contract before the code.
   Words that come back at a regular distance, as in an array of structures, are listed as runs that one function
   of the program writes.
   The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.
+- The passes that work on the whole module read little of its code. `ModuleNames` lists the instructions that name a
+  function or the data, once before the optimizer and once after it, and each pass keeps the list right. What is done for
+  each function runs on several threads, and what they find is put together in the order of the functions.
 - `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
   address never changes, and the places in the sources count only where a trap or a debugger shows them.
 - The table that gives the line of a trap is written once the code is final, for the lines that can stop only.

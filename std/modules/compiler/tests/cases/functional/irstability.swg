@@ -73,7 +73,7 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
         for i in Count
         {
             // Two functions out of three call the others of the ring; the third is small, and takes an address.
-            var b = IrWriter.start(ref module, "ring", .I64, [.I64])
+            var b    = IrWriter.start(ref module, "ring", .I64, [.I64])
             let next = (i + 1) % Count
             if i % 3 == 0
             {
@@ -128,10 +128,12 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
     leaf.ret(leaf.op(.Add, .I64, 0, 0))
 
     var calls, links: CallOrder
-    var copies: CycleCopies
-    var queue:  FunctionQueue
-    calls.build(ref module)
-    links.build(ref module, hasAddresses: true)
+    var copies:       CycleCopies
+    var queue:        FunctionQueue
+    var names:        ModuleNames
+    names.read(ref module)
+    calls.build(ref module, ref names)
+    links.build(ref module, ref names, hasAddresses: true)
     copies.start(ref module, ref calls)
     queue.start(ref module, ref calls, ref links, ref copies)
     Swag.require(queue.next(NoValue) == 2)

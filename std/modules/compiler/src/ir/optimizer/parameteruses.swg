@@ -33,11 +33,15 @@ private struct ParameterLink
     into:   u32     // Parameter of the callee
 }
 
-private struct ParameterFinder
+// Reads what a function does with its parameters, and keeps its memory from one function to the next.
+struct ParameterFinder
 {
-    origins: Array!{u64}     // Parameters that each value can be an address from
-    links:   Array!{ParameterLink}
-    use:     ParameterUse
+    private
+    {
+        origins: Array!{u64}     // Parameters that each value can be an address from
+        links:   Array!{ParameterLink}
+        use:     ParameterUse
+    }
 }
 
 const MaxDescribed = 64_u32
@@ -47,25 +51,23 @@ impl ParameterUses
     // Reads every function of `module`, with at most `workers` threads.
     mtd find(module: *const IrModule, workers: u32)
     {
-        const GroupSize = 64_u64
-        let count  = module.functions.count
-        let groups = (count + GroupSize - 1) / GroupSize
+        let count = module.functions.count
         var parts: Array!{Array!{ParameterLink}}
-        parts.resize(groups)
+        parts.resize((count + GroupSize - 1) / GroupSize)
         .uses.resize(count)
         .firstLink.clear()
         .firstLink.resize(count + 1)
-        Driver.forEachIndex(groups, workers, func|me, module, ref parts|(group: u64)
+        forEachGroup(count, workers, func|me, module, ref parts|(start, end: u64)
         {
             var finder: ParameterFinder
-            for i in group * GroupSize until Math.min((group + 1) * GroupSize, module.functions.count)
+            for i in start until end
             {
                 me.firstLink[i] = cast(u32, finder.links.count)
                 finder.run(ref module.functions[i])
                 me.uses[i] = finder.use
             }
 
-            parts[group] = #move finder.links
+            parts[start / GroupSize] = #move finder.links
         })
 
         .links.clear()
@@ -91,9 +93,9 @@ impl ParameterUses
     }
 
     // Reads the final code of function `index`. The functions of other cycles that it calls were read before it.
-    mtd describe(function: *const IrFunction, index: u32, links: *const CallOrder)
+    mtd describe(function: *const IrFunction, index: u32, links: *const CallOrder, finder: *ParameterFinder)
     {
-        var finder: ParameterFinder
+        finder.links.clear()
         finder.run(function)
         for link in finder.links
         {
@@ -161,21 +163,34 @@ private impl ParameterFinder
         }
 
         .use = {0, 0, 0}
-        if function.paramCount == 0
+        if not .findOrigins(function)
         {
             return
         }
 
-        .findOrigins(function)
         for ref inst in function.code
         {
             .visit(function, inst)
         }
     }
 
+    // Finds the parameters that each value can lead to, and returns false when none of them can be an address.
+    //
     // Any value that is computed from an address can lead to it.
-    mtd findOrigins(function: *const IrFunction)
+    mtd findOrigins(function: *const IrFunction)->bool
     {
+        var hasAddress = false
+        for i in Math.min(function.paramCount, MaxDescribed) where function.values[i] == .I64
+        {
+            hasAddress = true
+            break
+        }
+
+        if not hasAddress
+        {
+            return false
+        }
+
         reset(ref .origins, function.values.count, 0)
         for i in Math.min(function.paramCount, MaxDescribed) where function.values[i] == .I64
         {
@@ -196,6 +211,8 @@ private impl ParameterFinder
                 }
             }
         }
+
+        return true
     }
 
     mtd visit(function: *const IrFunction, inst: *const IrInst)

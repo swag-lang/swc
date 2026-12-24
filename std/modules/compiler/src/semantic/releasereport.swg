@@ -71,7 +71,7 @@ struct KnownReleases
     groups:    maybe *const CallGroups
     groupOf:   maybe *const Array!{u32}           // Group of each function
     uses:      VariableUses
-    naming:    Swag.Mutex                         // Held to read the types of the program, which are completed when something asks for them
+    naming:    Swag.Mutex                         // Held to read the types of the program. Those that the code uses are complete, so nothing is added to the module
 }
 
 impl KnownReleases

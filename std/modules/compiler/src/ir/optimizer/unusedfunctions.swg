@@ -20,14 +20,21 @@ using Core
 // let moved = removeUnusedFunctions(ref module, [entry])
 // entry = moved[entry]
 // ```
-func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = false)->Array!{u32}
+//
+// At most `workers` threads take part, or one per processor when it is zero.
+func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = false, workers = 0_u32)->Array!{u32}
+{
+    var names: ModuleNames
+    names.read(module, workers)
+    return removeUnusedFunctions(module, ref names, kept, dropsData)
+}
+
+// Does it for a module whose names are known, and leaves them up to date.
+internal func removeUnusedFunctions(module: *IrModule, names: *ModuleNames, kept: [..] const u32, dropsData = false)->Array!{u32}
 {
     var moved: #returntype
-    moved.reserve(module.functions.count)
-    for module.functions.count
-    {
-        moved.add(NoValue)
-    }
+    moved.resize(module.functions.count)
+    moved.fill(NoValue)
 
     // Any index marks a function as reached until the new ones are known.
     var pending: Array!{u32}
@@ -46,7 +53,7 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = 
     var found: Array!{u32}     // Functions that the data leads to
     if hasLinks
     {
-        links.build(module)
+        links.build(module, names.workers)
         for place in [module.interpreted, module.sources] where place != 0
         {
             links.reach(module, place - 1)
@@ -60,9 +67,6 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = 
         }
     }
 
-    // All the code is read once: this is most of the work.
-    var names: Array!{*IrInst}     // Instructions that name a function
-    markLocal(module, kept)
     while true
     {
         if hasLinks
@@ -79,43 +83,31 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = 
             break
         }
 
-        let function = ref module.functions[pending.popBack()]
-        for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress or inst.op == .GlobalAddress
+        for ref it in names.lists[pending.popBack()].names
         {
-            if inst.op == .GlobalAddress
+            if it.op == .Call or it.op == .FuncAddress
             {
-                if hasLinks
-                {
-                    links.reach(module, inst.imm)
-                }
-
-                continue
+                reach(ref moved, ref pending, it.index)
             }
-
-            names.add(inst)
-            reach(ref moved, ref pending, inst.a)
-            if inst.op == .FuncAddress
+            else if it.op == .GlobalAddress and hasLinks
             {
-                module.functions[inst.a].isLocal = false
+                links.reachValue(it.index)
             }
         }
     }
 
-    for ref function, i in module.functions where moved[i] == NoValue
-    {
-        for ref inst in function.code where inst.op == .FuncAddress
-        {
-            module.functions[inst.a].isLocal = false
-        }
-    }
-
+    var values: Array!{u32}
     if hasLinks
     {
-        links.dropOthers(module)
-        markLocal(module, kept)
-        for inst in names where inst.op == .FuncAddress
+        values = links.dropOthers(module)
+    }
+
+    markLocal(module, kept)
+    for list, i in names.lists where moved[i] != NoValue or not hasLinks
+    {
+        for ref it in list.names where it.op == .FuncAddress
         {
-            module.functions[inst.a].isLocal = false
+            module.functions[it.index].isLocal = false
         }
     }
 
@@ -126,23 +118,22 @@ func removeUnusedFunctions(module: *IrModule, kept: [..] const u32, dropsData = 
         if count != i
         {
             deref ref module.functions[count] = #move deref ref module.functions[i]
+            names.lists[count] = names.lists[i]
         }
 
         count += 1
     }
 
+    names.lists.resize(count)
     if count == module.functions.count
     {
+        names.move(values: values.toSlice())
         return moved
     }
 
     module.functions.resize(count)
     module.trapped = module.trapped == NoValue ? NoValue : moved[module.trapped]
-    for inst in names
-    {
-        inst.a = moved[inst.a]
-    }
-
+    names.move(moved.toSlice(), values.toSlice())
     for ref it in module.relocations where it.isFunction
     {
         it.target = moved[cast(u32, it.target)]
@@ -161,7 +152,9 @@ private func reach(moved: *Array!{u32}, pending: *Array!{u32}, function: u32)
 }
 
 // Finds the functions that are not in `kept`, and whose address is not in the data.
-private func markLocal(module: *IrModule, kept: [..] const u32)
+//
+// Those whose address the code takes must still lose their mark.
+internal func markLocal(module: *IrModule, kept: [..] const u32)
 {
     for ref function in module.functions
     {

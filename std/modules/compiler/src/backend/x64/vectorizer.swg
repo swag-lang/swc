@@ -544,6 +544,8 @@ struct Vectorizer
         counter:        u32
         next:           u32     // Value that `nextCounter` takes at the end of the iteration, or `NoValue`
         nextCounter:    u32
+        shifted:        u32     // What the loop compares when it is `shift` past the counter, or `NoValue`
+        shift:          u64
         limit:          u32     // Value it is compared to, or `NoValue` for `limitImm`
         limitImm:       u64
         type:           IrType
@@ -686,7 +688,8 @@ private impl Vectorizer
     // Makes the counter of a loop grow in place when the loop computes its next value apart:
     // `t = i + 1; ...; i = t; if t < n` becomes `...; i = i + 1; if i < n`.
     //
-    // That comes from a loop that also reads the next element. The scalar loop saves a register too.
+    // That comes from a loop that also reads the next element. The scalar loop saves a register too. The test can read
+    // a number that is a constant away from it, as in `if t + 4 < n`.
     mtd restoreCounter(block: u32)
     {
         let info    = .body().blocks[block]
@@ -699,7 +702,9 @@ private impl Vectorizer
         for operand in [compare.a, (compare.flags & .ImmB) ? NoValue : compare.b] where operand != NoValue
         {
             // Only the copy and the comparison may read the next value.
-            let value = .body().values[operand]
+            let shift = .shiftOf(operand, info.first, info.end)
+            let next  = shift == NoValue ? operand : .body().insts[shift].a
+            let value = .body().values[next]
             if value.defs != 1 or value.uses != 2
             {
                 continue
@@ -707,6 +712,7 @@ private impl Vectorizer
 
             var sum:   maybe *Inst
             var copy:  maybe *Inst
+            var place: u32
             var isBad: bool
             for i in info.first until info.end
             {
@@ -716,13 +722,13 @@ private impl Vectorizer
                     continue
                 }
 
-                if inst.dst == operand
+                if inst.dst == next
                 {
                     sum   = inst
                     isBad = inst.op != .Add or
                             not (inst.flags & .ImmB) or
                             (inst.flags & (.MemA | .Fused)) or
-                            inst.a == operand
+                            inst.a == next
                     if isBad
                     {
                         break
@@ -730,8 +736,9 @@ private impl Vectorizer
                 }
                 else if sum and inst.dst == sum.a
                 {
-                    isBad = copy != null or inst.op != .Copy or inst.a != operand or inst.type != sum.type
+                    isBad = copy != null or inst.op != .Copy or inst.a != next or inst.type != sum.type
                     copy  = inst
+                    place = i
                     if isBad
                     {
                         break
@@ -744,6 +751,12 @@ private impl Vectorizer
                 continue
             }
 
+            // Before the copy, the counter is one step behind.
+            if shift != NoValue and (shift < place or .body().insts[shift].type != sum.type)
+            {
+                continue
+            }
+
             // The counter loses no use: the comparison takes the one of the sum.
             let counter = sum.a
             copy.op    = .Add
@@ -752,7 +765,11 @@ private impl Vectorizer
             copy.flags = sum.flags
             sum.op     = .Nop
             sum.dst    = NoValue
-            if compare.a == operand
+            if shift != NoValue
+            {
+                .body().insts[shift].a = counter
+            }
+            else if compare.a == operand
             {
                 compare.a = counter
             }
@@ -762,10 +779,34 @@ private impl Vectorizer
             }
 
             .body().values[counter].uses += 1
-            .body().values[operand].uses = 0
-            .body().values[operand].defs = 0
+            .body().values[next].uses    = 0
+            .body().values[next].defs    = 0
             return
         }
+    }
+
+    // Returns the position of the instruction that adds a constant to another value to give `value`, which only one other
+    // reads, or `NoValue`.
+    mtd const shiftOf(value, first, end: u32)->u32
+    {
+        if .body().values[value].defs != 1 or .body().values[value].uses != 1
+        {
+            return NoValue
+        }
+
+        for i in first until end
+        {
+            let inst = ref .body().insts[i]
+            if inst.op != .Nop and inst.dst == value
+            {
+                let isSum = inst.op == .Add and
+                            (inst.flags & (.ImmB | .MemA | .Fused)) == .ImmB and
+                            inst.a != value
+                return isSum ? i : NoValue
+            }
+        }
+
+        return NoValue
     }
 
     // Makes the counter of a loop grow just before the test, when only addresses read it in between:
@@ -960,6 +1001,8 @@ private impl Vectorizer
         .end         = end
         .depth       = .body().blocks[.block].depth
         .next        = NoValue
+        .shifted     = NoValue
+        .shift       = 0
         .mask        = NoValue
         .firstOp     = cast(u32, .body().vectorOps.count)
         .fields      = fields
@@ -986,7 +1029,7 @@ private impl Vectorizer
                 continue
             }
 
-            if inst.dst != NoValue and .facts[inst.dst].grows == i + 1
+            if inst.dst != NoValue and (.facts[inst.dst].grows == i + 1 or inst.dst == .shifted)
             {
                 continue
             }
@@ -1145,17 +1188,12 @@ private impl Vectorizer
 
         let hasImm    = (compare.flags & .ImmB) == .ImmB
         let isSwapped = (compare.flags & .Swapped) == .Swapped
-        let isSecond  = not hasImm and .isCounter(compare.b == .next and .next != NoValue ? .nextCounter : compare.b, last.c)
-        .counter = isSecond ? compare.b : compare.a
-        if .counter == .next and .next != NoValue
-        {
-            .counter = .nextCounter
-        }
-
+        let isSecond  = not hasImm and .counterOf(compare.b, last.c) != NoValue
+        .counter  = .counterOf(isSecond ? compare.b : compare.a, last.c)
         .limit    = hasImm ? NoValue : isSecond ? compare.a : compare.b
         .limitImm = compare.imm
         .type     = compare.type
-        if not .isCounter(.counter, last.c) or (.limit != NoValue and .facts[.limit].defs)
+        if .counter == NoValue or (.limit != NoValue and .facts[.limit].defs)
         {
             return false
         }
@@ -1203,6 +1241,35 @@ private impl Vectorizer
         }
 
         return true
+    }
+
+    // Returns the counter that `value` is at position `at`, or `NoValue`. It can be a constant away from it.
+    mtd counterOf(value, at: u32)->u32
+    {
+        let counter = value == .next and .next != NoValue ? .nextCounter : value
+        if .isCounter(counter, at)
+        {
+            return counter
+        }
+
+        let index = .facts[value].defs == 1 ? .shiftOf(value, .first, at) : NoValue
+        if index == NoValue
+        {
+            return NoValue
+        }
+
+        let sum    = ref .body().insts[index]
+        let isNext = sum.a == .next and .next != NoValue
+        let base   = isNext ? .nextCounter : sum.a
+        if not .isCounter(base, at) or .body().values[base].type != sum.type
+        {
+            return NoValue
+        }
+
+        // Before the counter grows, it is one less than what the test should read.
+        .shifted = value
+        .shift   = isNext or .facts[base].grows <= index ? sum.imm : sum.imm - #wrap 1
+        return base
     }
 
     // Returns whether `value` grows by one before position `at`.
@@ -1681,7 +1748,7 @@ private impl Vectorizer
 
             // The test of the loop keeps the counter itself in its range.
             fact.step = step
-            if inst.a != .counter or not .isRanged or isSigned != .isSigned
+            if inst.a != .counter or .shift or not .isRanged or isSigned != .isSigned
             {
                 .guards.add(ExtendGuard{inst.a, step, isSigned})
             }
@@ -5162,7 +5229,12 @@ private impl Vectorizer
         .computeStarts()
 
         // Count the iterations.
-        let start = .facts[.counter].start
+        var start = .facts[.counter].start
+        if .shift
+        {
+            start = .binary(.Add, .type, start, constant(.type, zeroExtend(.type, .shift)))
+        }
+
         let limit = .limit == NoValue ? constant(.type, .limitImm) : .startOf(.limit)
         if .isRanged
         {

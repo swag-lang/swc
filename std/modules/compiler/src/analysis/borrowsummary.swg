@@ -127,12 +127,12 @@ struct BorrowSummaries
 
     private
     {
-        isDone:  Array!{Swag.AtomicValue!{u32}}     // Whether the functions of each group are analyzed, their summaries being written before
-        isGiven: Array!{bool}                       // Whether the summary of each function is known before the analysis
-        giving:  SummaryWriter                      // Writes these
-        varying: Array!{u64}              // One bit for each word of the data that belongs to a variable
-        codeAt:  HashTable!{u64, u32}     // Function whose address is at each offset of the data
-        dataAt:  HashTable!{u64, u64}     // Offset in the data of each address that the data holds
+        isDone:    Array!{Swag.AtomicValue!{u32}}     // Whether the functions of each group are analyzed, their summaries being written before
+        isGiven:   Array!{bool}                       // Whether the summary of each function is known before the analysis
+        giving:    SummaryWriter                      // Writes these
+        varying:   Array!{u64}                        // One bit for each word of the data that belongs to a variable
+        module:    maybe *const IrModule              // What is analyzed
+        relocated: maybe *const Array!{u32}           // For each 8 bytes of its data, the relocation of the address that starts there plus one, or zero
     }
 }
 
@@ -211,22 +211,29 @@ impl SummaryWriter
 impl BorrowSummaries
 {
     // Starts with nothing known of the functions of `module`.
-    mtd start(module: *const IrModule)
+    //
+    // `relocated` has, for each 8 bytes of its data, the relocation of the address that starts there plus one, or zero.
+    mtd start(module: *const IrModule, relocated: *const Array!{u32})
     {
+        .module    = module
+        .relocated = relocated
         reset(ref .records, module.functions.count + module.hosts.count, CallSummary{})
         reset(ref .levels, module.functions.count, .Apart)
         reset(ref .isGiven, module.functions.count, false)
-        for ref item in module.relocations
+    }
+
+    // Returns the address that starts at an offset of the data, or nothing.
+    private mtd const addressAt(offset: u64)->maybe *const IrRelocation
+    {
+        let places = unwrap .relocated
+        let index  = offset / 8 < places.count ? places[offset / 8] : 0_u32
+        if index == 0
         {
-            if item.isFunction
-            {
-                .codeAt.add(item.offset, cast(u32, item.target))
-            }
-            else
-            {
-                .dataAt.add(item.offset, item.target)
-            }
+            return null
         }
+
+        let known = ref (unwrap .module).relocations[index - 1]
+        return known.offset == offset ? known : null
     }
 
     // States that `size` bytes of the data at `offset` are a variable of the program.
@@ -454,15 +461,15 @@ impl BorrowSummaries
     // Returns the function whose address is at an offset of the data, or `NoValue`.
     mtd const functionAt(offset: u64)->u32
     {
-        let entry = .codeAt.tryFind(offset)
-        return entry == null ? NoValue : entry.value
+        let known = .addressAt(offset)
+        return known != null and known.isFunction ? cast(u32, known.target) : NoValue
     }
 
     // Returns the offset of what the address at an offset of the data points to, or `Swag.U64.Max`.
     mtd const targetAt(offset: u64)->u64
     {
-        let entry = .dataAt.tryFind(offset)
-        return entry == null ? Swag.U64.Max : entry.value
+        let known = .addressAt(offset)
+        return known == null or known.isFunction ? Swag.U64.Max : known.target
     }
 
     // Returns what the declaration of a function states of it.

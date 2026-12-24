@@ -54,3 +54,11 @@ using Core
         {15, 20, 0x00000000}]
     requirePixels(Source, 70, 40, Expected)
 }
+
+// A view box can be so small that the soft edge of a shape has no width left in its space.
+#test
+{
+    let drawing = expect Svg.Drawing.parse("<svg width='20' height='20' viewBox='0 0 1e-4 1e-4'><rect width='1' height='1'/></svg>")
+    let image   = drawing.rasterize(20, 20, 1)
+    Swag.require(image.pixelColor(5, 5).argb == 0xFF000000 and image.pixelColor(15, 15).argb == 0xFF000000)
+}

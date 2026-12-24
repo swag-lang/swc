@@ -18,6 +18,7 @@ public enum ImageFrameKind
     Layer         // A document layer.
     Texture       // A texture level, array layer, cube face, or depth slice.
     Mask          // The grayscale mask of the document layer with the same layer index.
+    Channel       // An extra grayscale channel of a document picture, such as a saved selection or a spot ink.
 }
 
 // How a document layer combines with the layers below it.
@@ -68,8 +69,25 @@ public struct ImageLayerState
         isMaskDisabled: bool        // The document stores a mask and does not apply it.
         isMaskInverted: bool        // The mask hides the pixels where it is white.
         isMaskJoined:   bool        // The mask includes the vector mask of the layer.
-        isMaskAdjusted: bool        // The document fades or softens the mask, which decoding does not apply.
+        isMaskAdjusted: bool        // The document fades or softens a mask, which decoding does not apply.
         maskOutside:    f32 = 1     // Value of the mask outside its rectangle, from zero to one.
+
+        maskDensity:       f32 = 1     // Strength of the painted mask, from zero to one.
+        maskFeather:       f32         // Blur of the painted mask, in pixels.
+        vectorMaskDensity: f32 = 1     // Strength of the vector mask, from zero to one.
+        vectorMaskFeather: f32         // Blur of the vector mask, in pixels.
+    }
+}
+
+// Describes what a document uses an extra channel of its picture for. Decoded channels keep their stored samples.
+public struct ImageChannelState
+{
+    public
+    {
+        isInk:    bool                 // The channel prints a spot ink. White samples are bare paper. Other channels are selections.
+        isMasked: bool                 // The document paints the color over the areas that the selection leaves out.
+        color:    Color = {a: 255}     // Color that shows the ink or the selection, black when the document does not tell.
+        opacity:  f32   = 1            // Opacity of that color, from zero to one. A clear ink lets the inks below it through.
     }
 }
 
@@ -120,11 +138,12 @@ public struct ImageFrameInfo
         disposal:        ImageDisposal            // Operation after displaying an animation frame.
         blend:           ImageBlend               // Operation when displaying an animation frame.
         level:           u32                      // Zero-based texture mip level.
-        layer:           u32                      // Zero-based texture array layer or document layer.
+        layer:           u32                      // Zero-based texture array layer, document layer or document channel.
         face:            u32                      // Cube face in +X, -X, +Y, -Y, +Z, -Z order.
         depthSlice:      u32                      // Zero-based slice at this mip level.
         name:            String                   // Optional owned page, layer, or part name.
         layerState:      ImageLayerState          // Opacity, blending and mask rules of a Layer or Mask frame.
+        channelState:    ImageChannelState        // Role and color of a Channel frame.
     }
 }
 

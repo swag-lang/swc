@@ -360,10 +360,11 @@ H.264 readers support monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures of 8, 9, and 
 CAVLC and CABAC and the High 10, High 4:2:2, and High 4:4:4 Predictive profiles. Planar output
 rounds deeper samples to eight bits, and luma and chroma must share one depth. High 4:4:4 Predictive
 supports transform bypass at luma QP zero for monochrome and jointly coded colour.
-Separately coded colour planes are supported in progressive 8-bit streams, with any number of slices
-in each plane. Baseline streams may split their pictures into slice groups, order their slices freely
-and repeat them, and Extended ones may partition the data of CAVLC slices. A picture that lost the
-residual partition of a slice decodes without that residual. Scalable and multiview streams give the
+Separately coded colour planes are supported in 8-bit streams, with any number of slices in each
+plane. Baseline streams may split their pictures into slice groups, order their slices freely and
+repeat them, and Extended ones may also partition the data of CAVLC slices and use SP slices, but not
+SI ones. A picture that lost the residual partition of a slice decodes without that residual, unless
+that partition held raw samples. Scalable and multiview streams give the
 pictures of their base layer or view.
 Planar output preserves the decoded chroma layout. Monochrome output provides neutral 4:2:0
 chroma planes and retains the source luma range.
@@ -377,6 +378,10 @@ MPEG transport streams, which leave it out as damaged by a lost packet.
 Frame numbers that a stream declares it may skip count as reference frames, as the standard asks.
 A High 4:4:4 Predictive stream of an encoder that is known to depart from the standard, such as x264
 before build 151, decodes the way that encoder meant it.
+
+MPEG-4 Part 2 does not fix its inverse transform to the last level. Every stream decodes with the
+same one, those of Xvid included, whose own differs: after 300 pictures predicted one from another,
+samples were at most 11 levels apart, and the pictures 49 dB or closer.
 
 [[Video.Subtitle.Track.loadOwned]] decodes SubRip (`.srt`), WebVTT (`.vtt`), ASS/SSA (`.ass` and
 `.ssa`), LRC (`.lrc`), and MicroDVD (`.sub`) documents. UTF-8, UTF-16, UTF-32, and Windows-1252

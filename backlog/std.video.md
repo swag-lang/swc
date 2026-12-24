@@ -40,8 +40,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Evidence: every JCT-VC conformance stream up to twelve bits that FFmpeg decodes gives the same
   pictures here, unequal luma and chroma depths included. Refused: extended precision and sixteen-bit
   samples, the screen content extension, and separate colour planes, which neither HM nor FFmpeg decodes
-  and no known stream uses.
-- Next: decode extended precision first. `DeepFrame` already holds sixteen-bit planes.
+  and no known stream uses. FFmpeg decodes neither of the first two, and its test suite serves no stream of
+  them. The JCT-VC streams that use them (`EXTPREC_*`, `GENERAL_16b_*`, `WAVETILES_RExt_Sony_2` and the 15 of
+  `SCC`) are on `itu.int`, which the machines used so far do not reach. The MD5 digests of their official
+  pictures are in the `h.265` suites `JCT-VC-RExt.json` and `JCT-VC-SCC.json` of `fluster`. The
+  libx265 4.3 of the PyAV wheels is built without screen content.
+- Next: with those archives at hand, decode extended precision first. `DeepFrame` already holds sixteen-bit
+  planes. Without them a decoder would only agree with itself.
 - Done when: redistributable fixtures match reference planes for each format added.
 - Related: std.video.005
 
@@ -130,65 +135,25 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Done when: remaining prediction, residual, reconstruction and deblocking choices are
   measured, byte-exact, and fit the maintained pixel budget. Close if none is profitable.
 
-### std.video.039 — Reduce MPEG-4 Part 2 decode cost and check Xvid drift
+### std.video.039 — Narrow the MPEG-4 Part 2 gap to a bare libavcodec loop
 
-- Evidence: `bench/video-benchmark` measures four noisy 1080p I/P/B streams, one
-  thread, in milliseconds per picture, against FFmpeg 6.1 twice: the `ffmpeg` command, and a bare
-  libavcodec loop that sends packets held in memory and discards the frames. The command spends
-  0.3 to 1 ms per picture outside the decoder, so the loop is the stricter reference.
+- Evidence: five noisy 1080p I/P/B streams of 45 pictures, one thread, user time in milliseconds per
+  picture, the lowest of many interleaved passes on a busy host. The loop sends packets held in memory to
+  the libavcodec 63.24 of PyAV and discards the pictures; the command is FFmpeg 6.1.1.
 
   | Stream | Swag | libavcodec loop | `ffmpeg` command |
   | --- | --- | --- | --- |
-  | H.263 quantiser, dense | 6.65 | 5.83 (1.14) | 6.77 (0.98) |
-  | H.263 quantiser, lighter | 2.44 | 2.09 (1.17) | 2.41 (1.01) |
-  | MPEG quantiser, dense | 7.03 | 6.99 (1.01) | 7.40 (0.95) |
-  | MPEG quantiser, lighter | 2.65 | 2.45 (1.08) | 2.76 (0.96) |
+  | H.263 quantiser, `-q:v 4` | 6.70 | 5.59 (1.20) | 7.31 (0.92) |
+  | H.263 quantiser, `-q:v 12` | 2.37 | 1.55 (1.53) | 2.28 (1.04) |
+  | MPEG quantiser, `-q:v 4` | 7.15 | 5.49 (1.30) | 8.07 (0.89) |
+  | Quarter samples, `-q:v 6` | 3.76 | 2.86 (1.31) | 4.54 (0.83) |
+  | Global motion, `-q:v 6` | 4.50 | 3.71 (1.21) | 4.83 (0.93) |
 
-  Each figure is the lowest of eight interleaved passes, and the host still moved by ten percent
-  between series: other series put the H.263 streams at 1.09 to 1.26 times the loop. The MPEG
-  quantiser now scales intra and predicted blocks in the 16-bit pairs, which took 12.6 percent
-  of the instructions off such a stream. The H.263 streams decode sample-exact against
-  `ffmpeg -flags +bitexact -idct simple`, and the MPEG-quantiser streams against
-  `ffmpeg -cpuflags 0 -idct simple`. FFmpeg's x86 transform differs from its portable one by a
-  rare single level (30 samples of 280 million on the lighter MPEG-quantiser stream), which
-  bounds how far the stream tolerances can tighten. `+bitexact` also makes FFmpeg repair the
-  parity of intra blocks, which no default decode does, so that flag is not a reference for the
-  MPEG quantiser. The table predates the last two passes, which the host was too unsteady to
-  time on whole streams: they are measured by callgrind, with its cache and branch simulation,
-  on a 13-picture extract of the dense H.263 stream decoded twice.
-
-  | | Before | Now | libavcodec loop |
-  | --- | --- | --- | --- |
-  | Instructions, millions | 3052 | 2640 | 2272 |
-  | First-level data cache misses, millions | 22.7 | 15.1 | 11.4 |
-  | Mispredicted branches, millions | 17.3 | 13.6 | 10.4 |
-
-  Of Swag's misses 4.9 million belong to the benchmark's copy of every picture into caller
-  planes, which the libavcodec loop does not make. Motion compensation took two thirds of the
-  read misses while the chrominance stride of a 1920 wide picture was 1024 bytes: a stride of an
-  odd number of cache lines removed 7.6 million. The same stride change alone left H.264 time
-  unchanged on this host, so its share of what follows is not established. The lowest of forty short runs puts the last
-  pass at 0.93 times the one before on the H.263 extract and 0.97 on the MPEG-quantiser one.
-  What remains over libavcodec, in millions of instructions: coefficients 610 against 520 and
-  prediction samples 370 against 190, where each line costs 20 instructions against 13; the two
-  decoders level on the transform and on intra blocks. Against the
-  libavcodec loop the fixtures run at 0.71 (`ffmpeg-mpeg4-packed`), 0.73
-  (`ffmpeg-mpeg4-simple`), 0.77 (`ffmpeg-mpeg4-b-packets`), 0.85 (`ffmpeg-libxvid-packed`), 0.88
-  (`ffmpeg-mpeg4-motion-4k`), 0.91 (`ffmpeg-mpeg4-bvop`) and 1.07 (`ffmpeg-mpeg4-custom-matrix`)
-  times its cost, measured before the MPEG quantiser moved to pairs, after which the last two
-  run at 0.75 and 0.97; the two 32 by 32 fixtures run at a quarter of it, where fixed cost per
-  picture dominates.
-  Quarter-sample motion, fields and partitions cost the streams that use none of them about two
-  percent more instructions on `ffmpeg-mpeg4-motion-4k`, and are not themselves timed. FFmpeg
-  decodes streams signed by Xvid with Xvid's own inverse transform; Swag keeps one transform for
-  every stream, so a long group of such pictures may drift from what Xvid shows.
-- Next: time the last two passes on whole streams on a quiet host. A predicted block that codes
-  nothing still pays a call that saves five registers. Measure the fixtures' actual error
-  against FFmpeg and tighten the stream test tolerances to it.
-  Time quarter-sample and global motion against the libavcodec loop, and measure the drift on a long
-  Xvid group before deciding whether its transform is worth carrying.
-- Done when: the same inputs approach single-worker FFmpeg while maintaining conformance and
-  measured sample-error bounds.
+  The Swag time includes a copy of each picture into planes of the caller, which the loop does not make. It
+  weighs most on the second stream, where copies take 16 percent of the samples and motion compensation 25.
+- Next: hand a picture over without the copy, or show that it costs less than it seems, before touching the
+  prediction again: its last pass took 8 percent of the instructions off the second stream and no time.
+- Done when: the second stream is within 1.2 times the loop.
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
@@ -313,18 +278,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: app.scope.viewers.009
 
-### std.video.058 — Cover the rest of the H.264 Baseline and Extended tools
+### std.video.058 — Decode the SI slices of the H.264 Extended profile
 
-- Evidence: `sp1_bt_a` and `sp2_bt_b` of the JVT suite are refused for their SP slices. Slice groups
-  and separate colour planes are refused in interlaced streams, and raw macroblocks inside data
-  partitions. FFmpeg decodes SP slices as P slices and reads no slice groups, so neither can serve as
-  a reference. No official pictures were at hand for `FM1_BT_B`, `FM1_FT_E`, `FM2_SVA_B` and
-  `FM2_SVA_C`, which decode without errors. The JVT archives are on `itu.int`, which the machine that
-  wrote this entry could not reach.
-- Next: compare those four streams with the pictures of the JVT archives or of JM. Add the second
-  transform of SP and SI slices once the same archives can check it.
-- Done when: the four streams match official pictures, and SP and SI slices match them or stay
-  refused with a stated reason.
+- Evidence: these slices are refused, and none of the JVT streams that the FFmpeg test suite serves has one.
+  FFmpeg does not decode them. The JVT archive is on `itu.int`, out of reach of the machine that wrote this
+  entry, which has no JM either. SP slices, primary and secondary, are decoded.
+- Next: take a stream with SI slices and its pictures from the JVT archive, or write one with JM. The Intra_4x4
+  prediction of an SI macroblock then goes through the transform of a secondary SP slice (section 8.6.2).
+- Done when: SI slices match official pictures.
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 

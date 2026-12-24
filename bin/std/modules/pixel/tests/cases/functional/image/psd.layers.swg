@@ -41,7 +41,7 @@ func requirePixel(image: *const Image, x, y: s32, red, green, blue: u8)
 {
     var reader = expect ImageReader.load(getTestFixturePath("layers-masks.psd"))
     let frames = ref reader.info.frames
-    Swag.require(frames.count == 8 and frames[0].pixelFormat == .RGB8)
+    Swag.require(frames.count == 9 and frames[0].pixelFormat == .RGB8 and frames[8].name == "Alpha 1")
 
     let base = ref frames[1]
     Swag.require(base.kind == .Layer and base.name == "base" and base.layerState.blend == .Normal)

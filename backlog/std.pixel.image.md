@@ -239,19 +239,15 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.068 — Preserve Photoshop spot channels and effect settings
+### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 
-- Evidence: `Psd.Decoder` exposes layers, masks and their blend state, and matches psd-tools on its test
-  documents. [[Pixel.ImageLayerState]] only tells that a layer has effects, or a mask density or
-  feather, without their settings. Saved selections and spot channels of the composite are dropped
-  without a descriptor, and multichannel documents are refused. Merged transparency of 32-bit and
-  CMYK composites keeps any white matte, because no reference document showed how it is stored.
-  [psd-tools](https://github.com/psd-tools/psd-tools)
-- Next: expose each extra composite channel as a named frame, with the color and opacity that
-  resource 1007 or 1077 gives to a spot ink.
-- Done when: an inspector can select a saved selection or a spot channel by name, and a multichannel
-  document opens as its inks.
-- Related: std.pixel.image.019
+- Evidence: gray and RGB composites lose the white that Photoshop mixes into translucent pixels, at every
+  depth. A CMYK composite keeps it: the only reference with merged transparency,
+  `cmyk-blend-modes.psd` of [psd-tools](https://github.com/psd-tools/psd-tools), stores bare paper
+  under clear pixels and has no translucent one, so it does not show how the inks are mixed.
+- Next: get a CMYK document with a soft edge over transparency, saved by Photoshop, and compare its
+  composite with its layer.
+- Done when: that composite decodes to the colors of its layer, or the file shows that it has no matte.
 
 ### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
@@ -345,28 +341,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.095 — Draw every element an SVG `use` can name
-
-- Evidence: `use` only finds the vector shapes of definitions read before it. On minimal documents
-  Chromium draws a `use` of an element outside `defs`, one that precedes its `defs`, and one whose
-  target holds an image, and Pixel draws none of them. Text inside a definition is also lost.
-- Evidence: an empty `clipPath` hides its element in Chromium and leaves it whole in Pixel.
-- Next: record the source position of each identifier and read the target again under the state of
-  the `use`, with bounded depth and work, in place of copying stored shapes.
-- Done when: fixtures match Chromium for targets outside `defs`, forward and nested references,
-  images and text, while cycles and exponential expansion stay bounded.
-
-### std.pixel.image.096 — Place SVG patterns in the space of the element they paint
-
-- Evidence: `paintPattern` places tiles in the coordinates of the document. A `userSpaceOnUse`
-  pattern on an element under `translate` or `rotate`, or in a `use` with an offset, keeps the
-  phase and direction it has at the root. Chromium moves and turns the tiles with the element.
-- Evidence: `patternTransform`, `viewBox`, `href` inheritance and strokes painted with a pattern
-  are not read.
-- Next: keep the transform of the painted element with its shape, and sample the tile through it.
-- Done when: fixtures match Chromium for transformed elements, `use` offsets, `patternTransform`,
-  both unit systems, inherited patterns and pattern strokes.
-
 ### std.pixel.image.097 — SVG masks and filter graphs need an upright view
 
 - Evidence: `Svg.Drawing.paintSvgMaskScope` and `paintSvgFilterScope` rasterize their group on the
@@ -403,3 +377,13 @@ ships; history lives in Git, not here.
   character matches nothing. Rules inside `@supports` and `@layer` are skipped.
 - Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
 - Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.
+
+### std.pixel.image.100 — Composite the opacity of an SVG element once
+
+- Evidence: `opacity` multiplies the alpha of each fill, stroke, and child. Where they overlap, the
+  picture is darker than in Chromium, which paints the element or the group whole and then fades it:
+  a rectangle with `opacity='.4'`, a fill and a stroke shows its fill through half of the stroke.
+- Next: when an element with an opacity paints more than one overlapping ink, record its range like a
+  mask does and fade the composed picture; keep the present path for a single ink.
+- Done when: a stroked shape and a group of overlapping shapes match Chromium at partial opacity, and
+  drawings whose groups do not overlap keep their paint time.

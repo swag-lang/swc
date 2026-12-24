@@ -1,4 +1,4 @@
-// Checks the constants that hold a part of an address, the ones that an evaluation allocates, and the array literals
+// Checks the values that hold a part of an address, the constants that an evaluation allocates, and the array literals
 // whose elements have different types.
 
 const Allocation =
@@ -22,16 +22,87 @@ const Allocation =
            union W { pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55; whole: u64 = 67 }
            #[Swag.NoInline]
            func address()->u64 => cast(u64, Text.buffer)
-           const A = U{}
-           const B: [2] V = [{low: 0x1234_5678}, {}]
+           const Byte = U{}.byte
+           const Full: V = {}
            #main
            {
                var local: U
+               let same  = U{}
+               let low   = V{low: 0x1234_5678}
                let whole = W{}
-               Swag.print(A.whole == (address() & ~0xFF_u64 | 0x55), local.whole == A.whole, " ")
-               Swag.print(B[0].whole == (address() & ~0xFFFF_FFFF_u64 | 0x1234_5678), whole.whole)
+               Swag.print(local.whole == (address() & ~0xFF_u64 | 0x55), local.whole == same.whole, " ")
+               Swag.print(low.whole == (address() & ~0xFFFF_FFFF_u64 | 0x1234_5678), whole.whole, " ")
+               Swag.print(Byte, Full.pointer == Text.buffer)
            }"""
-    expectOutput(source, "truetrue true67")
+    expectOutput(source, "truetrue true67 85true")
+}
+
+// The bytes that are left are not known at compile time: neither a constant nor a global can hold them.
+#test
+{
+    let source =
+        """const Text = "target"
+           union U { whole: u64; pointer: [*] const u8 = Text.buffer; byte: u8 = 0x55 }
+           struct Holder { count: s32; item: U }
+           const A = U{}
+           const B: [2] U = [{whole: 1}, {}]
+           const C: [..] const U = [{}]
+           const D = U{}.whole
+           var e: Holder
+           var f = U{}
+           #main
+           {
+               const G: U = {}
+               global h: U
+           }"""
+
+    var expected: String
+    for item in [["4:11", "U"], ["5:18", "[2] U"], ["6:25", "[..] const U"], ["7:15", "u64"], ["8:5", "Holder"], ["9:9", "U"], ["12:18", "U"], ["13:15", "U"]]
+    {
+        expected.appendFormat("% sema_err_expr_not_const: a value of type '%' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable\n", item[0], item[1])
+    }
+
+    expectMessages(source, expected.toString())
+}
+
+// A number made from an address is not a constant, except one that the program corrects when it is loaded.
+#test
+{
+    let source =
+        """const Text = "target"
+           union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+           struct Item { count: u64 }
+           const Whole: U = {}
+           const Alone = cast(u64, Text.buffer)
+           const Rest = Alone % 1
+           const IsThere = Whole.whole != 0
+           const Infinity = [0x7FF0_0000_0000_0000_u64]
+           #[Swag.NoInline]
+           func address()->u64 => cast(u64, Text.buffer)
+           #main { Swag.print(Alone == address(), Whole.whole == address(), Rest, IsThere, " ", Infinity[0]) }"""
+    expectOutput(source, "truetrue0true 9218868437227405312")
+
+    let wrong =
+        """const Text = "target"
+           union U { whole: u64; low: u32; pointer: [*] const u8 = Text.buffer }
+           struct Item { count: u64 }
+           const Whole: U = {}
+           func make()->Item { var local = 1; return Item{cast(u64, ref local)} }
+           const A = Whole.whole
+           const B = cast(u64, Text.buffer) + 1
+           const C = #run make()
+           var d = Whole.whole
+           const E = Whole.low
+           #main { }"""
+
+    var expected: String
+    for place in ["6:11", "7:11", "8:16", "9:9"]
+    {
+        expected.appendFormat("% sema_err_expr_not_const: expression needs a compile-time value, but its result is a number made from an address, which is only known when the program runs\n", place)
+    }
+
+    expected.append("10:17 sema_err_expr_not_const: a value of type 'u32' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable\n")
+    expectMessages(wrong, expected.toString())
 }
 
 // What a `#run` returns is copied with what it points to, once each.

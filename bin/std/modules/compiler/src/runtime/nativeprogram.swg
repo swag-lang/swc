@@ -287,6 +287,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     optimizeModule(module, options.level, options.workers)
     if isOptimized
     {
+        if not comparesPlaces
+        {
+            mergeTails(module, options.workers)
+        }
+
         // Some functions are now copied in all their callers.
         discard mergeFunctions(module, comparesPlaces)
         dropUnused(module, ref native, ref exports)

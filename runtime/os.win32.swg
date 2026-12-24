@@ -128,6 +128,7 @@ namespace __Win32RT
         func QueryPerformanceFrequency(frequency: *s64)->s32
         func GetCurrentProcessId()->DWORD
         func GetLastError()->DWORD
+        func SetLastError(dwErrCode: DWORD)
         func TryAcquireSRWLockExclusive(SRWLock: *SRWLOCK)->u8
         func AcquireSRWLockShared(SRWLock: *SRWLOCK)
         func ReleaseSRWLockShared(SRWLock: *SRWLOCK)
@@ -157,7 +158,15 @@ func __hostTlsFree(id: u64)
 }
 
 #[Swag.Inline]
-func __hostTlsGet(id: u64)->maybe *void => __Win32RT.TlsGetValue(cast(u32, id))
+// Generated code looks its context up wherever it needs one, so between a system call and the reading of
+// its error too. 'TlsGetValue' clears that error, which therefore goes around it.
+func __hostTlsGet(id: u64)->maybe *void
+{
+    let code  = __Win32RT.GetLastError()
+    let value = __Win32RT.TlsGetValue(cast(u32, id))
+    __Win32RT.SetLastError(code)
+    return value
+}
 func __hostTlsSet(id: u64, value: maybe *void)->bool => __Win32RT.TlsSetValue(cast(u32, id), value) != 0
 
 // Generated code reads a Windows slot from the thread environment block by its number, so no

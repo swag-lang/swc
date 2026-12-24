@@ -466,11 +466,8 @@ void main()
         float entering = 0.0;
         if (rotating)
         {
-            // Estimate the number of frames since entry in units of
-            // local screen motion, including diagonal entry at a corner.
-            vec2 inward = mix(1.0 - previous, previous, greaterThan(motion, vec2(0.0)));
-            vec2 age = inward / max(abs(motion), vec2(1e-6));
-            entering = keep * (1.0 - smoothstep(0.0, 6.0, min(age.x, age.y))) * smoothstep(3.0, 12.0, speed);
+            float age = framesInsideView(previous, motion);
+            entering = keep * (1.0 - smoothstep(0.0, 6.0, age)) * smoothstep(3.0, 12.0, speed);
         }
         vec4 boxLow = n.low;
         vec4 boxHigh = n.high;
@@ -542,7 +539,8 @@ void main()
         confidence = mix(confidence, min(confidence, 0.42), tracked * fast);
         // A well-centered sample still carries that same lighting noise.
         // Discount it only after reconstructing the current detail.
-        confidence *= 1.0 - 0.62 * stableSurface;
+        // Let light from later phases replace the first estimate at the edge.
+        confidence *= 1.0 - 0.62 * stableSurface * (1.0 - entering);
         weight = min(keep * accumulated + confidence, capacity);
     }
 
@@ -570,7 +568,10 @@ void main()
         // In a turn the next samples have very little weight on a tracked
         // surface. Give the first reconstruction comparable confidence or
         // one noisy lighting estimate survives across the entire pan.
-        weight = rotating ? 0.25 * (1.0 - reactive) : max(weight, 0.75 * (1.0 - reactive));
+        weight = rotating ? 0.10 * (1.0 - reactive) : max(weight, 0.75 * (1.0 - reactive));
+        // Fade in the first sample across the leading strip just as the
+        // diffuse history does. Interior disocclusions keep the full weight.
+        weight *= smoothstep(0.0, 1.0, framesInsideView(uv, motion));
         lifetime = 0.0;
     }
 

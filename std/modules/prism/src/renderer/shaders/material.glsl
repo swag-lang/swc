@@ -1212,7 +1212,6 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     // The final gather replaces the diffuse light of the probes, except where its history cannot
     // stand alone: `uncertain` tells how much they may support it there.
     float uncertain = 0.0;
-    float entering = 0.0;
     bool needsDiffuse = true;
 #ifdef PASS_OPAQUE
     if (screen.gathered)
@@ -1220,9 +1219,6 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         vec4 state = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.w)], ivec2(gl_FragCoord.xy), 0);
         float shortHistory = 1.0 - smoothstep(2.0, 10.0, state.x);
         float recentMotion = smoothstep(0.05, 0.6, state.w);
-        // A single packet can light a whole tile. Let independent frames
-        // accumulate before that estimate enters the upscaler history.
-        entering = recentMotion * (1.0 - smoothstep(1.0, 4.0, state.x));
         // A long history can survive a turn while its directions are
         // still settling. Support a large deficit during that interval
         // and give the probes more weight if the loss persists.
@@ -1266,9 +1262,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
             const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
             float probeLuma = dot(probeLight, luma);
             float deficit = dot(probeLight - diffuse, luma) / max(probeLuma, 1e-4);
-            // Keep the gather where the volume has no light to offer.
-            float support = entering * smoothstep(0.0, 0.25, probeLuma / max(dot(diffuse, luma), 1e-4));
-            float probeWeight = max(support, uncertain * smoothstep(0.12, 0.55, deficit)) * smoothstep(0.25, 0.75, probes.a);
+            float probeWeight = uncertain * smoothstep(0.12, 0.55, deficit) * smoothstep(0.25, 0.75, probes.a);
             diffuse = mix(diffuse, probeLight, probeWeight);
         }
 #endif

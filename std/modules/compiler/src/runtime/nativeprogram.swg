@@ -326,7 +326,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         dropUnused(module, ref names, ref native, ref exports)
         if options.level == .Full and not options.hasDebugInfo
         {
-            splitEntries(module, isWindows)
+            splitEntries(module, isWindows, options.workers)
             shareSlots(module, options.workers)
         }
     }

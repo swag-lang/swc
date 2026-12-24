@@ -397,6 +397,7 @@ private impl Packer
 
 // Tells whether two addresses only differ by their offset, when their values did not change in between.
 func hasSameBase(a, b: *const Address)->bool
+    where never writes
 {
     return a.kind == b.kind and
            (a.kind == .Data or a.base == b.base) and

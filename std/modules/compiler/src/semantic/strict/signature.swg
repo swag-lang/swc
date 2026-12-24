@@ -249,6 +249,7 @@ impl StrictSignatures
 
     // Returns whether a value of a type can show something that it does not own.
     mtd const isView(program: *const Program, type: TypeId, depth = 0_u32)->bool
+        where never writes
     {
         const MaxDepth = 8
         let record = ref program.types.records[program.types.plainOf(type)]

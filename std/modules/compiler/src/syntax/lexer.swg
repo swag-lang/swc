@@ -32,6 +32,7 @@ impl TokenList
 {
     // Returns the byte length of token `index`.
     mtd const lengthOf(index: u32)->u32
+        where never writes
     {
         let length = .items[index].shortLength
         if length != Token.LongLength

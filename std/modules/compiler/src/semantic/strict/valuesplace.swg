@@ -40,6 +40,9 @@ impl AddressReader
 {
     // Reads a function, forgetting the previous one.
     mtd read(code: *IrFunction)
+        where .code keeps code
+        where ends .firsts
+        where ends .nexts
     {
         .code = code
         .firsts.clear()
@@ -155,6 +158,7 @@ impl AddressReader
 
     // Adds to `result` the calls through a function value that always hold the same function.
     mtd findCalls(program: *const Program, result: *Array!{KnownCall})
+        where ends result
     {
         for ref inst, i in .code!.code where inst.op == .CallIndirect
         {
@@ -245,6 +249,7 @@ impl AddressReader
 
     // Adds to `result` each value that the 8 bytes at `place` can hold. Returns false when one is not known.
     mtd const valuesIn(place: AddressPlace, result: *Array!{IrValue})->bool
+        where ends result
     {
         let end = place.offset + #wrap 8
         for ref inst in .code!.code where inst.op == .Store or inst.op == .MemCopy

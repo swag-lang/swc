@@ -235,6 +235,13 @@ impl GuardProver
 
     // Reads `function` for [[Compiler.GuardProver.passesInLoop]].
     mtd start(function: *IrFunction, graph: *FlowGraph)
+        where .definitions keeps graph
+        where .function keeps function
+        where .graph keeps graph
+        where ends .code
+        where ends .derived
+        where ends .facts
+        where ends .names
     {
         .function    = function
         .graph       = graph
@@ -245,6 +252,7 @@ impl GuardProver
 
     // Returns whether the test that ends `block` always passes in `loop`, once `needs`, which it adds to, holds before it.
     mtd passesInLoop(function: *IrFunction, block, loop: u32)->bool
+        where ends .needs
     {
         const MaxLoopSteps = 2 * MaxSteps
         let first = .needs.count

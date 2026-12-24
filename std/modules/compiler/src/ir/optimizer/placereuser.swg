@@ -110,6 +110,8 @@ impl PlaceReuser
         where ends .change
         where ends .code
         where ends function.values
+        where ends .loads
+        where ends .loopSizes
     {
         if function.blocks.count < 3 or not .findEvents(function, places)
         {

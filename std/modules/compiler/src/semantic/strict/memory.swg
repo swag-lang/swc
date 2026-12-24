@@ -169,6 +169,14 @@ impl MemoryChecker
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
         where .findings keeps findings
+        where .code keeps function
+        where .info keeps function
+        where .marks keeps function
+        where .program keeps function
+        where .signatures keeps function
+        where .types keeps function
+        where ends .facts
+        where ends findings
     {
         .program    = function.program
         .signatures = function.signatures
@@ -196,6 +204,7 @@ impl MemoryChecker
     // Adds to the signature of a function without clause what its body does.
     mtd tell(signature: *StrictSignature)
         where ends signature.found
+        where signature.found keeps me
     {
         if signature.isInferred
         {
@@ -408,6 +417,7 @@ impl MemoryChecker
     }
 
     mtd globalRegion(symbol: SymbolId)->u32
+        where ends .graph.regions
     {
         let known = .globals.tryFind(symbol)
         if known != null
@@ -549,6 +559,7 @@ impl MemoryChecker
 
     // Tells what a value leads to, beside what is known already.
     mtd bind(value: IrValue, region: u32, shift: u64)
+        where ends .graph
     {
         if region == NoValue
         {

@@ -54,15 +54,18 @@ private const Traits: [256] OpTrait = #run {
     return table
 }
 
-func traits(op: IrOp)->OpTrait => Traits[cast(u8, op)]
+func traits(op: IrOp)->OpTrait
+    where never writes => Traits[cast(u8, op)]
 
-func isFloat(type: IrType)->bool => type == .F32 or type == .F64
+func isFloat(type: IrType)->bool
+    where never writes => type == .F32 or type == .F64
 
 // Tells whether a value of type `type` lives in a vector register.
 func isInXmm(type: IrType)->bool => type >= .F32
 
 // Returns the base-two logarithm of the size of `type`.
 func sizeLog2(type: IrType)->u8
+    where never writes
 {
     switch type
     {
@@ -1003,6 +1006,7 @@ private impl Body
     // Returns the only instruction that computes `value`, or null when there are several or none yet.
     #[Swag.Inline]
     internal mtd onlyDef(value: u32)->maybe *Inst
+        where never writes
     {
         let info = ref .values[value]
         return info.defs == 1 and info.lastDef ? ref .insts[info.lastDef - 1] : null

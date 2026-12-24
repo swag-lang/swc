@@ -44,6 +44,9 @@ impl ThreadLevels
 {
     // Reads the levels and the orders that the sources declare, and reports what is wrong in them.
     mtd read(program: *Program)
+        where ends .items
+        where ends .reached
+        where ends program.names
     {
         .readModules(program)
         for module in .count

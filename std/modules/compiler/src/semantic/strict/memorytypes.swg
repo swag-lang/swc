@@ -93,6 +93,7 @@ impl StructFacts
 
     // Returns whether the objects of a type show their owner.
     mtd const hasUp(program: *const Program, type: TypeId)->bool
+        where never writes
     {
         let types = ref program.types
         let item  = types.plainOf(type)
@@ -123,6 +124,7 @@ impl StructFacts
 
 // Returns the interface `Swag.IAllocator`, whose objects stay as long as what they gave.
 func findAllocator(program: *Program)->TypeId
+    where ends program.names
 {
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     let id    = space != 0 ? program.find(space, program.names.intern("IAllocator")) : 0_u32
@@ -252,19 +254,24 @@ impl MemoryTypes
     // Returns whether a value of `type` has one of type `item` inside, by itself or through what it owns.
     //
     // A type that is not known has everything inside, and is everywhere.
-    mtd holds(type, item: TypeId)->bool => .find(ref .owned, type, item, false, false, false)
+    mtd holds(type, item: TypeId)->bool
+        where ends .waiting => .find(ref .owned, type, item, false, false, false)
 
     // Returns the same for what a value owns behind an address, the value itself left out.
-    mtd ownsInside(type, item: TypeId)->bool => .find(ref .content, type, item, true, false, false)
+    mtd ownsInside(type, item: TypeId)->bool
+        where ends .waiting => .find(ref .content, type, item, true, false, false)
 
     // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
     // Returns whether a function that has a value of `type` can find one of type `item`, by a handle too.
-    mtd reaches(type, item: TypeId)->bool => .find(ref .met, type, item, true, true, true)
+    mtd reaches(type, item: TypeId)->bool
+        where ends .waiting => .find(ref .met, type, item, true, true, true)
 
-    mtd leadsTo(type, item: TypeId)->bool => .find(ref .reached, type, item, true, true, false)
+    mtd leadsTo(type, item: TypeId)->bool
+        where ends .waiting => .find(ref .reached, type, item, true, true, false)
 
     // Returns whether an object that starts with a value of `type` has one of type `item` inside, or is one.
-    mtd endsWith(type, item: TypeId)->bool => .find(ref .ended, type, item, false, false, true)
+    mtd endsWith(type, item: TypeId)->bool
+        where ends .waiting => .find(ref .ended, type, item, false, false, true)
 
     // Returns whether a type has an object of its own, which it does not have any more once it moves. A collection that moves is
     // empty, and one can still use it.
@@ -622,6 +629,7 @@ impl MemoryTypes
 
     // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
     mtd const addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+        where ends words
     {
         const MaxElements = 8_u64
         let types  = ref .program!.types

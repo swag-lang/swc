@@ -124,7 +124,8 @@ struct Writer
 
 impl Writer
 {
-    mtd const size()->u64 => .bytes.count
+    mtd const size()->u64
+        where never writes => .bytes.count
 
     // Fills with zeros up to a multiple of `size`, a power of two.
     mtd align(size: u64) { .zeros((0 - #wrap .size()) & (size - 1)) }

@@ -59,6 +59,7 @@ impl ChainShortener
         where ends .times
         where ends .uses
         where ends function.values
+        where ends function.code
     {
         var isReady, isChanged: bool
         for i in cast(u32, function.blocks.count) where isShortLoop(function, i)

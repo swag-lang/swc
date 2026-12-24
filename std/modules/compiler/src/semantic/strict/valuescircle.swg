@@ -26,6 +26,7 @@ impl CallCircles
 
     // Reads all the calls of `module` that name their function.
     mtd build(module: *const IrModule)
+        where ends .circles
     {
         var order:   Array!{u32}     // When each function was first met, from one
         var lowest:  Array!{u32}     // First function met that each one can come back to

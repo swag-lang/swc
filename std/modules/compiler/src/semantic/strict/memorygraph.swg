@@ -100,7 +100,8 @@ private const MaxWords = 64_u32
 
 // Returns the sum of two offsets, one of which can be unknown.
 #[Swag.Inline]
-func shifted(first, second: u64)->u64 => first == AnyOffset or second == AnyOffset ? AnyOffset : first + #wrap second
+func shifted(first, second: u64)->u64
+    where never writes => first == AnyOffset or second == AnyOffset ? AnyOffset : first + #wrap second
 
 // Returns whether two parts of a region have a byte in common.
 func meets(first, firstSize, second, secondSize: u64)->bool
@@ -126,6 +127,7 @@ impl RegionGraph
     }
 
     mtd add(flags: RegionFlags, root: u32, type: TypeId)->u32
+        where ends .regions
     {
         let index = cast(u32, .regions.count)
         .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, false, false, false, false, false, NoValue})
@@ -178,6 +180,7 @@ impl RegionGraph
 
     // Adds a place where a region can be, beside those that are known.
     mtd putInside(region: u32, link: RegionLink)
+        where ends .links
     {
         let start = .find(region)
         let item  = ref .regions[start]
@@ -221,6 +224,7 @@ impl RegionGraph
     }
 
     mtd link(region: u32, link: RegionLink)
+        where ends .links
     {
         let start = .find(region)
         var at    = .regions[start].firstLink
@@ -267,6 +271,11 @@ impl RegionGraph
     //
     // The elements that follow each other in a region are not told apart.
     mtd wordAt(region: u32, place: u64, types: *const MemoryTypes)->u32
+        where ends .aliases
+        where ends .links
+        where ends .pending
+        where ends .regions
+        where ends .words
     {
         let start  = .find(region)
         let width  = types.sizeOf(.regions[start].type)
@@ -291,6 +300,9 @@ impl RegionGraph
 
     // Adds the word at an offset of a region that has none there.
     mtd addWord(start: u32, offset: u64, fact: AddressWord)->u32
+        where ends .links
+        where ends .regions
+        where ends .words
     {
         let target = .add(.Zero, 0, fact.target)
         let index  = cast(u32, .words.count)
@@ -350,6 +362,8 @@ impl RegionGraph
 
     // Makes one region of two, and of what they lead to.
     mtd unite(first, second: u32)
+        where ends .aliases
+        where ends .pending
     {
         .pending.add({first, second})
         .settle()

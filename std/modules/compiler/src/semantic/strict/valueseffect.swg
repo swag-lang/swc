@@ -42,6 +42,9 @@ impl EffectReader
 {
     // Prepares the reading of the functions of a program.
     mtd start(function: *const StrictFunction)
+        where .program keeps function
+        where .signatures keeps function
+        where ends .found
     {
         if .program == function.program and .found.count == function.program.module.functions.count
         {
@@ -94,6 +97,9 @@ impl EffectReader
     // Prepares the reading of the functions of a program again, with what their signatures say now. `isPlain` tells that only what
     // they write is asked.
     mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool)
+        where .program keeps program
+        where .signatures keeps signatures
+        where ends .found
     {
         .program    = program
         .signatures = signatures
@@ -107,6 +113,7 @@ impl EffectReader
 
     // Lists the calls of a function that can write what others see, with what they call, when it is known.
     mtd listWriters(target: u32, result: *Array!{KnownWriter})
+        where ends result
     {
         .findCalls(target)
         let code = ref .program!.module.functions[target]

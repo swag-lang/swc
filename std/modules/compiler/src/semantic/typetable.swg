@@ -293,15 +293,18 @@ impl TypeTable
 
     // Returns a type.
     #[Swag.Inline]
-    mtd const get(type: TypeId)->*const TypeRecord => ref .records[type]
+    mtd const get(type: TypeId)->*const TypeRecord
+        where never writes => ref .records[type]
 
     // Returns the family of a type.
     #[Swag.Inline]
-    mtd const kindOf(type: TypeId)->TypeKind => .records[type].kind
+    mtd const kindOf(type: TypeId)->TypeKind
+        where never writes => .records[type].kind
 
     // Returns the size of a type in bytes.
     #[Swag.Inline]
-    mtd const sizeOf(type: TypeId)->u64 => .records[type].size
+    mtd const sizeOf(type: TypeId)->u64
+        where never writes => .records[type].size
 
     // Returns the type that points at `element`.
     mtd pointerTo(element: TypeId, flags: TypeFlags = .Zero)->TypeId
@@ -529,7 +532,8 @@ impl TypeTable
     }
 
     // Returns the layout of an interface.
-    mtd const interfaceOf(type: TypeId)->*const InterfaceLayout => ref .interfaces[.get(type).index]
+    mtd const interfaceOf(type: TypeId)->*const InterfaceLayout
+        where never writes => ref .interfaces[.get(type).index]
 
     // Places the fields of a struct one after the other and sets the size of its type.
     mtd computeLayout(index: u32)
@@ -620,13 +624,15 @@ impl TypeTable
 
     // Returns the index of the layout of a struct or of a record.
     mtd const structIndex(type: TypeId)->u32
+        where never writes
     {
         let record = .get(type)
         return record.kind == .Record ? record.element - 1 : record.index
     }
 
     // Returns the layout of a struct or of a record.
-    mtd const structOf(type: TypeId)->*const StructLayout => ref .structs[.structIndex(type)]
+    mtd const structOf(type: TypeId)->*const StructLayout
+        where never writes => ref .structs[.structIndex(type)]
 
     // Returns the layout of an enum.
     mtd const enumOf(type: TypeId)->*const EnumLayout => ref .enums[.get(type).index]
@@ -694,6 +700,7 @@ impl TypeTable
 
     // Returns the type that a strict alias stands for, or `type` when it is not one.
     mtd const plainOf(type: TypeId)->TypeId
+        where never writes
     {
         var record = deref .get(type)
         if record.strict == 0

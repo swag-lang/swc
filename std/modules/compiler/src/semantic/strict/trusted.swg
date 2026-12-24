@@ -21,6 +21,7 @@ impl TrustedCode
 {
     // Finds the trusted functions and blocks of the strict sources.
     mtd read(program: *const Program)
+        where ends .ranges
     {
         for ref use in program.attributeUses where use.known != 0 and
                                                    program.units[use.unit].isStrict and

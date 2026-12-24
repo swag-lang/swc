@@ -1277,6 +1277,10 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
             float probeLuma = dot(probeLight, luma);
             float deficit = dot(probeLight - diffuse, luma) / max(probeLuma, 1e-4);
             float probeWeight = uncertain * smoothstep(0.12, 0.55, deficit) * smoothstep(0.25, 0.75, probes.a);
+            // A diffuse probe can see sky past a crease even if the reflected
+            // lobe sees none. Reject that outlier on well covered receivers.
+            if (iblIntensity > 0.0)
+                probeWeight *= 1.0 - smoothstep(0.30, 0.55, deficit) * smoothstep(0.25, 0.75, screen.indirect.a);
             diffuse = mix(diffuse, probeLight, probeWeight);
         }
 #endif

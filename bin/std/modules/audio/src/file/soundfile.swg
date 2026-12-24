@@ -496,6 +496,109 @@ impl SoundFile
         return low
     }
 
+    // Returns whether `other` indexes packets of the same stored sound, which one decoder can read in turn.
+    internal mtd const hasSameStream(other: *const SoundFile)->bool
+    {
+        return not .packets.isEmpty() and
+               not other.packets.isEmpty() and
+               .path == other.path and
+               .encoding == other.encoding and
+               .sampleRate == other.sampleRate and
+               .channelCount == other.channelCount and
+               .waveSpeakerMask == other.waveSpeakerMask and
+               .bitsPerSample == other.bitsPerSample and
+               .validBitsPerSample == other.validBitsPerSample and
+               .packetCodecResolver == other.packetCodecResolver and
+               .linkTable.isEmpty() and
+               other.linkTable.isEmpty() and
+               not .reordered.count and
+               not other.reordered.count and
+               (.layout == null) == (other.layout == null) and
+               .restored.isDeflated == other.restored.isDeflated and
+               Slice.equals(.restored.prefix.toSlice(), other.restored.prefix.toSlice()) and
+               Slice.equals(.decoderConfig.toSlice(), other.decoderConfig.toSlice())
+    }
+
+    // Returns the packet of `other` that has the bytes of packet `index`, or its packet count when there is none.
+    //
+    // `other` indexes the same stored sound from another place, so the two only agree on where the file
+    // has a packet, and nearly on when it plays. A film whose edition repeats a part has the same bytes
+    // at several times.
+    internal mtd const findPacket(index: u64, other: *const SoundFile)->u64
+    {
+        const MaxClockDifference = 0.5_f64
+
+        // A silence has no place in the file: it is found from the packet that follows it.
+        var stored = index
+        while stored < .packets.count and not .packets[stored].byteSize
+        {
+            stored += 1
+        }
+
+        if stored == .packets.count
+        {
+            return other.packets.count
+        }
+
+        let rate    = cast(f64, .sampleRate)
+        let seconds = .timelineStart + (cast(f64, .packetStarts[stored]) - cast(f64, .leadingTrim)) / rate
+        let frame   = (seconds - other.timelineStart) * rate + cast(f64, other.leadingTrim)
+        let margin  = MaxClockDifference * rate
+        if frame + margin < 0 or frame - margin > cast(f64, other.packetStarts.back())
+        {
+            return other.packets.count
+        }
+
+        let first      = other.packetAtDecodedFrame(cast(u64, Math.max(frame - margin, 0)))
+        let last       = other.packetAtDecodedFrame(cast(u64, (frame + margin)))
+        let origin     = .storedPacketOffset(stored)
+        var result     = other.packets.count
+        var difference = Swag.F64.Max
+        for candidate in first to last
+        {
+            let packet = other.packets[candidate]
+            if packet.byteSize != .packets[stored].byteSize or other.storedPacketOffset(candidate) != origin
+            {
+                continue
+            }
+
+            let distance = Math.abs(cast(f64, other.packetStarts[candidate]) - frame)
+            if distance < difference
+            {
+                difference = distance
+                result     = candidate
+            }
+        }
+
+        // The packets skipped above, and the wanted one, last as long in both.
+        let skipped = stored - index
+        if result == other.packets.count or skipped > result
+        {
+            return other.packets.count
+        }
+
+        for step in skipped + 1
+        {
+            let mine   = .packets[index + step]
+            let theirs = other.packets[result - skipped + step]
+            if mine.byteSize != theirs.byteSize or
+               mine.sampleFrameCount != theirs.sampleFrameCount or
+               mine.omittedBefore != theirs.omittedBefore
+            {
+                return other.packets.count
+            }
+        }
+
+        return result - skipped
+    }
+
+    // Returns where the source has the payload of a packet, before the container's changes are undone.
+    private mtd const storedPacketOffset(index: u64)->u64
+    {
+        let offset = .packets[index].sourceOffset
+        return .restored.count ? .restored.storedOffset(offset) : offset
+    }
+
     // Returns the last packet before `index` that a decoder takes, or `index` when there is none or
     // when the silence between the two is too long to pass over.
     //

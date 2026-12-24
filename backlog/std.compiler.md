@@ -14,8 +14,8 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
-- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes 39 of the 40 modules of
-  `bin/unittests/workspace` on Linux. `verify_expectations` is the one that fails.
+- Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes the 40 modules of
+  `bin/unittests/workspace` on Linux.
 - Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
   path of a library that must be built first, `--dynamic-runtime-library=<path>`. `linux-tests workspace` and
   `linux-tests dynamic-library` build it and give the path.
@@ -27,7 +27,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
-- Next: correct what `verify_expectations` misses. Try the objects of `cl.exe` on Windows.
+- Next: try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
 - Related: platform.portability.003
 

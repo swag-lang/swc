@@ -36,10 +36,11 @@
 }
 
 // A separate native process discovers the same publication through the filesystem path.
+//
+// The process is this executable. In the JIT the path of the program is not one of an executable, and nothing can start it.
 #[Swag.TestTag("native.only")]
 #test
 {
-    Swag.require(not Swag.jit(), "run the mount policy peer with --no-test-jit")
     let root = CoreTests.makeFilesystemTestPath("mount_privacy_process")
     expect Directory.create(root)
     defer expect Directory.delete(root, recurse: true)

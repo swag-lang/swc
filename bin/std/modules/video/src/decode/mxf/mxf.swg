@@ -453,15 +453,17 @@ impl StreamIndex
     mtd readPart(source: *ByteSource, window: *StreamIndex, first, last: f64, cancel: maybe *u32)->bool fail
     {
         let track = window.track
-        if not track or wrapsFields(track) or (track.elements.count > 1 and not wrapsUnits(track))
+        if not track or (track.elements.count > 1 and not wrapsUnits(track))
         {
             return false
         }
 
+        // The part starts with the first unit of a picture, and ends with the last one.
         let rate      = window.rate
-        let base      = cast(f64, window.pictures.origin / rate.denominator() + cast(s64, track.origin))
-        let firstUnit = cast(u64, Math.max(Math.floor(first * rate.framesPerSecond() + base), 0))
-        let lastUnit  = cast(u64, Math.max(Math.ceil(last * rate.framesPerSecond() + base), 0))
+        let units     = unitsPerPicture(track)
+        let base      = cast(f64, window.pictures.origin) / cast(f64, window.pictures.clockRate) * rate.framesPerSecond() + cast(f64, track.origin)
+        let firstUnit = cast(u64, Math.max(Math.floor(first * rate.framesPerSecond() + base), 0)) / units * units
+        let lastUnit  = cast(u64, Math.max(Math.ceil(last * rate.framesPerSecond() + base), 0)) / units * units + units - 1
         if not window.tables.isRead
         {
             catch window.tables.read(source, window.packets.origin, track.bodySid, cancel)

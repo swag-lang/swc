@@ -115,12 +115,12 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
     }
 }
 
-// Whether an edit unit of `track` is a field, which is so when each one is wrapped on its own, ST 381-3
+// Returns the edit units that a picture of `track` takes: two when each field is wrapped on its own, ST 381-3
 // clause 7.3.
-func wrapsFields(track: *const EssenceTrack)->bool
+func unitsPerPicture(track: *const EssenceTrack)->u64
 {
     const FieldWrapping = 9_u8
-    return track.containerByte(15) == FieldWrapping
+    return track.containerByte(13) == AvcMapping and track.containerByte(15) == FieldWrapping ? 2 : 1
 }
 
 // Whether each element of `track` holds one edit unit. The others hold the whole clip, or pieces of any length,
@@ -174,13 +174,13 @@ impl TrackPictures
 
         case .Mpeg2:
             var parser: MpegTs.Mpeg2Parser
-            try .openStream(source, track, rate, ref parser, stream, hasUnits: true, goesOn: goesOn)
+            try .openStream(source, track, rate, ref parser, stream, goesOn)
             showArea(track, ref stream.pictures.video.mpeg2)
             try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         case .Vc1:
             var parser: MpegTs.Vc1Parser
-            try .openStream(source, track, rate, ref parser, stream, hasUnits: true, goesOn: goesOn)
+            try .openStream(source, track, rate, ref parser, stream, goesOn)
             try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         case .Mpeg4:
@@ -191,14 +191,14 @@ impl TrackPictures
                 try parser.takeSetup(description.setup.toSlice())
             }
 
-            try .openStream(source, track, rate, ref parser, stream, hasUnits: true, goesOn: goesOn)
+            try .openStream(source, track, rate, ref parser, stream, goesOn)
             try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         default:
-            let hasFields = wrapsFields(track)
-            let actual    = hasFields ? try FrameRate.create(rate.numerator(), rate.denominator() * 2) : rate
+            let units  = cast(u32, unitsPerPicture(track))
+            let actual = units == 1 ? rate : try FrameRate.create(rate.numerator(), rate.denominator() * units)
             var parser: MpegTs.AvcParser
-            try .openStream(source, track, actual, ref parser, stream, hasUnits: not hasFields, goesOn: goesOn)
+            try .openStream(source, track, actual, ref parser, stream, goesOn)
             try stream.pictures.describe(actual.numerator(), actual, ref stream.info)
         }
     }
@@ -257,18 +257,19 @@ impl TrackPictures
         try stream.pictures.video.open(.kind, setup.toSlice(), frames.toSlice(), [])
     }
 
-    private mtd openStream(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, parser: MpegTs.IPictureParser, stream: *TimedStream, hasUnits, goesOn: bool) fail
+    private mtd openStream(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, parser: MpegTs.IPictureParser, stream: *TimedStream, goesOn: bool) fail
     {
         var index: MpegTs.PictureIndex
         index.parser = parser
 
         // Only essence wrapped by frame tells the edit unit of a picture.
-        let isPlaced = hasUnits and track.elements.count > 1 and wrapsUnits(track)
+        let isPlaced = track.elements.count > 1 and wrapsUnits(track)
+        let units    = unitsPerPicture(track)
         for element, rank in track.elements
         {
             if isPlaced or not rank
             {
-                index.addTime({0, cast(s64, element.unit)})
+                index.addTime({0, cast(s64, element.unit / units)})
             }
 
             .layout.append({offset: element.offset, size: element.size})
@@ -290,7 +291,7 @@ impl TrackPictures
         for ref frame in index.frames where frame.presentationTime != NoDisplaySampleTime
         {
             // What precedes the start of the track only helps to decode what follows.
-            let unit = frame.presentationTime - cast(s64, track.origin)
+            let unit = frame.presentationTime - cast(s64, track.origin / units)
             frame.presentationTime = unit < 0 ? NoDisplaySampleTime : unit * rate.denominator()
             stream.places.add({.layout.storedAt(frame.offset), frame.presentationTime})
         }

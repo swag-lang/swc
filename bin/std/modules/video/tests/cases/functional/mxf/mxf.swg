@@ -187,6 +187,15 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
     }
 }
 
+// Every field of these H.264 pictures is an edit unit of its own.
+#test
+{
+    var reader = expect Reader.open(fixturePath("generated-mxf-h264-fields"))
+    Swag.require(Math.abs(reader.streamInfo().frameRate.framesPerSecond() - 25) < 0.001)
+    Swag.require(Math.abs(reader.durationInSeconds() - 2) < 0.001 and Math.abs(reader.frameTimestamp(30) - 1.2) < 0.001)
+    videoRequirePictures(ref reader, "generated-mxf-h264-fields")
+}
+
 // A file that lost its end, and with it its footer, keeps the pictures before. A lost picture costs
 // itself and what predicts from it.
 #test
@@ -229,7 +238,7 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
 // No damage makes the reader leave its buffers.
 #test
 {
-    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-mpeg4", "generated-mxf-vc1"]
+    for name in ["ffmpeg-mxf-mpeg2", "ffmpeg-mxf-prores", "ffmpeg-mxf-opatom-dnxhr", "ffmpeg-mxf-h264-field-slices", "ffmpeg-mxf-mono-pair", "generated-mxf-d10", "generated-mxf-h264-fields", "generated-mxf-mpeg4", "generated-mxf-vc1"]
     {
         let bytes = expect File.readAllBytes(fixturePath(name))
         var random: Random.Generator!{Random.MersenneTwister64}

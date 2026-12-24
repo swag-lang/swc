@@ -4207,7 +4207,10 @@ ST 2037. The third one, `generated-mxf-mpeg4.mxf`, holds twelve pictures of FFmp
 `-g 6 -bf 2 -q:v 4`) in two custom wrapped elements of SMPTE ST 381-2 clause 7.3. Their setup headers are a property of
 the picture descriptor alone, and a tone of 8000 samples a second is in two elements as well. FFmpeg reads the same
 pictures and samples from all of them. `generated-mxf-sound.mxf` has a tone of 440 Hz in the content packages of
-`ffmpeg-mxf-mpeg2.mxf`, without its pictures and every set that describes them.
+`ffmpeg-mxf-mpeg2.mxf`, without its pictures and every set that describes them. `generated-mxf-h264-fields.mxf` has the
+metadata of `ffmpeg-mxf-h264-field-slices.mxf`, and wraps each of the 100 fields of `fate-slice2-field-aurora4.h264` on
+its own as SMPTE ST 381-3 clause 7.3 describes, with an index table that counts them. FFmpeg decodes the same pictures
+from it and from the stream.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -4218,6 +4221,7 @@ pictures and samples from all of them. `generated-mxf-sound.mxf` has a tone of 4
 | `ffmpeg-mxf-mono-pair.mxf` | 46,137 | `bb817e0afad0cc9a5bd06c4cefe2a03d4a38a38ea101bad74030803ecbe31b33` |
 | `ffmpeg-mxf-mono-three.mxf` | 25,145 | `d0701935c46cf0463222e74a74043d4cccb362f2317cc6e6dd6ebb7d69ed11c6` |
 | `generated-mxf-d10.mxf` | 58,013 | `ad1b3feec93d00c8c2aaf6ae62695fa502b84830467e80a39580317e3351aefd` |
+| `generated-mxf-h264-fields.mxf` | 15,779 | `47f681849ad9af28152d107085193d5144d3d761515df6c6a30773bb9ba3b1b9` |
 | `generated-mxf-mpeg4.mxf` | 29,699 | `018ec2c23764e0dd14e8702e3fd606faa388eb6a30730dd1e77a5c0752a7e471` |
 | `generated-mxf-sound.mxf` | 50,516 | `1e582292e7ac036488a3733aec55c1a7561080ccb101d9d212ce3291c4e55304` |
 | `generated-mxf-vc1.mxf` | 15,443 | `a440efbd8d7acac238da67920aa1fcc4e4e6dcd924188fe965273c2d7180258d` |

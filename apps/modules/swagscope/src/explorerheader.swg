@@ -200,6 +200,12 @@ impl Explorer
             }
         }
 
+        // Then the form selector folds into one button.
+        if space - .navigationWidth(historyCount) - 2 * HeaderGap - toolsWidth < wanted
+        {
+            .paneForm.refresh(true, folded: true)
+        }
+
         // Then the history buttons leave, then the pin, the linked pane and the search glyph, which
         // the View menu, the lens and the keyboard still reach: the name of the folder is the last thing
         // the line keeps.
@@ -244,7 +250,7 @@ impl Explorer
             room = right - HeaderGap - .navigationWidth(navCount)
         }
 
-        for button in [.searchButton, .modeMenu] where open and room < fieldMinimum
+        for button in [.searchButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)

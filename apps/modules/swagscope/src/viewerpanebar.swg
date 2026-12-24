@@ -9,6 +9,7 @@ struct PaneSelector
     late window:  *ViewerWindow
     buttons:      Array!{*IconButton}
     compact:      bool
+    folded:       bool     // One button for the current form, the others in its menu.
 }
 
 impl PaneSelector
@@ -28,7 +29,17 @@ impl PaneSelector
                 .updateFlags(add: .Toggle)
                 .setCheckIndicator(.Frame)
                 .resize(height, height)
-                .sigPressed += func|selector, form|(_) { selector.choose(form) }
+                .sigPressed += func|selector, form|(_)
+                {
+                    if selector.folded
+                    {
+                        selector.showMenu(selector)
+                    }
+                    else
+                    {
+                        selector.choose(form)
+                    }
+                }
                 selector.buttons.add(button)
             }
         }
@@ -43,20 +54,55 @@ impl PaneSelector
         .refresh()
     }
 
-    // Names the forms, or draws their glyphs when the pane is narrow, and marks the current one.
-    mtd refresh(compact = false)
+    // Offers the three forms under the folded button.
+    private mtd showMenu(anchor: *Wnd)
     {
-        .compact  = compact
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-        let icons = [ThemeIcons.Outline, .Folder, .File]
-        let size  = themeRowIconSize(.themeMetrics())
+        let menu  = MenuCtrl.createPopup(me, owner: .window)
+        for form, index in PaneSelector.Forms
+        {
+            let item = menu.addItem(names[index], PaneCommands.SetKind, Icon{})
+            item.setArguments([Format.toString("kind: %", form)])
+        }
+
+        .refresh(.compact, .folded)
+        discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
+    }
+
+    // Names the forms, or draws their glyphs when the pane is narrow, and marks the current one.
+    // A narrower pane still keeps only the current one.
+    mtd refresh(compact = false, folded = false)
+    {
+        .compact  = compact
+        .folded   = folded
+        let text  = appStrings()
+        let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
+                let size  = themeRowIconSize(.themeMetrics())
         let form  = .window.paneForm()
         var x     = 0.0
         for button, index in .buttons
         {
             let target = PaneSelector.Forms[index]
-            button.setIcon(compact ? .theme().icon(icons[index], size) : Icon{})
+            button.show(not folded or form == target)
+            if folded and form != target
+            {
+                continue
+            }
+
+            // Three glyphs of one ink: the folder mode is not a folder, so it takes its own.
+            var icon: Icon
+            if compact
+            {
+                switch target
+                {
+                case .Tree:   icon = .theme().icon(.Outline, size)
+                case .Folder: icon = .window.scopeIcon(.FolderView, size)
+                case .File:   icon = .theme().icon(.File, size)
+                }
+            }
+
+            button.setIcon(icon)
             button.toolTip = names[index]
             if compact
             {
@@ -69,7 +115,7 @@ impl PaneSelector
             }
 
             button.setChecked(form == target)
-            button.enable(.window.workspace?.canSetPaneForm(.window, target) orelse (form == target))
+            button.enable(folded or (.window.workspace?.canSetPaneForm(.window, target) orelse (form == target)))
             button.setPosition({x, 0, button.position.width, Explorer.ControlSize})
             x += button.position.width + Explorer.ControlGap
         }
@@ -206,7 +252,11 @@ impl PaneBar
 
         let window = .window
         let path   = window.currentFile.isEmpty() ? window.desiredFile() : window.logicalFile()
-        let shown  = not window.isExploring() and not window.fullScreen and not window.isLocationViewer() and path.count != 0
+
+        // A picture that reaches under the title strip keeps the whole window: no bar is laid over
+        // the two of them.
+        let immersed = window.isEdgeToEdge() and window.stripInset() > 0
+        let shown    = not window.isExploring() and not window.fullScreen and not window.isLocationViewer() and not immersed and path.count != 0
         if shown != .isVisible()
         {
             .show(shown)
@@ -219,8 +269,7 @@ impl PaneBar
         }
 
         let width   = .clientRect().width
-        let narrow  = width < 520
-        .form.refresh(narrow)
+        .form.refresh(width < 520, width < 420)
         let workspace = window.workspace
         let scene     = workspace?.scene()
         let index     = scene ? scene.viewIndex(window) : Swag.U64.Max

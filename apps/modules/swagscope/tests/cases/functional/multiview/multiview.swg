@@ -214,10 +214,12 @@ using Core, Gui, Pixel, Audio
     openViews(ref host, workspace)
     host.surface.clearFocus()
     var actual = host.renderSettled(ref host.surfaceWnd)
-    let strip  = cast(s32, workspace.stripInset())
-    let height = cast(s32, workspace.primary.readingLine.surfaceRect().y) - strip
-    expected.crop(0, strip, expected.width, height)
-    actual.crop(0, strip, actual.width, height)
+    // The pane bar offers a second pane only where a scene can hold one, so the page is compared
+    // below it.
+    let top    = cast(s32, workspace.stripInset() + Explorer.HeaderHeight)
+    let height = cast(s32, workspace.primary.readingLine.surfaceRect().y) - top
+    expected.crop(0, top, expected.width, height)
+    actual.crop(0, top, actual.width, height)
     Pixel.Testing.assertImagesNear(ref expected, ref actual, "scene.single")
 }
 

@@ -461,3 +461,21 @@ private func roundedProduct(b: *IrBuilder)->u32
         }
     }
 }
+
+// What describes the code by the index of its instructions can follow them when the opposite of a float joins them.
+#test
+{
+    var b: IrBuilder
+    let params = [IrType.F64, IrType.F64, IrType.F64]
+    discard b.begin("sum", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+    discard b.begin("difference", .F64, params)
+    b.ret(.F64, b.binary(.SubF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+
+    var places: Array!{u32}
+    contractFloats(ref b.module.functions[0], ref places)
+    Swag.require(places.isEmpty())
+    contractFloats(ref b.module.functions[1], ref places)
+    Swag.require(Slice.equals(places.toSlice(), [0_u32, 1, 3, 4]))
+    Swag.require(b.module.functions[1].code[1].op == .NegF)
+}

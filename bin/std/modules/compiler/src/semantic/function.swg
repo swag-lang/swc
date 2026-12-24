@@ -445,7 +445,12 @@ func lowerFunction(program: *Program, index: u32)
     // What runs at compile time takes its code from there too, and gives the same numbers.
     if program.contractsFloats
     {
-        contractFloats(ref body.builder.target)
+        var places: Array!{u32}
+        contractFloats(ref body.builder.target, ref places)
+        if not places.isEmpty()
+        {
+            body.builder.marks.moveTo(places.toSlice())
+        }
     }
 
     body.builder.target.fit()

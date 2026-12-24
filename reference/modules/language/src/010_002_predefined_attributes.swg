@@ -151,7 +151,8 @@ modifier requires explicit case coverage without a 'default' arm.
 | 'View()' | State that a field refers to something that the struct does not own |
 | 'Up()' | State that a 'maybe *T' field refers to the owner of the object |
 | 'GuardedBy(lock: string)' | Name the lock that a field or a global is used with |
-| 'Level(name: string)' | Name the level of a lock, a field or a global |
+| 'BoundTo(executor: string)' | Name the executor that alone uses a field or a global |
+| 'Level(name: string)' | Name the level of a lock or of an executor, a field or a global |
 | 'LevelOrder(names: string...)' | Order the levels of the module, the lowest one first |
 
 'Swag.ExportWhat' currently provides '.Methods' and '.NoZero' flags, plus
@@ -229,7 +230,8 @@ lock is only taken under one of a lower 'Level', and the clauses 'holds', 'locks
 'never locks' are right. A lock is taken by 'Swag.scopedLock', and by hand only under 'Trusted'.
 It also checks the tasks: what a task can write is for it alone until its 'join', a turn of
 'parallel for' writes the element of its own index, and a global that changes is atomic, 'tls', or
-guarded by a lock. What a lock guards is not written from a value that an earlier scope of this lock
+guarded by a lock. What 'BoundTo' names is only used by the work submitted to this executor, and by the
+functions 'where on' it, and none of these waits for its own executor. What a lock guards is not written from a value that an earlier scope of this lock
 showed, unless the code says 'Swag.stale(value)', nor an atomic from its own 'load'.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every

@@ -491,7 +491,7 @@ private impl TaskChecker
         let program  = function.program
         for ref mark in function.marks.fields where not loan.isShared and
                                                     loan.root != .Slot and
-                                                    function.effects.levels.guardOf(program, mark.uses) != 0
+                                                    (function.effects.levels.guardOf(program, mark.uses) != 0 or function.effects.executors.boundOf(program, mark.uses) != 0)
         {
             let place = .origins.places.placeOf(mark.address).at(mark.offset)
             if place.root == loan.root and

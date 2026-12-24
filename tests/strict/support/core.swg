@@ -250,9 +250,10 @@ struct String
     public
     {
         #[Swag.Owns]
-        buffer:   maybe [*] u8
-        length:   u64
-        capacity: u64
+        buffer:    maybe [*] u8
+        length:    u64
+        capacity:  u64
+        allocator: maybe Swag.IAllocator
     }
 }
 

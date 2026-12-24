@@ -5,6 +5,9 @@ using Core
 
 // Who has an end of a channel owes what the other end waits for.
 
+#[Swag.Level("Ui")]
+var g_Ui: Swag.Executor
+
 #[Swag.Level("Globals")]
 var g_Lock: Swag.Mutex
 
@@ -40,6 +43,14 @@ func fillsItsOwnChannel(sender: *Swag.Sender!{u32}, receiver: #move Swag.Receive
     sender.send(1)     // swc-expected-error {{strict_err_lock_order}}
     sender.send(2)     // swc-expected-error {{strict_err_lock_order}}
     discard receiver.receive()
+}
+
+func submitsAnObligation(sender: #move Swag.Sender!{u32}, receiver: *Swag.Receiver!{u32})
+    where on g_Ui
+{
+    var task: Swag.Task!{void}
+    task.submit(func|#move sender|() { sender.send(1); }, executor: ref g_Ui)
+    discard receiver.receive()     // swc-expected-error {{strict_err_lock_order}}
 }
 
 // Right.

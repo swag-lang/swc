@@ -264,7 +264,26 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
     attr GuardedBy(lock: string)
 
-    // Names the level of a lock.
+    // Binds a variable to an [[Swag.Executor]], which alone uses it.
+    //
+    // `executor` is a variable of the program, in the same module or in an imported one. In a source with
+    // [[Swag.StrictSafety]], the variable is only reached by work submitted to this executor, or in a function `where on` it.
+    // ```swag
+    // var g_Ui: Swag.Executor
+    //
+    // #[Swag.BoundTo("g_Ui")]
+    // var g_Title: String
+    //
+    // func setTitle(text: string)
+    //     where on g_Ui
+    // {
+    //     g_Title = String.from(text)
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
+    attr BoundTo(executor: string)
+
+    // Names the level of a lock or of an executor.
     //
     // A task that holds a lock only takes one of a higher level, so that tasks cannot wait for each other in a circle.
     // All the locks with the same name have the same level: only [[Swag.lockAll]] takes two of them. A lock without a

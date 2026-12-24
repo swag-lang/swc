@@ -644,8 +644,9 @@ impl MemoryChecker
         let start = parts.count
         if not source.isHeld
         {
-            let kind = types.storageKind(source.type)
-            if source.type != Native.Invalid and (TypeTable.isAddress(kind) or TypeTable.isPair(kind)) and .graph.regions[.graph.find(source.region)].type != source.type
+            let kind      = types.storageKind(source.type)
+            let isAddress = source.type != Native.Invalid and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+            if isAddress and .graph.regions[.graph.find(source.region)].type != source.type
             {
                 // The place is an address: what it shows, and not where it is.
                 let word = .graph.wordAt(source.region, source.first, ref .types)
@@ -654,7 +655,7 @@ impl MemoryChecker
                 return
             }
 
-            if source.type == Native.Invalid or type == Native.Invalid or .types.holds(source.type, type) or .types.ownsInside(source.type, type)
+            if source.type == Native.Invalid or type == Native.Invalid or .types.holds(source.type, type) or not isAddress and .types.ownsInside(source.type, type)
             {
                 let isSame = source.type != Native.Invalid and
                              source.type == type and

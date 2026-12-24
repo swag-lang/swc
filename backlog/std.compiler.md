@@ -199,8 +199,8 @@ that `swc` has to reach, not work on `swc-cpp`.
   code of `bin/` found to load a Swag library; the other uses of `NativeLibrary` load those of the system.
   - Option 1, recommended: it shares nothing. The library has its own runtime, context and allocator, and the caller
     passes what it needs as arguments. The commit "Share the context of a program with the libraries that it loads
-     itself" is reverted. The consumer uses its exported names, checks
-    that the two contexts differ, and loses `verifyExpandedContextSlot`, which tests a hook that only `swc-cpp` writes.
+    itself" is reverted. The consumer uses its exported names, checks that the two contexts differ, and loses
+    `verifyExpandedContextSlot`, which tests a hook that only `swc-cpp` writes.
     Memory allocated on one side must be released there, and an error cannot cross the border.
   - Option 2: it takes the context of the program, through a call of its `name#start` with the tables of the program.
     It needs a check that both sides have the same layout of `Swag.Context`, and rules for the allocator of the

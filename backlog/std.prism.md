@@ -1233,6 +1233,19 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   stated in the documentation as a choice.
 - Related: std.prism.006, std.prism.193, std.prism.194
 
+### std.prism.202 — Explain the rare frames that take twenty times longer on the Arc
+
+- Evidence: in one of ten Swag Scope measures of the still Bistro and its camera path, Prism fell to
+  0.8 frames per second for the six seconds of the capture. All passes slowed together: 1,406 ms for
+  a frame of about 55, with 286 ms of final gather, 193 of forward and 79 of anti-aliasing. The next
+  measure was back to 58 ms. None of ten captures of Unreal checked in the same session, alternated
+  with these, holds a frame above 300 ms after its start.
+- Evidence: memory use was 2.6 GB of a budget of 18.4, no page was missing, and Windows logged no
+  reset of the driver. Earlier measures of older builds met the same slowdown.
+- Next: record the clock and the power limit of the GPU beside the frames, then compare a slow capture
+  with its neighbors. A clock at its floor points to power; a full clock points to the memory traffic.
+- Done when: the cause is known, and Prism avoids it if its submissions trigger it.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

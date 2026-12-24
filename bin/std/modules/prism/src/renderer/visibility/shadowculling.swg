@@ -577,8 +577,8 @@ func recordShadowClusterDraws(renderer: *const Renderer, cut: CulledDraws, bucke
         }
         else
         {
-            // Each caster is one draw of the corners of its page.
-            commands.setIndexBuffer(renderer.clusterPages.corners, .U32)
+            // Each caster is one draw of the indices of its page.
+            commands.setIndexBuffer(renderer.clusterPages.chunks[bucket.chunk].words, .U16)
             commands.setPushConstants(PagedConstants{constants, [renderer.clusterPages.chunks[bucket.chunk].storage.index, 0, 0, 0]})
         }
 

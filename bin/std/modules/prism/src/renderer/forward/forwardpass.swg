@@ -300,12 +300,16 @@ impl DrawRange
 // the renderer handed to the passes that record ([[Renderer.recordedDraws]]). The clusters drawn
 // through the mesh stages test their boxes against the depth pyramid `occlusion`, when it is set.
 // With `gate`, each draw is one indirect draw of the arguments of its key in `gate`, which the GPU
-// may leave with no instance, and no draw merges with another.
+// may leave with no instance. The arguments name the position of the key in the table as their first
+// instance, so consecutive draws that differ only by their instance become one indirect draw of
+// several records.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList, frameRecord: u32, slots: u32 = DrawSlotTable.None, occlusion: MeshOcclusion = {}, gate: DrawGate = {})
 {
-    let draws      = ref renderer.recordedDraws
-    let gated      = gate.isValid()
-    let merges     = slots != DrawSlotTable.None and draws.drawSlots and not gated
+    let draws  = ref renderer.recordedDraws
+    let gated  = gate.isValid()
+    let merges = slots != DrawSlotTable.None and
+                 draws.drawSlots and
+                 (not gated or renderer.device.features().indirectCount)
     var skipped    = 0_u64
     let pipelines  = pass == .Shadow and renderer.activeView.isValid() ? ref renderer.viewState.shadowPipelines : ref renderer.pipelines
     var pipeline   = Swag.U32.Max
@@ -390,14 +394,14 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
                 }
             }
 
-            commands.setIndexBuffer(indices, .U32)
+            commands.setIndexBuffer(indices, packed ? .U16 : .U32)
             primitive  = item.primitive
             indexBound = indices
         }
 
         let deformed = pipelines.key(drawn).has(ShaderKey.DeformedBit)
         let run      = merges ? sameDraws(draws, keys, position, item.primitive, state) : 1
-        constants.drawIndex     = run > 1 ? slots + cast(u32, position) : item.instance
+        constants.drawIndex     = run == 1 ? item.instance : gated ? 0 : slots + cast(u32, position)
         constants.drawSlots     = run > 1 ? draws.drawSlots : 0
         constants.materialIndex = gpu.material
         constants.levelFade     = state.fade
@@ -433,7 +437,7 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
 
         if gated
         {
-            commands.drawIndexedIndirect(gate.buffer, gate.offset + position * DrawGate.ArgumentBytes, 1)
+            commands.drawIndexedIndirect(gate.buffer, gate.offset + position * DrawGate.ArgumentBytes, run)
         }
         else
         {

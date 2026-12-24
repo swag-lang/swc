@@ -2251,12 +2251,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   lowest time, noise between frames, convergence after 8 and 32 frames, or error after a camera
   stop. The archive of `reports/quality-replay.md` has the convergence of four rooms only. The
   campaign of std.prism.gi.004 used a separate program for them, outside the repository.
-- Next: add to `prismbench` a run that saves chosen frames, measures the change between consecutive
-  still frames, moves the camera over N frames and compares 0, 2, 8, 16 and 80 frames after the
-  stop, and prints the lowest GPU time of each pass beside the median and p95 of `profileJson`.
-  Score it in `replay_quality.py`, which compares 59 archived views with Cycles through the driver
-  of the archive: `run.py gi-run` scores other scenes against Mitsuba. The `walk` program of the
-  archive already records 401 frames of a moving camera with two stops.
+- Next: score in `replay_quality.py` the frames that `prismbench -motion` saves while the camera
+  moves, settled at the same pose, and after a stop. The `walk` program of the archive already
+  records 401 frames of a moving camera with two stops.
+- Next: print the lowest GPU time of each pass beside the median and p95 of `profileJson`.
 - Next: compare two builds only with alternated runs on an idle machine, and use the fastest of three:
   the same image varied by a factor of two or more under load.
 - Evidence: the benchmark applies the Khronos PBR Neutral curve, which is quadratic under 0.08
@@ -3072,6 +3070,10 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Evidence: without `globalIllumination` the excess is 0.3 code. Without the gather it is 9.5
   codes and fades as slowly, so the probes carry it. A `hysteresis` of 0.97 gives 13.5, 6.7 and 2.7.
   A `rayBudget` of 524288 is worse: 35 codes for 120 frames.
+- Evidence: a load shows the same. Under the Cycles rig, Bistro at High differs from Cycles by 4.9 to
+  8.5 codes when 150 frames follow the last streamed page, and by 4.03 to 4.13 after 700. The excess of
+  low frequencies falls from 0.22 to 0.52 stops to 0.10: most of it was light the probes traced while
+  the scene was incomplete. A comparison with Cycles needs those 700 frames.
 - Next: after such a cut, count per frame the fresh, placed and warm probes of each cascade and the
   changes of grid spacing, beside the coverage at the windows. Tell probes that arrive late from
   probes that start too bright, then fix that one.
@@ -3096,3 +3098,33 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   kept for moving receivers, then lower both bounds.
 - Done when: the bright share at 1640x964 is back near 4 % with the settled image as stable as now.
 - Related: std.prism.gi.042
+
+### std.prism.gi.151 — Bring the cost of indirect light at High to that of Lumen at High
+
+- Evidence: Bistro, 1328x747, Arc of the Core Ultra 9 185H, seconds 9 to 15 of the `Parcours` camera,
+  same sun and sky, bloom, automatic exposure, fog and contact shadows off in both engines, three
+  alternated runs. Prism High presents a frame every 56 to 70 ms; Unreal 5.9 at `sg.* 2` every 29 to
+  35 ms with software Lumen and 34 ms with hardware Lumen. Unreal at `sg.* 3` takes 48 and 58 ms.
+- Evidence: median GPU times in milliseconds. Prism gathers in 18.4 to 21.8 and updates its probes in
+  6.8 to 10.2; Lumen gathers in 4.6 to 5.6, its radiance cache included, and lights its surface cache
+  in 1.0 to 1.2. Reflections are close: 8.5 to 9.1 against 6.8 to 8.9. The forward pass takes 9.0 to
+  10.5; the base pass, the deferred lighting and the shadow projection of Unreal take about 5.
+- Evidence: the reflections of Prism High follow the High level of Unreal, half resolution and three
+  samples, but its gather follows Epic. Prism places four probes per tile of 16 pixels, about 16,100,
+  with 16 to 24 rays each: 260,000 to 390,000 rays. Lumen High places one probe per tile of 32 pixels,
+  about 1,000 and its adaptive ones, with 64 rays each: 65,000 rays and more. Epic places one per
+  tile of 16 pixels.
+- Evidence: a probe that moves on screen now traces one packet of 8 rays instead of 2 or 3, two where
+  a surface just appeared, and the filter shares the rays of its eight neighbors. Prism bench, 1280x720,
+  before and after, median of the moving frames: 9.3 to 4.9 ms turning in Sponza, 5.5 to 3.7 travelling
+  in it, 8.5 to 6.5 turning in Bistro, 11.1 to 6.1 on its `Parcours`. The error of a moving frame against
+  its settled one changes by +2.5, +1.5, -1 and -1.5 %. Against Cycles, Bistro after 700 frames goes
+  from 4.13 to 4.05 and Sponza from 5.695 to 5.700.
+- Evidence: with one packet and the former filter, the error in motion rises by 23 % in Sponza. The
+  history of the probes themselves is worth nothing there: without it the image is the same.
+- Next: at High, trace fewer probes a frame and let the filter and the history share them, as the
+  stochastic interpolation of Lumen does. Compare against Cycles after 700 frames, and in motion on
+  the same six seconds. Then end the rays of the gather in the world probes past a short distance.
+- Done when: the gather and the probes of High take half as long on these six seconds, with an equal
+  error against Cycles and no more noise in motion.
+- Related: std.prism.gi.149

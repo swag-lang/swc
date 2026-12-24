@@ -183,10 +183,6 @@ void classifyPixel()
 
         if (group != 0u)
         {
-            // A triangle list cannot have 2^31 triangles in one 32-bit index count.
-            // The high bit marks a page corner relative to its page, not its draw.
-            if ((triangle & 0x80000000u) != 0u)
-                triangle = ((triangle & ClusterPageCornerMask) - (firstIndex & ClusterPageCornerMask)) / 3u;
             result = uvec4(record, instance, firstIndex + triangle * 3u, (group << 1) | (front ? 1u : 0u));
             uint tile = gl_WorkGroupID.y * push.tilesPerRow + gl_WorkGroupID.x;
             uint word = (group - 1u) / 32u;

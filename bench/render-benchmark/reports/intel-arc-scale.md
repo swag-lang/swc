@@ -1,5 +1,7 @@
 # Prism scale measurements on Intel Arc
 
+Compiler: `swc-cpp` 0.1.1193, the version of its sources when this report was added. Not measured again with `swc`.
+
 Produced by [`bench/render-benchmark`](../README.md).
 
 Windows 11 build 26300, Core Ultra 9 185H with integrated Intel Arc Graphics (`8086:7d55`),

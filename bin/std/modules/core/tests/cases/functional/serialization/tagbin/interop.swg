@@ -2,7 +2,7 @@
 
 using Swag, Core.Errors
 
-// Matches bench/reference/tagbin/golden_vectors.json exactly.
+// Fixed bytes of the wire format that docs/design/tagbin.md states, which an independent codec also reads and writes.
 #[Serialization.TagBinTypeId("00010203-0405-0607-0809-0a0b0c0d0e0f")]
 #[Serialization.Version(1)]
 struct TagBinPythonGolden

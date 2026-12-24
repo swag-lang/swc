@@ -13,8 +13,8 @@ PRISM_PUSH_CONSTANTS
 } pc;
 
 shared vec4 sectors[32];
-shared ivec2 neighbors[16];
-shared vec4 supports[16];
+shared ivec2 neighbors[32];
+shared vec4 supports[32];
 shared vec4 positions[4];
 shared vec4 surfaces[4];
 shared vec4 receivers[4];
@@ -49,11 +49,15 @@ void main()
         }
         // Find the closest compatible adaptive probe in each adjacent
         // tile once. Each sector then checks its own hit parallax.
-        if (sector < 4u)
+        // At rest, the history averages the noise: four close neighbors
+        // do, and more would blur. On screen, a move needs all eight.
+        float shares = receiver.w;
+        if (sector < 4u || shares > 0.0)
         {
-            const ivec2 offsets[4] = ivec2[4](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1));
+            const ivec2 offsets[8] = ivec2[8](ivec2(1, 0), ivec2(-1, 0), ivec2(0, 1), ivec2(0, -1),
+                                              ivec2(1, 1), ivec2(-1, 1), ivec2(1, -1), ivec2(-1, -1));
             ivec2 q = tile + offsets[sector];
-            uint entry = slot * 4u + sector;
+            uint entry = slot * 8u + sector;
             vec4 best = vec4(0.0);
             if (all(greaterThanEqual(q, ivec2(0))) && all(lessThan(q, ivec2(gl_NumWorkGroups.xy))))
             {
@@ -64,7 +68,11 @@ void main()
                     if (prev.w <= 0.0)
                         break;
                     vec4 guide = fetchTexel(pc.atlas, other + ivec2(0, 1), 0);
-                    float weight = probeSupport(position.xyz, surface.xyz, receiver.z, surface.w, prev.xyz, guide, 12.0);
+                    float weight = 0.0;
+                    if (shares < 1.0 && sector < 4u)
+                        weight = 0.25 * (1.0 - shares) * probeSupport(position.xyz, surface.xyz, receiver.z, surface.w, prev.xyz, guide, 12.0);
+                    if (shares > 0.0)
+                        weight += shares * sharedSupport(position.xyz, surface.xyz, receiver.z, surface.w, prev.xyz, guide);
                     if (weight > best.w)
                     {
                         neighbors[entry] = other;
@@ -74,6 +82,8 @@ void main()
             }
             supports[entry] = best;
         }
+        else
+            supports[slot * 8u + sector] = vec4(0.0);
     }
     barrier();
     if (position.w > 0.0)
@@ -88,14 +98,14 @@ void main()
         vec4 center = fetchTexel(pc.atlas, cell + row, 0);
         float total = 1.0;
         sum = center;
-        for (uint i = slot * 4u; i < slot * 4u + 4u; ++i)
+        for (uint i = slot * 8u; i < slot * 8u + 8u; ++i)
         {
             vec4 support = supports[i];
-            if (support.w < 0.01)
+            if (support.w < 0.0025)
                 continue;
             ivec2 other = neighbors[i];
             float otherHit = fetchTexel(pc.atlas, other + ivec2(0, 3 + int(sector >> 2u)), 0)[sector & 3u];
-            float weight = 0.25 * support.w * sectorSupport(direction, support.xyz, hit, otherHit);
+            float weight = support.w * sectorSupport(direction, support.xyz, hit, otherHit);
             sum += fetchTexel(pc.atlas, other + row, 0) * weight;
             total += weight;
         }

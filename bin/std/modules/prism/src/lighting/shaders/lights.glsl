@@ -532,6 +532,9 @@ const vec2 LightShadowDisk[16] = vec2[16](
     vec2(-0.764746, -0.443186), vec2( 0.897134, -0.197232),
     vec2(-0.547507,  0.778772), vec2(-0.126487, -0.976090));
 
+// Blocked weight of a search whose sixteen taps all lie behind casters, less their rounding.
+const float LightUmbra = 15.999;
+
 // Receiver depths in textureGather order, starting at the bottom-left texel.
 vec4 lightReceiverDepths(float depth, vec2 slope)
 {
@@ -543,22 +546,12 @@ vec4 lightShadowTapWeights(vec2 f)
     return vec4((1.0 - f.x) * f.y, f.x * f.y, f.x * (1.0 - f.y), (1.0 - f.x) * (1.0 - f.y));
 }
 
-// The visibility resolve reads the base level explicitly in textureGather order.
-// The filter supplies the texel base and the size of its square depth atlas.
-vec4 lightShadowGather(uint atlas, vec2 uv, vec2 base, float atlasSize)
+// Reads the depths of the two by two block of an atlas `atlasSize` wide whose first texel is
+// `base`, in textureGather order. The coordinates name the corner the four texels share, so the
+// fixed-point rounding of the sampler cannot select another block than the one the weights are for.
+vec4 lightShadowGather(uint atlas, vec2 base, float atlasSize)
 {
-#ifdef PASS_VISIBILITY_RESOLVE
-    ivec2 limit = ivec2(int(atlasSize) - 1);
-    ivec2 first = ivec2(base);
-    ivec2 lo = clamp(first, ivec2(0), limit);
-    ivec2 hi = clamp(first + 1, ivec2(0), limit);
-    return vec4(texelFetch(prismTextures2D[nonuniformEXT(atlas)], ivec2(lo.x, hi.y), 0).r,
-                texelFetch(prismTextures2D[nonuniformEXT(atlas)], hi, 0).r,
-                texelFetch(prismTextures2D[nonuniformEXT(atlas)], ivec2(hi.x, lo.y), 0).r,
-                texelFetch(prismTextures2D[nonuniformEXT(atlas)], lo, 0).r);
-#else
-    return textureGather(lightShadowDepth(atlas), uv);
-#endif
+    return textureGather(lightShadowDepth(atlas), (base + 1.0) / atlasSize);
 }
 
 // Each texel in the bilinear footprint compares against the plane above that texel.
@@ -570,15 +563,15 @@ float lightShadowCompare(uint atlas, vec2 uv, vec3 receiver, vec2 slope, float a
     vec2 position = uv * atlasSize - 0.5;
     vec2 base = floor(position);
     vec2 f = position - base;
-    vec4 depth = lightShadowGather(atlas, uv, base, atlasSize);
+    vec4 depth = lightShadowGather(atlas, base, atlasSize);
     float first = receiver.z + dot(slope, (uv - receiver.xy) * atlasSize - f);
     return dot(step(lightReceiverDepths(first, slope), depth), lightShadowTapWeights(f));
 }
 
 // Compares a block of four gathered depths and applies their separable weights.
-float lightShadowQuad(uint atlas, vec2 uv, vec2 base, float atlasSize, float depth, vec2 slope, vec2 weightX, vec2 weightY)
+float lightShadowQuad(uint atlas, vec2 base, float atlasSize, float depth, vec2 slope, vec2 weightX, vec2 weightY)
 {
-    vec4 depths = lightShadowGather(atlas, uv, base, atlasSize);
+    vec4 depths = lightShadowGather(atlas, base, atlasSize);
     vec4 weights = vec4(weightX.x * weightY.y, weightX.y * weightY.y,
                        weightX.y * weightY.x, weightX.x * weightY.x);
     return dot(step(lightReceiverDepths(depth, slope), depths), weights);
@@ -594,9 +587,7 @@ float lightShadowUnitPcf(uint atlas, vec3 receiver, vec2 slope, vec2 size, float
     vec2 position = receiver.xy * size.y - 0.5;
     vec2 cell = floor(position);
     vec2 f = position - cell;
-    vec2 uv = cell * size.x;
     vec2 base = cell - 1.0;
-    float stepUv = 2.0 * size.x;
     float firstDepth = receiver.z - dot(slope, 1.0 + f);
     vec2 dxdy = 2.0 * slope;
     vec2 left = vec2(1.0 - f.x, 1.0);
@@ -609,10 +600,10 @@ float lightShadowUnitPcf(uint atlas, vec3 receiver, vec2 slope, vec2 size, float
     right = mix(right, vec2(3.0 * f.x, 0.0), magnification);
     lower = mix(lower, vec2(0.0, 3.0 * (1.0 - f.y)), magnification);
     upper = mix(upper, vec2(3.0 * f.y, 0.0), magnification);
-    float sum = lightShadowQuad(atlas, uv, base, size.y, firstDepth, slope, left, lower);
-    sum += lightShadowQuad(atlas, uv + vec2(stepUv, 0.0), base + vec2(2.0, 0.0), size.y, firstDepth + dxdy.x, slope, right, lower);
-    sum += lightShadowQuad(atlas, uv + vec2(0.0, stepUv), base + vec2(0.0, 2.0), size.y, firstDepth + dxdy.y, slope, left, upper);
-    sum += lightShadowQuad(atlas, uv + stepUv, base + 2.0, size.y, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
+    float sum = lightShadowQuad(atlas, base, size.y, firstDepth, slope, left, lower);
+    sum += lightShadowQuad(atlas, base + vec2(2.0, 0.0), size.y, firstDepth + dxdy.x, slope, right, lower);
+    sum += lightShadowQuad(atlas, base + vec2(0.0, 2.0), size.y, firstDepth + dxdy.y, slope, left, upper);
+    sum += lightShadowQuad(atlas, base + 2.0, size.y, firstDepth + dxdy.x + dxdy.y, slope, right, upper);
     return sum / 9.0;
 }
 
@@ -728,7 +719,7 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
             vec2 uv = clamp(p.xy + LightShadowDisk[i] * searchStep, low, high);
             vec2 position = uv * shadow.y - 0.5;
             vec2 base = floor(position);
-            vec4 depth = lightShadowGather(atlas, uv, base, shadow.y);
+            vec4 depth = lightShadowGather(atlas, base, shadow.y);
             vec2 f = position - base;
             // Compare each depth before weighting it. Interpolating the actual depths would
             // create an imaginary blocker between a caster edge and the clear value.
@@ -747,6 +738,12 @@ float lightOpaqueVisibility(uint atlas, vec4 shadow, vec3 p, vec4 rect, vec4 par
         float blocker = casters / max(found, 1e-6);
         float penumbra = lightPenumbraTexels(receiver, blocker, lightRadius, params.x, perspective);
         vec2 radius = mix(taps, clamp(vec2(penumbra), taps, max(taps, shadow.w)), min(found, 1.0));
+
+        // Casters cover the whole search. A kernel that spans most of it lies in their umbra; a
+        // narrower one is still sampled, as it can hold a hole smaller than the spacing of the search.
+        if (found >= LightUmbra && min(radius.x, radius.y) >= 0.5 * search && max(radius.x, radius.y) <= search)
+            return 0.0;
+
         vec2 growth = radius - taps;
         diskWeight = smoothstep(0.0, 1.0, max(growth.x, growth.y));
         if (diskWeight > 0.0)
@@ -1150,8 +1147,8 @@ void virtualMarkPoint(uint marks, uint slot, uint record, vec4 position, float c
 //@virtual pages: end
 
 // Returns the mean distance in meters between the receiver `placed` and the casters within
-// `search` texels of it, zero without a caster there.
-float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 footprint, float search)
+// `search` texels of it, zero without a caster there, and in `umbra` whether they cover it all.
+float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 footprint, float search, out bool umbra)
 {
     uint  atlas  = lightTexel(record + 4u).w;
     vec4  pool   = uintBitsToFloat(lightTexel(record + 5u));
@@ -1168,7 +1165,7 @@ float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 
         vec2  uv      = clamp(placed.p.xy + LightShadowDisk[i] * texel * search, low, high);
         vec2  position = uv * pool.y - 0.5;
         vec2  base     = floor(position);
-        vec4  depth    = lightShadowGather(atlas, uv, base, pool.y);
+        vec4  depth    = lightShadowGather(atlas, base, pool.y);
         vec2  f        = position - base;
         float first   = placed.p.z + dot(slope, (uv - placed.p.xy) * pool.y - f);
         vec4  weights = lightShadowTapWeights(f) * (1.0 - step(lightReceiverDepths(first, slope), depth));
@@ -1176,6 +1173,7 @@ float lightVirtualGap(uint record, VirtualPlacement placed, vec3 normal, mat2x3 
         found   += dot(weights, vec4(1.0));
     }
 
+    umbra = found >= LightUmbra;
     if (found <= 0.0)
         return 0.0;
     return max(depths.x * placed.p.z + depths.y - casters / found, 0.0);
@@ -1201,7 +1199,17 @@ vec3 lightVirtualLevelVisibility(uint record, int level, vec3 worldPosition, vec
         VirtualPlacement wide;
         if (coarse > level && lightVirtualPlace(record, coarse, worldPosition, normal, wide))
         {
-            float texels = lightVirtualGap(record, wide, normal, footprint, VirtualSoftTexels) * lightRadius / placed.texel;
+            bool  umbra;
+            float texels = lightVirtualGap(record, wide, normal, footprint, VirtualSoftTexels, umbra) * lightRadius / placed.texel;
+
+            // Casters cover the search and their penumbra spans most of it: the kernel would lie in
+            // their umbra. Without a caster, or with a penumbra narrower than the fixed kernel, that
+            // kernel alone filters the point, and a second search would find nothing more.
+            if (umbra && texels * placed.texel >= 0.5 * VirtualSoftTexels * wide.texel)
+                return vec3(0.0);
+            if (texels <= 0.5)
+                lightRadius = 0.0;
+
             int   shift  = clamp(int(ceil(log2(max(texels / VirtualSoftTexels, 1.0)))), 0, coarse - level);
             VirtualPlacement shifted;
             if (shift > 0 && lightVirtualPlace(record, level + shift, worldPosition, normal, shifted))

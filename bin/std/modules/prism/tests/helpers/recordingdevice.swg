@@ -954,6 +954,14 @@ impl Prism.IDevice for RecordingDevice
         .bufferWrites.add(RecordedBufferWrite{buffer.id, offset, data.count})
     }
 
+    mtd impl writeBufferRanges(buffer: Prism.BufferHandle, writes: [..] const Prism.BufferWrite) fail
+    {
+        for write in writes
+        {
+            try .writeBuffer(buffer, write.offset, write.data)
+        }
+    }
+
     mtd impl invalidateBuffer(buffer: Prism.BufferHandle, offset, size: u64) fail
     {
         Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is invalidated")

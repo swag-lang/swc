@@ -31,3 +31,5 @@ staged sources, the build log and `results.json` in a chosen directory outside t
 
 Run it on a quiet host. Pin the run with `taskset` when the host has other work, and keep
 `--num-cores` identical across the runs being compared.
+
+The last results are in [reports/results.md](reports/results.md).

@@ -1066,7 +1066,8 @@ vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat
         return vec3(traced.a * lightMediumTransmittance(worldPosition, -light.direction));
     }
 #endif
-    return lightVisibility(light, worldPosition, normal, footprint, viewDepth) * contactShadowVisibility(light, viewDepth);
+    float contact = contactShadowVisibility(light, viewDepth);
+    return contact > 0.0 ? lightVisibility(light, worldPosition, normal, footprint, viewDepth) * contact : vec3(0.0);
 }
 #endif
 
@@ -1208,6 +1209,26 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     vec3 reflected = vec3(0.0);
     vec4 reflectedSky = vec4(0.0);
     bool needsSpecular = screen.reflection.a < 1.0;
+    // The final gather replaces the diffuse light of the probes, except where its history cannot
+    // stand alone: `uncertain` tells how much they may support it there.
+    float uncertain = 0.0;
+    bool needsDiffuse = true;
+#ifdef PASS_OPAQUE
+    if (screen.gathered)
+    {
+        vec4 state = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.w)], ivec2(gl_FragCoord.xy), 0);
+        float shortHistory = 1.0 - smoothstep(2.0, 10.0, state.x);
+        float recentMotion = smoothstep(0.05, 0.6, state.w);
+        // A long history can survive a turn while its directions are
+        // still settling. Support a large deficit during that interval
+        // and give the probes more weight if the loss persists.
+        float losingLight = smoothstep(0.1, 0.55, -state.z);
+        uncertain = max(0.55 * shortHistory, recentMotion * mix(0.24, 0.45, losingLight));
+#ifndef MATERIAL_SHEEN
+        needsDiffuse = uncertain > 0.0 || screen.indirect.a < 0.998;   // A half float rounds a full history below one.
+#endif
+    }
+#endif
 #ifdef PRISM_PROBES
     if (prismPush.probeVolumeIndex != 0u)
     {
@@ -1215,7 +1236,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         float probeShare = probeReflectionShare(m.perceptualRoughness, m.metallic);
         needsSpecular = needsSpecular || probeShare > 0.0;
 #endif
-        probes = sampleProbeTransport(position, m.ng, diffuseNormal, reflection, needsSpecular, true, reflected, reflectedSky);
+        probes = sampleProbeTransport(position, m.ng, diffuseNormal, reflection, needsDiffuse, needsSpecular, true, reflected, reflectedSky);
 #ifdef PASS_OPAQUE
         // Let traced radiance fill the fraction the cache cannot yet supply.
         screen.reflection *= 1.0 - probeShare * probes.a;
@@ -1236,24 +1257,13 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
         vec3 probeLight = diffuse * visibility;
         diffuse = screen.indirect.rgb * baseColor + diffuse * (1.0 - screen.indirect.a) * visibility;
 #ifdef PASS_OPAQUE
-        if (probes.a > 0.25)
+        if (probes.a > 0.25 && uncertain > 0.0)
         {
-            vec4 state = texelFetch(prismTextures2D[nonuniformEXT(contactShadows.w)], ivec2(gl_FragCoord.xy), 0);
-            float shortHistory = 1.0 - smoothstep(2.0, 10.0, state.x);
-            float recentMotion = smoothstep(0.05, 0.6, state.w);
-            // A long history can survive a turn while its directions are
-            // still settling. Support a large deficit during that interval
-            // and give the probes more weight if the loss persists.
-            float losingLight = smoothstep(0.1, 0.55, -state.z);
-            float uncertain = max(0.55 * shortHistory, recentMotion * mix(0.24, 0.45, losingLight));
-            if (uncertain > 0.0)
-            {
-                const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
-                float probeLuma = dot(probeLight, luma);
-                float deficit = dot(probeLight - diffuse, luma) / max(probeLuma, 1e-4);
-                float probeWeight = uncertain * smoothstep(0.12, 0.55, deficit) * smoothstep(0.25, 0.75, probes.a);
-                diffuse = mix(diffuse, probeLight, probeWeight);
-            }
+            const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+            float probeLuma = dot(probeLight, luma);
+            float deficit = dot(probeLight - diffuse, luma) / max(probeLuma, 1e-4);
+            float probeWeight = uncertain * smoothstep(0.12, 0.55, deficit) * smoothstep(0.25, 0.75, probes.a);
+            diffuse = mix(diffuse, probeLight, probeWeight);
         }
 #endif
     }
@@ -1317,7 +1327,7 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     if (prismPush.probeVolumeIndex != 0u && m.clearcoatFactor > 0.0)
     {
         vec3 coatReflection;
-        coatProbes = sampleProbeTransport(position, m.ng, n, reflect(-v, m.clearcoatNormal), true, true, coatReflection, coatSky);
+        coatProbes = sampleProbeTransport(position, m.ng, n, reflect(-v, m.clearcoatNormal), true, true, true, coatReflection, coatSky);
         coatProbes.rgb = coatReflection;
     }
 #endif

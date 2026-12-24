@@ -264,7 +264,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
   `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
   Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
+- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
@@ -761,3 +761,10 @@ that `swc` has to reach, not work on `swc-cpp`.
   value does not change in the loop.
 - Done when: both tests take no more processor time with `swc` than with `swc-cpp`, measured on a quiet machine.
 - Related: std.softgpu.006
+
+### std.compiler.092 — Infer the size of an array of constant elements
+
+- Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
+  `[3] u32` to `[?] const u32`. `swc-cpp` accepts it, and `swc` accepts `[?] u32` and the prefix form in a parser test.
+- Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
+- Done when: the declaration compiles in a local, a global and a field, and a test covers it.

@@ -393,7 +393,7 @@ internal impl Renderer
                 for index in group.count + group.movingCount
                 {
                     let slot = index < group.count ? group.first + index : group.movingFirst + index - group.count
-                    pages.draws.add(ShadowPageDraw{keys: view.dynamicKeys.toSlice(), slot: slot, record: virtual.recordEntries[slot].index})
+                    pages.draws.add(ShadowPageDraw{keys: view.dynamicKeys.toSlice(), slots: view.dynamicSlots, slot: slot, record: virtual.recordEntries[slot].index})
                 }
             }
         }

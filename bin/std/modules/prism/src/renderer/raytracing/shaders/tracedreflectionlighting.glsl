@@ -44,7 +44,7 @@ vec3 reflectedIndirectLight(TraceSurface s, vec3 wo)
     if (passParams.z != 0u)
     {
         // Bias visibility along the geometric normal, as for the screen hit.
-        probes = sampleProbeTransport(s.position, s.geometric, s.normal, mirror, true, true, reflected, sky);
+        probes = sampleProbeTransport(s.position, s.geometric, s.normal, mirror, true, true, true, reflected, sky);
     }
 
     vec3 diffuse = probes.rgb / ProbePi;

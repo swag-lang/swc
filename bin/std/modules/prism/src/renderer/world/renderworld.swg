@@ -207,6 +207,29 @@ private struct MeshCasters
     queued: bool            // Whether their shadows must be drawn again.
 }
 
+// The box of every instance of a [[Prism.RenderWorld]], kept while its change log stands still.
+internal struct WorldBounds
+{
+    cursor: ChangeCursor     // Changes of the world `bounds` holds; zero for none.
+    bounds: Bounds
+}
+
+internal impl WorldBounds
+{
+    // Returns the box of the instances of `world`, taken again when a slot changed since.
+    mtd of(world: *const RenderWorld)->Bounds
+    {
+        let cursor = world.changeCursor()
+        if not cursor.origin or cursor.origin != .cursor.origin or cursor.serial != .cursor.serial
+        {
+            .bounds = world.bounds()
+            .cursor = cursor
+        }
+
+        return .bounds
+    }
+}
+
 // Where a reader of the change log of a [[Prism.RenderWorld]] stands: the log it read, and the
 // serial of the first entry it has not read.
 internal struct ChangeCursor
@@ -588,11 +611,30 @@ impl RenderWorld
     mtd const bounds()->Bounds
     {
         var result: #returntype
-        for box in .boxes
+        if .boxes.isEmpty()
         {
-            result.add(box.toBounds())
+            return result
         }
 
+        // A lane load of a corner reads four floats, one past the last extent: the last box goes alone.
+        let last = .boxes.count - 1
+        let base = cast([*] const f32, cast(*const void, .boxes.storage()))
+        const Stride = #sizeof(WorldBox) / #sizeof(f32)
+        var lowest  = Simd.splat(Swag.F32.Max)
+        var highest = Simd.splat(-Swag.F32.Max)
+        for index in last where not .boxes[index].isEmpty()
+        {
+            let center = Simd.load(base + index * Stride)
+            let extent = Simd.load(base + index * Stride + 3)
+            lowest  = Math.min(lowest, center - extent)
+            highest = Math.max(highest, center + extent)
+        }
+
+        var low, high: [4] f32
+        Simd.store(cast([*] f32, ref low), lowest)
+        Simd.store(cast([*] f32, ref high), highest)
+        result = {{low[0], low[1], low[2]}, {high[0], high[1], high[2]}}
+        result.add(.boxes[last].toBounds())
         return result
     }
 

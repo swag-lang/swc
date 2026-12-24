@@ -124,6 +124,16 @@ struct BufferDesc
     }
 }
 
+// One range of [[Prism.IDevice.writeBufferRanges]].
+struct BufferWrite
+{
+    public
+    {
+        offset: u64     // First byte replaced.
+        data:   [..] const u8     // Bytes that replace them.
+    }
+}
+
 // Width of one vertex index.
 enum IndexFormat
 {
@@ -685,6 +695,14 @@ interface IDevice
     // the buffer lives in upload or readback memory, which the CPU writes through
     // [[Prism.IDevice.mapBuffer]].
     mtd writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
+
+    // Replaces several ranges of a buffer of device memory, as one [[Prism.IDevice.writeBuffer]]
+    // per entry of `writes` does, but ordered with other work once for them all.
+    //
+    // The ranges must not overlap. Prefer this over a loop of single writes when scattered
+    // records of an array change together. Fails before writing anything when a range does not
+    // fit the buffer.
+    mtd writeBufferRanges(buffer: BufferHandle, writes: [..] const BufferWrite) fail
 
     // Releases a buffer.
     mtd destroyBuffer(buffer: BufferHandle)

@@ -269,6 +269,7 @@ func glueText()->String
     var result = String.from(FailureText)
     result.replace("*Error", "*__Failure")
     result.replace(" Error\n", " __Failure\n")
+    result.replace("(Error)", "(__Failure)")
     result.append(InfoText)
     result.append(LinkText)
     result.append(BorrowText)
@@ -295,8 +296,7 @@ func runtimeFunction(program: *Program, kind: IntrinsicKind, name: string)->Symb
 {
     switch kind
     {
-    case .SafetyPanic: break
-    case .CompilerError, .CompilerWarning, .StringCmp, .Args, .Jit, .RtFlags, .Panic where program.hasRuntime: break
+    case .CompilerError, .CompilerWarning, .StringCmp, .Args, .Jit, .RtFlags, .Panic, .SafetyPanic where program.hasRuntime: break
     default: return 0
     }
 

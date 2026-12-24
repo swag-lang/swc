@@ -403,6 +403,7 @@
            struct S { n: s32 = 1 }
            #main { Swag.print(#typeof(S).attributes.count) }"""
     let expected =
-        """2:3 sema_err_too_few_arguments: call to 'Named' is missing required parameter 'v'; it needs 1 argument, found 0"""
+        """2:3 sema_err_too_few_arguments: call to 'Named' is missing required parameter 'v'; it needs 1 argument, found 0
+           1:12 sema_note_parameter_declared_here: parameter 'v' of 'Named' is declared here"""
     expectMessages(source, expected)
 }

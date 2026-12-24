@@ -606,7 +606,10 @@
            }
            #main {}"""
     let expected =
-        """13:8 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'Item'"""
+        """13:8 sema_err_cyclic_dependency: cyclic dependency detected for symbol 'Item': Item -> initialValue -> repair -> Item
+           15:23 sema_note_cyclic_dependency_link: depends on 'initialValue' here
+           10:5 sema_note_cyclic_dependency_link: depends on 'repair' here
+           1:27 sema_note_cyclic_dependency_link: depends on 'Item' here"""
     expectMessages(source, expected)
 }
 

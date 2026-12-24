@@ -78,6 +78,48 @@ private func distanceBetween(left, right: [..] const u8)->u64
     return last[right.count]
 }
 
+// Types of other languages, with the ones that hold the same values.
+private const OtherNames: [?] {other: string, name: string} = [
+    {"int",       "s32"},
+    {"uint",      "u32"},
+    {"short",     "s16"},
+    {"ushort",    "u16"},
+    {"long",      "s64"},
+    {"ulong",     "u64"},
+    {"byte",      "u8"},
+    {"sbyte",     "s8"},
+    {"float",     "f32"},
+    {"double",    "f64"},
+    {"boolean",   "bool"},
+    {"str",       "string"},
+    {"i8",        "s8"},
+    {"i16",       "s16"},
+    {"i32",       "s32"},
+    {"i64",       "s64"},
+    {"isize",     "s64"},
+    {"usize",     "u64"},
+    {"size_t",    "u64"},
+    {"int8_t",    "s8"},
+    {"int16_t",   "s16"},
+    {"int32_t",   "s32"},
+    {"int64_t",   "s64"},
+    {"uint8_t",   "u8"},
+    {"uint16_t",  "u16"},
+    {"uint32_t",  "u32"},
+    {"uint64_t",  "u64"}
+]
+
+// Returns the type that another language names this way, or nothing.
+private func knownName(text: string)->string
+{
+    for item in OtherNames where item.other == text
+    {
+        return item.name
+    }
+
+    return ""
+}
+
 // Reports a name that nothing declares, with the closest one that the code can use.
 func rejectUnknown(body: *Body, node: NodeId, name: NameId)->Operand
 {
@@ -108,7 +150,8 @@ func rejectUnknown(body: *Body, node: NodeId, name: NameId)->Operand
         }
     }
 
-    let near = search.result()
+    let close = search.result()
+    let near  = close.count == 0 ? knownName(search.text) : close
     return near.count == 0
            ? body.reject(.SemaErrUnknownSymbol, node, {"sym", search.text})
            : body.reject(.SemaErrUnknownSymbol, node, {"sym", search.text}, {"value", near})

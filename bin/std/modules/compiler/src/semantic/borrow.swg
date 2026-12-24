@@ -99,6 +99,34 @@ struct GuardRange
     isActive: bool     // They ask the runtime first
 }
 
+// Returns the functions of the module that make these checks, which give back what they note of a value.
+//
+// The program is written: one that it does not use has no code. The writes are looked for even where no call holds a value.
+func borrowChecks(program: *Program)->Array!{u32}
+{
+    var result: #returntype
+    if program.library.contextUnit == 0
+    {
+        return result
+    }
+
+    for name in ["__openBorrow", "__guardWrite", "__guardRange"]
+    {
+        let index = program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index
+        if program.function(index).target != NoValue
+        {
+            result.add(targetOf(program, index))
+        }
+    }
+
+    if program.holdsValues
+    {
+        result.add(hookTarget(program, libraryType(program, "__BorrowRecord"), .Drop))
+    }
+
+    return result
+}
+
 // Returns whether the code being written makes these checks.
 func guardsBorrows(body: *Body)->bool
 {
@@ -117,14 +145,30 @@ private func borrowFunction(program: *Program, name: string)->u32
     return targetOf(program, index)
 }
 
+// Returns the functions that ask whether a write is free, or `NoValue` for one that the program does not use.
+func writeGuards(program: *Program)->[2] u32
+{
+    var result = [NoValue, NoValue]
+    if program.library.contextUnit != 0
+    {
+        for name, i in ["__guardWrite", "__guardRange"]
+        {
+            result[i] = program.function(program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index).target
+        }
+    }
+
+    return result
+}
+
 // Tells the runtime that a call holds `value`, which the parameter `param` of the function `index` receives by address.
 //
 // Returns the value at an address of its own register, which [[Compiler.Semantic.settleBorrows]] looks for.
 func openBorrow(body: *Body, value: Operand, param: *const Parameter, index: u32, node: NodeId, opened: *Array!{Operand})->Operand
 {
-    let kind = body.kindOf(value.type)
+    let kind   = body.kindOf(value.type)
+    let isPair = TypeTable.isPair(kind) and kind != .Variadic
     if value.kind != .Place or
-       kind != .Struct and kind != .Record and kind != .Closure or
+       kind != .Struct and kind != .Record and kind != .Closure and not isPair or
        param.isMove or
        body.builder.isDead or
        body.sizeOf(value.type) == 0
@@ -508,7 +552,7 @@ private impl BorrowReview
             return known.value
         }
 
-        if .program.keptParams.contains(key)
+        if .program.keptParams.contains(key) or .program.latest.contains(target)
         {
             return false
         }
@@ -539,7 +583,12 @@ private impl BorrowReview
                 {
                     let inst = code.code[j]
                     let isWriting = .writesOutside(code, ref origins, inst)
-                    if (isLate or isWriting or inst.op != .Load and inst.op != .MemCopy and inst.op != .Call) and .uses(code, ref origins, inst, param, isLate)
+
+                    // A copy ends with the value read, even onto itself.
+                    let isCopy = inst.op == .MemCopy and not isLate and origins.paramOf(inst.a) != param
+                    if (isLate or isWriting or inst.op != .Load and inst.op != .Call) and
+                       not isCopy and
+                       .uses(code, ref origins, inst, param, isLate)
                     {
                         return false
                     }
@@ -617,6 +666,26 @@ private impl BorrowReview
         }
     }
 
+    // Returns whether nothing writes from the instruction `first` to the one that gives back the record of a call.
+    mtd const isQuiet(code: *const IrFunction, origins: *const AddressRoots, first: u64, record: u32)->bool
+    {
+        for i in first until code.code.count
+        {
+            let inst = code.code[i]
+            if .isCheck(inst) and inst.a == .leave and origins.slotOf(code.arguments[inst.b]) == record
+            {
+                return true
+            }
+
+            if inst.op == .Jump or inst.op == .Branch or inst.op == .Return or .writesOutside(code, origins, inst)
+            {
+                return false
+            }
+        }
+
+        return false
+    }
+
     // Takes away what a function asks of the runtime for the values that nothing can write meanwhile.
     mtd review(code: *IrFunction)
     {
@@ -631,14 +700,31 @@ private impl BorrowReview
 
             let opening = code.code[i]
             let address = code.arguments[opening.b + 1]
+            let record  = origins.slotOf(code.arguments[opening.b])
+            if .isQuiet(code, ref origins, i + 1, record)
+            {
+                free.add(record)
+                code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
+                continue
+            }
+
+            // The words of a string, a slice, an `any` or an interface travel instead of its address.
+            var word    = address
+            var isPair  = false
             var place   = NoValue
             var j       = i + 1
             while j < code.code.count
             {
                 let inst = code.code[j]
+                if inst.op == .Load and inst.a == address and inst.imm == 0 and inst.type == .I64
+                {
+                    word   = inst.dst
+                    isPair = true
+                }
+
                 if inst.op == .Call or inst.op == .CallIndirect
                 {
-                    for k in cast(u32, inst.imm) where code.arguments[inst.b + k] == address
+                    for k in cast(u32, inst.imm) where code.arguments[inst.b + k] == word
                     {
                         place = k
                         break
@@ -660,9 +746,9 @@ private impl BorrowReview
             }
 
             let target = code.code[j].a
-            if not .writes[target] or .readsEarly(target, place)
+            if not .writes[target] or .readsEarly(target, place) and (not isPair or .readsEarly(target, place + 1))
             {
-                free.add(origins.slotOf(code.arguments[opening.b]))
+                free.add(record)
                 code.code[i] = IrInst{op: .Nop, dst: NoValue, a: NoValue, b: NoValue, position: opening.position}
             }
         }

@@ -44,11 +44,17 @@ func reportViews(program: *Program, workers = 0_u32)
         summaries.changers[info.target] = true
     }
 
+    findDroppers(program, ref summaries)
     var order:    CallGroups
     var analyzer: BorrowAnalyzer
     summaries.start(ref program.module)
     fixAllocators(program, ref summaries)
     fixForeign(program, ref summaries)
+    for function in borrowChecks(program)
+    {
+        summaries.keepNothing(function, 0, 0)
+    }
+
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
     {
@@ -62,7 +68,7 @@ func reportViews(program: *Program, workers = 0_u32)
     }
 
     let runtime = program.hasRuntime ? 0_u32 : runtimeScope(program)
-    for name in ["__openBorrow", "__guardWrite"] where runtime != 0
+    for name in ["__openBorrow", "__guardWrite", "__guardRange"] where runtime != 0
     {
         let symbol = program.find(runtime, program.names.intern(name))
         if symbol != 0
@@ -97,6 +103,33 @@ func reportViews(program: *Program, workers = 0_u32)
     // The rest is only judged in a function that is finished.
     program.spare.mark(ref isWrong, true)
     reportReleases(program, ref order, ref isWrong)
+}
+
+// Finds the function that ends the receiver of each method that can write it.
+private func findDroppers(program: *Program, summaries: *BorrowSummaries)
+{
+    let count = summaries.changers.count
+    let name  = program.names.intern("opDrop")
+    var drops: HashTable!{TypeId, u32}
+    for ref info in program.functions where info.target < count and info.receiver != Native.Invalid
+    {
+        // The one of the compiler also ends the fields.
+        let isWhole = info.kind == .Hook and info.hook == .Drop
+        if isWhole or info.symbol != 0 and program.symbols[info.symbol].name == name and not drops.contains(info.receiver)
+        {
+            drops[info.receiver] = info.target
+        }
+    }
+
+    reset(ref summaries.droppers, count, NoValue)
+    for ref info in program.functions where info.target < count and summaries.changers[info.target]
+    {
+        let found = drops.tryFind(info.receiver)
+        if found
+        {
+            summaries.droppers[info.target] = found.value
+        }
+    }
 }
 
 // States what the functions that take a request for memory do: a block that is given back is no view.

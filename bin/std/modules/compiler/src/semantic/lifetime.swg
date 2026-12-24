@@ -895,18 +895,37 @@ func wordOfModifier(modifiers: u16)->string
            : modifiers & NodeModifier.Bit != 0 ? "#bit" : modifiers & NodeModifier.UnConst != 0 ? "#unconst" : "this modifier"
 }
 
+// Returns the token of a modifier written before a value, or the first token of the value.
+private func modifierBefore(body: *Body, node: NodeId, word: string)->TokenId
+{
+    var first, last = 0_u32
+    body.program.extentOf(body.unit, node, ref first, ref last)
+    for i in 1 to Math.min(first, 4)
+    {
+        if body.program.tokenText(body.unit, first - i) == word
+        {
+            return first - i
+        }
+    }
+
+    return first
+}
+
 // Evaluates a value written after the modifiers of an assignment or of an initial value.
 func evaluateWith(body: *Body, node: NodeId, expected: TypeId, modifiers: u16)->Operand
 {
     const Transfers = NodeModifier.Move | NodeModifier.Relocate
     if modifiers & ~(Transfers | NodeModifier.NoDrop) != 0
     {
-        return body.reject(.SemaErrModifierUnsupported, node, {"what", wordOfModifier(modifiers & ~(Transfers | NodeModifier.NoDrop))}, {"tok", "="})
+        let word = wordOfModifier(modifiers & ~(Transfers | NodeModifier.NoDrop))
+        body.program.reportToken(body.unit, .SemaErrModifierUnsupported, modifierBefore(body, node, word), {"what", word}, {"tok", "="})
+        return Operand.error()
     }
 
     if modifiers & NodeModifier.Relocate != 0 and modifiers != NodeModifier.Relocate
     {
-        return body.reject(.SemaErrRelocateModifierConflict, node)
+        body.program.reportToken(body.unit, .SemaErrRelocateModifierConflict, modifierBefore(body, node, "#relocate"))
+        return Operand.error()
     }
 
     if modifiers & Transfers == 0

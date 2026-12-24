@@ -236,7 +236,7 @@
     expectMessages("#main { let x: const any = 5\n let y: any = x\n discard y }",
                    "2:15 sema_err_cannot_cast_const: cannot cast from 'const any' to 'any', because it would remove the 'const' qualifier")
     expectMessages("#main { let a: any = [1, 2]\n discard a }",
-                   "1:22 sema_err_cannot_cast_const: cannot cast from '[2] s32' to 'any', because it would remove the 'const' qualifier")
+                   "1:22 sema_err_cannot_cast_const: cannot cast from '[2] const s32' to 'any', because it would remove the 'const' qualifier")
     expectMessages("#main { let t: typeinfo = s32\n Swag.print(t.nothing) }",
                    "2:15 sema_err_unknown_symbol: struct 'TypeInfo' has no member 'nothing'")
     expectMessages("func f(values: ..., last: s32) { discard values, last }\n#main { f(1, last: 2) }",

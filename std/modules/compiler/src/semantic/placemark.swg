@@ -149,7 +149,7 @@ func isOwnedTarget(program: *Program, owner: TypeId, field: *const Field)->bool
     }
 }
 
-func hasOwner(program: *Program, field: *const Field)->bool
+func hasOwner(program: *const Program, field: *const Field)->bool
 {
     var item = field.uses
     while item != 0

@@ -337,6 +337,10 @@ The proof needs that a task that has started owes each thing that is waited for:
 - Without `locks` nor `never locks`, a function can take any lock. It is called freely, but never by who holds one. So
   only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
+- `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
+  while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
+  locks counts at each request. `never waits` leaves out nothing.
+- `where locks Beta`, the name of a module, stands for all the locks of this module.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
   one once.
 - `tryLock` waits for nothing, and can be used at any level. What is taken still counts for the next waits. In a loop,
@@ -401,7 +405,7 @@ The second choice is for what the function itself does: an index, a division, an
 call does not show is an error, since the callee keeps no test.
 
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
-a test.
+a test. In a source that is not strict, nothing proves the step, and it is a test that no configuration removes.
 
 The integers follow the same way: an operation that can overflow keeps its test, or the program chooses
 `#wrap`, a wider type or a bound. std.compiler.050 removes the tests that a loop repeats. This has to come first: it
@@ -574,6 +578,10 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
    choice was that each collection calls the compiler to tell its elements who owns them.
 8. **`never writes` keeps what is known of memory across a call.** Without it, a loop on `list.count` that calls
    `elementAt(list, i)`, which needs `index < list.count`, would test again at each turn.
+9. **`lends <place>` alone** says that the loan ends with the call: a `parallel for` has no group to name.
+10. **`func|#move name|`** gives a value to a closure, which releases it. The closure is then a `Swag.MovedFunc!{F}`, that
+    cannot be copied, and a task that receives it owns it. The bytes that a closure can hold stay 64: a larger value goes
+    into an `Own`.
 
 On the same day, by the lead of the work, from the questions of the agents:
 
@@ -587,7 +595,3 @@ On the same day, by the lead of the work, from the questions of the agents:
 ### To take
 
 1. **End of the old rules.** Whether code that is not strict stays in the language once the workspaces are migrated.
-2. **`lends values` without a group.** A `parallel for` lends to its partitions until its end, and has no group to name.
-   Proposed: `lends <place>` alone says that the loan ends with the call.
-3. **A capture that moves.** A closure cannot own what it captured, so a task cannot receive an `Own` or a `String` for
-   itself. Proposed: `func|#move name|() { ... }`. The closure releases it, and cannot be copied.

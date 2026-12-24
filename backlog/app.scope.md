@@ -270,3 +270,11 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Next: check whether a window of cues can replace a fuller list, and whether `releaseReplacedTracks` can free the track that
   the test keeps across `seekSeconds`. The player is then at fault, and a change of the test would hide it.
 - Done when: the tests pass repeatedly under load.
+
+### app.scope.044 — Click in a pane again in the test of the replaced video
+
+- Evidence: `tests/cases/desktop/replacegridvideowithkeyboard.swg:7` fails every time since the panes have a top bar, with
+  the compiler of `master` too: `desktopinput.swg:105`, `desktop click target did not become stable and actionable`. It clicks
+  in the middle of `documentPanel` of the left of two panes. Only the integrations run it (`integration.desktop.input`).
+- Next: see what covers or moves that target, and whether a person has the same trouble.
+- Done when: the test passes with the pane design.

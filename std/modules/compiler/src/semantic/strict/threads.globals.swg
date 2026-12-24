@@ -43,7 +43,7 @@ func checkGlobals(program: *const Program, signatures: *const StrictSignatures, 
             continue
         }
 
-        origins.read(code, info)
+        origins.read(code, info, effects.testCalls())
         for ref inst in code.code
         {
             readWrites(program, signatures, effects, ref origins, inst, code, info, ref waiting, findings)

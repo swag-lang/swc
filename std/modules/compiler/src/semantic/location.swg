@@ -240,6 +240,36 @@ private func makeLocation(program: *Program, unit: u32, extent: Extent, function
 // Returns the part of an expression that is on the line of its operation.
 //
 // The nodes are followed by their own word: what closes the last one, such as a parenthesis, is left out.
+// Returns the text of an expression, up to the end of its first line.
+func textOnLine(program: *const Program, unit: u32, node: NodeId)->string
+    where result from program
+{
+    let extent = extentOnLine(program, unit, node)
+    let tokens = ref program.units[unit].syntax.tokens
+    var end    = extent.end
+    var open   = 0_s32
+
+    // What closes the last parentheses and brackets belongs to no node.
+    for ref token, i in tokens.items where token.start >= extent.first
+    {
+        if token.start >= extent.end and open <= 0
+        {
+            break
+        }
+
+        switch token.kind
+        {
+        case .SymLeftParen, .SymLeftBracket, .SymLeftCurly:    open += 1
+        case .SymRightParen, .SymRightBracket, .SymRightCurly: open -= 1
+        default:                                               break
+        }
+
+        end = Math.max(end, token.start + tokens.lengthOf(cast(u32, i)))
+    }
+
+    return program.units[unit].source.slice(extent.first, end - extent.first)
+}
+
 private func extentOnLine(program: *const Program, unit: u32, node: NodeId)->Extent
 {
     let tree   = program.treeOf(unit)

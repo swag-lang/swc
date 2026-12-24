@@ -44,9 +44,9 @@ struct ThreadOrigins
 impl ThreadOrigins
 {
     // Reads a function, forgetting the previous one.
-    mtd read(code: *const IrFunction, info: *const FunctionInfo)
+    mtd read(code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
     {
-        .places.read(code)
+        .places.read(code, tests)
         .captures = info.isClosure and code.paramCount != 0 ? code.paramCount - 1 : NoValue
         .function = code
         .first.clear()
@@ -75,7 +75,7 @@ impl ThreadOrigins
             case .MemCopy:
                 .noteWrite(cast(u32, i), inst.a, 0, inst.imm)
 
-            case .Call:
+            case .Call where not Slice.contains(tests, inst.a):
                 for j in cast(u32, inst.imm)
                 {
                     .noteWrite(cast(u32, i), code.arguments[inst.b + j], 0, Swag.U64.Max)
@@ -101,6 +101,27 @@ impl ThreadOrigins
         .followContent(program, signatures, address, offset, size, result)
     }
 
+    // Adds to `result` what the variables of the stack in it show, and what this shows in turn.
+    mtd findShown(program: *const Program, signatures: *const StrictSignatures, result: *Array!{ThreadOrigin})
+    {
+        // A variable is never larger than that.
+        const Whole = cast(u64, Swag.U32.Max)
+        .question += 1
+        var next = 0_u64
+        while next < result.count
+        {
+            let holder = result[next]
+            next += 1
+            if holder.root == .Slot
+            {
+                // Something at an unknown distance is anywhere in the variable.
+                var place = holder.place
+                place.offset = holder.isExact ? place.offset : 0
+                discard .followSlot(program, signatures, place, Whole, result)
+            }
+        }
+    }
+
     // Returns the only instruction that gives a value, or `NoValue`.
     mtd const definitionOf(value: IrValue)->u32
     {
@@ -109,6 +130,12 @@ impl ThreadOrigins
                     .first[value] != 0 and
                     .next[.first[value] - 1] == 0
         return isOne ? .first[value] - 1 : NoValue
+    }
+
+    // Returns whether several instructions give a value, or one and the caller.
+    mtd const isAssigned(value: IrValue)->bool
+    {
+        return .first[value] != 0 and (value < .function!.paramCount or .next[.first[value] - 1] != 0)
     }
 
     // Returns the last instruction before `at` that writes a place of the stack, or `NoValue`.
@@ -250,53 +277,61 @@ private impl ThreadOrigins
                 continue
             }
 
-            // Each value that the code writes there can be the one that is read.
-            let place = holder.place.at(offset)
-            let from  = result.count
-            var isOwn = true
-            var item  = .written[place.index]
-            while item != 0
-            {
-                let write = .writes[item - 1]
-                item = write.next
-                if write.offset >= place.offset + size or write.offset < place.offset and place.offset - write.offset >= write.size
-                {
-                    continue
-                }
-
-                let inst = .function!.code.opIndexPtr(write.at)
-                switch inst.op
-                {
-                case .Store:
-                    isOwn = false
-                    .follow(program, signatures, inst.b, result)
-
-                case .MemCopy:
-                    isOwn = false
-                    .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
-
-                default:
-                    .followKept(program, signatures, inst, place, result)
-                }
-            }
-
-            if isOwn and result.count == from
+            let from = result.count
+            if not .followSlot(program, signatures, holder.place.at(offset), size, result) and result.count == from
             {
                 add(result, {place: holder.place})
             }
         }
     }
 
-    // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps.
-    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})
+    // Adds what each value that the code writes at a place of the stack leads to, since each one can be there. Returns whether an
+    // instruction of the function writes one.
+    mtd followSlot(program: *const Program, signatures: *const StrictSignatures, place: ThreadPlace, size: u64, result: *Array!{ThreadOrigin})->bool
     {
-        let callee = program.owners[inst.a]
-        let info   = ref program.functions[callee]
+        var isWritten = false
+        var item      = .written[place.index]
+        while item != 0
+        {
+            let write = .writes[item - 1]
+            item = write.next
+            if write.offset >= place.offset + size or write.offset < place.offset and place.offset - write.offset >= write.size
+            {
+                continue
+            }
+
+            let inst = .function!.code.opIndexPtr(write.at)
+            switch inst.op
+            {
+            case .Store:
+                isWritten = true
+                .follow(program, signatures, inst.b, result)
+
+            case .MemCopy:
+                isWritten = true
+                .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
+
+            default:
+                isWritten = .followKept(program, signatures, inst, place, result) or isWritten
+            }
+        }
+
+        return isWritten
+    }
+
+    // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps. Returns
+    // whether it is its result.
+    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})->bool
+    {
+        var isResult = false
+        let callee   = program.owners[inst.a]
+        let info     = ref program.functions[callee]
         if returnsInMemory(program, info.returnType)
         {
             let target = .places.placeOf(.places.argumentOf(inst, 0))
             if target.root == .Slot and target.index == place.index
             {
+                isResult = true
                 .followResult(program, signatures, inst, result)
             }
         }
@@ -314,6 +349,8 @@ private impl ThreadOrigins
                 .follow(program, signatures, .places.argumentOf(inst, argumentOf(program, info, kept.index)), result)
             }
         }
+
+        return isResult
     }
 
     // Adds what the result of a call shows, as its signature says.

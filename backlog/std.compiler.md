@@ -820,22 +820,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: see what the marks of `#relocate` say of the elements of an array field, which seem to be missing.
 - Done when: a case of `tests/sema` sorts such values, and nothing of `tests/sanity` is lost.
 
-### std.compiler.103 — `mtd g(me)` crashes the compiler
-
-- Evidence: `impl S { mtd g(me) {} }` ends `swc test` with a segmentation fault. `mtd g(const me)`,
-  `mtd const g(me)` and `mtd g(me, x: s32)` do too. A devmode build reports `index out of range` in
-  `collections/array.swg`.
-- Next: report that `mtd` already declares `me`.
-- Done when: a source of `tests/errors` holds the four forms.
-
-### std.compiler.104 — A block comment removes the blank or line break before the next token
-
-- Evidence: `f /* c */(1)` is a call while `f (1)` is refused, and a line `/* pick */[1]` under
-  `var x = arr` makes `x` the element `arr[1]`. The lexer clears `BlankBefore` after a comment
-  ([lexer.swg](../std/modules/compiler/src/syntax/lexer.swg)), and `(`, `[` and `{` only test that flag.
-- Next: count a comment as a blank, and keep a line break that comes before it.
-- Done when: a test of `tests/lexer` holds the two cases.
-
 ### std.compiler.105 — Name the fix for the habits of other languages
 
 - Evidence: `expected ';' to separate statements` is all that is said for `f (1)`, `S !{s32}`, `S<s32>`,

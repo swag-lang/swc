@@ -295,7 +295,19 @@ impl ReceiverReader
             let renamed = tree.child(child, Slot.ClosureArgument.Alias)
             let token   = renamed != NoToken ? renamed : tree.node(value).token
             let place   = .reach(tree, value)
-            let isKept  = place.isSelf or tree.node(child).flags & NodeFlag.CaptureAddress != 0
+            if tree.node(child).flags & NodeFlag.CaptureMove != 0
+            {
+                if .isPart(place)
+                {
+                    .names.resize(count)
+                    return true
+                }
+
+                .declare(token, Reached{})
+                continue
+            }
+
+            let isKept = place.isSelf or tree.node(child).flags & NodeFlag.CaptureAddress != 0
             .declare(token, isKept ? place : Reached{})
         }
 

@@ -104,7 +104,7 @@ private impl TurnChecker
     mtd read(function: *const StrictFunction, loans: *const Array!{Loan})
     {
         .function = function
-        .origins.read(function.code, function.info)
+        .origins.read(function.code, function.info, function.effects.testCalls())
         .accesses.clear()
         .index = .findIndex()
         for ref inst, i in function.code.code
@@ -208,7 +208,9 @@ private impl TurnChecker
         case .CallHost, .CallIndirect:
             for i in cast(u32, inst.imm)
             {
-                .add(at, .function!.code.arguments[inst.b + i], 0, Swag.U64.Max, true)
+                let value = .function!.code.arguments[inst.b + i]
+                .add(at, value, 0, Swag.U64.Max, true)
+                .addShown(at, value, true)
             }
 
         case .Call:
@@ -225,7 +227,9 @@ private impl TurnChecker
         let program  = function.program
         let callee   = program.owners[inst.a]
         let info     = ref program.functions[callee]
-        if function.effects.callOf(callee) == .Start or isElementOf(program, info)
+        if function.effects.callOf(callee) == .Start or
+           function.effects.callOf(callee) == .Test or
+           isElementOf(program, info)
         {
             return
         }
@@ -245,6 +249,12 @@ private impl TurnChecker
                 continue
             }
 
+            if TypeTable.isAddress(kind) and function.effects.isShareable(program, program.types.get(type).element)
+            {
+                // Every turn can use an atomic.
+                continue
+            }
+
             let first = argumentOf(program, info, i)
             var size  = Swag.U64.Max
             if kind == .Pointer
@@ -257,6 +267,30 @@ private impl TurnChecker
             }
 
             .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type))
+            .addShown(at, places.argumentOf(inst, first), true)
+        }
+    }
+
+    // Adds what a value that the closure owns shows, when a call receives this value as a whole.
+    mtd addShown(at: u32, address: IrValue, isWrite: bool)
+    {
+        let function = unwrap .function
+        let place    = .origins.places.placeOf(address)
+        if place.root != .Value or place.index + 1 != function.code.paramCount
+        {
+            return
+        }
+
+        let capture = captureAt(function, place.offset)
+        if capture != null and
+           not capture.isAddress and
+           function.signatures.isView(function.program, capture.type)
+        {
+            .accesses.add({
+                form: {capture: capture.offset, isStorage: true},
+                at: at,
+                position: positionShown(function, at, function.code.code[at].position),
+                isWrite: isWrite and canWrite(function.program, capture.type)})
         }
     }
 
@@ -493,6 +527,20 @@ private impl TurnChecker
                 return .guess(address)
             }
 
+            // A slice that is only read shows the same elements in each turn.
+            if form.isKnown and
+               not form.isInside and
+               not form.isElement and
+               form.step == 0 and
+               form.first == 0 and
+               form.last == 0 and
+               inst.imm == 0 and
+               isLentView(function, form.capture)
+            {
+                form.isElement = true
+                return moved(form, place.offset)
+            }
+
             // A pointer in the storage leads where its owner says.
             form.isShown  = form.isShown or not .isOwnedAt(inst.a, inst.imm)
             form.isInside = true
@@ -592,7 +640,7 @@ private func moved(form: TurnForm, offset: u64)->TurnForm
 }
 
 // Returns whether a function gives the address of the element that an index names, and of no other one.
-private func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
+func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
 {
     if info.symbol == 0 or
        info.paramCount != 2 or
@@ -627,6 +675,17 @@ private func captureAt(function: *const StrictFunction, offset: u64)->maybe *con
     }
 
     return null
+}
+
+// Returns whether a closure only reads a variable, which shows a storage.
+private func isLentView(function: *const StrictFunction, offset: u64)->bool
+{
+    let capture = captureAt(function, offset)
+    let kind    = capture == null ? TypeKind.Void : function.program.types.kindOf(capture.type)
+    return capture != null and
+           capture.isLent and
+           capture.offset == offset and
+           (kind == .Slice or TypeTable.isAddress(kind))
 }
 
 private func nameOfCapture(function: *const StrictFunction, offset: u64)->string

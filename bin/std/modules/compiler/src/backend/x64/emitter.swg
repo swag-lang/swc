@@ -4937,8 +4937,8 @@ private impl Emitter
             {
                 if .body.values[value].remat and .body.definition(value).op == .Const
                 {
-                    let bits = .body.definition(value).imm & maskOf(type)
-                    if fits32(cast #bit(s64, bits))
+                    let bits = cast #bit(s64, .body.definition(value).imm & maskOf(type))
+                    if fits32(bits)
                     {
                         .asm.storeImm(3, mem, cast(s32, bits))
                         continue

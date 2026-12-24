@@ -177,6 +177,21 @@ using Core
     Swag.require(Utf8.contains(bytes, "suite error: 1 passed, 0 refused, 1 rejected, 1 wrong, 1 test\n"), actual.toString())
 }
 
+// The sources below a directory `sema` are only checked, but not those of a checkout that is itself in one.
+#test
+{
+    var work: DriverWorkspace
+    work.add("sema/all/good/a.swg", "#test { Swag.require(1 + 1 == 3) }\n")
+    work.add("sema/all/sema/a.swg", "#test { Swag.require(1 + 1 == 3) }\n")
+    let whole = work.directory
+    defer work.directory = whole
+    work.directory = Path.combine(whole, "sema")
+    let run     = work.run("suite -d all/good")
+    let checked = work.run("suite -d all/sema")
+    Swag.require(Utf8.contains(cast([..] const u8, run), "1 wrong"), run.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, checked), "1 passed"), checked.toString())
+}
+
 // The format command writes the canonical layout, and leaves alone what it cannot parse or must not see.
 #test
 {

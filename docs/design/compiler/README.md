@@ -336,6 +336,8 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- An error holds a copy of its texts. A `catch` that catches one frees the messages made in the error
+  allocator since it started.
 - A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
   must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
   the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
@@ -402,6 +404,9 @@ it, so discuss the contract before the code.
   back to where the variable was given its value, and from the change to an instruction that reads it.
 - Only a variable that the source names is judged there. The ones that a collection declares to go from an element to
   the next are not, nor is a view of what a variable shows without owning it.
+- The end of a variable with its block is a change too, for what it owns. A view that is read later is an error at the
+  place that reads it, also when an array, a field or a list holds it. There, an element at an unknown index counts as
+  the one with the view, and a call that can write the holder of the view ends the search.
 - A summary tells which blocks a function can release or move, through the fields that own them. The marks of the
   source are in `ChangeMarks`: what `Swag.drop` ends, the tagged unions that are assigned, and the loops that a
   collection provides.

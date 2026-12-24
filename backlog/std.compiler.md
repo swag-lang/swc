@@ -227,17 +227,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   zero, or share the image of a structure that another one contains.
 - Done when: `.const` of `swagscope` is under 16 MB, and the start of the program is not slower.
 
-### std.compiler.038 — Release the storage of a caught error on Windows
-
-- Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swc` because blocks remain after a
-  `catch ... into`: `std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
-  `std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
-  Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
-  in the whole suite of `prism`, and passes alone.
-- Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
-- Done when: the three tests pass with `swc`.
-
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
@@ -260,18 +249,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   needs the marker of std.compiler.046. Both change nearly all the declarations that receive an address.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.046
-
-### std.compiler.045 — Report a view that is read after the block of its variable
-
-- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
-  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
-  `s` is accepted too.
-- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
-  refused, also when an array holds it or when a plain pointer leads to the block.
-- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
-  before must stay without error.
-- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
-- Related: std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 

@@ -338,6 +338,7 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
             contractsFloats: contractsFloats(options.configuration),
             showsVariables: options.hasDebugInfo,
             configuration: configurationName(options.configuration),
+            tags: options.tags.toSlice(),
             needsStart: true,
             modules: space.length ? cast([..] const LoweringModule, modules) : [],
             context: cast(u64, ref printed),
@@ -630,6 +631,7 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
         lowering: {
             safety: safetyOf(options.configuration, isTest),
             configuration: configurationName(options.configuration),
+            tags: options.tags.toSlice(),
             contractsFloats: contractsFloats(options.configuration),
             showsVariables: options.hasDebugInfo},
         level: options.optimizationLevel(),
@@ -680,12 +682,20 @@ private func describe(outcome: SuiteOutcome, file: *SourceFile, item: *const Dia
 {
     let message = item.part(0).text
     let cause   = outcome == .Refused ? String.from(message) : Format.toString("%: %", item.id.name(), message)
-    const Start = "unknown name '"
     var missing: String
-    if message.count > Start.count and message[0 until Start.count] == Start
+
+    // The source that declares it can be another one of the namespace that the message names.
+    for start in ["unknown name '", "has no member '"] where message.count > start.count
     {
-        let rest = message[Start.count until message.count]
+        let at = Utf8.indexOf(cast([..] const u8, message), start)
+        if at >= message.count
+        {
+            continue
+        }
+
+        let rest = message[at + start.count until message.count]
         missing = rest[0 until Math.min(Utf8.indexOf(cast([..] const u8, rest), '\''), rest.count)]
+        break
     }
 
     return {outcome, placed(file, item.start, item.length, cause), outcome == .Refused ? cause : String.from(item.id.name()), 0, missing}

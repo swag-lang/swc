@@ -14,14 +14,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   opened many lines above, and give it there.
 - Done when: a source of `bin/unittests/errors/parser` checks the fact for each of these places.
 
-### std.compiler.004 — Pass the whole language suite
-
-- Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The sources of `errors/sema` and of
-  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety` and 3 of `native`.
-- Next: correct what is left, one suite at a time.
-- Done when: the tool reports every source as passed, except those that the design document lists.
-- Related: std.compiler.028, std.compiler.036
-
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
 - Evidence: run one by one in release on Linux, 37 of the 40 modules of `bin/unittests/workspace` pass their tests.
@@ -98,7 +90,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   bounded number of times.
 - Done when: sources with a million nested or chained constructs of each kind end with a diagnostic
   in every layer, on a thread with a 512 KiB stack.
-- Related: std.compiler.004
 
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
@@ -114,7 +105,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
-- Related: std.compiler.028
 
 ### std.compiler.020 — Retire the C++ sources
 
@@ -134,7 +124,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   before the rename, which needs every session to pause.
 - Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.028, 036, 038, 039 and 040, then these tools.
+- Next: settle std.compiler.036, 038, 039 and 040, then these tools.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
   workspace.
 - Related: std.compiler.035, std.compiler.042
@@ -170,21 +160,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the call.
-
-### std.compiler.028 — Account for the wrong sources of `bin/unittests/native`
-
-- Evidence: `swc suite -d bin/unittests/native` reports four sources whose assertion does not hold, on Linux and on
-  Windows alike.
-- Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
-  difference is intended and described in `docs/design/compiler/README.md`.
-- Evidence: `runtime/error_storage.swg:342` counts the blocks that hold the errors of a thread after each level of
-  handling. It expects each level to give its storage back.
-- Evidence: `functions/value_borrow_edges.swg:9` does not hold either, and has no known cause yet.
-- Next: give back the storage of an error with the level that handled it. Build the returned local in the storage
-  of the caller in the cases above. Then let the suite know an intended
-  difference, so that it reports no wrong source.
-- Done when: the suite reports no wrong source on both systems, without an assertion removed.
-- Related: std.compiler.017, std.compiler.036
 
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
@@ -258,21 +233,16 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 - Related: std.compiler.020
 
-### std.compiler.036 — Accept every program of the language suites
+### std.compiler.036 — Pass the language suites on Windows
 
-- Evidence: these sources of `bin/unittests` fail. `execution_lane`: a `#run` that changes a
-  global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
-  64 bits, since `WideInteger` in `src/semantic/constant.swg` holds a magnitude of 64.
-- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `error_storage`, `bound_check` and, in
-  `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a move that
-  `docs/design/compiler/README.md` decides to spare.
+- Evidence: `swc suite -d bin/unittests/<suite> -bc release` passes every source of `jit`, `sema`, `errors/sema`,
+  `errors/native`, `sanity` and `native` on Linux, and those of `safety` with `--tag Swag.AllocatorSafety`, which the
+  allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
-- Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
-  field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states
-  that rule, then change the sources or the compiler.
-- Done when: the suites of `bin/unittests` pass, or each source left has its reason in the design document.
-- Related: std.compiler.004, std.compiler.028
+- Next: run the suites on Windows with `-e native` too.
+- Done when: the suites of `bin/unittests` pass on both systems, or each source left has its reason in the design document.
+- Related: std.compiler.009
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 

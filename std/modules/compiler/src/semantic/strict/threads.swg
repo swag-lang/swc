@@ -14,6 +14,7 @@ struct ThreadChecker
         function: maybe *const StrictFunction
         findings: maybe *Array!{StrictFinding}
         places:   ThreadPlaces
+        tasks:    TaskChecker
         held:     Array!{HeldLock}        // Those of the current instruction, in the order they were taken
         kept:     Array!{HeldLock}        // Those at the start of the blocks that something jumps to
         states:   Array!{HeldState}       // Where they are in `kept`, by block
@@ -78,6 +79,7 @@ impl ThreadChecker
             return
         }
 
+        .tasks.check(function, findings)
         .function = function
         .findings = findings
         .readSignature()
@@ -157,19 +159,8 @@ private impl ThreadChecker
 
     mtd report(id: DiagnosticId, position: u32, args: StrictArgument...)
     {
-        // What a macro does is shown where the source calls it.
         let function = unwrap .function
-        let program  = function.program
-        var number   = function.marks.expansionAt(.at)
-        var place    = position
-        while number != 0 and unitAt(program, place, function.info.unit) != function.info.unit
-        {
-            let call = ref program.expansionCalls[number - 1]
-            place  = positionOf(program, call.unit, call.node)
-            number = call.outer
-        }
-
-        addFinding(unwrap .findings, function, id, place, args)
+        addFinding(unwrap .findings, function, id, positionShown(function, .at, position), args)
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -378,6 +369,10 @@ private impl ThreadChecker
             .report(.StrictErrUnboundedWait, inst.position, {"sym", nameOfCallee(program, callee)})
             return
 
+        case .Meet:
+            .meet(at, {waits: true}, nameOfCallee(program, callee).toString())
+            return
+
         case .WaitLimited:
             .waitLimited(inst)
             return
@@ -426,14 +421,20 @@ private impl ThreadChecker
     // Checks that the signature tells what an instruction takes.
     mtd requireStated(position: u32, effect: ThreadEffect)
     {
+        // The type of a function value does not say that it waits, so that a task or a callback cannot.
+        let function = unwrap .function
+        if effect.waits and not .stated.waits and (.isStated or function.info.isLambda)
+        {
+            .report(.StrictErrMissingClause, position, {"tok", "waits"})
+        }
+
         if not .isStated
         {
             return
         }
 
-        let function = unwrap .function
-        let program  = function.program
-        let levels   = ref function.effects.levels
+        let program = function.program
+        let levels  = ref function.effects.levels
         if not levels.isWithin(effect.level, .stated.level)
         {
             let isNever = .stated.level == NoLevel and function.info.never & (Effects.Locks | .Waits) != .Zero
@@ -446,11 +447,6 @@ private impl ThreadChecker
             {
                 .report(.StrictErrMissingClause, position, {"sym", taken}, {"value", levels.nameOf(program, .stated.level)})
             }
-        }
-
-        if effect.waits and not .stated.waits
-        {
-            .report(.StrictErrMissingClause, position, {"tok", "waits"})
         }
     }
 
@@ -710,6 +706,22 @@ private impl ThreadChecker
     }
 }
 
+// Returns the position to show for a mistake at instruction `at`: what a macro does is shown where the source calls it.
+func positionShown(function: *const StrictFunction, at, position: u32)->u32
+{
+    let program = function.program
+    var number  = function.marks.expansionAt(at)
+    var place   = position
+    while number != 0 and unitAt(program, place, function.info.unit) != function.info.unit
+    {
+        let call = ref program.expansionCalls[number - 1]
+        place  = positionOf(program, call.unit, call.node)
+        number = call.outer
+    }
+
+    return place
+}
+
 // ------------------------------------------------------------------------------------------------
 // Signatures
 
@@ -726,7 +738,7 @@ func argumentOf(program: *const Program, info: *const FunctionInfo, param: u32)-
 }
 
 // Returns whether a function can write what its argument `index` shows.
-private func writesArgument(program: *const Program, function, index: u32)->bool
+func writesArgument(program: *const Program, function, index: u32)->bool
 {
     let info  = ref program.functions[function]
     var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
@@ -741,7 +753,7 @@ private func writesArgument(program: *const Program, function, index: u32)->bool
         let next  = first + (TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1)
         if index < next
         {
-            return TypeTable.isAddress(program.types.kindOf(param.type)) and not (program.types.get(param.type).flags & .Const)
+            return index == first and canWrite(program, param.type)
         }
 
         first = next

@@ -14,7 +14,7 @@ struct MemoryReader
     {
         code:     maybe *IrFunction
         graph:    maybe *const FlowGraph
-        writes:   maybe *const Array!{bool}     // Calls that can write what this function reads
+        writes:   maybe *const Array!{CallWrite}     // What each call can write
         firsts:   Array!{u32}                 // For each value, the first instruction that gives it plus one, or zero
         nexts:    Array!{u32}                 // For each instruction, the next one that gives the same value plus one, or zero
         same:     Array!{IrValue}             // For each value given once, the one that it is a copy of
@@ -30,6 +30,14 @@ struct MemoryReader
         goal:     u32                         // Block that it goes to, or `NoValue` when it is not known
         steps:    u32                         // What can still be looked at
     }
+}
+
+// Tells what a call can write of what its caller reads. The first 64 arguments have a bit.
+struct CallWrite
+{
+    isAll: bool     // Everything that others see
+    lent:  u64      // Arguments that it only reads
+    given: u64      // Arguments that tell where its result and its error go
 }
 
 // Remembers a value that an instruction gives, or that memory has after it.
@@ -65,8 +73,8 @@ private const MaxLinks = 32
 
 impl MemoryReader
 {
-    // Writes copies in `code` for what is known already. `writes` tells the calls that can write what others see.
-    mtd run(code: *IrFunction, graph: *const FlowGraph, writes: *const Array!{bool})
+    // Writes copies in `code` for what is known already. `writes` has one entry for each instruction.
+    mtd run(code: *IrFunction, graph: *const FlowGraph, writes: *const Array!{CallWrite})
     {
         .code   = code
         .graph  = graph
@@ -247,6 +255,16 @@ private impl MemoryReader
                 case .Load, .MemZero, .MemEqual, .MemCopy, .Eq, .Ne, .LtU, .LeU:
                     continue
 
+                // What the callee only reads, or gives back as its result, does not change after the call.
+                case .Call:
+                    let call = ref .writes![at]
+                    for i in inst.imm where not hasBit(call.lent | call.given, i)
+                    {
+                        .share(code.arguments[inst.b + i])
+                    }
+
+                    continue
+
                 case .Copy, .Add, .Sub:
                     if .isFixed(inst.dst)
                     {
@@ -329,6 +347,7 @@ private impl MemoryReader
         switch inst.op
         {
         case .Store:
+            inst.a = .valueAt(inst.a, at)
             if .isFixed(inst.b) and code.values[inst.b] == inst.type
             {
                 let read = IrInst{op: .Load, type: inst.type, a: 0, b: 0}
@@ -336,7 +355,11 @@ private impl MemoryReader
             }
 
         case .MemCopy:
+            inst.a = .valueAt(inst.a, at)
             .followCopy(at, inst)
+
+        case .MemZero:
+            inst.a = .valueAt(inst.a, at)
 
         case .Load:
             let read  = IrInst{op: .Load, type: inst.type, a: 0, b: 0}
@@ -357,6 +380,10 @@ private impl MemoryReader
                 else if .isFixed(inst.dst)
                 {
                     .same[inst.dst] = .same[inst.a]
+                }
+                else
+                {
+                    .remember({op: .Copy, type: .code.values[inst.dst], a: inst.dst, b: 0}, {}, at, .same[inst.a])
                 }
 
                 break
@@ -625,8 +652,7 @@ private impl MemoryReader
         var next = .firsts[value]
         while next != 0
         {
-            // The instruction itself can write what it reads.
-            if next - 1 == first or .isBetween(next - 1, first, last)
+            if .isBetween(next - 1, first, last)
             {
                 return false
             }
@@ -698,24 +724,15 @@ private impl MemoryReader
             return .meets(place, .placeOf(inst.a, 0, AnySize))
 
         case .Call, .CallHost, .CallIndirect:
-            if .writes![at]
+            let call = ref .writes![at]
+            if call.isAll and (place.kind != .Slot or .shared[place.index])
             {
-                return place.kind != .Slot or .shared[place.index]
+                return true
             }
 
-            // It still writes its result and its error, in places that the caller gives.
-            if place.kind == .Slot and not .shared[place.index]
+            for i in inst.imm where hasBit(call.given, i) and .meets(place, .placeOf(code.arguments[inst.b + i], 0, AnySize))
             {
-                return false
-            }
-
-            for value in rangeOf(ref code.arguments, inst.b, inst.imm) where code.values[value] == .I64
-            {
-                let given = .placeOf(value, 0, AnySize)
-                if given.kind == .Slot ? place.kind == .Slot and place.index == given.index : value == code.arguments[inst.b] and inst.type == .Void
-                {
-                    return true
-                }
+                return true
             }
 
             return false
@@ -747,3 +764,5 @@ private impl MemoryReader
         return true
     }
 }
+
+private func hasBit(bits, index: u64)->bool => index < 64 and bits & (1 << cast(u32, index)) != 0

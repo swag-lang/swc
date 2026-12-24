@@ -7,7 +7,7 @@ result refers to, what it keeps, what it ends, which locks it takes. A clause is
 compiler, which refuses a name that does not exist, and it is part of the interface of the module.
 
 > WARNING:
-> The compiler checks `holds`, `locks`, `waits` and `never locks` in a file with 'Swag.StrictSafety'.
+> The compiler checks `holds`, `lends`, `locks`, `waits` and `never` in a file with 'Swag.StrictSafety'.
 > It does not check the other clauses yet. They are written now for the checks that come later.
 
 A clause never takes part in overload resolution, unlike a condition. A function can have both,
@@ -101,6 +101,33 @@ func half(value: s32)->s32
 #test
 {
     Swag.require(half(8) == 4)
+}
+
+/**
+# Conditions on the Arguments
+A condition after `where` can use the parameters of the function. Each call tests it once the arguments
+are computed, and stops the program when it does not hold. No configuration removes this test.
+
+In a file with 'Swag.StrictSafety', the compiler has to prove the condition in place of testing it: from the
+tests, the loops and the conditions that come before the call. A call that nothing proves is an error, so
+that the condition costs nothing when the program runs. What a test says of a value in memory is
+forgotten at each write that can reach it, and at each call that does not say `never writes`.
+
+Such a function has no address and cannot implement a method of an interface, since a call through one of these
+does not show the condition. The end and the copies of a value cannot have a condition either.
+*/
+
+func ratio(value, by: u32)->u32
+    where by != 0
+{
+    return value / by
+}
+
+#test
+{
+    Swag.require(ratio(9, 3) == 3)
+    let caught = Swag.catchPanic(func() { discard ratio(9, 0) })
+    Swag.require(caught.raised)
 }
 
 /**

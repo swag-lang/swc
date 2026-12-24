@@ -73,7 +73,7 @@ impl EffectReader
                     start: place.start,
                     length: place.length,
                     id: .StrictErrEffect,
-                    args: [{"what", .describe(owner, inst)}, {"value", String.from(nameOfEffect(wrong))}, {}]})
+                    args: [{"what", .describe(owner, at, inst, wrong)}, {"value", String.from(nameOfEffect(wrong))}, {}]})
             }
         }
     }
@@ -86,11 +86,11 @@ private impl EffectReader
     {
         // What a call writes can need the body of its callee, with the same graph.
         var code = .program!.module.functions[target]
-        var writes: Array!{bool}
+        var writes: Array!{CallWrite}
         writes.resize(code.code.count)
         for ref inst, at in code.code where isCall(inst.op)
         {
-            writes[at] = .effectsOf(target, cast(u32, at), inst) & .Writes != .Zero
+            writes[at] = .writesOf(inst, .effectsOf(target, cast(u32, at), inst) & .Writes != .Zero)
         }
 
         .buildGraph(ref code)
@@ -106,13 +106,46 @@ private impl EffectReader
         return code
     }
 
-    // Finds how the blocks of a copy follow each other. The ones that nothing reaches, which the graph cannot have, lose their code.
+    // Returns what a call writes. `isAll` tells that it can write what others see.
+    mtd const writesOf(inst: *const IrInst, isAll: bool)->CallWrite
+    {
+        let program = unwrap .program
+        if inst.op != .Call or inst.a >= program.owners.count
+        {
+            // Nothing tells which arguments are places for a result.
+            return {isAll: isAll, given: inst.op == .Call ? 0 : Swag.U64.Max}
+        }
+
+        let function = program.owners[inst.a]
+        var result   = CallWrite{isAll: isAll}
+        for i in Math.min(inst.imm, 64)
+        {
+            let index = cast(u32, i)
+            let bit   = 1_u64 << index
+            if index == 0 and program.module.functions[inst.a].hasNewResult or i + 1 == inst.imm and program.functions[function].isFallible
+            {
+                result.given |= bit
+            }
+            else if not writesArgument(program, function, index)
+            {
+                result.lent |= bit
+            }
+        }
+
+        return result
+    }
+
+    // Finds how the blocks of a copy follow each other, once the ones that nothing reaches are gone. The instructions stay in place.
     mtd buildGraph(code: *IrFunction)
     {
-        var isReached: Array!{bool}
-        var pending:   Array!{u32}
-        isReached.resize(code.blocks.count)
-        isReached[0] = true
+        var places:  Array!{u32}
+        var pending: Array!{u32}
+        for code.blocks.count
+        {
+            places.add(NoValue)
+        }
+
+        places[0] = 0
         pending.add(0)
         while not pending.isEmpty()
         {
@@ -120,19 +153,31 @@ private impl EffectReader
             for i in next.count
             {
                 let block = i == 0 ? next.first : next.second
-                if not isReached[block]
+                if places[block] == NoValue
                 {
-                    isReached[block] = true
+                    places[block] = 0
                     pending.add(block)
                 }
             }
         }
 
-        let end = cast(u32, code.code.count)
-        code.code.add({op: .Trap, dst: NoValue, a: NoValue, b: NoValue})
-        for ref block, i in code.blocks where not isReached[i]
+        var count = 0_u32
+        for ref place, i in places where deref place != NoValue
         {
-            deref block = {end, 1}
+            code.blocks[count] = code.blocks[i]
+            deref place        = count
+            count              += 1
+        }
+
+        code.blocks.resize(count)
+        for i in count
+        {
+            let last = code.terminatorOf(i)
+            if last.op == .Jump or last.op == .Branch
+            {
+                last.a = places[last.a]
+                last.b = last.op == .Branch ? places[last.b] : last.b
+            }
         }
 
         .graph.forgetValues()
@@ -187,7 +232,7 @@ private impl EffectReader
                     start: place.start,
                     length: place.length,
                     id: .StrictErrUnprovenCondition,
-                    args: [{"what", .describe(owner, inst)}, {}, {}]})
+                    args: [{"what", .describe(owner, at, inst, .Writes)}, {}, {}]})
             }
         }
     }
@@ -213,7 +258,8 @@ private impl EffectReader
                     continue
                 }
 
-                let effects = .effectsOf(target, at, inst) | (isSeen[at] ? Effects.Writes : .Zero)
+                var effects = .effectsOf(target, at, inst) | (isSeen[at] ? Effects.Writes : .Zero)
+                effects |= Slice.contains(.program!.marks[target].digits, at) ? .Varies : .Zero
                 if effects != .Zero
                 {
                     #inject(stmt, at = at, inst = inst, effects = effects)
@@ -314,9 +360,14 @@ private impl EffectReader
     }
 
     // Names an operation, for a message.
-    mtd const describe(owner: u32, inst: *const IrInst)->String
+    mtd const describe(owner, at: u32, inst: *const IrInst, wrong: Effects)->String
     {
         let program = unwrap .program
+        if wrong == .Varies and Slice.contains(program.marks[owner].digits, at)
+        {
+            return "address used as a number"
+        }
+
         switch inst.op
         {
         case .Trap:

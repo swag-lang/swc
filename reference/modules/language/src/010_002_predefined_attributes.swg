@@ -227,6 +227,9 @@ struct AttrCounterWidget
 'StrictSafety', the compiler checks the locks today: what 'GuardedBy' names is used with its lock, a
 lock is only taken under one of a lower 'Level', and the clauses 'holds', 'locks', 'waits' and
 'never locks' are right. A lock is taken by 'Swag.scopedLock', and by hand only under 'Trusted'.
+It also checks the tasks: what a task can write is for it alone until its 'join', a turn of
+'parallel for' writes the element of its own index, and a global that changes is atomic, 'tls', or
+guarded by a lock.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every
 flag has meaningful behavior in both systems. See the dedicated safety and

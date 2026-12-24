@@ -441,8 +441,8 @@ func lowerRefusal(body: *Body, node: NodeId, passed, failed: u32, first: u64, ma
             let start  = body.defers.count
             let type   = program.types.withFlags(Native.String, .Maybe)
             let reason = mark.function == NoValue
-                         ? Format.toString("condition '%' does not hold", text)
-                         : Format.toString("'%' needs '%', which does not hold", program.names.get(program.symbols[program.function(mark.function).symbol].name), text)
+                         ? String.from(text)
+                         : Format.toString("'%' needs '%'", program.names.get(program.symbols[program.function(mark.function).symbol].name), text)
             discard loadProcess(program)
             let message = convert(body, program.stringOperand(reason.toString()), type, node)
             let place   = convert(body, expressionLocation(body, node), locationType(program), node)

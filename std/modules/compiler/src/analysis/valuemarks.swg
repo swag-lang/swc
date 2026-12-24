@@ -202,6 +202,7 @@ struct FunctionMarks
     numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
     expansions:     Array!{ExpansionMark}     // In the order of the instructions
     scopes:         Array!{u32}               // Scope around each one, which comes before it
+    digits:         Array!{u32}               // Instructions that follow an address read as a number, by index, for a strict source only
     errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.ChangeMarks      // What the source changes while views can show it
     keepsViews:     bool                      // What the function returns is copied before its variables end
@@ -231,6 +232,7 @@ impl FunctionMarks
         .fields.clear()
         .methods.clear()
         .conditions.clear()
+        .digits.clear()
         .failures.clear()
         .counts.clear()
         .numbers.clear()
@@ -311,6 +313,11 @@ impl FunctionMarks
         while .conditions.count != 0 and .conditions.back().at >= count
         {
             .conditions.removeBack()
+        }
+
+        while .digits.count != 0 and .digits.back() > count
+        {
+            .digits.removeBack()
         }
 
         while .failures.count != 0 and .failures.back() >= count
@@ -417,6 +424,11 @@ impl FunctionMarks
         {
             item.at    = places[item.at + 1] - 1
             item.first = places[item.first]
+        }
+
+        for ref at in .digits
+        {
+            deref at = places[deref at]
         }
 
         for list in [ref .renewals, ref .ends, ref .failures, ref .numbers]

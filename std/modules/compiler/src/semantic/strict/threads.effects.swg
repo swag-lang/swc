@@ -16,6 +16,7 @@ enum ThreadCall: u8
     Unlock          // Gives one back
     UnlockTwo       // Gives two back
     Wait            // Waits for what nobody owes, without a limit of time
+    Meet            // Waits for the other parts of a barrier
     WaitLimited     // Gives back the lock that it receives, waits, and takes it again
     Start           // Starts a task, or runs it when nothing else can
     Join            // Waits for the children of a group, or for a task
@@ -47,6 +48,12 @@ private struct FoundEffect
     low:          u32      // The first of these that it leads to
     firstTask:    u32      // First of the bodies that it starts in tasks
     taskCount:    u32      // Number of these
+    firstLend:    u32      // First of what it leaves to tasks
+    lendCount:    u32      // Number of these
+    firstWrite:   u32      // First of its writes through what it captured
+    writeCount:   u32      // Number of these
+    isTurn:       bool     // It is the body of a parallel loop
+    isCircle:     bool     // It leads to itself, so that its callers cannot be told what its body does
     isOpen:       bool     // It starts one that nothing names, so that they can do anything
 }
 
@@ -58,6 +65,10 @@ struct ThreadEffects
     private
     {
         items:    Array!{FoundEffect}      // By the number of the function in the program
+        closed:   Array!{u32}              // Strict functions whose effect was found, each one after those that it calls
+        lent:     Array!{TaskLend}         // What the functions leave to tasks, together for each function
+        writes:   Array!{TaskWrite}        // What the closures write, together for each one
+        owner:    NameId                   // `Up`
         ofMethod: HashTable!{u32, u32}     // For a method that implements one of an interface, the declaration of this one
         tasks:    Array!{u32}              // Functions that tasks run, for each one that starts them
         places:   ThreadPlaces             // Those of `readCode`
@@ -87,11 +98,13 @@ impl ThreadEffects
     mtd read(program: *Program, functions: *const Array!{u32})
     {
         .levels.read(program)
+        .owner = program.names.intern("Up")
         .items.resize(program.functions.count)
         for i in cast(u32, program.functions.count)
         {
             let info = ref program.functions[i]
             .items[i].call = callNamed(program, info)
+            .readLendClauses(program, i, info)
 
             if info.symbol != 0 and
                program.symbols[info.container].kind == .Implementation and
@@ -117,6 +130,129 @@ impl ThreadEffects
         {
             .search(program, function)
         }
+    }
+
+    // Returns the strict functions, each one after those that it calls.
+    mtd const calledFirst()->*const Array!{u32} => ref .closed
+
+    // Returns what a function leaves to tasks.
+    mtd const lendsOf(function: u32)->[..] const TaskLend
+    {
+        let item = ref .items[function]
+        return .lent[item.firstLend until item.firstLend + item.lendCount]
+    }
+
+    // Keeps what the body of a function leaves to tasks, unless its signature already says it.
+    mtd setLends(function: u32, lends: *const Array!{TaskLend})
+    {
+        let item = .items.opIndexPtr(function)
+        if item.lendCount == 0
+        {
+            item.firstLend = cast(u32, .lent.count)
+            item.lendCount = cast(u32, lends.count)
+            .lent.add(lends.toSlice())
+        }
+    }
+
+    // Keeps what the body of a closure writes through what it captured.
+    mtd setWrites(function: u32, writes: *const Array!{TaskWrite})
+    {
+        let item = .items.opIndexPtr(function)
+        item.firstWrite = cast(u32, .writes.count)
+        item.writeCount = cast(u32, writes.count)
+        .writes.add(writes.toSlice())
+    }
+
+    // Returns the position of the first write that a closure makes through the value captured at a place, or `NoValue`.
+    mtd const writeOf(function: u32, capture, size: u64)->u32
+    {
+        let item = ref .items[function]
+        for ref write in .writes[item.firstWrite until item.firstWrite + item.writeCount] where write.capture >= capture and write.capture < capture + size
+        {
+            return write.position
+        }
+
+        return NoValue
+    }
+
+    // Returns whether a function is the body of a parallel loop.
+    mtd const isTurn(function: u32)->bool => .items[function].isTurn
+
+    // Returns whether a function must say what it leaves to tasks.
+    mtd const mustLend(program: *const Program, function: u32)->bool => .items[function].isCircle or .mustSay(program, function)
+
+    // Returns the function that a call starts in a task, or `NoValue`.
+    mtd const bodyOf(program: *const Program, function: u32, places: *const ThreadPlaces, inst: *const IrInst)->u32
+    {
+        return bodyStarted(program, ref program.module.functions[program.functions[function].target], places, inst)
+    }
+
+    // Returns whether every task can use a value of a type at the same time: it is atomic, a lock, or made of these and of what
+    // they guard.
+    mtd const isShareable(program: *const Program, type: TypeId, depth = 0_u32)->bool
+    {
+        const MaxDepth = 8
+        let plain  = program.types.plainOf(type)
+        let record = ref program.types.records[plain]
+        if record.kind == .Array
+        {
+            return .isShareable(program, record.element, depth)
+        }
+
+        if record.kind != .Struct or depth >= MaxDepth
+        {
+            return false
+        }
+
+        let layout = ref program.types.structs[record.index]
+        if layout.symbol != 0 and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
+        {
+            let name = program.names.get(program.symbols[layout.symbol].name)
+            for item in SharedTypes where item == name
+            {
+                return true
+            }
+
+            return false
+        }
+
+        for i in layout.fieldCount
+        {
+            let field = ref program.types.fields[layout.firstField + i]
+            if .levels.guardOf(program, field.uses) == 0 and not .isShareable(program, field.type, depth + 1)
+            {
+                return false
+            }
+        }
+
+        return layout.fieldCount != 0
+    }
+
+    // Returns whether an object leads to the one that owns it, with a field marked by `Swag.Up`.
+    mtd const hasOwner(program: *const Program, type: TypeId)->bool
+    {
+        let record = ref program.types.records[program.types.plainOf(type)]
+        if record.kind != .Struct
+        {
+            return false
+        }
+
+        let layout = ref program.types.structs[record.index]
+        for i in layout.fieldCount
+        {
+            var item = program.types.fields[layout.firstField + i].uses
+            while item != 0
+            {
+                if program.attributeUses[item - 1].known == .owner
+                {
+                    return true
+                }
+
+                item = program.attributeUses[item - 1].previous
+            }
+        }
+
+        return false
     }
 
     // Returns what a function of the runtime does with a lock.
@@ -298,6 +434,30 @@ impl ThreadEffects
 
 private impl ThreadEffects
 {
+    // Reads what the signature of a function says that it leaves to tasks.
+    mtd readLendClauses(program: *const Program, function: u32, info: *const FunctionInfo)
+    {
+        let item = .items.opIndexPtr(function)
+        item.firstLend = cast(u32, .lent.count)
+        for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Lends
+        {
+            let clause = ref program.clauses[i]
+            if clause.subject.root != .Param
+            {
+                continue
+            }
+
+            let type  = program.params[info.firstParam + clause.subject.index].type
+            let group = clause.placeCount != 0 and program.clausePlaces[clause.firstPlace].root == .Param
+                        ? program.clausePlaces[clause.firstPlace].index
+                        : NoValue
+            let isShared = TypeTable.isAddress(program.types.kindOf(type)) and .isShareable(program, program.types.get(type).element)
+            .lent.add({clause.subject.index, group, canWrite(program, type), isShared})
+        }
+
+        item.lendCount = cast(u32, .lent.count) - item.firstLend
+    }
+
     // Finds what the body of a function does, after those that it leads to.
     //
     // Functions that call each other share what one of them does. The private ones of a strict source cannot: one of them must
@@ -385,6 +545,11 @@ private impl ThreadEffects
             {
                 let body = bodyStarted(program, code, .placesOf(code), inst)
                 item.isOpen = item.isOpen or body == NoValue
+                if body != NoValue and program.functions[program.owners[inst.a]].receiver == Native.Invalid
+                {
+                    .items[body].isTurn = true
+                }
+
                 if body != NoValue and not Slice.contains(rangeOf(ref .tasks, item.firstTask, .tasks.count - item.firstTask), body)
                 {
                     .tasks.add(body)
@@ -425,7 +590,7 @@ private impl ThreadEffects
             case .Request:
                 item.level = .levels.lowest(item.level, .levels.bottomOf(RuntimeModule))
 
-            case .Wait:
+            case .Wait, .Meet:
                 item.waits = true
 
             case .Start, .Join:
@@ -469,8 +634,9 @@ private impl ThreadEffects
             effect = other.effect
             if other.state == .Open
             {
-                item.low     = Math.min(item.low, other.low)
-                effect.level = program.units[program.functions[callee].unit].isStrict ? AnyLevel : effect.level
+                item.low      = Math.min(item.low, other.low)
+                item.isCircle = true
+                effect.level  = program.units[program.functions[callee].unit].isStrict ? AnyLevel : effect.level
             }
         }
 
@@ -495,6 +661,7 @@ private impl ThreadEffects
             known.level = .levels.lowest(known.level, item.level)
             known.waits = known.waits or item.waits
             known.state = .Done
+            .closed.add(last)
             if last == function
             {
                 return
@@ -581,6 +748,9 @@ private func functionIn(program: *const Program, offset: u64)->u32
     return known == null or not known.isFunction ? NoValue : cast(u32, known.target)
 }
 
+// The types of the runtime that every task can use at the same time.
+private const SharedTypes = ["AtomicValue", "AtomicFlag", "Mutex", "RWLock", "Condition", "Semaphore", "Barrier", "Once"]
+
 private const CallNames: [..] const {type: string, name: string, call: ThreadCall} = [
     {"Mutex",     "lock",                .Lock},
     {"Mutex",     "unlock",              .Unlock},
@@ -596,7 +766,7 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Condition", "wait",                .Wait},
     {"Condition", "waitFor",             .WaitLimited},
     {"Semaphore", "acquire",             .Wait},
-    {"Barrier",   "arrive",              .Wait},
+    {"Barrier",   "arrive",              .Meet},
     {"TaskGroup", "spawn",               .Start},
     {"TaskGroup", "join",                .Join},
     {"TaskGroup", "wait",                .Join},
@@ -613,14 +783,15 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
 // Returns what a function of the runtime does, by its name.
 private func callNamed(program: *const Program, info: *const FunctionInfo)->ThreadCall
 {
-    if info.symbol == 0 or moduleOf(program, info.unit) != RuntimeModule
+    let isDrop = info.kind == .Hook and info.hook & .Drop != .Zero
+    let holder = program.types.kindOf(info.receiver) == .Struct ? program.types.structOf(info.receiver).symbol : 0_u32
+    if info.symbol == 0 and not isDrop or moduleOf(program, holder == 0 ? info.unit : program.symbols[holder].unit) != RuntimeModule
     {
         return .None
     }
 
-    let name = program.names.get(program.symbols[info.symbol].name)
-    let kind = program.types.kindOf(info.receiver)
-    let type = kind != .Struct ? "" : program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name)
+    let name = isDrop ? "opDrop" : program.names.get(program.symbols[info.symbol].name)
+    let type = holder == 0 ? "" : program.names.get(program.symbols[holder].name)
     for item in CallNames where item.name == name and item.type == type
     {
         return item.call

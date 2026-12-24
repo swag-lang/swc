@@ -109,6 +109,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     var effects:    ThreadEffects
     signatures.read(program)
     effects.read(program, ref list)
+    readLends(program, ref signatures, ref effects)
 
     // Each thread takes the functions that have its number in turn.
     let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
@@ -138,6 +139,7 @@ func checkStrict(program: *Program, workers = 0_u32)
         }
     })
 
+    checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
     let errors = program.errors
     report(program, ref states)
     if program.errors == errors
@@ -170,6 +172,43 @@ private func leaveProven(program: *Program, list: *const Array!{u32})
                     deref last = {op: .Jump, dst: NoValue, a: last.a == stop ? last.b : last.a, b: NoValue, position: last.position}
                 }
             }
+        }
+    }
+}
+
+// Finds what the functions that only their source can call leave to tasks, for their callers.
+private func readLends(program: *const Program, signatures: *const StrictSignatures, effects: *ThreadEffects)
+{
+    var checker: TaskChecker
+    var lends:   Array!{TaskLend}
+    var writes:  Array!{TaskWrite}
+    let list = effects.calledFirst()
+    for index in list
+    {
+        let info = program.functions.opIndexPtr(index)
+        if not program.units[info.unit].isStrict or
+           info.target >= program.module.functions.count or
+           effects.mustSay(program, index)
+        {
+            continue
+        }
+
+        lends.clear()
+        let function = StrictFunction{
+            program: program,
+            signatures: signatures,
+            index: index,
+            info: info,
+            code: ref program.module.functions[info.target],
+            marks: ref program.marks[info.target],
+            effects: effects}
+        checker.readLends(ref function, ref lends)
+        effects.setLends(index, ref lends)
+        if info.isClosure
+        {
+            writes.clear()
+            checker.readWrites(ref function, ref writes)
+            effects.setWrites(index, ref writes)
         }
     }
 }

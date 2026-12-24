@@ -1,13 +1,13 @@
 # The compiler module
 
-`bin/std/modules/compiler` is a Swag compiler written in Swag, as a library. It is meant to replace
-the C++ compiler in `src/`, and to serve every program that has to read or run Swag: an editor, a
+`bin/std/modules/compiler` is the Swag compiler, written in Swag as a library. `swc`, the program of
+`tools/compiler/swc`, is built on it. It replaces the C++ compiler in `src/`, and serves every program that has to read or run Swag: an editor, a
 formatter, a documentation tool, a game that embeds scripts. This page states its design for the
 people who change it. Remaining work is in
 [std.compiler.md](../../../backlog/std.compiler.md).
 
-The C++ compiler still builds this module, this repository and every shipped application. Read the
-status of each layer below before relying on it.
+`swc` builds itself, this repository and every shipped application. The C++ compiler, `swc-cpp`, stays as
+a fallback until it is deleted. Read the status of each layer below before relying on it.
 
 ## Goals
 
@@ -132,6 +132,8 @@ it, so discuss the contract before the code.
   excerpt of its error, as the C++ compiler does.
 - `semantic/refusal.swg` says what a refused expression is: a namespace, a struct, the part of a temporary copy, or a
   variable where a constant is needed.
+- `Program.needs` holds the declarations that are being checked, each one needed by the one before. When one needs
+  itself, `semantic/cycle.swg` tells the whole chain, and finds in the sources where each one names the next.
 - What an error causes stays silent: a name that has a type with errors, the variables that a function with
   errors leaves unused, the second use of a variable that a local function cannot reach.
 
@@ -254,6 +256,17 @@ it, so discuss the contract before the code.
   no slot and no table.
 - The program calls `name#start` of each library when its runtime is ready, in the order of the imports, then its own
   `#init`. It calls `name#stop` in the other order at the end.
+- A shared library without an interface is one that a program loads itself, with `dlopen` or `LoadLibrary`. It starts
+  while the system loads it, before the program can give it anything, so there is no `name#start` to call. The program
+  lends the function that finds the context of a thread instead: it calls `Swag.__lendContext` before each call that
+  loads a library, which writes the address of a record in the memory that every copy of the runtime in the process can
+  find. The start of the library takes it. Both then have the same context in each thread, and the allocator of the
+  program, so a block can cross and nothing points into a library that is gone.
+- The library keeps its own globals and its own scheduler, since its threads must end before its code goes away. A
+  program without such a call has none of this. A program in C lends nothing, and the library then has a runtime of its
+  own; so has one loaded by a program that the compiler runs in memory, or that only takes the address of `dlopen`.
+- The record starts with a hash of the code of `context.swg`, without its comments and its spaces. A library with another
+  one stops the process with a message, because a block that crosses would corrupt the other allocator.
 - A dynamic cast compares addresses of descriptions, which are different in each library. When none is known, a program
   that uses libraries asks the runtime, which compares what the descriptions say. The same is done for the texts of an
   error that comes from another library.
@@ -322,6 +335,9 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
+  must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
+  the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
 
 ### Analysis of the values
 
@@ -484,14 +500,37 @@ The lexer also differs in its results, where the C++ lexer has a defect:
   comment or run of whitespace only.
 
 The semantic messages have the identifiers of the C++ compiler on the lines where it reports them. The suites compare
-nothing more, and std.compiler.004 counts the texts and the notes that still differ. The range or the number of
-messages differs on purpose here:
+nothing more. The place, the text or the number of messages differs on purpose here:
 
+- An error is marked at what has to change. It is the name for a declaration (`tls`, `mtd`, a capture, a constant
+  without a value), the operand for an operator that refuses only this one (a shift, `ref`, `#move`, an index), and the
+  modifier itself when it does not apply. The C++ compiler marks the keyword, the operator or the `=`. An operator that
+  refuses both operands is marked at itself.
+- A `#simd` type, a generic struct whose constraint refuses the arguments, and the left side of an assignment to
+  something read-only are marked whole. The C++ compiler marks one part of them.
+- A value that a compound assignment cannot convert is marked, with a note on the target. The C++ compiler marks the
+  target.
+- `#code` without a type is shown so, not as `#code->any`, and a refused attribute of a source as `a file`.
+- A type that names something by its place in another one is shown whole: the array and not its element, the type of the
+  value and not the one behind an enum. An element of an array literal is not called the initial value of the variable.
+- A function type that follows the C convention is shown with its attribute, since the C++ message has the same text on
+  both sides.
+- A literal inside another value has the type that the value gives it: `(f32, f32)`, `[3] s32`, `rune`. Alone, it is an
+  `integer`, a `float` or a `character`.
+- A number is shown with all its bits, a failed assertion with its expression, an unused result with the call that
+  gives it, and a constraint on one line.
+- A missing field is reported with its struct and its declaration, whatever the literal is for.
+- The chain of a dependency starts at the first declaration that was needed, and its notes show each link once.
+- An expression that is not constant has a note on the variable that is read in the end. The C++ compiler stops at the
+  function that is called. A parameter is called a parameter, and a member of an enum an enum value.
+- The notes of a generic instance, of a macro, of a `let` variable and of a required field also come where the C++
+  compiler leaves them out. They do not come when the mistake is in a local function given to the macro.
+- An explicit cast is proposed only when it would be accepted, never to remove a `const`.
 - The range of a call, an index or a literal between brackets includes its closing token, and the one of a call that no
   function takes its opening one. The C++ compiler stops before.
 - A variable read before it has a value, or declared without the value its type needs, is marked at its name. The C++
   compiler marks a whole statement, or the first token of the type.
-- A type is named with its arguments, and with its `maybe`. A constant without a value is named. A literal that a condition gives a type to has this type in the message.
+- A type is named with its arguments, and with its `maybe`.
 - A lambda has no name in a note. The C++ compiler shows the one it made for it.
 - A field that a literal cannot give a type to is marked at its value, not at its name.
 - An error does not hide the independent ones of the same statement, nor those of the next functions.
@@ -573,9 +612,16 @@ The semantic layer differs on purpose in these cases:
 - A constant and the first value of a global cannot hold only a part of an address, which a union makes when another field
   replaces some bytes of a pointer: `wholeaddress.swg` refuses it. The default value of a type can, for the local
   variables. `swc-cpp` has the same rule.
+- What a `#run` allocated is copied to the data of the program when a constant leads to it, in a native program too.
+  `swc-cpp` refuses it in a native program with `sema_err_constant_storage_not_static`, which is left for what cannot be
+  copied.
 - An evaluation whose result holds the address of something as a number is refused, since the number would be the address
   that the compiler had. `cast(u64, text.buffer)` alone stays an address, which the program corrects when it is loaded:
-  it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder are plain numbers.
+  it is accepted, and `swc-cpp` refuses it. A comparison with null and a remainder by a small alignment are plain numbers.
+  To tell them from `cast(u64, text.buffer) >> 4`, an evaluation that takes an address for a number runs a second time with
+  its memory elsewhere, and a result that changes is refused. This misses what is the same at both places, such as the test
+  of one bit or the highest digits, an address read as bytes through another pointer, and an evaluation too long to run
+  twice or that calls a foreign library.
 - The allocator of the context is not `Swag.Allocator`: it has no quarantine, and does not report leaks.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters. `swc-cpp`
   shows them in the descriptions of all of these, also when `Swag.AttrUsage` refuses them there.
@@ -623,36 +669,19 @@ follows the others for the subset it accepts: a case enters its tests with the f
   names, not a sandbox: a script that writes through an address can write anywhere.
 - No layer exists only for embedding. A host combines the same layers as the compiler.
 
-## The road to self-hosting
+## Building and trying it
 
-The C++ compiler retires in stages. Each one is a command that passes or fails, and none starts by
-trusting the previous one: the corpus is `bin/`, and the C++ compiler is the oracle.
-
-| Stage | Proof |
-| --- | --- |
-| 1. Tokens | Same tokens as the C++ lexer on every `.swg` of the repository. Reached during development; the comparison is not yet a repository command. |
-| 2. Tree | Same tree as the C++ parser on every source of the repository. Reached during development; the comparison is not yet a repository command. Every parser and lexer error test must also report its identifier at its place. |
-| 3. Tools | The public API pages of `bin/help` come out identical, the differences listed above aside. Reached during development. `swc format` written on the tree leaves `bin/` as the C++ formatter leaves it. Reached during development, on clean and on damaged sources with several configurations. |
-| 4. Semantic | `bin/unittests/sema` passes, errors included. |
-| 5. Execution | `bin/unittests/jit` passes in the interpreter and in the JIT, compile-time code included. |
-| 6. Native | `bin/unittests/native`, `safety` and `workspace` pass with executables emitted by this module, on Linux and Windows. |
-| 7. Bootstrap | The compiler builds itself (A), A builds B, B builds C, and B and C are identical files. |
-| 8. Parity | Build time, memory and speed of the generated programs are within the agreed bounds of the C++ compiler, on `bench/`. |
-| 9. Switch | The shipped `swc` is this one for a whole release, then `src/` is removed. |
-
-Stage 7 needs a published compiler to start from. `bin/published/` holds one for each host, and keeps
-that role after the C++ sources are gone.
-
-## Trying it
-
-`tools/compiler/swc` is the program over the driver. It takes the commands of `swc-cpp` for sources that
-the semantic pass accepts:
+`python tools/tool.py swc` builds the compiler with its last published release, which
+`tools/compiler/swc-base.json` pins, as [tools/README.md](../../../tools/README.md) describes. The program takes
+the commands below:
 
 ```text
-swc build --module tools/compiler/swc -bc release -od <output>
-<output>/swc run -f hello.swg
-<output>/swc hello.swgs arguments
+swc run -f hello.swg
+swc hello.swgs arguments
 ```
+
+What remains before the C++ sources can go is
+[std.compiler.020](../../../backlog/std.compiler.md).
 
 ## Validation
 

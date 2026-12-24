@@ -35,12 +35,24 @@ impl Av1StillDecoder
         }
 
         let configuration = try Av1.readConfigurationRecord(layout.configuration)
-        let decoder       = .decoder orelse Memory.new!{Av1.Decoder}()
+        try .restart(ref configuration)
+        return try .decodeNext(bytes, ref configuration, layout, options, opacity)
+    }
+
+    // Forgets the pictures decoded so far, before a picture that needs none of them.
+    mtd restart(configuration: *const Av1.Configuration) fail
+    {
+        let decoder = .decoder orelse Memory.new!{Av1.Decoder}()
         .decoder = decoder
         decoder.reset()
         discard try decoder.decodePacket(configuration.setup.toSlice())
-        try checkSequence(bytes, ref configuration, layout, options, opacity)
-        let picture = try decoder.decodePacket(bytes)
+    }
+
+    // Decodes the picture that follows the one decoded last.
+    mtd decodeNext(bytes: [..] const u8, configuration: *const Av1.Configuration, layout: *const Layout, options: DecodeOptions, opacity: bool)->*Hevc.Frame fail
+    {
+        try checkSequence(bytes, configuration, layout, options, opacity)
+        let picture = try (unwrap .decoder).decodePacket(bytes)
         if not picture
         {
             fail InvalidFormatError{"HEIF item has no complete AV1 picture"}
@@ -52,8 +64,31 @@ impl Av1StillDecoder
         }
 
         .copyPicture(picture)
+        if opacity and not (layout.hasColor ? layout.fullRange : picture.fullRange)
+        {
+            .expandLuma()
+        }
+
         .matrixCoefficients = picture.matrix
         return ref .frame
+    }
+
+    // Spreads limited range opacity over every value of its depth, because opacity has no range of its own.
+    private mtd expandLuma()
+    {
+        let shift   = .frame.bitDepth - 8
+        let black   = 16_u32 << shift
+        let range   = 219_u32 << shift
+        let maximum = (1_u32 << .frame.bitDepth) - 1
+        for row in .frame.visibleHeight
+        {
+            let line = .frame.lumaAtMutable(0, cast(s32, row))
+            for column in .frame.visibleWidth
+            {
+                let level = Math.clamp(cast(u32, line[column]), black, black + range) - black
+                line[column] = cast(u16, (level * maximum + range / 2) / range)
+            }
+        }
     }
 
     // Copies the coded samples in the padded layout HEVC stills use.

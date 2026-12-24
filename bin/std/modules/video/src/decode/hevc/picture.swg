@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns access units, picture lifetime, slice segment data, and entropy synchronization.
 //
 #global namespace Hevc
@@ -361,7 +361,6 @@ impl Decoder
         Memory.set(.cbfLuma.storage(), 0, blocks)
         Memory.set(.edgeFlags.storage(), 0, blocks)
         Memory.set(.qpY.storage(), 0, blocks)
-        Swag.init(.motion.storage(), blocks)
 
         if sps.saoEnabled
         {
@@ -518,11 +517,12 @@ impl Decoder
                 let source = ref .motion[block]
                 let slice  = ref .sliceParams[.sliceOfBlock(block)]
 
+                // An intra block stores no motion, so its place holds that of an earlier picture.
                 var record: ColMotion
-                record.predFlags = source.predFlags
+                record.predFlags = .predMode[block] == ModeIntra ? 0_u8 : source.predFlags
                 for list in ListCount
                 {
-                    if (cast(u32, source.predFlags) & (1_u32 << list)) == 0
+                    if (cast(u32, record.predFlags) & (1_u32 << list)) == 0
                     {
                         continue
                     }
@@ -605,7 +605,7 @@ impl Decoder
         // The quantization parameter predictor restarts at the first group of a slice, of a tile,
         // and of a coding tree block row under wavefront processing, clause 8.6.1. A dependent
         // segment continues the slice it belongs to, so only the other two apply to it.
-        let startsRow  = pps.entropyCodingSync and (.ctbAddrRs % sps.widthInCtbs) == 0
+        let startsRow  = pps.entropyCodingSync and .columnInTile(.ctbAddrRs, sps, pps) == 0
         let startsTile = pps.tilesEnabled and (.ctbAddrTs == 0 or .tileId[.ctbAddrTs] != .tileId[.ctbAddrTs - 1])
         if not .header.dependent or startsRow or startsTile
         {
@@ -625,8 +625,7 @@ impl Decoder
         // slice, so the row decision comes before the dependent-segment one, clause 9.3.1.
         .claimCodingTreeBlock()
         try .startSubstream(ref substream, ref bounds)
-        if pps.entropyCodingSync and
-           (.ctbAddrRs % sps.widthInCtbs) == 0 and
+        if startsRow and
            .wppState.valid and
            .aboveRightAvailable(.ctbAddrRs, sps)
         {
@@ -650,9 +649,9 @@ impl Decoder
 
             try .codingTreeUnit()
 
-            // Wavefront processing resumes the next row from the adaptation this one reached at
-            // its second block, clause 9.3.2.4.
-            if pps.entropyCodingSync and (.ctbAddrRs % sps.widthInCtbs) == 1
+            // Wavefront processing resumes the next row of a tile from the adaptation this one reached
+            // at its second block, clause 9.3.2.4.
+            if pps.entropyCodingSync and .columnInTile(.ctbAddrRs, sps, pps) == 1
             {
                 .cabac.save(ref .wppState)
             }
@@ -687,7 +686,7 @@ impl Decoder
 
             let nextRs  = .ctbTsToRs[.ctbAddrTs]
             let newTile = pps.tilesEnabled and .tileId[.ctbAddrTs] != .tileId[.ctbAddrTs - 1]
-            let newRow  = pps.entropyCodingSync and (nextRs % sps.widthInCtbs) == 0
+            let newRow  = pps.entropyCodingSync and .columnInTile(nextRs, sps, pps) == 0
             if not newTile and not newRow
             {
                 continue
@@ -712,6 +711,19 @@ impl Decoder
             .qpYPrev      = .header.sliceQp
             .cuQpDeltaVal = 0
         }
+    }
+
+    // Returns how many coding tree blocks of its tile a block has on its left.
+    #[Swag.Inline]
+    private mtd const columnInTile(ctbAddrRs: u32, sps: *const Sps, pps: *const Pps)->u32
+    {
+        let column = ctbAddrRs % sps.widthInCtbs
+        if not pps.tilesEnabled
+        {
+            return column
+        }
+
+        return column - pps.colBoundary[.tileId[.ctbRsToTs[ctbAddrRs]] % pps.numTileColumns]
     }
 
     // Records which slice the coding tree block about to be decoded belongs to.
@@ -904,8 +916,6 @@ impl Decoder
         worker.usesMissingReference = false
         worker.cuChromaQpOffset     = [0, 0]
 
-        worker.zScan.buffer         = .zScan.buffer
-        worker.zScan.count          = .zScan.count
         worker.ctbRsToTs.buffer     = .ctbRsToTs.buffer
         worker.ctbRsToTs.count      = .ctbRsToTs.count
         worker.ctbTsToRs.buffer     = .ctbTsToRs.buffer
@@ -941,7 +951,6 @@ impl Decoder
     // Removes borrowed array headers before normal Decoder destruction sees the worker.
     private mtd detachWavefrontWorker(worker: *Decoder)
     {
-        worker.zScan.buffer         = null
         worker.ctbRsToTs.buffer     = null
         worker.ctbTsToRs.buffer     = null
         worker.tileId.buffer        = null

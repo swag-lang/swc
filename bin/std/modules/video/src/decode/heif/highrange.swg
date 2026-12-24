@@ -20,12 +20,38 @@ impl ColorSignal
 {
     mtd const isHighRange()->bool => isHighRangeTransfer(.transfer)
 
+    // Reports whether decoded samples of standard range have other colors than sRGB. The curves of video show as the
+    // sRGB one, and samples of high range already became sRGB light.
+    mtd const needsConversion()->bool
+    {
+        let isPlain = .primaries == 1 or .primaries == 2
+        return not .isHighRange() and (not isPlain or .transfer == 4 or .transfer == 5 or .transfer == 8)
+    }
+
     mtd const conversion()->HdrColor fail
     {
         // BT.2100 pictures use the primaries of BT.2020 unless they name others.
         let primaries = try ColorPrimaries.fromCicp(.primaries == 2 ? 9 : .primaries)
         return try HdrColor.create(.transfer == 16 ? .Pq : .Hlg, primaries)
     }
+}
+
+// Reads the color signal of the sequence that an AV1 configuration holds, if any.
+func av1ColorSignal(configuration: *const Av1.Configuration)->ColorSignal fail
+{
+    var position: u64
+    while position < configuration.setup.count
+    {
+        let unit = try Av1.readUnit(configuration.setup.toSlice(), ref position)
+        if unit.kind == Av1.SequenceHeaderUnit
+        {
+            var bits     = Av1.BitReader{bytes: unit.payload}
+            let sequence = try Av1.readSequenceHeader(ref bits)
+            return {sequence.primaries, sequence.transfer}
+        }
+    }
+
+    return {}
 }
 
 impl Container
@@ -68,18 +94,8 @@ impl Container
         case Av1Id:
             if configuration.count
             {
-                let setup = (try Av1.readConfigurationRecord(configuration)).setup
-                var position: u64
-                while position < setup.count
-                {
-                    let unit = try Av1.readUnit(setup.toSlice(), ref position)
-                    if unit.kind == Av1.SequenceHeaderUnit
-                    {
-                        var bits     = Av1.BitReader{bytes: unit.payload}
-                        let sequence = try Av1.readSequenceHeader(ref bits)
-                        return {sequence.primaries, sequence.transfer}
-                    }
-                }
+                let record = try Av1.readConfigurationRecord(configuration)
+                return try av1ColorSignal(ref record)
             }
         }
 

@@ -621,9 +621,10 @@ impl Reader
     // why the others do not play, so a caller can choose before [[Video.Reader.open]] builds the indexes of the
     // file, or say why it refuses the file.
     //
-    // Matroska, ISO-BMFF, AVI, MPEG transport and program streams describe their tracks. The metadata of the
-    // container alone is read, whatever the length of the media. A program stream has none, and its first
-    // packets are read instead: a track that starts later is not listed. Only the program that
+    // Matroska, ISO-BMFF, AVI, ASF and MPEG transport streams describe their tracks. The metadata of the
+    // container alone is read, whatever the length of the media. Program streams and Flash Video have none, and
+    // the metadata of Material Exchange Format is spread over the file. Their first packets are read instead: a
+    // track that starts later is not listed. Only the program that
     // [[Video.Reader.open]] selects is described. Any other format fails with [[Core.Errors.UnsupportedFormatError]].
     func readTracks(fileName: string)->Array!{TrackInfo} fail
     {

@@ -176,8 +176,10 @@ and reports upright dimensions when probing. The writer carries a recognized
 EXIF Orientation into the codestream. It produces lossless modular Gray, GrayAlpha, RGB,
 or RGBA with 8- or 16-bit samples. It can index 8-bit RGB or RGBA images
 with a shared reversible palette. Perceptual quantizer and hybrid log-gamma transfers,
-CMYK pictures, lossless float samples with a full mantissa, and lossy or animated
-writing require additional codec support.
+CMYK pictures, lossless float samples with a full mantissa, and lossy
+writing require additional codec support. When a file was made from a JPEG without
+loss, [[Pixel.Jxl.reconstructJpeg]] gives back the bytes of that JPEG, and
+[[Pixel.Jxl.hasOriginalJpeg]] tells whether a file allows it.
 JPEG XR (`.jxr`, `.wdp`, `.hdp`) opens bilevel, grayscale, and RGB images, including
 4:2:0 and 4:2:2 chroma. It reads tiled spatial and frequency streams, separate or
 interleaved alpha, and 8-bit, 16-bit, half-float, or float sample storage.
@@ -376,6 +378,12 @@ to an APNG file. Supply one canvas image and a rational duration per frame. The
 writer encodes the changed rectangle of each subsequent frame and keeps the
 first frame readable by a static PNG decoder.
 
+Use [[Pixel.Jxl.AnimationWriter]] to stream a lossless JPEG XL animation. Supply one canvas
+image and a positive duration in milliseconds per frame. [[Pixel.Jxl.AnimationOptions]] sets the
+loop count and the 8- or 16-bit gray or RGB samples to store. Enable
+[[Pixel.Jxl.AnimationOptions.cropChangedFrames]] when only a part of the canvas changes. Call
+[[Pixel.Jxl.AnimationWriter.end]] to write the last frame.
+
 Use [[Pixel.Mng.AnimationWriter]] to stream a lossless MNG-LC animation with full-canvas
 PNG frames. Supply one canvas image and a positive duration in milliseconds per frame.
 [[Pixel.Mng.AnimationOptions]] sets the loop count and PNG encoding options. Call
@@ -404,6 +412,13 @@ and decoded buffer size. The reader checks geometry before pixel allocation;
 zero removes a particular limit. KTX2 supercompression also applies the byte limit
 to the whole inflated level. `decodePixels: false` indexes and probes geometry
 without allocating image pixels. Metadata remains optional and owned by the image.
+
+[[Pixel.Metadata]] reads the records of any codec under the same names: the density in pixels per
+inch, the title, description, author, copyright, software and comment, the XMP packet, and the EXIF
+preview. [[Pixel.Metadata.setDensity]] changes the density. JPEG, PNG, WebP, TIFF and JPEG XL exchange
+their density, EXIF fields and XMP packets when a picture is saved in another format, and BMP keeps
+the density. TIFF and JPEG XL decoders turn the pixels upright and report no orientation; the other
+decoders keep the stored pixels, and [[Pixel.Exif.orientationOf]] tells how to turn them.
 
 User-registered decoder types can implement [[Pixel.IImageSetDecoder]] alongside
 [[Pixel.IImageDecoder]]. The reader owns the bytes borrowed by `open`, keeps the
@@ -442,7 +457,7 @@ write straight-alpha file samples.
 | `pixels` | Owned bytes, bottom row first |
 | `pixelFormat` | Encoding of each pixel |
 | `alphaMode` | Straight or premultiplied alpha association |
-| `metadata` | Codec metadata preserved when supported |
+| `metadata` | Codec metadata preserved when supported; [[Pixel.Metadata.densityOf]] and [[Pixel.Metadata.textOf]] read it whatever the format |
 
 > WARNING: Low-level access through `pixels` must honor `pixelFormat`,
 > `bytesPerPixel`, `rowStride`, and the bottom-up row order.

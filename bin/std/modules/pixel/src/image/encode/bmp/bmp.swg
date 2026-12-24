@@ -96,6 +96,14 @@ internal impl IImageEncoder for Encoder
             .biSizeImage   = cast(u32, imageSize)
         }
 
+        let density = Metadata.densityOf(image.metadata.toSlice())
+        if density.isKnown()
+        {
+            let meters = Metadata.perMeter(density)
+            header.biXPelsPerMeter = meters[0]
+            header.biYPelsPerMeter = meters[1]
+        }
+
         result.addStruct(header)
 
         let target  = result.reserveInPlace(imageSize)

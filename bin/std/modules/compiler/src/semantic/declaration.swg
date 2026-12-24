@@ -1325,6 +1325,8 @@ func resolveSymbol(program: *Program, id: SymbolId)
     let parent = symbol.parent
     let kind   = symbol.kind
     symbol.state = .Running
+    openNeed(program, id)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, parent)
     defer leaveDeclaration(program, outer)
     switch kind
@@ -1480,7 +1482,10 @@ private func reportCycle(program: *Program, id: SymbolId)
     symbol.state = .Failed
     symbol.type  = Native.Invalid
     symbol.value = Operand.error()
-    program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
+    if not reportNeeds(program, id)
+    {
+        program.reportToken(symbol.unit, .SemaErrCyclicDependency, symbol.token, {"sym", program.names.get(symbol.name)})
+    }
 }
 
 // Returns whether a declaration can be `late`: its type needs a null address to tell that it has no value.
@@ -1627,6 +1632,8 @@ private func resolveStruct(program: *Program, index: u32)
     }
 
     program.types.structs[index].state = .Running
+    openNeed(program, layout.symbol)
+    defer closeNeed(program)
     layoutStruct(program, index)
     flushPostponed(program)
 }
@@ -1825,10 +1832,15 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 let token = isSingle ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
                 let name  = program.tokenText(body.unit, token)
                 let outer = deref ref program.symbols[body.parent]
-                if program.types.structOf(innerOf(ref program.types, field.type)).symbol != body.parent and outer.token != NoToken
+                let held  = program.types.structOf(innerOf(ref program.types, field.type)).symbol
+                if held != body.parent and outer.token != NoToken
                 {
                     // It holds the type through others.
-                    program.reportToken(outer.unit, .SemaErrCyclicDependency, outer.token, {"sym", program.names.get(outer.name)})
+                    if not reportNeeds(program, held)
+                    {
+                        program.reportToken(outer.unit, .SemaErrCyclicDependency, outer.token, {"sym", program.names.get(outer.name)})
+                    }
+
                     field.type = Native.Invalid
                     continue
                 }
@@ -2123,6 +2135,8 @@ private func resolveEnum(program: *Program, index: u32)
     }
 
     program.types.enums[index].state = .Running
+    openNeed(program, first.symbol)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, symbol.parent)
     defer leaveDeclaration(program, outer)
     var use     = symbol.attributes.uses
@@ -2348,6 +2362,8 @@ func resolveSignature(program: *Program, index: u32)
     }
 
     program.function(index).signatureState = .Running
+    openNeed(program, info.symbol)
+    defer closeNeed(program)
     let outer = enterDeclaration(program, info.container)
     defer leaveDeclaration(program, outer)
     if info.bindings != 0
@@ -2494,10 +2510,12 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             param.typeNode  = typeNode
 
             // A default value only sees what is around the function.
-            let isLinked = not body.isPattern and namesParam(body, param.init, params)
+            let linked   = body.isPattern ? 0_u32 : namesParam(body, param.init, params)
+            let isLinked = linked != 0
             if isLinked
             {
                 body.report(.SemaErrExprNotConst, param.init)
+                body.report(.SemaNoteNotConstant, linked, {"sym", body.program.names.get(body.nameOf(linked))}, {"a-sym-fam", "a parameter"})
             }
 
             if body.isPattern
@@ -2570,14 +2588,14 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
     }
 }
 
-// Tells whether a value reads one of the parameters before it.
-private func namesParam(body: *Body, node: NodeId, params: *const Array!{Parameter})->bool
+// Returns the first name in a value that is one of the parameters before it, or zero.
+private func namesParam(body: *Body, node: NodeId, params: *const Array!{Parameter})->NodeId
 {
     let tree = body.tree()
     let kind = tree.kindOf(node)
     if node == 0 or kind == .FunctionExpr or kind == .ClosureExpr or params.isEmpty()
     {
-        return false
+        return 0
     }
 
     if kind == .Identifier
@@ -2585,10 +2603,10 @@ private func namesParam(body: *Body, node: NodeId, params: *const Array!{Paramet
         let name = body.nameOf(node)
         for ref param in params where param.name == name
         {
-            return true
+            return node
         }
 
-        return false
+        return 0
     }
 
     if kind == .MemberAccessExpr
@@ -2598,12 +2616,16 @@ private func namesParam(body: *Body, node: NodeId, params: *const Array!{Paramet
 
     var children: Array!{NodeId}
     tree.children(node, ref children)
-    for child in children where namesParam(body, child, params)
+    for child in children
     {
-        return true
+        let found = namesParam(body, child, params)
+        if found != 0
+        {
+            return found
+        }
     }
 
-    return false
+    return 0
 }
 
 func parameterName(body: *Body, token: TokenId)->NameId

@@ -153,6 +153,7 @@ struct Program
     warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
     describesLinks:  bool                               // Other programs can share its functions and its variables
+    isLoaded:        bool                               // The file is a library that a program can load itself
     showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -168,6 +169,7 @@ struct Program
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
     facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
+    needs:           Array!{SymbolId}                   // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables

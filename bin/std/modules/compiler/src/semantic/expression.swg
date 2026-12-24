@@ -1301,6 +1301,12 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 
         var result = placeOfField(body, subject, ref field)
         result.flags |= field.isUsing ? .Lending : .Zero
+        let held = body.typeOf(field.type)
+        if i + 1 == layout.fieldCount and held.kind == .Array and held.count == 1
+        {
+            result.flags |= .Trailing
+        }
+
         if field.isReadOnly and not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
@@ -1358,6 +1364,11 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 
     let type = field.isLate ? body.program.types.withFlags(field.type, .Maybe) : field.type
     let mark = field.isLate ? OperandFlags.Late : .Zero
+    if body.typeOf(subject.type).flags & .Union and isNumber(body.program, type) and showsAddress(body.program, subject.type)
+    {
+        body.builder.target.readsDigits = true
+    }
+
     if subject.kind == .Data
     {
         if body.typeOf(subject.type).flags & .Union and readsAddress(body, type, subject.bits + field.offset)
@@ -1972,7 +1983,11 @@ func strideOf(body: *Body, type: TypeId, node: NodeId)->u64
         let layout = deref program.types.structOf(type)
         if layout.state == .Running or layout.isUnset
         {
-            body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(layout.name)})
+            if not reportNeeds(program, layout.symbol)
+            {
+                body.report(.SemaErrCyclicDependency, node, {"sym", program.names.get(layout.name)})
+            }
+
             return 1
         }
 
@@ -2064,7 +2079,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
         return listedElement(body, value, index, indexNode)
 
     case .BlockPointer where program.types.plainOf(record.element) == Native.Void:
-        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+        return rejectVoid(body, value, node)
 
     case .Array, .Slice, .String, .BlockPointer, .CString, .Variadic:
         break
@@ -2184,7 +2199,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             result.bits  = 0
         }
 
-        body.lastElement = {result.first, NoValue, offset.bits, record.kind == .Array ? record.count : 0, size}
+        body.lastElement = {result.first, NoValue, offset.bits, roomOf(record, value), size}
         return result
     }
 
@@ -2197,9 +2212,13 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
 
     let distance = size == 1 ? number : builder.compute(.Mul, .I64, number, builder.constant(.I64, size))
     let result   = Operand.place(element, builder.compute(.Add, .I64, base.first, distance), base.bits, flags)
-    body.lastElement = {result.first, number, 0, record.kind == .Array ? record.count : 0, size}
+    body.lastElement = {result.first, number, 0, roomOf(record, value), size}
     return result
 }
+
+// Returns the number of elements that bounds the addresses of the elements of `value`, or zero when none does.
+private func roomOf(record: TypeRecord, value: Operand)->u64
+    => record.kind == .Array and not (value.flags & .Trailing) ? record.count : 0
 
 // Returns an index as a 64-bit number, reporting a constant below zero.
 func indexValue(body: *Body, value: Operand, node: NodeId)->Operand
@@ -2232,6 +2251,15 @@ private func openCString(body: *Body, value: Operand, node: NodeId)->Operand
     return record.kind == .CString and isOpen ? viewCString(body, value, node) : value
 }
 
+// Reports an index in a pointer whose elements have no size.
+private func rejectVoid(body: *Body, value: Operand, node: NodeId)->Operand
+{
+    let type = body.program.typeName(value.type)
+    discard body.rejectToken(.SemaErrPointerArithmeticVoidPtr, node, {"type", type})
+    body.report(.SemaNotePointerOperandHasType, body.tree().slot(node, 0), {"type", type})
+    return Operand.error()
+}
+
 private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 {
     var value     = openCString(body, whole, node)
@@ -2242,7 +2270,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let isPointer = record.kind == .BlockPointer or record.kind == .Pointer
     if isPointer and types.plainOf(record.element) == Native.Void
     {
-        return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
+        return rejectVoid(body, value, node)
     }
 
     let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or isPointer or record.kind == .CString
@@ -2259,7 +2287,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let lowNode     = tree.child(range, Slot.RangeExpr.Low)
     let highNode    = tree.child(range, Slot.RangeExpr.High)
     let isInclusive = tree.node(range).flags & NodeFlag.RangeInclusive != 0
-    var shape       = isInclusive ? SliceShape.InclusiveEnd : .Zero
+    var shape       = isInclusive and highNode != 0 ? SliceShape.InclusiveEnd : .Zero
     var low         = Operand.constant(Native.U64, 0)
     var high        = Operand.nothing()
     if lowNode != 0

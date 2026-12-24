@@ -62,9 +62,15 @@ private func argumentFingerprint(arguments: [..] const string)->u64
         {
             var foundLibraryPath = false
             const Prefix = "--dynamic-runtime-library="
-            for argument in arguments where argument.count > Prefix.count and argument[0 until Prefix.count] == Prefix
+            // With the JIT, the process is the compiler, which receives the argument behind its own option.
+            const RunPrefix = "--run-arg=--dynamic-runtime-library="
+            for argument in arguments
             {
-                foundLibraryPath = true
+                if argument.count > Prefix.count and argument[0 until Prefix.count] == Prefix or
+                   argument.count > RunPrefix.count and argument[0 until RunPrefix.count] == RunPrefix
+                {
+                    foundLibraryPath = true
+                }
             }
             Swag.assert(foundLibraryPath)
         }
@@ -112,6 +118,27 @@ func ctxDynamicReadContext()->*Swag.Context => Swag.getContext()
 
 #static if #os == Swag.TargetOs.Linux and #hastag("Swag.AllocatorDiagnostics")
 {
+    // The library inspects and frees its own block: the program that loads it knows nothing of it.
+    func ctxDynamicReleasesElectricBlock()->bool
+    {
+        g_ElectricAllocator.setup()
+        g_ElectricAllocator.configure(true, false, false, false, false)
+        var request = Swag.AllocatorRequest{size: 4096}
+        g_ElectricAllocator.allocate(ref request)
+        Swag.assert(request.address != null)
+
+        let address = cast(u64, request.address)
+        let header  = g_ElectricAllocator.headerOf(address)
+        Swag.assert(header.isElectric and header.userAddr == address)
+
+        request = {address: cast(*void, address), size: 4096}
+        g_ElectricAllocator.freeBlock(ref request)
+        Swag.assert(request.address == null)
+        Swag.assert(g_ElectricAllocator.stats().countAlloc == 0)
+        g_ElectricAllocator.releaseAll()
+        return true
+    }
+
     // The consumer uses its own runtime code to inspect and free this DLL-owned block.
     func ctxDynamicCreateElectricBlock(address: *u64)->*Swag.Allocator
     {

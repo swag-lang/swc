@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
-//! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Supported: Progressive YCbCr and monochrome pictures up to sixteen bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
+//! Not supported: separate colour planes, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns inverse transforms and coefficient scaling.
 //
 #global namespace Hevc
@@ -176,7 +176,7 @@ private func skippedResidual(coefficients: [*] const s16, residual: [*] s32, cou
 
 // Recovers the horizontal or vertical residual prefix sums of clause 8.6.5.
 #[Swag.NoInline]
-private func restoreRdpcm(residual: [*] s32, size: u32, mode: RdpcmMode)
+func restoreRdpcm(residual: [*] s32, size: u32, mode: RdpcmMode)
 {
     if mode == .Horizontal
     {
@@ -295,6 +295,12 @@ impl Decoder
             stride      = frame.strideChroma
         }
 
+        if bitDepth > 12
+        {
+            addDeepResidual(destination, stride, destination, stride, ref .residual[0], size, maximum)
+            return
+        }
+
         let zeros  = Simd.splat(0_s16)
         let maxima = Simd.splat(cast(s16, maximum))
 
@@ -352,6 +358,12 @@ impl Decoder
         let sps      = unwrap .activeSps
         let size     = block.size
         let bitDepth = block.component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
+
+        if sps.wideResiduals
+        {
+            .reconstructWideResidual(block)
+            return
+        }
 
         let isRotated = size == 4 and block.isIntra and sps.transformSkipRotation
         if block.bypass
@@ -469,7 +481,7 @@ impl Decoder
     }
 
     // Expands one entry of a quantization matrix to the sample grid, equations 7-44 to 7-49.
-    private mtd const scalingFactor(lists: *const ScalingLists, sizeId, matrixId, x, y, _: u32)->u32
+    mtd const scalingFactor(lists: *const ScalingLists, sizeId, matrixId, x, y, _: u32)->u32
     {
         if not sizeId
         {
@@ -773,6 +785,12 @@ impl Decoder
                 Memory.copy(out, ref .predSamples[row * size], cast(u64, size) * #sizeof(u16))
             }
 
+            return
+        }
+
+        if bitDepth > 12
+        {
+            addDeepResidual(destination, stride, ref .predSamples[0], cast(u64, size), ref .residual[0], size, maximum)
             return
         }
 

@@ -69,7 +69,7 @@ func renderThumbnail(fileName: string, maxSide: u32, colors: maybe *const Gui.Th
     }
     else
     {
-        image = catch Image.decode(source.coverPath, source.bytes.toSlice()) { return {} }
+        image = catch Image.decode(source.coverPath, source.bytes.toSlice(), {useDisplayColors: true}) { return {} }
     }
 
     if Swag.isCancelled()

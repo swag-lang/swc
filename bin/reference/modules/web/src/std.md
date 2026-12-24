@@ -27,6 +27,8 @@ that library's `bin` directory.
 | [std.truetype](std.truetype.html) | `TrueType` | TrueType parsing, metrics, outlines, rasterization, kerning, and distance fields |
 | [std.screen](std.screen.html) | `Screen` | Live desktop pixel capture of an area, independent of GUI event handling |
 | [std.net](std.net.html) | `Net` | Blocking TCP and UDP, DNS resolution, bounded HTTP requests and servers, WebSockets, and URL helpers |
+| [std.prism](std.prism.html) | `Prism` | Real-time 3D rendering: scene model, importers, renderer, and a Vulkan device layer |
+| [std.compiler](std.compiler.html) | `Compiler` | The Swag language as a library: tokens, syntax tree, diagnostics, and the compiler behind `swc` |
 
 These modules expose Swag-owned abstractions and task-oriented guides in
 addition to symbol reference entries. Follow their ownership and lifetime
@@ -57,6 +59,5 @@ their dependencies transitively: for example, `gui` imports `pixel`, and
 directly; do not depend on a transitive import remaining part of another
 module's implementation.
 
-Standard modules build as shared libraries unless their setup selects an export
-binding. Workspace output and exported APIs are grouped by backend kind, build
-configuration, and architecture under `bin/std/.output`.
+A program that imports a module compiles it from its sources into its own file, so there is
+no library to install beside it. A build of the standard workspace writes under `bin/std/.output`.

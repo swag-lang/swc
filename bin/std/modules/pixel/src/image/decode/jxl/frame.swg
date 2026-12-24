@@ -38,6 +38,7 @@ internal struct FrameWork
     patches:     PatchSet
     splines:     SplineSet
     canvas:      Canvas
+    jpeg:        maybe *JpegCoefficients     // Receives the stored coefficients in place of the picture.
 }
 
 internal func readFrameEntry(input: *BitInput, image: *const ImageHeader, preview: bool)->FrameEntry fail
@@ -267,7 +268,7 @@ impl FrameWork
         let count  = frame.lowCount()
         if not frame.modular and not (frame.flags & FrameSharedLow)
         {
-            try .blocks.readLow(input, frame, ref .plan, 1 + index, left, top, width, height)
+            try .blocks.readLow(input, frame, ref .plan, 1 + index, left, top, width, height, .jpeg)
         }
 
         try .readModularGroup(input, {left * 8, top * 8, side * 8, side * 8}, 3, 1000, 1 + count + index)
@@ -295,7 +296,8 @@ impl FrameWork
                                {x, y, Math.min(blocks, frame.blockWidth - x), Math.min(blocks, frame.blockHeight - y)},
                                .image.rounding,
                                ref .canvas.colors,
-                               scratch)
+                               scratch,
+                               .jpeg)
         }
 
         for pass in frame.passes.count
@@ -360,7 +362,7 @@ impl FrameWork
             if not frame.modular
             {
                 try .prepareBlocks()
-                try .blocks.readHighGlobal(ref input, frame, ref .plan, matrices)
+                try .blocks.readHighGlobal(ref input, frame, ref .plan, matrices, .jpeg)
             }
 
             var scratch: BlockScratch
@@ -375,7 +377,7 @@ impl FrameWork
             {
                 try .prepareBlocks()
                 var high = BitInput{source: sections[1 + frame.lowCount()]}
-                try .blocks.readHighGlobal(ref high, frame, ref .plan, matrices)
+                try .blocks.readHighGlobal(ref high, frame, ref .plan, matrices, .jpeg)
             }
 
             try runLanes(me, groupLanes(area, frame.groupCount()), ref readGroups)

@@ -54,7 +54,7 @@ for agent working files, and do not add ignore rules to hide them.
 
 Keep the project's normal build outputs in their established locations. For a preserved or
 instrumented compiler, place its copy outside the checkout and configure its resource paths
-explicitly; do not put another executable beside `bin/swc.exe` just to inherit resource lookup.
+explicitly; `swcs` finds `bin/` from its own directory or from the current one.
 For a custom MSBuild target, redirect both final outputs (`SwcOutputDir`/`OutDir`) and
 intermediates (`IntDir`) outside the checkout. Changing `TargetName` can create extra `.pch`,
 `.ilk`, and `.recipe` files in `IntDir` even when the executable goes elsewhere. Prefer copying
@@ -95,7 +95,7 @@ release or cache-identity decision, not for each code batch.
 
 When a changed compiler may produce different cached artifacts, isolate or clear the affected
 caches before validating it against an older binary's output. The compiler cache can be cleared
-with `swc clean --cache`; use the checkout-local compiler and avoid deleting another
+with `swcs clean --cache`; use the checkout-local compiler and avoid deleting another
 session's live artifacts. A stable build number alone cannot distinguish those binaries, so do
 not trust a cached result as evidence of the new compiler's behavior.
 

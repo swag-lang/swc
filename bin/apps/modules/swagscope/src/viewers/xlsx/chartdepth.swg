@@ -174,7 +174,7 @@ impl WorksheetChart
                 painter.drawLine(rear.x, rear.y, far.x, far.y, rule)
             }
 
-            let label = .valueLabel(low + cast(f64, tick) * step)
+            let label = .valueLabel(chartTickValue(low, cast(f64, tick), step))
             let width = Painter.measureStringSnapped(label, labelFont)
             painter.drawString(near.x - width - 7, labelFont.opticalLineTop(near.y), label, labelFont, ink)
         }

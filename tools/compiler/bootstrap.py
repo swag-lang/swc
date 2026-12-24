@@ -284,6 +284,8 @@ def main(arguments=None):
     output = options.output.absolute()
     base, is_swc = find_base(options.base, output)
     if options.action.startswith('package'):
+        if ROOT.is_relative_to(Path.home()):
+            raise ValueError(f'the programs hold the path of their sources, and {ROOT} names an account: use a checkout elsewhere')
         changes = subprocess.run(['git', 'status', '--porcelain', '--', '.', f':!{VERSION.relative_to(ROOT).as_posix()}'],
                                  cwd=ROOT, stdout=subprocess.PIPE, text=True, check=True).stdout
         if changes.strip():

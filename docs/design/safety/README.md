@@ -337,6 +337,7 @@ The proof needs that a task that has started owes each thing that is waited for:
 - Without `locks` nor `never locks`, a function can take any lock. It is called freely, but never by who holds one. So
   only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
+- `where locks Beta`, the name of a module, stands for all the locks of this module.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
   one once.
 - `tryLock` waits for nothing, and can be used at any level. What is taken still counts for the next waits. In a loop,

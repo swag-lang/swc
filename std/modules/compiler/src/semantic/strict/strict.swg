@@ -83,7 +83,7 @@ private func isWritten(kind: FunctionKind)->bool
     switch kind
     {
     case .Normal, .Test, .Main, .Run, .Init, .PreMain, .Drop, .Compute: return true
-    default:                                                          return false
+    default: return false
     }
 }
 

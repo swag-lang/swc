@@ -861,6 +861,29 @@ impl ViewerWorkspace
         return true
     }
 
+    // A pane reading files that follows a tree shows the card of the folder chosen there.
+    mtd showLinkedFolderCard(source: *ViewerWindow, path: string)->bool
+    {
+        let scene = .scene()
+        if not scene
+        {
+            return false
+        }
+
+        let index = .linkedExplorerView(scene, source)
+        if index == Swag.U64.Max or .explorerFollowing(scene, index) != Swag.U64.Max
+        {
+            return false
+        }
+
+        for view, i in scene.views where scene.sourceOf(i) == index and not view.isBrowsing()
+        {
+            return view.document?.showFolderCard(path) orelse false
+        }
+
+        return false
+    }
+
     // Returns the content window paired with an Explorer, allocating its vacant cell on demand.
     mtd linkedExplorerDestination(source: *ViewerWindow)->maybe *ViewerWindow
     {

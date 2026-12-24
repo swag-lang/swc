@@ -90,6 +90,11 @@ impl ViewerWindow
             return String.from(explorer.listing.path.isEmpty() ? explorer.requested : explorer.listing.path)
         }
 
+        if not .cardFolder.isEmpty()
+        {
+            return .cardFolder
+        }
+
         let path = .currentFile.isEmpty() ? .desiredFile() : .logicalFile()
         return String.from(Path.directoryName(path) orelse "")
     }
@@ -134,7 +139,7 @@ impl ViewerWorkspace
 
         switch form
         {
-        case .File:   return not document.paneFile().isEmpty()
+        case .File:   return not document.paneFile().isEmpty() or not document.paneFolder().isEmpty()
         case .Folder: return true
         case .Tree:   return true
         }
@@ -159,7 +164,14 @@ impl ViewerWorkspace
         {
         case .File:
             let path = document.paneFile()
-            document.queueFile(path, restoreResume: true)
+            if path.isEmpty()
+            {
+                discard document.showFolderCard(document.paneFolder())
+            }
+            else
+            {
+                document.queueFile(path, restoreResume: true)
+            }
 
         case .Folder:
             var chosen = document.paneFile()
@@ -181,13 +193,19 @@ impl ViewerWorkspace
             }
 
         case .Tree:
+            // The tree opens at the folder, with what was chosen in the pane still chosen.
+            let chosen = document.paneFile()
             if current == .File
             {
                 let folder = document.paneFolder()
-                document.openExplorer(folder)
+                var state = ExplorerFolderState{path: folder, selected: chosen}
+                document.openExplorer(folder, restore: state)
             }
 
-            (unwrap document.explorer).setTreeMode(true)
+            let explorer = unwrap document.explorer
+            explorer.treeFile = chosen
+            explorer.setTreeMode(true)
+            explorer.refreshFolderTreeSelection()
         }
 
         .showScene()

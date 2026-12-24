@@ -192,10 +192,20 @@ private impl Allocator
         for ref inst in body.insts where inst.op == .ExtendU and body.values[inst.a].type == .I32
         {
             let place = .places[inst.a]
-            if place == .places[inst.dst] and place >= SpillBase and place < LoadedBase and not body.values[inst.a].dirty and not body.values[inst.a].remat
+            if place == .places[inst.dst] and
+               place >= SpillBase and
+               place < LoadedBase and
+               not body.values[inst.a].dirty and
+               not body.values[inst.a].remat
             {
                 .intervals[.ownerOf(inst.a)].isWidened = true
             }
+        }
+
+        // A value of 64 bits can live there after its low half was read: the high one must stay.
+        for ref inst in body.insts where inst.op == .Truncate and .ownerOf(inst.a) == .ownerOf(inst.dst)
+        {
+            .intervals[.ownerOf(inst.dst)].isWidened = false
         }
     }
 
@@ -299,7 +309,8 @@ private impl Allocator
         }
 
         let test = ref body.insts[last.c]
-        if (test.op == .Eq or test.op == .Ne) and test.form == .None and
+        if (test.op == .Eq or test.op == .Ne) and
+           test.form == .None and
            not (test.type == .I8 and (test.flags & .ImmB) and test.imm < 2)
         {
             return (test.op == .Eq) == (last.flags & .Invert == .Zero) ? 0.35 : 0.65
@@ -794,7 +805,7 @@ private impl Allocator
             .intervals[inst.dst].hintValue = inst.form == .None or inst.b == NoValue or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:
-            let op = vectorOpOf(cast(u32, inst.imm))
+            let op    = vectorOpOf(cast(u32, inst.imm))
             let isSum = op >= .MulAdd and op <= .MulAdd52High and not (inst.flags & .MemB)
             .intervals[inst.dst].hintValue = isSum ? inst.c : inst.a != NoValue ? inst.a : inst.b
 
@@ -999,7 +1010,7 @@ private impl Allocator
         }
 
         .intervals[last].member = into.member
-        into.member             = other
+        into.member = other
         into.cost   += from.cost
         into.end    = Math.max(into.end, from.end)
         if into.hintReg == NoReg
@@ -1008,8 +1019,8 @@ private impl Allocator
         }
 
         // Interleave the ranges, joining the ones that touch.
-        var a    = into.range
-        var b    = from.range
+        var a = into.range
+        var b = from.range
         last = NoValue
         while a != NoValue or b != NoValue
         {

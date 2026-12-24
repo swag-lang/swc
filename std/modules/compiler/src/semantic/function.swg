@@ -838,7 +838,7 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
             next = nextMixin(body, i, next + 1)
         }
 
-        if node.kind == .ClosureArgument and node.flags & NodeFlag.CaptureAddress != 0
+        if node.kind == .ClosureArgument and node.flags & (NodeFlag.CaptureAddress | NodeFlag.CaptureConst) != 0
         {
             add(body, tree.child(i, Slot.ClosureArgument.Value))
         }

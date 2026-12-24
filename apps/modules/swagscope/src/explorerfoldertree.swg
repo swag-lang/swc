@@ -1934,6 +1934,11 @@ impl ExplorerFolderTree
         }
 
         .explorer.window.sendCommand!{PathOptions}(ViewerCommands.OpenPlace, {path: path})
+        if let workspace = .explorer.window.workspace
+        {
+            discard workspace.showLinkedFolderCard(.explorer.window, path)
+        }
+
 
         // Opening the current folder again moves nothing, yet its row must come back in view.
         if Path.equals(path, .current)

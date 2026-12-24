@@ -49,7 +49,10 @@ An evaluation at compile time gives the interpreter only what it uses. The data 
 pages when the program first reads them, and a large program has far more of it than one evaluation reads, so the
 rest is only copied after many accesses for its size. A short evaluation runs the code as it was lowered. One that
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
-instruction of several ones. Both forms of the decoded code must give the same result.
+instruction of several ones. The optimizer only takes the functions that the first run called, with those that their
+code names: the data of a program with interfaces leads to most of its functions, and few of them run. The others run
+as they were lowered. An evaluation that passes the last limit in this way gets all of them optimized. Both forms of
+the decoded code must give the same result.
 
 The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
 evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
@@ -61,7 +64,8 @@ that starts again would print twice, and comes out before the program runs. The 
 while it is compiled is not kept, so that each run says the same.
 
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
-that needs it writes it again when types came since. `viewCandidates` remembers which ones can hold the type, and
+that needs it writes it again when types came since. When its code comes out the same, the functions that call it stay
+as an earlier evaluation optimized them. `viewCandidates` remembers which ones can hold the type, and
 only judges the new ones.
 
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A

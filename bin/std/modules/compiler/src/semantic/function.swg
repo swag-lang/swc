@@ -494,6 +494,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         value.flags = param.isMove and value.kind == .Place ? .Mutable : .Parameter
         let local = body.declareLocal(param.name, param.token, value)
         local.isParam = true
+        local.isTaken = param.isMove and not param.isForward
         local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
     }
 

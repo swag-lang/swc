@@ -192,10 +192,19 @@ func markStructure(body: *Body, info: *const FunctionInfo, first: u64)
         return
     }
 
+    var target = info.target
+    var shared = info.shared
+    while shared != 0
+    {
+        target = program.function(shared - 1).target
+        shared = program.function(shared - 1).shared
+    }
+
+    // Other calls can follow it: when it fails, what the function has built ends there.
     for i in reversed(builder.target.code.count - first)
     {
         let inst = ref builder.target.code[first + i]
-        if inst.op != .Call
+        if inst.op != .Call or inst.a != target
         {
             continue
         }

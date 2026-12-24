@@ -158,7 +158,7 @@
 #test
 {
     expectMessages("struct V { k: s32 }\nimpl V { mtd opDrop() {} }\nfunc take(v: #move V) { discard v }\n#main { var v: V; take(ref v) }",
-                   "4:24 sema_err_cannot_cast: argument 1 for call to 'take' has type '*V', but parameter 'v' needs '#move V'")
+                   "4:24 sema_err_cannot_cast: argument 1 for call to 'take' has type '*V', but parameter 'v' needs '#move V'\n3:11 sema_note_parameter_declared_here: parameter 'v' of 'take' is declared here")
 }
 
 // A missing `return` tells which way leaves without one.

@@ -134,6 +134,11 @@ struct Pair { first, second: List, other: maybe *List }
     expectChanges("""#main { var list: List; for item in list { if item == 1 { list.reset(); break } } }""", [])
     expectChanges("""#main { var list: List; for item in list { for 2 { list.add(item) }; return; } }""", [])
 
+    // The cleanup of what can fail calls others after the method.
+    expectChanges("""impl List { mtd grow() fail { if .count > 5 { fail 1 }; .add(1) } }
+func fill(list: *List) fail { var other: List; defer other.add(1); for item in list { discard keep(item); try list.grow() } }     //!
+#main { var list: List; catch fill(ref list) }""", [.SanityErrCollectionMutated])
+
     // One that gives a view, or that changes an element, keeps the structure.
     expectChanges("""#main { var list: List; for item in list { list.set(0, item); discard keep(list.slice()[0]) } }""", [])
     expectChanges("""#main { var pair: Pair; for item in pair.first { pair.second.add(item) } }""", [])

@@ -16,8 +16,8 @@ private struct ValueRange
 // A pointer names what it points to. With a count, `ref array` names the elements of the array.
 private func rangeOf(body: *Body, what, count, node: NodeId, isWritten: bool)->ValueRange
 {
-    let tree   = body.tree()
-    let isRef  = tree.kindOf(what) == .UnaryExpr and body.operatorOf(what) == .KwdRef
+    let tree  = body.tree()
+    let isRef = tree.kindOf(what) == .UnaryExpr and body.operatorOf(what) == .KwdRef
 
     // `ref name` only says where the first value goes.
     let subject = isWritten and isRef ? tree.child(what, Slot.UnaryExpr.Value) : 0_u32
@@ -210,7 +210,7 @@ func lowerInit(body: *Body, node: NodeId)
         let type = range.first.type
         if needsValue(body, type)
         {
-            body.report(.SemaErrTypeRequiresInit, what, {"type", program.typeName(type)})
+            discard rejectDefault(body, type, what)
         }
         else if range.first.kind != .Place
         {
@@ -301,7 +301,7 @@ func lowerInit(body: *Body, node: NodeId)
         let field = deref ref program.types.fields[layout.firstField + i]
         if field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
-            body.report(.SemaErrTypeRequiresInit, what, {"type", program.typeName(type)})
+            discard rejectDefault(body, type, what)
             return
         }
     }

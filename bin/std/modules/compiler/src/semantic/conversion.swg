@@ -1484,6 +1484,7 @@ func reportCast(body: *Body, problem: DiagnosticId, value: Operand, target: Type
     retry.role = .Explicit
     if problem == .SemaErrCannotCast and
        context.role != .Explicit and
+       context.role != .Argument and
        planCast(program, value, target, retry).step != .Fail
     {
         body.report(.SemaNoteCastExplicit, node)
@@ -1655,6 +1656,19 @@ private func isMember(program: *Program, type: TypeId, bits: u64)->bool
     return false
 }
 
+// Returns the name of what an expression only names, or nothing.
+private func nameOfValue(body: *Body, node: NodeId)->string
+{
+    let tree = body.tree()
+    let what = insideParens(tree, node)
+    switch tree.kindOf(what)
+    {
+    case .Identifier:       return body.program.names.get(body.nameOf(what))
+    case .MemberAccessExpr: return body.program.names.get(body.nameOf(tree.slot(what, 1)))
+    default: return ""
+    }
+}
+
 private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: NodeId, context: CastContext)->Operand
 {
     let program  = body.program
@@ -1671,6 +1685,10 @@ private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: N
         let callee = program.names.get(context.callee)
         body.report(id, node, {"value", text}, {"requested-type", result}, {"index", index}, {"sym", callee})
     }
+    else if id == .SemaErrLiteralOverflow and nameOfValue(body, node).count != 0
+    {
+        body.report(id, node, {"value", text}, {"requested-type", result}, {"sym", nameOfValue(body, node)})
+    }
     else
     {
         body.report(id, node, {"value", text}, {"requested-type", result})
@@ -1678,7 +1696,7 @@ private func rejectOverflow(body: *Body, value: Operand, target: TypeId, node: N
 
     if isSigned
     {
-        body.report(.SemaNoteSignedUnsigned, node)
+        program.explain(.SemaNoteSignedUnsigned)
     }
 
     return Operand.error()

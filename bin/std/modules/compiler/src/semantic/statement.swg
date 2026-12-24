@@ -185,6 +185,7 @@ private func lowerExpression(body: *Body, node: NodeId)
 {
     let tree = body.tree()
     body.isDiscardable = false
+    let start = body.builder.target.code.count
     let value = evaluate(body, node)
     if value.isError()
     {
@@ -223,7 +224,10 @@ private func lowerExpression(body: *Body, node: NodeId)
             return
         }
 
-        discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+        if not callsFailed(body, start)
+        {
+            discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+        }
     }
 }
 
@@ -763,7 +767,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
-        if body.paths[path - 1].name != AssignedName and not before.contains(path)
+        if not isValueMark(body.paths[path - 1].name) and not before.contains(path)
         {
             body.checked.removeAt(i)
         }
@@ -1223,7 +1227,7 @@ private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
     for i in reversed(facts.count)
     {
         let path = facts[i]
-        if body.paths[path - 1].name == AssignedName
+        if isValueMark(body.paths[path - 1].name)
         {
             continue
         }

@@ -92,7 +92,8 @@
     let expected =
         """14:26 sema_err_struct_cast_missing_field_no_default: struct literal for 'Stack!{string, 3}' is missing required field 'items'; [help] initialize 'items', or give it a default value in the struct declaration
            1:8 sema_note_generic_context: while checking generic struct 'Stack' with T = string, Count = 3
-           24:13 sema_note_generic_requested_here: this specialization originates here"""
+           24:13 sema_note_generic_requested_here: this specialization originates here
+           3:5 sema_note_required_struct_field_declared_here: required field 'items' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -605,9 +606,9 @@
            func f!{T}(_: T)->s32 where T == f64 => 2
            #main { discard f(1) }"""
     let expected =
-        """3:17 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
-           1:6 sema_note_overload_candidate_failed: candidate 'f' stops here: its constraint refuses these arguments
-           2:6 sema_note_overload_candidate_failed: candidate 'f' stops here: its constraint refuses these arguments"""
+        """3:17 sema_err_generic_function_instantiation_failed: cannot instantiate generic function 'f': its constraint 'where T == f32' evaluated to false for generic arguments 'T = s32'
+           3:17 sema_note_generic_instantiated_with: generic arguments: T = s32
+           1:23 sema_note_generic_where_declared_here: the constraint 'where T == f32' is declared here"""
     expectMessages(source, expected)
 }
 

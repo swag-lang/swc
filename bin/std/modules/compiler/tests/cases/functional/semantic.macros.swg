@@ -737,10 +737,9 @@
            #main { bad(1) }"""
     let expected =
         """15:9 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'r'; [help] use a closure expression if you need to capture outer locals
+           13:5 sema_note_expansion_invoked_here: macro 'mm' was expanded from this call
            4:10 sema_note_function_declared_here: function 'visit' is declared here
-           12:9 sema_note_capture_source_declared_here: outer-scope variable 'r' is declared here
-           15:13 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'a'; [help] use a closure expression if you need to capture outer locals
-           10:10 sema_note_capture_source_declared_here: outer-scope variable 'a' is declared here"""
+           12:9 sema_note_capture_source_declared_here: outer-scope variable 'r' is declared here"""
     expectMessages(source, expected)
 }
 

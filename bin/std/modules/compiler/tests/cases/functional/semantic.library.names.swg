@@ -634,7 +634,8 @@
     let expected =
         """3:5 sema_err_cannot_cast: argument 1 for call to 'w' has type 'maybe string', but parameter 's' needs 'string'
            2:6 sema_note_generic_context: while checking generic function 'f' with T = maybe string
-           5:2 sema_note_generic_requested_here: this specialization originates here"""
+           5:2 sema_note_generic_requested_here: this specialization originates here
+           1:8 sema_note_parameter_declared_here: parameter 's' of 'w' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -650,7 +651,8 @@
     let expected =
         """3:5 sema_err_cannot_cast: argument 1 for call to 'w' has type 'maybe string', but parameter 's' needs 'string'
            2:6 sema_note_generic_context: while checking generic function 'f' with T = maybe string
-           5:2 sema_note_generic_requested_here: this specialization originates here"""
+           5:2 sema_note_generic_requested_here: this specialization originates here
+           1:8 sema_note_parameter_declared_here: parameter 's' of 'w' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -820,7 +822,9 @@
            func f(_: s32)->s32 => 2
            #main { Swag.print(f({1, 2, 3})) }"""
     let expected =
-        """4:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments"""
+        """4:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+           4:22 sema_note_overload_candidate_failed: candidate 'f' stops here: struct literal for 'P' provides 3 fields, but the destination needs 2
+           4:23 sema_note_overload_candidate_failed: candidate 'f' stops here: record construction needs a field name"""
     expectMessages(source, expected)
 }
 
@@ -1323,7 +1327,7 @@
             c(b) }"""
     let expected =
         """8:4 sema_err_cannot_cast: argument 1 for call to 'c' has type 'B', but parameter 'v' needs 's32'
-           8:4 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           6:8 sema_note_parameter_declared_here: parameter 'v' of 'c' is declared here"""
     expectMessages(source, expected)
 }
 

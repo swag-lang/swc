@@ -515,6 +515,21 @@ enum DiagnosticId: u16
     SemaErrRecordDuplicateField
     SemaErrRuntimeUsesCompilerOnlySymbol
     SemaNoteCompilerOnlySymbol
+    SemaNoteOverloadCandidateTooManyArguments
+    SemaNoteOverloadCandidateTooFewArguments
+    SemaNoteOverloadCandidateArgumentType
+    SemaNoteTooManyOverloads
+    SemaNoteCouldBe
+    SemaNoteAvailableEnumValues
+    SemaNoteAvailableStructFields
+    SemaNoteRequiredStructFieldDeclaredHere
+    SemaNoteAvailableNamedArguments
+    SemaNoteCallHasNoNamedArguments
+    SemaHelpMissingSpecOp
+    SemaErrCstStructMemberType
+    SemaErrSymbolPrivate
+    SemaNotePrivateSymbolDeclaredHere
+    SemaErrCannotInferAggregateFieldType
 }
 
 // Holds the English text of one message.
@@ -1135,4 +1150,22 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNullableReturnContract,               "sema_err_nullable_return_contract",                 .Error,   "the return type is nullable, but no return path can produce null; [help] remove 'maybe' from the return type, or return null where it is meant to happen"},
     {.SemaErrRecordDuplicateField,                 "sema_err_record_duplicate_field",                   .Error,   "record construction already initializes field '{value}'; [help] remove the duplicate initializer"},
     {.SemaErrRuntimeUsesCompilerOnlySymbol,        "sema_err_runtime_uses_compiler_only_symbol",        .Error,   "runtime function '{what}' cannot reference compile-time-only {sym-fam} '{sym}'"},
-    {.SemaNoteCompilerOnlySymbol,                  "sema_note_compiler_only_symbol",                    .Note,    "compile-time-only {sym-fam} '{sym}' is declared here"}]
+    {.SemaNoteCompilerOnlySymbol,                  "sema_note_compiler_only_symbol",                    .Note,    "compile-time-only {sym-fam} '{sym}' is declared here"},
+    {.SemaNoteOverloadCandidateTooManyArguments,   "sema_note_overload_candidate_too_many_arguments",   .Note,    "candidate '{sym}' stops here: accepts {what}, found {value}"},
+    {.SemaNoteOverloadCandidateTooFewArguments,    "sema_note_overload_candidate_too_few_arguments",    .Note,    "candidate '{sym}' stops here: parameter '{param}' has no argument; needs {what}, found {value}"},
+    {.SemaNoteOverloadCandidateTooFewArguments,    "sema_note_overload_candidate_too_few_arguments",    .Note,    "candidate '{sym}' stops here: needs {what}, found {value}"},
+    {.SemaNoteOverloadCandidateArgumentType,       "sema_note_overload_candidate_argument_type",        .Note,    "candidate '{sym}' stops here: parameter '{param}' needs '{requested-type}', but argument {index} has type '{type}'"},
+    {.SemaNoteOverloadCandidateArgumentType,       "sema_note_overload_candidate_argument_type",        .Note,    "candidate '{sym}' stops here: argument {index} has type '{type}', but the parameter needs '{requested-type}'"},
+    {.SemaNoteTooManyOverloads,                    "sema_note_too_many_overloads",                      .Note,    "... and {value} more overloads"},
+    {.SemaNoteCouldBe,                             "sema_note_could_be",                                .Note,    "could refer to {a-sym-fam} '{sym}'"},
+    {.SemaNoteCouldBe,                             "sema_note_could_be",                                .Note,    "could be"},
+    {.SemaNoteAvailableEnumValues,                 "sema_note_available_enum_values",                   .Note,    "available enum values: {values}"},
+    {.SemaNoteAvailableStructFields,               "sema_note_available_struct_fields",                 .Note,    "available fields: {values}"},
+    {.SemaNoteRequiredStructFieldDeclaredHere,     "sema_note_required_struct_field_declared_here",     .Note,    "required field '{value}' is declared here"},
+    {.SemaNoteAvailableNamedArguments,             "sema_note_available_named_arguments",               .Note,    "available named arguments: {values}"},
+    {.SemaNoteCallHasNoNamedArguments,             "sema_note_call_has_no_named_arguments",             .Note,    "this call has no named parameters"},
+    {.SemaHelpMissingSpecOp,                       "sema_help_missing_spec_op",                         .Help,    "operator overload '{spec-op}' is not implemented for current-module type '{decl-sym}'"},
+    {.SemaErrCstStructMemberType,                  "sema_err_cst_struct_member_type",                   .Error,   "struct field type '{type}' cannot be evaluated at compile time; [help] use a field type that is known at compile time"},
+    {.SemaErrSymbolPrivate,                        "sema_err_symbol_private",                           .Error,   "'{sym}' is private to file '{value}'; [help] declare it 'internal' to share it with the other files of the module"},
+    {.SemaNotePrivateSymbolDeclaredHere,           "sema_note_private_symbol_declared_here",            .Note,    "private '{sym}' is declared here"},
+    {.SemaErrCannotInferAggregateFieldType,        "sema_err_cannot_infer_aggregate_field_type",        .Error,   "cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"}]

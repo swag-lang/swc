@@ -67,9 +67,8 @@ was there stays.
 The base is, in this order:
 
 1. The file of `--base`, or of the `SWCS_BASE` environment variable.
-2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its files. It is downloaded once. No release is
-   pinned yet.
-3. `bin/swc[.exe]`. On Linux, build it as described below, then pass it with `--base`.
+2. The release that `tools/compiler/swcs-base.json` pins, with the SHA-256 of its files. It is downloaded once.
+3. `bin/swc[.exe]`, when no release is pinned.
 
 Each release has its own version, such as `0.1.1198`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
@@ -80,7 +79,8 @@ the pin names. To publish one:
 
 1. On Windows, run `python tools/tool.py swcs package`. It writes the new build number in
    `bin/std/modules/compiler/src/version.swg`. Commit and push that file.
-2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. An application evaluates code of its system
+2. On Linux, on that commit, run `python3 tools/tool.py swcs package-apps`. The programs hold the path of their sources,
+   so use a checkout outside the home directory. An application evaluates code of its system
    while it compiles, so Windows cannot build the ones of Linux.
 3. Publish the files of both `tools/compiler/swcs/.output/package` directories, except `swcs-base.json`, under the tag that
    this file names.
@@ -136,8 +136,7 @@ python3 tools/tool.py apps run swagscope
 python3 tools/tool.py std test gui --test-file appearancebutton.swg
 ```
 
-The session sets `SWAG_PATH`, `SWC_BUILD_DIR`, `TMPDIR` and the compiler search path. It sets `SWCS_BASE` to the
-C++ compiler of the build directory while no release is pinned: run `python3 tools/tool.py swcs` once, then again
+The session sets `SWAG_PATH`, `SWC_BUILD_DIR`, `TMPDIR` and the compiler search path. Run `python3 tools/tool.py swcs` once, then again
 after each `sync` that changes the compiler.
  WSLg displays Linux application windows on the Windows desktop.
 

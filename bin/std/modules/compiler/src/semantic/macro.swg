@@ -352,6 +352,12 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         slots.add(slot)
     }
 
+    if slots.contains(params.count)
+    {
+        // The code would only miss what was meant.
+        return Operand.error()
+    }
+
     let sharesNames = body.expansions[body.expansion].isMixin and code.site.expansion == body.expansions[body.expansion].caller
     let mark        = openScope(body)
     let views       = body.views.count
@@ -675,7 +681,9 @@ private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: b
         }
 
         let isShared = held.kind == .Place and not body.isAggregate(held.type) and not isMixin
-        let isTaken  = body.taken.contains(param.name) and not isMixin and lifetimeOf(body.program, held.type) == .Zero
+        let isTaken  = body.taken.contains(param.name) and
+                       not isMixin and
+                       lifetimeOf(body.program, held.type) == .Zero
         if (held.kind == .Value or isShared) and body.addressed.contains(param.name) or isTaken
         {
             held = body.addStorage(value.type)
@@ -1229,6 +1237,21 @@ func rejectOuter(body: *Body, index: u32, node: NodeId)->Operand
     let info    = deref body.program.function(body.function)
     let token   = local.token
     let unit    = local.source
+    if id == .SemaErrLocalFunctionOuterScopeVariable and not info.canCapture and not local.isCapture
+    {
+        // The next ones would be the same mistake.
+        if body.hasOuter
+        {
+            return Operand.error()
+        }
+
+        body.hasOuter = body.program.quiet == 0
+    }
+
+    // The code that a macro was given can be in a function that the macro declares.
+    let around = body.program.expansion
+    body.program.expansion = around != 0 ? around : expansionAround(body.program, info)
+    defer body.program.expansion = around
     body.report((info.canCapture or local.isCapture) and not isMacro ? .SemaErrClosureCaptureMissing : id, node, {"sym", name})
     if not isMacro and token != NoToken
     {

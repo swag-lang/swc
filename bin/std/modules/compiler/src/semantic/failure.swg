@@ -155,19 +155,21 @@ private func leaveFailed(body: *Body, state: IrValue)
 {
     let builder = ref body.builder
     let first   = body.errors.count != 0 ? body.errors.back().defers : 0_u64
-    var cleaner: NodeId
+    var isCleaning: bool
     for i in first until body.defers.count where body.defers[i].kind == .Statement and body.defers[i].modifiers == NodeModifier.Fail
     {
-        cleaner = body.defers[i].body
+        isCleaning = true
     }
 
     // The error holds a copy of its texts: those that the cleanup makes serve nothing after it.
-    let isMaking = cleaner != 0 and not body.program.units[body.unit].isOwn and makesMessages(body.program)
-    let mark     = isMaking ? markMessages(body, cleaner) : MessageMark{}
+    //
+    // The cleanup can be in another source than the call that failed, whose position these calls take.
+    let isMaking = isCleaning and not body.program.units[body.unit].isOwn and makesMessages(body.program)
+    let mark     = isMaking ? markMessages(body, 0) : MessageMark{}
     runDefers(body, first, false, true)
     if isMaking and not builder.isDead
     {
-        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), cleaner)
+        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), 0)
     }
 
     if body.errors.count != 0

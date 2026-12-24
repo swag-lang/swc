@@ -4601,7 +4601,7 @@ changes.<span class="SFct">read</span>(output, <span class="SKwd">try</span> <sp
 <section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Compiler_Driver_RecordWriter" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Driver.RecordWriter</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/compiler/src/driver/recordwriter.swg#L32">src</a></div>
 <p>Writes what a command reports, one plain ASCII record per line.</p>
-<p>It writes the records of <span class="code-inline">swc-cpp</span>, byte for byte. A record that starts in the first column can be followed by indented lines, which belong to it:</p>
+<p>It writes the records of <span class="code-inline">swc</span>. A record that starts in the first column can be followed by indented lines, which belong to it:</p>
 <div class="code-block"><span class="SCde">&lt;path&gt;:&lt;line&gt;:&lt;column&gt;-&lt;end&gt;: error[&lt;id&gt;]: &lt;message&gt;
     &lt;source line of the range&gt;
     &lt;line&gt;:&lt;column&gt;-&lt;end&gt;: &lt;other place&gt;
@@ -10377,7 +10377,7 @@ entry = moved[entry]</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_Driver_parseArguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.parseArguments</span> <a class="api-item-permalink" href="#Compiler_Driver_parseArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/compiler/src/driver/options.swg#L319">src</a></div>
 <p>Reads the arguments of a command line, without the name of the program.</p>
-<p>The first one is the command, and the options are those of <span class="code-inline">swc-cpp</span> where both have them. Without a command, the arguments are the options of <span class="code-inline">run</span>, then the path of a script and the arguments of this script. An argument <span class="code-inline">@path</span> stands for those that a file holds, separated by blanks.</p>
+<p>The first one is the command, and the options are those that <span class="code-inline">swc help</span> lists. Without a command, the arguments are the options of <span class="code-inline">run</span>, then the path of a script and the arguments of this script. An argument <span class="code-inline">@path</span> stands for those that a file holds, separated by blanks.</p>
 <p>It returns false when it has reported an error, or shown the help that the arguments ask for: there is then nothing to run.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseArguments</span>(arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, options: *<span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -10389,7 +10389,7 @@ entry = moved[entry]</span></div>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_Driver_run" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.run</span> <a class="api-item-permalink" href="#Compiler_Driver_run" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/compiler/src/driver/driver.swg#L29">src</a></div>
 <p>Runs a command on the sources that the options select, and returns an <a href="#namespace_Compiler_Driver_ExitCode">Compiler.Driver.ExitCode</a>.</p>
-<p>It writes the records of <span class="code-inline">swc-cpp</span> with <span class="code-inline">writer</span> and prints nothing itself. The records are the same whatever the number of threads, the durations aside.</p>
+<p>It writes the records of <span class="code-inline">swc</span> with <span class="code-inline">writer</span> and prints nothing itself. The records are the same whatever the number of threads, the durations aside.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> writer = <span class="SCst"><a href="#namespace_Compiler_Driver">Driver</a></span>.<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>{output: <span class="SKwd">func</span>||(text: <span class="STpe">string</span>) { <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">print</span>(text) }}
 <span class="SKwd">var</span> options: <span class="SCst"><a href="#namespace_Compiler_Driver">Driver</a></span>.<span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>
 options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="std.core.html#namespace_Core_Directory">Directory</a></span>.<span class="SFct">currentPath</span>()

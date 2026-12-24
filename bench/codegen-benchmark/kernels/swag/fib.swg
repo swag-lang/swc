@@ -10,5 +10,6 @@ func fib(n: s64)->s64
 
 #main
 {
-    Swag.print(fib(42), "\n")
+    // The argument is only known when the program runs, so no compiler can compute the result: it is 42.
+    Swag.print(fib(41 + cast(s64, Swag.args().count)), "\n")
 }

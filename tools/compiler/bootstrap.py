@@ -26,6 +26,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
 
@@ -196,8 +197,22 @@ def build_generations(base, is_cpp, output, origin='-dev'):
     return release
 
 
+def check_started_by_name(compiler):
+    """Start `compiler` as a shell does when `PATH` found it, with its bare name as argument zero.
+
+    It runs away from the checkout and without SWAG_PATH, so only its own file leads to the standard library.
+    """
+    environment = {key: value for key, value in os.environ.items() if key.upper() != 'SWAG_PATH'}
+    with tempfile.TemporaryDirectory(prefix='swc-by-name-') as directory:
+        result = subprocess.run([compiler.name, 'info'], executable=str(compiler), cwd=directory, env=environment,
+                                capture_output=True, text=True, check=False)
+    if result.returncode or 'Standard library: (not found)' in result.stdout:
+        raise ValueError('swc started by its name does not find the standard library')
+
+
 def check(compiler):
     """Run the tests of the compiler module with `compiler`."""
+    check_started_by_name(compiler)
     command = [str(compiler), 'test', '--workspace', str(ROOT / 'bin/std'), '--workspace-module', 'compiler',
                '-bc', 'release', '--num-cores', '0']
     if subprocess.run(command, cwd=ROOT, check=False).returncode:

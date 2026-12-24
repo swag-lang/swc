@@ -138,4 +138,22 @@ func ctxDynamicReadContext()->*Swag.Context => Swag.getContext()
         g_ElectricAllocator.releaseAll()
         return true
     }
+
+    // The consumer uses its own runtime code to inspect and free this DLL-owned block.
+    func ctxDynamicCreateElectricBlock(address: *u64)->*Swag.Allocator
+    {
+        g_ElectricAllocator.setup()
+        g_ElectricAllocator.configure(true, false, false, false, false)
+        var request = Swag.AllocatorRequest{size: 4096}
+        g_ElectricAllocator.allocate(ref request)
+        Swag.assert(request.address != null)
+        deref address = cast(u64, request.address)
+        return ref g_ElectricAllocator
+    }
+
+    func ctxDynamicReleaseElectricAllocator()
+    {
+        Swag.assert(g_ElectricAllocator.stats().countAlloc == 0)
+        g_ElectricAllocator.releaseAll()
+    }
 }

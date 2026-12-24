@@ -13,7 +13,6 @@ impl MemoryChecker
 {
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
-        where .program keeps function
     {
         discard findings
         .program = function.program

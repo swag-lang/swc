@@ -160,8 +160,9 @@ struct LoweredProgram
     public ends:       Array!{LinkedEnd}
     public moduleKeys: Array!{u64}     // Number that stands for each module of [[Compiler.LoweringOptions.modules]] in every program, or zero
 
-    public printed:  String             // What the code that ran at compile time printed
-    public included: Array!{String}     // Paths of the files that `#include` read
+    public printed:     String             // What the code that ran at compile time printed
+    public printedRuns: String             // The part of it that the `#run` functions of the program printed
+    public included:    Array!{String}     // Paths of the files that `#include` read
 
     // What ran at compile time asked the system for what can change between two builds, such as a file or the environment.
     // Neither the memory, the threads nor the clock count.
@@ -739,11 +740,12 @@ internal impl Lowering
         }
 
         Semantic.settleEnds(ref .program, ref result, .isSplit())
-        result.included   = #move .program.included
-        result.asksSystem = .program.asksSystem
-        result.linked     = #move .program.linked
-        result.printed    = #move .program.printed
-        result.module     = #move .program.module
+        result.included    = #move .program.included
+        result.asksSystem  = .program.asksSystem
+        result.linked      = #move .program.linked
+        result.printed     = #move .program.printed
+        result.printedRuns = #move .program.printedRuns
+        result.module      = #move .program.module
         return result
     }
 

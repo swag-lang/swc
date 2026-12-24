@@ -48,6 +48,7 @@ struct SourceProgram
         printed:     Printed
         warnings:    WarningNames          // What the options say about them
         hasPrinted:  bool                  // What ran at compile time printed something
+        hasRun:      bool                  // The text of the `#run` functions was written
         early:       maybe *EarlyStart     // Set when the program runs before all of it is compiled
         watch:       Time.Stopwatch        // Time of the two parts of the command
         isReady:     bool                  // The second part has something to do
@@ -908,6 +909,8 @@ impl SourceProgram
             return
         }
 
+        // The program starts with its `#run` functions.
+        .hasRun = true
         let isTest = .options.command == .Test
         if isTest and choosesTests(ref .options.arguments) and not .chooseEntries()
         {
@@ -1543,6 +1546,13 @@ impl SourceProgram
             var lowering = choices.lowering
             lowering.isFile = true
             again = lowerSources(.sources.toSlice(), lowering)
+            if not .hasRun
+            {
+                // The rest of what it printed was written when the sources were checked.
+                .writer.write(again.printedRuns)
+                .hasRun = true
+            }
+
             if again.errorCount != 0 and not .keepExpected(ref again)
             {
                 return false

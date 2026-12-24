@@ -89,7 +89,6 @@ private func isWritten(kind: FunctionKind)->bool
 
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
-    where ends program.names
 {
     var list: Array!{u32}
     for ref info, i in program.functions where info.bodyState == .Done and

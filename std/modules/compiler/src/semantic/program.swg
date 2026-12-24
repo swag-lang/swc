@@ -173,6 +173,7 @@ struct Program
     spare:           SpareNames                          // Names declared for nothing, whose report a wrong view takes back
     module:          IrModule                            // Result
     printed:         String                              // What `#print` and the code that ran at compile time printed, until someone takes it
+    printedRuns:     String                              // The part of it that the `#run` functions of the program printed
     included:        Array!{String}                      // Paths of the files that `#include` read
     linked:          Array!{String}                      // Names that `#foreignlib` gives
     asksSystem:      bool                                // What ran at compile time asked the system for what can change, such as a file
@@ -343,6 +344,7 @@ impl Program
         .included.clear()
         .asksSystem = false
         .printed.clear()
+        .printedRuns.clear()
         .lookup.clear()
         .nameHeads.clear()
         .sameHeads.clear()

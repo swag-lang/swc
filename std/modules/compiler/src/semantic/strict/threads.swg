@@ -64,7 +64,6 @@ impl ThreadChecker
 {
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
-        where .program keeps function
     {
         // The compiler writes the others, and what they do counts where the source asks for it.
         let kind = function.info.kind

@@ -812,14 +812,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   programs on Windows.
 - Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
 
-### std.compiler.101 — Remove what a stopped build leaves beside the kept imports
-
-- Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the
-  write left this file of 824 MB. `HeldImports.limit` only counts and removes the `.held` files, so it stays until
-  `swc clean --cache`.
-- Next: remove in `limit` the temporary files whose process is gone.
-- Done when: a test leaves such a file, and the next build that writes a memory removes it.
-
 ### std.compiler.102 — Accept the sort of values that hold an array of owners
 
 - Evidence: `Array!{Item}.sort(...)` where `Item` has a field `[3] String` is refused with `sanity_err_borrow_escape` in
@@ -863,18 +855,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)).
 - Next: stop the name at the end of its line.
 - Done when: a test of `tests/parser` holds the two lines.
-
-### std.compiler.107 — Show what `#run` prints when `run` or `test` makes a file
-
-- Evidence: with a source that holds `#run { Swag.print("in run\n") }` and an empty `#main`, `swc run -e jit` and
-  `swc build` print `in run`; `swc run -e native`, and `swc test`, which makes a file by default, print nothing. The
-  function runs: what it writes to a variable is in the file.
-- Evidence: `make` in `driver/sourceprogram.swg` lowers the sources a second time for the file, and leaves out the text
-  that this second pass printed. The first pass gives the `#run` functions to the start of the program instead of
-  running them.
-- Next: write the text of the second pass. An expression such as `const X = #run f()` runs in both passes, and what it
-  prints must still appear once.
-- Done when: the two commands show the text of each `#run` once, and a test covers it.
 
 ### std.compiler.108 — Read long enumerations and long lines in linear time
 

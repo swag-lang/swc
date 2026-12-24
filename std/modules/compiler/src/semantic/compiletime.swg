@@ -904,7 +904,13 @@ private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bo
         return false
     }
 
-    body.program.printed.append(memory.printed.toString())
+    let program = body.program
+    program.printed.append(memory.printed.toString())
+    if not program.runs.isEmpty() and not program.units[program.functions[program.runs.back()].unit].isLazy
+    {
+        program.printedRuns.append(memory.printed.toString())
+    }
+
     memory.printed.clear()
     return true
 }

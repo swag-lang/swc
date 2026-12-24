@@ -92,6 +92,9 @@ hooks have run, but not those of the module that holds the '#run'.
 The same is true for the other expressions evaluated at compile time, such as a constant, an
 '#assert', a default value or the size of an array. Such a hook runs again for each of them that
 needs what it changes, and only for these.
+Every '#run' and '#init' of these hooks comes before every '#premain'. The '#run' of an imported
+module therefore finds there what a variable holds before the '#premain' of another module
+changes it, and such a constant can differ from what the program computes.
 
 A library that a program loads itself shares the [[Swag.Context]] of that program, in every
 thread. It keeps its own global variables and its own worker threads:

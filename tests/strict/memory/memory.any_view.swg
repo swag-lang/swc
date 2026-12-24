@@ -32,11 +32,25 @@ func ofAVariable()
     var value: any = 1
     scope
     {
+        var number = 3
+        value  = number
+        number += 1
+    }
+
+    discard assume cast(s32, value)     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// Right: a constant never ends.
+func ofAConstant()
+{
+    var value: any = 1
+    scope
+    {
         let number = 3
         value = number
     }
 
-    discard assume cast(s32, value)     // swc-expected-error {{strict_err_ended_view}}
+    discard assume cast(s32, value)
 }
 
 func endedThroughIt()

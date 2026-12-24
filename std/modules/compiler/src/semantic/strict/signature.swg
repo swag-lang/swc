@@ -147,6 +147,8 @@ impl StrictSignatures
 
         .structs.read(program, ref .owners)
         .readTargets(program)
+        var types: MemoryTypes
+        types.start(program, ref .structs)
 
         let runtime = runtimeScope(program)
         var needsCircles: bool
@@ -166,9 +168,12 @@ impl StrictSignatures
             {
                 item.clauses = program.clauses[info.firstClause until info.firstClause + info.clauseCount]
             }
-            item.isInferred = program.units[info.unit].isStrict and isOnlyInSource(program, info) and not saysMemory(item.clauses)
 
-            readResult(me, program, info, item)
+            item.isInferred = program.units[info.unit].isStrict and
+                              isOnlyInSource(program, info) and
+                              not saysMemory(item.clauses)
+
+            readResult(ref types, program, info, item)
             let isMethod = info.container != 0 and
                            info.symbol != 0 and
                            info.isMethod and
@@ -359,7 +364,8 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
     return result
 }
 
-private func readResult(signatures: *const StrictSignatures, program: *const Program, info: *const FunctionInfo, item: *StrictSignature)
+// Finds the parameters that the result can show. A list of views shows what its elements do, though it owns them.
+private func readResult(types: *MemoryTypes, program: *const Program, info: *const FunctionInfo, item: *StrictSignature)
 {
     for ref clause in item.clauses where clause.kind == .Result
     {
@@ -372,7 +378,9 @@ private func readResult(signatures: *const StrictSignatures, program: *const Pro
         return
     }
 
-    if info.returnType == Native.Invalid or not signatures.isView(program, info.returnType)
+    if info.returnType == Native.Invalid or
+       info.returnType == Native.Void or
+       not types.hasView(info.returnType)
     {
         return
     }
@@ -387,7 +395,7 @@ private func readResult(signatures: *const StrictSignatures, program: *const Pro
             return
         }
 
-        views |= signatures.isView(program, param.type) ? 1_u64 << Math.min(i, 63) : 0_u64
+        views |= param.type != Native.Invalid and types.hasView(param.type) ? 1_u64 << Math.min(i, 63) : 0_u64
     }
 
     item.result      = views

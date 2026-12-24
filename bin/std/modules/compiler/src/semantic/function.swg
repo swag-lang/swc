@@ -394,6 +394,7 @@ func lowerFunction(program: *Program, index: u32)
         contractFloats(ref body.builder.target)
     }
 
+    body.builder.target.fit()
     deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
@@ -415,7 +416,7 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    deref ref program.marks[target] = #move deref marks
+    deref ref program.marks[target] = KeptMarks.from(marks)
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.

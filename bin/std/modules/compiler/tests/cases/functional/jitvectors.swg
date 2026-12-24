@@ -154,7 +154,7 @@ func checkCases(isOptimized: bool)
     for ref entry in cases
     {
         discard b.begin("vector", .Void, [IrType.I64, IrType.I64, IrType.I64])
-        b.current().emit(b.block, IrInst{.Vector, entry.type, NoValue, 0, 1, 0, 2, entry.detail})
+        b.current().emit(b.block, IrInst{.Vector, entry.type, NoValue, 0, 1, 0, imm: 2, detail: entry.detail})
         b.retVoid()
     }
 
@@ -166,14 +166,14 @@ func checkCases(isOptimized: bool)
         for ref place, i in places
         {
             deref place = b.emit(.SlotAddress, .I64, .I64, b.slot(32, 16))
-            b.current().emit(b.block, IrInst{.MemCopy, .I64, NoValue, deref place, cast(u32, i), 0, size})
+            b.current().emit(b.block, IrInst{.MemCopy, .I64, NoValue, deref place, cast(u32, i), 0, imm: size})
         }
 
         // The result does not depend on what the operation leaves out, and no copy can be read in its place.
         let twice = vectorDetail(.Add, size == 32)
-        b.current().emit(b.block, IrInst{.Vector, .I8, NoValue, places[1], places[1], 0, places[0], twice})
-        b.current().emit(b.block, IrInst{.Vector, entry.type, NoValue, places[0], places[1], 0, places[2], entry.detail})
-        b.current().emit(b.block, IrInst{.MemCopy, .I64, NoValue, 0, places[0], 0, size})
+        b.current().emit(b.block, IrInst{.Vector, .I8, NoValue, places[1], places[1], 0, imm: places[0], detail: twice})
+        b.current().emit(b.block, IrInst{.Vector, entry.type, NoValue, places[0], places[1], 0, imm: places[2], detail: entry.detail})
+        b.current().emit(b.block, IrInst{.MemCopy, .I64, NoValue, 0, places[0], 0, imm: size})
         b.retVoid()
     }
 

@@ -567,6 +567,26 @@ func append!{T}(array: *Array!{T})->*T
     return unwrap array.buffer + array.count - 1
 }
 
+// Gives back the storage that `array` does not use, when it is worth a copy.
+//
+// The caller must not have the address of one of its elements.
+func fit!{T}(array: *Array!{T})
+{
+    if array.capacity - array.count <= array.count / 8
+    {
+        return
+    }
+
+    var small: Array!{T}
+    if array.count
+    {
+        small.reserve(array.count)
+        small.add(array.toSlice())
+    }
+
+    deref array = #move small
+}
+
 // Gives `array` `count` elements equal to `value`.
 #[Swag.Inline]
 func reset!{T}(array: *Array!{T}, count: u64, value: T)

@@ -788,7 +788,8 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     let absent = cast(u32, module.functions.count)
     module.functions.add(#copy module.functions[0])
     disable(ref module.functions[absent])
-    module.data = program.module.data
+    module.data.reserve(image.size)
+    module.data.add(program.module.data.toSlice())
     module.data.resize(image.size)
     for ref item in program.module.relocations where program.relocationAt(item.offset) != null
     {

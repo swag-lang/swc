@@ -150,6 +150,8 @@ it, so discuss the contract before the code.
 - The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
   `#test`, `#main` and `#run` belong to their own program and are left out.
 - `ImportedSources` parses the sources of a module once for all the programs of a command.
+- A build frees the tokens and the trees of its program once its code is written, before it makes the file. Those of the
+  imports go too, when the command builds one module only.
 - `module.swg` is a program of its own, compiled and run before its module like any other `#run`. The driver
   writes the preset of the configuration in the data of that program, and reads there what the setup left.
   Nothing reads the meaning of a setup from its text, except the commands that only read sources.
@@ -195,7 +197,8 @@ it, so discuss the contract before the code.
   of captures, zero where nothing is captured. It is passed by address, and is null when its first word is.
 - A call out of the module always states how many float registers it uses, as a variadic C function needs.
   Each list of argument types of such a function is a host function of its own.
-- An instruction holds the source offset it comes from.
+- An instruction holds the source offset it comes from. It has 32 bytes: the instructions are the largest part of what
+  a large program holds in memory. A function that is written, or optimized, gives back what its lists do not use.
 
 ### Native
 
@@ -341,6 +344,10 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- The default value of a struct is in the module data, unless it is all zeros. Each struct that holds a large one would
+  hold its zeros again, so from 4096 bytes only the values of the fields are there. The code clears the memory, sets the
+  fields that are not zero, and fills a large array with a loop. The whole value is only written for the code that
+  needs it as data, such as a global variable.
 - A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
   must end inside that array, and the program stops when it does not. An array of one element that ends its struct is
   the exception: C and Windows write it for an array whose length is known elsewhere, so nothing bounds it.
@@ -351,7 +358,8 @@ it, so discuss the contract before the code.
   depends on the optimization level. A function that runs at compile time is judged before it runs.
 - `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
   for from an instruction on, and the operands of an operation that a check of the program tests first. The
-  optimizer never sees it.
+  optimizer never sees it. `KeptMarks` keeps them once the function is written, in one block, as nearly every function
+  lacks most of these lists.
 - A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
   message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.

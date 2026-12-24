@@ -609,7 +609,7 @@ private impl Body
         {
             if .sum != NoValue
             {
-                .copyInst(function, IrInst{.Const, function.returnType, .sum, NoValue, NoValue, 0, 0})
+                .copyInst(function, IrInst{.Const, function.returnType, .sum, NoValue, NoValue, 0})
             }
 
             .insts.add(Inst{op: .Jump, dst: NoValue, a: 1})
@@ -648,8 +648,8 @@ private impl Body
     mtd copySumReturn(function: *const IrFunction, inst: *const IrInst)
     {
         let total = .addTemporary(inst.type)
-        .copyInst(function, IrInst{.Add, inst.type, total, .sum, inst.a, inst.position, 0})
-        .copyInst(function, IrInst{.Return, inst.type, NoValue, total, NoValue, inst.position, 0})
+        .copyInst(function, IrInst{.Add, inst.type, total, .sum, inst.a, inst.position})
+        .copyInst(function, IrInst{.Return, inst.type, NoValue, total, NoValue, inst.position})
     }
 
     // Starts the function again with the arguments of the call that ends `block`.
@@ -660,7 +660,7 @@ private impl Body
         {
             let add   = ref function.code[block.first + block.count - 2]
             let other = add.a == call.dst ? add.b : add.a
-            .copyInst(function, IrInst{.Add, add.type, .sum, .sum, other, add.position, 0})
+            .copyInst(function, IrInst{.Add, add.type, .sum, .sum, other, add.position})
         }
 
         // An argument can be a parameter that another one replaces: read them all first.
@@ -668,12 +668,12 @@ private impl Body
         for i in function.paramCount
         {
             let type = function.values[i]
-            .copyInst(function, IrInst{.Copy, type, .addTemporary(type), function.arguments[call.b + i], NoValue, call.position, 0})
+            .copyInst(function, IrInst{.Copy, type, .addTemporary(type), function.arguments[call.b + i], NoValue, call.position})
         }
 
         for i in function.paramCount
         {
-            .copyInst(function, IrInst{.Copy, function.values[i], i, first + i, NoValue, call.position, 0})
+            .copyInst(function, IrInst{.Copy, function.values[i], i, first + i, NoValue, call.position})
         }
 
         .insts.add(Inst{op: .Jump, dst: NoValue, a: 1})

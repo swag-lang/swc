@@ -172,18 +172,19 @@ impl JitProgram
             }
         }
 
-        let image = try JitImage.make(module, options, abi)
+        let image = try JitImage.make(module, options, abi, holdsData: false)
         var addresses: Array!{maybe *const void}
         for ref host in module.hosts
         {
             addresses.add(host.address)
         }
 
-        return try load(image, addresses.toSlice())
+        return try load(image, addresses.toSlice(), module.data.toSlice())
     }
 
-    // Puts an image in memory, with the address of each of its host functions.
-    internal func load(image: *const JitImage, hosts: [..] const maybe *const void)->JitProgram fail
+    // Puts an image in memory, with the address of each of its host functions. `bytes` holds the data when the image
+    // does not.
+    internal func load(image: *const JitImage, hosts: [..] const maybe *const void, bytes: [..] const u8 = [])->JitProgram fail
     {
         let layout = image.layout
         var result: #returntype
@@ -202,6 +203,19 @@ impl JitProgram
         {
             Memory.copy(data + block.at, image.data.storage() + first, block.size)
             first += block.size
+        }
+
+        // The memory of a program is zero at the start, and a page that nothing writes stays out of it.
+        var at = 0_u64
+        while at < bytes.count
+        {
+            let end = Math.min(at + DataPage, bytes.count)
+            if not isZero(bytes[at until end])
+            {
+                Memory.copy(data + at, bytes.buffer + at, end - at)
+            }
+
+            at = end
         }
 
         for link in image.links

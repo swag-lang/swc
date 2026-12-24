@@ -161,7 +161,7 @@ struct Program
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
     otherChecks:     SafetyChecks                       // The same for the imported modules
-    marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
+    marks:           Array!{KeptMarks}                  // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     spare:           SpareNames                         // Names declared for nothing, whose report a wrong view takes back
     module:          IrModule                           // Result
@@ -1122,10 +1122,9 @@ impl Program
     // Copies bytes of the module data with the addresses they hold.
     mtd copyData(target, source, size: u64)
     {
-        for i in size
+        if size
         {
-            let byte = .module.data[source + i]
-            .module.data[target + i] = byte
+            Memory.copy(ref .module.data[target], ref .module.data[source], size)
         }
 
         var place = .nextAddress(source, source + size)

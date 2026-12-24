@@ -263,6 +263,7 @@ internal impl Optimizer
 
         .deadCode.run(module, function)
         .deadCode.compact(function)
+        function.fit()
     }
 
     // Copies the functions that are called through a variable, once their address is known.

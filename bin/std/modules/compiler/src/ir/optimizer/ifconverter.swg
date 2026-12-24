@@ -564,8 +564,8 @@ private impl IfConverter
         let left  = isFirst ? first.dst : .opposite(function, first.dst, first.position)
         let right = last.a == far ? last.dst : .opposite(function, last.dst, first.position)
         let both  = function.addValue(.I8)
-        .code.add(IrInst{.And, .I8, both, left, right, first.position, 0})
-        .code.add(IrInst{.Branch, first.type, both, far, other, first.position, 0})
+        .code.add(IrInst{.And, .I8, both, left, right, first.position})
+        .code.add(IrInst{.Branch, first.type, both, far, other, first.position})
     }
 
     // Tells whether `block` is the inner test, which has `other` as one of its ways.
@@ -579,8 +579,8 @@ private impl IfConverter
     {
         let zero   = function.addValue(.I8)
         let result = function.addValue(.I8)
-        .code.add(IrInst{.Const, .I8, zero, NoValue, NoValue, position, 0})
-        .code.add(IrInst{.Eq, .I8, result, condition, zero, position, 0})
+        .code.add(IrInst{.Const, .I8, zero, NoValue, NoValue, position})
+        .code.add(IrInst{.Eq, .I8, result, condition, zero, position})
         return result
     }
 

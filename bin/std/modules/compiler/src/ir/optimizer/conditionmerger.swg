@@ -808,7 +808,7 @@ private impl ConditionMerger
         func put(self: *ConditionMerger, function: *IrFunction, op: IrOp, type, result: IrType, a, b: u32, imm: u64, position: u32)->u32
         {
             let value = function.addValue(result)
-            self.code.add(IrInst{op, type, value, a, b, position, imm})
+            self.code.add(IrInst{op, type, value, a, b, position, imm: imm})
             return value
         }
 
@@ -821,7 +821,7 @@ private impl ConditionMerger
         let type = set.type
         if test.form == .Constant
         {
-            .code.add(IrInst{.Const, .I8, dst, NoValue, NoValue, position, test.isInverted ? 0_u64 : 1})
+            .code.add(IrInst{.Const, .I8, dst, NoValue, NoValue, position, imm: test.isInverted ? 0_u64 : 1})
             return
         }
 
@@ -836,7 +836,7 @@ private impl ConditionMerger
         if first == last and test.form != .Bits
         {
             let point = putConstant(me, function, type, first, position)
-            .code.add(IrInst{test.isInverted ? .Ne : .Eq, type, dst, value, point, position, 0})
+            .code.add(IrInst{test.isInverted ? .Ne : .Eq, type, dst, value, point, position})
             return
         }
 
@@ -844,7 +844,7 @@ private impl ConditionMerger
         {
             // Everything from `first` on.
             let limit = putConstant(me, function, type, first - 1, position)
-            .code.add(IrInst{test.isInverted ? .LeU : .LtU, type, dst, test.isInverted ? value : limit, test.isInverted ? limit : value, position, 0})
+            .code.add(IrInst{test.isInverted ? .LeU : .LtU, type, dst, test.isInverted ? value : limit, test.isInverted ? limit : value, position})
             return
         }
 
@@ -857,7 +857,7 @@ private impl ConditionMerger
         let limit = putConstant(me, function, type, last, position)
         if test.form != .Bits
         {
-            .code.add(IrInst{test.isInverted ? .LtU : .LeU, type, dst, test.isInverted ? limit : value, test.isInverted ? value : limit, position, 0})
+            .code.add(IrInst{test.isInverted ? .LtU : .LeU, type, dst, test.isInverted ? limit : value, test.isInverted ? value : limit, position})
             return
         }
 
@@ -878,10 +878,10 @@ private impl ConditionMerger
         let shift  = put(me, function, .ShrU, word, word, bits, count, 0, position)
         let low    = put(me, function, .Truncate, .I8, .I8, shift, NoValue, 0, position)
         let target = test.isInverted ? function.addValue(.I8) : dst
-        .code.add(IrInst{.And, .I8, target, low, isIn, position, 0})
+        .code.add(IrInst{.And, .I8, target, low, isIn, position})
         if test.isInverted
         {
-            .code.add(IrInst{.Eq, .I8, dst, target, putConstant(me, function, .I8, 0, position), position, 0})
+            .code.add(IrInst{.Eq, .I8, dst, target, putConstant(me, function, .I8, 0, position), position})
         }
     }
 }

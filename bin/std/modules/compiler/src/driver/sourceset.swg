@@ -60,6 +60,16 @@ impl SourceSet
         return count
     }
 
+    // Frees the tokens and the syntax, once nothing is to be read but the texts and the messages.
+    internal mtd releaseSyntax()
+    {
+        for ref unit in .units
+        {
+            unit.tokens = {}
+            unit.tree   = {}
+        }
+    }
+
     private mtd loadOne(index: u64, path: string, options: LexOptions, isLexed: bool)
     {
         var file = catch SourceFile.fromFile(path)
@@ -82,6 +92,10 @@ internal func parseUnit(unit: *SyntaxUnit, file: *const SourceFile, options: Lex
     {
         unit.parseLexed(file)
     }
+
+    // The sources stay until the code is written.
+    unit.tree.fit()
+    fit(ref unit.tokens.items)
 }
 
 // Calls `body` once for each index below `count`, from at most `workers` threads.

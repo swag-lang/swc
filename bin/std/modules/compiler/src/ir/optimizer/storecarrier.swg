@@ -398,7 +398,7 @@ private impl StoreCarrier
     {
         let first    = cast(u32, .code.count)
         let position = function.code[carrier.load].position
-        var address  = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, carrier.offset})
+        var address  = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: carrier.offset})
         for i in carrier.firstTerm until carrier.endTerm
         {
             let term        = .terms[i]
@@ -412,13 +412,13 @@ private impl StoreCarrier
                 value = .emit(function, function.code[definitions.at[value]])
             }
 
-            let factor = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, term.factor})
-            let part   = .emit(function, IrInst{.Mul, .I64, NoValue, value, factor, position, 0})
-            address = .emit(function, IrInst{.Add, .I64, NoValue, address, part, position, 0})
+            let factor = .emit(function, IrInst{.Const, .I64, NoValue, NoValue, NoValue, position, imm: term.factor})
+            let part   = .emit(function, IrInst{.Mul, .I64, NoValue, value, factor, position})
+            address = .emit(function, IrInst{.Add, .I64, NoValue, address, part, position})
         }
 
-        .code.add(IrInst{.Load, function.code[carrier.load].type, carrier.value, address, NoValue, position, 0})
-        .code.add(IrInst{.Jump, .Void, NoValue, header, NoValue, position, 0})
+        .code.add(IrInst{.Load, function.code[carrier.load].type, carrier.value, address, NoValue, position})
+        .code.add(IrInst{.Jump, .Void, NoValue, header, NoValue, position})
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
     }
 
@@ -438,14 +438,14 @@ private impl StoreCarrier
         if at == carrier.store
         {
             let value = inst.b
-            .code.add(IrInst{.Copy, inst.type, carrier.value, value, NoValue, inst.position, 0})
+            .code.add(IrInst{.Copy, inst.type, carrier.value, value, NoValue, inst.position})
             return
         }
 
         // The other loads that come before the store are the same one, already merged with it.
         if at == carrier.load
         {
-            deref inst = IrInst{.Copy, inst.type, inst.dst, carrier.value, NoValue, inst.position, 0}
+            deref inst = IrInst{.Copy, inst.type, inst.dst, carrier.value, NoValue, inst.position}
         }
     }
 

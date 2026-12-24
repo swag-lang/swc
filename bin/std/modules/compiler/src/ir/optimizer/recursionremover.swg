@@ -101,7 +101,7 @@ private impl RecursionRemover
                 if .merge != .Nop
                 {
                     let result = addValue(function, inst.type)
-                    .code.add(IrInst{.merge, inst.type, result, .total, inst.a, inst.position, 0})
+                    .code.add(IrInst{.merge, inst.type, result, .total, inst.a, inst.position})
                     inst.a = result
                 }
 
@@ -129,7 +129,7 @@ private impl RecursionRemover
         {
             let merge = function.code[end - 2]
             let other = merge.a == call.dst ? merge.b : merge.a
-            .code.add(IrInst{merge.op, merge.type, .total, .total, other, merge.position, 0})
+            .code.add(IrInst{merge.op, merge.type, .total, .total, other, merge.position})
         }
 
         // An argument can be a parameter that another one replaces: read them all first.
@@ -137,12 +137,12 @@ private impl RecursionRemover
         for i in function.paramCount
         {
             let type = function.values[i]
-            .code.add(IrInst{.Copy, type, addValue(function, type), function.arguments[call.b + i], NoValue, call.position, 0})
+            .code.add(IrInst{.Copy, type, addValue(function, type), function.arguments[call.b + i], NoValue, call.position})
         }
 
         for i in function.paramCount
         {
-            .code.add(IrInst{.Copy, function.values[i], i, first + i, NoValue, call.position, 0})
+            .code.add(IrInst{.Copy, function.values[i], i, first + i, NoValue, call.position})
         }
 
         .code.add(IrInst{op: .Jump, dst: NoValue, a: 1, b: NoValue, position: call.position})

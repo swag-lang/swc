@@ -58,8 +58,12 @@ impl SourceFile
 
     private mtd pad()
     {
+        .bytes.reserve(.byteCount + Padding)
         .bytes.resize(.byteCount + Padding)
         Memory.clear(.bytes.storage() + .byteCount, Padding)
+
+        // Reading a file takes more room than its text.
+        fit(ref .bytes)
     }
 
     #[Swag.Inline]

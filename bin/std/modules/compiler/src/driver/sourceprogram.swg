@@ -25,6 +25,7 @@ struct SourceProgram
     home:    String                             // Directory of the module, or nothing for sources without one
     loaded:  [..] const String = []             // Sources that the setup of the module adds with `#load`
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
+    isAlone: bool                               // No other program uses the sources of these modules
 
     cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
     passed: u32     // Number of tests that passed
@@ -1205,6 +1206,16 @@ impl SourceProgram
             workers: .options.workers,
             directory: .options.directory.toString(),
             native: native}
+
+        if .options.command == .Build
+        {
+            // The code is written, and making the file takes as much memory as the syntax.
+            .set.releaseSyntax()
+            for ref item in .imports where .isAlone
+            {
+                (unwrap item.shared).releaseSyntax()
+            }
+        }
 
         // The tests can have run already with another engine, which changes the program.
         var again: LoweredProgram

@@ -68,7 +68,9 @@ impl NativeRun
             return {}
         }
 
-        .code = #move program
+        // The program has its own data.
+        .code       = #move program
+        module.data = {}
         for i in cast(u32, module.functions.count)
         {
             .functions.add(cast(u64, .code.address(i)), i)

@@ -253,7 +253,7 @@ impl ViewChanges
 
     private mtd checkVisits(analyzer: *BorrowAnalyzer, mark: *const ChangeMark, place: BorrowPlace)
     {
-        let marks = ref (unwrap analyzer.marks).changes
+        let marks = (unwrap analyzer.marks).changes
         let table = ref analyzer.table
         for ref visit, i in marks.visits where visit.first <= mark.at and mark.at < visit.last
         {

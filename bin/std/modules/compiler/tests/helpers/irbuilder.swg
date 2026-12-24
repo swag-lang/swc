@@ -59,7 +59,7 @@ impl IrBuilder
 
     mtd raw(op: IrOp, type: IrType, dst, a, b: u32, imm: u64)
     {
-        .current().emit(.block, IrInst{op, type, dst, a, b, 0, imm})
+        .current().emit(.block, IrInst{op, type, dst, a, b, 0, imm: imm})
     }
 
     // Adds an instruction whose result is a new value of type `result`.

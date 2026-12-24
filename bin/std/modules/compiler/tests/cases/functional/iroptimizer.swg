@@ -431,6 +431,29 @@ using Core
 
 #test
 {
+    // Out of a loop, a function that makes calls is copied when it is really short only.
+    for makesCall in [false, true]
+    {
+        var module: IrModule
+        var caller = IrWriter.start(ref module, "caller", .I64, [.I64])
+        caller.ret(caller.call(.Call, .I64, 1, [caller.call(.Call, .I64, 1, [0])]))
+
+        var small  = IrWriter.start(ref module, "small", .I64, [.I64])
+        var result = makesCall ? small.call(.Call, .I64, 2, [0]) : 0
+        for i in 8
+        {
+            result = small.op(i & 1 ? .Mul : .Xor, .I64, result, 0)
+        }
+
+        small.ret(result)
+        discard addFib(ref module)
+        optimizeModule(ref module)
+        Swag.require(countOf(ref module, 0, .Call) == (makesCall ? 2 : 0))
+    }
+}
+
+#test
+{
     // A trap stays where it is, with its position, and mutual recursion ends.
     var module: IrModule
     var even = IrWriter.start(ref module, "even", .I64, [.I64])
@@ -700,7 +723,7 @@ private func addRecursion(module: *IrModule, odd, even: IrOp, type: IrType, both
     // append -> grow -> reserve -> append
     for name, f in ["grow", "append", "reserve"]
     {
-        var b = IrWriter.start(ref module, name, .I64, [.I64])
+        var b    = IrWriter.start(ref module, name, .I64, [.I64])
         let rare = b.addBlock()
         let end  = b.addBlock()
         b.branch(b.op(.LtU, .I64, 0, b.integer(.I64, f == 2 ? 50 : 100)), rare, end)

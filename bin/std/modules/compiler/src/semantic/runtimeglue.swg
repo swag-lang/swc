@@ -30,7 +30,9 @@ namespace Swag
     #[Swag.Inline]
     func __threadWord(offset: u64)->u64 => offset
 
-    // Where the system tells the place of the slot, reading it needs no call.
+    // Where the system tells the place of the slot, reading it needs no call. What asks for a context mostly calls its
+    // allocator, so one shared function costs little, and the code would take 40 bytes in each place.
+    #[Swag.NoInline]
     func __contextOf()->*Context
     {
         let offset = __contextOffset

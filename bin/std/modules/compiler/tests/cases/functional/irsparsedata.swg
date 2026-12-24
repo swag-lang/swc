@@ -2,6 +2,9 @@
 
 using Core
 
+#[Swag.CallingConvention(.C)]
+alias Copier = func(*void)
+
 const LargestSize = 1600_u64
 const PointedSize = 24_u64     // Size of the first constant, which addresses lead to
 
@@ -190,5 +193,57 @@ func copyOnce(places: [..] const u64)->IrModule
 
         splitConstants(ref module)
         Swag.require(module.variables[0].size == 1001 and countOf(ref module, 0, .MemCopy) == 1)
+    }
+}
+
+#test
+{
+    // The same words in each structure of an array become one run, which one function writes for all the constants.
+    const Count  = 12_u64
+    const Stride = 304_u64
+    const Size   = Count * Stride + 24
+    var module:  IrModule
+    var offsets: [2] u64
+    for ref offset, k in offsets
+    {
+        deref offset = addConstant(ref module, Size, 64)
+        for i in Count
+        {
+            Math.writeLittleEndian(module.data.storage() + deref offset + i * Stride + 16, 0x0202_0202_0000_0001_u64 + k)
+            Math.writeLittleEndian(module.data.storage() + deref offset + i * Stride + 40, 7_u64)
+        }
+
+        // One word of its own, over none of the runs.
+        Math.writeLittleEndian(module.data.storage() + deref offset + Size - 8, 0xABCD_u64 + k)
+    }
+
+    let source = module
+    for offset in offsets
+    {
+        var b = IrWriter.start(ref module, "f", .Void, [.I64])
+        b.emit({op: .MemCopy, dst: NoValue, a: 0, b: b.op(.GlobalAddress, .I64, imm: offset), imm: Size})
+        b.retVoid()
+    }
+
+    splitConstants(ref module)
+    Swag.require(module.functions.count == 3 and module.variables.count == 2)
+    for i in 2
+    {
+        Swag.require(countOf(ref module, i, .MemZero) == 1 and countOf(ref module, i, .Call) == 1)
+        Swag.require(countOf(ref module, i, .Store) == 0 and countOf(ref module, i, .MemCopy) == 0)
+        Swag.require(module.variables[i].size < 100)
+    }
+
+    discard placeData(ref module)
+    optimizeModule(ref module)
+    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    let program = expect JitProgram.compile(ref module)
+    for i in 2_u32
+    {
+        var into: Array!{u8}
+        into.resize(Size)
+        into.fill(0xFF)
+        cast(Copier, program.address(i))(into.storage())
+        Swag.require(into.toSlice() == source.data.toSlice()[offsets[i] until offsets[i] + Size])
     }
 }

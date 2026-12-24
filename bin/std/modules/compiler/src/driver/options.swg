@@ -142,6 +142,9 @@ impl Options
         return .hasLevel ? .level : .configuration == .DevMode ? .Fast : .Full
     }
 
+    // Returns whether the command leaves tests out.
+    internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty()
+
     // Returns whether an argument of the program can be a request for the sandbox of the library.
     internal mtd const asksSandbox()->bool
     {

@@ -174,7 +174,10 @@ impl Description
         }
 
         appendStep(ref text, ref steps, Format.toString("Would parse %", countText(chosen.count, "source")))
-        if options.command != .Syntax and options.stage != .Lex and options.stage != .Syntax
+        if options.command != .Syntax and
+           options.command != .Audit and
+           options.stage != .Lex and
+           options.stage != .Syntax
         {
             appendStep(ref text, ref steps, "Would run semantic analysis, including compile-time evaluation when required")
             if options.command == .Doc

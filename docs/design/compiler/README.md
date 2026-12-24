@@ -185,7 +185,7 @@ it, so discuss the contract before the code.
 ### Commands
 
 - Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
-  `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
+  `Information` for `info`, `SafetyAudit` for `audit`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
 - The level of the optimizer, the names and the directories that the command line gives win over the setup of a
@@ -193,6 +193,9 @@ it, so discuss the contract before the code.
   of the sources after the setup.
 - `--module-file` names the setup and chooses no source: `--file` and `--directory` do, from the directory of the setup.
 - `--work-dir` only gives `workDir` to the setup, as this compiler writes no intermediate file.
+- `build --show-checks` counts the tests that the written code makes while it runs, by kind, and those that are in a loop. It
+  reads the code after the optimizer, so a test that a function copied in its callers makes counts for each copy. A
+  library only holds what others can call: `--export-api-dir` keeps all of its functions.
 - `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR
@@ -337,6 +340,14 @@ it, so discuss the contract before the code.
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
   without calls in another order, where each instruction still comes after what it reads and after the accesses that
   can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
+- `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
+  position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
+  sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
+  What is added to the address of a variable is taken to stay in it.
+- `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields
+  of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
+  what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
+  turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -735,6 +746,7 @@ The commands:
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
+- `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 
 The semantic layer:
 

@@ -292,8 +292,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `i` with the count twice at each turn: once for the loop, once for the guard. After `if a.count != b.count { return 0 }`, a
   loop that reads `a[i]` and `b[i]` keeps two guards. A loop `for i in n` keeps its guard at each turn. A loop on an `Array`
   compares its buffer with null at each turn.
-- Evidence: nothing counts the guards that stay in a program. The time that the guard of borrowed values
-  (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this compiler.
+- Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
+  `core`: 17800 tests, 9300 of them in loops. 10300 look for an overflow, 2700 for an index, 1900 for null and 500 are checks
+  that `core` writes itself, such as the index of an `Array`. In `swc`, these last ones are 13400 of 58800.
+- Evidence: the time that the guard of borrowed values (`Swag.SafetyWhat.ValueBorrow`) takes was not measured on this
+  compiler.
+- Evidence: with only the guards of indices and integers, `release` takes 17% more time on the median of the codecs, the
+  video and `sema`, and up to 75% on `mpeg2`; the loop of `saxpy` takes 32 times its time, since it is no longer computed
+  with vectors ([measures](../docs/design/safety/measures.md#3-tests-that-stay-in-release)). Strict safety waits for this entry.
 - Next: remove the guard that repeats the test of its loop. Then move out of the loop a test that does not depend on the
   turn. Then keep, with an index, the collection that it was proven for, until a call that can shrink it, and let two equal
   counts share a proof.

@@ -41,7 +41,9 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 }
 
 // Does it for a module whose names are known, which are not up to date afterwards.
-internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null)
+//
+// `places` tells where the values of the data are once [[Compiler.placeData]] has emptied [[Compiler.IrModule.variables]].
+internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null, places: [..] const KeptPlace = [])
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -57,6 +59,7 @@ internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level
         plan.isDone.add(isDone)
     }
 
+    plan.places.add(places)
     plan.start(module, names, level, code)
     for ref function, i in module.functions where plan.isDone.count == 0 or not plan.isDone[i]
     {
@@ -86,8 +89,9 @@ internal struct OptimizationPlan
     signatures: Signatures
     parameters: ParameterUses
     queue:      FunctionQueue
-    isDone:     Array!{bool}        // Functions that stay as they are, or nothing
-    code:       maybe *KeptCode     // Code that some of them had the last time
+    isDone:     Array!{bool}          // Functions that stay as they are, or nothing
+    code:       maybe *KeptCode       // Code that some of them had the last time
+    places:     Array!{KeptPlace}     // Where the values of the data are, by offset
 }
 
 internal impl OptimizationPlan
@@ -111,6 +115,11 @@ internal impl OptimizationPlan
         .signatures.start(module)
         .parameters.start(module)
         .code = code
+        for ref it in module.variables
+        {
+            .places.add(KeptPlace{it.offset, it.size})
+        }
+
         if code
         {
             code.start(module, me, names.workers)
@@ -150,9 +159,11 @@ internal struct Optimizer
     columns:   ColumnPacker
     totals:    TotalPacker
     twins:     TwinPacker
+    work:      WorkSinker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
+    places:    PlaceKeeper
     copies:    CopyCoalescer
     storer:    StoreCarrier
     sinker:    AddressSinker
@@ -248,6 +259,20 @@ internal impl Optimizer
             changed = true
         }
 
+        // What the cases of a choice share goes in each of them before a branch becomes a selection: it would
+        // otherwise always read what only one side needs, and the next turn would wait for it.
+        if level == .Full
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph, minTargets: 2)
+            {
+                changed = true
+                .graph.forgetValues()
+                discard .cfg.run(function)
+            }
+        }
+
         if level == .Full and .convertBranches(function)
         {
             // The jumps between tests can be selections now.
@@ -297,6 +322,13 @@ internal impl Optimizer
             {
                 .graph.forgetValues()
                 .numberValues(module, function)
+            }
+
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph)
+            {
+                .graph.forgetValues()
             }
         }
 
@@ -555,6 +587,16 @@ internal impl Optimizer
         .jamLoops(module, function)
         .graph.build(function)
         .graph.findLoops()
+        if .places.run(function, .plan!.places.toSlice(), ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if .carrier.run(function, ref .graph, ref .indices)
         {
             .numberValues(module, function)

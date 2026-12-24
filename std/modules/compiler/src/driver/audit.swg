@@ -1,0 +1,164 @@
+#global internal
+#global namespace Driver
+
+using Core
+
+// Counts what the sources of a module leave to trust, and what they already say for the strict safety rules.
+//
+// Only the syntax is read: a name decides for an attribute, and nothing is looked for in the imports.
+struct SafetyAudit
+{
+    files:    u32     // Sources
+    strict:   u32     // Those with `Swag.StrictSafety`
+    trusted:  u32     // Functions and blocks with `Swag.Trusted`
+    clauses:  u32     // Clauses of the signatures
+    marked:   u32     // Fields with `Swag.Owns`, `Swag.View` or `Swag.Up`
+    unmarked: u32     // Fields whose type is written as a pointer, without one of these
+}
+
+impl SafetyAudit
+{
+    // Writes a line for each trusted block of the sources, and adds everything to the counts.
+    mtd read(set: *SourceSet, writer: *RecordWriter)
+    {
+        for ref unit, i in set.units
+        {
+            .files += 1
+            var isStrict = false
+            for ref node, number in unit.tree.nodes
+            {
+                switch node.kind
+                {
+                case .ClauseDecl:
+                    .clauses += 1
+
+                case .StructDecl:
+                    .readFields(ref set.files[i], unit, unit.tree.slot(cast(u32, number), cast(u32, Slot.StructDecl.Body)))
+
+                case .UnionDecl:
+                    .readFields(ref set.files[i], unit, unit.tree.slot(cast(u32, number), cast(u32, Slot.UnionDecl.Body)))
+
+                case .AnonymousStructDecl:
+                    .readFields(ref set.files[i], unit, unit.tree.slot(cast(u32, number), cast(u32, Slot.AnonymousStructDecl.Body)))
+
+                case .AnonymousUnionDecl:
+                    .readFields(ref set.files[i], unit, unit.tree.slot(cast(u32, number), cast(u32, Slot.AnonymousUnionDecl.Body)))
+
+                case .Attribute:
+                    let name = nameOfAttribute(ref set.files[i], unit, cast(u32, number))
+                    isStrict = isStrict or name == "StrictSafety"
+                    if name == "Trusted"
+                    {
+                        .trusted += 1
+                        writeTrusted(ref set.files[i], unit, cast(u32, number), writer)
+                    }
+
+                default:
+                    break
+                }
+            }
+
+            .strict += isStrict ? 1 : 0
+        }
+    }
+
+    // Writes the line of the counts.
+    mtd const write(writer: *RecordWriter, elapsed: u64)
+    {
+        writer.stage("audit",
+                     .Ok,
+                     [countText(.files, "file"),
+                      Format.toString("% strict", .strict),
+                      countText(.trusted, "trusted block"),
+                      countText(.clauses, "clause"),
+                      countText(.marked, "marked field"),
+                      countText(.unmarked, "unmarked pointer field")],
+                     elapsed)
+    }
+
+    // Counts the fields under a node, whatever the attributes, the access and the conditions around them.
+    private mtd readFields(file: *const SourceFile, unit: *const SyntaxUnit, node: NodeId, isMarked = false)
+    {
+        let tree = ref unit.tree
+        var mark = isMarked
+        switch tree.kindOf(node)
+        {
+        case .Invalid, .StructDecl, .UnionDecl, .FunctionDecl:
+            return
+
+        case .SingleVarDecl, .MultiVarDecl:
+            let type = tree.slot(node, cast(u32, Slot.SingleVarDecl.Type))
+            .marked   += isMarked ? 1 : 0
+            .unmarked += not isMarked and isPointer(tree, type) ? 1 : 0
+            return
+
+        case .AttributeList:
+            for item in tree.listOf(node, cast(u32, Slot.AttributeList.Children))
+            {
+                let name = nameOfAttribute(file, unit, item)
+                mark = mark or name == "Owns" or name == "View" or name == "Up"
+            }
+
+        default:
+            break
+        }
+
+        var inside: Array!{NodeId}
+        tree.children(node, ref inside)
+        for child in inside
+        {
+            .readFields(file, unit, child, mark)
+        }
+    }
+}
+
+// Returns whether a type is written as a pointer.
+private func isPointer(tree: *const SyntaxTree, type: NodeId)->bool
+{
+    var item = type
+    while tree.kindOf(item) == .QualifiedType
+    {
+        item = tree.slot(item, cast(u32, Slot.QualifiedType.Type))
+    }
+
+    return tree.kindOf(item) == .ValuePointerType or tree.kindOf(item) == .BlockPointerType
+}
+
+// Returns the call of an attribute, or zero when it has no argument.
+private func callOfAttribute(tree: *const SyntaxTree, node: NodeId)->NodeId
+{
+    let item = tree.kindOf(node) == .Attribute ? tree.slot(node, 0) : node
+    return tree.kindOf(item) == .CallExpr ? item : 0
+}
+
+// Returns the last name of an attribute, without the namespace before it.
+private func nameOfAttribute(file: *const SourceFile, unit: *const SyntaxUnit, node: NodeId)->string
+{
+    let tree = ref unit.tree
+    let call = callOfAttribute(tree, node)
+    var name = call != 0 ? tree.slot(call, cast(u32, Slot.CallExpr.Callee)) : tree.kindOf(node) == .Attribute ? tree.slot(node, 0) : node
+    if tree.kindOf(name) == .MemberAccessExpr
+    {
+        name = tree.slot(name, cast(u32, Slot.MemberAccessExpr.Name))
+    }
+
+    let token = tree.node(name).token
+    return token == NoToken ? "" : file.slice(unit.tokens.items[token].start, unit.tokens.lengthOf(token))
+}
+
+private func writeTrusted(file: *SourceFile, unit: *const SyntaxUnit, node: NodeId, writer: *RecordWriter)
+{
+    let tree  = ref unit.tree
+    let token = tree.node(node).token
+    let place = file.locationOf(unit.tokens.items[token].start)
+    var text  = Format.toString("trusted block: %:%:%: ", displayPath(writer.root.toString(), file.path), place.line, place.column)
+    let call  = callOfAttribute(tree, node)
+    for argument in call != 0 ? tree.listOf(call, cast(u32, Slot.CallExpr.Arguments)) : [] where tree.kindOf(argument) == .StringLiteral
+    {
+        let reason = tree.node(argument).token
+        appendAscii(ref text, file.slice(unit.tokens.items[reason].start, unit.tokens.lengthOf(reason)))
+    }
+
+    text.append("\n")
+    writer.write(text)
+}

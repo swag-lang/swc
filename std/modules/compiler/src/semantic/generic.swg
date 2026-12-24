@@ -1274,7 +1274,8 @@ func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
         token: symbol.token,
         receiver: info.receiver}
     let text = info.bindings != 0 ? program.instances[info.bindings - 1].text : instanceText(program, info.container)
-    for child in program.treeOf(info.unit).childList(info.node, Slot.FunctionDecl.Constraints)
+    let tree = program.treeOf(info.unit)
+    for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) != .ClauseDecl
     {
         let verdict = judge(program, decl, info.container, index, child)
         if verdict.answer != .Satisfied

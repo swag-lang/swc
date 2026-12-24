@@ -256,3 +256,19 @@ private func repeat(unit: string, count: u64)->String
     unit.parse(ref source)
     Swag.require(unit.diagnostics.items[0].message == "'#assert' accepts 1 argument, found 2")
 }
+
+#test
+{
+    // The words of a clause are ordinary names in a condition.
+    Swag.require(shape("func f(v: *T) where ends .x where lends v to g where v keeps v { }").toString() ==
+                 "(FunctionDecl (FunctionParamList (SingleVarDecl (ValuePointerType (NamedType T)))) (ClauseDecl (AutoMemberAccessExpr x)) (ClauseDecl v g) (ClauseDecl v v) (EmbeddedBlock))")
+    Swag.require(shape("func f() where ends any T where ends tls where result from a or b.c { }").toString() ==
+                 "(FunctionDecl (FunctionParamList) (ClauseDecl (NamedType T)) (ClauseDecl) (ClauseDecl a (MemberAccessExpr b c)) (EmbeddedBlock))")
+    Swag.require(shape("func f() where never touches disk where result == 1 where on(1) where locks.x { }").toString() ==
+                 "(FunctionDecl (FunctionParamList) (ClauseDecl touches disk) (ConstraintExpr (RelationalExpr result 1)) (ConstraintExpr (CallExpr on 1)) (ConstraintExpr (MemberAccessExpr locks x)) (EmbeddedBlock))")
+    Swag.require(errors("func f(v: *T) where result v { }") == "parser_err_clause_needs_word")
+    Swag.require(errors("func f(v: *T) where lends v { }") == "parser_err_clause_needs_word")
+
+    // Only a function has clauses.
+    Swag.require(not errors("struct S where ends any T { x: s32 }").isEmpty())
+}

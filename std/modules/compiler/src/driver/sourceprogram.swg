@@ -51,6 +51,7 @@ struct SourceProgram
         watch:       Time.Stopwatch        // Time of the two parts of the command
         isReady:     bool                  // The second part has something to do
         made:        Array!{u8}            // Bytes of the file to write
+        checks:      String                // What `--show-checks` writes
         madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
         madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
         madeCount:   u64                   // Number of functions of the program it holds
@@ -101,9 +102,9 @@ impl SourceProgram
         .warnings = WarningNames.of(options)
         let isTest = options.command == .Test
         var last   = isTest ? options.stage : .All
-        if options.command == .Syntax or options.command == .Sema
+        if options.command == .Syntax or options.command == .Audit or options.command == .Sema
         {
-            last = options.command == .Syntax ? .Syntax : .Sema
+            last = options.command == .Sema ? .Sema : .Syntax
         }
 
         .load(paths, isTest, last == .Lex)
@@ -114,6 +115,13 @@ impl SourceProgram
         {
             .stage("syntax", [files.toString()], .watch.elapsedMicroseconds())
             .reportMissing()
+            if options.command == .Audit and not .writer.errorCount
+            {
+                var audit: SafetyAudit
+                audit.read(ref .set, .writer)
+                audit.write(.writer, .watch.elapsedMicroseconds())
+            }
+
             return
         }
 
@@ -1499,6 +1507,7 @@ impl SourceProgram
             hasDebugInfo: .options.hasDebugInfo,
             isTest: artifact == .Test,
             workers: .options.workers,
+            countsChecks: .options.showsChecks,
             directory: .options.directory.toString(),
             native: native}
 
@@ -1562,6 +1571,7 @@ impl SourceProgram
         .made      = #move program.bytes
         .madeDebug = #move program.debugFile
         .linked    = #move program.linked
+        .checks    = .options.showsChecks ? program.checks.describe() : String{}
         if artifact == .StaticLibrary
         {
             var defined: Array!{string}
@@ -1702,6 +1712,7 @@ impl SourceProgram
         }
 
         .stage("build", [countText(.madeCount, "function").toString(), file.toString()], .making.elapsedMicroseconds(), .writer.errorCount)
+        .writer.write(.checks)
         return path
     }
 

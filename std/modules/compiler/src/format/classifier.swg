@@ -659,7 +659,7 @@ private impl Classifier
             .addBlock(.openOfHeader(span.first), .Control, span.first, exprLevel: true)
             return kind
 
-        case .ConstraintExpr:
+        case .ConstraintExpr, .ClauseDecl:
             .mark(span.first, .WhereKeyword)
 
         case .FunctionDecl:

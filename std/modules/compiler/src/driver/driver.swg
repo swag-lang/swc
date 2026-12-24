@@ -49,6 +49,7 @@ func run(options: *const Options, writer: *RecordWriter)->s32
         let errors   = writer.errorCount ? countText(writer.errorCount, "error") : String{}
         let warnings = writer.warningCount ? countText(writer.warningCount, "warning") : String{}
         let hasCode  = options.command != .Syntax and
+                       options.command != .Audit and
                        options.command != .Sema and
                        options.command != .Format and
                        options.command != .Clean and
@@ -298,7 +299,7 @@ private impl Session
         var inputs = BuildInputs{options: .options, set: set}
         record.open(.options, inputs.keyOf(0), program.outputPath(), .writer)
         program.record = record
-        if .options.isRebuild or not record.isCurrent()
+        if .options.isRebuild or .options.showsChecks or not record.isCurrent()
         {
             return false
         }
@@ -535,7 +536,7 @@ private impl ModuleRun
         {
             .record.open(ref .options, inputs.keyOf(index), .program.outputPath(), ref .writer)
             .program.record = ref .record
-            .isKept         = not .options.isRebuild and .record.isCurrent()
+            .isKept         = not .options.isRebuild and not .options.showsChecks and .record.isCurrent()
         }
 
         if not isReadOnly(command) and not .isKept

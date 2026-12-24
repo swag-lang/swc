@@ -37,5 +37,5 @@ using Core
                     """)
     work.add("c.swg", "func (\n")
     let text = work.run("audit -f c.swg")
-    Swag.require(Utf8.contains(cast([..] const u8, text), "\ncommand error: audit c.swg, ") and Utf8.endsWith(cast([..] const u8, text), "\nexit 1\n") and not Utf8.contains(cast([..] const u8, text), "audit ok"), text.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, text), "\ncommand error: audit c.swg, ") and Utf8.endsWith(cast([..] const u8, text), "\nexit 5\n") and not Utf8.contains(cast([..] const u8, text), "audit ok"), text.toString())
 }

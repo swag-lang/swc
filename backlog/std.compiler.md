@@ -269,6 +269,14 @@ in the `compiler.*` files.
   parser and jit, `reference test`, `examples test`, `tests smoke`, `docs` and `scripts`. The sema, native, safety and
   workspace suites fail on sources that std.compiler.004, 022, 028 and 036 cover. `std test` stops at `net`, whose UDP
   tests need IPv6. `coverage`, `goldens` and `integrations` were not run.
+- Evidence: the switch began on 2026-12-24 by decision of the owner. The Windows session has `tools/` and its README:
+  the cloud session has no unfinished work there. The cloud session keeps the compiler module, std.compiler.036, the
+  golden images, and the texts outside `tools/` (`AGENTS.md`, the skills, the web pages, `bin/PORTABILITY.md`).
+- Evidence: `swcs` finds the runtime and `std` from its own directory and the ones above it, so an ignored directory of
+  the checkout such as `tools/compiler/swcs/.output` works. It does not read `SWAG_PATH`. A machine without a frozen
+  `swcs`, such as a new cloud session, needs the build from the history described below, on Linux too.
+- Evidence: decision of the owner on 2026-12-24: `swcs` keeps the fusion of multiplications, and records every golden
+  image from now on. The Linux session records the shared ones; Windows only records its own, if some differ.
 - Next: finish the functional tests of the applications and of `std`, build the applications for Windows, then point
   `tools/tool.py` at `swcs`. The first `swcs` of a machine then comes from the history: the tool takes the last commit
   that has `src/`, builds `swc` from it, builds the `swcs` of that commit, which builds the current one. Keep the

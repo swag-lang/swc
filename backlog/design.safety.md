@@ -91,10 +91,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   it also says that a body uses its parameters without asking, since the caller showed that they are apart. Proposal, as it is done:
   they are apart in the body for reads and for calls alike. `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect
   the opposite, and leave with the answer.
-- Question: an error shows the view parameters of the call that raised it, so `try load(ref config)` with a local `config` would be
-  refused, though nearly no error keeps a pointer. As it is done, an error shows only the parameters `string`, `cstring`, slice and
-  `any`, and an error that keeps what a pointer parameter leads to is a hole. Proposal: an error always owns what it says, `fail` is
-  the only place that is checked, and a call shows nothing.
+- Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
+  error, as the owner decided, so no text stays a view (`tests/jit/flow/error_text_limit.swg`). So `fail` is the only place to check,
+  for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an
+  error that keeps what a pointer parameter leads to is a hole until it does this.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

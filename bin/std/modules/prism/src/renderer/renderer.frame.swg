@@ -273,7 +273,7 @@ internal impl Renderer
             }
 
             let mark = profiler.beginJob("lighting bounds")
-            deref bounds = world.bounds()
+            deref bounds = renderer.worldBounds.of(world)
             profiler.endJob(mark)
         }
 
@@ -322,15 +322,11 @@ internal impl Renderer
                               .settings.volumetricFog.enabled and
                               .device.features().volumeTextures
 
-        // Streaming can replace caster geometry or texture levels independently of the world's
-        // pose. The shadow views draw their masked casters without the frame's texture bias.
-        let streamingImages = .imageStreaming and .imageStreaming.active.items.count != 0
+        // The shadow views draw their masked casters without the frame's texture bias. Those whose
+        // casters the streaming changed are drawn again ([[retainSettledShadows]]).
         prepared.mipBias         = cameraFrame.temporalUpscaling ? Math.log2(cast(f32, cameraFrame.width) / cameraFrame.outputWidth) : 0
         prepared.streamingMeshes = .meshStreaming and .meshStreaming.active.items.count != 0
-        prepared.retainShadows   = .retainShadowAtlas and
-                                   not .activeView.isValid() and
-                                   not streamingImages and
-                                   not prepared.streamingMeshes
+        prepared.retainShadows   = .retainShadowAtlas and not .activeView.isValid()
         if not prepared.retainShadows
         {
             .shadows.retainedViews = 0

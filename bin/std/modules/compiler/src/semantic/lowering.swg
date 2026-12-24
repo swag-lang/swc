@@ -774,10 +774,17 @@ internal impl Lowering
             }
         }
 
-        // Those of every module come after all their `#init`, and before the rest.
+        // Those of every module come after all their `#init`, and before the rest. A `#run` finds the modules that the
+        // program imports as they are once started: here it runs before the `#init` of the program.
+        var hasRun = false
+        for ref entry in result.entries
+        {
+            hasRun = hasRun or entry.kind == .Run
+        }
+
         for ref info in program.functions where info.kind == .PreMain
         {
-            result.entries.add(LoweredEntry{.Init, info.target})
+            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target})
         }
 
         // What starts first ends last. Nothing ends the variables of the program, as `#drop` can.

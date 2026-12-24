@@ -61,13 +61,17 @@ Loading a Swag shared library dynamically acquires its dependencies first. All d
 and library '#init' hooks finish before their '#premain' hooks begin. Closing the last
 dynamic reference runs the library's '#drop' hooks before its dependencies' hooks.
 
+A '#run' finds the modules that its module imports already started: their '#init' and '#premain'
+hooks have run, but not those of the module that holds the '#run'.
+
 A library that a program loads itself shares the [[Swag.Context]] of that program, in every
 thread. It keeps its own global variables and its own worker threads:
 
 - the allocator is the one of the program, so either side can release a block that the other one
   allocated, even after the library is closed,
-- an error can cross the border, but its type belongs to the side that raised it: a type test on
-  the other side is false, and the error must not be kept after the library is closed,
+- an error or a value of type 'any' can cross the border, and each side recognizes its type with
+  'is', 'cast' and 'switch', as long as both sides declare the same type under the same full
+  name, with its module; it must not be kept after the library is closed,
 - the worker threads of the library end before it closes; end the threads that you started
   yourself before that,
 - both files must have the same layout of [[Swag.Context]], so build them with the same version of

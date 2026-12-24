@@ -99,7 +99,7 @@ carries a meaning.
 
 ## Use The Palette
 
-The page palette lives in `DocPage::styles()` in `src/Doc/DocPage.cpp`, with a light and a dark
+The page palette lives in [the stylesheet](../../../bin/std/modules/compiler/src/doc/style.css) of the documentation, with a light and a dark
 value for each part:
 
 | Part | Paper / ink | Variable |
@@ -120,7 +120,7 @@ theme values into a page.
 Kind colours carry meaning, so they are one of the places where several hues are allowed. Keep
 them in this order and do not add to the set: namespace slate, struct blue, interface violet,
 enum teal, const amber, alias cyan, attr pink, func green. Their values are the `--swag-kind-*`
-variables of `DocPage::styles()`.
+variables of that stylesheet.
 
 ## One Family, Two Modes In A Window
 
@@ -209,7 +209,7 @@ It writes `bin/help/imgs/swag_mark.svg`, `bin/help/imgs/swag_mark.png`, `bin/hel
 When changing the geometry, update the generator and styles together.
 
 1. Run the generator.
-2. Paste the new path and its `viewBox` into `--swag-mark` in `DocPage::styles()`.
+2. Paste the new path and its `viewBox` into `--swag-mark` in that stylesheet.
 
 ## Regenerate The Syntax Image
 

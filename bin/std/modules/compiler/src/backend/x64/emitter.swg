@@ -4076,7 +4076,7 @@ private impl Emitter
             return
         }
 
-        // A 32-bit result is rounded from the 64-bit one, as `swc-cpp` does.
+        // A 32-bit result is rounded from the 64-bit one.
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)

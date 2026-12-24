@@ -84,7 +84,7 @@ impl SourceSet
     }
 }
 
-// Lexes a source, and parses it unless `isLexed` is set or a token is wrong, as `swc-cpp` does.
+// Lexes a source, and parses it unless `isLexed` is set or a token is wrong.
 internal func parseUnit(unit: *SyntaxUnit, file: *const SourceFile, options: LexOptions, isLexed: bool)
 {
     unit.lex(file, options)

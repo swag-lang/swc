@@ -3,7 +3,7 @@
 
 using Core
 
-// The program that `build` writes runs alone, and its panic ends it as the one of `swc-cpp`.
+// The program that `build` writes runs alone, and its panic ends it.
 #test
 {
     var work: DriverWorkspace

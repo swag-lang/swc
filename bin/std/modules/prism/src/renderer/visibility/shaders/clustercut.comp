@@ -365,14 +365,21 @@ uint resolvedOf(uint view)
 
 // Appends a draw of the `indexCount` corners of the page at corner address `first` of instance
 // `instance` to bucket `bucketIndex`, with its mesh task arguments, and returns its place in the
-// bucket, `NoDraw` when the bucket is full. The draw indexes the corners from `firstIndex`, zero
-// for a page, with the corner address as its vertex offset (Prism.ClusterPagePool); a classic
+// bucket, `NoDraw` when the bucket is full. The draw reads its indices from `firstIndex`, those
+// of the page itself, with the corner address as its vertex offset (Prism.ClusterPagePool); a classic
 // level draws its own indices with no offset. Its first instance is `named`, its place
 // when `named` is `NoDraw`: a draw of a second list names the place of the same cluster in the
 // first list, whose slot and identifier in the visibility buffer the indexed draws take. After
 // the slots of the bucket, `offset` is the distance the draw's caster moves away from the light,
 // which only the shadow views read.
 const uint NoDraw = 0xFFFFFFFFu;
+
+// The first 16-bit index, in its chunk, of the page at corner address `corner`: past its head of
+// 16 words, the page lies above the 10 bits of the corner (Prism.ClusterPagePlace.firstIndex).
+uint pageFirstIndex(uint corner)
+{
+    return ((corner >> 10u) + 16u) * 2u;
+}
 
 uint appendDraw(uint bucketIndex, uint indexCount, uint firstIndex, uint first, uint instance, uint named, float offset)
 {
@@ -547,9 +554,9 @@ void main()
     uint first = WORD(push.residency, placements + cluster * 2u);
     uint chunk = WORD(push.residency, placements + cluster * 2u + 1u);
     uint count = WORD(push.tables, clusterRecord + 8u);
-    uint draw  = appendDraw(bucket + chunk, count, 0u, first, slot, NoDraw, 0.0);
+    uint draw  = appendDraw(bucket + chunk, count, pageFirstIndex(first), first, slot, NoDraw, 0.0);
     if (draw != NoDraw)
-        appendDraw(bucket + chunk + push.bucketCount, count, 0u, first, slot, draw, 0.0);
+        appendDraw(bucket + chunk + push.bucketCount, count, pageFirstIndex(first), first, slot, draw, 0.0);
 }
 #else
 const uint NoGroup = 0xFFFFFFFFu;
@@ -1875,9 +1882,9 @@ void emitClusters(bool gated)
                 {
                     uint count = WORD(push.tables, entry + 8u);
                     atomicOr(WORD(push.visibility, bits + cluster / 32u), 1u << (cluster % 32u));
-                    uint draw = appendDraw(viewBucket + chunk, count, 0u, first, viewSlot, NoDraw, 0.0);
+                    uint draw = appendDraw(viewBucket + chunk, count, pageFirstIndex(first), first, viewSlot, NoDraw, 0.0);
                     if (draw != NoDraw)
-                        appendDraw(viewBucket + chunk + push.bucketCount, count, 0u, first, viewSlot, draw, 0.0);
+                        appendDraw(viewBucket + chunk + push.bucketCount, count, pageFirstIndex(first), first, viewSlot, draw, 0.0);
                 }
 
                 continue;
@@ -1903,7 +1910,7 @@ void emitClusters(bool gated)
             if ((viewFlags & ShadowFlag) != 0u && source != NoGroup)
                 offset = FLOAT(push.tables, meshGroups + source * GroupWords + 6u) * viewScale;
             if (early)
-                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), 0u, first, viewSlot, NoDraw, offset);
+                appendDraw(viewBucket + chunk, WORD(push.tables, entry + 8u), pageFirstIndex(first), first, viewSlot, NoDraw, offset);
         }
         else if (drawn && (viewFlags & MeasureFlag) == 0u)
         {

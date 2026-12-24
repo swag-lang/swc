@@ -638,6 +638,43 @@ namespace ClusterPage
         }
     }
 
+    // Returns the bytes [[widened]] adds to a page of `count` indices of a byte each.
+    func widenedBytes(count: u32)->u64 => cast(u64, (count + 1) / 2 - (count + 3) / 4) * 4
+
+    // Returns the page `data`, valid, with 16-bit indices, which an indexed draw binds; empty
+    // when it holds them already.
+    func widened(data: [..] const u8)->Array!{u8}
+    {
+        var result: #returntype
+        let source = Swag.makeSlice(cast([*] const u32, data.buffer), data.count / 4)
+        var head: ClusterPageHead
+        Memory.copy(ref head, data.buffer, #sizeof(ClusterPageHead))
+        if head.layout & WideIndices
+        {
+            return result
+        }
+
+        let count = (head.counts >> 16) * 3
+        let bytes = widenedBytes(count)
+        let added = cast(u32, bytes / 4)
+        result.resize(data.count + bytes)
+        let words = cast([*] u32, result.storage())
+        for word in (count + 1) / 2
+        {
+            let first  = cast(u64, word) * 2
+            let second = first + 1 < count ? indexOf(source, head.layout, first + 1) : 0
+            words[HeadWords + word] = indexOf(source, head.layout, first) | (second << 16)
+        }
+
+        Memory.copy(words + head.vertexStart + added, source.buffer + head.vertexStart, cast(u64, head.words - head.vertexStart) * 4)
+        head.layout      |= WideIndices
+        head.vertexStart += added
+        head.extraStart  += added
+        head.words       += added
+        Memory.copy(words, ref head, #sizeof(ClusterPageHead))
+        return result
+    }
+
     // Returns index `corner` of the page whose words are `words` and whose layout is `layout`.
     func indexOf(words: [..] const u32, layout: u32, corner: u64)->u32
     {

@@ -293,11 +293,14 @@ func emitNativeCall(body: *Body, function: u32, address: IrValue, values: [..] c
         return body.unsupported(node, "a vector in the call of a C function")
     }
 
-    if function != NoValue and program.isFile and not program.hasRuntime and loadsLibrary(program, function)
+    if function != NoValue and not program.hasRuntime and loadsLibrary(program, function)
     {
-        // The library looks for the context while the system loads it.
-        discard loadContext(program)
-        discard callLibrary(body, "__lendContext", [], node)
+        meetOthers(program)
+        if program.isFile
+        {
+            // The library looks for the context while the system loads it.
+            discard callLibrary(body, "__lendContext", [], node)
+        }
     }
 
     if isWindows or program.system == .Windows

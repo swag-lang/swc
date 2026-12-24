@@ -73,6 +73,32 @@ struct SourceRecord
     digest: Hash.Md5.Digest
 }
 
+// Stamps the sources of a burst of lookups made in one call, asking the file system once for the
+// ranges that follow each other in one file: opening a scene looks up every mesh and texture of
+// one container. It must not outlive the call, since a file changed later has another stamp.
+internal struct SourceStamps
+{
+    path:  String
+    stamp: SourceStamp
+    known: bool
+}
+
+internal impl SourceStamps
+{
+    // Returns the stamp of the file `path`, or a zero stamp when it cannot be read.
+    mtd stampOf(path: string)->SourceStamp
+    {
+        if not .known or .path != path
+        {
+            .path  = path
+            .stamp = catch SourceIndex.stampOf(path) orelse SourceStamp{}
+            .known = true
+        }
+
+        return .stamp
+    }
+}
+
 impl SourceIndex
 {
     // Identifies a saved index: "SWAGSRCI" read as a little-endian u64.

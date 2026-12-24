@@ -546,7 +546,7 @@ func lowerTexts(program: *Program, index: u32)
     }
 
     // The error can come from another program of the process.
-    builder.leave(program.describesLinks ? builder.call(.Call, .I64, runtimeEntry(program, LinkNames[2]), [kind]) : builder.constant(.I64, 0))
+    builder.leave(program.meetsOthers ? builder.call(.Call, .I64, runtimeEntry(program, OtherNames[1]), [kind]) : builder.constant(.I64, 0))
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -862,7 +862,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
 
-    // As in `swc-cpp`, what the operand proves is not known after it.
+    // What the operand proves is not known after it.
     forgetProofs(body, ref facts)
     if isTry
     {
@@ -1048,14 +1048,18 @@ func caughtValue(body: *Body, state: IrValue)->Operand
 // ------------------------------------------------------------------------------------------------
 // Values whose type is known at run time
 
+// Added to the key of a view that finds a null value for the `null` of another program.
+private const NullViewKey = 0x8000_0000_u32
+
 // Finds where a dynamic value holds a value of type `type`: the address is null when it has none, or when
 // `isWritable` asks for one that can be written and this one cannot.
 //
-// The one that looks for an interface writes it at the address `view`, and returns whether it did.
-private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = false, view: IrValue = NoValue)->IrValue
+// The one that looks for an interface writes it at the address `view`, and returns whether it did. With `isNull`,
+// it finds a null value for the `null` of another program too.
+private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = false, view: IrValue = NoValue, isNull = false)->IrValue
 {
     let program = body.program
-    let key     = type * 2 + (isWritable ? 1_u32 : 0_u32)
+    let key     = type * 2 + (isWritable ? 1_u32 : 0_u32) + (isNull ? NullViewKey : 0_u32)
     var index: u32
     let known   = program.views.tryFind(key)
     if known != null
@@ -1071,7 +1075,12 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
             container: RootSymbol,
             receiver: type})
         program.views.add(key, index)
-        if program.describesLinks
+        if program.isLoaded
+        {
+            meetOthers(program)
+        }
+
+        if program.meetsOthers
         {
             discard describe(program, type)
         }
@@ -1252,7 +1261,7 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
-        // As in `swc-cpp`, a strict alias hides what it stands for, except when it can be null.
+        // A strict alias hides what it stands for, except when it can be null.
         let isSame   = types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe)
         let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
         if record.kind == .Interface and not isOpaque
@@ -1316,13 +1325,26 @@ func lowerView(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    if program.describesLinks
+    if program.meetsOthers
     {
         // The value can come from another program of the process.
-        let zero   = builder.constant(.I64, 0)
+        let zero  = builder.constant(.I64, 0)
+        let nulls = program.views.tryFind(goal * 2 + NullViewKey)
+        if nulls != null and nulls.value == index
+        {
+            let given = Operand.value(types.withFlags(infoPointer(program), .Maybe), kind)
+            let same  = compareInfos(ref body, given, Operand{kind: .Data, type: infoPointer(program), bits: describe(program, Native.Null)})
+            let found = builder.addBlock()
+            let next  = builder.addBlock()
+            builder.branch(body.scalar(same), found, next)
+            builder.begin(found)
+            builder.leave(builder.compute(.GlobalAddress, .I64, imm: program.addData(8, 8)))
+            builder.begin(next)
+        }
+
         let target = builder.compute(.GlobalAddress, .I64, imm: describe(program, goal))
         let writes = builder.constant(.I8, info.isWritable ? 0_u64 : 1_u64)
-        let found  = builder.call(.Call, .I64, runtimeEntry(program, LinkNames[1]), [kind, address, target, isShape ? view : zero, writes])
+        let found  = builder.call(.Call, .I64, runtimeEntry(program, OtherNames[0]), [kind, address, target, isShape ? view : zero, writes])
         if isShape
         {
             // The runtime only returns the object.
@@ -1676,14 +1698,6 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
             let info = builder.compute(.GlobalAddress, .I64, imm: describe(body.program, Native.Null, i != 0))
             isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, parts.second, info))
         }
-
-        if body.program.describesLinks
-        {
-            // The description can be the one of another program.
-            let kind = Operand.value(body.program.types.withFlags(infoPointer(body.program), .Maybe), parts.second)
-            let same = compareInfos(body, kind, Operand{kind: .Data, type: infoPointer(body.program), bits: describe(body.program, Native.Null)})
-            isFound = builder.compute(.Or, .I8, isFound, body.scalar(same))
-        }
     }
 
     failCast(body, isFound, node)
@@ -1761,7 +1775,7 @@ private func holdsNull(body: *Body, value: Operand, type: TypeId, first: IrValue
     let present = builder.addBlock()
     let found   = builder.addBlock()
     let after   = builder.addBlock()
-    let place   = viewOf(body, value, body.program.types.withFlags(type, .Maybe))
+    let place   = viewOf(body, value, body.program.types.withFlags(type, .Maybe), isNull: true)
     builder.branch(result, after, present)
     builder.begin(present)
     builder.branch(builder.compare(.Ne, .I64, place, builder.constant(.I64, 0)), found, after)

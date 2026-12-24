@@ -144,6 +144,7 @@ struct Jobs
 }
 
 func waitsByADrop(cache: *Jobs)
+    where ends cache.jobs
 {
     Swag.scopedLock(ref cache.lock)
     cache.jobs.removeAt(0)     // swc-expected-error {{strict_err_lock_order}}

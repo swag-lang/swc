@@ -502,7 +502,8 @@ private func hasCallers(program: *const Program, info: *const FunctionInfo)->boo
     while at != 0
     {
         let symbol = ref program.symbols[at]
-        if symbol.isPrivate or symbol.kind == .Block
+        let isInstance = symbol.kind == .Block and symbol.index != 0
+        if symbol.isPrivate or symbol.kind == .Block and not isInstance
         {
             return false
         }
@@ -580,7 +581,8 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
 {
     var item = type
     var rest = offset
-    place.target = Native.Invalid
+    place.isClosed = place.isClosed or type != Native.Invalid and isArgument(program, info, type)
+    place.target   = Native.Invalid
     while item != Native.Invalid
     {
         let record = deref program.types.get(item)

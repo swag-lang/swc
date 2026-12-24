@@ -25,6 +25,7 @@ func throughAHelper(a, b: u32)->u32
 }
 
 func growsAList(list: *Array!{u32})
+    where ends list.buffer
     where never allocates
 {
     grows(list)     // swc-expected-error {{strict_err_effect}}

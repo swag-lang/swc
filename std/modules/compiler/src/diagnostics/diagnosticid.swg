@@ -553,18 +553,25 @@ enum DiagnosticId: u16
     SemaHelpDereferencePointerOperand
     SemaNoteUnsignedSigned
     SemaNoteCyclicDependencyLink
+    StrictErrEndedView
+    StrictErrMovedValue
+    StrictErrEscapingView
+    StrictErrMissingClause
+    StrictErrWrongResult
+    StrictErrSharedArgument
+    StrictErrUnmarkedPointer
+    StrictErrUpOutsideChildren
+    StrictErrPossibleCircle
     StrictErrUnguardedStorage
     StrictErrLockOrder
     StrictErrUnboundedWait
-    StrictErrMissingClause
     StrictErrEffect
     StrictErrUntrustedOperation
     StrictErrUnprovenCondition
     StrictErrLentStorage
     StrictErrNotSendable
     StrictErrSharedWrite
-    StrictErrSharedArgument
-    StrictErrEscapingView
+    StrictErrStaleValue
 }
 
 // Holds the English text of one message.
@@ -1229,6 +1236,24 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
     {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},
+    {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "this place has no value here because it was moved; [help] give it another value first"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view of '{sym}' leaves for a place that outlives it; [help] copy what '{sym}' has, or move '{sym}' itself"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                         .Error,   "this view leaves for a place that outlives what it shows; [help] keep an owner of its own in this place"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{tok}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                        .Error,   "'{value}' needs a clause in the signature of this function; [help] add 'where {what}'"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                        .Error,   "'{sym}' has a clause '{tok}' and cannot be called through a type that does not say it; [help] call '{sym}' by its name"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}'"},
+    {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                       .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
+    {.StrictErrUnmarkedPointer,                    "strict_err_unmarked_pointer",                      .Error,   "pointer field '{sym}' needs a mark that says who owns what it shows; [help] add '#[Swag.View]', or use an owner such as 'Own'"},
+    {.StrictErrPossibleCircle,                     "strict_err_possible_circle",                       .Error,   "this value can have the '{type}' that receives it inside, and nobody would release them; [help] add a field '#[Swag.Up]' to '{type}', and hold it in 'Children'"},
+    {.StrictErrUpOutsideChildren,                  "strict_err_up_outside_children",                   .Error,   "'{type}' has a field 'Swag.Up' and can only be held by 'Children'; [help] hold it in a field of this type"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{sym}' is used without its lock '{value}'; [help] take the lock of the same object with 'Swag.scopedLock', or add 'where holds' to the function"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{what}' needs the lock '{value}' of the same object; [help] take it with 'Swag.scopedLock' before the call"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{tok}' cannot be written with a lock that others can hold too; [help] take the lock with 'Swag.scopedLock'"},
@@ -1239,8 +1264,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{tok}' appears more than once in the order of the levels of this module; [help] keep one 'Swag.LevelOrder' with each level once"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{type}' gives back a lock that is not the last one taken; [help] release the other locks before the wait"},
     {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
-    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
-    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
@@ -1252,6 +1275,6 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
-    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
-    {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{sym}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
+    {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

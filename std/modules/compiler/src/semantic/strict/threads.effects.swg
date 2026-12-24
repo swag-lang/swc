@@ -22,6 +22,7 @@ enum ThreadCall: u8
     Start           // Starts a task, or runs it when nothing else can
     Join            // Waits for the children of a group, or for a task
     Stop            // Ends the program
+    Test            // Looks for a mistake while the program runs, in some configurations only
     Request         // Asks an allocator for memory
 }
 
@@ -70,6 +71,8 @@ struct ThreadEffects
         lent:     Array!{TaskLend}         // What the functions leave to tasks, together for each function
         writes:   Array!{TaskWrite}        // What the closures write, together for each one
         owner:    NameId                   // `Up`
+        tested:   Array!{u32}              // Functions of the module that only test the code
+        request:  u32                      // Lowest level that an allocator takes
         ofMethod: HashTable!{u32, u32}     // For a method that implements one of an interface, the declaration of this one
         tasks:    Array!{u32}              // Functions that tasks run, for each one that starts them
         places:   ThreadPlaces             // Those of `readCode`
@@ -98,6 +101,7 @@ impl ThreadEffects
     // Reads what the calls of some functions do.
     mtd read(program: *Program, functions: *const Array!{u32})
     {
+        var allocators: Array!{u32}
         .levels.read(program)
         .owner = program.names.intern("Up")
         .items.resize(program.functions.count)
@@ -105,17 +109,29 @@ impl ThreadEffects
         {
             let info = ref program.functions[i]
             .items[i].call = callNamed(program, info)
+            if .items[i].call == .Test and info.target != NoValue
+            {
+                .tested.add(info.target)
+            }
+
             .readLendClauses(program, i, info)
 
-            if info.symbol != 0 and
-               program.symbols[info.container].kind == .Implementation and
-               program.units[info.unit].isStrict
+            if info.symbol == 0 or
+               program.symbols[info.container].kind != .Implementation or
+               moduleOf(program, info.unit) == RuntimeModule
             {
-                let method = interfaceMethod(program, i)
-                if method != NoValue
-                {
-                    .ofMethod.add(i, method)
-                }
+                continue
+            }
+
+            let method = interfaceMethod(program, i)
+            if method != NoValue and program.units[info.unit].isStrict
+            {
+                .ofMethod.add(i, method)
+            }
+
+            if method != NoValue and isOfAllocator(program, method)
+            {
+                allocators.add(i)
             }
         }
 
@@ -126,12 +142,23 @@ impl ThreadEffects
 
         .globals.sort(func(a, b) => a.offset <=> b.offset)
 
+        // An allocator that the program brings runs in each request, and can take a lock of the program.
+        .request = .levels.bottomOf(RuntimeModule)
+        for function in allocators
+        {
+            .search(program, function)
+            .request = .levels.lowest(.request, .of(program, function).level)
+        }
+
         // What a strict function calls is all that its checks ask for.
         for function in functions
         {
             .search(program, function)
         }
     }
+
+    // Returns the functions of the module that a configuration calls to test the code, which change nothing for the checkers.
+    mtd const testCalls()->[..] const u32 => .tested.toSlice()
 
     // Returns the strict functions, each one after those that it calls.
     mtd const calledFirst()->*const Array!{u32} => ref .closed
@@ -140,7 +167,7 @@ impl ThreadEffects
     mtd const lendsOf(function: u32)->[..] const TaskLend
     {
         let item = ref .items[function]
-        return .lent[item.firstLend until item.firstLend + item.lendCount]
+        return rangeOf(ref .lent, item.firstLend, item.lendCount)
     }
 
     // Keeps what the body of a function leaves to tasks, unless its signature already says it.
@@ -168,7 +195,7 @@ impl ThreadEffects
     mtd const writeOf(function: u32, capture, size: u64)->u32
     {
         let item = ref .items[function]
-        for ref write in .writes[item.firstWrite until item.firstWrite + item.writeCount] where write.capture >= capture and write.capture < capture + size
+        for ref write in rangeOf(ref .writes, item.firstWrite, item.writeCount) where write.capture >= capture and write.capture < capture + size
         {
             return write.position
         }
@@ -276,7 +303,7 @@ impl ThreadEffects
         let marks = ref program.marks[program.functions[function].target]
         if marks.requestAt(at)
         {
-            return {level: .levels.bottomOf(RuntimeModule)}
+            return {level: .request}
         }
 
         for ref mark in marks.methods where mark.at == at
@@ -349,6 +376,9 @@ impl ThreadEffects
     {
         let info   = ref program.functions[function]
         var isSaid = info.never & (Effects.Locks | .Waits) != .Zero
+
+        // The runtime calls nothing of the program under its locks, so that only who never waits has to know them.
+        effect.level = isSaid and info.never & .Waits == .Zero ? .levels.bottomOf(RuntimeModule) : effect.level
         for i in info.firstClause until info.firstClause + info.clauseCount
         {
             let clause = ref program.clauses[i]
@@ -523,7 +553,7 @@ private impl ThreadEffects
         if .readCode != code
         {
             .readCode = code
-            .places.read(code)
+            .places.read(code, .testCalls())
         }
 
         return ref .places
@@ -585,11 +615,11 @@ private impl ThreadEffects
             case .Lock, .LockShared, .LockTwo:
                 item.level = .levels.lowest(item.level, .levelTaken(program, step.function, code, inst))
 
-            case .TryLock, .Unlock, .UnlockTwo, .WaitLimited, .Stop:
+            case .TryLock, .Unlock, .UnlockTwo, .WaitLimited, .Stop, .Test:
                 break
 
             case .Request:
-                item.level = .levels.lowest(item.level, .levels.bottomOf(RuntimeModule))
+                item.level = .levels.lowest(item.level, .request)
 
             case .Help:
                 item.level = AnyLevel
@@ -731,12 +761,18 @@ func isLock(program: *const Program, type: TypeId)->bool
     return (name == "Mutex" or name == "RWLock") and program.names.get(program.symbols[symbol.parent].name) == "Swag"
 }
 
+// Returns whether a parameter receives a closure, which can own what it captured.
+func isClosureParam(program: *const Program, type: TypeId)->bool
+{
+    return program.types.kindOf(type) == .Closure or isMovedFunc(program, type)
+}
+
 // Returns the function that a call starts in a task, or `NoValue`.
 private func bodyStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
 {
     // The body is the first closure among the parameters.
     let info = ref program.functions[program.owners[inst.a]]
-    for i in info.paramCount where program.types.kindOf(program.params[info.firstParam + i].type) == .Closure
+    for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
     {
         let place  = places.placeOf(code.arguments[inst.b + argumentOf(program, info, i)])
         let target = place.root == .Global ? functionIn(program, place.offset) : place.root == .Slot ? places.functionIn(place) : NoValue
@@ -783,8 +819,36 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Task",      "opDrop",              .Join},
     {"",          "__parallelRange",     .Start},
     {"",          "parallelRange",       .Start},
+    {"",          "__openBorrow",        .Test},
+    {"",          "__guardWrite",        .Test},
+    {"",          "__guardRange",        .Test},
+    {"",          "__holdValue",         .Test},
+    {"",          "__leaveHeld",         .Test},
     {"",          "helpUntil",           .Help},
     {"",          "__failWith",          .Stop}]
+
+// Returns whether a method without a body is one of `Swag.IAllocator`.
+private func isOfAllocator(program: *const Program, function: u32)->bool
+{
+    let info = ref program.functions[function]
+    if moduleOf(program, info.unit) != RuntimeModule
+    {
+        return false
+    }
+
+    var at = info.symbol
+    while at != 0
+    {
+        if program.names.get(program.symbols[at].name) == "IAllocator"
+        {
+            return true
+        }
+
+        at = program.symbols[at].parent
+    }
+
+    return false
+}
 
 // Returns what a function of the runtime does, by its name.
 private func callNamed(program: *const Program, info: *const FunctionInfo)->ThreadCall
@@ -801,6 +865,11 @@ private func callNamed(program: *const Program, info: *const FunctionInfo)->Thre
     for item in CallNames where item.name == name and item.type == type
     {
         return item.call
+    }
+
+    if type == "__BorrowRecord"
+    {
+        return .Test
     }
 
     // A program can bring its own allocator, which then belongs to the runtime.

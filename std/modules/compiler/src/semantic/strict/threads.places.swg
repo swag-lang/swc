@@ -68,9 +68,9 @@ private const Many = Swag.U32.Max
 impl ThreadPlaces
 {
     // Reads a function and what it captured.
-    mtd readClosure(program: *const Program, code: *const IrFunction, info: *const FunctionInfo)
+    mtd readClosure(program: *const Program, code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
     {
-        .read(code)
+        .read(code, tests)
         if info.isClosure and code.paramCount != 0
         {
             .program = program
@@ -78,8 +78,8 @@ impl ThreadPlaces
         }
     }
 
-    // Reads a function, forgetting the previous one.
-    mtd read(code: *const IrFunction)
+    // Reads a function, forgetting the previous one. `tests` are the functions that a configuration calls to test the code.
+    mtd read(code: *const IrFunction, tests: [..] const u32)
     {
         .code = code
         .info = null
@@ -94,7 +94,7 @@ impl ThreadPlaces
             deref known = deref known != 0 or inst.dst < code.paramCount ? Many : cast(u32, i) + 1
         }
 
-        for ref inst in code.code
+        for ref inst in code.code where inst.op != .Call or not Slice.contains(tests, inst.a)
         {
             .readUse(inst)
         }

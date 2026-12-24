@@ -61,7 +61,7 @@ func castToInfo(body: *Body, goal: Operand, operand, node: NodeId)->Operand
     let into   = Operand.value(params[2].type, room)
     let result = callRuntimeCast(body, "__runtimeValueCast", [kind, from, into, Operand.boolean(isFixed != .Zero)], node)
     failCast(body, body.scalar(result), node)
-    builder.markPlace(.Cast, room, builder.position)
+    builder.markPlace(.Cast, room, 0, builder.position)
     return body.detach(Operand.place(program.types.withFlags(Native.Any, isFixed), room))
 }
 

@@ -8,11 +8,12 @@ func lowerStatement(body: *Body, node: NodeId)
 {
     let mark          = body.defers.count
     let extent        = body.builder.extent
+    let first         = body.builder.target.code.count
     let isDiscardable = body.isDiscardable
     body.builder.openScope(false)
     lowerAlone(body, node)
     finishTemporaries(body, mark)
-    body.builder.extent = extent
+    body.builder.closeScopes(extent, first, body.builder.isStrict and node != 0 ? positionOf(body.program, body.unit, node) : 0)
 
     // A call that fails runs the deferred statements, which say nothing about it.
     body.isDiscardable = isDiscardable
@@ -107,6 +108,10 @@ private func lowerAlone(body: *Body, node: NodeId)
             {
                 // A function that is only named was perhaps meant to be called.
                 discard rejectNonValue(body, value, child)
+            }
+            else if body.builder.isStrict and (value.kind == .Place or value.kind == .Value)
+            {
+                body.builder.markUse(value.first, value.kind == .Place, value.bits)
             }
         }
 
@@ -338,6 +343,7 @@ struct ScopeMark
     before:     NodeId       // Node that precedes the block
     extent:     u32          // Scope around, for the analysis of the views
     room:       u32          // Block around, for the same
+    first:      u64          // Its first instruction, for the same
 }
 
 // Starts a block.
@@ -352,7 +358,8 @@ func openScope(body: *Body)->ScopeMark
         parent: body.parent,
         before: body.before,
         extent: body.builder.extent,
-        room: body.builder.room}
+        room: body.builder.room,
+        first: body.builder.target.code.count}
 
     body.builder.openScope(true)
 
@@ -375,8 +382,8 @@ func closeScope(body: *Body, mark: ScopeMark)
     body.scopeStart     = mark.scopeStart
     body.parent         = mark.parent
     body.before         = mark.before
-    body.builder.extent = mark.extent
     body.builder.room   = mark.room
+    body.builder.closeScopes(mark.extent, mark.first)
 }
 
 // Checks what follows a list of attributes in a body.
@@ -414,7 +421,13 @@ private func lowerAttributed(body: *Body, node: NodeId)
         body.isStrictFloat = true
     }
 
+    let first = body.builder.target.code.count
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
+    if body.builder.isStrict and read.flags & .Trusted
+    {
+        body.builder.marks.strict.add(StrictMark{.Trusted, cast(u32, first), cast(u32, body.builder.target.code.count), 0, 0})
+    }
+
     body.checks        = checks
     body.warnings      = warnings
     body.isStrictFloat = isStrict

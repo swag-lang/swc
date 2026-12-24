@@ -333,6 +333,13 @@ it, so discuss the contract before the code.
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
   without calls in another order, where each instruction still comes after what it reads and after the accesses that
   can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
+- `guardprover.swg` removes the tests that lead to a trap when what comes before shows that they pass: the index that is
+  the counter of its loop, the overflow of a sum whose operands have known ends, a conversion after a test of the value.
+  It looks for each answer from the value to what it is computed from, by induction on the loops, with a limit on the
+  work spent for each test. It reads its own function only. A test that it cannot prove stays, with its place.
+  A constant added to an unsigned number is read as a signed one, so `count - 1` takes one away. `irproofs.swg` compares
+  random functions before and after, with their numbers near the ends of the types.
+- `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.

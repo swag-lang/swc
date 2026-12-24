@@ -164,6 +164,8 @@ internal struct Optimizer
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
     places:    PlaceKeeper
+    guards:    GuardProver
+    products:  ProductNarrower
     copies:    CopyCoalescer
     storer:    StoreCarrier
     sinker:    AddressSinker
@@ -311,6 +313,7 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .removeGuards(module, function)
             .unrollLoops(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
@@ -539,6 +542,24 @@ internal impl Optimizer
 
         discard .cfg.run(function)
         return true
+    }
+
+    // Removes the tests that always pass, with what only they need.
+    mtd removeGuards(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        if .guards.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .deadCode.run(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            if .products.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+            }
+        }
     }
 
     // Copying the turns of a loop tells how many the loops inside make.

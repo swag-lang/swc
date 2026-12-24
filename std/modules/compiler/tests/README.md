@@ -18,6 +18,8 @@ There are no fixture files.
 - `cases/functional/ir*.swg`, `interpreter.swg`: verifier, printer, optimizer and interpreter.
   `irpipeline.swg` runs random programs through the optimizer and the JIT, and compares them with the
   reference interpreter on their original form.
+- `cases/functional/irproofs.swg`: the tests that the optimizer removes, and near ones that must still stop the program.
+  Random functions of `helpers/irguards.swg` stop with the same test before and after.
 - `cases/functional/irstability.swg`: the optimizer answers the same whatever it did before, and long
   chains of blocks end.
 - `cases/functional/semantic.*.swg`: small programs from their text to their output or their

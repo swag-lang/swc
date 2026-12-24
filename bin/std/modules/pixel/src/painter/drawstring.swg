@@ -344,6 +344,16 @@ private func finishShapedRun(run: *ShapedRun, font: *Font)
     }
 }
 
+// Tells whether a transform turns or slants a horizontal line by anything but a quarter turn.
+private func isOblique(transform: Math.Transform2)->bool
+{
+    const Tolerance = 0.001_f32
+    let across  = Math.abs(transform.m12) + Math.abs(transform.m21)
+    let along   = Math.abs(transform.m11) + Math.abs(transform.m22)
+    let largest = Math.max(across, along)
+    return across > largest * Tolerance and along > largest * Tolerance
+}
+
 private func snapTextPosition(value: f32, snapPixels: bool, deviceScale: f32, snapOffset = 0.0_f32)->f32
 {
     if not snapPixels
@@ -820,8 +830,16 @@ impl Painter
 
     private mtd shapedDrawInfo(font: *Font, zoom: f32, transform: Math.Transform2)->TextDrawInfo
     {
-        let axes = transform.axisScale()
-        var info = Painter.computeTextDrawInfo(font, zoom, Math.max(axes.x, axes.y) * .curContentScale)
+        let axes  = transform.axisScale()
+        let scale = Math.max(axes.x, axes.y) * .curContentScale
+
+        // The texels of a bitmap do not fit the pixels of an oblique text, whose edges would look jagged.
+        if font.mode == .Auto and isOblique(transform)
+        {
+            return {drawFont: font, scale: font.scale() * zoom, deviceScale: scale}
+        }
+
+        var info = Painter.computeTextDrawInfo(font, zoom, scale)
 
         // Positive uniform scaling keeps the bitmap's texels square and axis-aligned.
         // Include the translation in snapping so the sampler reads their centers.

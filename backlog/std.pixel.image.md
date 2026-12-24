@@ -254,18 +254,6 @@ ships; history lives in Git, not here.
   document opens as its inks.
 - Related: std.pixel.image.019
 
-### std.pixel.image.072 — Shape SVG text on a referenced path
-
-- Evidence: `Svg.Drawing` supports ordinary text and styled runs, resolves font families to
-  broad generic classes and leaves path-relative text placement open. resvg resolves
-  `textPath` and uses glyph-level positioning.
-  [resvg text parser](https://github.com/linebender/resvg/blob/main/crates/usvg/src/parser/text.rs)
-- Next: resolve authored path references and measure relative glyph positions using the Pixel
-  path and font contracts. Carry the caller's permitted font selection into run shaping.
-- Done when: a reference fixture matches glyph placement and tangents across a curved path,
-  with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
-- Related: std.pixel.009, std.pixel.028, std.truetype.025
-
 ### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
 - Evidence: DDS and KTX2 decode every BC, ETC2, EAC and two-dimensional ASTC format on the CPU.
@@ -291,7 +279,6 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -308,21 +295,14 @@ ships; history lives in Git, not here.
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
 
-### std.pixel.image.080 — Use document-embedded font faces in SVG
+### std.pixel.image.080 — Use WOFF2 font faces embedded in SVG
 
-- Evidence: OpenTelemetry’s published context propagation diagram embeds Nunito through
-  `@font-face` and a WOFF2 data URL. Chromium chooses that face. Replacing its container
-  with the equivalent TrueType program leaves Chromium’s pixels identical. Scope paints
-  identical fallback text for both embedded formats. Providing the same Nunito program as
-  a local font alias changes the rendered glyphs, isolating the missing document face
-  selection from the WOFF2 decoder and the system font fallback.
+- Evidence: SVG text uses the TrueType, OpenType and WOFF faces of `@font-face` data URLs, and passes a
+  WOFF2 one over. OpenTelemetry's published context propagation diagram embeds Nunito in WOFF2, so it
+  keeps the fallback face.
   [Original OpenTelemetry diagram](https://raw.githubusercontent.com/open-telemetry/opentelemetry.io/17a61dcfe06c68c5028f45d2ecbd90dc9cc46e6d/content/en/docs/concepts/context-propagation/context-propagation-example.svg)
-- Next: register bounded `@font-face` data URLs in the SVG document and select a matching
-  local face before generic fallback. Reuse the font decoder for supported containers and
-  keep resource resolution local. Include WOFF2 when its decoder is available.
-- Done when: the TrueType witness selects its embedded face without a caller alias, the
-  untouched original selects the same face with WOFF2 support, and unavailable data keeps
-  the configured fallback usable.
+- Next: accept WOFF2 in `Svg.FontFaces` when std.truetype.002 reads it.
+- Done when: the original diagram selects its embedded Nunito.
 - Related: std.pixel.image.077, std.truetype.002
 
 ### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image

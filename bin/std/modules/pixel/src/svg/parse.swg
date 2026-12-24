@@ -214,6 +214,7 @@ struct Drawing
     clipRanges:      Array!{ClipRange}                // Clips with more than one shape.
     paintIndex:      Array!{PaintIndex}               // Owned spatial index, mutable when text is first measured.
     paintBlocks:     Array!{PaintBlock}               // Bounds of consecutive runs of paint items.
+    textPaths:       Array!{TextPath}                 // The paths that text follows.
     strokes:         Array!{ShapeStroke}              // Paint and line style for stroked shapes.
     dashValues:      Array!{f32}                      // Resolved dash lengths, shared where possible.
     gradientBrushes: Array!{SvgGradientBrush}         // Resolved gradient geometry and tint.
@@ -390,6 +391,7 @@ private const TextMeasureCacheSize = 128
 private struct SvgTextScratch
 {
     shaped:           ShapedRun
+    next:             ShapedRun     // A run after the one in `shaped`, or one of its glyphs.
     measurements:     HashTable!{string, SvgTextMeasure}
     remainingLookups: u32 = TextMeasureCacheSize
 }
@@ -412,6 +414,18 @@ private struct SvgTextRun
     forceBold:     bool
     forceItalic:   bool
     hasX, hasY:    bool
+
+    // A run on a path keeps its position and its shift along the path in `x` and `dx`, and across it in `dy`.
+    path:       u64      // Index plus one of the text path.
+    startsPath: bool     // Whether the run is the first one of its `textPath` element.
+}
+
+// A `textPath` element that waits for the path it names, which can stand anywhere in the document.
+private struct TextPathReference
+{
+    name:      string = ""
+    start:     SvgLength
+    transform: Transform2     // User units of the text to drawing space.
 }
 
 #[Swag.Opaque]
@@ -507,6 +521,8 @@ private struct GroupState
     paintDepths: PaintDepths     // Origin of each inherited paint property.
 
     fontSize:      f32    = 16
+    fontFamilies:  string = ""     // The authored list, where a document looks for its own faces.
+    fontWeight:    u32    = 400
     fontFamily:    FontFamilyKind
     letterSpacing: FontSpacing     // Extra space between glyphs.
     wordSpacing:   FontSpacing     // Extra space added to each blank.
@@ -850,6 +866,10 @@ private struct Parser
     embeddedImages:    HashTable!{string, u64}     // Raster indices plus one, keyed by the authored URI.
     lastEmbeddedHref:  string = ""
     lastEmbeddedIndex: u64
+    textPaths:         Array!{TextPathReference}     // Fills the text path of the drawing with the same index.
+    currentTextPath:   u64      // Index plus one of the text path whose content is being read.
+    pendingTextSpace:  bool     // Whether the last content of the text element ends with a space.
+    spaceBeforeText:   bool     // The same for the content before the last text that was read.
     externalImages:    HashTable!{string, CachedExternalRaster}     // Encoded bytes and raster indices for small files.
     options:           ParseOptions
     typeFaces:         [FontFamilyKind.count] maybe *TypeFace
@@ -937,6 +957,7 @@ private enum AttributeKind
     Style
     TextLength
     LengthAdjust
+    StartOffset
 }
 
 #assert(AttributeKind.count <= 64)
@@ -1009,6 +1030,7 @@ private func attributeKind(name: string)->AttributeKind
     case "fr":                          return .Fr
     case "points":                      return .Points
     case "pathLength":                  return .PathLength
+    case "startOffset":                 return .StartOffset
     case "x1":                          return .X1
     case "y1":                          return .Y1
     case "x2":                          return .X2
@@ -1282,6 +1304,8 @@ private struct StyleSheet
     elements:    Array!{StyledElement}
     lastElement: u64
     stepsLeft:   u64 = 50_000_000     // Bounds the elements that selectors visit in a hostile document.
+
+    fontFaces: Svg.FontFaces     // The faces that the document brings with it.
 
     classMatches:    Array!{u64}
     matchGeneration: u64
@@ -1781,6 +1805,30 @@ private func scanTextReference(text: string, pos: *u64)->rune
     return cast(rune, value)
 }
 
+// The name after the `#` of a reference to the same document, or an empty one.
+private func fragmentName(reference: string)->string
+{
+    let name = Latin1.trim(reference)
+    return name.count > 1 and name[0] == '#' ? name[1 to] : ""
+}
+
+// The position of a text element also addresses its first glyph when a descendant holds it.
+private func inheritTextPosition(child, parent: *AttributeMap, block: *const SvgText)
+{
+    if not block.runs.isEmpty()
+    {
+        return
+    }
+
+    for kind in [AttributeKind.X, .Y, .Dx, .Dy] where not child.tryFind(kind)
+    {
+        if let inherited = parent.tryFind(kind)
+        {
+            child.add(kind, inherited.value)
+        }
+    }
+}
+
 private func appendNormalizedText(value: string, result: *String, pendingSpace: *bool, decodeReferences: bool)
 {
     var pos = 0_u64
@@ -1792,7 +1840,7 @@ private func appendNormalizedText(value: string, result: *String, pendingSpace: 
         let c         = reference ? reference : cast(rune, byte)
         if c == ' ' or c == '\t' or c == '\r' or c == '\n'
         {
-            deref pendingSpace = not result.isEmpty()
+            deref pendingSpace = true
             continue
         }
 
@@ -2119,6 +2167,7 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         state.markerEndId = parsePaintId(value)
 
     case "font-family":
+        state.fontFamilies = value
         let family = parseFontFamily(value)
         if family.matched
         {
@@ -2138,7 +2187,10 @@ private func applyStyleProperty(state: *GroupState, name, value: string)
         let weight = Latin1.trim(value)
         var pos    = 0_u64
         let number = scanNumber(weight, ref pos)
-        state.forceBold = not Latin1.compare(weight, "bold", ignoreCase: true) or number >= 600
+        state.fontWeight = not Latin1.compare(weight, "bold", ignoreCase: true) ? 700_u32 :
+                           number >= 1 and number <= 1000 ? cast(u32, number) :
+                           400
+        state.forceBold = state.fontWeight >= 600
 
     case "font-style":
         let style = Latin1.trim(value)
@@ -3939,7 +3991,7 @@ private func skipStyleComment(text: string, pos: u64)->u64
 }
 
 // Returns the position of the first of `stops` outside strings, comments and brackets, or the end of the text.
-private func styleBlockEnd(text: string, start: u64, stops: string)->u64
+internal func styleBlockEnd(text: string, start: u64, stops: string)->u64
 {
     var pos   = start
     var depth = 0_u64
@@ -5326,6 +5378,10 @@ private impl Parser
             {
                 .styles.add(prelude, body)
             }
+            else if Latin1.compare(prelude, "@font-face", ignoreCase: true) == 0
+            {
+                .styles.fontFaces.add(body)
+            }
             else if depth < MaxDepth and
                     Utf8.startsWith(prelude, "@media", .Latin1NoCase) and
                     (prelude.count == 6 or not isSelectorName(prelude[6])) and
@@ -6511,6 +6567,35 @@ private impl Parser
         return face
     }
 
+    // The face of the document that draws a text, unless a family that stands before it in the list is a common one.
+    mtd embeddedFace(state: *const GroupState, text: string)->Svg.FontChoice
+    {
+        let faces = ref .styles.fontFaces
+        if faces.faces.isEmpty()
+        {
+            return {}
+        }
+
+        // The first character that is not a space decides between the faces that share a family by script.
+        let {c: letter} = Utf8.decodeRune(cast([..] const u8, Latin1.trim(text)))
+
+        var start = 0_u64
+        while start < state.fontFamilies.count
+        {
+            let end    = styleBlockEnd(state.fontFamilies, start, ",")
+            let family = state.fontFamilies[start until end]
+            let choice = faces.choose(unquotedName(family), state.fontWeight, state.forceItalic, letter)
+            if choice.typeFace or parseFontFamily(family).matched
+            {
+                return choice
+            }
+
+            start = end + 1
+        }
+
+        return {}
+    }
+
     mtd addTextRun(text: #move String, state: *const GroupState, geo: *AttributeMap, block: *SvgText, first: bool) fail
     {
         if text.isEmpty()
@@ -6518,7 +6603,22 @@ private impl Parser
             return
         }
 
-        let typeFace = try .typeFaceFor(state.fontFamily)
+        // Spaces collapse across elements, and the text element starts without one.
+        if first or .spaceBeforeText
+        {
+            if text[0] == ' '
+            {
+                text.remove(0, 1)
+            }
+
+            if not first and not geo.tryFind(.X)
+            {
+                block.runs.backPtr().text += ' '
+            }
+        }
+
+        let embedded = .embeddedFace(state, text.toString())
+        let typeFace = embedded.typeFace ? embedded.typeFace : try .typeFaceFor(state.fontFamily)
 
         let x   = geo.tryFind(.X)
         let y   = geo.tryFind(.Y)
@@ -6543,8 +6643,17 @@ private impl Parser
         run.color         = state.fillUsesCurrentColor ? state.currentColor : state.fillColor
         run.opacity       = state.fillOpacity * state.opacity
         run.anchor        = state.textAnchor
-        run.forceBold     = state.forceBold
-        run.forceItalic   = state.forceItalic
+        if .currentTextPath
+        {
+            run.path       = .currentTextPath
+            run.startsPath = block.runs.count == 1 or block.runs[block.runs.count - 2].path != run.path
+            run.x          = x ? .geoNumber(geo, .X) * scale.x : 0
+            run.dx         = dx * scale.x
+            run.dy         = dy * scale.y
+        }
+
+        run.forceBold   = embedded.typeFace ? embedded.bold : state.forceBold
+        run.forceItalic = embedded.typeFace ? embedded.italic : state.forceItalic
     }
 
     mtd setTextLength(run: *SvgTextRun, state: *const GroupState, geo: *AttributeMap)
@@ -6562,6 +6671,7 @@ private impl Parser
     }
 
     // Normalizes a text run across XML nodes, interpreting references only in ordinary text.
+    // A space at the end of the content waits in `pendingTextSpace` for the next character of the text element.
     mtd readTextContent(state: *const GroupState)->{text: String, hasContent: bool} fail
     {
         const CDataStart = "![CDATA["
@@ -6586,6 +6696,7 @@ private impl Parser
 
             if end + 1 >= len or (.text[end + 1] != '!' and .text[end + 1] != '?')
             {
+                .keepTextSpace(ref result.text, pendingSpace)
                 return result
             }
 
@@ -6598,6 +6709,7 @@ private impl Parser
             if not Utf8.startsWith(.text[.pos to], CDataStart)
             {
                 .pos = end
+                .keepTextSpace(ref result.text, pendingSpace)
                 return result
             }
 
@@ -6620,6 +6732,20 @@ private impl Parser
         }
     }
 
+    // A space between two elements belongs to the first one, and spaces around it collapse into it.
+    mtd keepTextSpace(text: *String, endsWithSpace: bool)
+    {
+        if text.isEmpty()
+        {
+            .pendingTextSpace = .pendingTextSpace or endsWithSpace
+        }
+        else
+        {
+            .spaceBeforeText  = .pendingTextSpace
+            .pendingTextSpace = endsWithSpace
+        }
+    }
+
     mtd parseText(state: GroupState, geo: *AttributeMap, selfClosed: bool) fail
     {
         if selfClosed
@@ -6627,19 +6753,39 @@ private impl Parser
             return
         }
 
+        .pendingTextSpace = false
+        var block: SvgText
+        try .parseTextNodes(ref state, geo, ref block)
+
+        // An ancestor's requested length covers all its runs as a unit.
+        if block.runs.count == 1 and not block.runs[0].textLength
+        {
+            .setTextLength(block.runs.backPtr(), ref state, geo)
+        }
+
+        if block.runs.count and not state.inDefs
+        {
+            let index = .drawing.texts.count
+            .drawing.texts.add(#move block)
+            .drawing.items.add(DrawingItem{kind: .Text, index: index})
+        }
+    }
+
+    // Reads the runs of a `text` or a `textPath` element, up to the end of the element.
+    mtd parseTextNodes(state: *GroupState, geo: *AttributeMap, block: *SvgText) fail
+    {
         let len = (.text).count
-        var block:           SvgText
         var childGeo:        AttributeMap
         var continuationGeo: AttributeMap
         while .pos < len
         {
-            var content = try .readTextContent(ref state)
+            var content = try .readTextContent(state)
             if content.hasContent
             {
                 // Later direct text continues from the preceding glyph.
                 let first  = block.runs.isEmpty()
                 let runGeo = first ? geo : ref continuationGeo
-                try .addTextRun(#move content.text, ref state, runGeo, ref block, first)
+                try .addTextRun(#move content.text, state, runGeo, block, first)
             }
 
             if .pos >= len
@@ -6669,7 +6815,7 @@ private impl Parser
 
             let name = .text[nameStart until .pos]
 
-            var childState = state
+            var childState = deref state
             childState.opacity = 1
             let {selfClosed: childClosed} = .scanAttributes(ref childState, ref childGeo)
             if childClosed
@@ -6679,6 +6825,20 @@ private impl Parser
 
             .applyStyles(name, ref childGeo, ref childState)
             childState.opacity *= state.opacity
+            if name == "textPath" and not .currentTextPath
+            {
+                inheritTextPosition(ref childGeo, geo, block)
+                let href  = childGeo.tryFind(.Href) orelse childGeo.tryFind(.XlinkHref)
+                let start = .geoLength(ref childGeo, .StartOffset, {})
+                .textPaths.add({.sourceView(href ? fragmentName(href.value) : ""), start, childState.transform})
+                .currentTextPath = .textPaths.count
+                defer .currentTextPath = 0
+                .openElements += 1
+                try .parseTextNodes(ref childState, ref childGeo, block)
+                .openElements -= 1
+                continue
+            }
+
             if name != "tspan"
             {
                 .openElements += 1
@@ -6689,39 +6849,121 @@ private impl Parser
 
             var childText = try .readTextContent(ref childState)
             let first     = block.runs.isEmpty()
-            if first and not childText.text.isEmpty()
-            {
-                // Initial coordinates on the text element also address its first descendant glyph.
-                for kind in [AttributeKind.X, .Y, .Dx, .Dy] where not childGeo.tryFind(kind)
-                {
-                    if let inherited = geo.tryFind(kind)
-                    {
-                        childGeo.add(kind, inherited.value)
-                    }
-                }
-            }
-
             if not childText.text.isEmpty()
             {
-                try .addTextRun(#move childText.text, ref childState, ref childGeo, ref block, first)
+                inheritTextPosition(ref childGeo, geo, block)
+                try .addTextRun(#move childText.text, ref childState, ref childGeo, block, first)
                 .setTextLength(block.runs.backPtr(), ref childState, ref childGeo)
             }
 
             .skipUntil('>')
             .pos += 1
         }
+    }
 
-        // An ancestor's requested length covers all its runs as a unit.
-        if block.runs.count == 1 and not block.runs[0].textLength
+    // Finds the paths that texts follow and measures them.
+    mtd resolveTextPaths()
+    {
+        struct NamedPath
         {
-            .setTextLength(block.runs.backPtr(), ref state, geo)
+            points:  Array!{Vector2}
+            lengths: Array!{f32}
+            scale:   f32 = 1     // Authored units of length to user units.
         }
 
-        if block.runs.count and not state.inDefs
+        const PointLimit = 4_000_000_u64
+        if .textPaths.isEmpty()
         {
-            let index = .drawing.texts.count
-            .drawing.texts.add(#move block)
-            .drawing.items.add(DrawingItem{kind: .Text, index: index})
+            return
+        }
+
+        var paths: HashTable!{string, NamedPath}
+        for ref reference in .textPaths where reference.name.count
+        {
+            paths.add(reference.name, {})
+        }
+
+        .pos = 0
+        while .pos < (.text).count
+        {
+            .skipUntil('<')
+            .pos += 1
+            if .pos >= (.text).count
+            {
+                break
+            }
+
+            if .text[.pos] == '?' or .text[.pos] == '!'
+            {
+                .skipMarkupDeclaration()
+                continue
+            }
+
+            if not Utf8.startsWith(.text[.pos to], "path") or
+               .pos + 4 >= (.text).count or
+               not isMarkupSpace(.text[.pos + 4])
+            {
+                continue
+            }
+
+            .pos += 4
+            var id, data, length: string = ""
+            var state: GroupState
+            while true
+            {
+                let attribute = nextAttribute(.text, ref .pos)
+                if attribute.isLast
+                {
+                    break
+                }
+
+                switch attribute.name
+                {
+                case "id":         id = attribute.value
+                case "d":          data = attribute.value
+                case "pathLength": length = attribute.value
+                case "transform":  .applyTransform(ref state, attribute.value)
+                }
+            }
+
+            // The first element of a name is the one that a reference finds.
+            let path = paths.tryFind(id)
+            if not path or path.value.points.count or not data.count
+            {
+                continue
+            }
+
+            var list:     LinePathList
+            var segments: u64
+            parsePathData(ref list, data, ref state, null, false, ref segments)
+            measureTextPath(ref list, ref path.value.points, ref path.value.lengths)
+            var at       = 0_u64
+            let authored = length.count ? scanNumber(length, ref at) : 0
+            if authored > 0 and path.value.lengths.count
+            {
+                path.value.scale = path.value.lengths.back() / authored
+            }
+        }
+
+        var pointsLeft = PointLimit
+        for ref reference in .textPaths
+        {
+            let path = paths.tryFind(reference.name)
+            let text = .drawing.textPaths.emplaceInitAddress()
+            if not path or path.value.points.count < 2 or path.value.points.count > pointsLeft
+            {
+                continue
+            }
+
+            pointsLeft -= path.value.points.count
+            let scale = transformScale(reference.transform)
+            for point, index in path.value.points
+            {
+                text.points.add(reference.transform.transformPoint(point))
+                text.lengths.add(path.value.lengths[index] * scale)
+            }
+
+            text.offset = reference.start.isPercent ? reference.start.value * text.length() : reference.start.value * scale * path.value.scale
         }
     }
 
@@ -9160,7 +9402,9 @@ impl Drawing
     // runs with `x`, `y`, `dx`, `dy`, size, family class, anchor, weight, style, letter
     // and word spacing, solid fill, and opacity, and runs along the direction its element
     // is turned by. A positive absolute `textLength` uses either `lengthAdjust` mode
-    // when the element's text forms one run. Raster images honor `preserveAspectRatio`, with centered `meet`
+    // when the element's text forms one run. A `textPath` places its text along a referenced `path`, one glyph at a
+    // time. `@font-face` rules supply TrueType, OpenType and WOFF faces from `data:` addresses, before the configured
+    // ones; a WOFF2 face, a remote one and a damaged one are passed over. Raster images honor `preserveAspectRatio`, with centered `meet`
     // as the default. Patterns repeat vector shape tiles in user or object-bounding-box units. Filters support either a
     // simple blur and offset or shadow, plus graphs in sRGB or linear light with
     // named inputs, flood, matrix, blur, offset, normal blend and selected composite operators.
@@ -9200,6 +9444,7 @@ impl Drawing
         try parser.parseStyleSheets()
         try parser.parseContent(root)
         try parser.resolveEffects()
+        parser.resolveTextPaths()
         parser.resolveGradientInheritance()
         parser.resolvePaints()
         result.patterns = #move parser.patterns
@@ -9724,6 +9969,103 @@ impl Drawing
         painter.releaseTexture(texture)
     }
 
+    // Shapes a run with its font and its spacing. The width includes the length that its element asks for.
+    private func shapeTextRun(painter: *Painter, run: *const SvgTextRun, shaped: *ShapedRun)->{ font: *Font, width: f32 }
+    {
+        let size = cast(u32, Math.max(Math.round(run.fontSize), 1.0_f32))
+        let font = painter.renderer().fontCache().createFont(run.typeFace, size, forceBold: run.forceBold, forceItalic: run.forceItalic)
+        Painter.shapeRunInto(shaped, run.text.toString(), font, letterSpacing: run.letterSpacing, wordSpacing: run.wordSpacing)
+        return {font, run.textLength ? run.textLength : Painter.measureString(shaped).width}
+    }
+
+    // Paints the runs of a `textPath` element, one glyph at a time, and returns the rectangle that they cover.
+    //
+    // The middle of a glyph stands on the path. A glyph whose middle falls outside the path is not drawn.
+    private mtd const paintPathRuns(painter: *Painter, runs: [..] const SvgTextRun, scratch: *SvgTextScratch, visible: Rectangle, clipRuns: bool)->Rectangle
+    {
+        var result: #returntype
+        let path   = ref .textPaths[runs[0].path - 1]
+        let length = path.length()
+        if not (length > 0) or not Math.isFinite(length)
+        {
+            return result
+        }
+
+        var count = 0_u64
+        while count < runs.count and runs[count].path == runs[0].path
+        {
+            count += 1
+        }
+
+        var position = path.offset
+        var across: f32
+        if runs[0].anchor != .Start
+        {
+            var total = 0.0_f32
+            for run, index in runs[0 until count]
+            {
+                total += (index ? run.dx : 0) + shapeTextRun(painter, run, ref scratch.shaped).width
+            }
+
+            position -= runs[0].anchor == .Middle ? total * 0.5 : total
+        }
+
+        let outer = painter.transform()
+        painter.pushState()
+        defer painter.popState()
+        for run, index in runs[0 until count]
+        {
+            position += run.dx
+            across   += run.dy
+            if run.hasX and (index or run.x != 0)
+            {
+                position = index ? path.offset + run.x : position + run.x
+            }
+
+            let {font} = shapeTextRun(painter, run, ref scratch.shaped)
+            let brush  = Brush.createSolid(run.color.withAlphaF32(run.opacity))
+            scratch.next.glyphs.clear()
+            Painter.shapeRunInto(ref scratch.next, " ", font)
+            for glyph in scratch.shaped.glyphs
+            {
+                let advance = glyph.advanceX * font.scale()
+                let middle  = position + glyph.offsetX * font.scale() + advance * 0.5
+                position = middle + advance * 0.5
+                if middle < 0 or middle > length
+                {
+                    continue
+                }
+
+                let {point, direction} = path.locate(middle)
+                let reach = Math.max(run.fontSize, advance) * 1.5 + Math.abs(across)
+                let box   = Rectangle{point.x - reach, point.y - reach, reach * 2, reach * 2}
+                if result.isEmpty()
+                {
+                    result = box
+                }
+                else
+                {
+                    result.expandToInclude(box)
+                }
+
+                if clipRuns and not visible.intersects(outer.transformBounds(box))
+                {
+                    continue
+                }
+
+                var placement = Transform2{direction.x, direction.y, -direction.y, direction.x, point.x, point.y}
+                placement.multiply(outer)
+                painter.setTransform(placement)
+                scratch.next.glyphs.clear()
+                scratch.next.glyphs.add(glyph)
+                scratch.next.glyphs[0].offsetX = 0
+                painter.drawShapedRun(-advance * 0.5, across - font.ascent, ref scratch.next, font, brush)
+            }
+        }
+
+        return result
+    }
+
     // Paints one text block and returns the drawing-space rectangle its runs covered.
     private mtd const paintText(painter: *Painter, text: *const SvgText, scratch: *SvgTextScratch, visible: Rectangle, clipRuns: bool)->Rectangle
     {
@@ -9736,13 +10078,50 @@ impl Drawing
         var inked:    #returntype
         var hasInked: bool
 
-        for run in text.runs
+        // An anchor moves all the runs up to the next absolute position.
+        var anchorShift: f32
+        var leavesPath:  bool
+        for run, index in text.runs
         {
+            if run.path
+            {
+                if run.startsPath
+                {
+                    // Text after the element starts at the end of the path.
+                    let path = ref .textPaths[run.path - 1]
+                    if not path.points.isEmpty()
+                    {
+                        origin     = path.points.back()
+                        advance    = 0
+                        leavesPath = true
+                    }
+
+                    let pathBox = .paintPathRuns(painter, text.runs.toSlice()[index to], scratch, visible, clipRuns)
+                    if not pathBox.isEmpty()
+                    {
+                        if hasInked
+                        {
+                            inked.expandToInclude(pathBox)
+                        }
+                        else
+                        {
+                            inked    = pathBox
+                            hasInked = true
+                        }
+                    }
+                }
+
+                continue
+            }
+
             if run.hasX
             {
                 origin.x = run.x
                 advance  = 0
             }
+
+            let startsChunk = index == 0 or run.hasX or leavesPath
+            leavesPath = false
 
             if run.hasY
             {
@@ -9822,15 +10201,27 @@ impl Drawing
                 }
             }
 
-            var offset = advance
-            if run.anchor == .Middle
+            if startsChunk
             {
-                offset -= metrics.width * 0.5
+                anchorShift = 0
+                if run.anchor != .Start
+                {
+                    var total = metrics.width
+                    for next in text.runs.toSlice()[index + 1 to]
+                    {
+                        if next.hasX or next.path
+                        {
+                            break
+                        }
+
+                        total += next.dx + shapeTextRun(painter, next, ref scratch.next).width
+                    }
+
+                    anchorShift = run.anchor == .Middle ? total * 0.5 : total
+                }
             }
-            else if run.anchor == .End
-            {
-                offset -= metrics.width
-            }
+
+            let offset = advance - anchorShift
 
             // The run is drawn from `font.ascent` above the baseline; its glyphs can reach a
             // little past the recommended extents either way, so the box takes the larger of

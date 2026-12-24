@@ -286,6 +286,16 @@ translucent bitmaps. They use the same license as this repository.
 - `wmf/shapes.wmf` SHA-256 `060fde4ec0023dc7b67a80597b4f57634854418b9ce6da455280c4a4298e45ae`
 - `emf/shapes.emf` SHA-256 `28ace13e2caa98bd62f30fba03996ad3dd0834c7a9bd9a0efe1106461dc2e047`
 
+### Block fonts
+
+A script built these fonts with fontTools. Their letters are plain rectangles, and the height of the
+rectangle names the face. `svg/embedded-faces.svg` holds five of them in `@font-face` rules. They use the
+same license as this repository.
+
+- `ttf/blocks.ttf` SHA-256 `7aa0aed071d1fcdbe3c65e447457a0297f0ba1b57d9c2b081cb3e8ffd2083e00`
+- `svg/embedded-faces.svg` SHA-256
+  `d2280c44bb40b9989028f1dad953ed4c00a4ffc4a295eea49ed33309009cb3bd`
+
 ### Procedural Photoshop documents
 
 A separate Python program wrote four procedural Photoshop documents. `psd/layers-masks.psd` has layers

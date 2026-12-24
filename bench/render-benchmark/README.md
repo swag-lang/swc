@@ -271,7 +271,7 @@ and the reports in external directories.
 
 ```sh
 export SWAG_PATH="$PWD/bin"
-compiler=/absolute/path/to/swc
+compiler="$PWD/tools/compiler/swc/.output/release/swc"
 bench=$(mktemp -d)
 "$compiler" build -d "$PWD/bench/render-benchmark/src" \
   --module-file "$PWD/bench/render-benchmark/module.swg" -n prismbench -bc release \
@@ -293,7 +293,7 @@ $env:PLAYWRIGHT_BROWSERS_PATH = Join-Path $bench 'chromium'
 npm.cmd install --prefix $bench playwright
 $env:NODE_PATH = Join-Path $bench 'node_modules'
 node (Join-Path $env:NODE_PATH 'playwright/cli.js') install chromium
-& "$root/bin/swc.exe" build -d "$root/bench/render-benchmark/src" `
+& "$root/tools/compiler/swc/.output/release/swc.exe" build -d "$root/bench/render-benchmark/src" `
   --module-file "$root/bench/render-benchmark/module.swg" -n prismbench -bc release `
   --out-dir "$bench/out" --work-dir "$bench/work"
 py -3.12 "$root/bench/render-benchmark/run.py" prepare --corpus "$bench/corpus"

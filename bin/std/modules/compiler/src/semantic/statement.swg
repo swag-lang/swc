@@ -553,14 +553,39 @@ private func lowerIf(body: *Body, node: NodeId)
 {
     let tree      = body.tree()
     let condition = tree.child(node, Slot.IfStmt.Condition)
-    let yes       = body.builder.addBlock()
-    let no        = body.builder.addBlock()
+    if tree.kindOf(condition) == .BoolLiteral and body.program.tokenText(body.unit, tree.node(condition).token) == "false"
+    {
+        lowerHidden(body, tree.child(node, Slot.IfStmt.Then))
+        lowerStatement(body, tree.child(node, Slot.IfStmt.Else))
+        return
+    }
+
+    let yes = body.builder.addBlock()
+    let no  = body.builder.addBlock()
     body.keepsParts = true
     discard lowerCondition(body, condition, yes, no)
     let facts = saveFacts(body)
     body.builder.begin(yes)
     applyFacts(body, condition, true)
     lowerBranches(body, tree.child(node, Slot.IfStmt.Then), tree.child(node, Slot.IfStmt.Else), no, ref facts, condition)
+}
+
+// Lowers what `if false` never runs. The analysis of the views looks at this code like any other.
+private func lowerHidden(body: *Body, node: NodeId)
+{
+    let builder = ref body.builder
+    let hidden  = builder.addBlock()
+    let after   = builder.addBlock()
+    let facts   = saveFacts(body)
+    let known   = builder.firstHidden
+    builder.branch(builder.constant(.I8, 0), hidden, after)
+    builder.begin(hidden)
+    builder.firstHidden = after + 1
+    lowerStatement(body, node)
+    builder.jump(after)
+    builder.firstHidden = known
+    restoreFacts(body, ref facts)
+    builder.begin(after)
 }
 
 // Lowers both branches of an `if`, the first one being already open.
@@ -701,7 +726,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         builder.jump(yes)
     }
 
-    // As in `swc`, a `where` proves nothing to the code it guards.
+    // As in `swc-cpp`, a `where` proves nothing to the code it guards.
     builder.begin(yes)
 
     let after = builder.addBlock()
@@ -738,7 +763,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
         mergeFacts(body, ref thenFacts)
     }
 
-    // As in `swc`, what the branches prove ends with the name.
+    // As in `swc-cpp`, what the branches prove ends with the name.
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
@@ -846,10 +871,12 @@ private func lowerJump(body: *Body, node: NodeId)
     else if isInScope and innermost.name != 0 and kind == .BreakStmt
     {
         body.report(.SemaErrBreakTargetsScope, node, {"sym", program.names.get(innermost.name)})
+        noteScope(body, ref innermost)
     }
     else if isInScope
     {
         body.report(kind == .BreakStmt ? .SemaErrBreakTargetsScope : .SemaErrContinueInScope, node)
+        noteScope(body, ref innermost)
     }
     else if kind == .BreakStmt
     {
@@ -964,6 +991,10 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         {
             body.report(info.kind == .Run ? .SemaErrReturnValueInRunBlock : .SemaErrReturnValueInVoid, valueNode)
         }
+        else if value.isValue() and info.isLambda
+        {
+            body.report(.SemaErrReturnValueInVoid, valueNode)
+        }
         else if value.isValue()
         {
             body.report(.SemaErrReturnValueInVoid, valueNode, {"sym", name})
@@ -1001,7 +1032,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     body.bareEnum    = previous
     body.destination = {}
     body.locate(node)
-    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
+    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 and not info.isLambda ? program.symbols[info.symbol].name : 0_u32})
     if inMemory
     {
         // A variable leaves with the function rather than being copied, then ended.
@@ -1225,13 +1256,14 @@ private func lowerScope(body: *Body, node: NodeId)
         kind: .Named,
         name: token == NoToken ? 0_u32 : body.program.nameOf(body.unit, token),
         onBreak: after,
-        defers: body.defers.count})
+        defers: body.defers.count,
+        node: node})
 
     let inner = tree.child(node, Slot.ScopeStmt.Body)
     lowerStatement(body, inner)
     body.jumps.removeBack()
 
-    // As in `swc`, what the block proves is not known after it.
+    // As in `swc-cpp`, what the block proves is not known after it.
     forgetProofs(body, ref facts)
     if body.builder.isReached(after)
     {
@@ -1351,7 +1383,7 @@ private func lowerWith(body: *Body, node: NodeId)
             body.openEnums.add(subject.type)
         }
 
-        // As in `swc`, what the block proves about fields is not known after it.
+        // As in `swc-cpp`, what the block proves about fields is not known after it.
         let facts = saveFacts(body)
         body.subjects.add(subject)
         lowerStatement(body, inner)

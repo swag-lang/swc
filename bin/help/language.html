@@ -424,7 +424,9 @@ swc help test</span></div>
 <tr><td><span class="code-inline">syntax</span></td><td>Parse source without semantic analysis or code generation</td></tr>
 <tr><td><span class="code-inline">sema</span></td><td>Parse and type-check source without backend code generation</td></tr>
 <tr><td><span class="code-inline">doc</span></td><td>Parse and type-check source, then generate configured documentation</td></tr>
-<tr><td><span class="code-inline">unittest</span></td><td>Run the DevMode compiler's internal C++ unit tests</td></tr>
+<tr><td><span class="code-inline">suite</span></td><td>Compile and run each source alone, and count the results</td></tr>
+<tr><td><span class="code-inline">fix</span></td><td>Apply the <span class="code-inline">edit</span> records of a saved output to the sources</td></tr>
+<tr><td><span class="code-inline">info</span></td><td>Show the compiler, its libraries, and the directories where it keeps files</td></tr>
 </tbody>
 </table>
 <h3 id="_001_004_swc_command_line_swg_Creating_a_Starter">Creating a Starter</h3>
@@ -453,7 +455,7 @@ swc new module app --workspace my-project</span></div>
 <tr><td>'--file PATH', '-f PATH'</td><td>Add an individual source file</td></tr>
 </tbody>
 </table>
-<p><span class="code-inline">--workspace</span> is available to <span class="code-inline">new</span>, <span class="code-inline">clean</span>, <span class="code-inline">build</span>, <span class="code-inline">run</span>, <span class="code-inline">smoke</span>, <span class="code-inline">test</span>, <span class="code-inline">sema</span>, and <span class="code-inline">doc</span>. <span class="code-inline">--workspace-module</span> is available to <span class="code-inline">clean</span>, <span class="code-inline">sema</span>, <span class="code-inline">doc</span>, <span class="code-inline">test</span>, <span class="code-inline">build</span>, <span class="code-inline">run</span>, and <span class="code-inline">smoke</span>. The <span class="code-inline">format</span>, <span class="code-inline">syntax</span>, and compiler-internal <span class="code-inline">unittest</span> commands use the direct module, module-file, directory, or file modes instead.</p>
+<p><span class="code-inline">--workspace</span> is available to <span class="code-inline">new</span>, <span class="code-inline">clean</span>, <span class="code-inline">build</span>, <span class="code-inline">run</span>, <span class="code-inline">smoke</span>, <span class="code-inline">test</span>, <span class="code-inline">sema</span>, and <span class="code-inline">doc</span>. <span class="code-inline">--workspace-module</span> is available to <span class="code-inline">clean</span>, <span class="code-inline">sema</span>, <span class="code-inline">doc</span>, <span class="code-inline">test</span>, <span class="code-inline">build</span>, <span class="code-inline">run</span>, and <span class="code-inline">smoke</span>. The <span class="code-inline">format</span> and <span class="code-inline">syntax</span> commands use the direct module, module-file, directory, or file modes instead.</p>
 <p>Where workspace mode is accepted, it excludes the direct module, directory, and file input modes. <span class="code-inline">--workspace-module</span> is meaningful only with <span class="code-inline">--workspace</span>. For 'new module', <span class="code-inline">--workspace</span> names the workspace to create or extend.</p>
 <h3 id="_001_004_swc_command_line_swg_Build_Configurations">Build Configurations</h3>
 <p><span class="code-inline">--build-cfg</span> (or <span class="code-inline">-bc</span>) accepts:</p>
@@ -470,7 +472,7 @@ swc new module app --workspace my-project</span></div>
 <p>Each configuration also asks for a backend optimization level, which <span class="code-inline">--optim-level</span> (<span class="code-inline">-O</span>) overrides: <span class="code-inline">0</span> runs no backend optimization, <span class="code-inline">1</span> runs everything that costs no compilation time, and <span class="code-inline">2</span> also runs what does. <span class="code-inline">devmode</span> asks for <span class="code-inline">1</span>; <span class="code-inline">release</span> and <span class="code-inline">release-safe</span> ask for <span class="code-inline">2</span>.</p>
 <p>No configuration emits debug information by default. Add <span class="code-inline">--debug</span> to a <span class="code-inline">test</span>, <span class="code-inline">build</span>, or <span class="code-inline">run</span> command when a debugger needs symbols, types, and source line mappings. The option does not change optimization or guard policy.</p>
 <p><span class="code-inline">--debug</span> covers the whole program, not only the module being built: every dependency the program takes in is built with debug information too, and its symbols reach the program's own debug file. A debug build keeps what a debugger needs, such as a stack copy of each parameter, so it is a different program and lives beside the plain one instead of replacing it: its artifacts go under the configuration name followed by <span class="code-inline">-debug</span>, as in <span class="code-inline">devmode-debug</span>. Alternating between the two rebuilds neither.</p>
-<p>The target architecture currently exposed by <span class="code-inline">--arch</span> is <span class="code-inline">x86_64</span>. Select the artifact with <span class="code-inline">--artifact-kind</span> (<span class="code-inline">-ak</span>): <span class="code-inline">executable</span>, <span class="code-inline">shared-library</span>, <span class="code-inline">static-library</span>, or <span class="code-inline">export</span>.</p>
+<p>The target architecture currently exposed by <span class="code-inline">--arch</span> is <span class="code-inline">x86_64</span>. Select the artifact with <span class="code-inline">--artifact-kind</span> (<span class="code-inline">-ak</span>): <span class="code-inline">executable</span>, <span class="code-inline">shared-library</span>, <span class="code-inline">object</span>, or <span class="code-inline">test</span>.</p>
 <h3 id="_001_004_swc_command_line_swg_Common_Workflows">Common Workflows</h3>
 <div class="code-block"><span class="SCde">swc new script hello
 swc new module app --workspace my-project
@@ -481,7 +483,7 @@ swc doc   -w &lt;workspace&gt; -m app --doc-output-dir &lt;directory&gt;
 swc syntax -mf &lt;workspace&gt;/modules/app
 swc format -mf &lt;workspace&gt;/modules/app --dry-run</span></div>
 <p><span class="code-inline">--dry-run</span> previews planned stages without executing compile-time code, native tools, tests, or emitted programs. <span class="code-inline">--show-config</span> prints the resolved command, environment, toolchain, and artifact configuration, then exits.</p>
-<p>Workspace builds reuse every compatible result by default. A module remains current while its inputs and the dependency API it consumed are unchanged. An executable keeps its existing image when only a private implementation inside a dynamically linked library changed, and the fresh library is published before the executable runs. When code incorporated from a static library changes, a non-debug executable reuses its stored module object and only links again. After a source edit, sufficiently large unchanged native leaf functions without external references reuse their cached object members instead of repeating microcode optimization and encoding. Debug executables and results obtained by executing imported code at compile time remain strict invalidation boundaries. Use <span class="code-inline">--rebuild</span> to recompile every selected module and its dependencies without consuming these cached compilation results. With '--workspace-module NAME', use <span class="code-inline">--rebuild-module</span> to force just that module; dependencies are still checked and rebuilt if stale. The two rebuild options cannot be combined.</p>
+<p>A build compiles the selected module and those that it imports from their sources, each time, into one file. It keeps no compiled code between two builds, so nothing can be out of date. <span class="code-inline">--rebuild</span> only matters for a script, whose code is kept after a run: it compiles the script again and replaces that code.</p>
 <h3 id="_001_004_swc_command_line_swg_Cleaning">Cleaning</h3>
 <p>'swc clean' removes what a build wrote, and nothing else. It compiles nothing, so it still answers on a tree that no longer builds.</p>
 <table class="table-markdown">
@@ -492,7 +494,7 @@ swc format -mf &lt;workspace&gt;/modules/app --dry-run</span></div>
 <tr><td>'--workspace PATH'</td><td>The <span class="code-inline">.output</span> and <span class="code-inline">.tmp</span> directories of that workspace</td></tr>
 <tr><td>'--workspace-module NAME'</td><td>That module's artifacts and intermediate files</td></tr>
 <tr><td>'--module PATH'</td><td>The <span class="code-inline">.output</span> directory under that module root, and <span class="code-inline">--out-dir</span> and <span class="code-inline">--work-dir</span> when they are set</td></tr>
-<tr><td><span class="code-inline">--cache</span></td><td>The global dependency cache and machine-code cache</td></tr>
+<tr><td><span class="code-inline">--cache</span></td><td>The code that is kept for the next run of the scripts</td></tr>
 <tr><td>'--cache-days N'</td><td>With <span class="code-inline">--cache</span>, only the copies unused for at least N days</td></tr>
 </tbody>
 </table>
@@ -502,8 +504,7 @@ swc clean --cache
 swc clean --cache --cache-days 7
 swc clean -w &lt;workspace&gt; --dry-run</span></div>
 <p>The command needs at least one of those targets, and never chooses one on its own. A directory that is not there counts as already clean, and <span class="code-inline">--dry-run</span> reports what each target holds while removing nothing.</p>
-<p>A script reads its dependencies from a copy rather than from where they were built, because the compiler loads their shared libraries into its own process: a script that rebuilds a library it uses cannot replace a file the run has locked. Each copy is named after what it holds, so every script importing the same build shares one, a rebuilt dependency lands beside the copy a running script is reading instead of replacing it, and no run can observe a copy while it is being filled.</p>
-<p>Nothing invalidates a copy, because nothing can make one wrong: a dependency built again is different bytes, and different bytes are a different copy. What the old ones cost is disk. Publishing a copy removes the ones no run has used for a week, and <span class="code-inline">--cache</span> gives back the rest on demand.</p>
+<p>The first run of a script keeps its code, and the next one starts from it while neither the script, nor a module that it imports, nor the compiler has changed. <span class="code-inline">--cache</span> removes this code, and the next run of each script compiles it again.</p>
 <h3 id="_001_004_swc_command_line_swg_Formatting">Formatting</h3>
 <p>'swc format' rewrites sources in the canonical Swag style, which is built into the compiler. A Swag tree needs no configuration file to be formatted the way every other Swag tree is.</p>
 <table class="table-markdown">
@@ -837,8 +838,8 @@ indent-style = spaces</span></div>
 <span class="SNsp">Swag</span>.stringCmp  <span class="SNsp">Swag</span>.tableOf  <span class="SNsp">Swag</span>.typeCmp</span></div>
 <p>Math and bit intrinsics:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.abs  <span class="SNsp">Swag</span>.acos  <span class="SNsp">Swag</span>.asin  <span class="SNsp">Swag</span>.atan  <span class="SNsp">Swag</span>.atan2  <span class="SNsp">Swag</span>.byteSwap  <span class="SNsp">Swag</span>.ceil  <span class="SNsp">Swag</span>.cos
-<span class="SNsp">Swag</span>.cosh  <span class="SNsp">Swag</span>.countOnes  <span class="SNsp">Swag</span>.exp  <span class="SNsp">Swag</span>.exp2  <span class="SNsp">Swag</span>.floor  <span class="SNsp">Swag</span>.leadingZeros  <span class="SNsp">Swag</span>.log
-<span class="SNsp">Swag</span>.log10  <span class="SNsp">Swag</span>.log2  <span class="SNsp">Swag</span>.max  <span class="SNsp">Swag</span>.min  <span class="SNsp">Swag</span>.mulAdd  <span class="SNsp">Swag</span>.mulWide  <span class="SNsp">Swag</span>.pow
+<span class="SNsp">Swag</span>.cosh  <span class="SNsp">Swag</span>.countOnes  <span class="SNsp">Swag</span>.exp  <span class="SNsp">Swag</span>.exp2  <span class="SNsp">Swag</span>.floor  <span class="SNsp">Swag</span>.fusedMulAdd
+<span class="SNsp">Swag</span>.leadingZeros  <span class="SNsp">Swag</span>.log  <span class="SNsp">Swag</span>.log10  <span class="SNsp">Swag</span>.log2  <span class="SNsp">Swag</span>.max  <span class="SNsp">Swag</span>.min  <span class="SNsp">Swag</span>.mulAdd  <span class="SNsp">Swag</span>.mulWide  <span class="SNsp">Swag</span>.pow
 <span class="SNsp">Swag</span>.rol  <span class="SNsp">Swag</span>.ror  <span class="SNsp">Swag</span>.round
 <span class="SNsp">Swag</span>.sin  <span class="SNsp">Swag</span>.sinh  <span class="SNsp">Swag</span>.sqrt  <span class="SNsp">Swag</span>.tan  <span class="SNsp">Swag</span>.tanh  <span class="SNsp">Swag</span>.trailingZeros  <span class="SNsp">Swag</span>.trunc</span></div>
 <p>Memory and atomic intrinsics:</p>
@@ -1335,10 +1336,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == -<span class="SNum">3</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(d == -<span class="SNum">4</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'a' is an 's8' â 1 byte</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">2</span>)     <span class="SCmt">// 'b' is an 's16' â 2 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(c) == <span class="SNum">4</span>)     <span class="SCmt">// 'c' is an 's32' â 4 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is an 's64' â 8 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'a' is an 's8' → 1 byte</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">2</span>)     <span class="SCmt">// 'b' is an 's16' → 2 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(c) == <span class="SNum">4</span>)     <span class="SCmt">// 'c' is an 's32' → 4 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is an 's64' → 8 bytes</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Unsigned_Integers">Unsigned Integers</h3>
 <p>Swag also supports unsigned integer types: <span class="code-inline">u8</span>, <span class="code-inline">_u16</span>, <span class="code-inline">_u32</span>, and <span class="code-inline">_u64</span>. These types can only represent non-negative values, making them ideal for counting, indexing, and other operations where negative numbers are not applicable.</p>
@@ -1354,10 +1355,10 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == <span class="SNum">3</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(d == <span class="SNum">4</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'a' is a '_u8' â 1 byte</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">2</span>)     <span class="SCmt">// 'b' is a '_u16' â 2 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(c) == <span class="SNum">4</span>)     <span class="SCmt">// 'c' is a '_u32' â 4 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is a '_u64' â 8 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'a' is a '_u8' → 1 byte</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">2</span>)     <span class="SCmt">// 'b' is a '_u16' → 2 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(c) == <span class="SNum">4</span>)     <span class="SCmt">// 'c' is a '_u32' → 4 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(d) == <span class="SNum">8</span>)     <span class="SCmt">// 'd' is a '_u64' → 8 bytes</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Floating-Point_Types">Floating-Point Types</h3>
 <p>Swag supports floating-point types <span class="code-inline">f32</span> and <span class="code-inline">f64</span>. These represent single- and double-precision floating-point numbers, suitable for calculations requiring fractional values or higher precision.</p>
@@ -1369,8 +1370,8 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">3.14</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">3.14159</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">4</span>)     <span class="SCmt">// 'a' is an 'f32' â 4 bytes</span>
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">8</span>)     <span class="SCmt">// 'b' is an 'f64' â 8 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">4</span>)     <span class="SCmt">// 'a' is an 'f32' → 4 bytes</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">8</span>)     <span class="SCmt">// 'b' is an 'f64' → 8 bytes</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Boolean_Type">Boolean Type</h3>
 <p>The boolean type <span class="code-inline">bool</span> represents logical true or false values. In Swag, a boolean occupies 1 byte of memory.</p>
@@ -1382,26 +1383,26 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SKwd">true</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SKwd">false</span>)
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'bool' â 1 byte</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">1</span>)     <span class="SCmt">// 'bool' → 1 byte</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(b) == <span class="SNum">1</span>)
 }</span></div>
 <h3 id="_003_001_basic_types_swg_String_Type">String Type</h3>
 <p>The <span class="code-inline">string</span> type represents text. Strings in Swag are UTF-8 encoded and stored as two 64-bit values: one for the data pointer and one for the length in bytes. This structure ensures efficient text manipulation and full Unicode compatibility.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> a: <span class="STpe">string</span> = <span class="SStr">"string æ¯"</span>     <span class="SCmt">// UTF-8 encoded string</span>
+    <span class="SKwd">let</span> a: <span class="STpe">string</span> = <span class="SStr">"string 是"</span>     <span class="SCmt">// UTF-8 encoded string</span>
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SStr">"string æ¯"</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SStr">"string 是"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">2</span> * <span class="SItr">#sizeof</span>(<span class="SKwd">maybe</span> *<span class="STpe">void</span>))     <span class="SCmt">// Pointer + length</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Rune_Type">Rune Type</h3>
 <p>The <span class="code-inline">rune</span> type represents a 32-bit Unicode code point. It stores a single Unicode character and is ideal for per-character text operations across languages.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> a: <span class="STpe">rune</span> = '是'     <span class="SCmt">// Single Unicode code point</span>
+    <span class="SKwd">let</span> a: <span class="STpe">rune</span> = <span class="SStr">'是'</span>     <span class="SCmt">// Single Unicode code point</span>
 
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == '是')
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">4</span>)     <span class="SCmt">// 'rune' â 4 bytes (32 bits)</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SStr">'是'</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#sizeof</span>(a) == <span class="SNum">4</span>)     <span class="SCmt">// 'rune' → 4 bytes (32 bits)</span>
 }</span></div>
 <h3 id="_003_001_basic_types_swg_Type_Reflection">Type Reflection</h3>
 <p>Swag supports <b>type reflection</b> at both <b>compile time</b> and <b>runtime</b>. This allows inspection and manipulation of types dynamically, enabling powerful and introspective programming techniques.</p>
@@ -1551,18 +1552,18 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>Strings can be compared directly for equality using the <span class="code-inline">==</span> operator.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">const</span> a = <span class="SStr">"this is a Chinese character: æ¯"</span>
-    <span class="SCmp">#assert</span>(a == <span class="SStr">"this is a Chinese character: æ¯"</span>)
+    <span class="SKwd">const</span> a = <span class="SStr">"this is a Chinese character: 是"</span>
+    <span class="SCmp">#assert</span>(a == <span class="SStr">"this is a Chinese character: 是"</span>)
 
-    <span class="SKwd">const</span> b = <span class="SStr">"these are some Cyrillic characters: ÓÐ"</span>
-    <span class="SCmp">#assert</span>(b == <span class="SStr">"these are some Cyrillic characters: ÓÐ"</span>)
+    <span class="SKwd">const</span> b = <span class="SStr">"these are some Cyrillic characters: ӜИ"</span>
+    <span class="SCmp">#assert</span>(b == <span class="SStr">"these are some Cyrillic characters: ӜИ"</span>)
 }</span></div>
 <h3 id="_003_003_string_swg_The__rune__Type">The <span class="code-inline">rune</span> Type</h3>
 <p>A <span class="code-inline">rune</span> represents a Unicode code point and is stored as a 32-bit value, ensuring it can accommodate any Unicode character.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">const</span> a: <span class="STpe">rune</span> = '是'
-    <span class="SCmp">#assert</span>(a == '是')
+    <span class="SKwd">const</span> a: <span class="STpe">rune</span> = <span class="SStr">'是'</span>
+    <span class="SCmp">#assert</span>(a == <span class="SStr">'是'</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#sizeof</span>(a) == <span class="SItr">#sizeof</span>(<span class="STpe">u32</span>))
 }</span></div>
 <div class="blockquote blockquote-warning">
@@ -1573,16 +1574,16 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>When indexing a string, Swag returns a byte (<span class="code-inline">u8</span>), not a <span class="code-inline">rune</span>. This reflects the underlying UTF-8 encoding.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">const</span> a = <span class="SStr">"this is a Chinese character: æ¯"</span>
+    <span class="SKwd">const</span> a = <span class="SStr">"this is a Chinese character: 是"</span>
 
     <span class="SCmt">// Retrieve the first byte ('t')</span>
     <span class="SKwd">const</span> b = a[<span class="SNum">0</span>]
-    <span class="SCmp">#assert</span>(b == '<span class="SFct">t</span>')
+    <span class="SCmp">#assert</span>(b == <span class="SStr">'t'</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(b) == <span class="SItr">#typeof</span>(<span class="STpe">u8</span>))
 
     <span class="SCmt">// Multibyte UTF-8 affects indexing</span>
-    <span class="SKwd">const</span> c = <span class="SStr">"æ¯Xæ¯"</span>
-    <span class="SCmp">#assert</span>(c[<span class="SNum">1</span>] != '<span class="SFct">X</span>')
+    <span class="SKwd">const</span> c = <span class="SStr">"是X是"</span>
+    <span class="SCmp">#assert</span>(c[<span class="SNum">1</span>] != <span class="SStr">'X'</span>)
 }</span></div>
 <h3 id="_003_003_string_swg_Compile-Time_String_Building">Compile-Time String Building</h3>
 <p>There is no string concatenation operator: <span class="code-inline">+</span> is not defined on <span class="code-inline">string</span>, and runtime text is built with the standard <span class="code-inline">core</span> module (<span class="code-inline">Core.String</span>, <span class="code-inline">Core.ConcatBuffer</span>, <span class="code-inline">Core.Format</span>). At compile time, <span class="code-inline">#stringof</span> takes any number of constant parts and writes them one after the other, each shown the way a constant prints.</p>
@@ -1626,8 +1627,8 @@ swc test -w path/to/workspace -m messages</span></div>
 </div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> char0 = '<span class="SFct">a</span>'
-    <span class="SKwd">let</span> char1 = '我'
+    <span class="SKwd">let</span> char0 = <span class="SStr">'a'</span>
+    <span class="SKwd">let</span> char1 = <span class="SStr">'我'</span>
     <span class="SKwd">let</span> value = <span class="SNum">5_</span><span class="STpe">s32</span>     <span class="SCmt">// Type suffix example</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(char0 != char1)
 
@@ -1642,51 +1643,51 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SLgc">scope</span>
     {
-        <span class="SKwd">let</span> a: <span class="STpe">u8</span>   = '<span class="SFct">a</span>'
-        <span class="SKwd">let</span> b: <span class="STpe">u16</span>  = '<span class="SFct">a</span>'
-        <span class="SKwd">let</span> c: <span class="STpe">u32</span>  = '我'
-        <span class="SKwd">let</span> d: <span class="STpe">u64</span>  = '我'
-        <span class="SKwd">let</span> e: <span class="STpe">rune</span> = '我'
-        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == '<span class="SFct">a</span>' <span class="SLgc">and</span> b == '<span class="SFct">a</span>' <span class="SLgc">and</span> c == '我' <span class="SLgc">and</span> d == '我' <span class="SLgc">and</span> e == '我')
+        <span class="SKwd">let</span> a: <span class="STpe">u8</span>   = <span class="SStr">'a'</span>
+        <span class="SKwd">let</span> b: <span class="STpe">u16</span>  = <span class="SStr">'a'</span>
+        <span class="SKwd">let</span> c: <span class="STpe">u32</span>  = <span class="SStr">'我'</span>
+        <span class="SKwd">let</span> d: <span class="STpe">u64</span>  = <span class="SStr">'我'</span>
+        <span class="SKwd">let</span> e: <span class="STpe">rune</span> = <span class="SStr">'我'</span>
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SStr">'a'</span> <span class="SLgc">and</span> b == <span class="SStr">'a'</span> <span class="SLgc">and</span> c == <span class="SStr">'我'</span> <span class="SLgc">and</span> d == <span class="SStr">'我'</span> <span class="SLgc">and</span> e == <span class="SStr">'我'</span>)
     }
 
     <span class="SLgc">scope</span>
     {
-        <span class="SKwd">let</span> a: <span class="STpe">s8</span>  = '<span class="SFct">a</span>'
-        <span class="SKwd">let</span> b: <span class="STpe">s16</span> = '<span class="SFct">a</span>'
-        <span class="SKwd">let</span> c: <span class="STpe">s32</span> = '我'
-        <span class="SKwd">let</span> d: <span class="STpe">s64</span> = '我'
-        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == '<span class="SFct">a</span>' <span class="SLgc">and</span> b == '<span class="SFct">a</span>' <span class="SLgc">and</span> c == '我' <span class="SLgc">and</span> d == '我')
+        <span class="SKwd">let</span> a: <span class="STpe">s8</span>  = <span class="SStr">'a'</span>
+        <span class="SKwd">let</span> b: <span class="STpe">s16</span> = <span class="SStr">'a'</span>
+        <span class="SKwd">let</span> c: <span class="STpe">s32</span> = <span class="SStr">'我'</span>
+        <span class="SKwd">let</span> d: <span class="STpe">s64</span> = <span class="SStr">'我'</span>
+        <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SStr">'a'</span> <span class="SLgc">and</span> b == <span class="SStr">'a'</span> <span class="SLgc">and</span> c == <span class="SStr">'我'</span> <span class="SLgc">and</span> d == <span class="SStr">'我'</span>)
     }
 }</span></div>
 <h3 id="_003_003_string_swg_Specifying_Character_Literal_Types">Specifying Character Literal Types</h3>
 <p>Character literals remain adaptable until their context selects a concrete type. To select one explicitly, place an unsigned integer type or <span class="code-inline">rune</span> directly after the closing quote. The literal is already closed by that quote, so it is the quote that separates the literal from its suffix and the suffix follows it immediately.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">let</span> letter = '<span class="SNum">0</span>'_u8      <span class="SCmt">// a '_u8'</span>
-<span class="SKwd">let</span> space  = ' '_u32     <span class="SCmt">// the literal is a space, the suffix still follows the quote</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> letter = <span class="SStr">'0'</span>_u8      <span class="SCmt">// a '_u8'</span>
+<span class="SKwd">let</span> space  = <span class="SStr">' '</span>_u32     <span class="SCmt">// the literal is a space, the suffix still follows the quote</span></span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">let</span> a = '<span class="SNum">0</span>'_u8
+    <span class="SKwd">let</span> a = <span class="SStr">'0'</span>_u8
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(a == <span class="SNum">48</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(a) == <span class="STpe">u8</span>)
 
-    <span class="SKwd">let</span> b = '<span class="SNum">1</span>'_u16
+    <span class="SKwd">let</span> b = <span class="SStr">'1'</span>_u16
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(b == <span class="SNum">49</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(b) == <span class="STpe">u16</span>)
 
-    <span class="SKwd">let</span> c = '<span class="SNum">2</span>'_u32
+    <span class="SKwd">let</span> c = <span class="SStr">'2'</span>_u32
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(c == <span class="SNum">50</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(c) == <span class="STpe">u32</span>)
 
-    <span class="SKwd">let</span> d = '<span class="SNum">3</span>'_u64
+    <span class="SKwd">let</span> d = <span class="SStr">'3'</span>_u64
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(d == <span class="SNum">51</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(d) == <span class="STpe">u64</span>)
 
-    <span class="SKwd">let</span> e = '<span class="SNum">4</span>'_rune
+    <span class="SKwd">let</span> e = <span class="SStr">'4'</span>_rune
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(e == <span class="SNum">52</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(e) == <span class="STpe">rune</span>)
 
     <span class="SCmt">// The literal itself can be a space: the closing quote still ends it.</span>
-    <span class="SKwd">let</span> f = ' '_u32
+    <span class="SKwd">let</span> f = <span class="SStr">' '</span>_u32
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(f == <span class="SNum">32</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SItr">#typeof</span>(f) == <span class="STpe">u32</span>)
 }</span></div>
@@ -1719,18 +1720,18 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SKwd">const</span> c = <span class="SStr">"\U00101234"</span>
         <span class="SCmp">#assert</span>(a == <span class="SStr">"&amp;"</span>)
         <span class="SCmp">#assert</span>(<span class="SStr">"\x7F"</span>.count == <span class="SNum">1</span>)
-        <span class="SCmp">#assert</span>(<span class="SStr">"\u00FF"</span> == <span class="SStr">"Ã¿"</span>)
+        <span class="SCmp">#assert</span>(<span class="SStr">"\u00FF"</span> == <span class="SStr">"ÿ"</span>)
         <span class="SCmp">#assert</span>(<span class="SStr">"\u00FF"</span>.count == <span class="SNum">2</span>)
-        <span class="SCmp">#assert</span>('\<span class="SFct">xFF</span>'_u8 == <span class="SNum">255</span>)
+        <span class="SCmp">#assert</span>(<span class="SStr">'\xFF'</span>_u8 == <span class="SNum">255</span>)
     }
 
     <span class="SLgc">scope</span>
     {
         <span class="SKwd">const</span> d = <span class="SStr">"\u2F46\u2F46"</span>
-        <span class="SCmp">#assert</span>(d == <span class="SStr">"â½â½"</span>)
+        <span class="SCmp">#assert</span>(d == <span class="SStr">"⽆⽆"</span>)
 
-        <span class="SKwd">const</span> e = '\<span class="SFct">u2F46</span>'
-        <span class="SCmp">#assert</span>(e == '⽆')
+        <span class="SKwd">const</span> e = <span class="SStr">'\u2F46'</span>
+        <span class="SCmp">#assert</span>(e == <span class="SStr">'⽆'</span>)
     }
 }</span></div>
 <h3 id="_003_003_string_swg_Raw_Strings">Raw Strings</h3>
@@ -1739,7 +1740,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">const</span> a = <span class="SItr">#raw</span> <span class="SStr">"\u2F46"</span>     <span class="SCmt">// Raw string containing a Unicode escape</span>
-    <span class="SCmp">#assert</span>(a != <span class="SStr">"â½"</span>)
+    <span class="SCmp">#assert</span>(a != <span class="SStr">"⽆"</span>)
     <span class="SCmp">#assert</span>(a == <span class="SItr">#raw</span> <span class="SStr">"\u2F46"</span>)
 }</span></div>
 <p>Equivalent strings can be written using escape sequences or raw notation.</p>
@@ -2715,6 +2716,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_004_001_array_swg_Type_Inference_from_Array_Literals">Type Inference from Array Literals</h3>
 <p>If no explicit type is specified, Swag infers one element type that fits every element, following the usual promotion rules. It is not simply the type of the first element: a later element widens the result, and an explicit suffix on the first one does not pin it down.</p>
+<p>An unsuffixed floating-point literal takes the type of the typed floating-point elements beside it, as in a binary operation. Its value never widens them, even when <span class="code-inline">f32</span> only holds it rounded.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> widened = [<span class="SNum">1_</span><span class="STpe">s32</span>, <span class="SNum">2.75</span>, <span class="SNum">3</span>]     <span class="SCmt">// a '[3] f32', not a '[3] s32'</span></span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -2722,6 +2724,9 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmp">#assert</span>(arr.count == <span class="SNum">4</span>)
     <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(arr) == <span class="SItr">#type</span> [<span class="SNum">4</span>] <span class="STpe">f64</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(arr[<span class="SNum">3</span>] == <span class="SNum">4.0</span>)
+
+    <span class="SKwd">let</span> mixed = [<span class="SNum">0.5_</span><span class="STpe">f32</span>, <span class="SNum">0.1</span>]
+    <span class="SCmp">#assert</span>(<span class="SItr">#typeof</span>(mixed) == <span class="SItr">#type</span> [<span class="SNum">2</span>] <span class="STpe">f32</span>)
 }</span></div>
 <h3 id="_004_001_array_swg_Multi-Dimensional_Arrays">Multi-Dimensional Arrays</h3>
 <p>Swag supports multi-dimensional arrays using the syntax '[X, Y, Z...]', where each number represents a dimension.</p>
@@ -2847,8 +2852,8 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">let</span> str = <span class="SStr">"string"</span>
     <span class="SKwd">let</span> strSlice: [..] <span class="SKwd">const</span> <span class="STpe">u8</span> = <span class="SNsp">Swag</span>.<span class="SFct">makeSlice</span>(str.buffer, <span class="SNum">2</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(strSlice[<span class="SNum">0</span>] == '<span class="SFct">s</span>')
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(strSlice[<span class="SNum">1</span>] == '<span class="SFct">t</span>')
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(strSlice[<span class="SNum">0</span>] == <span class="SStr">'s'</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(strSlice[<span class="SNum">1</span>] == <span class="SStr">'t'</span>)
 }</span></div>
 <h3 id="_004_002_slice_swg_Slicing_with_a_Range">Slicing with a Range</h3>
 <p>Indexing with a range creates a slice directly. The range uses the same <span class="code-inline">to</span> and <span class="code-inline">until</span> keywords as a <span class="code-inline">for</span> loop; <span class="code-inline">[..]</span> is the slice <b>type</b>, not the range operator.</p>
@@ -3386,7 +3391,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// Initialize the union, setting the value of the 'x' field</span>
     <span class="SKwd">let</span> v = <span class="SCst">MyUnion</span>{x: <span class="SNum">666</span>}
 
-    <span class="SCmt">// All fields share the same memory location â updating one affects all</span>
+    <span class="SCmt">// All fields share the same memory location — updating one affects all</span>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.y == <span class="SNum">666</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v.z == <span class="SNum">666</span>)
 }</span></div>
@@ -3813,6 +3818,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_004_007_pointers_swg_Deferred_Initialization_with__late_">Deferred Initialization with <span class="code-inline">late</span></h3>
 <p>The <span class="code-inline">late</span> keyword declares a <b>non-null</b> field or <b>global variable</b> whose storage starts unset (zero/null) and receives its value during setup — an initialization function, a constructor, the first stage of <span class="code-inline">main</span>. It replaces a nullable <span class="code-inline">maybe T = null</span> + <span class="code-inline">!</span>-at-every-use pattern for values that are guaranteed to be set before first use but cannot be initialized at their declaration.</p>
 <p>The exposed type is non-null, so uses need no <span class="code-inline">!</span>; every read is guarded (a runtime null panic when still unset). <span class="code-inline">late</span> needs a nullable-capable type (pointer, slice, <span class="code-inline">string</span>, <span class="code-inline">cstring</span>, interface, function): it uses the null bit pattern as the <span class="code-inline">unset</span> sentinel. A normal <span class="code-inline">slot != null</span> comparison inspects that sentinel without reading the value. If absence is an ordinary state that code carries beyond construction, declare the field as <span class="code-inline">maybe T</span> instead. A local or parameter uses definite assignment instead.</p>
+<p>A <span class="code-inline">late</span> field does not exempt the fields beside it. When one of them is non-null and has no default, a local of that type still needs every field that is not <span class="code-inline">late</span> before it is used.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LateDocResource</span>
 {
     weight: <span class="STpe">s32</span>
@@ -3899,7 +3905,7 @@ swc test -w path/to/workspace -m messages</span></div>
 {
     <span class="SKwd">let</span> str = <span class="SStr">"string"</span>
     <span class="SKwd">let</span> ptr: *<span class="SKwd">const</span> <span class="STpe">u8</span> = str.buffer
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> ptr == '<span class="SFct">s</span>')     <span class="SCmt">// Reading through the pointer is fine,</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">deref</span> ptr == <span class="SStr">'s'</span>)     <span class="SCmt">// Reading through the pointer is fine,</span>
     <span class="SCmt">// but assigning to 'deref ptr' would be rejected</span>
 }</span></div>
 <h3 id="_004_007_pointers_swg_Combining__const__with_Pointers">Combining <span class="code-inline">const</span> with Pointers</h3>
@@ -4224,7 +4230,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(v[i] == <span class="SNum">99</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Packed_Intrinsics">Packed Intrinsics</h3>
-<p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums groups of eight absolute byte differences, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">_u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
+<p>The <span class="code-inline">Swag.vec</span> intrinsic family carries the operations the operators cannot express: <span class="code-inline">Swag.vecSplat</span> broadcasts a scalar into every lane, <span class="code-inline">Swag.vecSatAdd</span> and <span class="code-inline">Swag.vecSatSub</span> clamp instead of wrapping, <span class="code-inline">Swag.vecNarrowSatU</span> and <span class="code-inline">Swag.vecNarrowSatS</span> narrow two vectors with saturation, <span class="code-inline">Swag.vecInterleaveLo</span> and <span class="code-inline">Swag.vecInterleaveHi</span> alternate lanes from the corresponding input halves, <span class="code-inline">Swag.vecWidenLo</span> and <span class="code-inline">Swag.vecWidenHi</span> extend half the lanes to double width, <span class="code-inline">Swag.vecAvgRound</span> is the rounding average, <span class="code-inline">Swag.vecMulAddPairs</span> multiplies 16-bit pairs into 32-bit sums and <span class="code-inline">Swag.vecMulAddPairsSat</span> does the same for unsigned and signed bytes with a saturating sum, <span class="code-inline">Swag.vecSumAbsDiff</span> sums groups of eight absolute byte differences, <span class="code-inline">Swag.vecTruncToS32</span> converts four <span class="code-inline">f32</span> lanes to <span class="code-inline">s32</span> by truncating toward zero, <span class="code-inline">Swag.vecGather</span> loads four <span class="code-inline">s32</span> values through four <span class="code-inline">_u32</span> indices, and <span class="code-inline">Swag.vecPermute</span> permutes bytes through a dynamic table. NaN and values outside the <span class="code-inline">s32</span> range become <span class="code-inline">s32.Min</span>. <span class="code-inline">Swag.min</span>, <span class="code-inline">Swag.max</span>, <span class="code-inline">Swag.abs</span>, <span class="code-inline">Swag.sqrt</span>, <span class="code-inline">Swag.mulAdd</span>, <span class="code-inline">Swag.fusedMulAdd</span>, <span class="code-inline">Swag.floor</span>, <span class="code-inline">Swag.ceil</span> and <span class="code-inline">Swag.trunc</span> also accept vectors and compute per lane. Integer <span class="code-inline">Swag.abs</span> wraps the minimum lane value back to itself, like unary minus, while a float lane clears its sign bit, so a NaN stays that NaN and a negative zero becomes a positive one. A gather uses <span class="code-inline">vpgatherdd</span> on the supported x86-64-v3 baseline; every index must designate a readable table element and be at most <span class="code-inline">s32.Max</span>.</p>
 <p>The 32-byte forms of the pairing, narrowing, widening and byte-sum intrinsics process each 16-byte half as the 16-byte form would. <span class="code-inline">Swag.vecGather</span> also loads eight values through eight indices.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
@@ -4742,7 +4748,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">func</span> <span class="SFct">readAbsent</span>()-&gt;<span class="SKwd">maybe</span> <span class="STpe">string</span> =&gt; <span class="SKwd">null</span>
 
     <span class="SKwd">var</span> matched = <span class="SKwd">false</span>
-    <span class="SLgc">if</span> <span class="SKwd">let</span> text = <span class="SFct">readText</span>() <span class="SLgc">where</span> text[<span class="SNum">0</span>] == '<span class="SFct">s</span>'
+    <span class="SLgc">if</span> <span class="SKwd">let</span> text = <span class="SFct">readText</span>() <span class="SLgc">where</span> text[<span class="SNum">0</span>] == <span class="SStr">'s'</span>
     {
         matched = <span class="SKwd">true</span>
     }
@@ -4888,7 +4894,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
-    <span class="SLgc">for</span> <span class="SStr">"â»"</span>
+    <span class="SLgc">for</span> <span class="SStr">"⻘"</span>
     {
         cpt += <span class="SNum">1</span>
     }
@@ -5237,9 +5243,9 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SKwd">let</span> a = index
         <span class="SLgc">switch</span> a
         {
-        <span class="SLgc">case</span> <span class="SNum">0</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == '<span class="SFct">A</span>')
-        <span class="SLgc">case</span> <span class="SNum">1</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == '<span class="SFct">B</span>')
-        <span class="SLgc">case</span> <span class="SNum">2</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == '<span class="SFct">C</span>')
+        <span class="SLgc">case</span> <span class="SNum">0</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SStr">'A'</span>)
+        <span class="SLgc">case</span> <span class="SNum">1</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SStr">'B'</span>)
+        <span class="SLgc">case</span> <span class="SNum">2</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SStr">'C'</span>)
         }
     }
 }</span></div>
@@ -5309,15 +5315,15 @@ swc test -w path/to/workspace -m messages</span></div>
         <span class="SLgc">switch</span> cpt
         {
         <span class="SLgc">case</span> <span class="SNum">0</span>:
-            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == '<span class="SFct">C</span>')
+            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SStr">'C'</span>)
             <span class="SNsp">Swag</span>.<span class="SFct">require</span>(index == <span class="SNum">2</span>)
 
         <span class="SLgc">case</span> <span class="SNum">1</span>:
-            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == '<span class="SFct">B</span>')
+            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SStr">'B'</span>)
             <span class="SNsp">Swag</span>.<span class="SFct">require</span>(index == <span class="SNum">1</span>)
 
         <span class="SLgc">case</span> <span class="SNum">2</span>:
-            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == '<span class="SFct">A</span>')
+            <span class="SNsp">Swag</span>.<span class="SFct">require</span>(value == <span class="SStr">'A'</span>)
             <span class="SNsp">Swag</span>.<span class="SFct">require</span>(index == <span class="SNum">0</span>)
         }
 
@@ -5559,12 +5565,12 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SLgc">default</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">false</span>)
     }
 
-    <span class="SKwd">let</span> ch = '<span class="SFct">A</span>'_rune
+    <span class="SKwd">let</span> ch = <span class="SStr">'A'</span>_rune
 
     <span class="SLgc">switch</span> ch
     {
-    <span class="SLgc">case</span> '<span class="SFct">B</span>': <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">false</span>)
-    <span class="SLgc">case</span> '<span class="SFct">A</span>': <span class="SLgc">break</span>
+    <span class="SLgc">case</span> <span class="SStr">'B'</span>: <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">false</span>)
+    <span class="SLgc">case</span> <span class="SStr">'A'</span>: <span class="SLgc">break</span>
     }
 }</span></div>
 <h3 id="_005_005_switch_swg_Multiple_Values_in_a__case_">Multiple Values in a <span class="code-inline">case</span></h3>
@@ -8568,7 +8574,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <p>'Swag.makeSlice(pointer, count)' and 'Swag.makeString(pointer, byteCount)' pair existing storage with a length. They do not copy or retain that storage, so the result must not outlive its backing memory.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
-    <span class="SKwd">var</span> bytes = ['<span class="SFct">S</span>'_u8, '<span class="SFct">w</span>'_u8, '<span class="SFct">a</span>'_u8, '<span class="SFct">g</span>'_u8]
+    <span class="SKwd">var</span> bytes = [<span class="SStr">'S'</span>_u8, <span class="SStr">'w'</span>_u8, <span class="SStr">'a'</span>_u8, <span class="SStr">'g'</span>_u8]
 
     <span class="SKwd">let</span> slice = <span class="SNsp">Swag</span>.<span class="SFct">makeSlice</span>(<span class="SKwd">ref</span> bytes[<span class="SNum">0</span>], bytes.count)
     <span class="SKwd">let</span> text  = <span class="SNsp">Swag</span>.<span class="SFct">makeString</span>(<span class="SKwd">ref</span> bytes[<span class="SNum">0</span>], bytes.count)
@@ -8643,6 +8649,24 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">sin</span>(<span class="SNum">0.0_</span><span class="STpe">f32</span>) == <span class="SNum">0.0</span>)
 }</span></div>
 <p>The complete family is indexed in the keyword chapter. Domain checks such as a negative square root depend on the active safety and sanity configuration.</p>
+<p>The runtime computes <span class="code-inline">Swag.sin</span> to <span class="code-inline">Swag.pow</span> itself instead of calling the C library of the platform. A call returns the same bits on every host, in every build configuration, and in a constant expression. An <span class="code-inline">f64</span> result is less than one unit in the last place away from the exact value.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">const</span> <span class="SCst">Folded</span> = <span class="SNsp">Swag</span>.<span class="SFct">exp</span>(<span class="SNum">1.5_</span><span class="STpe">f64</span>)
+
+    <span class="SKwd">var</span> x = <span class="SNum">1.5_</span><span class="STpe">f64</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">exp</span>(x) == <span class="SCst">Folded</span>)
+}</span></div>
+<h3 id="_008_004_math_and_bit_intrinsics_swg_Multiplication_and_Addition">Multiplication and Addition</h3>
+<p><span class="code-inline">Swag.mulAdd</span> rounds the product, then the sum. <span class="code-inline">Swag.fusedMulAdd</span> keeps the exact product and rounds once. The rounding error of a product is therefore one operation away.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">const</span> <span class="SCst">A</span> = <span class="SNum">1.000000007450580596923828125_</span><span class="STpe">f64</span>
+    <span class="SKwd">const</span> <span class="SCst">B</span> = <span class="SNum">0.999999992549419403076171875_</span><span class="STpe">f64</span>
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">mulAdd</span>(<span class="SCst">A</span>, <span class="SCst">B</span>, -<span class="SNum">1.0</span>) == <span class="SNum">0</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SNsp">Swag</span>.<span class="SFct">fusedMulAdd</span>(<span class="SCst">A</span>, <span class="SCst">B</span>, -<span class="SNum">1.0</span>) == -<span class="SNum">5.551115123125783e-17</span>)
+}</span></div>
 <h3 id="_008_005_memory_and_atomic_intrinsics_swg">Memory and Atomic Intrinsics</h3>
 <h3 id="_008_005_memory_and_atomic_intrinsics_swg_Raw_Memory">Raw Memory</h3>
 <p><span class="code-inline">Swag.memcpy</span> copies non-overlapping bytes, <span class="code-inline">Swag.memmove</span> supports overlap, <span class="code-inline">Swag.memset</span> writes one byte value repeatedly, and <span class="code-inline">Swag.memcmp</span> compares byte sequences. Counts are expressed in bytes. All block pointers must be non-null, including when the count is zero.</p>
@@ -9282,10 +9306,14 @@ swc test -w path/to/workspace -m messages</span></div>
 <tr><td><span class="code-inline">Inline()</span></td><td>Require inlining</td></tr>
 <tr><td><span class="code-inline">NoInline()</span></td><td>Ask the backend not to inline</td></tr>
 <tr><td>'Optimize(level: bool)'</td><td>Enable or disable optimized code generation</td></tr>
+<tr><td><span class="code-inline">StrictFloat()</span></td><td>Ignore the floating-point permissions of the build</td></tr>
 </tbody>
 </table>
 <p><span class="code-inline">PrintAst</span> and <span class="code-inline">PrintMicro</span> are development aids: they write compiler output and should not be used for program logic.</p>
 <p><span class="code-inline">Inline</span> on a public function also applies to calls from another module. The generated module API carries its body; '#global export' is not needed for this. If the body cannot be exposed, compilation reports an error instead of silently removing <span class="code-inline">Inline</span>. Remove the attribute or make the body exportable, for example by exposing a helper it calls. A reference to a hidden member of an opaque type also prevents export. Intrinsics such as assertions, context access, and atomic operations do not prevent a body from being exposed.</p>
+<p>A build configuration may let the optimizer assume that no NaN, infinity or negative zero occurs, and merge a multiplication with an addition. <span class="code-inline">StrictFloat</span> withdraws those permissions in a function, a block or a file: the results then depend neither on the configuration nor on the optimizer. The policy of a function applies to the bodies inlined in it, so add <span class="code-inline">NoInline</span> to a function that must keep its own.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr">StrictFloat, </span><span class="SNsp">Swag</span>.<span class="SAtr">NoInline]</span>
+<span class="SKwd">func</span> <span class="SFct">isNan</span>(value: <span class="STpe">f64</span>)-&gt;<span class="STpe">bool</span> =&gt; value != value</span></div>
 <h3 id="_010_002_predefined_attributes_swg_Testing">Testing</h3>
 <table class="table-markdown">
 <thead>
@@ -10899,7 +10927,50 @@ swc test -w path/to/workspace -m messages</span></div>
 
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">makeView</span>().count == <span class="SNum">4</span>)
 }</span></div>
-<p>A temporary is the same story with a shorter life: it dies at the end of the statement that built it, so binding a view of one is already too late. Name the owner first.</p>
+<p>A temporary is the same story with a shorter life: a result returned by value has no name, so it dies at the end of the statement that built it. So does every field, array element and owned buffer reached through it, whether by <span class="code-inline">ref</span>, by a conversion to a view or by a method. Using such a view inside the statement is fine; binding or returning it is already too late. Name the owner first, or copy the field.</p>
+<p>Each outcome of a conditional or of <span class="code-inline">orelse</span> is judged on its own, so one branch that lives long enough does not excuse the other. A box is a view too: an <span class="code-inline">any</span> or an interface built from a result that has a drop would outlive its value, and is rejected the same way.</p>
+<p>A <span class="code-inline">for</span> loop keeps the temporary it iterates until the loop ends, so the body can name views of its elements. Those views cannot leave the loop.</p>
+<p>An error leaves the function like a returned value, so what it names has to outlive that function: <span class="code-inline">fail</span> rejects a message built from a local or a temporary. <span class="code-inline">Core.Errors.mkString</span> copies the text into storage that travels with the error.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">BorrowParcel</span>
+{
+    label: [<span class="SNum">4</span>] <span class="STpe">u8</span>
+    size:  <span class="STpe">s32</span>
+}
+
+<span class="SKwd">impl</span> <span class="SCst">BorrowParcel</span>
+{
+    <span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()
+    {
+        .size = <span class="SNum">0</span>
+    }
+
+    <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">view</span>()-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u8</span>
+    {
+        <span class="SLgc">return</span> <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, .label)
+    }
+}
+
+<span class="SFct">#test</span>
+{
+    <span class="SKwd">func</span> <span class="SFct">makeParcel</span>()-&gt;<span class="SCst">BorrowParcel</span>
+    {
+        <span class="SKwd">var</span> result: <span class="SCmp">#returntype</span>
+        result.size = <span class="SNum">3</span>
+        <span class="SLgc">return</span> result
+    }
+
+    <span class="SCmt">// let size = ref makeParcel().size        // Uncomment: error, the parcel is already gone</span>
+    <span class="SCmt">// let label = makeParcel().view()         // Uncomment: the same error, through a method</span>
+    <span class="SCmt">// let boxed: const any = makeParcel()     // Uncomment: the same error, through a box</span>
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">makeParcel</span>().<span class="SFct">view</span>().count == <span class="SNum">4</span>)     <span class="SCmt">// The view ends with its statement</span>
+    <span class="SKwd">let</span> size = <span class="SFct">makeParcel</span>().size     <span class="SCmt">// A copied field borrows nothing</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(size == <span class="SNum">3</span>)
+
+    <span class="SKwd">let</span> parcel = <span class="SFct">makeParcel</span>()     <span class="SCmt">// Name the owner, and its views live as long as it does</span>
+    <span class="SKwd">let</span> label  = parcel.<span class="SFct">view</span>()
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(label.count == <span class="SNum">4</span>)
+}</span></div>
 <p>Storage the RUNTIME keeps counts too. <span class="code-inline">Swag.setContext</span> installs a pointer to what it is given, so handing it a frame-local context and leaving without putting the previous one back is rejected: every later <span class="code-inline">Swag.getContext</span> would read recycled stack. The scoped spelling is what makes a local context legal — take the current one, install the changed copy, restore the original before the scope ends — and it is what <span class="code-inline">Core.withAllocator</span> is built on.</p>
 <h3 id="_013_004_borrowing_swg_Across_Calls">Across Calls</h3>
 <p>The rule is not confined to one function body. Each function carries a summary of what it does with the storage its parameters view: whether the result borrows a parameter, whether the callee keeps one, whether it frees one, whether it can move what a parameter owns. Summaries are inferred, never written, they chain through wrappers, and they cross module boundaries in the generated module API (the <span class="code-inline">Swag.BorrowSummary</span> attribute).</p>
@@ -10972,12 +11043,21 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_013_004_borrowing_swg_Storage_That_Moves_Under_a_View">Storage That Moves Under a View</h3>
 <p>Outliving the storage is not only about scopes. A container that grows, shrinks or is released moves the very bytes a view was reading, and the view is stale from that moment even though its owner is still perfectly alive.</p>
 <p>The compiler knows which methods can do this: a method that hands what its receiver owns to the allocator — directly, or through any chain of calls — is summarized as one that can move the payload. A method that only reads or assigns fields is not, and a <span class="code-inline">const</span> method cannot be. Taking the view again after the change is the fix.</p>
+<p>A method that drops elements of that storage counts too, even when the storage stays in place. <span class="code-inline">removeAt</span>, <span class="code-inline">removeBack</span> and <span class="code-inline">clear</span> end the life of the elements they remove, and the next element may take their slot. The rule does not tell one element from another, so a view of any element is stale after such a call. Elements that own nothing are not concerned.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">var</span> text: <span class="SCst">String</span>
 text.<span class="SFct">append</span>(<span class="SStr">"hello"</span>)
 
 <span class="SKwd">let</span> view = text.<span class="SFct">toString</span>()     <span class="SCmt">// A view into 'text's buffer</span>
 text.<span class="SFct">append</span>(<span class="SStr">" world"</span>)          <span class="SCmt">// Error: 'append' can move that buffer...</span>
 <span class="SCst">Console</span>.<span class="SFct">print</span>(view)            <span class="SCmt">// ...and this reads the old one</span></span></div>
+<p>The variable of a loop is a view of the element it visits, and so is a variable bound to it. Copy the element when it must survive the change:</p>
+<div class="code-block"><span class="SCde"><span class="SLgc">for</span> choice, index <span class="SLgc">in</span> list <span class="SLgc">where</span> choice.key == <span class="SStr">"hex"</span>
+{
+    <span class="SKwd">let</span> kept = <span class="SItr">#copy</span> <span class="SKwd">deref</span> choice     <span class="SCmt">// 'let kept = choice' would be another view...</span>
+    list.<span class="SFct">removeAtOrdered</span>(index)       <span class="SCmt">// ...and this line an error</span>
+    list.<span class="SFct">insertAt</span>(<span class="SNum">0</span>, kept)
+    <span class="SLgc">break</span>
+}</span></div>
 <p>Two things are deliberately not affected. A view of the value ITSELF — a pointer to it, or an interface built from it — keeps addressing the same slot however much the payload is reallocated: it is the handle the change is made through, not something the change invalidates. And a value that merely <i>reaches</i> the container is not a view into it: a factory method handing back a fresh object that holds a back-reference to its receiver survives any reallocation of what that receiver owns. Only a result read OUT of the payload goes stale, and the summaries record that as a separate fact.</p>
 <p>Which paths reach the read is part of the question. A read standing in a sibling arm of the change — the other half of an <span class="code-inline">if</span>, another case of a <span class="code-inline">switch</span> — reads nothing the change moved, because no path leads from one arm to the other. Inside a loop those same two arms are not exclusive at all: one turn takes one and the next turn takes the other, so there the change is judged.</p>
 <p>Who owns the storage makes no difference here. A global outlives every frame, so a view of one can never dangle by outliving its owner — that is why the rules about ESCAPING leave globals alone — but growing a global container moves the very bytes a view was reading, exactly like growing a local one, and both are rejected. What is judged is one function body at a time: a global changed by some other function, while a view taken here is still live, is beyond what the compiler can see, and it stays silent rather than guess.</p>
@@ -11271,8 +11351,8 @@ box.<span class="SFct">giveUp</span>()                <span class="SCmt">// Erro
     <span class="SKwd">const</span> <span class="SCst">MyString</span>: <span class="STpe">string</span> = <span class="SFct">#run</span>
     {
         <span class="SKwd">var</span> str: [<span class="SNum">3</span>] <span class="STpe">u8</span>
-        str[<span class="SNum">0</span>] = '<span class="SFct">a</span>'
-        str[<span class="SNum">1</span>] = '<span class="SFct">b</span>'
+        str[<span class="SNum">0</span>] = <span class="SStr">'a'</span>
+        str[<span class="SNum">1</span>] = <span class="SStr">'b'</span>
         str[<span class="SNum">2</span>] = str[<span class="SNum">1</span>] + <span class="SNum">1</span>
         <span class="SLgc">return</span> <span class="SKwd">cast</span>(<span class="STpe">string</span>, str)
     }
@@ -11923,8 +12003,8 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
     <span class="SKwd">let</span> literal = <span class="SStr">"Swag"</span>
     <span class="SKwd">let</span> text    = <span class="SKwd">cast</span>(<span class="SKwd">const</span> <span class="STpe">cstring</span>, literal.buffer)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text.count == <span class="SNum">4</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">0</span>] == '<span class="SFct">S</span>'_u8)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">3</span>] == '<span class="SFct">g</span>'_u8)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">0</span>] == <span class="SStr">'S'</span>_u8)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(text[<span class="SNum">3</span>] == <span class="SStr">'g'</span>_u8)
 }</span></div>
 <p>For other data:</p>
 <ul>
@@ -11936,7 +12016,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>
@@ -12725,6 +12805,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Wide Unsigned Multiplication|_008_004_math_and_bit_intrinsics_swg_Wide_Unsigned_Multiplication|",
 "h|Byte Order and Rotation|_008_004_math_and_bit_intrinsics_swg_Byte_Order_and_Rotation|",
 "h|Floating-Point Math|_008_004_math_and_bit_intrinsics_swg_Floating-Point_Math|",
+"h|Multiplication and Addition|_008_004_math_and_bit_intrinsics_swg_Multiplication_and_Addition|",
 "h|Memory and Atomic Intrinsics|_008_005_memory_and_atomic_intrinsics_swg|",
 "h|Raw Memory|_008_005_memory_and_atomic_intrinsics_swg_Raw_Memory|",
 "h|Atomic Read-Modify-Write|_008_005_memory_and_atomic_intrinsics_swg_Atomic_Read-Modify-Write|",

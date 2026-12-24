@@ -41,7 +41,7 @@ impl IForwardSignature for ForwardReceiver
 
 #test
 {
-    let receiver = ForwardReceiver{base: 10}
+    var receiver = ForwardReceiver{base: 10}
     let itf: IForwardSignature = receiver
     Swag.require(itf.score(.Bonus, {value: 7}) == 22)
 }

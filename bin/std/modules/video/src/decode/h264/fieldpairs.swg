@@ -19,13 +19,6 @@ enum SampleContent
     SecondField     // The field that completes the frame of the sample before it.
 }
 
-// Where the picture of a sample is shown among the others of its group.
-struct SampleOrder
-{
-    value:       s64
-    startsGroup: bool     // The order of this picture and the next ones starts over.
-}
-
 // Reads the slice headers of samples in decoding order and recognizes the two fields of a frame.
 //
 // A muxer that copies access units stores each field of a frame coded as two fields in a sample of
@@ -69,19 +62,6 @@ impl FieldPairing
         return false
     }
 
-    // Whether a sequence of the track can show its pictures in another order than it stores them.
-    mtd const canReorder()->bool
-    {
-        const BaselineProfile = 66_u8
-        const StoredOrder     = 2_u32
-        for ref sps in .probe.spsSet where sps.valid and sps.profile != BaselineProfile and sps.pocType != StoredOrder
-        {
-            return true
-        }
-
-        return false
-    }
-
     // Forgets the last sample: the next one does not follow it.
     mtd restart() { .awaitsField = false }
 
@@ -93,16 +73,6 @@ impl FieldPairing
         let content = catch .examine({source, entry, prefix}) orelse .Frame
         .awaitsField = content == .FirstField
         return content
-    }
-
-    // Reads where the picture of the next sample in decoding order is shown.
-    //
-    // A damaged sample is shown right after the one before it.
-    mtd readOrder(source: *ByteSource, entry: SampleEntry)->SampleOrder
-    {
-        .order.startsGroup = false
-        discard .readSample(source, entry)
-        return .order
     }
 
     // Takes the picture that `slice` starts, clause 8.2.1.
@@ -212,5 +182,29 @@ impl FieldPairing
         try sample.source.seek(sample.entry.offset)
         .scratch.add((try sample.source.peek(count - start))[until count - start])
         return .scratch.toSlice()
+    }
+}
+
+impl ISampleOrder for FieldPairing
+{
+    mtd impl takeConfiguration(record: [..] const u8) fail => try .configure(record)
+
+    mtd const impl canReorder()->bool
+    {
+        const BaselineProfile = 66_u8
+        const StoredOrder     = 2_u32
+        for ref sps in .probe.spsSet where sps.valid and sps.profile != BaselineProfile and sps.pocType != StoredOrder
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd impl readOrder(source: *ByteSource, entry: SampleEntry)->SampleOrder
+    {
+        .order.startsGroup = false
+        discard .readSample(source, entry)
+        return .order
     }
 }

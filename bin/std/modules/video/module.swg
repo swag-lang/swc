@@ -148,14 +148,15 @@ The built-in formats cover these streams.
   and AC-3 sound tracks. A Windows Media Audio track is described ([[Video.TrackInfo]]) and does not play. Older
   Windows Media Video pictures are refused, and so is a file protected by Windows Media DRM.
 - Material Exchange Format (`.mxf`) reads the first picture track of an OP1a or OP-Atom file that holds MPEG-1,
-  MPEG-2, H.264, advanced profile VC-1, ProRes, or DNxHD, wrapped by frame, by field, or by clip, and exposes every PCM, AES3, and A-law
-  sound track. In a file with exactly two tracks of one channel, those play as one stereo sound when they match
-  each other. The lines that a file states around its picture, as D-10 recordings have, are left out. Pictures
-  before the start of the track are decoded for the ones that need them, and not shown. A file without its footer
-  plays as far as it goes. The first opening of a Windows Media file reads the headers of all its packets.
-- A long Flash Video or Material Exchange Format file opens on its first pictures, and the rest of it is indexed in
-  the background. Until then [[Video.Reader.decodeFrameNear]] reaches a time by the keyframe list of the one, by the
-  index tables of the other, or by a search in the file.
+  MPEG-2, MPEG-4 Part 2, H.264, VC-1, ProRes, or DNxHD, wrapped by frame, by field, or by clip, and exposes every PCM,
+  AES3, and A-law sound track. In a file with exactly two tracks of one channel, those play as one stereo sound when
+  they match each other. The lines that a file states around its picture, as D-10 recordings have, are left out.
+  Pictures before the start of the track are decoded for the ones that need them, and not shown. A file without its
+  footer plays as far as it goes. The first opening of a Windows Media file reads the headers of all its packets.
+- A long Flash Video or Material Exchange Format file opens on its beginning, and the rest of it is indexed in the
+  background: [[Video.Reader.isIndexing]] tells when its sound is all there. Until then
+  [[Video.Reader.decodeFrameNear]] reaches a time by the keyframe list of the one, by the index tables of the other,
+  or by a search in the file.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
   MPEG-4 Part 2, RealVideo 4, ProRes, VC-1, VP9, AV1, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0

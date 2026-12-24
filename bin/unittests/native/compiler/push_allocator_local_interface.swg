@@ -38,7 +38,7 @@ func pushAllocatorWithNull()->bool
 
 func pushAllocatorWithLocalInterface()->bool
 {
-    let tempAllocator = Swag.getContext().tempAllocator
+    var tempAllocator = Swag.getContext().tempAllocator
 
     pushAllocatorMacro(tempAllocator)
     {

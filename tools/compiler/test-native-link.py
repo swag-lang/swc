@@ -1,4 +1,4 @@
-"""Exercise swc's linker with a static archive of C and C++ objects."""
+"""Exercise the linker of swc with a static archive of C and C++ objects."""
 
 import argparse
 import os
@@ -52,7 +52,9 @@ func foreign_cpp()->s32;
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--swc', required=True, type=Path)
+    root = Path(__file__).resolve().parents[2]
+    default = root / 'tools/compiler/swc/.output/release' / ('swc.exe' if os.name == 'nt' else 'swc')
+    parser.add_argument('--compiler', default=default, type=Path)
     args = parser.parse_args()
     windows = os.name == 'nt'
     options = ['--tag', 'Swag.StaticWindowsRuntime'] if windows else []
@@ -77,11 +79,11 @@ def main():
         for command in commands:
             subprocess.run(command, cwd=directory, check=True)
         subprocess.run([
-            args.swc.resolve(), 'run', '-f', 'interop.swg', '-bc', 'release',
+            args.compiler.resolve(), 'run', '-f', 'interop.swg', '-bc', 'release',
             '--out-dir', str(directory / 'out'), '--work-dir', str(directory / 'work'),
             *options,
         ], cwd=directory, check=True)
-        marker = directory / 'out' / 'native-shutdown.txt'
+        marker = directory / 'native-shutdown.txt'
         if not marker.is_file() or marker.read_text(encoding='ascii') != 'destructor ran\n':
             raise RuntimeError('the C++ static destructor did not run')
 

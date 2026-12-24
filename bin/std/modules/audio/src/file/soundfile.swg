@@ -545,6 +545,19 @@ impl SoundFile
         }
 
         let nearest = .packetBefore(index)
+        if (.encoding == .AacLc or .encoding == .AacLatm) and Aac.isPredicted(.packetConfig(nearest))
+        {
+            // The influence of a frame on the ones after it decays, and nothing marks where it ends.
+            const PredictionPreroll = 64_u64
+            var first = nearest
+            for PredictionPreroll
+            {
+                first = .packetBefore(first)
+            }
+
+            return first
+        }
+
         if not .usesBandReplication
         {
             return nearest
@@ -1028,8 +1041,8 @@ impl SoundFile
                     first += 1
                 }
 
-                let isCoded = first < packets.count and packets[first].decodedFrames() == Aac.FrameSamples
-                frameScale          = isCoded ? format.packetFrames / Aac.FrameSamples : 1
+                let isCoded = first < packets.count and packets[first].decodedFrames() == format.coreFrames
+                frameScale          = isCoded ? format.packetFrames / format.coreFrames : 1
                 sampleRateHz        = format.sampleRate
                 channels            = format.channels
                 usesBandReplication = true

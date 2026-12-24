@@ -70,6 +70,7 @@ const Lossy: [..] const string = [
     "vorbis-6.1-continued-48000.ogg", "vorbis-8ch-48000.ogg", "opus-mono-celt-48000.opus", "opus-stereo-48000.opus", "opus-stereo-hybrid.opus",
     "opus-5.1-mapping-family1.opus", "aac-lc-mono-44100-fdk.aac", "aac-lc-stereo-44100.aac", "aac-lc-5.1-48000.aac", "aac-7.1-48000.aac",
     "he-aac-v1-stereo-44100.aac", "he-aac-v2-34-48000.aac", "aac-program-7.1-48000.aac", "aac-960-stereo-44100.latm",
+    "he-aac-960-v1-48000.latm", "aac-main-stereo-48000.aac", "aac-ltp-stereo-44100.aac", "aac-lc-stereo-7350.aac",
     "ac3-mono-24000.ac3", "ac3-stereo-22050.ac3", "ac3-3.0-48000.ac3", "ac3-quad-48000.ac3", "ac3-5.0-48000.ac3", "ac3-5.1-48000.ac3",
     "ac3-switched-48000.ac3", "eac3-mono-24000.eac3", "eac3-stereo-48000.eac3", "eac3-5.0-48000.eac3", "eac3-5.1-48000.eac3",
     "eac3-7.1-48000.eac3", "eac3-spectral-48000.eac3"]

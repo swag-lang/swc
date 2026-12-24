@@ -380,7 +380,7 @@ private func ed25519Hash(parts: [..] const Ed25519HashPart)->[64] u8
 // Hashes a nonce or a challenge into a scalar.
 private func ed25519HashScalar(parts: [..] const Ed25519HashPart)->[32] u8
 {
-    let digest = ed25519Hash(parts)
+    var digest = ed25519Hash(parts)
     defer Crypto.secureClear(digest)
     return ed25519Reduce(digest)
 }
@@ -643,9 +643,9 @@ func ed25519PublicKey(privateSeed: [..] const u8, destination: [..] u8) fail
         fail Errors.BadParameterError{"Ed25519 seeds and public keys must be exactly 32 bytes"}
     }
 
-    let expanded = ed25519Hash([privateSeed])
+    var expanded = ed25519Hash([privateSeed])
     defer Crypto.secureClear(expanded)
-    let scalar = x25519ClampScalar(expanded[until 32])
+    var scalar = x25519ClampScalar(expanded[until 32])
     defer Crypto.secureClear(scalar)
     let encoded = ed25519EncodeGeneratorMultiple(scalar)
     Swag.memcpy(destination.buffer, encoded.buffer, Ed25519KeySize)
@@ -662,11 +662,11 @@ func ed25519Sign(privateSeed, message: [..] const u8, signature: [..] u8) fail
     }
 
     // The first half of the hashed seed is the signing scalar, and the second half keys the nonce.
-    let expanded = ed25519Hash([privateSeed])
+    var expanded = ed25519Hash([privateSeed])
     defer Crypto.secureClear(expanded)
-    let scalar = x25519ClampScalar(expanded[until 32])
+    var scalar = x25519ClampScalar(expanded[until 32])
     defer Crypto.secureClear(scalar)
-    let nonce = ed25519HashScalar([expanded[32 to], message])
+    var nonce = ed25519HashScalar([expanded[32 to], message])
     defer Crypto.secureClear(nonce)
 
     let encodedR  = ed25519EncodeGeneratorMultiple(nonce)

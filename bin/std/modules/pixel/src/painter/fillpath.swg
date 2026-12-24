@@ -880,7 +880,7 @@ public impl Painter
     }
 
     // Fills the closed polygon through `points`; fewer than three points draw nothing.
-    mtd fillPolygon(points: [..] Math.Vector2, brush: Brush)
+    mtd fillPolygon(points: [..] const Math.Vector2, brush: Brush)
     {
         if points.count < 3
         {

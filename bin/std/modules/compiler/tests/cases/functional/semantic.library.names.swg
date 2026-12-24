@@ -558,7 +558,9 @@
            func eq(src: [..] const s32)->s32 => 32 * cast(s32, src.count)
            #main { Swag.print(eq([1, 2, 3])) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'
+           1:6 sema_note_could_be: could refer to a function 'eq'
+           2:6 sema_note_could_be: could refer to a function 'eq'"""
     expectMessages(source, expected)
 }
 
@@ -569,7 +571,9 @@
            func eq(src: [..] const s32)->s32 => 32 * cast(s32, src.count)
            #main { Swag.print(eq([1, 2, 3])) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'
+           1:6 sema_note_could_be: could refer to a function 'eq'
+           2:6 sema_note_could_be: could refer to a function 'eq'"""
     expectMessages(source, expected)
 }
 
@@ -761,7 +765,9 @@
            func f(_: R)->s32 => 2
            #main { Swag.print(f({1, 2})) }"""
     let expected =
-        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           3:6 sema_note_could_be: could refer to a function 'f'
+           4:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -810,7 +816,9 @@
            func f(_: Q)->s32 => 2
            #main { Swag.print(f({1, 2})) }"""
     let expected =
-        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           3:6 sema_note_could_be: could refer to a function 'f'
+           4:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -875,7 +883,9 @@
            func g!{T}(a, b, c: T)->s32 => cast(s32, a + b + c) + 300
            #main { Swag.print(g(1, 2), " ", g(1, 2, 3), " ", g(1.0, 2.0), " ", g(1_f32, 2_f32), " ", g(1_u8, 2)) }"""
     let expected =
-        """7:51 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """7:51 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           4:6 sema_note_could_be: could refer to a function 'g'
+           5:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -974,7 +984,9 @@
            func min(x, y: f64)->f64 => Swag.min(x, y)
            #main { Swag.print(min(5, 2), min(5, 2, 1), min(1.5, 2.5)) }"""
     let expected =
-        """5:45 sema_err_ambiguous_symbol: ambiguous function name 'min'"""
+        """5:45 sema_err_ambiguous_symbol: ambiguous function name 'min'
+           3:6 sema_note_could_be: could refer to a function 'min'
+           4:6 sema_note_could_be: could refer to a function 'min'"""
     expectMessages(source, expected)
 }
 

@@ -167,7 +167,7 @@ private func appendFooter(html: *String, settings: *const Swag.Build.GenDoc, ver
 
     if settings.hasSwagWatermark
     {
-        html.append("<div class=\"swag-watermark\">Generated with <a href=\"https://github.com/swag-lang/swc\">swcs</a> ")
+        html.append("<div class=\"swag-watermark\">Generated with <a href=\"https://github.com/swag-lang/swc\">swc</a> ")
         html.append(version)
         html.append("</div>\n")
     }

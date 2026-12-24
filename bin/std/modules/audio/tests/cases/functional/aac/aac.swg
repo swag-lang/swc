@@ -454,18 +454,6 @@ private func aacTestSound51()->SoundFile fail
     requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
 }
 
-// The ADTS reader rejects the valid 7350 Hz index that the packet decoder does not implement.
-#test
-{
-    var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
-    bytes[2] = (bytes[2] & 0xC3) | 0x30
-    let temporary = audioTempPath("aac-rate-index", "aac")
-    defer discard catch File.delete(temporary)
-    discard expect File.writeAllBytes(temporary, bytes.toSlice())
-
-    requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
-}
-
 // Long offline ranges deliver the serial PCM in order, including after a failed speculative batch.
 #test
 {

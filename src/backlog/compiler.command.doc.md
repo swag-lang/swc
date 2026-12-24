@@ -1,6 +1,6 @@
 # Doc Command Backlog
 
-This backlog covers `swc doc`, measured against rustdoc and docs.rs, godoc and
+This backlog covers `swc-cpp doc`, measured against rustdoc and docs.rs, godoc and
 pkg.go.dev, Doxygen, Sphinx, DocFX, and Zig's autodoc. The compiler that hosts it is
 [compiler.build.md](compiler.build.md).
 
@@ -46,13 +46,13 @@ not the discovery.
 - Evidence: nothing reports undocumented public symbols.
 - Next: report undocumented public symbols from the compiler.command.doc.010 model, with a
   warning contract that can be enforced independently of API diffing.
-- Done when: `swc doc` lists or warns on every undocumented public symbol of a module, and a
+- Done when: `swc-cpp doc` lists or warns on every undocumented public symbol of a module, and a
   test covers a documented and an undocumented declaration.
 - Related: compiler.command.doc.010, compiler.command.doc.004
 
 ### compiler.command.doc.006 — Attribute the remaining semantic and JIT cost of documentation
 
-- Evidence: `swc doc` runs full workspace sema on every invocation, with or without
+- Evidence: `swc-cpp doc` runs full workspace sema on every invocation, with or without
   `--rebuild`, and persists no sema artifact. A profile before automatic machine-code reuse
   put page generation below 1 s of a roughly 8 s `std` run, with compile-time execution
   JIT-emitting about 7,800 functions. Its hottest preparation roots were `isStruct`,
@@ -64,7 +64,7 @@ not the discovery.
   and dependency closure that demanded it, excluding reused bodies and already-ready
   preparations. Follow the historical roots only where the new profile confirms their cost,
   then decide whether a doc-mode fast path exists.
-- Done when: `swc doc --workspace bin/std` no longer pays for JIT emission or lowering its
+- Done when: `swc-cpp doc --workspace bin/std` no longer pays for JIT emission or lowering its
   pages do not need, or the attribution shows that no doc-mode fast path exists and the
   remaining cost is left to compiler.build.119 and compiler.build.003.
 - Related: compiler.build.119, compiler.build.003
@@ -76,7 +76,7 @@ not the discovery.
   the public surface as Swag source, but not the items with their documentation and links.
 - Next: publish the collected model with stable item identity, kind, signature, documentation,
   source location, imports, target restrictions and available ownership summaries. Emit
-  it from `swc doc` beside the HTML.
+  it from `swc-cpp doc` beside the HTML.
 - Done when: a documentation run can write the serialized model, its item identities stay
   stable across runs on unchanged sources, and a test reads it back.
 - Related: compiler.command.doc.004, compiler.command.doc.005
@@ -93,7 +93,7 @@ not the discovery.
   source-backed examples needed by first use. A release may also offer browser-opening HTML, but no
   task may require a browser or Internet connection.
 - Next: make compiler.command.doc.010's documentation serialization the source of the local index;
-  define `swc docs show <topic>`, `swc docs search <terms>`, and API/module lookup around that
+  define `swc-cpp docs show <topic>`, `swc-cpp docs search <terms>`, and API/module lookup around that
   index. Every returned item carries a release version, stable identifier, local source/topic
   reference, signatures, imports, platform requirements, and a minimal compilable example where
   one exists. Index by operation and input/output type as well as by symbol, and expose

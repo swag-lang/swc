@@ -16,7 +16,7 @@ compilers and reverse their order every round, so a drift of the host load reach
 
 For every build the script records the wall time and the peak resident memory of the compiler
 process (`ru_maxrss` from `wait4`), and whether the workspace held outputs before it ran. The
-compilers' `swc info` output and SHA-256 identify them in `results.json`.
+compilers' `info` output and SHA-256 identify them in `results.json`.
 
 ```sh
 python3 bench/edit-build-benchmark/run.py --compiler base=/abs/old/swc --compiler new=/abs/new/swc \

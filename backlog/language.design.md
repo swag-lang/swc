@@ -98,7 +98,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
-- Evidence: release disables `.Assert` outside `swcs test`, so an assertion's argument is not
+- Evidence: release disables `.Assert` outside `swc test`, so an assertion's argument is not
   evaluated there. `Swag.assert(re.match(deref l))` in `bin/examples/modules/aoc2017` silently
   skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
   the argument's effect.
@@ -553,7 +553,7 @@ propose language declarations where they can express facts that the compiler can
   need no new mark, but about 5200 numbers use one, mostly with integer types. Refusing only `f32` and
   `f64` there affects one test, and leaves the trap of the user suffixes.
 - Next: decide between these forms. For the first one, accept both separators in the lexer, let
-  `swcs format` rewrite `_` to `'`, then report `_` between digits with a message that names the new form.
+  `swc format` rewrite `_` to `'`, then report `_` between digits with a message that names the new form.
 - Done when: the lexer neither looks past a `_` nor names a type to end a number, `0x10_deg` has the suffix
   `deg`, and the reference, the formatter and the editor grammars state the chosen form.
 
@@ -621,12 +621,12 @@ propose language declarations where they can express facts that the compiler can
   conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
   one of its parts, since its `?` always comes first.
 - Proposed contract: a name followed by `:` at the start of an argument names it, whatever the blanks.
-- Next: remove the check in the parser and let `swcs format` write the usual form.
+- Next: remove the check in the parser and let `swc format` write the usual form.
 - Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
 
 ### language.design.082 — Decide whether a struct captured by value can change
 
-- Evidence: the reference says that a copy captured without `var` is read-only. `swcs` applies it to the
+- Evidence: the reference says that a copy captured without `var` is read-only. `swc` applies it to the
   name, but not to the fields of a struct nor to the elements of an array:
   `let f = func|s|() { s.count += 1 }` compiles, changes the copy that the closure holds, and the next
   call sees the change. `s = {}` and an `x += 1` on an integer are refused.

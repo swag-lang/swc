@@ -993,3 +993,34 @@
            }"""
     expectOutput(source, "drop3 4\ndrop4 ")
 }
+
+// `#move` replaces a value whose type can also be set from what it converts to.
+#test
+{
+    let source =
+        """struct Text { p: maybe *s32 }
+           impl Text
+           {
+               #[Swag.Implicit]
+               mtd const opCast()->bool { Swag.print("cast "); return .p != null }
+               mtd opSet(v: bool) { discard v; Swag.print("set ") }
+               mtd opDrop() { Swag.print("drop ") }
+               mtd opPostCopy() { Swag.print("copy ") }
+               mtd opPostMove() { Swag.print("move ") }
+           }
+           struct Holder { text: Text }
+           #main
+           {
+               var a, b, c: Text
+               var r: Holder
+               a = b
+               Swag.print("| ")
+               a = #move b
+               Swag.print("| ")
+               r.text = #move c
+               Swag.print("| ")
+               a =#move r.text
+               Swag.print("| ")
+           }"""
+    expectOutput(source, "cast set | drop move | drop move | drop move | drop drop ")
+}

@@ -133,13 +133,19 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if target.kind == .Type
     {
-        let name = body.program.typeName(target.type)
-        return body.reject(.SemaErrNotCallable, callee, {"sym", name}, {"a-sym-fam", "a type"})
+        return rejectFamily(body, .SemaErrNotCallable, target, callee)
+    }
+
+    let named = insideParens(body.tree(), callee)
+    if target.isValue() and body.tree().kindOf(named) == .Identifier
+    {
+        let name = body.program.names.get(body.nameOf(named))
+        return body.reject(.SemaErrNotCallable, callee, {"sym", name}, {"a-sym-fam", describeType(body.program, target.type)})
     }
 
     return target.isValue()
            ? body.reject(.SemaErrNotCallable, callee, {"type", body.program.typeName(target.type)})
-           : body.reject(.SemaErrNotCallable, callee)
+           : rejectFamily(body, .SemaErrNotCallable, target, callee)
 }
 
 // Adds the arguments that a call writes, without looking at them.
@@ -868,11 +874,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     // The one that no other fits better. Two that nothing tells apart can both be worse than a third one.
     var best      = accepted.count != 0 ? accepted[0] : NoValue
+    var choices: Array!{SymbolId}     // The functions that no other one beats
     var unbeaten  = 0_u32
     var strongest = NoValue
     var isOwnBest = false
     var isRanked  = accepted.count > 1 and hasRanks(body, site)
-    var ranks: Array!{u64}
+    var ranks:   Array!{u64}
     var highest   = 0_u64
     for index in accepted where isRanked
     {
@@ -909,12 +916,14 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
             {
                 isOwnBest = true
                 unbeaten  = 0
+                choices.clear()
             }
 
             if isOwn == isOwnBest
             {
                 best     = index
                 unbeaten += 1
+                choices.add(program.function(index).symbol)
             }
         }
     }
@@ -932,7 +941,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     if best == NoValue
     {
-        return body.reject(.SemaErrAmbiguousSymbol, site.calleeNode, {"what", "function name"}, {"sym", program.names.get(program.symbols[first].name)})
+        return rejectAmbiguous(body, site.calleeNode, program.symbols[first].name, choices.toSlice())
     }
 
     if copiesUnique(body, site, best)
@@ -1900,7 +1909,7 @@ func countText(count: u64)->String
 
 // Returns whether a method accepts the value it is called on.
 //
-// As in `swc`, an operator can also be called on a constant that it could change.
+// As in `swc-cpp`, an operator can also be called on a constant that it could change.
 private func acceptsReceiver(body: *Body, value: Operand, type: TypeId, isOperator: bool)->bool
 {
     let record = body.typeOf(type)
@@ -1964,7 +1973,7 @@ func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, fu
     // A function that is no method names what it writes.
     let isKept = isLost and (lifetimeOf(program, value.type) != .Zero or not program.function(function).isMethod)
 
-    // As in `swc`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
+    // As in `swc-cpp`, a `let` takes any method, and so does a part of the receiver around the call when a dot comes
     // first, as in `.part.act()`, and the result of a call. One that is proven to change the value is refused.
     //
     // The address of an element does not outlive a value that goes away.
@@ -2065,6 +2074,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         return isKnown ? reportMismatch(body, index, site, ref order) : Operand.error()
     }
 
+    noteCall(body, site.calleeNode, info.symbol)
     if info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero
     {
         return expandCall(body, index, site, ref order)
@@ -2137,7 +2147,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         {
             let number    = cast(u32, i + (site.hasReceiver ? 0_u64 : 1_u64))
             let isNative  = info.kind == .Foreign or info.attributes.flags & .Native != .Zero
-            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number}
+            let context   = CastContext{role: .Argument, isOpen: isOpen, isNative: isNative, name: param.name, callee: symbol.name, index: number, isMoved: param.isMove and not param.isForward}
             let hadErrors = program.errors
             if holds and isOpen and body.sizeOf(value.type) > 8
             {
@@ -2323,9 +2333,11 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
                  : targetOf(program, checkedLike(body, index))
     }
 
+    let first = body.builder.target.code.count
     if not canFail
     {
         let value = emitCall(body, op, callee, values.toSlice(), result, site.destination, site.node, capture: capture)
+        markStructure(body, ref info, first)
         closeBorrows(body, ref opened)
         if isSlot
         {
@@ -2344,6 +2356,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     }
 
     let value = emitCall(body, op, callee, values.toSlice(), result, site.destination.flags & .Loose ? site.destination : {}, site.node, state, capture)
+    markStructure(body, ref info, first)
     closeBorrows(body, ref opened)
     endWhenNoReturn(body, info)
     return value
@@ -2560,7 +2573,7 @@ private func fitsRegister(size: u64)->bool => size != 0 and size <= 8 and size &
 
 // Returns whether a parameter of a type is a struct or a closure that the caller lends.
 //
-// Nothing can write to it before the call ends: a program that does is wrong, and `swc` checks that in
+// Nothing can write to it before the call ends: a program that does is wrong, and `swc-cpp` checks that in
 // its `devmode` configuration. No function needs a copy of it.
 func isLentStruct(program: *Program, type: TypeId)->bool
 {

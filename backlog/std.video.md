@@ -347,18 +347,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   dimensions and color information, and native decode meets a declared quality and size target.
 - Related: app.scope.viewers.009
 
-### std.video.058 — Cover the rest of the H.264 Baseline and Extended tools
+### std.video.058 — Decode the SI slices of the H.264 Extended profile
 
-- Evidence: `sp1_bt_a` and `sp2_bt_b` of the JVT suite are refused for their SP slices. Slice groups
-  and separate colour planes are refused in interlaced streams, and raw macroblocks inside data
-  partitions. FFmpeg decodes SP slices as P slices and reads no slice groups, so neither can serve as
-  a reference. No official pictures were at hand for `FM1_BT_B`, `FM1_FT_E`, `FM2_SVA_B` and
-  `FM2_SVA_C`, which decode without errors. The JVT archives are on `itu.int`, which the machine that
-  wrote this entry could not reach.
-- Next: compare those four streams with the pictures of the JVT archives or of JM. Add the second
-  transform of SP and SI slices once the same archives can check it.
-- Done when: the four streams match official pictures, and SP and SI slices match them or stay
-  refused with a stated reason.
+- Evidence: these slices are refused, and none of the JVT streams that the FFmpeg test suite serves has one.
+  FFmpeg does not decode them. The JVT archive is on `itu.int`, out of reach of the machine that wrote this
+  entry, which has no JM either. SP slices, primary and secondary, are decoded.
+- Next: take a stream with SI slices and its pictures from the JVT archive, or write one with JM. The Intra_4x4
+  prediction of an SI macroblock then goes through the transform of a secondary SP slice (section 8.6.2).
+- Done when: SI slices match official pictures.
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 

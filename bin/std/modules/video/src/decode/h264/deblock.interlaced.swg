@@ -162,8 +162,8 @@ private func filtersAcross(info, neighbor: *const MbInfo)->bool => info.deblockI
 private func filterMbEdge!{T, Vertical: bool}(dec: *Decoder, picture: *Frame, pMb, qMb: u64, mbX, mbY: s32, isField: bool, intraStrength: u32)
 {
     var strengths: EdgeStrength
-    let pIntra = dec.mbInfo[pMb].class != MbClassInter
-    let qIntra = dec.mbInfo[qMb].class != MbClassInter
+    let pIntra = dec.mbInfo[pMb].filtersAsIntra()
+    let qIntra = dec.mbInfo[qMb].filtersAsIntra()
     if pIntra or qIntra
     {
         strengths.bs = [intraStrength, intraStrength, intraStrength, intraStrength]
@@ -195,7 +195,7 @@ private func filterInnerEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame
         }
 
         var strengths: EdgeStrength
-        if info.class != MbClassInter
+        if info.filtersAsIntra()
         {
             strengths.bs = [3, 3, 3, 3]
         }
@@ -321,7 +321,7 @@ private func filterPlaneEdges!{T, Vertical: bool}(dec: *Decoder, picture: *Frame
 #[Swag.Inline]
 private func mixedStrength(dec: *Decoder, pMb, qMb, pBlock, qBlock: u64, intraStrength: u32)->u32
 {
-    if dec.mbInfo[pMb].class != MbClassInter or dec.mbInfo[qMb].class != MbClassInter
+    if dec.mbInfo[pMb].filtersAsIntra() or dec.mbInfo[qMb].filtersAsIntra()
     {
         return intraStrength
     }

@@ -62,7 +62,7 @@ struct BorrowAnalyzer
     hasLeft:  bool                     // An end was reached
     hasLent:  bool                     // It wrote an address that a parameter gives in the memory of its caller
     hasOwn:   bool                     // It wrote the address of one of its variables in memory that stays after it
-    canTrap:  bool                     // One of its checks can fail
+    canTrap:  bool                     // One of its checks can fail, or it looks at the memory of others
     trapped:  Array!{TrappedWord}      // Addresses that are in the memory of its caller then
     isLeaky:  bool                     // It copies an address from a variable of the module to a place that lasts
     level:    MergeLevel               // How far it had to put together the places it reaches
@@ -1390,6 +1390,13 @@ private impl BorrowAnalyzer
         }
 
         .leakAliases()
+        for ref piece in .pieces where not piece.isRange and .isFound(piece.set)
+        {
+            // What it keeps can be an address that is only there while it runs.
+            .meetTrap()
+            break
+        }
+
         for ref piece in .pieces where piece.isRange and piece.size == ClosureSize
         {
             for place in .table.placesOf(piece.set)
@@ -1403,6 +1410,26 @@ private impl BorrowAnalyzer
                 }
             }
         }
+    }
+
+    // Returns whether one of the addresses was read in memory that a variable of the module leads to, which others own.
+    mtd const isFound(set: PlaceSet)->bool
+    {
+        for place in .table.placesOf(set)
+        {
+            // The analysis only names the first address that a variable of the module leads to.
+            let region = ref .table.regions[place.region]
+            if place.stride == AnyWord and
+               region.kind == .Content and
+               region.parent == GlobalRegion and
+               region.stride == 0 and
+               (unwrap .summaries).isVariable(region.offset)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Keeps what a call wrote at a place that another store takes, and returns its number plus one.
@@ -1561,7 +1588,10 @@ private impl BorrowAnalyzer
         for place in .table.placesOf(set)
         {
             var source = .sourceOf(place.region)
-            if source == NoValue and .dropped.contains(place.region) and not .ceded.contains(place.region) and not .table.isBlurred(place)
+            if source == NoValue and
+               .dropped.contains(place.region) and
+               not .ceded.contains(place.region) and
+               not .table.isBlurred(place)
             {
                 source = .slotMark[.table.regions[.table.regions[place.region].root].index]
             }
@@ -2390,7 +2420,8 @@ private impl BorrowAnalyzer
             {
                 let region = all.ended[summary.firstEnded + i]
                 let shown  = all.regions[summary.firstRegion + region]
-                .changes.end(me, .mapped[region], receiver, receiver != NoPlace and all.isHeld(target, region, place), shown.parent == NoValue)
+                let isHeld = receiver != NoPlace and (all.isOwnedBy(target, region, place) or all.isHeld(target, region, place))
+                .changes.end(me, .mapped[region], receiver, isHeld, shown.parent == NoValue)
             }
         }
 
@@ -2494,6 +2525,7 @@ private impl BorrowAnalyzer
 
             // One of several places is only a guess.
             .isUnsure = .isUnsure or .table.placesOf(address).count > 1
+
             // The hook of a copy can note its address, for as long as the copy lives.
             .isUnsure = .isUnsure or isRenewal
             .put(address, entry.size, inst.position, true, isWeak or entry.isWeak, entry.region == NoValue)

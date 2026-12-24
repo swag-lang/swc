@@ -65,8 +65,21 @@ struct CallSummary
     firstLost, lostCount:       u32      // Regions that something unknown can write
     firstEnded, endedCount:     u32      // Regions that it can release or move, one path at least leading there
     firstTrapped, trappedCount: u32      // Addresses that are in the memory of its caller when one of its checks fails
-    canTrap:                    bool     // One of its checks can fail
+    canTrap:                    bool     // One of its checks can fail, or it looks at the memory of others
 }
+
+// Tells that a declaration states more of a function than its code does: that the caller finds argument `param`, or
+// the address it leads to, somewhere after the call.
+struct StatedFact
+{
+    function:   u32
+    goal:       u32     // Argument that leads to the place, [[Compiler.StatedResult]] or `NoValue` for a place that lasts
+    param:      u32     // `NoValue` when it only looks at the memory of others
+    isIndirect: bool
+}
+
+// What the function returns in a register, among the places of a [[Compiler.StatedFact]].
+const StatedResult = NoValue - 1
 
 // Tells what the analysis of a function can use of another one.
 enum SummaryState: u8
@@ -86,14 +99,16 @@ struct BorrowSummaries
     lost:     Array!{u32}
     ended:    Array!{u32}
     trapped:  Array!{TrappedWord}
-    changers: Array!{bool}           // Whether each function is a method that can write its receiver
-    droppers: Array!{u32}            // Function that ends a value of the type of this receiver, or `NoValue`
-    viewers:  Array!{bool}           // Whether each function looks for a value of a type in one that is known at run time
-    levels:   Array!{MergeLevel}     // How far each function had to put together the places it reaches
-    watchers: Array!{u32}            // Functions of the runtime that only note the address they receive, for the checks of the program
-    groupOf:  Array!{u32}            // Group of each function in [[CallGroups]], or nothing when they are analyzed in this order
-    isDone:   Array!{bool}           // Whether the functions of each group are analyzed
-    settled:  u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
+    changers: Array!{bool}             // Whether each function is a method that can write its receiver
+    droppers: Array!{u32}              // Function that ends a value of the type of this receiver, or `NoValue`
+    viewers:  Array!{bool}             // Whether each function looks for a value of a type in one that is known at run time
+    levels:   Array!{MergeLevel}       // How far each function had to put together the places it reaches
+    watchers: Array!{u32}              // Functions of the runtime that only note the address they receive, for the checks of the program
+    groupOf:  Array!{u32}              // Group of each function in [[CallGroups]], or nothing when they are analyzed in this order
+    isDone:   Array!{bool}             // Whether the functions of each group are analyzed
+    stated:   Array!{StatedFact}       // Those of one function follow each other
+    statedAt: HashTable!{u32, u32}     // First one of each function that has some
+    settled:  u32 = NoValue            // Function whose first argument shows itself, which its readers put right after a copy
 
     private
     {
@@ -199,6 +214,23 @@ impl BorrowSummaries
         .records[target].entryCount += 1
     }
 
+    // States that the function can look at the memory of others.
+    mtd watchForeign(target: u32)
+    {
+        .records[target].canTrap = true
+    }
+
+    // Adds what a declaration states of a function that has code.
+    mtd state(fact: StatedFact)
+    {
+        if not .statedAt.contains(fact.function)
+        {
+            .statedAt.add(fact.function, cast(u32, .stated.count))
+        }
+
+        .stated.add(fact)
+    }
+
     // States that the function can write anything where argument `param` points to.
     mtd loseForeign(target, param: u32)
     {
@@ -248,6 +280,29 @@ impl BorrowSummaries
 
         let place = .places[entry.firstPlace]
         return place.stride == 0 and .regions[summary.firstRegion + place.region].parent == NoValue
+    }
+
+    // Returns whether the receiver of `method` owns, field after field, the block that its summary names `region`.
+    mtd const isOwnedBy(method, region, receiver: u32)->bool
+    {
+        let first = .records[method].firstRegion
+        var item  = .regions[first + region]
+        if item.parent == NoValue
+        {
+            return false
+        }
+
+        while item.parent != NoValue
+        {
+            if not item.isOwned
+            {
+                return false
+            }
+
+            item = .regions[first + item.parent]
+        }
+
+        return item.index == receiver
     }
 
     // Returns whether the end of the receiver of `method` also ends the block that its summary names `region`.
@@ -450,6 +505,8 @@ impl BorrowSummaries
 
         .findFresh(analyzer)
         .owner.resultCount = .keepPlaces(table, analyzer.returned)
+        let known = unwrap analyzer.summaries
+        .stateResults(known, function)
         for ref entry in analyzer.leaving.entries where entry.region != RegisterRegion
         {
             let root    = table.regions[table.regions[entry.region].root].kind
@@ -515,6 +572,7 @@ impl BorrowSummaries
                 isOther: isOther})
         }
 
+        .stateStores(known, function)
         for isLost, i in analyzer.lost where isLost
         {
             .lost.add(.keepRegion(table, cast(u32, i)))
@@ -558,6 +616,63 @@ impl BorrowSummaries
 
         .records[index] = .owner
         return true
+    }
+
+    // Adds the arguments that a declaration says are returned.
+    private mtd stateResults(known: *const BorrowSummaries, function: u32)
+    {
+        for ref fact in known.statedOf(function) where fact.goal == StatedResult
+        {
+            .places.add(BorrowPlace{.stateRegion(fact.param, fact.isIndirect), 0, 0})
+            .owner.resultCount += 1
+        }
+    }
+
+    // Adds the arguments that a declaration says are kept, and whether the function looks at the memory of others.
+    private mtd stateStores(known: *const BorrowSummaries, function: u32)
+    {
+        for ref fact in known.statedOf(function) where fact.goal != StatedResult
+        {
+            if fact.param == NoValue
+            {
+                .owner.canTrap = true
+                continue
+            }
+
+            let first = cast(u32, .places.count)
+            .places.add(BorrowPlace{.stateRegion(fact.param, fact.isIndirect), 0, 0})
+            .entries.add(SummaryEntry{
+                region: fact.goal == NoValue ? NoValue : .stateRegion(fact.goal, false),
+                size: 8,
+                firstPlace: first,
+                placeCount: 1,
+                isWeak: true})
+        }
+    }
+
+    private mtd stateRegion(param: u32, isIndirect: bool)->u32
+    {
+        let parent = isIndirect ? .stateRegion(param, false) : NoValue
+        .regions.add(SummaryRegion{parent: parent, index: isIndirect ? 0 : param})
+        return cast(u32, .regions.count) - .owner.firstRegion - 1
+    }
+
+    // Returns what the declaration of a function states of it.
+    private mtd const statedOf(function: u32)->[..] const StatedFact
+    {
+        let found = .stated.isEmpty() ? null : .statedAt.tryFind(function)
+        if found == null
+        {
+            return .stated.toSlice()[0 until 0]
+        }
+
+        var last = found.value
+        while last < .stated.count and .stated[last].function == function
+        {
+            last += 1
+        }
+
+        return .stated.toSlice()[found.value until last]
     }
 
     // Returns whether the summary being written already gives some addresses to a place that lasts.

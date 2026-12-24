@@ -128,6 +128,15 @@ function does not hide the borrow.
 
 A foreign function has no body to infer from. Without 'Swag.BorrowSummary' it is taken as one that
 keeps nothing and returns nothing of its parameters, so write the attribute on one that does.
+
+On a function with a body, the attribute adds the parameters that it says are returned or kept to what the
+compiler infers. It never takes anything back: 'Swag.BorrowSummary(0)' on a function that keeps its parameter
+changes nothing for its callers.
+
+A function can also reach the storage of its caller through a global, and keep an address that it finds there.
+Storing a view in the caller's memory, calling such a function, then clearing the view is an error, since the
+address is already copied. This is inferred from the body. A written 'Swag.BorrowSummary' states that it can
+happen, on a foreign function too, unless it says 'observesExternal: false'.
 */
 #test
 {

@@ -75,11 +75,12 @@ impl ScriptCache
             return
         }
 
-        let name = Format.toString("%\n%\n%", script, configurationName(options.configuration), options.root)
-        .places = Hash.xxHash64(cast([..] const u8, Format.toString("%\n%", configurationName(options.configuration), options.asksSandbox()).toString()))
+        let choices = choicesOf(options)
+        let name    = Format.toString("%\n%\n%", script, choices, options.root)
+        .places = Hash.xxHash64(cast([..] const u8, Format.toString("%\n%", choices, options.asksSandbox()).toString()))
         .start  = Time.DateTime.utcNow()
         .key    = Format.toString("%\n%\n%\n%\n%", CacheVersion, name, options.compiler, stamp, options.asksSandbox())
-        .common = Format.toString("%\n%\n%\n%\n%", CacheVersion, configurationName(options.configuration), options.compiler, stamp, options.asksSandbox())
+        .common = Format.toString("%\n%\n%\n%\n%", CacheVersion, choices, options.compiler, stamp, options.asksSandbox())
         .parent = options.cacheDirectory
         .path   = Path.combine(options.cacheDirectory, Format.toString("%.jit", Hash.xxHash64(cast([..] const u8, name.toString()))))
     }
@@ -229,6 +230,27 @@ impl ScriptCache
 
         writeCached(.path, writer.bytes.toSlice())
     }
+}
+
+// Returns what the options change in the code of a script and in what the compiler says of it.
+private func choicesOf(options: *const Options)->String
+{
+    var result = Format.toString("%\n%\n%\n%", configurationName(options.configuration), cast(u8, options.optimizationLevel()), options.cpuName(), options.hasDebugInfo)
+    for list in [options.warnAsErrors, options.warnAsWarnings, options.warnDisabled]
+    {
+        result.append("\n")
+        for ref name in list
+        {
+            result.appendFormat("|%", name)
+        }
+    }
+
+    for ref tag in options.tags
+    {
+        result.appendFormat("\n%:%:%:%", tag.name, cast(u8, tag.kind), tag.text, tag.bits)
+    }
+
+    return result
 }
 
 // Writes a file of the cache, which another process can read or write at the same time.

@@ -139,6 +139,19 @@ it, so discuss the contract before the code.
 - `publishDependencies` and `embeddedImports` have no effect: a program holds the code of all its modules
   and needs none of their files. The icon and the texts of an executable stay in `ModuleSetup.config` for the writer.
 
+### Commands
+
+- Each command of `swc` exists, and each is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
+  `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
+- `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
+  knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
+- The level of the optimizer, the names and the directories that the command line gives win over the setup of a
+  module, and the setup sees them. For the warnings, the setup comes after the command line, and the attributes
+  of the sources after the setup.
+- `--module-file` names the setup and chooses no source: `--file` and `--directory` do, from the directory of the setup.
+- `--work-dir` only gives `workDir` to the setup, as this compiler writes no intermediate file.
+- `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
+
 ### IR
 
 - A value is a register of a function with a machine type, and can be written several times. The IR is
@@ -400,6 +413,17 @@ the C++ generator has a defect:
 
 The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
 imported modules where `swc` counts their published interfaces.
+
+The commands differ from those of `swc` in these cases:
+
+- The options of the backend of `swc` do not exist: `--no-runtime-symbols`, `--print-micro`, `--optimizer-stats`,
+  `--optimizer-remarks`, `--guard-report` and `--guard-sites`. `--os` is for `build`, `sema` and `doc`, as the
+  other commands run what they make on this machine.
+- `--workspace` accepts `--out-dir` and `--work-dir`, which `swc` refuses.
+- The help that goes with an error is a `help:` record of its own. `swc` writes it inside some messages.
+- `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
+  ASCII. `swc` counts it each time, and leaves the others out without a word.
+- `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
 
 The semantic layer differs on purpose in these cases:
 

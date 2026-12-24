@@ -85,7 +85,7 @@ impl Cleaner
 
         // Its name is a part of the paths to remove, and must not lead out of them.
         let module = options.workspaceModule
-        if module.length and (Path.fileName(module) != module.toString() or module == "." or module == "..")
+        if module.length and not isPlainName(module)
         {
             .writer.error("cmd_err_new_module_name_invalid", Format.toString("module name '%' needs to be a Swag identifier", module))
             return false
@@ -97,9 +97,14 @@ impl Cleaner
             .addDirectory(i ? "Intermediate" : "Artifacts", isWorkspace and module.length ? Path.combine(directory, module) : directory)
         }
 
-        if not isWorkspace and options.outputDirectory.length
+        if options.outputDirectory.length
         {
             .addDirectory("Artifacts", absolutePath(options.directory, options.outputDirectory))
+        }
+
+        if options.workDirectory.length
+        {
+            .addDirectory("Intermediate", absolutePath(options.directory, options.workDirectory))
         }
 
         return true

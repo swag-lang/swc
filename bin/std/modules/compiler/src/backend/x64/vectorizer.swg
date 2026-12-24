@@ -346,6 +346,7 @@ private struct Access
     disp:    s64     // Offset from the address of the group
     isStore: bool
     at:      [MaxFields] u32     // Instruction that reads or writes each field
+    before:  u32 = NoValue       // `at` of a joined store that writes its element later, though the store seems to come first
 }
 
 // Requires that value `source`, extended by an instruction, does not wrap during the loop.
@@ -365,6 +366,7 @@ private struct Weave
     count:  u32                 // Those found
     first:  u32                 // Instruction that writes the first one
     disps:  [MaxFields] s64     // Offset of each from the address of the group
+    ats:    [MaxFields] u32     // Instruction that writes each
     places: [MaxFields] u32     // Address of each
     values: [MaxFields] u32     // Value that each takes, or `NoValue` for `imm`
     imms:   [MaxFields] u64
@@ -1991,7 +1993,8 @@ private impl Vectorizer
     }
 
     // Keeps one of the neighbor elements that the loop writes one by one, and writes them after the last.
-    // The other accesses know the place of the first: none of the same elements comes in between.
+    // The other accesses know the place of the first. In between, only a load can use an element of this iteration,
+    // before the loop writes it.
     mtd classifyWeave(inst: *const Inst, stride, at: u32)->bool
     {
         let address = .body().addresses[inst.c]
@@ -2037,6 +2040,7 @@ private impl Vectorizer
 
         let last = weave.count
         weave.disps[last]  = disp
+        weave.ats[last]    = at
         weave.places[last] = inst.c
         weave.values[last] = value
         weave.imms[last]   = zeroExtend(inst.type, inst.imm)
@@ -2095,6 +2099,16 @@ private impl Vectorizer
             }
 
             joined = joined == NoValue ? part : .binaryOp(.Or, lanes, joined, part)
+        }
+
+        // All the loads come before this store, which is right for those that read what the loop has not written yet.
+        for ref access in .accesses where access.group == weave.group and not access.isStore
+        {
+            for i in weave.stride where weave.disps[i] == access.disp and access.at[0] < weave.ats[i]
+            {
+                let isWhole = .body().vectorOps[access.op].from == weave.type
+                access.before = isWhole ? weave.first : access.before
+            }
         }
 
         let constants = joined == NoValue or number != 0 ? .constantOp(lanes, number) : NoValue
@@ -3166,7 +3180,7 @@ private impl Vectorizer
             search.isMax     = search.isMax != isFlipped
             search.isLast    = search.isLast != isFlipped
             let code = extremumCodeOf(type, search.isSigned, search.isMax)
-            best.code        = code
+            best.code = code
 
             // The lanes also remember the iteration, to know which of them won.
             let whole  = integerOf(sizeLog2(type))
@@ -4043,7 +4057,7 @@ private impl Vectorizer
     {
         const HalfBytes = VectorBytes / 2
 
-        for access in .accesses
+        for access, i in .accesses
         {
             let first = .body().vectorOps[access.op]
             if first.shape != .Pick or first.scalar != NoValue
@@ -4052,11 +4066,15 @@ private impl Vectorizer
             }
 
             // Nothing may write there in between.
-            var least = access.disp
-            var isWritten: bool
-            for other in .accesses where other.group == access.group
+            var end = i
+            while end < .accesses.count and not .accesses[end].isStore
             {
-                isWritten = isWritten or other.isStore
+                end += 1
+            }
+
+            var least = access.disp
+            for other in .accesses[i until end] where other.group == access.group
+            {
                 let op = ref .body().vectorOps[other.op]
                 if op.shape == .Pick and op.scalar == NoValue
                 {
@@ -4064,15 +4082,10 @@ private impl Vectorizer
                 }
             }
 
-            if isWritten
-            {
-                continue
-            }
-
             let size  = 1_u32 << sizeLog2(first.from)
             let count = HalfBytes >> sizeLog2(first.type)
             let reach = cast(u32, first.imm) * size * (count - 1) + size
-            for other in .accesses where other.group == access.group and other.disp - least <= cast(s64, HalfBytes - reach)
+            for other in .accesses[i until end] where other.group == access.group and other.disp - least <= cast(s64, HalfBytes - reach)
             {
                 let op = ref .body().vectorOps[other.op]
                 if op.shape == .Pick and
@@ -5332,6 +5345,11 @@ private impl Vectorizer
     // Returns whether, in one iteration, `a` handles each field before `b` does it and the next ones.
     mtd isOrdered(a, b: *const Access)->bool
     {
+        if b.isStore and a.before != NoValue and a.before == b.at[0]
+        {
+            return true
+        }
+
         for i in .fields
         {
             for k in i until .fields

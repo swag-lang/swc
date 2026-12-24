@@ -178,7 +178,9 @@ func requireLongSound(path: string, duration: f64, tolerance = 0.05)
     Swag.require(first != whole and first.sampleFrameCount() < whole.sampleFrameCount() / 2)
     Swag.require(Math.abs(cast(f64, whole.durationInSeconds()) - duration) < tolerance)
     Swag.require(Math.abs(reader.durationInSeconds() - duration) < tolerance)
-    Swag.require(hasToneAt(first, 1, 440) and hasToneAt(whole, duration - 1, 440))
+
+    // A copied piece can hold a silent start, which this place misses.
+    Swag.require(hasToneAt(first, 1, 440) and hasToneAt(whole, duration - 0.5, 440))
 }
 
 // Returns one second of a tone of 440 hertz in stereo at 44100 hertz.

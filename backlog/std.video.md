@@ -235,13 +235,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   libaom, and an image sequence plays.
 - Related: std.pixel.image.036, app.scope.viewers.009
 
-### std.video.049 — Complete MPEG-2 program streams and DVD playback
+### std.video.049 — Run the rest of the MPEG-2 conformance streams
 
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
-  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. Two conformance streams,
-  `tcela-6.bits` and `hhi_burst_422_short.bits`, match it too; the rest of ISO/IEC 13818-4 has not
-  been decoded.
-- Next: run the other conformance streams.
+  streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. The three streams of
+  ISO/IEC 13818-4 that the FATE suite carries, `tcela-6.bits`, `hhi_burst_422_short.bits` and
+  `sony-ct3.bs`, give the planes of FFmpeg bit for bit, and so do its other MPEG-2 files. The rest of
+  the conformance set lies at standards.iso.org and itu.int, which the container of the last run could not reach.
+- Next: fetch the set where these hosts are open, and compare each stream with its reference pictures.
 - Done when: the conformance streams match their references.
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
@@ -254,15 +255,6 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 - Next: decode redistributable Apple-encoded clips, progressive and interlaced, 4444 with alpha
   included. Read the field height rule in SMPTE RDD 36 before changing the row count.
 - Done when: those clips match FFmpeg's planes, and an interlaced frame of height 33 follows RDD 36.
-
-### std.video.051 — Find Matroska chapters stored behind the media without a seek table
-
-- Evidence: a chapter list stored behind the media, which the seek table does not mention, is found by the
-  background pass that indexes sound and text. A file with neither is not walked, so it lists no
-  chapters, and an ordered edition of that kind plays in stored order.
-  [FFmpeg Matroska demuxer](https://github.com/FFmpeg/FFmpeg/blob/master/libavformat/matroskadec.c)
-- Next: walk the top-level elements behind the media in such a file too, on the background thread.
-- Done when: a file with pictures alone and an unmentioned chapter list at its end lists its chapters.
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 

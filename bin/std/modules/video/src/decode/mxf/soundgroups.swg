@@ -115,7 +115,7 @@ func readChannels(packets: *const Index, part: *SoundPart)
 
     var positions: Array!{u32}
     positions.resize(sound.channels)
-    for label in labels where label.channelNumber - 1 < sound.channels
+    for label in labels where label.channelNumber and label.channelNumber <= sound.channels
     {
         positions[label.channelNumber - 1] = positionOf(label.channelName)
     }

@@ -478,10 +478,18 @@ impl IVideoSignatureProbe for Decoder
 {
     mtd impl matchesSignature(bytes: [..] const u8)->bool
     {
-        return bytes.count >= 12 and
-               bytes[0] == 0 and
-               bytes[1] == 0 and
-               bytes[2] == 1 and
-               (bytes[3] == CodePack or bytes[3] == Mpeg2.CodeSequenceHeader)
+        const HeaderSize = 12_u64
+
+        // Any number of zero bytes can precede a start code.
+        var at: u64
+        while at < bytes.count and bytes[at] == 0
+        {
+            at += 1
+        }
+
+        return at >= 2 and
+               bytes.count - at >= HeaderSize - 2 and
+               bytes[at] == 1 and
+               (bytes[at + 1] == CodePack or bytes[at + 1] == Mpeg2.CodeSequenceHeader)
     }
 }

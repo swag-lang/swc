@@ -144,6 +144,7 @@ struct Emitter
         labels:    Array!{u32}
         jumps:     Array!{BlockJump}
         cold:      Array!{ColdJump}
+        isSkipped: Array!{bool}     // For each block, whether it only leads to another one; none when no block does
         tableUses: Array!{TableUse}
         tableAt:   Array!{u32}     // Offset of each table
         slots:     Array!{s32}     // Offset of each stack slot
@@ -237,6 +238,7 @@ impl Emitter
         .body.build(.module, index)
         let entry = .ownAbi()
         .allocator.run(ref .body, ref .abi, ref entry)
+        .skipEmptyBlocks()
     }
 
     // Writes the function that was prepared. It can be written several times.
@@ -638,7 +640,7 @@ private impl Emitter
         .emitPrologue()
         .atBody = true
 
-        for i in .body.blocks.count
+        for i in .body.blocks.count where .isSkipped.isEmpty() or not .isSkipped[i]
         {
             let block = .body.blocks[i]
             .block     = cast(u32, i)
@@ -1218,7 +1220,9 @@ private impl Emitter
             .tableAt.add(start)
             for k in table.entryCount
             {
-                .asm.dword(.labels[.body.tableEntries[table.firstEntry + k]] - #wrap start)
+                let target = .labels[.body.tableEntries[table.firstEntry + k]]
+                Swag.assert(target != NoLabel)
+                .asm.dword(target - #wrap start)
             }
         }
 
@@ -1285,6 +1289,7 @@ private impl Emitter
         for jump, i in .jumps
         {
             let target = .labels[jump.block]
+            Swag.assert(target != NoLabel)
             if not jump.isShort
             {
                 .patch(jump.end, target)
@@ -3213,7 +3218,7 @@ private impl Emitter
 
     mtd emitJump(target: u32, at: u32)
     {
-        if target == .block + #wrap 1
+        if target == .following()
         {
             return
         }
@@ -3401,7 +3406,7 @@ private impl Emitter
         var test = .emitCondition(inst)
         var yes  = inst.a
         var no   = inst.b
-        let next = .block + #wrap 1
+        let next = .following()
 
         // Fall into the next block, or else take a single jump to go around a loop.
         let hasExits = .hasExits(yes) or .hasExits(no)

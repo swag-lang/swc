@@ -138,6 +138,8 @@ struct Program
     target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
     imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
+    cpu:             String                             // Value of `#cpu`
+    warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
     showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime

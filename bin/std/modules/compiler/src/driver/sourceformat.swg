@@ -238,3 +238,31 @@ private func isVisible(options: *const Options, path: string)->bool
 
     return true
 }
+
+// Shows the layout of the first directory that the options name, as a complete configuration file.
+internal func showLayout(options: *const Options, writer: *RecordWriter)->s32
+{
+    var place = String.from(options.directory)
+    if options.files.count
+    {
+        place = Path.directoryName(absolutePath(options.directory, options.files[0])) orelse ""
+    }
+    else if options.directories.count
+    {
+        place = absolutePath(options.directory, options.directories[0])
+    }
+    else if options.module.length
+    {
+        place = absolutePath(options.directory, options.module)
+    }
+
+    var layouts = FormatLayouts{directory: options.directory, base: options.formatStyle}
+    let found   = layouts.find(place, writer)
+    if found == Swag.U64.Max
+    {
+        return ExitCode.CommandLine
+    }
+
+    writer.write(layouts.options(found).toText())
+    return ExitCode.Success
+}

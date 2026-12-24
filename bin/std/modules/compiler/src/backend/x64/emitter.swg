@@ -3986,6 +3986,14 @@ private impl Emitter
             return
         }
 
+        if inst.form == .SwapBytes
+        {
+            .load(R10, inst.b)
+            .asm.swapBytes(sizeLog2(inst.type), R10)
+            .asm.store(sizeLog2(inst.type), mem, R10)
+            return
+        }
+
         let float   = isInXmm(inst.type)
         let scratch = float ? .abi.floatScratch : R10
         var value   = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)

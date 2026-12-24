@@ -828,7 +828,8 @@ impl Explorer
             .setIcon(theme.icon(.Link, iconSize))
             .resize(ControlSize, ControlSize)
             .updateFlags(add: .IconOnly)
-            .sigPressed += func|view = me|(_) { view.window.togglePaneLink(view.linkButton) }
+            .updateFlags(add: .Toggle)
+            .sigCheckedChanged += func|view = me|(_) { view.window.togglePaneLink(view.linkButton) }
         }
 
         with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")
@@ -3333,7 +3334,7 @@ impl Explorer
         }
 
         // A metadata refresh with the same rows keeps the keyboard range anchor.
-        if preserveRows and Slice.equals(previousRows.toSlice(), .shown.toSlice())
+        if preserveRows and .list.isVirtual and Slice.equals(previousRows.toSlice(), .shown.toSlice())
         {
             .list.setVirtualSections(.groups.toSlice())
             .list.invalidate()

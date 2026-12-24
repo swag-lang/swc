@@ -208,7 +208,8 @@ impl PaneBar
         }
 
         bar.link = glyph(bar, .Link, "scope.pane.link")
-        bar.link.sigPressed += func|bar|(_)
+        bar.link.updateFlags(add: .Toggle)
+        bar.link.sigCheckedChanged += func|bar|(_)
         {
             bar.window.togglePaneLink(bar.link)
             bar.refresh()
@@ -224,7 +225,8 @@ impl PaneBar
         bar.contents.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.ExploreContents) }
         bar.facts               = glyph(bar, .Information, "scope.pane.information")
         bar.facts.toolTip       = appStrings().cmd_Information
-        bar.facts.sigPressed    += func|window|(_) { discard window.runCommand(ViewerCommands.Information) }
+        bar.facts.updateFlags(add: .Toggle)
+        bar.facts.sigCheckedChanged += func|window|(_) { discard window.runCommand(ViewerCommands.Information) }
         bar.close               = glyph(bar, .WndClose, "scope.pane.close")
         bar.close.sigPressed    += func|bar|(_)
         {

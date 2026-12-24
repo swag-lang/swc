@@ -442,7 +442,7 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     let content = "8 0 0 2 0 0 cm 1 0 0 rg /Mask Do 0 1 0 rg /Mask Do 1 0 0 rg /Mask Do"
     let bytes   = singlePagePdf("/XObject << /Mask 5 0 R >>", cast([..] const u8, content), objects.toSlice())
     var parser:   PdfParser
-    var metadata: Metadata
+    var metadata: Pdf.Metadata
     var sources:  Array!{PageSource}
     parser.bytes = bytes.toSlice()
     expect indexDocument(ref parser, ref metadata, ref sources)

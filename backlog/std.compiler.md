@@ -35,8 +35,6 @@ that `swcs` has to reach, not work on `swc`.
   `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
   the shared context does not hold. `runtime_context_dynamic_consumer` is in std.compiler.026.
-- Evidence: the C++ part of `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the
-  output directory while the program of `swcs run` starts in the current one.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
@@ -127,6 +125,9 @@ that `swcs` has to reach, not work on `swc`.
 - Evidence: in release, `Wnd.destroyNow` of `gui` loops for ever on a window that waits to be destroyed, where
   devmode asserts.
 - Evidence: the pages of `bin/help` were not written again since `swcs` became the compiler of the repository.
+- Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
+  `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
+  before the rename, which needs every session to pause.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
   `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swcs`.

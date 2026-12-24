@@ -1,5 +1,5 @@
 //! Format: MPEG-4 parametric stereo (HE-AAC v2).
-//! Supported: Intensity, coherence and phase parameters in 10, 20 and 34 bands, for 32-column access units.
+//! Supported: Intensity, coherence and phase parameters in 10, 20 and 34 bands, for access units of 32 and 30 columns.
 //! Not supported: The baseline decoder without phases and 30-column access units.
 //! Role: This file owns the parameter syntax, the hybrid filterbank, the decorrelator and the stereo mix of ISO/IEC 14496-3 clause 8.6.4.
 //
@@ -232,8 +232,8 @@ struct PsDecoder
 
 impl PsDecoder
 {
-    // Reads the parameters of an access unit, table 8.9.
-    mtd read(reader: *BitReader) fail
+    // Reads the parameters of an access unit of `slots` columns, table 8.9.
+    mtd read(reader: *BitReader, slots: s32) fail
     {
         if reader.get1()
         {
@@ -265,7 +265,7 @@ impl PsDecoder
         frame.envelopes = Envelopes[hasBorders, reader.get(2)]
         for index in frame.envelopes
         {
-            frame.borders[index] = hasBorders ? cast(s32, reader.get(5)) : QmfSlots * (index + 1) / frame.envelopes - 1
+            frame.borders[index] = hasBorders ? Math.min(cast(s32, reader.get(5)), slots - 1) : slots * (index + 1) / frame.envelopes - 1
         }
 
         let isFine     = .config.intensityMode >= 3
@@ -318,9 +318,9 @@ impl PsDecoder
         }
 
         let last = frame.envelopes
-        if not last or frame.borders[last - 1] < QmfSlots - 1
+        if not last or frame.borders[last - 1] < slots - 1
         {
-            frame.borders[last]     = QmfSlots - 1
+            frame.borders[last]     = slots - 1
             frame.intensities[last] = .intensity
             frame.coherences[last]  = .coherence
             frame.phases[last]      = .phase
@@ -407,7 +407,7 @@ impl PsDecoder
     //
     // `left` also holds the lowest bands of the columns that follow the access unit. Bands from
     // `bandEnd` are silent.
-    mtd process(left, right: *QmfGrid, bandEnd: s32)
+    mtd process(left, right: *QmfGrid, slots: u64, bandEnd: s32)
     {
         if not .hasConfig
         {
@@ -424,11 +424,11 @@ impl PsDecoder
         let tables = ref g_PsLayouts[layout]
         var signal: HybridRows!{LongDelay}
         var copy:   HybridRows!{0}
-        .split(tables, left, ref signal)
-        .decorrelate(tables, ref signal, ref copy, bandEnd)
-        .mix(tables, ref signal, ref copy)
-        join(tables, ref signal.re[LongDelay, 0], ref signal.im[LongDelay, 0], left)
-        join(tables, ref copy.re[0, 0], ref copy.im[0, 0], right)
+        .split(tables, left, ref signal, slots)
+        .decorrelate(tables, ref signal, ref copy, slots, bandEnd)
+        .mix(tables, ref signal, ref copy, cast(s32, slots))
+        join(tables, ref signal.re[LongDelay, 0], ref signal.im[LongDelay, 0], left, slots)
+        join(tables, ref copy.re[0, 0], ref copy.im[0, 0], right, slots)
     }
 
     private mtd switchLayout(layout: u64)
@@ -469,32 +469,32 @@ impl PsDecoder
     }
 
     // Splits the lowest bands further, clause 8.6.4.3.
-    private mtd split(tables: *const PsLayout, input: *const QmfGrid, output: *HybridRows!{LongDelay})
+    private mtd split(tables: *const PsLayout, input: *const QmfGrid, output: *HybridRows!{LongDelay}, slots: u64)
     {
         var lineRe, lineIm: [PsSplitBands, 2 * FilterReach + QmfSlots] f32
         for band in PsSplitBands
         {
             Memory.copy(ref lineRe[band, 0], ref .tailRe[band, 0], FilterReach * #sizeof(f32))
             Memory.copy(ref lineIm[band, 0], ref .tailIm[band, 0], FilterReach * #sizeof(f32))
-            for slot in QmfSlots + FilterReach
+            for slot in slots + FilterReach
             {
                 lineRe[band, FilterReach + slot] = input.re[slot, band]
                 lineIm[band, FilterReach + slot] = input.im[slot, band]
             }
 
-            Memory.copy(ref .tailRe[band, 0], ref lineRe[band, QmfSlots], FilterReach * #sizeof(f32))
-            Memory.copy(ref .tailIm[band, 0], ref lineIm[band, QmfSlots], FilterReach * #sizeof(f32))
+            Memory.copy(ref .tailRe[band, 0], ref lineRe[band, slots], FilterReach * #sizeof(f32))
+            Memory.copy(ref .tailIm[band, 0], ref lineIm[band, slots], FilterReach * #sizeof(f32))
         }
 
         for target in tables.subbands
         {
             let source = tables.sources[target]
-            for group in QmfSlots / 4
+            for group in (slots + 3) / 4
             {
                 var re, im: Simd.F32x4
                 for tap in FilterTaps
                 {
-                    let at       = 4 * group + FilterTaps - 1 - tap
+                    let at       = 4 * group + cast(u64, FilterTaps - 1 - tap)
                     let inRe     = Simd.load(ref lineRe[source, at])
                     let inIm     = Simd.load(ref lineIm[source, at])
                     let filterRe = Simd.splat(tables.filterRe[target, tap])
@@ -512,7 +512,7 @@ impl PsDecoder
         }
 
         let rest = (64 - tables.splitBands) * #sizeof(f32)
-        for slot in QmfSlots
+        for slot in slots
         {
             Memory.copy(ref output.re[LongDelay + slot, tables.subbands], ref input.re[slot, tables.splitBands], rest)
             Memory.copy(ref output.im[LongDelay + slot, tables.subbands], ref input.im[slot, tables.splitBands], rest)
@@ -520,7 +520,7 @@ impl PsDecoder
     }
 
     // Derives a copy of the signal that sounds alike and does not correlate with it, clause 8.6.4.5.
-    private mtd decorrelate(tables: *const PsLayout, signal: *HybridRows!{LongDelay}, copy: *HybridRows!{0}, bandEnd: s32)
+    private mtd decorrelate(tables: *const PsLayout, signal: *HybridRows!{LongDelay}, copy: *HybridRows!{0}, slots: u64, bandEnd: s32)
     {
         const PeakDecay = 0.76592833836465_f32
         const Smoothing = 0.25_f32
@@ -547,8 +547,8 @@ impl PsDecoder
 
         Memory.copy(ref signal.re[0, 0], ref .delayRe[0, 0], #sizeof(.delayRe))
         Memory.copy(ref signal.im[0, 0], ref .delayIm[0, 0], #sizeof(.delayIm))
-        Memory.copy(ref .delayRe[0, 0], ref signal.re[QmfSlots, 0], #sizeof(.delayRe))
-        Memory.copy(ref .delayIm[0, 0], ref signal.im[QmfSlots, 0], #sizeof(.delayIm))
+        Memory.copy(ref .delayRe[0, 0], ref signal.re[slots, 0], #sizeof(.delayRe))
+        Memory.copy(ref .delayIm[0, 0], ref signal.im[slots, 0], #sizeof(.delayIm))
 
         var lineRe, lineIm: [AllpassStages, MaxAllpassLag + QmfSlots, AllpassWidth] f32
         for stage in AllpassStages
@@ -558,7 +558,7 @@ impl PsDecoder
         }
 
         let allpassGroups = (tables.allpassBands + 3) / 4
-        for slot in cast(s32, QmfSlots)
+        for slot in cast(s32, slots)
         {
             let row = LongDelay + slot
 
@@ -628,14 +628,14 @@ impl PsDecoder
 
         for stage in AllpassStages
         {
-            Memory.copy(ref .allpassRe[stage, 0, 0], ref lineRe[stage, QmfSlots, 0], #sizeof(.allpassRe) / AllpassStages)
-            Memory.copy(ref .allpassIm[stage, 0, 0], ref lineIm[stage, QmfSlots, 0], #sizeof(.allpassIm) / AllpassStages)
+            Memory.copy(ref .allpassRe[stage, 0, 0], ref lineRe[stage, slots, 0], #sizeof(.allpassRe) / AllpassStages)
+            Memory.copy(ref .allpassIm[stage, 0, 0], ref lineIm[stage, slots, 0], #sizeof(.allpassIm) / AllpassStages)
         }
     }
 
     // Mixes the signal and its copy into the two channels, clause 8.6.4.6. The left channel takes
     // the place of the signal, and the right one that of the copy.
-    private mtd mix(tables: *const PsLayout, signal: *HybridRows!{LongDelay}, copy: *HybridRows!{0})
+    private mtd mix(tables: *const PsLayout, signal: *HybridRows!{LongDelay}, copy: *HybridRows!{0}, slots: s32)
     {
         // Goes from one mix to the next over the columns of an envelope.
         func run(tables: *const PsLayout, signal: *HybridRows!{LongDelay}, copy: *HybridRows!{0}, before, after: *const ([MaxPsBands] PsMix), first, end: s32)
@@ -702,7 +702,7 @@ impl PsDecoder
             column = end
         }
 
-        run(tables, signal, copy, ref .mixes, ref .mixes, column, QmfSlots)
+        run(tables, signal, copy, ref .mixes, ref .mixes, column, slots)
     }
 
     // Turns the parameters of one envelope into the mix of every parameter band.
@@ -827,10 +827,10 @@ impl PsDecoder
     }
 
     // Adds the split bands back together.
-    private func join(tables: *const PsLayout, re, im: [*] const f32, output: *QmfGrid)
+    private func join(tables: *const PsLayout, re, im: [*] const f32, output: *QmfGrid, slots: u64)
     {
         let rest = (64 - tables.splitBands) * #sizeof(f32)
-        for slot in QmfSlots
+        for slot in slots
         {
             let rowRe = re + slot * HybridWidth
             let rowIm = im + slot * HybridWidth

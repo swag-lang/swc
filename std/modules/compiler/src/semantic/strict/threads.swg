@@ -90,7 +90,7 @@ impl ThreadChecker
         .readSignature()
         if .isStated or .needsWalk()
         {
-            .places.readClosure(function.program, function.code, function.info)
+            .places.readClosure(function.program, function.code, function.info, function.effects.testCalls())
             .walk()
         }
 
@@ -397,6 +397,9 @@ private impl ThreadChecker
             .waitLimited(inst)
             return
 
+        case .Test:
+            return
+
         default:
             break
         }
@@ -457,7 +460,8 @@ private impl ThreadChecker
         let levels  = ref function.effects.levels
         if not levels.isWithin(effect.level, .stated.level)
         {
-            let isNever = .stated.level == NoLevel and function.info.never & (Effects.Locks | .Waits) != .Zero
+            let isFree  = .stated.level == NoLevel or .stated.level == levels.bottomOf(RuntimeModule)
+            let isNever = isFree and function.info.never & (Effects.Locks | .Waits) != .Zero
             let taken   = levels.nameOf(program, effect.level)
             if isNever
             {

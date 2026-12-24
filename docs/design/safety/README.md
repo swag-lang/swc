@@ -337,6 +337,9 @@ The proof needs that a task that has started owes each thing that is waited for:
 - Without `locks` nor `never locks`, a function can take any lock. It is called freely, but never by who holds one. So
   only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
+- `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
+  while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
+  locks counts at each request. `never waits` leaves out nothing.
 - `where locks Beta`, the name of a module, stands for all the locks of this module.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
   one once.

@@ -85,7 +85,7 @@ impl StaleChecker
         .function = function
         if .hasBoth(uses)
         {
-            .origins.read(function.code, function.info)
+            .origins.read(function.code, function.info, function.effects.testCalls())
             .readStorages(uses, waits)
             .readAccesses()
             if not .reads.isEmpty() and not .writes.isEmpty()
@@ -254,6 +254,11 @@ private impl StaleChecker
         let program  = function.program
         let callee   = program.owners[inst.a]
         let name     = nameOfAtomicCall(program, callee)
+        if function.effects.callOf(callee) == .Test
+        {
+            return
+        }
+
         if name.count != 0
         {
             let isRead  = Utf8.startsWith(name, "load")
@@ -566,6 +571,11 @@ private impl StaleChecker
         let function = unwrap .function
         let program  = function.program
         let callee   = inst.op == .Call ? program.owners[inst.a] : NoValue
+        if callee != NoValue and function.effects.callOf(callee) == .Test
+        {
+            return
+        }
+
         if callee != NoValue and isStaleCall(program, callee)
         {
             // Somebody says that an old value is right there.

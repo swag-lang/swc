@@ -94,8 +94,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
-  loop, and the globals that code can write. It also
-  refuses the stale values and the split updates (`threads.stale.swg`). Nothing checks yet the executors and the channels.
+  loop, and the globals that code can write. It also refuses the stale values and the split updates (`threads.stale.swg`). Nothing
+  checks yet the executors and the channels.
 - Evidence: the stale values are followed in one function, through its variables and the results of its calls. A value that goes through
   another object is not followed, nor what a loop decides for its next turn, since a loop that stops when nothing is left is right.
 - Evidence: `threads.outlives.swg` stays in `open` until a strict function has the errors of the strict checkers only: today's
@@ -105,23 +105,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: two parts of one array that a constant does not separate are refused in one loop, since nothing compares their bounds.
 - Evidence: a view of guarded storage that outlives the scope of its lock needs the origins of the views (design.safety.004):
   `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
-- Evidence: a lock without a level that a function takes is below every level of its module. An allocator that the program brings belongs
-  to the runtime for the levels: one that takes a lock of the program is not seen.
+- Evidence: a lock without a level that a function takes is below every level of its module. The locks
+  that an allocator of the program takes count at each request of memory.
 - Evidence: a turn of a loop that calls a closure captured from outside is refused, unless the closure can write nothing, since its
   type does not say what it writes.
-- Refusals of right programs, found by the generator: a view that is replaced by a part of itself, `text = same(text)`, is taken for a view
-  of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
-  because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
-  (`threads.locks_allocates.swg`). Proposal: `never locks` leaves out the locks of the runtime, which call nothing of the program.
-- Refusal of a right program, found by the attack: an atomic field of an object cannot be written while a task that has a pointer to the object
-  reads another field, where the table of the storages gives atomic storage to everyone (`threads.defects_order.swg`, the order in
-  which the scheduler publishes a node).
+- Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
+  atomic operation: the checker does not know then which field.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
-- Evidence: `lends <place>` alone and `func|#move name|` are in the language since 2026-12-24. Nothing checks yet the first one
-  against the loops of the body, nor takes a moved capture as storage of the task alone.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  with `lends values` alone and the captures that move, then the waits of the runtime.
+  then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

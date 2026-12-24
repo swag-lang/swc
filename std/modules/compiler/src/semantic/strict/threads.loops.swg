@@ -104,7 +104,7 @@ private impl TurnChecker
     mtd read(function: *const StrictFunction, loans: *const Array!{Loan})
     {
         .function = function
-        .origins.read(function.code, function.info)
+        .origins.read(function.code, function.info, function.effects.testCalls())
         .accesses.clear()
         .index = .findIndex()
         for ref inst, i in function.code.code
@@ -227,7 +227,9 @@ private impl TurnChecker
         let program  = function.program
         let callee   = program.owners[inst.a]
         let info     = ref program.functions[callee]
-        if function.effects.callOf(callee) == .Start or isElementOf(program, info)
+        if function.effects.callOf(callee) == .Start or
+           function.effects.callOf(callee) == .Test or
+           isElementOf(program, info)
         {
             return
         }
@@ -244,6 +246,12 @@ private impl TurnChecker
             let kind = program.types.kindOf(type)
             if not TypeTable.isAggregate(program.types.storageKind(type)) and not function.signatures.isView(program, type)
             {
+                continue
+            }
+
+            if TypeTable.isAddress(kind) and function.effects.isShareable(program, program.types.get(type).element)
+            {
+                // Every turn can use an atomic.
                 continue
             }
 

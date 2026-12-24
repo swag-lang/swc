@@ -100,6 +100,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   to the runtime for the levels: one that takes a lock of the program is not seen.
 - Question: a function can only name one level in `locks`, so one that takes locks of two modules that have no order says nothing.
   Taken instead: `locks Beta`, the name of a module, stands for all of its locks.
+- Evidence, found by the attack: a closure that captured `low` by value, takes `low.lock` and then uses `low.count`, is refused, in a task
+  as in a partition: `threads.captured_guard.swg`. A capture by value does not change. `tryLock` is refused by the order of the levels
+  too, where the design lets it be used at any level.
 - Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
   moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
 - Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
@@ -131,6 +134,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Question: a private function that writes only through its parameter, called with a variable of the caller, is refused in
   `fillsLocal`: the promise is one bit, and does not say which parameter is written.
 - Evidence: `values.writes_closure.swg` is refused in the same way: a closure that writes what it captured by reference.
+- Hole, found by the attack: `never varies` accepts the address of an object as a value, which the design refuses
+  (`values.varies_address.swg`).
+- Evidence, found by the attack: a write through a view of a variable of the function, held in a structure, is refused as one of the
+  caller: `values.writes_local_view.swg`.
 - Next: the conditions at the calls and `Swag.prove`, with the reads of memory that nothing changed. Then the clauses of interfaces
   and of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
@@ -147,6 +154,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random. Of 4000 functions, 368 can stop
   in a deadlock or take two locks in two orders, and the checkers refuse all of them. The views and the lent storage are not judged
   yet: 272 accepted functions use an ended view, and 869 have a race.
+- Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
+  interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
 - Next: the variants of the cases that the checkers judge, then more forms in the generator: closures, handles, interfaces.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

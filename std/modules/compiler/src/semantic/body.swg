@@ -79,7 +79,7 @@ struct JumpScope
     site:       u32               // Place of what replaces them, whose statements stand for the blocks
     onNext:     u32 = NoValue     // Block of the next section of a `switch`, or `NoValue`
     defers:     u64               // Number of `defer` statements active outside
-    merged:     Array!{u32}       // What every way out of a `switch` agrees on
+    merged:     FactSet           // What every way out of a `switch` agrees on
     isMerged:   bool              // `merged` is set
     node:       NodeId            // The loop, for `assumed`, or the `scope`
     assumed:    Array!{u32}       // Proofs that every turn of a loop must make again
@@ -204,10 +204,11 @@ struct Body
     paths:          Array!{AccessPath}           // Places about which something was proven
     variablePaths:  Array!{u32}                  // Path of each variable by its number, or zero
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
-    plain:          PlainCondition               // Left part of the last `and` or `or` lowered, when it proves nothing
+    part:           PartFacts                    // What the left part of the last `and` or `or` lowered proves
+    noted:          maybe *PartFacts             // Receives what a condition proves and changes, or null
     nullTested:     NodeId                       // Call whose result is only compared
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
-    checked:        Array!{u32}                  // Paths that are proven not to be null here
+    checked:        FactSet                      // Paths that are proven not to be null here
     slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                         // The values built by the next condition live until the end of the statement
     framed:         Array!{NameId}               // Those that were in `boxed`, which only has their value then
@@ -503,11 +504,11 @@ impl Body
         }
 
         .locals.resize(count)
-        for i in reversed(.checked.count)
+        for var path = .checked.after(0); path != 0; path = .checked.after(path)
         {
-            if rootOf(me, .checked[i]) > count
+            if rootOf(me, path) > count
             {
-                .checked.removeAt(i)
+                .checked.remove(path)
             }
         }
     }

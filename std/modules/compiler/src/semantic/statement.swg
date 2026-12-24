@@ -591,7 +591,7 @@ private func lowerHidden(body: *Body, node: NodeId)
 // Lowers both branches of an `if`, the first one being already open.
 //
 // `facts` is what was known before the condition, whose failure proves the opposite of its success.
-private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, facts: *const Array!{u32}, condition: NodeId)
+private func lowerBranches(body: *Body, thenNode, elseNode: NodeId, no: u32, facts: *const FactSet, condition: NodeId)
 {
     let builder = ref body.builder
     let after   = builder.addBlock()
@@ -764,12 +764,11 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     }
 
     // What the branches prove ends with the name.
-    for i in reversed(body.checked.count)
+    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
     {
-        let path = body.checked[i]
         if not isValueMark(body.paths[path - 1].name) and not before.contains(path)
         {
-            body.checked.removeAt(i)
+            body.checked.remove(path)
         }
     }
 
@@ -1233,11 +1232,10 @@ func runDefers(body: *Body, count: u64, isEnd: bool, isFailing = false, isJoined
 
 // Removes from `facts` what a statement that runs at the end of a scope can change, from the place it is
 // written at.
-private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
+private func removeDeferred(body: *Body, facts: *FactSet, node: NodeId)
 {
-    for i in reversed(facts.count)
+    for var path = facts.after(0); path != 0; path = facts.after(path)
     {
-        let path = facts[i]
         if isValueMark(body.paths[path - 1].name)
         {
             continue
@@ -1246,7 +1244,7 @@ private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
         let place = placeOf(body, path)
         if changesPlace(body, node, ref place)
         {
-            facts.removeAt(i)
+            facts.remove(path)
         }
     }
 }

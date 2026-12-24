@@ -42,26 +42,26 @@ struct NameView
 // The first one is the function itself, whose fields are written when something else is expanded.
 struct Expansion
 {
-    function:     u32             // Function record
-    unit:         u32             // Source that holds the code
-    receiver:     TypeId          // Type whose `impl` holds it
-    returnType:   TypeId          // Type of the result
-    looseFloat:   TypeId          // Type of a choice between float literals
-    returnedName: NameId          // Variable being declared that every `return` gives
-    propagates:   bool            // Every failure goes to the caller
-    instance:     u32             // Generic instance that holds the code
-    number:       u32             // Tells `#uniq0` from the one of the other expansions
-    caller:       u32             // Expansion that holds the call
-    target:       u32             // Expansion that `return` leaves
-    site:         CodeSite        // Where the call is
-    isMixin:      bool            // Shares the names of the caller
-    hasLeft:      bool            // A `return` was met
-    exit:         u32             // Block after the code
-    result:       Operand         // Where `return` writes the value
-    firstParam:   u64             // Index of its first parameter among the names
-    defers:       u64             // Number of `defer` statements active outside
-    jumps:        u64             // Number of statements that can be left outside
-    facts:        Array!{u32}     // What is known at every `return`
+    function:     u32          // Function record
+    unit:         u32          // Source that holds the code
+    receiver:     TypeId       // Type whose `impl` holds it
+    returnType:   TypeId       // Type of the result
+    looseFloat:   TypeId       // Type of a choice between float literals
+    returnedName: NameId       // Variable being declared that every `return` gives
+    propagates:   bool         // Every failure goes to the caller
+    instance:     u32          // Generic instance that holds the code
+    number:       u32          // Tells `#uniq0` from the one of the other expansions
+    caller:       u32          // Expansion that holds the call
+    target:       u32          // Expansion that `return` leaves
+    site:         CodeSite     // Where the call is
+    isMixin:      bool         // Shares the names of the caller
+    hasLeft:      bool         // A `return` was met
+    exit:         u32          // Block after the code
+    result:       Operand      // Where `return` writes the value
+    firstParam:   u64          // Index of its first parameter among the names
+    defers:       u64          // Number of `defer` statements active outside
+    jumps:        u64          // Number of statements that can be left outside
+    facts:        FactSet      // What is known at every `return`
 }
 
 // Holds what a function declared in another one can say about the names around it.
@@ -915,16 +915,7 @@ func leaveExpansion(body: *Body, node, valueNode: NodeId)
     {
         if left.hasLeft
         {
-            var facts = body.checked
-            for i in reversed(facts.count)
-            {
-                if not left.facts.contains(facts[i])
-                {
-                    facts.removeAt(i)
-                }
-            }
-
-            left.facts = facts
+            left.facts.intersect(ref body.checked)
         }
         else
         {

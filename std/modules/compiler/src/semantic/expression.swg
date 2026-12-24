@@ -594,7 +594,7 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
         result.flags &= ~OperandFlags.Suffixed
     }
 
-    return body.checked.count == 0 ? result : withPath(body, result, findPath(body, 0, index))
+    return body.checked.isEmpty() ? result : withPath(body, result, findPath(body, 0, index))
 }
 
 // Returns the first declaration of `name` visible from the scopes around the code, or zero.
@@ -617,7 +617,8 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
     // What the source keeps for itself comes before what the others declare. The functions of one name are all
     // candidates of a call, which starts at the first one.
     var result = 0_u32
-    var item   = program.find(parent, name)
+    let first  = program.find(parent, name)
+    var item   = first
     while item != 0
     {
         let symbol = ref program.symbols[item]
@@ -630,6 +631,10 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
         if result == 0 and isReachable(program, unit, item)
         {
             result = item
+            if symbol.kind == .Function and not program.symbols[first].isMixed
+            {
+                return result
+            }
         }
 
         item = symbol.next

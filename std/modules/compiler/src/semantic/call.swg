@@ -617,15 +617,21 @@ private func isCopyOfError(body: *Body, function: SymbolId, site: *CallSite)->bo
            program.symbols[program.find(runtimeScope(program), program.names.intern("__recordOfError"))].unit != body.unit
 }
 
+// Returns whether an argument is an array that may have no value yet.
+func isUnfilled(body: *Body, argument: *const CallArgument)->bool
+{
+    let node  = argument.isEvaluated or argument.name != 0 ? 0_u32 : argument.node
+    let local = node != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
+    return local != 0 and
+           body.locals[local - 1].isUnset and
+           body.kindOf(body.locals[local - 1].value.type) == .Array
+}
+
 // Takes an array without a value yet as filled by the call when every function receives it as a slice to write in.
 private func assignFilled(body: *Body, argument: *const CallArgument, index: u64, functions: [..] const u32)
 {
     let program = body.program
-    let node    = argument.isEvaluated or argument.name != 0 ? 0_u32 : argument.node
-    let local   = node != 0 and body.tree().kindOf(node) == .Identifier ? body.findLocal(body.nameOf(node)) : 0_u32
-    if local == 0 or
-       not body.locals[local - 1].isUnset or
-       body.kindOf(body.locals[local - 1].value.type) != .Array
+    if not isUnfilled(body, argument)
     {
         return
     }
@@ -642,11 +648,14 @@ private func assignFilled(body: *Body, argument: *const CallArgument, index: u64
 
     if functions.count != 0
     {
-        markAssigned(body, pathOf(body, node))
+        markAssigned(body, pathOf(body, argument.node))
     }
 }
 
-func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Operand
+// Calls the function that fits a call best among those that start at `first`, or that come after them.
+//
+// `isWhole` asks to look at each of them, even when they are many.
+func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhole = false)->Operand
 {
     let program = body.program
     if not program.hasRuntime and
@@ -689,7 +698,8 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     let place   = program.symbols[program.symbols[first].parent].kind
     let isOwned = place == .Struct or place == .Enum or place == .Implementation or place == .Interface
-    var symbol  = first
+    let isNear  = not isWhole and chooseNearest(body, first, site, ref candidates)
+    var symbol  = isNear ? 0_u32 : first
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -806,7 +816,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
 
     // One function that has the right parameters is the one, unless its name is known to have others.
     let name     = program.symbols[first].name
-    let isSingle = candidates.count == 1 and fitting.count == 1 and not isSharedName(program, name)
+    let isSingle = not isNear and candidates.count == 1 and fitting.count == 1 and not isSharedName(program, name)
     if second == 0 and
        isNamed and
        not isSingle and
@@ -820,7 +830,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         }
     }
 
-    if candidates.count == 1
+    if not isNear and candidates.count == 1
     {
         return callFunction(body, fitting.count == 1 ? fitting[0] : candidates[0], site)
     }
@@ -933,6 +943,12 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
+    if isNear and (unbeaten != 1 or copiesUnique(body, site, best))
+    {
+        // Every function has a part in what is said then.
+        return callFunctions(body, first, second, site, true)
+    }
+
     if unbeaten != 1
     {
         // The function that the source keeps for itself comes before one of the module that takes the same.
@@ -978,7 +994,7 @@ private func ownedBy(program: *const Program, unit: u32, functions: [..] const u
 }
 
 // Finds the arguments that a function receives as code, which are not evaluated.
-private func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->bool
+func markCode(body: *Body, site: *CallSite, functions: [..] const u32)->bool
 {
     let program  = body.program
     var hasTaken = false

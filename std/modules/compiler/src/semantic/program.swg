@@ -128,6 +128,7 @@ struct Program
     namesAttribute:  bool                                // The name looked for is the one of an attribute
     postponed:       Array!{Postponed}                   // Declarations that need the others to be known
     named:           Array!{NamedFunction}               // Functions, linked by name
+    signatures:      Array!{NamedFunction}               // Functions whose parameters are known, linked by a hash of what they have in common
     receivers:       HashTable!{u32, bool}               // Whether each function read for it writes its receiver
     usings:          Array!{Using}                       // Scopes whose names can be used from another one
     firstShared:     Array!{u32}                         // For each scope, the first one that the other sources of its module can use too plus one, or zero
@@ -207,6 +208,7 @@ struct Program
     interfaces:      InterfaceTable                      // Implementations of the interfaces
     infos:           TypeInfoTable                       // Descriptions of the types that the program can look at
     viewed:          HashTable!{u32, ViewCandidates}     // Types that each function of `views` looks at
+    overloadSets:    HashTable!{u64, OverloadSet}        // Functions of the names that have many, by the first one and the source of the call
     lifetimes:       HashTable!{u32, LifetimeFlags}      // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}                // Function that runs a part of the lifetime of the values of a type
     openStructs:     u32                                 // Number of structs being laid out, whose instances wait to declare what depends on a condition
@@ -276,6 +278,7 @@ struct Program
         operands:    Array!{Array!{Operand}}          // The same for operands
         arguments:   Array!{Array!{CallArgument}}     // The same for the arguments of a call
         nameHeads:   HashTable!{NameId, u32}          // Last function of each name, in `named` plus one
+        sameHeads:   HashTable!{u64, u32}             // Last function of each signature, in `signatures` plus one
     }
 }
 
@@ -335,8 +338,10 @@ impl Program
         .printed.clear()
         .lookup.clear()
         .nameHeads.clear()
+        .sameHeads.clear()
         .optimized.clear()
         .named.clear()
+        .signatures.clear()
         .receivers.clear()
         .relocated.clear()
         .equalities.clear()
@@ -344,6 +349,7 @@ impl Program
         .views.clear()
         .infos.clear()
         .viewed.clear()
+        .overloadSets.clear()
         .interfaces.clear()
         .lifetimes.clear()
         .hooks.clear()
@@ -958,8 +964,20 @@ impl Program
 
         let first = ref .symbols[entry.value]
         .symbols[first.last].next = id
-        first.last = id
+        first.last    = id
+        first.isMixed = first.isMixed or first.kind != .Function or symbol.kind != .Function
         return id
+    }
+
+    // Links a function to the others whose signature has the same hash. Returns the place of the last one of them in
+    // `signatures` plus one, or zero.
+    mtd linkSignature(symbol: SymbolId, hash: u64)->u32
+    {
+        let head  = .sameHeads.tryFind(hash)
+        let known = head ? head.value : 0_u32
+        .signatures.add({symbol, known})
+        .sameHeads[hash] = cast(u32, .signatures.count)
+        return known
     }
 
     // Returns the first declaration of `name` in `parent`, or zero.

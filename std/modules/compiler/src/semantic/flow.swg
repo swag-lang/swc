@@ -137,6 +137,60 @@ func changesPlace(body: *Body, node: NodeId, place: *const WrittenPlace, depth =
     return false
 }
 
+// Returns whether the code under `node` can change some place, as [[changesPlace]] tells it.
+private func mayChange(body: *Body, node: NodeId, depth = 0_u32)->bool
+{
+    let tree = body.tree()
+    if node == 0
+    {
+        return false
+    }
+
+    let kind = tree.kindOf(node)
+    if depth > DepthLimit or kind == .CompilerInject or kind == .AssignStmt or kind == .CallExpr and callsMixin(body, node)
+    {
+        return true
+    }
+
+    if kind == .UnaryExpr and body.operatorOf(node) == .KwdRef or kind == .ClosureArgument and tree.node(node).flags & NodeFlag.CaptureAddress != 0
+    {
+        return true
+    }
+
+    if kind == .Identifier
+    {
+        let local = body.findLocal(body.nameOf(node))
+        return local != 0 and body.kindOf(body.locals[local - 1].value.type) == .Closure or namesCode(body, node)
+    }
+
+    let layout = kind.layoutPtr()
+    for i in cast(u32, layout.count)
+    {
+        switch layout.slots[i]
+        {
+        case .Node:
+            if mayChange(body, tree.slotAt(node, i), depth + 1)
+            {
+                return true
+            }
+
+        case .List:
+            for child in tree.listOf(node, i)
+            {
+                if mayChange(body, child, depth + 1)
+                {
+                    return true
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
+    return false
+}
+
 // Returns whether a node can call a macro or a mixin, whose code can write the variables of its caller.
 private func callsMixin(body: *Body, node: NodeId)->bool
 {
@@ -488,41 +542,31 @@ func provenType(body: *const Body, value: Operand)->TypeId
 }
 
 // Returns the paths proven not to be null at the current position.
-func saveFacts(body: *Body)->Array!{u32}
+func saveFacts(body: *Body)->FactSet
 {
     return body.checked
 }
 
 // Goes back to what was known when `facts` were saved.
-func restoreFacts(body: *Body, facts: *const Array!{u32})
+func restoreFacts(body: *Body, facts: *const FactSet)
 {
-    if body.checked.count != 0 or facts.count != 0
+    if not body.checked.isEmpty() or not facts.isEmpty()
     {
         body.checked = deref facts
     }
 }
 
 // Keeps only what is also in `facts`, where two paths meet or where a region ends.
-func mergeFacts(body: *Body, facts: *const Array!{u32})
+func mergeFacts(body: *Body, facts: *const FactSet)
 {
-    for i in reversed(body.checked.count)
-    {
-        if not facts.contains(body.checked[i])
-        {
-            body.checked.removeAt(i)
-        }
-    }
+    body.checked.intersect(facts)
 }
 
 // Forgets what was known about a path that receives a new value, and about its fields.
 func forgetPath(body: *Body, path: u32)
 {
     forgetFields(body, path)
-    for i in reversed(body.checked.count) where body.checked[i] == path
-    {
-        body.checked.removeAt(i)
-    }
-
+    body.checked.remove(path)
     forgetAliases(body, path, true)
 }
 
@@ -536,10 +580,10 @@ func forgetFields(body: *Body, path: u32)
         return
     }
 
-    for i in reversed(body.checked.count)
+    for var known = body.checked.after(0); known != 0; known = body.checked.after(known)
     {
-        let isMark = isValueMark(body.paths[body.checked[i] - 1].name)
-        var item   = body.paths[body.checked[i] - 1].parent
+        let isMark = isValueMark(body.paths[known - 1].name)
+        var item   = body.paths[known - 1].parent
         while item != 0 and item != path
         {
             item = body.paths[item - 1].parent
@@ -547,25 +591,59 @@ func forgetFields(body: *Body, path: u32)
 
         if not isMark and item != 0
         {
-            body.checked.removeAt(i)
+            body.checked.remove(known)
         }
     }
 
     forgetAliases(body, path, false)
 }
 
-// Tells that an outcome of a condition proves nothing.
-struct PlainCondition
+// Holds what an outcome of a condition does to what is known.
+//
+// The left part of a long chain of `and` or `or` is itself such a chain. Each part adds what it does to this, so that
+// the chain is not looked at again for each of them.
+struct PartFacts
 {
-    node:   NodeId     // Condition, or zero
-    isTrue: bool       // Outcome
+    unit:    u32         // Source of the condition
+    node:    NodeId      // Condition, or zero
+    isTrue:  bool        // Outcome
+    proven:  FactSet     // Paths that it proves
+    changed: FactSet     // Paths that it can change, whose facts from before it do not hold
 }
 
-// Adds what the outcome of a condition proves. `plain` is a part of it that was found to prove nothing.
-func applyFacts(body: *Body, node: NodeId, isTrue: bool, plain: PlainCondition = {})
+// Adds what the outcome of a condition proves, and returns what it does. When `body.part` already tells it for the start
+// of this condition, only the rest is looked at.
+func applyPart(body: *Body, node: NodeId, isTrue: bool)->PartFacts
 {
-    if node == plain.node and isTrue == plain.isTrue and hasNoFact(body)
+    var result = PartFacts{unit: body.unit, node: node, isTrue: isTrue}
+    let outer  = body.noted
+    body.noted = ref result
+    applyFacts(body, node, isTrue)
+    body.noted = outer
+    return result
+}
+
+// Remembers that a path is proven here.
+func prove(body: *Body, path: u32)
+{
+    body.checked.add(path)
+    if let part = body.noted
     {
+        part.proven.add(path)
+    }
+}
+
+// Adds what the outcome of a condition proves.
+func applyFacts(body: *Body, node: NodeId, isTrue: bool)
+{
+    let part  = ref body.part
+    let noted = body.noted
+    if noted and part.node == node and part.isTrue == isTrue and part.unit == body.unit
+    {
+        body.checked.replace(ref part.changed, ref part.proven)
+        noted.changed = #move part.changed
+        noted.proven  = #move part.proven
+        body.part     = {}
         return
     }
 
@@ -573,19 +651,19 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool, plain: PlainCondition =
     switch tree.kindOf(node)
     {
     case .ParenExpr:
-        applyFacts(body, tree.slot(node, 0), isTrue, plain)
+        applyFacts(body, tree.slot(node, 0), isTrue)
 
     case .UnaryExpr:
         if body.operatorOf(node) == .KwdNot
         {
-            applyFacts(body, tree.slot(node, 0), not isTrue, plain)
+            applyFacts(body, tree.slot(node, 0), not isTrue)
         }
 
     case .LogicalExpr:
         if (body.operatorOf(node) == .KwdAnd) == isTrue
         {
             // The second part runs after what the first one proves.
-            applyFacts(body, tree.slot(node, 0), isTrue, plain)
+            applyFacts(body, tree.slot(node, 0), isTrue)
             forgetChanged(body, tree.slot(node, 1))
             applyFacts(body, tree.slot(node, 1), isTrue)
         }
@@ -626,9 +704,6 @@ func applyFacts(body: *Body, node: NodeId, isTrue: bool, plain: PlainCondition =
     }
 }
 
-// Returns whether nothing is known about any place at the current position.
-func hasNoFact(body: *const Body)->bool => body.checked.isEmpty() and body.caseTests.isEmpty()
-
 // Remembers that the place an expression names is not null.
 func addFact(body: *Body, node: NodeId)
 {
@@ -638,11 +713,7 @@ func addFact(body: *Body, node: NodeId)
         return
     }
 
-    if not body.checked.contains(path)
-    {
-        body.checked.add(path)
-    }
-
+    prove(body, path)
     if body.expansion != 0
     {
         body.reproven.add(path)
@@ -787,32 +858,35 @@ func markAssigned(body: *Body, path: u32)
     }
 
     let mark = addPath(body, path, AssignedName)
-    if not body.checked.contains(mark)
-    {
-        body.checked.add(mark)
-    }
+    body.checked.add(mark)
 
     // The variable and the field share what is left to give.
-    for i in reversed(body.checked.count) where body.paths[body.checked[i] - 1].name == VacantName
+    for var known = body.checked.after(0); known != 0; known = body.checked.after(known)
     {
-        let owner = body.paths[body.checked[i] - 1].parent
-        if owner == path or
-           body.paths[owner - 1].parent == path or
-           owner == body.paths[path - 1].parent
+        if body.paths[known - 1].name == VacantName
         {
-            body.checked.removeAt(i)
+            let owner = body.paths[known - 1].parent
+            if owner == path or
+               body.paths[owner - 1].parent == path or
+               owner == body.paths[path - 1].parent
+            {
+                body.checked.remove(known)
+            }
         }
     }
 }
 
 // Forgets what was proven not to be null since `facts` were saved, and keeps which places have a value.
-func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
+func forgetProofs(body: *Body, facts: maybe *const FactSet)
 {
-    for i in reversed(body.checked.count) where not isValueMark(body.paths[body.checked[i] - 1].name)
+    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
     {
-        if not facts or not facts.contains(body.checked[i])
+        if not isValueMark(body.paths[path - 1].name)
         {
-            body.checked.removeAt(i)
+            if not facts or not facts.contains(path)
+            {
+                body.checked.remove(path)
+            }
         }
     }
 }
@@ -820,16 +894,15 @@ func forgetProofs(body: *Body, facts: maybe *const Array!{u32})
 // Forgets what was proven since `facts` were saved, and keeps which places have a value.
 //
 // `isFieldOnly` keeps what is known about whole variables.
-func forgetNewProofs(body: *Body, facts: *const Array!{u32}, isFieldOnly = false)
+func forgetNewProofs(body: *Body, facts: *const FactSet, isFieldOnly = false)
 {
-    for i in reversed(body.checked.count)
+    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
     {
-        let path   = body.checked[i]
         let record = ref body.paths[path - 1]
         let isKept = isValueMark(record.name) or isFieldOnly and record.parent == 0
         if not isKept and not facts.contains(path)
         {
-            body.checked.removeAt(i)
+            body.checked.remove(path)
         }
     }
 }
@@ -905,9 +978,19 @@ func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
 // Forgets what is known about the places that a loop changes, before it is entered.
 func forgetChanged(body: *Body, nodes: NodeId...)
 {
-    for i in reversed(body.checked.count)
+    var isKept = true
+    for node in nodes where isKept and not body.checked.isEmpty()
     {
-        let path = body.checked[i]
+        isKept = not mayChange(body, node)
+    }
+
+    if isKept
+    {
+        return
+    }
+
+    for var path = body.checked.after(0); path != 0; path = body.checked.after(path)
+    {
         if isValueMark(body.paths[path - 1].name)
         {
             // What received a first value only gets others.
@@ -928,7 +1011,13 @@ func forgetChanged(body: *Body, nodes: NodeId...)
         {
             if changesPlace(body, node, ref place)
             {
-                body.checked.removeAt(i)
+                body.checked.remove(path)
+                if let part = body.noted
+                {
+                    part.proven.remove(path)
+                    part.changed.add(path)
+                }
+
                 break
             }
         }

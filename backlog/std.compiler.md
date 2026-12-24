@@ -151,15 +151,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   semantic pass of `core` spends less than 20 ms in its evaluations.
 - Related: std.compiler.012
 
-### std.compiler.025 — Keep the semantic pass linear on large bodies and large overload sets
-
-- Evidence: 4000 functions of one name take 5 to 7 s, because each call tests every candidate. A chain such as
-  `p != null and q != null` copies the array of proven facts at each step: 1500 pointers took 0.67 s. The other
-  shapes tried, up to 4000 items in one body, take about 100 ms or less in this pass.
-- Next: index the candidates by the type of their first parameter, without losing the ones that a conversion
-  accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
-- Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
-
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
 - Evidence: the analysis adds 14 % to the instructions of the semantic pass on `core` and `pixel`, and 18 % on

@@ -2360,7 +2360,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
-        body.plain = {}
+        body.part = {}
         let left = isAnd
                    ? lowerSide(body, leftNode, next, no)
                    : lowerSide(body, leftNode, yes, next)
@@ -2369,11 +2369,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         builder.begin(next)
 
         // The left part of a long chain is itself one, which was looked at for its own right part.
-        var plain    = body.plain
-        let wasPlain = hasNoFact(body)
-        let count    = body.reproven.count
-        applyFacts(body, leftNode, isAnd, plain)
-        plain = wasPlain and hasNoFact(body) and body.reproven.count == count ? PlainCondition{leftNode, isAnd} : {}
+        var part = applyPart(body, leftNode, isAnd)
 
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
@@ -2382,7 +2378,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let second = body.side
         body.side       = {type: Native.Bool}
         body.isConstant = wasConstant
-        body.plain      = plain
+        body.part       = #move part
         if (first.isRefused or second.isRefused) and
            first.type != Native.Invalid and
            second.type != Native.Invalid

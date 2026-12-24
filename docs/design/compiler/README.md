@@ -129,6 +129,13 @@ it, so discuss the contract before the code.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.
+- A call does not look at every function of a name that has 32 of them or more. `semantic/overloadset.swg` finds them by
+  the type of their first parameter: one that takes the first argument as it is comes before those that convert it,
+  whatever they accept, and the address of a struct is not taken for the one of another struct. Every function is
+  looked at when none of those that were found takes the call, when two take it as well, for a call on a value, for
+  the functions of a type, and when the first argument is a literal. The messages are then the same.
+- What is known at a place is a `FactSet`, one bit for each path. A condition keeps what its left part proves and
+  changes, so that a long chain of `and` or `or` looks at each of its parts once.
 - A failed attempt keeps its messages when its caller asks. `semantic/overloadreport.swg` tries each candidate of
   a call again and turns the first error of each one into the reason of a note, so an overload and a direct call
   refuse an argument for the same reason.

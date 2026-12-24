@@ -2705,7 +2705,7 @@ private func isAnnounced(program: *Program, index: u32)->bool
 }
 
 // Reports two overloads that take the same types.
-private func reportSameSignature(program: *Program, index: u32)
+func reportSameSignature(program: *Program, index: u32)
 {
     let info = deref program.function(index)
     if info.symbol == 0
@@ -2714,49 +2714,79 @@ private func reportSameSignature(program: *Program, index: u32)
     }
 
     let symbol = deref ref program.symbols[info.symbol]
-    var other  = program.find(symbol.parent, symbol.name)
-    while other != 0
+    let params = program.paramsOf(index)
+    var key    = (cast(u64, symbol.parent) << 32) | symbol.name
+    for ref param in params
     {
-        let known = deref ref program.symbols[other]
-        other = known.next
-        if known.kind != .Function or
-           known.index == index or
-           program.function(known.index).signatureState != .Done or
-           isAnnounced(program, index) and
-           isAnnounced(program, known.index) or
-           program.function(known.index).generic != 0 or
-           program.function(known.index).hasConstraints
+        if param.type == Native.Invalid
         {
-            continue
-        }
-
-        let isVisible = known.unit == symbol.unit or not (known.isPrivate or symbol.isPrivate)
-        let left      = program.paramsOf(index)
-        let right     = program.paramsOf(known.index)
-        var isSame    = isVisible and left.count == right.count
-        for i in Math.min(left.count, right.count)
-        {
-            isSame = isSame and
-                     left[i].type == right[i].type and
-                     left[i].isMove == right[i].isMove and
-                     left[i].type != Native.Invalid
-        }
-
-        // Conversions differ by what they give.
-        let isCast = program.names.get(symbol.name) == "opCast" and
-                     info.receiver != Native.Invalid and
-                     program.function(known.index).returnType != info.returnType
-        if isSame and not isCast
-        {
-            program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", program.names.get(symbol.name)})
-            if known.unit == symbol.unit
-            {
-                program.reportToken(known.unit, .SemaNoteOtherDefinition, known.token, {"tok", program.names.get(symbol.name)})
-            }
-
             return
         }
+
+        key = (key ^ (cast(u64, param.type) << 1 | (param.isMove ? 1_u64 : 0))) * #wrap 0x0000_0100_0000_01B3
     }
+
+    // The first one of those that were declared is told.
+    var found = NoValue
+    var next  = program.linkSignature(info.symbol, key)
+    while next != 0
+    {
+        let entry = deref ref program.signatures[next - 1]
+        next = entry.next
+        if entry.symbol < found and isSameSignature(program, entry.symbol, info.symbol)
+        {
+            found = entry.symbol
+        }
+    }
+
+    if found == NoValue
+    {
+        return
+    }
+
+    let known = deref ref program.symbols[found]
+    program.reportToken(symbol.unit, .SemaErrAlreadyDefined, symbol.token, {"tok", program.names.get(symbol.name)})
+    if known.unit == symbol.unit
+    {
+        program.reportToken(known.unit, .SemaNoteOtherDefinition, known.token, {"tok", program.names.get(symbol.name)})
+    }
+}
+
+// Returns whether two functions that are declared cannot be told apart.
+private func isSameSignature(program: *Program, first, second: SymbolId)->bool
+{
+    let known  = deref ref program.symbols[first]
+    let symbol = deref ref program.symbols[second]
+    if known.parent != symbol.parent or
+       known.name != symbol.name or
+       known.index == symbol.index or
+       isAnnounced(program, symbol.index) and
+       isAnnounced(program, known.index) or
+       known.unit != symbol.unit and
+       (known.isPrivate or symbol.isPrivate)
+    {
+        return false
+    }
+
+    let left  = program.paramsOf(symbol.index)
+    let right = program.paramsOf(known.index)
+    if left.count != right.count
+    {
+        return false
+    }
+
+    for i in left.count
+    {
+        if left[i].type != right[i].type or left[i].isMove != right[i].isMove
+        {
+            return false
+        }
+    }
+
+    // Conversions differ by what they give.
+    return program.names.get(symbol.name) != "opCast" or
+           program.function(symbol.index).receiver == Native.Invalid or
+           program.function(known.index).returnType == program.function(symbol.index).returnType
 }
 
 // Gives the module the machine signature of a function of the host.

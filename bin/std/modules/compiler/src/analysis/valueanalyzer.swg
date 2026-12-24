@@ -74,6 +74,7 @@ struct ValueFinding
 struct ValueAnalyzer
 {
     findings: Array!{ValueFinding}     // Mistakes of the last function
+    guards:   [2] u32 = [NoValue, NoValue]     // Functions that only look at the address that they receive
 
     private
     {
@@ -989,6 +990,11 @@ private impl ValueAnalyzer
             if inst.op == .CallIndirect and .factOf(inst.a).isNull()
             {
                 .report(.SanityErrNullCall, .Null, inst.position)
+            }
+
+            if inst.op == .Call and (inst.a == .guards[0] or inst.a == .guards[1])
+            {
+                return
             }
 
             for i in inst.imm

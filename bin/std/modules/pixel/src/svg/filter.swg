@@ -393,11 +393,6 @@ impl Drawing
 {
     internal mtd indexFilterScopes()
     {
-        if .items.count > .visibleItems
-        {
-            .filterStarts.resize(.items.count)
-        }
-
         for ref effectRange, index in .filterScopes
         {
             let filter = .filters.tryFind(effectRange.filterId)

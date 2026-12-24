@@ -52,6 +52,14 @@ struct CallSummary
     canTrap:                    bool     // One of its checks can fail
 }
 
+// Tells what the analysis of a function can use of another one.
+enum SummaryState: u8
+{
+    Known
+    Unknown
+    ToCome     // Its own analysis is not over, and comes first
+}
+
 // Holds the summaries of the functions of a module.
 struct BorrowSummaries
 {
@@ -63,9 +71,12 @@ struct BorrowSummaries
     ended:    Array!{u32}
     trapped:  Array!{TrappedWord}
     changers: Array!{bool}           // Whether each function is a method that can write its receiver
+    droppers: Array!{u32}            // Function that ends a value of the type of this receiver, or `NoValue`
     viewers:  Array!{bool}           // Whether each function looks for a value of a type in one that is known at run time
     levels:   Array!{MergeLevel}     // How far each function had to put together the places it reaches
     watchers: Array!{u32}            // Functions of the runtime that only note the address they receive, for the checks of the program
+    groupOf:  Array!{u32}            // Group of each function in [[CallGroups]], or nothing when they are analyzed in this order
+    isDone:   Array!{bool}           // Whether the functions of each group are analyzed
     settled:  u32 = NoValue          // Function whose first argument shows itself, which its readers put right after a copy
 
     private
@@ -223,6 +234,69 @@ impl BorrowSummaries
         return place.stride == 0 and .regions[summary.firstRegion + place.region].parent == NoValue
     }
 
+    // Returns whether the end of the receiver of `method` also ends the block that its summary names `region`.
+    //
+    // The receiver owns such a block, whatever the type of the field that leads to it tells.
+    mtd const isHeld(method, region, receiver: u32)->bool
+    {
+        let drop = .droppers[method]
+        if drop == NoValue or not .records[drop].isKnown
+        {
+            return false
+        }
+
+        let ends = .records[drop]
+        for i in ends.endedCount
+        {
+            if .isSamePath(.records[method].firstRegion, region, receiver, ends.firstRegion, .ended[ends.firstEnded + i])
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether two regions of two summaries are at the same place of a value, which is the parameter `receiver`
+    // of the first one, and the first parameter of the second one.
+    private mtd const isSamePath(first, region, receiver, otherFirst, other: u32)->bool
+    {
+        var left  = .regions[first + region]
+        var right = .regions[otherFirst + other]
+        while left.parent != NoValue and right.parent != NoValue
+        {
+            if left.offset != right.offset or left.stride != right.stride
+            {
+                return false
+            }
+
+            left  = .regions[first + left.parent]
+            right = .regions[otherFirst + right.parent]
+        }
+
+        return left.parent == right.parent and left.index == receiver and right.index == 0
+    }
+
+    // Returns whether a value is in what a function returns and made, and only shows what the caller gave.
+    mtd const isMade(summary: CallSummary, entry: SummaryEntry)->bool
+    {
+        let region = .regions[summary.firstRegion + entry.region]
+        if region.parent != NoValue or region.index != FreshEntry
+        {
+            return false
+        }
+
+        for i in entry.placeCount
+        {
+            if .regions[summary.firstRegion + .places[entry.firstPlace + i].region].parent != NoValue
+            {
+                return false
+            }
+        }
+
+        return entry.placeCount != 0
+    }
+
     // Returns whether a value that is not always written is more likely a place to work, or a cache, than a view
     // that stays: it is deep in what the caller gave, and is not itself an address that the caller gave.
     mtd const isDoubtful(summary: CallSummary, entry: SummaryEntry)->bool
@@ -252,6 +326,70 @@ impl BorrowSummaries
 
     mtd const isKnown(function: u32)->bool => .records[function].isKnown
 
+    // Returns what the analysis of function `reader` can use of another one.
+    //
+    // It does not depend on the number of threads: what a later group does is unknown, even when it is analyzed.
+    mtd const stateFor(function, reader: u32)->SummaryState
+    {
+        let record = ref .records[function]
+        if .groupOf.isEmpty() or .groupOf[function] == .groupOf[reader] or record.isKnown and record.isFixed
+        {
+            return record.isKnown ? .Known : .Unknown
+        }
+
+        if .groupOf[function] > .groupOf[reader]
+        {
+            return .Unknown
+        }
+
+        return not .isDone[.groupOf[function]] ? .ToCome : record.isKnown ? .Known : .Unknown
+    }
+
+    // Takes the summaries that a thread wrote, for the functions of `list`, and empties them.
+    mtd take(part: *BorrowSummaries, list: [..] const u32)
+    {
+        let places = cast(u32, .places.count)
+        for function, i in list
+        {
+            let record = ref part.records[i]
+            .levels[function] = part.levels[i]
+            if record.isFixed
+            {
+                // Either it was fixed before, or nothing is known of it.
+                .giveUp(function)
+                continue
+            }
+
+            record.firstRegion  += cast(u32, .regions.count)
+            record.firstEntry   += cast(u32, .entries.count)
+            record.firstResult  += cast(u32, .places.count)
+            record.firstLost    += cast(u32, .lost.count)
+            record.firstEnded   += cast(u32, .ended.count)
+            record.firstTrapped += cast(u32, .trapped.count)
+            .records[function]  = deref record
+        }
+
+        for ref entry in part.entries
+        {
+            entry.firstPlace += places
+        }
+
+        .regions.add(part.regions.toSlice())
+        .entries.add(part.entries.toSlice())
+        .places.add(part.places.toSlice())
+        .lost.add(part.lost.toSlice())
+        .ended.add(part.ended.toSlice())
+        .trapped.add(part.trapped.toSlice())
+        part.records.clear()
+        part.levels.clear()
+        part.regions.clear()
+        part.entries.clear()
+        part.places.clear()
+        part.lost.clear()
+        part.ended.clear()
+        part.trapped.clear()
+    }
+
     // Returns the function whose address is at an offset of the data, or `NoValue`.
     mtd const functionAt(offset: u64)->u32
     {
@@ -266,15 +404,16 @@ impl BorrowSummaries
         return entry == null ? Swag.U64.Max : entry.value
     }
 
-    // Writes what the last function analyzed does for its caller. Returns whether it is not what was known.
-    mtd keep(function: u32, analyzer: *BorrowAnalyzer)->bool
+    // Writes what the last function analyzed does for its caller, in the record `index`. Returns whether it is not
+    // what was known.
+    mtd keep(function: u32, analyzer: *BorrowAnalyzer, index: u32)->bool
     {
-        if analyzer.level > .levels[function]
+        if analyzer.level > .levels[index]
         {
-            .levels[function] = analyzer.level
+            .levels[index] = analyzer.level
         }
 
-        if .records[function].isFixed
+        if .records[index].isFixed
         {
             return false
         }
@@ -363,7 +502,7 @@ impl BorrowSummaries
             .lost.add(.keepRegion(table, cast(u32, i)))
         }
 
-        for region in analyzer.changes.ended where table.isOwnedByRoot(region)
+        for region in analyzer.changes.ended
         {
             .ended.add(.keepRegion(table, region))
         }
@@ -382,7 +521,7 @@ impl BorrowSummaries
 
         // Once places are put together, what is written in one seems to be in the others too.
         let isLarge = .owner.entryCount > MaxEntries or analyzer.level != .Apart
-        if isLarge or .isSame(ref .records[function], ref .owner)
+        if isLarge or .isSame(ref .records[index], ref .owner)
         {
             .regions.resize(.owner.firstRegion)
             .entries.resize(.owner.firstEntry)
@@ -392,13 +531,13 @@ impl BorrowSummaries
             .trapped.resize(.owner.firstTrapped)
             if isLarge
             {
-                .giveUp(function)
+                .giveUp(index)
             }
 
             return isLarge
         }
 
-        .records[function] = .owner
+        .records[index] = .owner
         return true
     }
 
@@ -448,22 +587,35 @@ impl BorrowSummaries
                place.offset == 0
     }
 
-    // Makes one region of the memory that a function creates and returns, when it leads to what the caller gave.
+    // Makes one region of the memory that a function creates and returns, in a register or in the place of its result,
+    // when it leads to what the caller gave.
     private mtd findFresh(analyzer: *BorrowAnalyzer)
     {
-        let table = ref analyzer.table
         var fresh = NoValue
-        for place in table.placesOf(analyzer.returned) where table.isCreated(place.region)
+        .openFresh(analyzer, analyzer.returned, ref fresh)
+        for ref entry in analyzer.leaving.entries where entry.region != RegisterRegion and not entry.isRange
+        {
+            if analyzer.isResult(entry.region)
+            {
+                .openFresh(analyzer, entry.set, ref fresh)
+            }
+        }
+    }
+
+    private mtd openFresh(analyzer: *BorrowAnalyzer, set: PlaceSet, fresh: *u32)
+    {
+        let table = ref analyzer.table
+        for place in table.placesOf(set) where table.isCreated(place.region)
         {
             for ref entry in analyzer.leaving.entries where entry.region == place.region and .showsParameter(table, entry.set)
             {
-                if fresh == NoValue
+                if deref fresh == NoValue
                 {
-                    fresh = cast(u32, .regions.count) - .owner.firstRegion
+                    deref fresh = cast(u32, .regions.count) - .owner.firstRegion
                     .regions.add(SummaryRegion{parent: NoValue, index: FreshEntry})
                 }
 
-                .known[place.region] = fresh
+                .known[place.region] = deref fresh
                 break
             }
         }
@@ -603,8 +755,9 @@ impl BorrowSummaries
 // The functions that call each other are one group.
 struct CallGroups
 {
-    functions: Array!{u32}     // Every function that has code
-    starts:    Array!{u32}     // First function of each group, then their number
+    functions: Array!{u32}          // Every function that has code
+    starts:    Array!{u32}          // First function of each group, then their number
+    links:     Array!{CallLink}     // The calls between functions, when they are asked for; one can be there several times
 
     private
     {
@@ -613,13 +766,22 @@ struct CallGroups
         isOpen:  Array!{bool}
         pending: Array!{u32}
         path:    Array!{CallStep}
+        linked:  Array!{u32}     // Last caller of each function that has a link plus one
+        isAsked: bool
     }
+}
+
+// Tells that a function calls another one, or gives its address.
+struct CallLink
+{
+    caller, callee: u32
 }
 
 private struct CallStep
 {
     function: u32
     next:     u32     // Next instruction to look at
+    drop:     u32     // Function that ends the receiver of the last method called, or `NoValue`
     table:    u32     // Next method of the table that it names
 }
 
@@ -628,9 +790,16 @@ private const MaxMethods = 256_u32
 
 impl CallGroups
 {
-    mtd build(module: *const IrModule, summaries: *const BorrowSummaries)
+    // Returns the functions of group number `index`.
+    mtd const groupAt(index: u32)->[..] const u32 => .functions.toSlice()[.starts[index] until .starts[index + 1]]
+
+    // Finds the groups. With `asksLinks`, [[links]] receives the calls between the functions.
+    mtd build(module: *const IrModule, summaries: *const BorrowSummaries, asksLinks = false)
     {
         let count = module.functions.count
+        .isAsked = asksLinks
+        .links.clear()
+        reset(ref .linked, asksLinks ? count : 0, 0_u32)
         .functions.clear()
         .starts.clear()
         .pending.clear()
@@ -660,6 +829,12 @@ impl CallGroups
             let callee = nextCallee(module, summaries, step)
             if callee != NoValue
             {
+                if .isAsked and .linked[callee] != source + 1
+                {
+                    .linked[callee] = source + 1
+                    .links.add(CallLink{source, callee})
+                }
+
                 if .number[callee] == 0
                 {
                     count += 1
@@ -702,7 +877,7 @@ impl CallGroups
         .lowest[function] = number
         .isOpen[function] = true
         .pending.add(function)
-        .path.add(CallStep{function, 0, 0})
+        .path.add(CallStep{function, 0, NoValue, 0})
     }
 }
 
@@ -710,6 +885,13 @@ impl CallGroups
 private func nextCallee(module: *const IrModule, summaries: *const BorrowSummaries, step: *CallStep)->u32
 {
     let code = ref module.functions[step.function].code
+    if step.drop != NoValue
+    {
+        let drop = step.drop
+        step.drop = NoValue
+        return drop
+    }
+
     while step.next < code.count
     {
         let inst = ref code[step.next]
@@ -729,6 +911,7 @@ private func nextCallee(module: *const IrModule, summaries: *const BorrowSummari
         step.next += 1
         if inst.op == .Call or inst.op == .FuncAddress
         {
+            step.drop = inst.op == .Call ? summaries.droppers[inst.a] : NoValue
             return inst.a
         }
     }

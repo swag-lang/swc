@@ -4,7 +4,7 @@
 using Core
 
 // Changes when the files of the cache have another form.
-private const CacheVersion = 1_u32
+private const CacheVersion = 2_u32
 
 // Holds a compiled script, ready to run in another process.
 struct ScriptImage
@@ -421,6 +421,8 @@ impl CacheWriter
         .value(code.end)
         .value(code.routine)
         .value(code.site)
+        .value(code.frames)
+        .value(code.frameCount)
         .items(ref code.lines)
         .value(code.isOpen)
         .items(ref code.code)
@@ -522,12 +524,14 @@ impl CacheReader
     mtd readImage(image: *ScriptImage)
     {
         let code = ref image.code
-        code.layout    = .value!{X64.Layout}()
-        code.stackSize = .value!{u64}()
-        code.first     = .value!{u32}()
-        code.end       = .value!{u32}()
-        code.routine   = .value!{u32}()
-        code.site      = .value!{u32}()
+        code.layout     = .value!{X64.Layout}()
+        code.stackSize  = .value!{u64}()
+        code.first      = .value!{u32}()
+        code.end        = .value!{u32}()
+        code.routine    = .value!{u32}()
+        code.site       = .value!{u32}()
+        code.frames     = .value!{u32}()
+        code.frameCount = .value!{u32}()
         .items(ref code.lines)
         code.isOpen = .value!{bool}()
         .items(ref code.code)

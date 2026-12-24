@@ -317,7 +317,8 @@ impl MemoryChecker
             var place  = MemoryPlace{type: target, base: at, isHeld: isHeld, flags: .Param, root: i}
             if isHeld or kind != .Function and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
             {
-                place.region = .graph.add(isHeld ? .Param | .Given : .Param, i, target)
+                let isLasting = staysAlways(types, type, .signatures!.structs.allocator)
+                place.region = .graph.add(isLasting ? .Fixed : isHeld ? .Param | .Given : .Param, i, target)
                 .bind(at, place.region, 0)
             }
 

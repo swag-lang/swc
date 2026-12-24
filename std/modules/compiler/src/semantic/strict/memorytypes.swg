@@ -36,8 +36,9 @@ struct StructFacts
         nextHeir:  Array!{u32}            // Next one that starts with the same struct
     }
 
-    globals: Array!{TypeId}     // Types of the variables of the program, without those of the runtime, which keep none of its objects
-    error:   TypeId             // Type of what an error leaves in, or `Invalid`
+    allocator: TypeId             // The interface `Swag.IAllocator`, or zero
+    globals:   Array!{TypeId}     // Types of the variables of the program, without those of the runtime, which keep none of its objects
+    error:     TypeId             // Type of what an error leaves in, or `Invalid`
 }
 
 impl StructFacts
@@ -46,6 +47,7 @@ impl StructFacts
     {
         let types     = ref program.types
         let allocator = findAllocator(program)
+        .allocator = allocator
         .uses.resize(types.fields.count)
         reset(ref .isHandled, types.fields.count, false)
         .error = knownErrorType(program)
@@ -131,6 +133,20 @@ func findAllocator(program: *Program)->TypeId
     return id != 0 ? program.symbols[id].type : 0
 }
 
+// Returns whether nothing ends what an address of a type shows: code, the description of a type, which is there for the whole program,
+// and an allocator, which stays as long as what it gave.
+func staysAlways(types: *const TypeTable, type, allocator: TypeId)->bool
+{
+    let record = types.get(types.plainOf(type))
+    switch record.kind
+    {
+    case .Function:  return true
+    case .Interface: return allocator != 0 and record.index == types.get(allocator).index     // Whether it is `maybe` or not
+    case .Pointer:   return types.infoType != Native.Invalid and startsWith(types, record.element, types.infoType)
+    default:         return false
+    }
+}
+
 private func useOf(program: *Program, field: *const Field, isInOwner: bool, allocator: TypeId)->AddressUse
 {
     let types = ref program.types
@@ -149,20 +165,9 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
         }
     }
 
-    // The field can be `maybe IAllocator`, which is another type.
-    if kind == .Function or kind == .Interface and allocator != 0 and types.get(type).index == types.get(allocator).index
+    if staysAlways(types, type, allocator)
     {
         return .None
-    }
-
-    if kind == .Pointer and types.infoType != Native.Invalid
-    {
-        // A description of a type stays for the whole program.
-        let target = types.get(type).element
-        if startsWith(types, target, types.infoType)
-        {
-            return .None
-        }
     }
 
     switch kind
@@ -354,7 +359,9 @@ impl MemoryTypes
                     }
 
                 default:
-                    if use == .View or use == .Owned and .hasView(.targetOf(item))
+                    // Only trusted code can put a view behind an owned address that has no type.
+                    let target = .targetOf(item)
+                    if use == .View or use == .Owned and not .isOpaque(target) and .hasView(target)
                     {
                         return true
                     }

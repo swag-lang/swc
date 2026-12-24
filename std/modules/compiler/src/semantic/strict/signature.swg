@@ -175,7 +175,7 @@ impl StrictSignatures
                               isOnlyInSource(program, info) and
                               not saysMemory(item.clauses)
 
-            readResult(ref types, program, info, item)
+            readResult(ref types, program, info, item, .structs.allocator)
             let isMethod = info.container != 0 and
                            info.symbol != 0 and
                            info.isMethod and
@@ -369,7 +369,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
 }
 
 // Finds the parameters that the result can show. A list of views shows what its elements do, though it owns them.
-private func readResult(types: *MemoryTypes, program: *const Program, info: *const FunctionInfo, item: *StrictSignature)
+private func readResult(types: *MemoryTypes, program: *const Program, info: *const FunctionInfo, item: *StrictSignature, allocator: TypeId)
 {
     for ref clause in item.clauses where clause.kind == .Result
     {
@@ -399,7 +399,8 @@ private func readResult(types: *MemoryTypes, program: *const Program, info: *con
             return
         }
 
-        views |= param.type != Native.Invalid and types.hasView(param.type) ? 1_u64 << Math.min(i, 63) : 0_u64
+        let isView = param.type != Native.Invalid and types.hasView(param.type) and not staysAlways(ref program.types, param.type, allocator)
+        views |= isView ? 1_u64 << Math.min(i, 63) : 0_u64
     }
 
     item.result      = views

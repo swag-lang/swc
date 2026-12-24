@@ -294,3 +294,11 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: a multi-program fixture opens on its default program, each playable program can be
   chosen from the track menu and by command, and the other choices keep working after the switch.
 - Related: app.scope.video.019
+
+### app.scope.video.023 — Take the picture of the subtitle menu once the sound is ready
+
+- Evidence: on a machine that runs four other jobs, the golden `menus.video.subtitles.fr.paper`
+  (`tests/interactions.swg:56`) failed once with 462 different pixels: the volume was still grayed out, as it is before
+  the audio track opens. The same program passes this test when it runs alone.
+- Next: make the test wait for the audio track before it takes the picture.
+- Done when: the test passes while other jobs use every processor.

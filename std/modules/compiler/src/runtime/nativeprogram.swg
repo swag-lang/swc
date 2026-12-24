@@ -304,6 +304,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     if isOptimized
     {
         splitConstants(module, ref names)
+        markConstants(module, ref names)
     }
 
     native.constantSize = placeData(module, ref names)

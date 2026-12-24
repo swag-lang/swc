@@ -349,3 +349,63 @@ const ManyTypes: [18] IrType = [
         }
     }
 }
+
+// A native call reads the address of the function from memory, unless an argument takes the register that the address
+// is in.
+#test
+{
+    for kind in [X64.AbiKind.SystemV, .Windows]
+    {
+        for isTaken in [false, true]
+        {
+            var module: IrModule
+            var b    = IrWriter.start(ref module, "through", .I64, [.I64, .I64])
+            let code = b.op(.Load, .I64, 0, imm: 24)
+
+            // The first argument goes where the parameter is.
+            b.ret(b.call(.CallIndirect, .I64, code, isTaken ? [1] : []))
+            var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(kind), isNative: true}
+            emitter.begin()
+            emitter.emit(0)
+
+            // `call [reg + 24]`
+            var found = false
+            let bytes = emitter.asm.code.toSlice()[emitter.functions[0] until emitter.functions[0] + emitter.sizes[0]]
+            for i in bytes.count - 2 where bytes[i] == 0xFF and bytes[i + 1] & 0xF8 == 0x50 and bytes[i + 2] == 24
+            {
+                found = true
+            }
+
+            Swag.require(found != isTaken, Format.toString("% %", kind, isTaken).toString())
+        }
+    }
+}
+
+// A loop gives the next value of its counter to a call, and also reads an address that the counter tells.
+#test
+{
+    var module: IrModule
+    var note = IrWriter.start(ref module, "note", .I64, [.I64, .I64])
+    note.function().isKept = true
+    note.ret(note.op(.Add, .I64, note.op(.Mul, .I64, 0, note.integer(.I64, 10)), 1))
+
+    var b    = IrWriter.start(ref module, "main", .I64, [.I64])
+    let slot = b.slot(24)
+    let i    = b.value(.I64)
+    let sum  = b.value(.I64)
+    let loop = b.addBlock()
+    let end  = b.addBlock()
+    b.copy(i, b.integer(.I64, 0))
+    b.copy(sum, 0)
+    b.jump(loop)
+    b.begin(loop)
+    let place = b.op(.Add, .I64, b.op(.SlotAddress, .I64, slot), b.op(.Shl, .I64, i, b.integer(.I64, 3)))
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.copy(sum, b.call(.Call, .I64, 0, [sum, i]))
+    b.store(.I64, place, sum)
+    b.branch(b.op(.LtU, .I64, i, b.integer(.I64, 3)), loop, end)
+    b.begin(end)
+    b.ret(b.op(.Load, .I64, b.op(.SlotAddress, .I64, slot), imm: 16))
+    Swag.require(checkModule(ref module))
+    Swag.require(runOnce(ref module, 1, [0]).value == 123)
+}

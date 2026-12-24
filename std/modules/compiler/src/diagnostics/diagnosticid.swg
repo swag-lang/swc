@@ -28,6 +28,7 @@ enum DiagnosticId: u16
     LexErrInvalidChar
     LexErrReservedIdentifier
     ParserErrTerminalBang
+    ParserErrClauseNeedsWord
     ParserErrUnexpectedToken
     ParserErrReturnValueBeforeClosing
     ParserErrExpectedToken
@@ -373,6 +374,10 @@ enum DiagnosticId: u16
     SemaErrGenericStructWhereFailed
     SemaErrGenericStructWhereNotBool
     SemaErrGenericStructWhereNotConst
+    SemaErrClausePlace
+    SemaErrClauseLevel
+    SemaErrClauseEffect
+    SemaErrClauseConstReceiver
     SemaErrGenericTypeDeductionConflict
     SemaErrGenericValueDeductionConflict
     SemaNoteGenericContext
@@ -578,6 +583,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrInvalidNumberSuffix,                   "lex_err_invalid_number_suffix",                     .Error,   "identifier '{tok}' is attached to a numeric literal; [help] separate it with a space, or write a literal suffix after '_' as in '10_u32'"},
     {.LexErrInvalidChar,                           "lex_err_invalid_char",                              .Error,   "character U+{value} is not allowed in source code; [help] remove this character, or enclose it in a comment or literal"},
     {.LexErrReservedIdentifier,                    "lex_err_reserved_identifier",                       .Error,   "identifier '{tok}' is reserved; [help] rename it without the '__' prefix, which belongs to compiler and runtime internals"},
+    {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
@@ -997,6 +1003,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}': {what}"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
+    {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause '{tok}' needs a parameter, a global, or a field of one"},
+    {.SemaErrClauseLevel,                          "sema_err_clause_level",                             .Error,   "clause '{tok}' needs a name"},
+    {.SemaErrClauseEffect,                         "sema_err_clause_effect",                            .Error,   "clause '{tok}' accepts {values}, found '{value}'"},
+    {.SemaErrClauseConstReceiver,                  "sema_err_clause_const_receiver",                    .Error,   "a 'const' method cannot end what its receiver holds; [help] remove 'const' from the method, or this clause"},
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},
@@ -1189,7 +1199,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteEnclosingScopeHere,                  "sema_note_enclosing_scope_here",                    .Note,    "the enclosing 'scope' starts here"},
     {.SemaNoteEnumUnderlyingCast,                  "sema_note_enum_underlying_cast",                    .Note,    "the enum's underlying type is '{opt-type}'"},
     {.SemaNoteSwitchMissingEnumValueHere,          "sema_note_switch_missing_enum_value_here",          .Note,    "missing enum value is declared here"},
-    {.SemaNoteAssignmentTargetHere,                 "sema_note_assignment_target_here",                  .Note,     "while checking this assignment target"},
-    {.SemaHelpDereferencePointerOperand,            "sema_help_dereference_pointer_operand",             .Help,     "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
-    {.SemaNoteUnsignedSigned,                       "sema_note_unsigned_signed",                         .Note,     "value exceeds the maximum of the signed target type"},
-    {.SemaNoteCyclicDependencyLink,                 "sema_note_cyclic_dependency_link",                  .Note,     "depends on '{tok}' here"}]
+    {.SemaNoteAssignmentTargetHere,                "sema_note_assignment_target_here",                  .Note,    "while checking this assignment target"},
+    {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
+    {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
+    {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"}]

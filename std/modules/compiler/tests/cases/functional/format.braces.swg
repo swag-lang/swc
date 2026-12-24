@@ -1208,3 +1208,25 @@
                      """
     requireFormat(Source, Expected, Style)
 }
+
+// The clauses of a signature, one per line.
+#test
+{
+    const Source = """func longest(a, b: string)->string where result from a or b where a keeps b where ends .x where ends any Pool.items
+                      {
+                          return a
+                      }
+                      """
+
+    const Expected = """func longest(a, b: string)->string
+                            where result from a or b
+                            where a keeps b
+                            where ends .x
+                            where ends any Pool.items
+                        {
+                            return a
+                        }
+                        """
+
+    requireFormat(Source, Expected, "break-before-where = true")
+}

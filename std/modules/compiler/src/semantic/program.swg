@@ -220,6 +220,9 @@ struct Program
     origins:         Array!{ForeignOrigin}               // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                 // Places of these functions in the hosts, one for each way they are called
     announced:       Array!{AnnouncedFunction}           // Functions without a body met until now
+    clauses:         Array!{Clause}                      // Clauses of the signatures
+    clausePlaces:    Array!{ClausePlace}                 // Places that they name
+    clauseFields:    Array!{NameId}                      // Fields of these places, `using` ones included
     generics:        Array!{GenericDecl}                 // Generic declarations
     mixins:          Array!{MixinName}                   // Macros and mixins
     firstMixins:     HashTable!{NameId, u32}             // Place of the first one of each name
@@ -344,6 +347,9 @@ impl Program
         .checkedUses = 0
         .foreignHosts.clear()
         .announced.clear()
+        .clauses.clear()
+        .clausePlaces.clear()
+        .clauseFields.clear()
         .generics.clear()
         .mixins.clear()
         .firstMixins.clear()

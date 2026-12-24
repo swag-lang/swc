@@ -437,7 +437,10 @@ private func placeWhere(model: *Model)
     {
         if isBroken == .Yes and not model.hasBreak(i)
         {
-            model.setBreak(i, 1, model.deeper(model.indentOf(i)))
+            // A `where` that follows another one goes under it.
+            let indent = model.indentOf(i)
+            let isDeep = model.pieces[model.lineStartOf(i)].has(.WhereKeyword)
+            model.setBreak(i, 1, isDeep ? indent : model.deeper(indent))
         }
         else if isBroken == .No and model.hasBreak(i)
         {

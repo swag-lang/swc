@@ -27,6 +27,9 @@ fallthrough  for  if  in  is  me  not  or  orelse  parallel  return
 scope  switch  to  unreachable  until  where  while  _
 ```
 
+The words of a signature clause, after `where`, are not keywords: `drops`, `ends`, `holds`, `keeps`,
+`lends`, `locks`, `never`, `on`, `result` and `waits` are ordinary names anywhere else.
+
 # Values, Errors, and Conversion
 
 ```swag

@@ -38,8 +38,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Evidence: every checker of the [migration](../docs/design/safety/migration.md#step-1-foundation) reads the same table of
   signatures, which does not exist. `where` already takes a condition on the type of a generic parameter.
-- Next, in this order: the clauses in the parser, the formatter, the documentation and the reference, without a meaning;
-  the table of the signatures, in the interface of a module too; `Own`, `Handle`, `Up` and the marks of fields;
+- Evidence: a function can have clauses since 2026-12-24. `src/semantic/clause.swg` reads them with the signature into
+  `Program.clauses`, where each place is a parameter, a global or a type followed by its fields, `using` ones included.
+  The interface of a module has them as they are written. Nothing uses them yet.
+- Evidence: left out of the clauses for now: a type `func` or closure cannot have one, `where <condition>` on a value
+  that is only known when the program runs is still refused, and the names after `locks`, `waits` and `on` are not looked
+  for, since levels and executors do not exist. The first one is for the memory checker, the second one for the values,
+  the third one for the threads.
+- Next, in this order: what the end of each type does, in the table; `Own`, `Handle`, `Up` and the marks of fields;
   `#[Swag.Trusted]` and `#[Swag.Strict]`; `swc fix --clauses` and `swc audit`.
 - Done when: the tool has written the clauses of `swagvault` and `core`, both programs are the same as before, and `sema`
   is not slower.

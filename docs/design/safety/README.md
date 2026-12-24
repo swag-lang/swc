@@ -125,7 +125,7 @@ alone becomes a condition only when another task can look, and [lending](#lendin
 ### Clauses
 
 The clauses follow `where`, one per line, after the result. The words after `where` have a meaning there only, so no
-new keyword is reserved.
+new keyword is reserved. Each `where` has one clause: a function that ends two places has two.
 
 ```swag
 public mtd toSlice()->[..] T
@@ -145,9 +145,9 @@ mtd const at(index: u64)->*const T
 
 | Clause | Without it |
 | --- | --- |
-| `result from <places>` | The result of a method shows its receiver, the one of a function its only view parameter. With several, the clause is required |
+| `result from <place> or <place>`, `result from nothing` | The result of a method shows its receiver, the one of a function its only view parameter. With several, the clause is required |
 | `<place> keeps <parameter>` | The call keeps nothing |
-| `ends <places>` | The call ends nothing. A `const` receiver cannot have it |
+| `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
 | `drops <type>` | The call releases no value of this generic type |
 | `lends <place> to <group>` | The call leaves nothing to a task, not even until its end |
@@ -394,7 +394,7 @@ choices, all visible:
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
 a test.
 
-The integers follow the same way: an operation that can overflow keeps its test in `release`, or the program chooses
+The integers follow the same way: an operation that can overflow keeps its test, or the program chooses
 `#wrap`, a wider type or a bound. std.compiler.050 removes the tests that a loop repeats. This has to come first: it
 decides what the guarantee costs.
 

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui
+using Core, Gui, Audio
 
 func followedPane(scene: *const ViewerScene, document: *ViewerWindow)->maybe *ViewerWindow
 {
@@ -101,4 +101,63 @@ func paneAt(scene: *const ViewerScene, cell: u64)->*ViewerWindow
     Swag.require(scene.views.count == 2 and scene.layout == .Stacked and not scene.hasLinks())
     completeQueuedViewerFile(ref host, paneAt(scene, 1))
     Swag.require(Path.equals(paneAt(scene, 1).currentFile, file))
+}
+
+// The bar at the top of a pane leaves and returns with the viewer's commands at the bottom: over
+// a film at all times, and on every reader in full screen.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    for name in ["mp4/glint-aac-mjpeg.mp4", "cpp/sample.cpp"]
+    {
+        var host: Testing.HeadlessHost
+        host.setup(960, 680)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        window.onlineMovies = false
+        window.openFile(scopeTestFixturePath(name), remember: false)
+        completeQueuedViewerFile(ref host, window)
+        for 4_096 where window.currentFile.isEmpty() or window.currentCommands == null
+        {
+            Threading.Thread.sleep(1_ms)
+            host.pump()
+            host.fireTimers()
+        }
+
+        let film = window.currentView is Viewers.Film.Panel
+        if not film
+        {
+            window.concealViewerBar()
+            Swag.require(window.paneBar.isVisible() and window.paneBar.dockStyle == .Top)
+        }
+
+        let viewport = host.surface.position
+        if not film
+        {
+            window.setFullScreen(true)
+            host.surface.showNormalAt(viewport)
+            host.pump()
+            window.applyLayout()
+        }
+
+        for full in [false, true] where film or full
+        {
+            if film and full
+            {
+                window.setFullScreen(true)
+                host.surface.showNormalAt(viewport)
+                host.pump()
+                window.applyLayout()
+            }
+
+            window.concealViewerBar()
+            Swag.require(not window.paneBar.isVisible() and not window.viewerBarShown)
+            let below = window.documentPanel.surfaceRect()
+            window.revealViewerBar()
+            // Where the foot has nothing to bring back, the top brings nothing back either.
+            Swag.require(window.paneBar.isVisible() == window.viewerBar.isLocallyVisible())
+            Swag.require(not film or window.paneBar.isVisible())
+            Swag.require(window.documentPanel.surfaceRect() == below)
+        }
+    }
 }

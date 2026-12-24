@@ -253,12 +253,17 @@ impl PaneBar
         let window = .window
         let path   = window.currentFile.isEmpty() ? window.desiredFile() : window.logicalFile()
 
-        // A picture that reaches under the title strip keeps the whole window: no bar is laid over
-        // the two of them.
-        let immersed = window.isEdgeToEdge() and window.stripInset() > 0
-        let shown    = not window.isExploring() and not window.fullScreen and not window.isLocationViewer() and not immersed and path.count != 0
-        if shown != .isVisible()
+        // Over a film, a picture that takes the whole window, and in full screen, the bar floats
+        // and comes and goes with the viewer's commands. Elsewhere it holds its place.
+        let overlay = window.fullScreen or window.isEdgeToEdge() or window.currentView is Viewers.Film.Panel
+        let below   = visibleViewerCommands(window.currentCommands) != null
+        let resting = overlay and (not below or window.concealsViewerBar() and not window.viewerBarShown)
+        let shown   = not window.isExploring() and not window.isLocationViewer() and path.count != 0 and not resting
+        let dock    = overlay ? DockStyle.None : DockStyle.Top
+        if shown != .isVisible() or dock != .dockStyle
         {
+            .dockStyle       = dock
+            .backgroundStyle = overlay ? .Window : .Transparent
             .show(shown)
             .parent?.applyLayout()
         }
@@ -266,6 +271,13 @@ impl PaneBar
         if not shown
         {
             return
+        }
+
+        if overlay
+        {
+            let host = unwrap .parent
+            .setPosition({0, host.padding.y, host.clientRect().width, Explorer.HeaderHeight})
+            .bringToFront()
         }
 
         let width   = .clientRect().width

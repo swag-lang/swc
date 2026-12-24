@@ -20,7 +20,6 @@ private
     const NoPlace             = Swag.U64.Max
     const UnknownFrame        = Swag.U64.Max
     const PreviewReaderIdleMs = 5_000_u64     // An unused reader is closed after this long.
-    const PreviewSeekWaitMs   = 150_u64       // A paused seek slower than this shows its preview.
     const PreviewPicture      = Math.Point{160, 90}
     const PreviewPadding      = 6.0
     const PreviewTextMax      = 240.0
@@ -287,7 +286,7 @@ impl Panel
             .previewSeekWait.restart()
         }
 
-        return .previewSeekWait.elapsedMilliseconds() >= PreviewSeekWaitMs ? .currentSeconds() : -1
+        return .previewSeekWait.elapsedMilliseconds() >= .previewSeekDelay ? .currentSeconds() : -1
     }
 
     private mtd previewPlace(seconds: f64)->u64

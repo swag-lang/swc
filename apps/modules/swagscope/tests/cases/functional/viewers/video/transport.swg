@@ -165,11 +165,11 @@ func moveClock(bytes: *Array!{u8}, at: u64, ticks: u64)
     view.playing = true
     view.seekFrame(59_000)
     waitForVideoFrame(view)
-    for 20_000 where not view.video.frameCount() or view.awaitingFrame or view.frameIndex < 59_003
+    Threading.waitUntil("the recording to be indexed and played past the jump", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-    }
+        return view.video.frameCount() != 0 and not view.awaitingFrame and view.frameIndex >= 59_003
+    })
 
     Swag.require(view.video.frameCount() == Copies * ClipFrames)
     Swag.require(not view.provisional.isProvisional and not view.hasFailure)

@@ -8,6 +8,9 @@ using Core, Pixel, Gui, Viewers
 {
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
+    let savedHints = Film.g_PlaybackHintUses
+    defer Film.g_PlaybackHintUses = savedHints
+    Film.g_PlaybackHintUses = 3
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), true)
     let view   = assume cast(*Film.Panel, window.currentView)
@@ -37,7 +40,6 @@ using Core, Pixel, Gui, Viewers
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     pinVideoFrame(view, 0)
-    view.stopTimer(ref view.timer)
     view.timeline.setBuffered(cast(f32, view.frameSeconds(19)))
     view.showPlaybackHelp()
     Swag.require(view.helpLine != null and view.helpLine.isLocallyVisible())

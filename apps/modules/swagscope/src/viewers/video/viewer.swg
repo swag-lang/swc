@@ -186,17 +186,18 @@ struct Panel
     frameExportPath: String
 
     // Timeline previews: one low-priority decode at a time on a reader of its own.
-    preview:         maybe *TimelinePreview
-    previewTiles:    PreviewTiles
-    previewLoad:     Swag.Task!{PreviewTile}
-    previewReader:   Video.Reader     // Owned by the task while it runs.
-    previewWanted:   Swag.AtomicValue!{u64}     // Place under the pointer, read by the running task.
-    previewLoading:  u64
-    previewDecoding: bool
-    previewCost:     u64
-    previewRest:     Time.Stopwatch
-    previewIdle:     Time.Stopwatch
-    previewSeekWait: Time.Stopwatch
+    preview:          maybe *TimelinePreview
+    previewTiles:     PreviewTiles
+    previewLoad:      Swag.Task!{PreviewTile}
+    previewReader:    Video.Reader     // Owned by the task while it runs.
+    previewWanted:    Swag.AtomicValue!{u64}     // Place under the pointer, read by the running task.
+    previewLoading:   u64
+    previewDecoding:  bool
+    previewCost:      u64
+    previewRest:      Time.Stopwatch
+    previewIdle:      Time.Stopwatch
+    previewSeekWait:  Time.Stopwatch
+    previewSeekDelay: u64 = 150     // Milliseconds a paused seek waits for its picture before the preview shows.
 
     subtitleLoad:        Viewer.BackgroundLoad!{LoadedSubtitle}
     pictureLoad:         Viewer.BackgroundLoad!{Subtitle.Picture}

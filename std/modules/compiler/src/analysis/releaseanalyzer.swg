@@ -329,7 +329,7 @@ struct ReleaseAnalyzer
     private
     {
         function:  maybe *IrFunction
-        marks:     maybe *const FunctionMarks
+        marks:     maybe *const KeptMarks
         summaries: maybe *const Array!{ReleaseSummary}
         lost:      maybe *const Array!{bool}     // Functions that always leave with an error
 
@@ -367,7 +367,7 @@ impl ReleaseAnalyzer
 {
     // Judges a function whose blocks are complete. Returns false when its paths are too intricate, and then
     // nothing is known of it.
-    mtd analyze(function: *IrFunction, marks: *const FunctionMarks, summaries: *const Array!{ReleaseSummary}, lost: *const Array!{bool})->bool
+    mtd analyze(function: *IrFunction, marks: *const KeptMarks, summaries: *const Array!{ReleaseSummary}, lost: *const Array!{bool})->bool
     {
         const MaxVisits = 8
         .function  = function

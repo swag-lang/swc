@@ -80,8 +80,15 @@ impl LoopWriter
     {
         const Ops: [6] IrOp = [.Add, .Sub, .And, .Or, .Xor, .Mul]
         const Tests: [4] IrOp = [.Eq, .Ne, .LtS, .LtU]
-        switch .next(7)
+        switch .next(8)
         {
+        case 7:
+
+            // A sequence of numbers, that other statements can read or break.
+            let total   = .totals[.next(3)]
+            let product = .b.binary(.Mul, .type, total, .b.constant(.type, 2 + .next(300)))
+            .b.copy(total, .b.binary(.Add, .type, product, .b.constant(.type, .next(70000))))
+
         case 0, 1:
             let left  = .operand()
             let value = .b.binary(Ops[.next(6)], .type, left, .operand())
@@ -287,5 +294,60 @@ func countBlocks(turns: u32)->u64
             Console.println("seed ", seed)
             Swag.require(false)
         }
+    }
+}
+
+// Returns a loop that adds the numbers of the sequence `s * factor + 7`, or `s * factor + previous` when `isMixed`.
+func addSequence(b: *IrBuilder, factor: u64, isMixed: bool)
+{
+    discard b.begin("sequence", .I64, [.I64, .I64, .I64, .I64])
+    let index = b.value(.I64)
+    let state = b.value(.I32)
+    let total = b.value(.I32)
+    b.copy(index, b.constant(.I64, 0))
+    b.copy(state, b.emit(.Truncate, .I32, .I32, 0))
+    b.copy(total, b.constant(.I32, 0))
+    let loop = b.newBlock()
+    let done = b.newBlock()
+    b.jump(loop)
+    b.enter(loop)
+    let product = b.binary(.Mul, .I32, state, b.constant(.I32, factor))
+    b.copy(state, b.binary(.Add, .I32, product, isMixed ? total : b.constant(.I32, 7)))
+    b.copy(total, b.binary(.Xor, .I32, total, state))
+    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, index, b.constant(.I64, 80)), loop, done)
+    b.enter(done)
+    b.ret(.I64, b.emit(.ExtendU, .I64, .I64, total))
+}
+
+// Tells whether the machine code has the four bytes of `mark`.
+func holds(program: *const JitProgram, mark: u32)->bool
+{
+    let code = Swag.makeSlice(cast(*const u8, program.address(0)), program.machineCodeSize())
+    for i in code.count - 3
+    {
+        var found: u32
+        Memory.copy(ref found, ref code[i], 4)
+        if found == mark
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// The second number of a copied sequence comes from the state before the first one, with the square of the factor.
+#test
+{
+    const Factor = 1664525_u64
+    for isMixed in [false, true]
+    {
+        var b: IrBuilder
+        addSequence(ref b, Factor, isMixed)
+        Swag.require(checkModule(ref b.module))
+        let program = expect JitProgram.compile(ref b.module)
+        Swag.require(holds(ref program, cast(u32, Factor)))
+        Swag.require(holds(ref program, cast #wrap(u32, Factor * Factor)) != isMixed)
     }
 }

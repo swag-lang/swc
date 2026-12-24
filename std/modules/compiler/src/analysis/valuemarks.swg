@@ -146,7 +146,7 @@ struct CheckRange
 
 // Holds what the source states about the code of one function, and that the IR does not hold.
 //
-// The code generator writes it beside the instructions, and the analysis is its only reader.
+// The code generator writes it beside the instructions, then [[Compiler.KeptMarks]] keeps it for the analysis.
 struct FunctionMarks
 {
     ranges:         Array!{CheckRange}     // In the order of the instructions; everything is checked before the first one
@@ -177,79 +177,6 @@ struct FunctionMarks
 
 impl FunctionMarks
 {
-    // Returns the macro that the code of an instruction comes from, or zero.
-    mtd const expansionAt(index: u32)->u32
-    {
-        var result = 0_u32
-        for ref mark in .expansions where mark.at <= index
-        {
-            result = mark.number
-        }
-
-        return result
-    }
-
-    // Returns the checks that the program asks for at instruction `index`, and the levels of its warnings.
-    mtd const checksAt(index: u32)->CheckRange
-    {
-        var result = CheckRange{checks: .All}
-        for ref range in .ranges
-        {
-            if range.at > index
-            {
-                break
-            }
-
-            result = range
-        }
-
-        return result
-    }
-
-    // Returns what the call at instruction `index` asks an allocator for.
-    mtd const requestAt(index: u32)->maybe *const RequestMark
-    {
-        for ref mark in .requests where mark.at == index
-        {
-            return mark
-        }
-
-        return null
-    }
-
-    // Returns whether the call at instruction `index` runs what a value does at its end.
-    mtd const isEnd(index: u32)->bool
-    {
-        for at in .ends where at == index
-        {
-            return true
-        }
-
-        return false
-    }
-
-    // Returns how far the element that a value shows can be from the first one of its array, plus one, or zero when
-    // nothing tells it.
-    mtd const roomOf(value: IrValue)->u32
-    {
-        var low, high = 0_u64
-        high = .elements.count
-        while low < high
-        {
-            let middle = (low + high) / 2
-            if .elements[middle].value < value
-            {
-                low = middle + 1
-            }
-            else
-            {
-                high = middle
-            }
-        }
-
-        return low < .elements.count and .elements[low].value == value ? .elements[low].room : 0
-    }
-
     mtd clear()
     {
         .ranges.clear()

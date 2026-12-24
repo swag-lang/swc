@@ -29,8 +29,7 @@ enum OptimizationLevel: u8
 // At most `workers` threads take part, or one per processor when it is zero. The result does not depend
 // on their number.
 //
-// `isDone` tells the functions that were optimized before and stay as they are, or is empty. What they can
-// call must be among them.
+// `isDone` tells the functions that stay as they are, or is empty.
 func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
     // Threads take longer to start than a small module to optimize.
@@ -65,6 +64,7 @@ internal struct OptimizationPlan
     copies:     CycleCopies     // First code of functions that call each other
     kept:       KeptFunctions
     signatures: Signatures
+    parameters: ParameterUses
     queue:      FunctionQueue
     isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
 }
@@ -84,6 +84,7 @@ internal impl OptimizationPlan
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
+        .parameters.start(module)
         .queue.start(module, ref .calls, ref .links, ref .copies)
     }
 }
@@ -102,6 +103,7 @@ internal struct Optimizer
     slots:     SlotPromoter
     forwarder: SlotForwarder
     merger:    SlotMerger
+    stores:    DeadStores
     zeros:     ZeroTrimmer
     webs:      WebRenamer
     numbers:   ValueNumbering
@@ -112,6 +114,8 @@ internal struct Optimizer
     closer:    LoopCloser
     rotator:   LoopRotator
     unroller:  LoopUnroller
+    jammer:    LoopJammer
+    columns:   ColumnPacker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
@@ -124,6 +128,7 @@ internal struct Optimizer
     reducer:   StrengthReducer
 
     arguments: Array!{IrValue}
+    callees:   CalleeUses     // What is known of the functions that this one calls
 }
 
 internal impl Optimizer
@@ -146,6 +151,7 @@ internal impl Optimizer
             if plan.isDone.count == 0 or not plan.isDone[function]
             {
                 .optimizeFunction(module, function, level)
+                plan.parameters.describe(ref module.functions[function], function, ref plan.links)
             }
 
             function = plan.queue.next(function)
@@ -159,10 +165,12 @@ internal impl Optimizer
         .graph.forgetValues()
         .separateArguments(function)
         .evaluator.startFunction(index)
+        let plan = unwrap .plan
+        .callees = {ref plan.parameters, ref plan.links, plan.links.cycleOf[index]}
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref .plan!.calls, ref .plan.links, ref .plan.copies)
+            discard .inliner.run(module, index, ref plan.calls, ref plan.links, ref plan.copies)
         }
 
         discard .lifter.run(module, function)
@@ -186,7 +194,7 @@ internal impl Optimizer
             .numberValues(module, function)
         }
 
-        if level == .Full and .plan!.calls.isRecursive[index]
+        if level == .Full and plan.calls.isRecursive[index]
         {
             .unfoldRecursion(module, function, index)
         }
@@ -246,6 +254,12 @@ internal impl Optimizer
 
         if level == .Full
         {
+            if .stores.run(function, ref .graph, ref .callees)
+            {
+                .graph.forgetValues()
+                .graph.build(function)
+            }
+
             .mergeSlots(module, function)
         }
 
@@ -263,6 +277,7 @@ internal impl Optimizer
 
         .deadCode.run(module, function)
         .deadCode.compact(function)
+        function.fit()
     }
 
     // Copies the functions that are called through a variable, once their address is known.
@@ -482,6 +497,7 @@ internal impl Optimizer
             discard .cfg.run(function)
         }
 
+        .jamLoops(module, function)
         .graph.build(function)
         .graph.findLoops()
         if .carrier.run(function, ref .graph, ref .indices)
@@ -501,8 +517,36 @@ internal impl Optimizer
             .graph.findLoops()
         }
 
+        if .columns.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if .reducer.run(function, ref .graph)
         {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+    }
+
+    // Runs at once several turns of the loops around others.
+    mtd jamLoops(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 8
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .jammer.run(function, ref .graph, ref .indices)
+            {
+                return
+            }
+
+            .graph.forgetValues()
+            discard .cfg.run(function)
             .numberValues(module, function)
             discard .cfg.run(function)
         }
@@ -513,7 +557,7 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees)
         .deadCode.run(module, function)
         .graph.forgetValues()
     }

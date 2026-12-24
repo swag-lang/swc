@@ -124,6 +124,13 @@ impl SyntaxTree
         .pool.reserve(tokenCount + 16)
     }
 
+    // Gives back the storage that the nodes do not use.
+    internal mtd fit()
+    {
+        fit(ref .nodes)
+        fit(ref .pool)
+    }
+
     // Adds a node of a kind that has at most two slots.
     #[Swag.NoInline]
     mtd add(kind: AstKind, token: TokenId, a = 0_u32, b = 0_u32, flags = 0_u8, modifiers = 0_u16)->NodeId

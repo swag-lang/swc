@@ -329,8 +329,8 @@ private func roundedProduct(b: *IrBuilder)->u32
     return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
 }
 
-// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves `a * b - c`, the marked
-// operations and the strict functions.
+// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves the marked operations and the
+// strict functions.
 #test
 {
     #[Swag.CallingConvention(.C)]
@@ -389,7 +389,7 @@ private func roundedProduct(b: *IrBuilder)->u32
         for i in 9_u32
         {
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 2 or i == 5 or i == 6 ? 0.0 : rest))
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
         }
 
         Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
@@ -401,4 +401,81 @@ private func roundedProduct(b: *IrBuilder)->u32
             Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
         }
     }
+}
+
+// The opposite of a factor goes in the fused operation, which gives the same bits as with the opposite apart.
+#test
+{
+    const Some: [8] f64 = [0.0, -0.0, 1.0, -1.5, 0.1, 100.25, 1e-30, 1e30]
+
+    for type in [IrType.F32, IrType.F64]
+    {
+        var b:      IrBuilder
+        let result: IrType     = type == .F64 ? .I64 : .I32
+        let params: [3] IrType = [type, type, type]
+        const Orders: [4] [3] u32 = [[0, 1, 2], [2, 1, 0], [0, 0, 1], [0, 1, 0]]
+        for order in Orders
+        {
+            for signs in 4
+            {
+                for isLoaded in [false, true]
+                {
+                    discard b.begin("fused", result, params)
+                    var second = order[1]
+                    if isLoaded
+                    {
+                        let slot = b.emit(.SlotAddress, .I64, .I64, b.slot(8, 8))
+                        b.store(type, slot, second)
+                        second = b.load(type, slot)
+                    }
+
+                    let first = signs & 1 ? b.unary(.NegF, type, order[0]) : order[0]
+                    second = signs & 2 ? b.unary(.NegF, type, second) : second
+                    bitsOf(ref b, type, b.emit(.MulAddF, type, type, first, second, order[2]))
+                }
+            }
+        }
+
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref b.module, v)
+            for i in Some.count * Some.count * Some.count
+            {
+                let picked = [Some[i % 8], Some[i / 8 % 8], Some[i / 64]]
+                var args: [3] u64
+                for k in 3
+                {
+                    args[k] = type == .F64 ? cast #bit(u64, picked[k]) : cast #bit(u32, cast(f32, picked[k]))
+                }
+
+                let sign = type == .F64 ? 1_u64 << 63 : 1_u64 << 31
+                for at in cast(u32, Orders.count * 8)
+                {
+                    let order  = Orders[at / 8]
+                    let signs  = at / 2 % 4
+                    let first  = args[order[0]] ^ (signs & 1 ? sign : 0)
+                    let second = args[order[1]] ^ (signs & 2 ? sign : 0)
+                    Swag.require(isSame(type, variant.callFloat(at, args[0], args[1], args[2], 0), fused(type, first, second, args[order[2]])))
+                }
+            }
+        }
+    }
+}
+
+// What describes the code by the index of its instructions can follow them when the opposite of a float joins them.
+#test
+{
+    var b: IrBuilder
+    let params = [IrType.F64, IrType.F64, IrType.F64]
+    discard b.begin("sum", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+    discard b.begin("difference", .F64, params)
+    b.ret(.F64, b.binary(.SubF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+
+    var places: Array!{u32}
+    contractFloats(ref b.module.functions[0], ref places)
+    Swag.require(places.isEmpty())
+    contractFloats(ref b.module.functions[1], ref places)
+    Swag.require(Slice.equals(places.toSlice(), [0_u32, 1, 3, 4]))
+    Swag.require(b.module.functions[1].code[1].op == .NegF)
 }

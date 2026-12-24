@@ -267,10 +267,13 @@ impl AddressRoots
             deref root = i < code.paramCount ? ParamRoots + cast(u32, i) : UnknownRoot
         }
 
+        // The code is read again when a value was read before its root was known, or before the root changed.
         var hasChanged = true
-        while hasChanged
+        var isEarly    = true
+        while hasChanged and isEarly
         {
             hasChanged = false
+            isEarly    = false
             for ref inst in code.code where inst.dst != NoValue and inst.op != .Branch
             {
                 var found = AnyRoot
@@ -297,8 +300,10 @@ impl AddressRoots
 
                 let before = .roots[inst.dst]
                 let after  = before == UnknownRoot ? found : found == UnknownRoot or found == before ? before : AnyRoot
+                isEarly = isEarly or found == UnknownRoot
                 if after != before
                 {
+                    isEarly          = isEarly or before != UnknownRoot
                     .roots[inst.dst] = after
                     hasChanged       = true
                 }

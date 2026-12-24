@@ -157,6 +157,8 @@ struct StructLayout
     align:         u32               // Least alignment asked for, or zero
     pack:          u32               // Largest alignment of the fields, or zero
     defaultValue:  u32 = NoValue     // Offset of the default value in the module data, or `NoValue` for zeros
+    waits:         bool              // Its default value is not all zeros, and is only written when something needs it
+    partSize:      u32               // Then what setting only its fields that are not costs, counted in bytes to copy
     state:         ResolveState      // Whether the fields are known
     isUnset:       bool              // Its default value is being computed
     isDynamic:     bool              // Its values tell the type of the whole they are in

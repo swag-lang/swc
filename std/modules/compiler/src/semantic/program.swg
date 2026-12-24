@@ -162,7 +162,7 @@ struct Program
     context:         u64                                // First argument of the printing functions
     checks:          SafetyChecks                       // Checks to generate, unless a source changes them
     otherChecks:     SafetyChecks                       // The same for the imported modules
-    marks:           Array!{FunctionMarks}              // Beside the functions of the module, what the analysis of the values reads
+    marks:           Array!{KeptMarks}                  // Beside the functions of the module, what the analysis of the values reads
     foundValues:     HashSet!{u64}                      // Position and message of each mistake that it found
     endedViews:      Array!{EndedView}                  // Views of what a call released, until the analysis of the releases ends
     spare:           SpareNames                         // Names declared for nothing, whose report a wrong view takes back
@@ -181,6 +181,7 @@ struct Program
     changeCount:     u32                                // Number of them
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
+    locations:       HashTable!{u64, u64}               // Place in the data of each written part of a source, by the positions of its ends
     owners:          Array!{u32}                        // Record of each function of the module
     steps:           s64                                // Instructions that compile-time evaluations can still run
     depth:           u32                                // Weight of the expressions and declarations under way
@@ -244,6 +245,7 @@ struct Program
     provided:        Array!{Provision}                  // Whether the compiler provides what each name of the runtime tells
     compared:        WrittenPlace                       // Storage of the last place compared with another one
     constrained:     Array!{u32}                        // Functions that have a `where`
+    constrainedIn:   HashSet!{SymbolId}                 // Scopes that hold them
     evaluations:     EvaluationCache                    // Results of the long evaluations, from one build to the next
     optimized:       OptimizedFunctions                 // Functions that the long evaluations already optimized
     texts:           u32                                // Function that finds the texts of an error plus one, or zero
@@ -302,6 +304,7 @@ impl Program
         .firstShared.clear()
         .lastShared.clear()
         .constrained.clear()
+        .constrainedIn.clear()
         .waitingUsings.clear()
         .tokenNames.clear()
         .nameScopes.clear()
@@ -380,6 +383,7 @@ impl Program
         .library.count = 0
         .literals.clear()
         .literalData.clear()
+        .locations.clear()
         .owners.clear()
         .steps  = TotalSteps
         .module = {}
@@ -1130,10 +1134,9 @@ impl Program
     // Copies bytes of the module data with the addresses they hold.
     mtd copyData(target, source, size: u64)
     {
-        for i in size
+        if size
         {
-            let byte = .module.data[source + i]
-            .module.data[target + i] = byte
+            Memory.copy(ref .module.data[target], ref .module.data[source], size)
         }
 
         var place = .nextAddress(source, source + size)

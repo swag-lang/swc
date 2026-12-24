@@ -313,6 +313,10 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         // Some functions are now copied in all their callers.
         discard mergeFunctions(module, comparesPlaces)
         dropUnused(module, ref native, ref exports)
+        if options.level == .Full and not options.hasDebugInfo
+        {
+            shareSlots(module, options.workers)
+        }
     }
 
     let size = module.data.count

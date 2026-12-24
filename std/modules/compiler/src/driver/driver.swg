@@ -412,6 +412,7 @@ private impl ModuleQueue
         {
             var run = ModuleRun{options: deref .options, setup: ref .set.modules[index], writer: deref .writer, program: SourceProgram{options: .options, writer: .writer}}
             run.open(ref .imported, ref .inputs, index, .writer)
+            run.program.isAlone = .set.order.count == 1
             run.prepare()
             .finish(ref run)
         }

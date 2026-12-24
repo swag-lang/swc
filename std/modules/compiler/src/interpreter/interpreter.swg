@@ -419,6 +419,9 @@ impl Interpreter
         return offset % FunctionTokenSize == 0 and index < .decoder.functions.count ? cast(u32, index) : NoValue
     }
 
+    // Returns whether a call reached function `index`, when the data of the module comes from [[loadWith]].
+    internal mtd const hasRun(index: u32)->bool => .decoder.functions[index].count != 0
+
     // Runs function `index` with the bits of its arguments, and returns when it ends.
     //
     // A host function can call it while the program runs. A call that was stopped leaves the module

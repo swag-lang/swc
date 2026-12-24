@@ -52,20 +52,26 @@ func checkVectorValues(seed: u64)->bool
     var module = buildVectorModule(seed)
     let source = module
     optimizeModule(ref module, .Full)
-    if not verifyModule(ref source).isValid() or not verifyModule(ref module).isValid()
+    return checkVectors(ref source, ref module, 1, seed)
+}
+
+// Returns whether function `index` of `module` does what the one of `source` does, interpreted and as machine code.
+func checkVectors(source, module: *const IrModule, index: u32, input: u64)->bool
+{
+    if not verifyModule(source).isValid() or not verifyModule(module).isValid()
     {
         return false
     }
 
     var first:  Interpreter
     var second: Interpreter
-    if not first.load(ref source).isValid() or not second.load(ref module).isValid()
+    if not first.load(source).isValid() or not second.load(module).isValid()
     {
         return false
     }
 
-    let one     = first.call(1, [seed, 7, 0, 0])
-    let two     = second.call(1, [seed, 7, 0, 0])
+    let one = first.call(index, [input, 7, 0, 0])
+    let two = second.call(index, [input, 7, 0, 0])
     if not one.isFinished() or not two.isFinished() or one.value != two.value
     {
         return false
@@ -73,9 +79,9 @@ func checkVectorValues(seed: u64)->bool
 
     for v in VariantCount
     {
-        let compiled = compileVariant(ref module, v)
-        let slow     = compileVariant(ref source, v)
-        if compiled.call(1, seed, 7, 0, 0) != one.value or slow.call(1, seed, 7, 0, 0) != one.value
+        let compiled = compileVariant(module, v)
+        let slow     = compileVariant(source, v)
+        if compiled.call(index, input, 7, 0, 0) != one.value or slow.call(index, input, 7, 0, 0) != one.value
         {
             return false
         }

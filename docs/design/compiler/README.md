@@ -49,7 +49,10 @@ An evaluation at compile time gives the interpreter only what it uses. The data 
 pages when the program first reads them, and a large program has far more of it than one evaluation reads, so the
 rest is only copied after many accesses for its size. A short evaluation runs the code as it was lowered. One that
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
-instruction of several ones. Both forms of the decoded code must give the same result.
+instruction of several ones. The optimizer only takes the functions that the first run called, with those that their
+code names: the data of a program with interfaces leads to most of its functions, and few of them run. The others run
+as they were lowered. An evaluation that passes the last limit in this way gets all of them optimized. Both forms of
+the decoded code must give the same result.
 
 The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
 evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
@@ -81,7 +84,8 @@ key also has the compiler, the system, the processor and the layout of the type 
 `swagscope` keeps 106 results, which take 4 MB. The one of `sky.builtin.swg` comes back in 6 ms instead of 0.6 s.
 
 The function that looks for a type in a dynamic value depends on every type described so far, so an evaluation
-that needs it writes it again when types came since. `viewCandidates` remembers which ones can hold the type, and
+that needs it writes it again when types came since. When its code comes out the same, the functions that call it stay
+as an earlier evaluation optimized them. `viewCandidates` remembers which ones can hold the type, and
 only judges the new ones.
 
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
@@ -166,6 +170,8 @@ it, so discuss the contract before the code.
 - The `#init` functions of the needed modules, then their `#premain` ones, run before any `#run`, and their `#drop`
   ones last. Their `#test`, `#main` and `#run` belong to their own program and are left out.
 - `ImportedSources` parses the sources of a module once for all the programs of a command.
+- A build frees the tokens and the trees of its program once its code is written, before it makes the file. Those of the
+  imports go too, when the command builds one module only.
 - `module.swg` is a program of its own, compiled and run before its module like any other `#run`. The driver
   writes the preset of the configuration in the data of that program, and reads there what the setup left.
   Nothing reads the meaning of a setup from its text, except the commands that only read sources.
@@ -211,7 +217,8 @@ it, so discuss the contract before the code.
   of captures, zero where nothing is captured. It is passed by address, and is null when its first word is.
 - A call out of the module always states how many float registers it uses, as a variadic C function needs.
   Each list of argument types of such a function is a host function of its own.
-- An instruction holds the source offset it comes from.
+- An instruction holds the source offset it comes from. It has 32 bytes: the instructions are the largest part of what
+  a large program holds in memory. A function that is written, or optimized, gives back what its lists do not use.
 
 ### Native
 
@@ -297,11 +304,20 @@ it, so discuss the contract before the code.
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
   with `backend.math.fma`, which `release` and `release-safe` set.
-- Only what a rule can state is merged: never `a * b - c`, a product read twice, a total that a loop adds to unless
-  it is a vector, or a function under `Swag.StrictFloat`.
+- What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
+  whose turns would wait longer, and a function under `Swag.StrictFloat`. Of `a * b - c * d`, the second product is the
+  one merged, but the first one in a loop, which then waits less for what it computes from itself. A golden image can
+  change by one level when these rules do, and by more where a rounding decides the side of an edge.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- `loopjammer.swg` runs four turns of a loop together in the loop inside of it, when that one adds floats one after the
+  other or loads and stores the same places at each turn. Each number still gets the same operations in the same order.
+  It needs to know that no turn reads what another one writes, which it proves from the bounds of the counters: only
+  variables of the module or of the function, and a number of turns known when compiling.
+- `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
+  loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
+  enough turns. The loop as it was stays for the other case.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -336,6 +352,9 @@ it, so discuss the contract before the code.
   is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
   instruction that can stop the program is only shared with one of the same source line. The pass does not run when
   any instruction can fault, or when a debugger shows them all.
+- `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
+  time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
+  variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
 - Only `--debug` writes debug information, in any configuration: the lines and the variables.
   `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
   the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these
@@ -356,6 +375,10 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- The default value of a struct is in the module data, unless it is all zeros. Each struct that holds a large one would
+  hold its zeros again, so from 4096 bytes only the values of the fields are there. The code clears the memory, sets the
+  fields that are not zero, and fills a large array with a loop. The whole value is only written for the code that
+  needs it as data, such as a global variable.
 - An error holds a copy of its texts. A `catch` that catches one frees the messages made in the error
   allocator since it started.
 - A range that starts at the address of an element of a fixed array, as `Swag.makeSlice` or `Swag.memcpy` take it,
@@ -368,7 +391,8 @@ it, so discuss the contract before the code.
   depends on the optimization level. A function that runs at compile time is judged before it runs.
 - `FunctionMarks` is a table beside each function, for what the IR does not hold: the static checks asked
   for from an instruction on, and the operands of an operation that a check of the program tests first. The
-  optimizer never sees it.
+  optimizer never sees it. `KeptMarks` keeps them once the function is written, in one block, as nearly every function
+  lacks most of these lists.
 - A fact holds on every path to an instruction. Paths that disagree leave nothing, and nothing never gives a
   message: a missed mistake is a defect of the analysis, a correct program that is refused is a worse one.
 - A path that a known condition excludes is not followed. The check of `0 * x` divides by zero on such a path.
@@ -651,7 +675,8 @@ The semantic layer:
   To tell them from `cast(u64, text.buffer) >> 4`, an evaluation that takes an address for a number runs a second time with
   its memory elsewhere, and a result that changes is refused. This misses what is the same at both places, such as the test
   of one bit or the highest digits, an address read as bytes through another pointer, and an evaluation too long to run
-  twice or that calls a foreign library.
+  twice or that calls a foreign library. A number that is an address of the first run by chance also gets a second run,
+  whatever its length: a table of checksums has such numbers when the system gives low addresses.
 - The attributes of a struct, an enum or a function are not those of its fields, values or parameters.
 - An `any` that holds a `*T` answers yes to `is maybe *T`, and one that holds a `maybe *T` that is not null answers yes
   to `is *T`.

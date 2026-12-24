@@ -116,7 +116,7 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
             discard b.call(.Call, .Void, 0, [place])
 
         case .Change:
-            b.store(.I64, place, ten)
+            b.store(.I64, copy, ten)
 
         case .Private:
             let local = b.op(.Add, .I64, b.op(.SlotAddress, .I64, other), offset)

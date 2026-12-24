@@ -102,7 +102,7 @@ impl BorrowAnalyzer
     {
         // The hooks and their addresses come before the mark.
         const MaxDistance = 6
-        let takes = ref (unwrap .marks).takes
+        let takes = (unwrap .marks).takes
         for i in .nextTake until takes.count
         {
             let mark = ref takes[i]

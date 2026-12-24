@@ -63,6 +63,45 @@ impl ResultComparer
         }
     }
 
+    // Returns whether the words at `places`, addresses of `first`, are the same in both evaluations.
+    //
+    // `dataSize` is the size of the data of each one.
+    mtd haveSameNumbers(places: [..] const u64, dataSize: u64)->bool
+    {
+        for place in places
+        {
+            let twin = .twinOf(place, dataSize)
+            if twin == 0 or .word(place) != .word(twin)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns the address in `second` of what is at `address` in `first`, or zero.
+    private mtd twinOf(address, dataSize: u64)->u64
+    {
+        let offset = address - #wrap cast(u64, .first.dataAddress())
+        if offset < dataSize
+        {
+            .second.touch(offset, #sizeof(u64))
+            return cast(u64, .second.dataAddress(offset))
+        }
+
+        for block, i in .memory.blocks
+        {
+            let inside = address - #wrap cast(u64, block.buffer)
+            if inside < block.count
+            {
+                return i < .other.blocks.count and .other.blocks[i].count == block.count ? cast(u64, .other.blocks[i].buffer) + inside : 0
+            }
+        }
+
+        return 0
+    }
+
     // Compares `count` values side by side.
     private mtd areSame(element: TypeId, a, b, count: u64)->bool
     {
@@ -89,7 +128,10 @@ impl ResultComparer
         let block  = allocationOf(.memory, a)
         let offset = a - #wrap cast(u64, block.buffer)
         let size   = .program.types.sizeOf(element)
-        if size == 0 or offset >= block.count or count > (block.count - offset) / size or .done.contains(a)
+        if size == 0 or
+           offset >= block.count or
+           count > (block.count - offset) / size or
+           .done.contains(a)
         {
             return true
         }

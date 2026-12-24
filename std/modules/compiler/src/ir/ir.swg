@@ -150,8 +150,8 @@ struct IrInst
     public a:        u32        // First operand
     public b:        u32        // Second operand
     public position: u32        // Byte offset in the source it comes from
-    public imm:      u64        // Constant operand
     public detail:   u32        // What a `Vector` or a `Packed` does, from [[Compiler.vectorDetail]] or [[Compiler.packedDetail]]
+    public imm:      u64        // Constant operand
 }
 
 // Holds a run of instructions entered at its first one and left by its last one.
@@ -227,6 +227,18 @@ impl IrFunction
     mtd beginBlock(block: u32)
     {
         .blocks[block].first = cast(u32, .code.count)
+    }
+
+    // Gives back the storage that its lists do not use, once nothing is to be added for long.
+    //
+    // A list grows to twice its size, and an optimized function is often a small part of what was copied in it.
+    internal mtd fit()
+    {
+        fit(ref .values)
+        fit(ref .slots)
+        fit(ref .blocks)
+        fit(ref .code)
+        fit(ref .arguments)
     }
 
     // Adds an instruction to `block`, the one last begun.

@@ -130,11 +130,13 @@ func writeFunction(program: *Program, index: u32)
         lowerFunction(program, index)
     }
 
-    if not isView and program.texts != index + 1 or program.function(index).version == versionOf(program)
+    if not isView and program.texts != index + 1 or program.function(index).written == versionOf(program)
     {
         return
     }
 
+    let target = program.function(index).target
+    let known  = #copy program.module.functions[target]
     if isView
     {
         lowerView(program, index)
@@ -144,7 +146,59 @@ func writeFunction(program: *Program, index: u32)
         lowerTexts(program, index)
     }
 
-    program.function(index).version = versionOf(program)
+    // Few of the types that are met change it, and the code that calls it can stay as an evaluation optimized it.
+    let info = program.function(index)
+    info.written = versionOf(program)
+    if info.version == 0 or not isSameCode(ref known, ref program.module.functions[target])
+    {
+        info.version = info.written
+    }
+}
+
+// Returns whether two versions of a function without stack variables run the same instructions.
+private func isSameCode(a, b: *const IrFunction)->bool
+{
+    if a.code.count != b.code.count or
+       a.blocks.count != b.blocks.count or
+       a.values.count != b.values.count or
+       a.arguments.count != b.arguments.count or
+       a.slots.count + b.slots.count != 0
+    {
+        return false
+    }
+
+    for ref inst, i in a.code
+    {
+        let other = ref b.code[i]
+        if inst.op != other.op or
+           inst.type != other.type or
+           inst.dst != other.dst or
+           inst.a != other.a or
+           inst.b != other.b or
+           inst.position != other.position or
+           inst.detail != other.detail or
+           inst.imm != other.imm
+        {
+            return false
+        }
+    }
+
+    for ref block, i in a.blocks where block.first != b.blocks[i].first or block.count != b.blocks[i].count
+    {
+        return false
+    }
+
+    for type, i in a.values where type != b.values[i]
+    {
+        return false
+    }
+
+    for value, i in a.arguments where value != b.arguments[i]
+    {
+        return false
+    }
+
+    return true
 }
 
 // Returns a number that changes when a type is described or when a name is declared, and is never zero.
@@ -396,9 +450,15 @@ func lowerFunction(program: *Program, index: u32)
     // What runs at compile time takes its code from there too, and gives the same numbers.
     if program.contractsFloats
     {
-        contractFloats(ref body.builder.target)
+        var places: Array!{u32}
+        contractFloats(ref body.builder.target, ref places)
+        if not places.isEmpty()
+        {
+            body.builder.marks.moveTo(places.toSlice())
+        }
     }
 
+    body.builder.target.fit()
     deref ref program.module.functions[target] = #move body.builder.target
     keepMarks(program, target, ref body.builder.marks)
 
@@ -420,7 +480,7 @@ private func keepMarks(program: *Program, target: u32, marks: *FunctionMarks)
         program.marks.resize(program.module.functions.count)
     }
 
-    deref ref program.marks[target] = #move deref marks
+    deref ref program.marks[target] = KeptMarks.from(marks)
 }
 
 // Writes the code of a function, which can be done again with other variables in memory.

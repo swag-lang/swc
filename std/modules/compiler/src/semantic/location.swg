@@ -124,16 +124,39 @@ func tokenLocation(program: *Program, unit: u32, token: TokenId, function: strin
     return makeLocation(program, unit, {first, first + tokens.lengthOf(token)}, function)
 }
 
+// Returns the source that holds a position, or `unit` when there is none.
+private func unitAt(program: *const Program, position, unit: u32)->u32
+{
+    if holds(ref program.units[0], position)
+    {
+        return 0
+    }
+
+    // The other ones have their positions in order.
+    var low  = 0_u64
+    var high = program.units.count
+    while low + 1 < high
+    {
+        let middle = (low + high) / 2
+        if program.units[middle].base <= position
+        {
+            low = middle
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return low != 0 and holds(ref program.units[low], position) ? cast(u32, low) : unit
+}
+
+private func holds(unit: *const SourceUnit, position: u32)->bool => position >= unit.base and position - unit.base <= unit.source.count()
+
 // Returns the place of an instruction, which is in the source `unit` unless a macro brought it.
 func locationAt(program: *Program, unit, position: u32)->Operand
 {
-    var place = unit
-    for ref item, i in program.units where position >= item.base and position - item.base <= item.source.count()
-    {
-        place = cast(u32, i)
-        break
-    }
-
+    let place = unitAt(program, position, unit)
     let items = ref program.units[place].syntax.tokens.items
     let start = position - program.units[place].base
     var low   = 0_u64
@@ -154,10 +177,20 @@ func locationAt(program: *Program, unit, position: u32)->Operand
     return tokenLocation(program, place, cast(u32, low), "")
 }
 
-// Writes a value of type `Swag.SourceCodeLocation` in the module data.
+// Writes a value of type `Swag.SourceCodeLocation` in the module data. The checks of an instruction, and those of the
+// instances of a function, share one when it names no function.
 private func makeLocation(program: *Program, unit: u32, extent: Extent, function: string)->Operand
 {
-    let type   = locationType(program)
+    let type = locationType(program)
+    let key  = cast(u64, extent.first) << 32 | extent.end
+    if function.count == 0
+    {
+        if let known = program.locations.tryFind(key)
+        {
+            return Operand.data(type, known.value)
+        }
+    }
+
     let file   = program.units[unit].source
     let place  = (cast #unconst (*SourceFile, file)).locationOf(extent.first)
     let path   = file.path.toString()
@@ -176,6 +209,11 @@ private func makeLocation(program: *Program, unit: u32, extent: Extent, function
     for i in bounds.count
     {
         program.writeData(offset + program.types.fields[layout.firstField + cast(u32, texts.count + i)].offset, 4, bounds[i])
+    }
+
+    if function.count == 0
+    {
+        program.locations.add(key, offset)
     }
 
     return Operand.data(type, offset)

@@ -366,14 +366,14 @@ private func typeOfParam(program: *Program, function, wanted: u32)->TypeId
 }
 
 // Returns whether a function always leaves with an error.
-private func alwaysFails(code: *const IrFunction, marks: *const FunctionMarks)->bool
+private func alwaysFails(code: *const IrFunction, marks: *const KeptMarks)->bool
 {
-    if marks.failures.isEmpty()
+    if marks.failures.count == 0
     {
         return false
     }
 
-    for ref inst, i in code.code where inst.op == .Return and not marks.failures.contains(cast(u32, i))
+    for ref inst, i in code.code where inst.op == .Return and not Slice.contains(marks.failures, cast(u32, i))
     {
         return false
     }

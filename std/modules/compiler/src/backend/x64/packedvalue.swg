@@ -37,6 +37,14 @@ impl Body
             return
         }
 
+        var bits: u64
+        if op == .Splat and .constantOf(inst.a, ref bits) and not bits
+        {
+            .release(inst.a)
+            deref inst = Inst{op: .Const, type: inst.type, dst: inst.dst}
+            return
+        }
+
         if op == .Constant
         {
             inst.c     = .foldAddress(inst.a, 0)
@@ -48,6 +56,11 @@ impl Body
         if inst.b == NoValue
         {
             .foldPacked(inst, true, packedFirst(detail))
+            return
+        }
+
+        if op == .Insert and packedLane(detail) == .V128 and .simplifyHalf(inst)
+        {
             return
         }
 
@@ -64,6 +77,80 @@ impl Body
             swap(ref inst.a, ref inst.b)
             .foldPacked(inst, false, packedSecond(detail))
         }
+    }
+
+    // Writes half of a vector in a shorter way, and returns whether there is one.
+    private mtd simplifyHalf(inst: *Inst)->bool
+    {
+        if not selectorOf(cast(u32, inst.imm))
+        {
+            // A move of 16 bytes clears the others.
+            if not .isZeroVector(inst.a)
+            {
+                return false
+            }
+
+            .release(inst.a)
+            inst.a = NoValue
+            .foldPacked(inst, false, .V128)
+            return true
+        }
+
+        // The lanes of a vector with zeros between them, in two halves, are one operation.
+        let start = .onlyDef(inst.a)
+        if not start or
+           start.op != .Packed or
+           not isHalf(start, 0) or
+           start.a != NoValue or
+           start.b == NoValue
+        {
+            return false
+        }
+
+        let low  = .onlyDef(start.b)
+        let high = .onlyDef(inst.b)
+        if not low or
+           not high or
+           not .isWidened(low, .UnpackLow) or
+           not .isWidened(high, .UnpackHigh) or
+           low.a != high.a or
+           low.type != high.type or
+           packedLane(cast(u32, low.imm)) != packedLane(cast(u32, high.imm)) or
+           not .onlyDef(low.a)
+        {
+            return false
+        }
+
+        let source = low.a
+        let detail = packedDetail(.UnpackLow, packedLane(cast(u32, low.imm)), true, WholeVector)
+        .values[source].uses += 1
+        .release(inst.a)
+        .release(inst.b)
+        inst.a   = source
+        inst.b   = NoValue
+        inst.imm = detail
+        .foldPacked(inst, true, .V128)
+        return true
+    }
+
+    // Tells whether `inst` puts zeros between the lanes of one half of a vector.
+    private mtd isWidened(inst: *const Inst, op: IrVector)->bool
+    {
+        let detail = cast(u32, inst.imm)
+        return inst.op == .Packed and
+               vectorOpOf(detail) == op and
+               not isWideVector(detail) and
+               packedLane(detail) != .I64 and
+               not isFloat(packedLane(detail)) and
+               inst.a != NoValue and
+               inst.b != NoValue and
+               .isZeroVector(inst.b)
+    }
+
+    private mtd isZeroVector(value: u32)->bool
+    {
+        let def = value == NoValue ? null : .onlyDef(value)
+        return def and def.op == .Const and not def.imm
     }
 
     private mtd foldPacked(inst: *Inst, isFirst: bool, type: IrType)
@@ -86,6 +173,16 @@ impl Body
             inst.flags |= .MemB
         }
     }
+}
+
+// The selector of the operation that puts zeros between the lanes of all the 16 bytes of a vector, in 32 bytes.
+private const WholeVector = 1_u8
+
+// Tells whether `inst` writes half `half` of a vector of 32 bytes.
+private func isHalf(inst: *const Inst, half: u8)->bool
+{
+    let detail = cast(u32, inst.imm)
+    return vectorOpOf(detail) == .Insert and packedLane(detail) == .V128 and selectorOf(detail) == half
 }
 
 private func isSha(op: IrVector)->bool => op >= .Sha1Schedule1 and op <= .Sha256Rounds or op == .Sha1NextE
@@ -191,7 +288,14 @@ impl Emitter
         }
 
         let target = .floatTarget(inst.dst)
-        if op == .Select
+        if op == .UnpackLow and selectorOf(detail) == WholeVector
+        {
+            // `vpmovzxbw`, `vpmovzxwd` and `vpmovzxdq`.
+            const Opcodes: [3] u8 = [0x30, 0x33, 0x35]
+            let source = inst.flags & .MemA ? memOperand(.addressOf(inst.c)) : .source(inst.a, NoReg)
+            .asm.vex(true, .P66, .Op0F38, Opcodes[sizeLog2(lane)], target, NoReg, source)
+        }
+        else if op == .Select
         {
             let mask   = .vectorIn(inst.c, scratch)
             let first  = .vectorIn(inst.b, scratch + 1)
@@ -370,6 +474,15 @@ impl Emitter
         let scratch = .abi.floatScratch
         let isWide  = isWideVector(cast(u32, inst.imm))
         let target  = .floatTarget(inst.dst)
+        if inst.a == NoValue
+        {
+            // The low half, with zeros after it.
+            let half = inst.flags & .MemB ? memOperand(.addressOf(inst.c)) : .source(inst.b, NoReg)
+            .asm.vex(false, .None, .Op0F, half.reg == NoReg ? 0x10 : 0x28, target, NoReg, half)
+            .storePlace(inst.dst, target)
+            return
+        }
+
         let source  = .vectorIn(inst.a, scratch)
         let count   = 16_u8 >> sizeLog2(lane)
         let index   = selector % count

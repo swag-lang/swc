@@ -69,8 +69,23 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   output for any number of workers. Its scaling was only measured on a loaded machine. In the semantic
   pass, threads share the judgments of the values and of the views. The bodies stay on one thread, and take the
   largest part: with four threads in devmode, 3.1 of 4.2 s for `swagcapture` and 6.4 of 10.0 s for `swagscope`.
-- Next: measure the scaling of the parsing on a quiet machine, then design the
-  semantic tables so that their content does not depend on the order of the jobs.
+- Evidence: `swagscope` in devmode lowers 78570 bodies, and most of them change little of what they share: 10 % add
+  a type, 1 % a description of a type, 10 % a name, 13 % a function, 31 % a symbol, and 54 % some data. Those that add
+  nothing but data are 63 % of the bodies, but take only 21 % of the time. So it is not enough to give the threads the
+  bodies that are alone: the ones that add something must run beside the others too. `swagcapture` gives the same shares.
+- Plan: lower the bodies by waves. A wave takes the functions that wait, in their order. Each thread reads the tables
+  as they were when the wave started, and writes what it adds in tables of its own: names, types, symbols, functions,
+  instances, descriptions, and data with its relocations. Their numbers start after those of the shared tables.
+- Plan: after a wave, one thread adds the results to the shared tables, in the order of the functions, and gives the
+  numbers their last value in the code and in the marks. An instance that two bodies asked for is made once. The
+  order never depends on the threads, so neither do the numbers, the data or the messages.
+- Plan: a body that needs more than the shared tables stops, and one thread lowers it after the wave. This is the case
+  of an evaluation that runs a body of the same wave, of a return type that another body tells, and of a value that
+  changes state for all, such as the steps left for the evaluations.
+- Plan: go there in steps that each keep the same files. First, keep the symbols of the inside of a body out of the
+  shared table. Then make `Body` reach the tables only through functions that can add, and record what a body added.
+  Then lower one wave on one thread with separate tables, and compare its files. Threads come last.
+- Next: measure the scaling of the parsing on a quiet machine, then take the first step of this plan.
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
@@ -105,9 +120,9 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
   millions. The P-256 table alone charges 38 million, after the fusion of instructions. The interpreter
   spends about 3 ns on each, and a third of that finds the next one, so fusing more brings little.
-- Evidence: `swagscope` makes 20500 evaluations, and most take less than 1 ms. Two of its `#run` take 1.8 s together,
-  sky.builtin.swg and localization.swg, 0.75 s of it to write the functions that they call. The second one runs as
-  machine code, for which the 86 MB of data of the program are copied three times.
+- Evidence: `swagscope` makes 20500 evaluations, and most take less than 1 ms. The longest are
+  the `#run` of sky.builtin.swg and of localization.swg. The first one runs as machine code, because it calls `getpid`:
+  it waits for the bodies of the 13100 functions that its data leads to, then for their machine code. It uses few of them.
 - Next: compile an evaluation that passes the first limit with the JIT, where the optimizer already runs. The
   code must keep what the interpreter guarantees: a budget charged by each loop and each call, and accesses
   that stay in the memory of the evaluation. Both can be instructions added to the IR. The interpreter
@@ -208,15 +223,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 
-- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB, of which 31.9 MB of code and 54.7 MB of `.const`.
-  `swagcapture` has 33.4 MB for the same reason, and `swagvault` 9.3 MB.
-- Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
-  Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
-  and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
-  structures, written whole for each structure that holds another one, but no type was identified.
-- Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
-  zero, or share the image of a structure that another one contains.
-- Done when: `.const` of `swagscope` is under 16 MB, and the start of the program is not slower.
+- Evidence: the constants of `swagscope.exe` had 54.7 MB in release, mostly zeros. They were the default values of large
+  structs, written whole again for each struct that holds one. Nested copies are now left out, and long runs of zeros are
+  not stored: `.const` has 12.3 MB, and the file 39.2 MB, when `swc` makes it on Linux.
+- Next: compare the time that `swagscope` takes to start on Windows, before and after.
+- Done when: the start of the program is not slower.
+- Related: std.compiler.020
 
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
@@ -524,12 +536,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
-- Evidence: on Linux with two threads, `swc sema` of `gui` and its imports takes 450 MB at its peak, and the build of a
-  script of one line that imports `core` 50 MB. Nothing sets a limit, and nothing reports a build that needs more than
-  before. The largest builds, such as `swagscope` in release, were not measured for this entry.
-- Next: measure the peak of `core`, `gui` and `swagscope` in release, and what holds the memory: trees, types, IR or code.
-  Then free what a stage no longer needs.
-- Done when: each of these builds has a limit that a command checks, and stays under it.
+- Evidence: on Linux with four threads, the peak of a build is 952 MB for `swagscope` in release and 998 MB in devmode,
+  559 and 603 MB for `swagcapture`. It is at the analysis of the views. In `swagscope`, 5.4 million instructions then
+  take 175 MB, the trees 100, the tokens 58, the texts 46, the symbols 57, the marks 49 and the names of the tokens 29.
+- Evidence: the allocator keeps blocks and pages for later, up to 290 MB in the native writer. Freeing the names of the
+  tokens before the analysis changes nothing, for this reason. Its attributes still read the trees.
+- Next: resolve the attributes before the analysis, then free the trees and the names together. Let a command compare a
+  build with its limit.
+- Done when: the builds of `core`, `gui` and `swagscope` have a limit that a command checks, and stay under it.
 - Related: std.compiler.072
 
 ### std.compiler.074 — Read the buffer of a collection once before a loop

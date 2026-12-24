@@ -827,6 +827,7 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
     if added.hasConstraints
     {
         program.constrained.add(index)
+        program.constrainedIn.add(added.container)
     }
 
     program.functions.add(added)
@@ -1946,6 +1947,11 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
     }
 }
 
+// Size of the structs whose default value waits until something needs it.
+//
+// Each struct around a large one would have another copy of its default value.
+const LateDefaultSize = 4096_u64
+
 // Writes the default value of a struct in the module data, unless it is made of zeros.
 private func buildDefault(body: *Body, index: u32)
 {
@@ -1955,10 +1961,8 @@ private func buildDefault(body: *Body, index: u32)
     var isZero  = not layout.isDynamic
     for i in layout.firstField until last
     {
-        let field         = deref ref program.types.fields[i]
-        let kind          = program.types.kindOf(field.type)
-        let hasOwnDefault = (kind == .Struct or kind == .Record) and holdsDefaults(body, field.type)
-        isZero = isZero and field.init == 0 and not hasOwnDefault and kind != .Array
+        let field = deref ref program.types.fields[i]
+        isZero = isZero and field.init == 0 and not holdsDefaults(body, field.type)
     }
 
     if isZero
@@ -1967,6 +1971,12 @@ private func buildDefault(body: *Body, index: u32)
     }
 
     let record = deref program.types.get(layout.type)
+    if record.size >= LateDefaultSize and not layout.isDynamic and not (record.flags & .Union)
+    {
+        buildParts(body, index)
+        return
+    }
+
     let offset = program.addData(record.size, record.align)
     program.types.structs[index].defaultValue = offset < NoValue ? cast(u32, offset) : NoValue
     for i in layout.firstField until last
@@ -2004,6 +2014,53 @@ private func buildDefault(body: *Body, index: u32)
     }
 }
 
+// Writes the values that the fields of a struct are given in the module data, for [[defaultOf]] to put together.
+private func buildParts(body: *Body, index: u32)
+{
+    let program = body.program
+    let layout  = deref ref program.types.structs[index]
+    var isZero  = true
+    var size    = 0_u64
+    for i in layout.firstField until layout.firstField + layout.fieldCount
+    {
+        let field = deref ref program.types.fields[i]
+        if field.type == Native.Invalid
+        {
+            continue
+        }
+
+        let record = deref program.types.get(field.type)
+        if field.init == 0
+        {
+            if holdsDefaults(body, field.type)
+            {
+                isZero = false
+                size   += defaultCost(program, field.type)
+            }
+
+            continue
+        }
+
+        let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
+        if value.isError()
+        {
+            continue
+        }
+
+        let offset = program.addData(record.size, record.align)
+        body.storeData(offset, value)
+        if not program.isZeroData(offset, record.size)
+        {
+            isZero = false
+            size   += record.size + StoreCost
+            program.types.fields[i].start = cast(u32, offset)
+        }
+    }
+
+    program.types.structs[index].waits    = not isZero
+    program.types.structs[index].partSize = cast(u32, Math.min(size, cast(u64, NoValue)))
+}
+
 // Returns the default value of a type as a constant.
 func defaultOf(body: *Body, type: TypeId, token: TokenId)->Operand
 {
@@ -2021,18 +2078,19 @@ func defaultOf(body: *Body, type: TypeId, token: TokenId)->Operand
 
 // Returns where the module data holds the default value of a struct, or `NoValue` when it is all zeros.
 //
-// Nothing declares an unnamed struct, so its default value is made when one is first needed.
+// Nothing declares an unnamed struct, so its default value is made when one is first needed. That of a large struct
+// waits too.
 func defaultOf(body: *Body, type: TypeId)->u32
 {
     let program = body.program
     let layout  = deref program.types.structOf(type)
-    if layout.defaultValue != NoValue or program.types.kindOf(type) != .Record
+    if layout.defaultValue != NoValue or not layout.waits and program.types.kindOf(type) != .Record
     {
         return layout.defaultValue
     }
 
-    var isZero = true
-    for i in layout.fieldCount
+    var isZero = not layout.waits
+    for i in layout.fieldCount where isZero
     {
         let field = ref program.types.fields[layout.firstField + i]
         isZero = isZero and field.start == NoValue and not holdsDefaults(body, field.type)

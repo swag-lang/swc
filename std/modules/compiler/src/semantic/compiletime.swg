@@ -174,8 +174,9 @@ struct ResultReader
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
     log:     maybe *ResultLog            = null     // Records what is added to the data
-    inUnion: bool     // Another field can show the same bytes as an address
+    inUnion: bool                     // Another field can show the same bytes as an address
     refusal: ReadRefusal
+    doubts:  Array!{u64}     // Places in the evaluation of the numbers that are also addresses of its memory
 }
 
 // Tells why the result of an evaluation cannot be a constant.
@@ -607,7 +608,8 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     let quickSteps = used
     var kept       = KeptEvaluation.of(body, ref image, value.type)
-    if result.status == .OutOfBudget and limit > ShortSteps
+    var isPartial: bool
+    while result.status == .OutOfBudget and (isPartial or limit > ShortSteps and image.module.functions.isEmpty())
     {
         if program.system != #os and (not program.runs.isEmpty() or callsForeign(program, ref image))
         {
@@ -615,16 +617,23 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
             limit = program.steps
         }
 
-        // Another build can have found the result.
-        kept.open(contextOf(body, ref image, ref memory))
-        if kept.find(limit)
+        if not isPartial
         {
-            program.steps -= used + kept.steps
-            return body.loadData(value.type, kept.addResult())
+            // Another build can have found the result.
+            kept.open(contextOf(body, ref image, ref memory))
+            if kept.find(limit)
+            {
+                program.steps -= used + kept.steps
+                return body.loadData(value.type, kept.addResult())
+            }
         }
 
-        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again.
-        optimizeImage(program, ref image, ref options)
+        // What is long to run is worth optimizing. Nothing outside of the image has changed, so it starts again. A
+        // program that never ends gets every function optimized before that is said.
+        var isWanted: Array!{bool}
+        isPartial = not isPartial and findWanted(program, ref image, ref interpreter, ref isWanted)
+        image.module.functions.clear()
+        optimizeImage(program, ref image, isWanted.toSlice(), ref options)
         discard interpreter.loadWith(ref image.module, image.size, fill, options)
         memory.release()
         interpreter.forbidMemory()
@@ -632,7 +641,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         interpreter.budget = limit
         let start = result.position
         result = interpreter.call(0, [])
-        used   += limit - interpreter.budget
+        used   += isPartial and result.status == .OutOfBudget ? 0 : limit - interpreter.budget
         if result.status == .OutOfBudget
         {
             // The optimizer can lose the place of what never ends.
@@ -717,7 +726,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         return rejectResult(body, ref reader, node)
     }
 
-    if used <= ShortSteps and readsDigits(program, ref image) and not callsForeign(program, ref image)
+    if not reader.doubts.isEmpty() or used <= ShortSteps and readsDigits(program, ref image) and not callsForeign(program, ref image)
     {
         // An address is not a number that the program can keep: the result must be the same with the memory elsewhere.
         // What a library gives, such as the time, can change between the two evaluations.
@@ -725,13 +734,15 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
         var other:  CompilerMemory
         defer other.release()
         other.canPrint = memory.canPrint
-        discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: false}, list, known)
+        discard second.loadWith(ref image.module, image.size, fill, {stackSize: options.stackSize, runsLong: used > ShortSteps}, list, known)
         bindHosts(program, ref image, ref second, ref other)
-        second.budget = ShortSteps
+        second.budget = Math.max(used, ShortSteps)
         let again = second.call(0, [])
         second.touch(moved, record.size)
         var comparer = ResultComparer{program: program, first: ref interpreter, second: ref second, memory: ref memory, other: ref other}
-        if not again.isFinished() or not comparer.isSame(value.type, cast(u64, interpreter.dataAddress(moved)), cast(u64, second.dataAddress(moved)))
+        if not again.isFinished() or
+           not comparer.haveSameNumbers(reader.doubts.toSlice(), image.size) or
+           not comparer.isSame(value.type, cast(u64, interpreter.dataAddress(moved)), cast(u64, second.dataAddress(moved)))
         {
             reader.refusal = .Address
             return rejectResult(body, ref reader, node)
@@ -742,7 +753,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     kept.close()
     reader.log = null
     keepWrites(body, ref reader)
-    kept.save(not readsDigits(program, ref image))
+    kept.save(reader.doubts.isEmpty() and not readsDigits(program, ref image))
     return body.loadData(value.type, offset)
 }
 
@@ -858,7 +869,8 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
     let absent = cast(u32, module.functions.count)
     module.functions.add(#copy module.functions[0])
     disable(ref module.functions[absent])
-    module.data = program.module.data
+    module.data.reserve(image.size)
+    module.data.add(program.module.data.toSlice())
     module.data.resize(image.size)
     for ref item in program.module.relocations where program.relocationAt(item.offset) != null
     {
@@ -889,6 +901,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
         noteFunctions(module)
     }
 
+    let marks = module.data.count - #wrap module.functions.count
     native.begin()
     defer native.end()
     let trap = native.run(module)
@@ -904,7 +917,7 @@ private func runNative(body: *Body, value: Operand, node: NodeId, image: *Image,
         var ran: Array!{bool}
         for i in image.sources.count
         {
-            ran.add(isOptimized or deref cast(*const u8, native.dataAddress(module.data.count - module.functions.count + i)) != 0)
+            ran.add(isOptimized or deref cast(*const u8, native.dataAddress(marks + i)) != 0)
         }
 
         kept.setFunctions(ran.toSlice())
@@ -1072,9 +1085,39 @@ private func isValidImage(program: *Program, image: *const Image, functions: [..
     return verifyModule(ref image.module).isValid()
 }
 
-// Writes the functions of an image in its module, then optimizes them, except those that another evaluation
-// optimized. It fills the options that depend on the functions.
-private func optimizeImage(program: *Program, image: *Image, options: *InterpreterOptions)
+// Finds the functions that the start of an evaluation called, and those that their code names. Returns whether
+// there are others: the data of a program with interfaces leads to most of its functions, and few of them run.
+private func findWanted(program: *Program, image: *const Image, interpreter: *const Interpreter, isWanted: *Array!{bool})->bool
+{
+    var waiting: Array!{u32}
+    isWanted.resize(image.sources.count)
+    for i in cast(u32, image.sources.count) where interpreter.hasRun(i)
+    {
+        isWanted[i] = true
+        waiting.add(i)
+    }
+
+    var count = 0_u64
+    while not waiting.isEmpty()
+    {
+        count += 1
+        for ref inst in image.functionAt(program, waiting.popBack()).code where inst.op == .Call or inst.op == .FuncAddress
+        {
+            let place = image.places.find(inst.a).value
+            if not isWanted[place]
+            {
+                isWanted[place] = true
+                waiting.add(place)
+            }
+        }
+    }
+
+    return count != image.sources.count
+}
+
+// Writes the functions of an image in its module, then optimizes those of `isWanted`, or all without it, except the ones
+// that another evaluation optimized. It fills the options that depend on the functions.
+private func optimizeImage(program: *Program, image: *Image, isWanted: [..] const bool, options: *InterpreterOptions)
 {
     // What was done to a function that cannot run yet is not the code of the program.
     let isShared = image.stopped.isEmpty() and image.unset == NoValue
@@ -1102,6 +1145,11 @@ private func optimizeImage(program: *Program, image: *Image, options: *Interpret
     {
         optimizeModule(ref image.module, .Full)
         return
+    }
+
+    for i in isDone.count
+    {
+        isDone[i] = isDone[i] or isWanted.count != 0 and not isWanted[i]
     }
 
     optimizeModule(ref image.module, .Full, isDone: isDone.toSlice())
@@ -1990,7 +2038,9 @@ impl ResultReader
             {
                 var bits = 0_u64
                 Swag.memcpy(ref bits, cast(*const u8, source), types.sizeOf(type))
-                if types.sizeOf(type) == 8 and TypeTable.isInteger(types.storageKind(type)) and not .isNumber(bits)
+                if types.sizeOf(type) == 8 and
+                   TypeTable.isInteger(types.storageKind(type)) and
+                   not .isNumber(bits, source)
                 {
                     return false
                 }
@@ -2105,10 +2155,11 @@ impl ResultReader
             }
         }
 
-        // Returns whether an integer is not an address of the evaluation, which means nothing in the program.
+        // Returns whether the integer at `source` is not an address of the evaluation, which means nothing in the program.
         //
+        // A number can also be one by chance: the interpreter only notes it, for a second evaluation to tell.
         // A `#run` keeps the variables that it changed, whatever they hold.
-        mtd isNumber(bits: u64)->bool
+        mtd isNumber(bits, source: u64)->bool
         {
             if .inUnion or not .program.runs.isEmpty()
             {
@@ -2117,12 +2168,20 @@ impl ResultReader
 
             if .owns(bits) or .functionAt(bits) != NoValue
             {
+                if not .native
+                {
+                    .doubts.add(source)
+                    return true
+                }
+
                 .refusal = .Address
                 return false
             }
 
             let absent = bits - #wrap AbsentFunction
-            if .image.isPart and absent % AbsentTokenSize == 0 and absent / AbsentTokenSize < .program.module.functions.count
+            if .image.isPart and
+               absent % AbsentTokenSize == 0 and
+               absent / AbsentTokenSize < .program.module.functions.count
             {
                 .refusal = .Absent
                 return false

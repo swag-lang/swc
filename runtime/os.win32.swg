@@ -92,6 +92,7 @@ namespace __Win32RT
         func GetCurrentProcess()->HANDLE
         func GetCurrentThreadId()->DWORD
         func SetUnhandledExceptionFilter(lpTopLevelExceptionFilter: maybe *void)->maybe *void
+        func SetThreadStackGuarantee(stackSizeInBytes: *u32)->BOOL
         #[Swag.NoReturn]
         func ExitProcess(uExitCode: u32)
         func TerminateProcess(hProcess: HANDLE, uExitCode: u32)->BOOL
@@ -187,7 +188,15 @@ func __hostCurrentThreadId()->u64 => __Win32RT.GetCurrentThreadId()
 // EXECUTION RESOURCES
 
 // Starts one host thread running `entry` with `param`, or returns null when the host refuses.
-func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: maybe *void)->maybe *void => __Win32RT.CreateThread(null, 0, entry, param, 0, null)
+//
+// It has as much stack as the first thread of a Swag program: without a size, it would have what the executable of
+// the process asks for, which is not a Swag one when a library starts the thread.
+func __hostThreadCreate(entry: __Win32RT.THREAD_START_ROUTINE, param: maybe *void)->maybe *void
+{
+    const StackSize = 0x80_0000_u64
+    const Reserve   = 0x1_0000_u32     // STACK_SIZE_PARAM_IS_A_RESERVATION: the size says what to reserve, not what to commit
+    return __Win32RT.CreateThread(null, StackSize, entry, param, Reserve, null)
+}
 
 func __hostSetThreadName(handle: maybe *void, name: string)->bool
 {
@@ -782,6 +791,23 @@ func __hostTestRestoreHardwareFilter(previous: maybe *void)
 {
     discard __Win32RT.SetUnhandledExceptionFilter(previous)
 }
+
+// Keeps the end of the stack of the calling thread for the function of the program that says why it ends, which only
+// speaks for a thread that keeps it. `runtimesource.swg` of the compiler has the same value: a change here is a
+// change there.
+//
+// A thread that the runtime or a library of the language starts calls it first.
+func __hostEnterFaultStack()
+{
+    if not Swag.jit()
+    {
+        var size = 0x1_0000_u32
+        discard __Win32RT.SetThreadStackGuarantee(ref size)
+    }
+}
+
+// Ends what '__hostEnterFaultStack' started, which Windows does with the thread.
+func __hostLeaveFaultStack() {}
 
 func __captureStack(skip: u32, wh: [..] maybe *void)->u32
 {

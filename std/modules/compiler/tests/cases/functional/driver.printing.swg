@@ -41,3 +41,34 @@ using Core
         work.require("a.swgs", "f\n1\nexit 0\n")
     }
 }
+
+// What `#run` prints is written once, whatever runs the program: a file, the compiler, or both.
+#test
+{
+    const Source = """
+        func f()->s32 { Swag.print("f\\n"); return 1 }
+        const A = #run f()
+        var g_Value = 1
+        #run { g_Value = #run f() + 2; Swag.print("ran ", g_Value, "\\n") }
+        #run { Swag.print("second\\n") }
+        #main { Swag.print(A, g_Value, "\\n") }
+        #test { Swag.assert(g_Value == 3) }
+        """
+
+    var work: DriverWorkspace
+    work.add("a.swg", Source)
+    for command in ["build -f a.swg -od out", "build -f a.swg -od out -bc release",
+                    "run -f a.swg", "run -f a.swg -bc release",
+                    "run -f a.swg -od out -e native", "run -f a.swg -od out -e native -bc release",
+                    "run -f a.swg -od out -e jit -e native", "run -f a.swg -od out -e native -e native",
+                    "test -f a.swg -od out -e native", "test -f a.swg -od out -e jit",
+                    "test -f a.swg -od out", "test -f a.swg -od out -bc release"]
+    {
+        let output = work.run(command)
+        Swag.require(output.endsWith("exit 0\n"), output.toString())
+        for text in ["ran 3\n", "second\n"]
+        {
+            Swag.require(Tokenize.split(output, text).count == 2, Format.toString("%:\n%", command, output))
+        }
+    }
+}

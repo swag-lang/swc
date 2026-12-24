@@ -8,15 +8,17 @@ using Core
 // Each function is named `Attack.work`, then its number, and takes the seed of its own choices.
 struct StrictWriter
 {
-    dice:   IrDice
-    text:   String     // The functions
-    places: Array!{StrictPlace}
-    indent: u32
-    names:  u32        // Numbers given to the variables of this function
-    budget: u32        // Statements left
-    group:  String     // The group of tasks that can be used here, or nothing
-    isTask: bool       // Writes the body of a task, which starts no other one
-    held:   String     // The structure whose own lock is held here, or nothing
+    dice:    IrDice
+    text:    String     // The functions
+    places:  Array!{StrictPlace}
+    indent:  u32
+    names:   u32        // Numbers given to the variables of this function
+    budget:  u32        // Statements left
+    group:   String     // The group of tasks that can be used here, or nothing
+    isTask:  bool       // Writes the body of a task, which starts no other one
+    isPlain: bool       // This function has no lock and no task, so a fault about them hides no other one
+    isWide:  bool       // Also writes what the checkers are known to miss: closures as values, and what they give or keep (design.safety.004)
+    held:    String     // The structure whose own lock is held here, or nothing
 }
 
 enum StrictKind: u8
@@ -118,6 +120,12 @@ impl IText for Item
     }
 }
 
+struct Button
+{
+    #[Swag.View]
+    onClick: func||()
+}
+
 struct Registry
 {
     owners: Array!{Own!{Item}}
@@ -171,6 +179,13 @@ func textOf(name: *const String)->string
     where result from name
     where never locks => name.toString()
 
+func firstOfAll(texts: string...)->string
+    where result from texts
+    where never locks => texts[0]
+
+func textIn(value: any)->string
+    where never locks => assume cast(string, value)
+
 func same(text: string)->string
     where result from text
     where never locks => text
@@ -215,12 +230,14 @@ impl StrictWriter
     mtd write(number: u32)
     {
         .places.clear()
-        .group  = ""
-        .held   = ""
-        .names  = 0
-        .indent = 0
-        .budget = 6 + .dice.below(14)
+        .group   = ""
+        .held    = ""
+        .names   = 0
+        .indent  = 0
+        .budget  = 6 + .dice.below(14)
+        .isPlain = .dice.chance(50)
         .line(Format.toString("func work%(seed: u32) fail", number))
+        .line("    where ends any Item")
         .open()
         .line("g_Dice.store(seed)")
         .line("var locks: Locks")
@@ -330,10 +347,12 @@ impl StrictWriter
             if not text.isEmpty() and .dice.chance(25)
             {
                 let other = .find(.Text)
-                switch .dice.below(3)
+                switch .dice.below(5)
                 {
                 case 0:  return text
                 case 1:  return Format.toString("same(%)", text)
+                case 2:  return Format.toString("firstOfAll(%, %)", text, other)
+                case 3:  return Format.toString("textIn(%)", text)
                 default: return Format.toString("choose(%, %)", text, other)
                 }
             }
@@ -682,13 +701,20 @@ impl StrictWriter
                 .look()
             }
         }
-        else if choice < 91
+        else if choice < 91 and not .isPlain
         {
             .lock()
         }
-        else if choice < 93
+        else if choice < 93 or .isPlain
         {
-            .closure()
+            if .dice.chance(60) or not .isWide
+            {
+                .closure()
+            }
+            else
+            {
+                .capture()
+            }
         }
         else
         {
@@ -755,7 +781,60 @@ impl StrictWriter
             .statement()
         }
 
-        .line(Format.toString("%()", name))
+        switch .isWide ? .dice.below(4) : 3
+        {
+        case 0:
+            let copy = .newName()
+            .line(Format.toString("let % = %", copy, name))
+            .line(Format.toString("%()", copy))
+
+        case 1:
+            let button = .newName()
+            .line(Format.toString("let % = Button{%}", button, name))
+            .line(Format.toString("%.onClick()", button))
+
+        default:
+            .line(Format.toString("%()", name))
+        }
+    }
+
+    // Takes a view in a closure, which gives it or leaves it in a variable.
+    private mtd capture()
+    {
+        let owner = .find(.Name)
+        let text  = .find(.Text)
+        if owner.isEmpty()
+        {
+            return
+        }
+
+        var base = String.from(owner)
+        for ref place in .places where place.text == owner
+        {
+            base = place.base
+        }
+
+        // The object that a handle found is a pointer.
+        let kind = .kindOf(base)
+        if kind == .Found or kind == .Shared
+        {
+            return
+        }
+
+        let name = .newName()
+        if not text.isEmpty() and .kindOf(text) == .Text and .dice.chance(50)
+        {
+            .line(Format.toString("let % = func|ref %, ref %|() { % = %.toString(); }", name, text, base, text, owner))
+            .line(Format.toString("%()", name))
+            .read(text, .Text)
+            return
+        }
+
+        let given = .newName()
+        .line(Format.toString("let % = func|ref %|()->string { return %.toString(); }", name, base, owner))
+        .line(Format.toString("var % = %()", given, name))
+        .add(given, .Text)
+        .read(given, .Text)
     }
 
     // Declares a group, starts a task or waits for them.

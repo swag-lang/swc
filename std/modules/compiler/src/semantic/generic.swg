@@ -141,6 +141,12 @@ func instanceOf(program: *const Program, place: SymbolId)->u32
     while parent != 0
     {
         let symbol = ref program.symbols[parent]
+        if symbol.kind == .Namespace
+        {
+            // Nothing but other namespaces holds it, and a source can nest a great many.
+            break
+        }
+
         if symbol.index != 0 and (symbol.kind == .Block or symbol.kind == .Struct)
         {
             return symbol.index

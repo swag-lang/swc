@@ -83,7 +83,7 @@ private func writeConfig(program: *Program)
     }
     else
     {
-        config.backend.optimLevel = program.isDevmode ? .O1 : .O2
+        config.backend.optimLevel = program.configuration == "devmode" ? .O1 : .O2
     }
 
     if not program.isSetup

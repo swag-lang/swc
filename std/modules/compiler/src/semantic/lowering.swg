@@ -99,10 +99,11 @@ enum EntryKind: u8
 // Refers to a function that runs without being called by name.
 struct LoweredEntry
 {
-    public kind:     EntryKind     // When it runs
-    public function: u32           // Index in [[Compiler.IrModule.functions]]
-    public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
-    public module:   u32           // For what ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public kind:     EntryKind            // When it runs
+    public function: u32                  // Index in [[Compiler.IrModule.functions]]
+    public position: u32                  // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
+    public module:   u32    = NoValue     // For what starts or ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public tag:      string = ""          // Tag of a test, in the text of its source, or nothing
 }
 
 // Refers to the function that ends the variables of a module.
@@ -154,12 +155,14 @@ struct LoweredProgram
     public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
 
     // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
-    public functions: Array!{LinkedFunction}
-    public variables: Array!{LinkedVariable}
-    public ends:      Array!{LinkedEnd}
+    public functions:  Array!{LinkedFunction}
+    public variables:  Array!{LinkedVariable}
+    public ends:       Array!{LinkedEnd}
+    public moduleKeys: Array!{u64}     // Number that stands for each module of [[Compiler.LoweringOptions.modules]] in every program, or zero
 
-    public printed:  String             // What the code that ran at compile time printed
-    public included: Array!{String}     // Paths of the files that `#include` read
+    public printed:     String             // What the code that ran at compile time printed
+    public printedRuns: String             // The part of it that the `#run` functions of the program printed
+    public included:    Array!{String}     // Paths of the files that `#include` read
 
     // What ran at compile time asked the system for what can change between two builds, such as a file or the environment.
     // Neither the memory, the threads nor the clock count.
@@ -510,6 +513,9 @@ private func hasStart(entries: [..] const LoweredEntry)->bool
 // result is returned. The addresses of the host functions are left empty in the module, for the
 // caller to set by name.
 //
+// It needs a thread with 8 MiB of stack, as the first thread of a program has. With less, a source that nests a lot can
+// use it all.
+//
 // The machine parameters of a function follow those of the source, except that:
 // - a string or a slice is an address, then a count;
 // - a struct or an array is the address of a value the function does not change;
@@ -744,11 +750,12 @@ internal impl Lowering
         }
 
         Semantic.settleEnds(ref .program, ref result, .isSplit())
-        result.included   = #move .program.included
-        result.asksSystem = .program.asksSystem
-        result.linked     = #move .program.linked
-        result.printed    = #move .program.printed
-        result.module     = #move .program.module
+        result.included    = #move .program.included
+        result.asksSystem  = .program.asksSystem
+        result.linked      = #move .program.linked
+        result.printed     = #move .program.printed
+        result.printedRuns = #move .program.printedRuns
+        result.module      = #move .program.module
         return result
     }
 
@@ -892,7 +899,7 @@ internal impl Lowering
                 break
 
             case .Test:
-                result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node)})
+                result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node), tag: Semantic.tagOfTest(program, info.attributes.uses)})
 
             case .Main:
                 result.entries.add(LoweredEntry{.Main, info.target})
@@ -908,7 +915,7 @@ internal impl Lowering
             case .Init:
                 let first = program.functions[starts[started]]
                 started += 1
-                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target})
+                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target, module: program.units[first.unit].module})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
                  .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
@@ -927,7 +934,7 @@ internal impl Lowering
         for i in Semantic.startOrder(program, .PreMain)
         {
             let info = ref program.functions[i]
-            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target})
+            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target, module: program.units[info.unit].module})
         }
 
         // What starts first ends last.

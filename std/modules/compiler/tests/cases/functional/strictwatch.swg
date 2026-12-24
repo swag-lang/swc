@@ -205,8 +205,8 @@ private const Programs: [..] const {wanted: string, source: string} = [
 
 // Whether the checkers must find a fault in every program that has it. Who makes a checker do it says it here.
 private const Judged: [..] const {fault: StrictFault, isJudged: bool} = [
-    {.EndedView, false},
-    {.Released,  false},
+    {.EndedView, true},
+    {.Released,  true},
     {.Race,      true},
     {.Deadlock,  true},
     {.LockOrder, true}]
@@ -222,9 +222,9 @@ private struct Campaign
 }
 
 // Writes some functions, asks the checkers about them, and runs them all.
-private func attack(campaign: *Campaign, seed, count: u32)
+private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
 {
-    var writer = StrictWriter{dice: IrDice{seed}}
+    var writer = StrictWriter{dice: IrDice{seed}, isWide: isWide}
     var ends: Array!{u32}
     writer.text.append(StrictHeader)
     let start = writer.text.length
@@ -292,17 +292,17 @@ private func attack(campaign: *Campaign, seed, count: u32)
 }
 
 // Looks for a program that the checkers accept and that breaks a rule. `SWAG_TEST_SEEDS=20` in the environment tries 20 times
-// more of them, and prints the first program of each fault, even of those that no checker finds yet.
+// more of them, with the forms that the checkers are known to miss, and prints the first program of each fault.
 #test
 {
     var campaign: Campaign
-    let count = seedCount(4)
+    let count  = seedCount(4)
+    let isLong = count > 4
     for seed in cast(u32, count)
     {
-        attack(ref campaign, seed, 40)
+        attack(ref campaign, seed, 40, isLong)
     }
 
-    let isLong = count > 4
     for item, i in Judged
     {
         let isHole = campaign.accepted[i + 1] != 0 and (isLong or item.isJudged)

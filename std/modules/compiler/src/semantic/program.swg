@@ -16,6 +16,7 @@ struct SourceUnit
     place:    SymbolId = RootSymbol     // Scope that holds its declarations
     usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
     messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
+    isStrict: bool                      // Has `Swag.StrictSafety`
     isLoaded: bool                      // The setup of the module loads it, so it can import too
 }
 

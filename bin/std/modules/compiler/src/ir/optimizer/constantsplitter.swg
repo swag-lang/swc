@@ -43,6 +43,19 @@ private struct SplitConstant
 
 private const WordSize = 8_u64
 
+// Returns about how many bytes of machine code one part takes in each copy.
+private func codeSize(kind: PartKind, size: u64)->u64
+{
+    const MaxInline = 192_u64     // A longer range is moved by a loop or by one instruction
+
+    switch kind
+    {
+    case .Word:  return 16
+    case .Clear: return size > MaxInline ? 45 : 8 + size / 2
+    case .Copy:  return size > MaxInline ? 45 : 8 + size
+    }
+}
+
 private struct ConstantSplitter
 {
     constants:  Array!{SplitConstant}     // For each value of the data
@@ -196,18 +209,38 @@ private impl ConstantSplitter
         }
     }
 
-    // Chooses the parts of a constant, or none when it has no run of zeros worth the code that clears it.
+    // Chooses the parts of a constant that give the smallest program, or none when the whole constant does.
     mtd split(module: *const IrModule, variable: IrVariable, constant: *SplitConstant)
     {
-        const MinGap    = 128_u64      // Shorter runs of zeros stay in the data
-        const MaxGap    = 1024_u64     // Longer ones never do
-        const CopySize  = 48_u64       // Code of one more part, about
-        const MaxIsland = 64_u64       // Longest part that is written over cleared bytes
-        const MaxWords  = 4_u32        // More words are copied from the data
+        const Gaps: [..] const u64 = [128, 256, 512, 1024, 4096]
+
+        var best = variable.size + constant.copies * codeSize(.Copy, variable.size)
+        for gap in Gaps
+        {
+            var parts = .partsOf(module, variable, gap)
+            var size  = 0_u64
+            for part in parts
+            {
+                size += constant.copies * codeSize(part.kind, part.size) + (part.kind == .Copy ? part.size : 0)
+            }
+
+            if size < best
+            {
+                best = size
+                constant.parts = #move parts
+            }
+        }
+    }
+
+    // Cuts a constant at its runs of at least `gap` zeros.
+    mtd const partsOf(module: *const IrModule, variable: IrVariable, gap: u64)->Array!{ConstantPart}
+    {
+        const MaxIsland = 64_u64     // Longest part that is written over cleared bytes
+        const MaxWords  = 4_u32      // More words are copied from the data
 
         let bytes = module.data.toSlice()[variable.offset until variable.offset + variable.size - 1]
         let size  = bytes.count
-        let gap   = Math.clamp(constant.copies * CopySize, MinGap, MaxGap)
+        var parts: #returntype
 
         // Bytes from one long run of zeros to the next.
         var clear = Swag.U64.Max     // Where the last `Clear` starts, when what follows can go on with it
@@ -219,11 +252,11 @@ private impl ConstantSplitter
             {
                 if clear == Swag.U64.Max
                 {
-                    clear = constant.parts.count
-                    constant.parts.add({.Clear, at, 0})
+                    clear = parts.count
+                    parts.add({.Clear, at, 0})
                 }
 
-                let part = ref constant.parts[clear]
+                let part = ref parts[clear]
                 part.size = end - part.offset
                 at        = end
                 continue
@@ -250,17 +283,17 @@ private impl ConstantSplitter
             if at - first > MaxIsland or (clear == Swag.U64.Max and at == size)
             {
                 clear = Swag.U64.Max
-                constant.parts.add({.Copy, first, at - first})
+                parts.add({.Copy, first, at - first})
                 continue
             }
 
             if clear == Swag.U64.Max
             {
-                clear = constant.parts.count
-                constant.parts.add({.Clear, first, 0})
+                clear = parts.count
+                parts.add({.Clear, first, 0})
             }
 
-            constant.parts[clear].size = at - constant.parts[clear].offset
+            parts[clear].size = at - parts[clear].offset
             var words = 0_u32
             var place = first
             while place < at
@@ -271,7 +304,7 @@ private impl ConstantSplitter
 
             if words > MaxWords
             {
-                constant.parts.add({.Copy, first, at - first})
+                parts.add({.Copy, first, at - first})
                 continue
             }
 
@@ -280,17 +313,14 @@ private impl ConstantSplitter
             {
                 if not .isZeroWord(variable.offset, bytes, place)
                 {
-                    constant.parts.add({.Word, place, WordSize})
+                    parts.add({.Word, place, WordSize})
                 }
 
                 place += WordSize
             }
         }
 
-        if constant.parts.count == 1 and constant.parts[0].kind == .Copy
-        {
-            constant.parts.clear()
-        }
+        return parts
     }
 
     mtd const skipWord(size, at: u64)->u64 => Math.min(at + WordSize, size)

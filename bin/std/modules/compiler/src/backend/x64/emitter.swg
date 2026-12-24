@@ -141,6 +141,7 @@ struct Emitter
     {
         body:      Body
         allocator: Allocator
+        epilogue:  u32     // Place of the first return of the function, or `NoLabel`
         labels:    Array!{u32}
         jumps:     Array!{BlockJump}
         cold:      Array!{ColdJump}
@@ -648,6 +649,7 @@ private impl Emitter
         .labels.clear()
         .labels.resize(.body.blocks.count)
         .labels.fill(NoLabel)
+        .epilogue = NoLabel
         .layFrame()
         .atBody = false
         if .isNative
@@ -999,8 +1001,20 @@ private impl Emitter
         .receiveParameters()
     }
 
+    // Leaves the function. A second return goes back to what the first one wrote when a jump is shorter: the
+    // instructions and their unwind rows are there once.
     mtd emitEpilogue()
     {
+        const MinSharedSteps = 3_u32     // Registers and frame to give back
+
+        let steps = Math.countOnes(.saved) + (.moved ? 1_u32 : 0)
+        if .epilogue != NoLabel and steps >= MinSharedSteps
+        {
+            .asm.jumpBack(.epilogue)
+            return
+        }
+
+        .epilogue = .asm.size()
         .moveSavedVectors(false)
         var offset = 8 + cast(s32, Math.countOnes(.saved & 0xFFFF)) * 8
         let inside = offset + (.moved ? .frame : 0)
@@ -3475,18 +3489,7 @@ private impl Emitter
         let label = .labels[block]
         if label != NoLabel
         {
-            let distance = cast(s64, label) - cast(s64, .asm.size() + 2)
-            if fits8(distance)
-            {
-                .asm.byte(0xEB)
-                .asm.byte(cast #wrap(u8, distance))
-            }
-            else
-            {
-                .asm.byte(0xE9)
-                .asm.dword(label - #wrap (.asm.size() + 4))
-            }
-
+            .asm.jumpBack(label)
             return
         }
 

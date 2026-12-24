@@ -18,7 +18,8 @@ impl TrappedWord
 impl BorrowAnalyzer
 {
     // Keeps what the memory of the caller shows when a check can fail here. What is written later to take an address
-    // back does not run then, and what handles the failure can still read it.
+    // back does not run then, and what handles the failure can still read it. What looks at the memory of others, and
+    // keeps an address that it finds there, can read it too.
     //
     // An address that the caller gave goes in the summary. One of the variables of the function is a mistake here.
     mtd meetTrap()

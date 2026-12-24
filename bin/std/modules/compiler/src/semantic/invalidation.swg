@@ -10,7 +10,8 @@ private struct ChangedPlace
     region: u32     // In the table of the function
     first:  u64     // Bytes of the region that change, up to `last`
     last:   u64
-    whole:  PlaceSet     // All that the block that ends can be, or `NoPlace` when each place ends
+    whole:  PlaceSet          // All that the block that ends can be, or `NoPlace` when each place ends
+    owner:  u32 = NoValue     // Region that leads to a block that a call made, or `NoValue`
 }
 
 // Holds a variable that can show some of this storage when the instruction runs.
@@ -25,10 +26,11 @@ private struct KeptView
 // Holds a view that is read after the storage it shows was changed.
 struct ChangedView
 {
-    at:     u32     // Index of the instruction that changed it
-    region: u32     // Region of this storage
-    mark:   u32     // Place of the variable in the marks of the function
-    readAt: u32     // Index of an instruction that reads the variable
+    at:      u32      // Index of the instruction that changed it
+    region:  u32      // Region of this storage
+    mark:    u32      // Place of the variable in the marks of the function
+    readAt:  u32      // Index of an instruction that reads the variable
+    isNamed: bool     // The call that changed it received the address of this storage
 }
 
 // Holds a change of a value that a loop visits, after which the loop goes on.
@@ -84,7 +86,7 @@ impl ViewChanges
     // Tells that the current instruction of `analyzer` ends the blocks that a set of addresses shows.
     //
     // Only a method that changes its receiver is a mistake here, for the views of what this one owns. The rest matters
-    // to the callers of the function. `isHeld` tells that the end of the receiver would end these blocks too,
+    // to the callers of the function. `isHeld` tells that the receiver owns these blocks, or that its end would end them,
     // and `isNamed` that the caller gave the address of the one that ends.
     mtd end(analyzer: *BorrowAnalyzer, set, receiver: PlaceSet, isHeld = false, isNamed = false)
     {
@@ -92,11 +94,42 @@ impl ViewChanges
         for i in table.placesOf(set).count
         {
             let place = table.placesOf(set)[i]
-            if table.isOne(place.region)
+            if isHeld and
+               place.stride == 0 and
+               place.offset == 0 and
+               leadsElsewhere(table, receiver, place.region) and
+               .isMadeOnce(analyzer, place.region) and
+               isOnlyIn(analyzer, set, place.region)
+            {
+                // A call gave the receiver this block, and returned its address.
+                let owner = table.placesOf(receiver)[0].region
+                .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace, owner}, true)
+            }
+            else if table.isOne(place.region)
             {
                 .add(analyzer, {analyzer.at, place.region, 0, Swag.U64.Max, isNamed ? set : NoPlace}, leadsTo(table, receiver, place.region, isHeld))
             }
         }
+    }
+
+    // Returns whether a region is what a call returned that runs once at most, and so is one block.
+    private mtd isMadeOnce(analyzer: *BorrowAnalyzer, region: u32)->bool
+    {
+        let item = ref analyzer.table.regions[region]
+        if item.kind != .Result
+        {
+            return false
+        }
+
+        let function = unwrap analyzer.function
+        let first    = .blockOf(function, item.index)
+        .start(function, first)
+        while not .pending.isEmpty() and not .visited[first]
+        {
+            .addNext(function, .pending.popBack())
+        }
+
+        return not .visited[first]
     }
 
     // Tells what a mark of the source says about the current instruction.
@@ -319,7 +352,8 @@ impl ViewChanges
             }
 
             // A variable that shows itself is no view of another one.
-            if analyzer.table.regions[change.region].root == slot
+            let leading = change.owner != NoValue ? change.owner : change.region
+            if analyzer.table.regions[leading].root == slot
             {
                 continue
             }
@@ -408,7 +442,9 @@ impl ViewChanges
             }
 
             // A call that also gives the variable its new value leaves nothing of the former one to read.
-            if isKnown or .writesView(analyzer, change.at, view) or not .isTakenBefore(analyzer, change, view)
+            if isKnown or
+               .writesView(analyzer, change.at, view) or
+               not .isTakenBefore(analyzer, change, view)
             {
                 continue
             }
@@ -416,7 +452,7 @@ impl ViewChanges
             let read = .findRead(analyzer, change.at, view)
             if read != NoValue
             {
-                .views.add({change.at, change.region, view.mark, read})
+                .views.add({change.at, change.owner != NoValue ? change.owner : change.region, view.mark, read, change.whole != NoPlace})
             }
         }
     }
@@ -853,6 +889,64 @@ private func isWithin(table: *const BorrowTable, set, other: PlaceSet)->bool
         }
 
         if not isFound
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+// Returns whether a set has addresses, all in other regions than `region`: what a call returned is one with its fields.
+private func leadsElsewhere(table: *const BorrowTable, set: PlaceSet, region: u32)->bool
+{
+    for place in table.placesOf(set) where place.region == region
+    {
+        return false
+    }
+
+    return table.placesOf(set).count != 0
+}
+
+// Returns whether the field whose addresses are `set` holds the one of `wanted` on every path.
+//
+// An owned field also gives the block that it led to before.
+private func isOnlyIn(analyzer: *BorrowAnalyzer, set: PlaceSet, wanted: u32)->bool
+{
+    let table = ref analyzer.table
+    for place in table.placesOf(set) where place.region != wanted
+    {
+        let field = ref table.regions[place.region]
+        if field.kind != .Content or field.stride != 0
+        {
+            return false
+        }
+
+        var isTold = false
+        for i in analyzer.now.find(field.parent, 0) until analyzer.now.entries.count
+        {
+            let entry = ref analyzer.now.entries[i]
+            if entry.region != field.parent
+            {
+                break
+            }
+
+            if entry.touches({field.parent, 0, field.offset}, 8)
+            {
+                let shown = table.placesOf(entry.set)
+                isTold = not entry.isWeak and
+                         not entry.isRange and
+                         entry.stride == 0 and
+                         shown.count == 1 and
+                         shown[0].region == wanted
+                if not isTold
+                {
+                    return false
+                }
+            }
+        }
+
+        if not isTold
         {
             return false
         }

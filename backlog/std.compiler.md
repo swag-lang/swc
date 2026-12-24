@@ -313,14 +313,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
 
-### std.compiler.039 — Index the one-element array that ends a Windows structure
-
-- Evidence: `bin/std/modules/core/src/filesystem/watcher.win32.swg:200` stops with `index is outside the collection` in
-  a program of `swc`, in release. It takes `ref info.FileName[0]`, where `FileName` is a `[1] WCHAR`. The test
-  `explorer.swg:242` of `swagscope` ends there, and hides the tests that follow it.
-- Next: reduce it to `ref p.items[0]` on a `*const` structure, then look at the bound that the guard compares.
-- Done when: `python tools/tool.py apps test swagscope -bc release --test-file explorer.swg` passes.
-
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
 - Evidence: `bin/std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error

@@ -1301,6 +1301,12 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 
         var result = placeOfField(body, subject, ref field)
         result.flags |= field.isUsing ? .Lending : .Zero
+        let held = body.typeOf(field.type)
+        if i + 1 == layout.fieldCount and held.kind == .Array and held.count == 1
+        {
+            result.flags |= .Trailing
+        }
+
         if field.isReadOnly and not isOwner
         {
             result.flags &= ~OperandFlags.Mutable
@@ -2193,7 +2199,7 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             result.bits  = 0
         }
 
-        body.lastElement = {result.first, NoValue, offset.bits, record.kind == .Array ? record.count : 0, size}
+        body.lastElement = {result.first, NoValue, offset.bits, roomOf(record, value), size}
         return result
     }
 
@@ -2206,9 +2212,13 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
 
     let distance = size == 1 ? number : builder.compute(.Mul, .I64, number, builder.constant(.I64, size))
     let result   = Operand.place(element, builder.compute(.Add, .I64, base.first, distance), base.bits, flags)
-    body.lastElement = {result.first, number, 0, record.kind == .Array ? record.count : 0, size}
+    body.lastElement = {result.first, number, 0, roomOf(record, value), size}
     return result
 }
+
+// Returns the number of elements that bounds the addresses of the elements of `value`, or zero when none does.
+private func roomOf(record: TypeRecord, value: Operand)->u64
+    => record.kind == .Array and not (value.flags & .Trailing) ? record.count : 0
 
 // Returns an index as a 64-bit number, reporting a constant below zero.
 func indexValue(body: *Body, value: Operand, node: NodeId)->Operand

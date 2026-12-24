@@ -152,6 +152,9 @@ private func readText(bytes: [..] const u8)->String
 
 impl Header
 {
+    // Returns the language at `index` of the list that streams refer to, or nothing past its end.
+    mtd const languageOf(index: u32)->String => index < .languages.count ? .languages[index] : String{}
+
     // Returns the stream of that number, which several objects describe.
     private mtd streamOf(number: u32)->*Stream fail
     {

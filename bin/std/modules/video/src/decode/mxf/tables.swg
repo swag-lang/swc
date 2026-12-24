@@ -1,5 +1,5 @@
 //! Format: Index tables, partition packs and random index pack of the Material Exchange Format (MXF), SMPTE ST 377-1 clauses 7, 11 and 12.
-//! Supported: Edit units of a constant size, edit units listed one by one, key pictures, and essence spread over many partitions.
+//! Supported: Edit units of a constant size, edit units listed one by one, tables that count longer units than the track, key pictures, and essence spread over many partitions.
 //! Not supported: Slices and position tables, which place the elements inside an edit unit.
 //! Role: This file finds where an edit unit is stored without reading what comes before. The caller has to check what it finds.
 //
@@ -33,7 +33,8 @@ private struct IndexSegment
 #[Swag.NoCopy]
 struct IndexTables
 {
-    isRead:   bool     // The file was searched for them.
+    isRead:   bool                     // The file was searched for them.
+    rate:     FrameRate                // Units of the tables a second, when they state it.
     parts:    Array!{EssencePart}      // In stream order.
     segments: Array!{IndexSegment}     // In the order of the units.
 }
@@ -214,6 +215,7 @@ impl IndexTables
     private mtd readSegment(source: *ByteSource, packet: *const Packet, bodySid: u32) fail
     {
         var segment: IndexSegment
+        var rate:    FrameRate
         var sid      = 0_u32
         var listed   = 0_u64
         var position = packet.body
@@ -232,6 +234,9 @@ impl IndexTables
             let value = (try source.peek(Math.min(size, 8)))[until Math.min(size, 8)]
             switch tag
             {
+            case 0x3F0B:
+                rate = readRate(value)
+
             case 0x3F05:
                 segment.unitBytes = readInteger(value)
 
@@ -273,6 +278,8 @@ impl IndexTables
                 return
             }
         }
+
+        .rate = rate
 
         // Later partitions repeat what the ones before state.
         for ref known in .segments where known.start == segment.start
@@ -331,6 +338,18 @@ impl IndexTables
         }
 
         return {false, 0, 0}
+    }
+
+    // Returns the edit units of a track of `rate` that one unit of the tables counts. Writers of long pieces state a
+    // rounded rate, ST 381-2 clause 7.3.
+    mtd const unitsPerEntry(rate: FrameRate)->u64
+    {
+        if not .rate.isValid() or not rate.isValid()
+        {
+            return 1
+        }
+
+        return cast(u64, Math.max(Math.round(rate.framesPerSecond() / .rate.framesPerSecond()), 1))
     }
 
     // Lists where every edit unit starts in the essence container, up to `limit` of them.

@@ -524,6 +524,17 @@ eight.
 
 The files are covered by this repository's licence.
 
+### AV1 image sequences in AVIF
+
+| Local file | Content and encoder | Bytes | SHA-256 |
+| --- | --- | --- | --- |
+| `avif-libaom-sequence.avifs` | Five 66×42 pictures of moving ramps, YUV 4:2:0 with an alpha track, shown for 100, 40, 250, 100 and 30 ms. Pillow 13.0.0 with libavif 1.4.2, `quality=80, max_threads=1` | 2,542 | `d4a53523811affadc7ed144667c24c1e333e26eead6d72a9f40766cf3b34a205` |
+| `avif-libaom-sequence-pq.avif` | Four 56×24 pictures of the color bars of FFmpeg, ten-bit YUV 4:4:4 with the PQ transfer and the BT.2020 primaries, played twice. FFmpeg 6.1.1, `-c:v libaom-av1 -cpu-used 4 -threads 1 -crf 10 -loop 2` | 1,675 | `71af5164aa8289a08ce8c8e8758af6bfa6a861fe95a3691d8b05edfc0665bac0` |
+| `avif-libaom-sequence-studio-alpha.avif` | Three 64×32 test pictures with a horizontal alpha ramp of limited range, from 16 to 235. FFmpeg 6.1.1, `-pix_fmt:0 yuv420p -pix_fmt:1 gray -color_range tv -c:v libaom-av1 -cpu-used 4 -threads 1 -crf 10` | 2,443 | `15b9baf4f474b0d9a6d7928da47aa238020b3fbad9b7e03f76ac5c9c71ffe16b` |
+| `avif-libaom-sequence.png` | The five pictures libavif 1.4.2 returns for the first file, one below the other | 10,718 | `f0031486bac6ef47b5b241183fee9fb016edf481a20167162a409e9015bbaf31` |
+
+The files are covered by this repository's licence.
+
 ## Written by ffmpeg, then edited
 
 `edited-two-pcm-record-group.avi` uses two frames of synthetic grey video and two synthetic tones.
@@ -3730,6 +3741,8 @@ three planes as `ffmpeg -flags bitexact -idct simple` decodes them.
 | `ffmpeg-mpeg2-mp2.ts` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 16,356 | `e8a2d33937b053d8f19383c560f3345831795840f067f8480404f87f177e78cf` |
 | `ffmpeg-mpeg2-mp2.vob` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 12,288 | `f72c4ac5d16bad224bcb2110f3c879d79f6a959d1012dd924ffb0f66ecfaaaa3` |
 | `ffmpeg-mpeg2-mp2.mpg` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 10,240 | `743f9a3b591c142357d2cd151dbf2f784b5788bf1579edd170ee6539e4873cba` |
+| `ffmpeg-sine-mp2.ts` | Sound alone: `-f lavfi -i sine=440:r=48000:d=2 -ac 2 -frames:a 40 -c:a mp2 -b:a 384k` | 51,888 | `a6ce4a82bf462de0e1c2d50745e5995a771d14f4dd798d92950ab5294845edbe` |
+| `ffmpeg-sine-mp2.mpg` | The same sound | 47,104 | `cc7680a4b8e1eb335452f298b96994385f5bed0d1e1859c81ba899cf61721d37` |
 | `ffmpeg-mpeg2-mp2.mp4` | The packets of `ffmpeg-mpeg2-mp2.mkv`, `-c copy` | 11,263 | `303263ec51dfe9a56b3d859a005adbd4b7b8d87c258fcd24903a95499f46dcb0` |
 | `ffmpeg-mjpeg-mp2.avi` | Its sound with `testsrc2=s=64x48:r=25 -t 0.48 -c:v mjpeg -q:v 20` | 23,010 | `033c81106297a39f9255681c146c8e040a02603826e42f3280df9bf456122a77` |
 | `ffmpeg-mpeg2-mp2.pcm` | FFmpeg's decode of that sound, PCM16 | 46,080 | `1b63353e1df4d1b773bf8d4b51099ed0a3ac5f0f230f7addf386186670118985` |
@@ -3923,6 +3936,11 @@ line. The libzvbi decoder of FFmpeg reads the same text.
 | File | Bytes | SHA-256 |
 |---|---:|---|
 | `generated-ts-teletext.ts` | 36,284 | `95b590052e5eca8d143a6b358a291022ef63d4fae640a5d18b2df2fd24cd6f6c` |
+| `generated-ts-teletext-right.ts` | 36,284 | `4e98c1ee66575369170f6c7be0b663514e281327cd455d0ec62552853faf2670` |
+
+The second file has pages of Hebrew and Arabic in place of some of those pages, with their characters from
+the left of the screen. python-bidi made the Hebrew rows from the text of the test, and the decoder of FFmpeg shows the same
+rows. The Arabic ones use the codes of table 44 of ETSI EN 300 706.
 
 License: same as this repository.
 
@@ -4247,6 +4265,12 @@ from it and from the stream. The two `generated-mxf-wmv9` files hold the picture
 `generated-wmv9-groups.mkv` in the picture descriptor and the essence elements of SMPTE ST 2037, one by frame and
 one as a clip with an index table. FFmpeg 6.1.1 reads no such descriptor, so the digests are those of the Matroska file.
 
+`generated-mxf-groups.mxf` and `generated-mxf-labels.mxf` are files of FFmpeg with the channel labels of SMPTE ST 377-4
+added to their sound descriptors, and the tags of these in the primer packs. The first one has three MPEG-2 pictures and
+eight tracks of one channel, tones of 250 to 2000 Hz, labeled L, C, R, Ls, Rs and LFE of one group in English, then R
+and L of another one in French. The second one has two pictures and one track of six channels, tones
+of 500, 750, 250, 1000, 1250 and 1500 Hz, labeled L, C, R, Ls, Rs and LFE in German. FFmpeg reads the same positions and languages from the first one.
+
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
 | `ffmpeg-mxf-mpeg2.mxf` | 77,369 | `7b155dc9ae32641b89b0a34d1a54772f8975fa117e554dbf6b99d1e56ba63397` |
@@ -4256,7 +4280,9 @@ one as a clip with an index table. FFmpeg 6.1.1 reads no such descriptor, so the
 | `ffmpeg-mxf-mono-pair.mxf` | 46,137 | `bb817e0afad0cc9a5bd06c4cefe2a03d4a38a38ea101bad74030803ecbe31b33` |
 | `ffmpeg-mxf-mono-three.mxf` | 25,145 | `d0701935c46cf0463222e74a74043d4cccb362f2317cc6e6dd6ebb7d69ed11c6` |
 | `generated-mxf-d10.mxf` | 58,013 | `ad1b3feec93d00c8c2aaf6ae62695fa502b84830467e80a39580317e3351aefd` |
+| `generated-mxf-groups.mxf` | 118,946 | `887c8f3cccaca3c892e00e2275085bac89b1eab679e05d5837d07a81663dfec7` |
 | `generated-mxf-h264-fields.mxf` | 15,779 | `47f681849ad9af28152d107085193d5144d3d761515df6c6a30773bb9ba3b1b9` |
+| `generated-mxf-labels.mxf` | 59,978 | `7b1fb3c6ddd53088086a09d8d5d8da47f2cb662782ee9055a9d3a6f2f16920bb` |
 | `generated-mxf-mpeg4.mxf` | 29,699 | `018ec2c23764e0dd14e8702e3fd606faa388eb6a30730dd1e77a5c0752a7e471` |
 | `generated-mxf-sound.mxf` | 50,516 | `1e582292e7ac036488a3733aec55c1a7561080ccb101d9d212ce3291c4e55304` |
 | `generated-mxf-vc1.mxf` | 15,443 | `a440efbd8d7acac238da67920aa1fcc4e4e6dcd924188fe965273c2d7180258d` |

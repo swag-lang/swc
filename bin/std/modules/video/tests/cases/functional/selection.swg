@@ -50,6 +50,18 @@ func requireFormat(name, stated, extension: string)
     }
 }
 
+// The zero bytes that MPEG video allows before its first start code hide nothing.
+#test
+{
+    let stream = expect File.readAllBytes(videoFixturePath("ffmpeg-mpeg1.m1v").toString())
+    var bytes: Array!{u8}
+    bytes.resize(8)
+    bytes.fill(0)
+    bytes.add(stream.toSlice())
+    var reader = expect Reader.openMemory("clip.bs", bytes.toSlice())
+    Swag.require((expect reader.decodeFrame(0)).isValid())
+}
+
 // Bytes that identify no container leave the choice to the extension.
 #test
 {

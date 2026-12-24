@@ -14,8 +14,13 @@ private const Eac3AudioId  = fourCc('e'_u32, 'c'_u32, '-'_u32, '3'_u32)
 private const Ac3ConfigId  = fourCc('d'_u32, 'a'_u32, 'c'_u32, '3'_u32)
 private const OpusAudioId  = fourCc('O'_u32, 'p'_u32, 'u'_u32, 's'_u32)
 private const OpusConfigId = fourCc('d'_u32, 'O'_u32, 'p'_u32, 's'_u32)
+private const XiphAudioId  = fourCc('v'_u32, 'o'_u32, 'r'_u32, 'b'_u32)
+private const MsVorbisId   = fourCc('m'_u32, 's'_u32, 'V'_u32, 'o'_u32)
 private const FlacAudioId  = fourCc('f'_u32, 'L'_u32, 'a'_u32, 'C'_u32)
 private const FlacConfigId = fourCc('d'_u32, 'f'_u32, 'L'_u32, 'a'_u32)
+
+// Some writers put the private data of a codec here, whatever the codec.
+private const GlobalConfigId = fourCc('g'_u32, 'l'_u32, 'b'_u32, 'l'_u32)
 
 // QuickTime keeps the configuration of a sound in this box, below its sample entry.
 private const WaveId = fourCc('w'_u32, 'a'_u32, 'v'_u32, 'e'_u32)
@@ -134,6 +139,7 @@ impl Track
         case AlacAudioId: return .Alac
         case OpusAudioId: return .Opus
         case FlacAudioId: return .Flac
+        case XiphAudioId, MsVorbisId: return .Vorbis
         }
 
         if Slice.contains(DtsCodecIds, .codec)
@@ -239,6 +245,9 @@ impl Track
         case .Flac:
             try .parseFlacDescription(source, childStart, entry.end)
 
+        case .Vorbis:
+            try .parseVorbisDescription(source, childStart, entry.end)
+
         case .Unknown:
             let config = try findSoundBox(source, childStart, entry.end, ElementaryStreamId)
             if config.kind
@@ -342,6 +351,24 @@ impl Track
         .channelCount = info.channels
         .sampleBits   = info.bitsPerSample
         .soundConfig  = #move config
+    }
+
+    // Reads the entry of a Vorbis track of QuickTime. Its three headers fill a box of their own, or the `wave` box.
+    private mtd parseVorbisDescription(source: *ByteSource, start, end: u64) fail
+    {
+        // Two sizes come before the headers. The first byte of a `wave` box that holds boxes is a zero.
+        const HeaderSizes = 2_u8
+        var config = try readSoundConfig(source, start, end, WaveId)
+        if config.isEmpty() or config[0] != HeaderSizes
+        {
+            config = try readSoundConfig(source, start, end, GlobalConfigId)
+        }
+
+        if not config.isEmpty() and config[0] == HeaderSizes
+        {
+            .encoding    = .Vorbis
+            .soundConfig = #move config
+        }
     }
 
     // Reads an MPEG-4 systems descriptor, which names the codec and can hold its configuration.

@@ -358,7 +358,23 @@ private func report(program: *Program, states: *Array!{StrictWorker})
         let second  = ref all[right]
         let byUnit  = first.unit <=> second.unit
         let byStart = byUnit != 0 ? byUnit : first.start <=> second.start
-        return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
+        if byStart != 0 or first.id != second.id
+        {
+            return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
+        }
+
+        // One of them is shown, which must be the same one each time.
+        for i in first.args.count
+        {
+            let byName = Utf8.compare(first.args[i].name, second.args[i].name)
+            let order  = byName != 0 ? byName : Utf8.compare(first.args[i].value.toString(), second.args[i].value.toString())
+            if order != 0
+            {
+                return order
+            }
+        }
+
+        return 0
     })
 
     var trusted: TrustedCode

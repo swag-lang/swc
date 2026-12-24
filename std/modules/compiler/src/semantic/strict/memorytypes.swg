@@ -267,11 +267,11 @@ impl MemoryTypes
     mtd ownsInside(type, item: TypeId)->bool
         where ends .waiting => .find(ref .content, type, item, true, false, false)
 
-    // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
     // Returns whether a function that has a value of `type` can find one of type `item`, by a handle too.
     mtd reaches(type, item: TypeId)->bool
         where ends .waiting => .find(ref .met, type, item, true, true, true)
 
+    // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
     mtd leadsTo(type, item: TypeId)->bool
         where ends .waiting => .find(ref .reached, type, item, true, true, false)
 

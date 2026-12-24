@@ -8,29 +8,41 @@ using Core
 // [[Compiler.GuardProver]] knows what a value is, and nothing of memory. In a copy of the code that nobody runs, each value that
 // an earlier instruction already has becomes a copy of this one. What memory holds is forgotten at each write that can
 // reach it, and at each call that does not promise to write nothing.
+//
+// The walk goes from each block to those that it dominates, so that what it knows always ran before. A variable has another
+// number after each of its definitions and where two of them meet, and so has the memory that one group of writes changes:
+// two moments with the same number see the same value. Only a write to another part of the same group asks for a longer look.
 struct MemoryReader
 {
     private
     {
         code:     maybe *IrFunction
-        graph:    maybe *const FlowGraph
+        graph:    maybe *FlowGraph
         writes:   maybe *const Array!{CallWrite}     // What each call can write
         states:   [..] const AllocatorMark = []      // Where the allocators are
-        inState:  Array!{bool}                // Values that come from what an allocator holds
-        firsts:   Array!{u32}                 // For each value, the first instruction that gives it plus one, or zero
-        nexts:    Array!{u32}                 // For each instruction, the next one that gives the same value plus one, or zero
-        same:     Array!{IrValue}             // For each value given once, the one that it is a copy of
-        shared:   Array!{bool}                // Slots whose address is known elsewhere than in the reads and the writes
-        blockOf:  Array!{u32}                 // Block of each instruction
-        killers:  Array!{u32}                 // Instructions that write memory, in the order of the code
-        firstOf:  Array!{u32}                 // First of them in each block, with one block more
+        inState:  Array!{bool}                       // Values that come from what an allocator holds
+        firsts:   Array!{u32}                        // For each value, the first instruction that gives it plus one, or zero
+        nexts:    Array!{u32}                        // For each instruction, the next one that gives the same value plus one, or zero
+        same:     Array!{IrValue}                    // For each value given once, the one that it is a copy of
+        shared:   Array!{bool}                       // Slots whose address is known elsewhere than in the reads and the writes
+        slotOf:   Array!{u32}                        // For each value, the slot plus one that its address starts from, or zero
+        blockOf:  Array!{u32}                        // Block of each instruction
+        killers:  Array!{u32}                        // Instructions that write memory, in the order of the code
+        firstOf:  Array!{u32}                        // First of them in each block, with one block more
+        placer:   MergePlacer                        // The groups of memory come after the values, one for each slot, then the two others
+        walk:     TreeWalk
+        current:  Array!{u32}       // Number of each value and of each group at this moment
+        numbers:  u32               // How many of them were given
+        saved:    Array!{Merge}     // Numbers to restore when the walk leaves a block
+        firstNew: Array!{u32}       // For each block, the count of entries when the walk entered it
         entries:  Array!{Entry}
-        heads:    HashTable!{u64, u32}        // Last entry of each key plus one
-        between:  Array!{u32}                 // Blocks between two instructions
-        isMarked: Array!{bool}                // The same, by block
-        from:     u32                         // Block that `between` starts from
-        goal:     u32                         // Block that it goes to, or `NoValue` when it is not known
-        steps:    u32                         // What can still be looked at
+        heads:    HashTable!{u64, u32}     // Last entry of each key plus one
+        bases:    HashTable!{u64, u32}     // Last read of each address plus one, whatever its offset
+        between:  Array!{u32}              // Blocks between two instructions
+        isMarked: Array!{bool}             // The same, by block
+        from:     u32 = NoValue            // Block that `between` starts from
+        goal:     u32                      // Block that it goes to, or `NoValue` when it is not known
+        steps:    u32                      // What can still be looked at
     }
 }
 
@@ -45,11 +57,17 @@ struct CallWrite
 // Remembers a value that an instruction gives, or that memory has after it.
 private struct Entry
 {
-    inst:   IrInst      // The computation, on the values that `same` tells
-    place:  Place       // What a read is about
+    inst:   IrInst     // The computation, on the values that `same` tells
+    place:  Place      // What a read is about
     at:     u32
     holder: IrValue     // Value that has the result, which never changes
-    next:   u32         // Entry before it with the same key plus one, or zero
+    key:    u64
+    next:   u32     // Entry before it with the same key plus one, or zero
+    base:   u32     // Read before it from the same address plus one, or zero
+    first:  u32     // Number of the first operand, or of the address
+    second: u32     // Number of the second operand
+    group:  u32     // Number of the memory that holds the place
+    calls:  u32     // Number of the calls, for what each of them can change
 }
 
 private enum PlaceKind: u8
@@ -67,42 +85,41 @@ private struct Place
     isExact: bool     // `offset` is known
     offset:  s64
     size:    u64
-    isState: bool    // It belongs to an allocator, and each call can change it
+    group:   u32      // Memory that holds it
+    isState: bool     // It belongs to an allocator, and each call can change it
 }
 
 private const AnySize  = 0x4000_0000_u64
-private const MaxSteps = 4_000_000_u32
 private const MaxLinks = 32
 
 impl MemoryReader
 {
     // Writes copies in `code` for what is known already. `writes` has one entry for each instruction.
-    mtd run(code: *IrFunction, graph: *const FlowGraph, writes: *const Array!{CallWrite}, states: [..] const AllocatorMark)
+    mtd run(code: *IrFunction, graph: *FlowGraph, writes: *const Array!{CallWrite}, states: [..] const AllocatorMark)
     {
+        // What a long look costs stays proportional to the size of the function.
+        const StepsOfAll = 10_000_u32
+        const StepsOfOne = 200_u32
         .states = states
         .inState.clear()
         .inState.resize(code.values.count)
         .code   = code
         .graph  = graph
         .writes = writes
-        .steps  = MaxSteps
+        .steps  = StepsOfAll + StepsOfOne * cast(u32, code.code.count)
+        .from   = NoValue
         .goal   = NoValue
         .readValues()
         .findShared()
         .findKillers()
+        .placeNumbers()
         .entries.clear()
         .heads.clear()
+        .bases.clear()
         .between.clear()
         .isMarked.clear()
         .isMarked.resize(code.blocks.count)
-        for block in graph.order
-        {
-            let range = code.blocks[block]
-            for at in range.first until range.first + range.count
-            {
-                .visit(at)
-            }
-        }
+        .visitBlocks()
 
         .code   = null
         .graph  = null
@@ -120,6 +137,8 @@ private impl MemoryReader
         .nexts.clear()
         .same.clear()
         .blockOf.clear()
+        .slotOf.clear()
+        .slotOf.resize(code.values.count)
         .firsts.resize(code.values.count)
         .nexts.resize(code.code.count)
         .blockOf.resize(code.code.count)
@@ -144,6 +163,165 @@ private impl MemoryReader
         }
     }
 
+    // Finds where the numbers of two paths can differ.
+    mtd placeNumbers()
+    {
+        let code   = unwrap .code
+        let graph  = unwrap .graph
+        let values = code.values.count
+        let blocks = code.blocks.count
+        .placer.start(blocks, values + code.slots.count + 2)
+
+        // `current` holds the last block that changes each number for now.
+        reset(ref .current, values + code.slots.count + 2, NoValue)
+        for block in graph.order
+        {
+            let range = code.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                let inst = ref code.code[at]
+                visitReads(code, inst)
+                {
+                    .needNumber(deref operand, block)
+                }
+
+                if inst.op == .Load or inst.op == .MemCopy
+                {
+                    .needNumber(.groupOf(inst.op == .Load ? inst.a : inst.b), block)
+                    .needNumber(.callGroup(), block)
+                }
+
+                .visitChanges(at, inst)
+                {
+                    if .current[changed] != block
+                    {
+                        .current[changed] = block
+                        .placer.addDefinition(changed, block)
+                    }
+                }
+            }
+        }
+
+        graph.findFrontiers()
+        .placer.place(graph, onlyLive: true)
+        reset(ref .current, .current.count, NoValue)
+        .numbers = 0
+        .saved.clear()
+        .firstNew.clear()
+        .firstNew.resize(blocks)
+    }
+
+    mtd needNumber(number, block: u32)
+    {
+        if .current[number] != block and (number >= .code!.values.count or not .isFixed(number))
+        {
+            .placer.addRead(number, block)
+        }
+    }
+
+    // Returns the group of what all the functions can reach.
+    mtd const outerGroup()->u32 => cast(u32, .code!.values.count + .code.slots.count)
+
+    // Returns the group that each call changes.
+    mtd const callGroup()->u32 => .outerGroup() + 1
+
+    // Returns the group of the memory at an address: a variable that only its function knows has its own.
+    mtd const groupOf(address: IrValue)->u32
+    {
+        let slot = .slotOf[address]
+        return slot != 0 and not .shared[slot - 1] ? cast(u32, .code!.values.count) + slot - 1 : .outerGroup()
+    }
+
+    // Visits as `changed` the variable and the groups that an instruction gives another number.
+    #[Swag.Macro]
+    mtd const visitChanges(at: u32, inst: *const IrInst, stmt: #code(changed: u32))
+    {
+        if writesValue(inst) and not .isFixed(inst.dst)
+        {
+            #inject(stmt, changed = inst.dst)
+        }
+
+        switch inst.op
+        {
+        case .Store, .MemCopy, .MemZero, .Vector:
+            #inject(stmt, changed = .groupOf(inst.a))
+
+        case .Call, .CallHost, .CallIndirect:
+            #inject(stmt, changed = .callGroup())
+            let call = ref .writes![at]
+            if call.isAll
+            {
+                #inject(stmt, changed = .outerGroup())
+            }
+
+            for i in inst.imm where hasBit(call.given, i)
+            {
+                #inject(stmt, changed = .groupOf(.code!.arguments[inst.b + i]))
+            }
+
+        case .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+            #inject(stmt, changed = .outerGroup())
+
+        default:
+            break
+        }
+    }
+
+    mtd visitBlocks()
+    {
+        let code  = unwrap .code
+        let graph = unwrap .graph
+        .walk.start()
+        while .walk.next(graph)
+        {
+            let block = .walk.block
+            if .walk.leaves
+            {
+                while .saved.count > .walk.mark
+                {
+                    let it = .saved.popBack()
+                    .current[it.value] = it.next
+                }
+
+                while .entries.count > .firstNew[block]
+                {
+                    let entry = .entries.popBack()
+                    .heads.add(entry.key, entry.next)
+                    if entry.inst.op == .Load
+                    {
+                        .bases.add(baseOf(entry.place), entry.base)
+                    }
+                }
+
+                continue
+            }
+
+            .walk.mark       = cast(u32, .saved.count)
+            .firstNew[block] = cast(u32, .entries.count)
+            var merge = .placer.head[block]
+            while merge != NoValue
+            {
+                .change(.placer.merges[merge].value)
+                merge = .placer.merges[merge].next
+            }
+
+            let range = code.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                .visit(at)
+            }
+        }
+    }
+
+    // Gives another number to a variable or to a group.
+    mtd change(number: u32)
+    {
+        .saved.add(Merge{number, .current[number]})
+        .numbers         += 1
+        .current[number] = .numbers
+    }
+
     // Returns whether a value has one definition, which gives it before each of its reads.
     mtd const isFixed(value: IrValue)->bool
     {
@@ -161,7 +339,7 @@ private impl MemoryReader
     mtd const placeOf(address: IrValue, offset, size: u64)->Place
     {
         const MaxDepth = 16
-        var result = Place{index: address, isExact: true, offset: cast #bit (s64, offset), size: size}
+        var result = Place{index: address, isExact: true, offset: cast #bit (s64, offset), size: size, group: .groupOf(address)}
         for _ in MaxDepth
         {
             result.index = .same[result.index]
@@ -237,8 +415,8 @@ private impl MemoryReader
             switch inst.op
             {
             case .SlotAddress, .GlobalAddress: return true
-            case .Copy, .Add, .Sub:            at = inst.a
-            default:                           return false
+            case .Copy, .Add, .Sub: at = inst.a
+            default: return false
             }
         }
 
@@ -251,7 +429,26 @@ private impl MemoryReader
         let code = unwrap .code
         .shared.clear()
         .shared.resize(code.slots.count)
+
+        // What a value is computed from comes before it in the order of the blocks.
         for block in (unwrap .graph).order
+        {
+            let range = code.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                let inst = ref code.code[at]
+                if inst.op == .SlotAddress and .isFixed(inst.dst)
+                {
+                    .slotOf[inst.dst] = inst.a + 1
+                }
+                else if (inst.op == .Copy or inst.op == .Add or inst.op == .Sub) and .isFixed(inst.dst)
+                {
+                    .slotOf[inst.dst] = .slotOf[inst.a]
+                }
+            }
+        }
+
+        for block in .graph.order
         {
             let range = code.blocks[block]
             for at in range.first until range.first + range.count
@@ -297,28 +494,9 @@ private impl MemoryReader
 
     mtd share(value: IrValue)
     {
-        // The address of the variable can be below the depth that `placeOf` follows.
-        var at = value
-        while at != NoValue
+        if value != NoValue and .slotOf[value] != 0
         {
-            let inst = .definitionOf(at)
-            if not inst
-            {
-                return
-            }
-
-            switch inst.op
-            {
-            case .SlotAddress:
-                .shared[inst.a] = true
-                return
-
-            case .Copy, .Add, .Sub:
-                at = inst.a
-
-            default:
-                return
-            }
+            .shared[.slotOf[value] - 1] = true
         }
     }
 
@@ -334,12 +512,12 @@ private impl MemoryReader
             {
                 switch code.code[at].op
                 {
-                case .Store, .MemCopy, .MemZero, .Vector, .Call, .CallHost, .CallIndirect,
-                     .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
+                case .Store, .MemCopy, .MemZero, .Vector, .Call, .CallHost,
+                     .CallIndirect, .AtomicLoad, .AtomicStore, .AtomicAdd, .AtomicAnd,
+                     .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
                     .killers.add(at)
 
-                default:
-                    break
+                default: break
                 }
             }
         }
@@ -349,12 +527,14 @@ private impl MemoryReader
 
     mtd visit(at: u32)
     {
-        let code = unwrap .code
-        let inst = ref code.code[at]
+        let code  = unwrap .code
+        let inst  = ref code.code[at]
+        let given = writesValue(inst) and not .isFixed(inst.dst) ? inst.dst : NoValue
         switch inst.op
         {
         case .Store:
             inst.a = .valueAt(inst.a, at)
+            .change(.groupOf(inst.a))
             if .isFixed(inst.b) and code.values[inst.b] == inst.type
             {
                 let read = IrInst{op: .Load, type: inst.type, a: 0, b: 0}
@@ -367,6 +547,7 @@ private impl MemoryReader
 
         case .MemZero:
             inst.a = .valueAt(inst.a, at)
+            .change(.groupOf(inst.a))
 
         case .Load:
             let read  = IrInst{op: .Load, type: inst.type, a: 0, b: 0}
@@ -381,7 +562,12 @@ private impl MemoryReader
         default:
             if not writesValue(inst) or traitsOf(inst.op) & (IrTraits.Effect | .ReadsImm | .LoadsMemory)
             {
-                break
+                .visitChanges(at, inst)
+                {
+                    .change(changed)
+                }
+
+                return
             }
 
             if inst.op == .Copy
@@ -396,7 +582,9 @@ private impl MemoryReader
                 }
                 else
                 {
+                    .change(inst.dst)
                     .remember({op: .Copy, type: .code.values[inst.dst], a: inst.dst, b: 0}, {}, at, .same[inst.a])
+                    return
                 }
 
                 break
@@ -406,6 +594,11 @@ private impl MemoryReader
             known.a = traitsOf(inst.op) & .ReadsA ? .valueAt(inst.a, at) : inst.a
             known.b = traitsOf(inst.op) & .ReadsB ? .valueAt(inst.b, at) : inst.b
             .reuse(at, known, {})
+        }
+
+        if given != NoValue
+        {
+            .change(given)
         }
     }
 
@@ -481,7 +674,7 @@ private impl MemoryReader
             return
         }
 
-        let type = .code.values[written.dst]
+        let type   = .code.values[written.dst]
         let number = .definitionOf(known)
         deref written = number and number.op == .Const
                         ? {op: .Const, type: type, dst: written.dst, a: NoValue, b: NoValue, position: written.position, imm: number.imm}
@@ -495,11 +688,13 @@ private impl MemoryReader
         let target = .placeOf(inst.a, 0, inst.imm)
         if not source.isExact or not target.isExact
         {
+            .change(target.group)
             return
         }
 
         var found: Array!{u32}
-        var link  = .headOf({op: .Load}, source)
+        let last = .bases.tryFind(baseOf(source))
+        var link = last ? last.value : 0_u32
         for _ in MaxLinks
         {
             if link == 0
@@ -509,25 +704,25 @@ private impl MemoryReader
 
             let entry = ref .entries[link - 1]
             let first = entry.place.offset - #wrap source.offset
-            if entry.place.isExact and first >= 0 and cast(u64, first) + #wrap entry.place.size <= inst.imm
+            if first >= 0 and
+               cast(u64, first) + #wrap entry.place.size <= inst.imm and
+               .isKept(entry, at)
             {
                 found.add(link - 1)
             }
 
-            link = entry.next
+            link = entry.base
         }
 
+        .change(target.group)
         for index in reversed(found.count)
         {
             let entry = .entries[found[index]]
-            if .isKept(ref entry, at)
-            {
-                var place = target
-                place.offset += #wrap entry.place.offset - #wrap source.offset
-                place.size   = entry.place.size
-                place.isState = entry.place.isState or .isInState(ref place)
-                .remember(entry.inst, place, at, entry.holder)
-            }
+            var place = target
+            place.offset  += #wrap entry.place.offset - #wrap source.offset
+            place.size    = entry.place.size
+            place.isState = entry.place.isState or .isInState(ref place)
+            .remember(entry.inst, place, at, entry.holder)
         }
     }
 
@@ -536,34 +731,50 @@ private impl MemoryReader
 
     mtd const keyOf(inst: IrInst, place: Place)->u64
     {
-        if inst.op == .Load
-        {
-            return cast(u64, place.index) << 8 | cast(u64, cast(u8, place.kind)) << 6 | cast(u64, cast(u8, IrOp.Load)) & 0x3F
-        }
-
         var key = cast(u64, cast(u8, inst.op)) | 0x8000_0000_0000_0000
-        key = (key ^ inst.a) * #wrap 0x9E37_79B9_7F4A_7C15
-        key = (key ^ inst.b) * #wrap 0x9E37_79B9_7F4A_7C15
-        key = (key ^ inst.imm) * #wrap 0x9E37_79B9_7F4A_7C15
-        return key | 0x8000_0000_0000_0000
-    }
-
-    mtd headOf(inst: IrInst, place: Place)->u32
-    {
-        let known = .heads.tryFind(.keyOf(inst, place))
-        return known ? known.value : 0_u32
+        key = (key ^ (inst.op == .Load ? place.index : inst.a)) * #wrap 0x9E37_79B9_7F4A_7C15
+        key = (key ^ (inst.op == .Load ? cast(u32, cast(u8, place.kind)) : inst.b)) * #wrap 0x9E37_79B9_7F4A_7C15
+        key = (key ^ (inst.op == .Load ? cast #bit (u64, place.offset) : inst.imm)) * #wrap 0x9E37_79B9_7F4A_7C15
+        return key ^ key >> 29
     }
 
     mtd remember(inst: IrInst, place: Place, at: u32, holder: IrValue)
     {
-        if inst.op == .Load and not place.isExact
+        let isRead = inst.op == .Load
+        if isRead and not place.isExact
         {
             return
         }
 
-        let key = .keyOf(inst, place)
-        .entries.add(Entry{inst, place, at, holder, .headOf(inst, place)})
+        let key    = .keyOf(inst, place)
+        let known  = .heads.tryFind(key)
+        let before = isRead ? .bases.tryFind(baseOf(place)) : null
+        var entry  = Entry{inst: inst, place: place, at: at, holder: holder, key: key}
+        entry.next = known ? known.value : 0_u32
+        entry.base = before ? before.value : 0_u32
+        .readNumbers(ref entry)
+        .entries.add(entry)
         .heads.add(key, cast(u32, .entries.count))
+        if isRead
+        {
+            .bases.add(baseOf(place), cast(u32, .entries.count))
+        }
+    }
+
+    // Gives an entry the numbers that what it knows has at this moment.
+    mtd const readNumbers(entry: *Entry)
+    {
+        if entry.inst.op == .Load
+        {
+            entry.first = entry.place.kind == .Value ? .current[entry.place.index] : NoValue
+            entry.group = .current[entry.place.group]
+            entry.calls = entry.place.isState ? .current[.callGroup()] : NoValue
+            return
+        }
+
+        let traits = traitsOf(entry.inst.op)
+        entry.first  = traits & .ReadsA ? .current[entry.inst.a] : NoValue
+        entry.second = traits & .ReadsB ? .current[entry.inst.b] : NoValue
     }
 
     // Returns the value that has what an instruction gives, or `NoValue`.
@@ -574,7 +785,8 @@ private impl MemoryReader
             return NoValue
         }
 
-        var link = .headOf(inst, place)
+        let head = .heads.tryFind(.keyOf(inst, place))
+        var link = head ? head.value : 0_u32
         for _ in MaxLinks
         {
             if link == 0
@@ -582,8 +794,8 @@ private impl MemoryReader
                 break
             }
 
-            let entry = .entries[link - 1]
-            let known = entry.inst
+            let entry   = ref .entries[link - 1]
+            let known   = entry.inst
             let isAlike = known.op == inst.op and
                           known.type == inst.type and
                           known.a == inst.a and
@@ -591,9 +803,10 @@ private impl MemoryReader
                           known.detail == inst.detail and
                           known.imm == inst.imm and
                           (inst.op != .Load or entry.place.kind == place.kind and entry.place.index == place.index and entry.place.offset == place.offset)
-            if isAlike and .isKept(ref entry, at)
+            if isAlike
             {
-                return entry.holder
+                // What changed since this one also changed since those before it.
+                return .isKept(entry, at) ? entry.holder : NoValue
             }
 
             link = entry.next
@@ -608,25 +821,14 @@ private impl MemoryReader
     // Returns whether an entry still holds just before an instruction, on each path that leads there.
     mtd isKept(entry: *const Entry, at: u32)->bool
     {
-        let first = .blockOf[entry.at]
-        let last  = .blockOf[at]
-        if first == last ? entry.at >= at : not .graph!.dominates(first, last)
+        var now = Entry{inst: entry.inst, place: entry.place}
+        .readNumbers(ref now)
+        if entry.first != now.first or entry.second != now.second or entry.calls != now.calls
         {
             return false
         }
 
-        if first != last
-        {
-            .findBetween(first, last)
-        }
-
-        if entry.inst.op == .Load
-        {
-            return .isUnwritten(entry, at) and (entry.place.kind != .Value or .isUnchanged(entry.place.index, entry.at, at))
-        }
-
-        let traits = traitsOf(entry.inst.op)
-        return not (traits & .ReadsA) or .isUnchanged(entry.inst.a, entry.at, at) and (not (traits & .ReadsB) or .isUnchanged(entry.inst.b, entry.at, at))
+        return entry.group == now.group or .isUnwritten(entry, at)
     }
 
     // Finds the blocks on the paths from the end of `first` to the start of `last` that do not come back to `first`.
@@ -665,44 +867,11 @@ private impl MemoryReader
             at   = .between[next]
             next += 1
         }
+
+        .steps -= Math.min(.steps, cast(u32, .between.count))
     }
 
-    // Returns whether an instruction runs between two others, without the first one running again.
-    mtd const isBetween(inst, first, last: u32)->bool
-    {
-        let block = .blockOf[inst]
-        let start = .blockOf[first]
-        let end   = .blockOf[last]
-        if start == end
-        {
-            return block == start and first < inst and inst < last
-        }
-
-        return block == start and inst > first or block == end and inst < last or .isMarked[block]
-    }
-
-    // Returns whether a value is the same at two instructions.
-    mtd const isUnchanged(value: IrValue, first, last: u32)->bool
-    {
-        if .isFixed(value)
-        {
-            return true
-        }
-
-        var next = .firsts[value]
-        while next != 0
-        {
-            if .isBetween(next - 1, first, last)
-            {
-                return false
-            }
-
-            next = .nexts[next - 1]
-        }
-
-        return true
-    }
-
+    // Returns whether the writes between an entry and an instruction are all to other places.
     mtd isUnwritten(entry: *const Entry, at: u32)->bool
     {
         let start = .blockOf[entry.at]
@@ -712,6 +881,7 @@ private impl MemoryReader
             return .isBlockQuiet(start, entry, entry.at + 1, at)
         }
 
+        .findBetween(start, end)
         if not .isBlockQuiet(start, entry, entry.at + 1, NoValue) or not .isBlockQuiet(end, entry, 0, at)
         {
             return false
@@ -728,12 +898,28 @@ private impl MemoryReader
     // Returns whether the instructions of a block from `first` until `last` leave what an entry knows as it is.
     mtd isBlockQuiet(block: u32, entry: *const Entry, first, last: u32)->bool
     {
-        for i in .firstOf[block] until .firstOf[block + 1]
+        // They are in the order of the code.
+        var from = .firstOf[block]
+        var next = .firstOf[block + 1]
+        while from < next
+        {
+            let middle = (from + next) / 2
+            if .killers[middle] < first
+            {
+                from = middle + 1
+            }
+            else
+            {
+                next = middle
+            }
+        }
+
+        for i in from until .firstOf[block + 1]
         {
             let at = .killers[i]
-            if at < first or at >= last
+            if at >= last
             {
-                continue
+                break
             }
 
             if .steps == 0 or .writesTo(at, ref entry.place)
@@ -795,14 +981,11 @@ private impl MemoryReader
         }
 
         // Another variable, or an address from elsewhere, which cannot be the one of a variable that nobody else knows.
-        if place.kind == .Slot or other.kind == .Slot
-        {
-            let isBoth = place.kind == .Slot and other.kind == .Slot
-            return not isBoth and .shared[place.kind == .Slot ? place.index : other.index]
-        }
-
-        return true
+        return place.group == other.group and (place.kind != .Slot or other.kind != .Slot)
     }
 }
+
+// Returns the key of the reads from the same address, whatever their offset.
+private func baseOf(place: Place)->u64 => cast(u64, place.index) << 8 | cast(u64, cast(u8, place.kind))
 
 private func hasBit(bits, index: u64)->bool => index < 64 and bits & (1 << cast(u32, index)) != 0

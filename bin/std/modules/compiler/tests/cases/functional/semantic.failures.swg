@@ -455,3 +455,35 @@
     const Longest  = "uncaught runtime error [[Swag.BaseError]] $ 01234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567|4"
     expectCompiledOutput(source, String.join("", Expected, Longest).toString())
 }
+
+// A macro of another source can fail where the function around it has a `defer #fail`.
+#test
+{
+    let checks = SourceFile.fromText("checks.swg", """func check(x: s32) fail { if x < 0 { fail x } }
+                                                      #[Swag.Macro]
+                                                      func checked(x: s32)->s32 fail { try check(x); return x }""")
+    let user   = SourceFile.fromText("user.swg", """func first(x: s32)->s32 => ((x + 1) * 2 + (x + 3) * 4) - ((x + 5) * 6 + (x + 7) * 8)
+                                                    func second(x: s32)->s32 => ((x + 1) * 2 + (x + 3) * 4) - ((x + 5) * 6 + (x + 7) * 8)
+                                                    func run(x: s32)->s32 fail
+                                                    {
+                                                        var total = first(x) + second(x)
+                                                        defer #fail { total = 0 }
+                                                        total += try checked(x)
+                                                        return total
+                                                    }
+                                                    #main
+                                                    {
+                                                        discard Swag.getContext().errorAllocator
+                                                        discard catch run(1)
+                                                    }""")
+    var one, two: SyntaxUnit
+    one.parse(ref checks)
+    two.parse(ref user)
+    let program = lowerSources([LoweringSource{ref checks, ref one}, LoweringSource{ref user, ref two}])
+    for ref item in two.diagnostics.items
+    {
+        Swag.require(false, item.message.toString())
+    }
+
+    Swag.require(program.errorCount == 0)
+}

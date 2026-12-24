@@ -132,6 +132,8 @@ it, so discuss the contract before the code.
   excerpt of its error, as the C++ compiler does.
 - `semantic/refusal.swg` says what a refused expression is: a namespace, a struct, the part of a temporary copy, or a
   variable where a constant is needed.
+- `Program.needs` holds the declarations that are being checked, each one needed by the one before. When one needs
+  itself, `semantic/cycle.swg` tells the whole chain, and finds in the sources where each one names the next.
 - What an error causes stays silent: a name that has a type with errors, the variables that a function with
   errors leaves unused, the second use of a variable that a local function cannot reach.
 
@@ -487,14 +489,37 @@ The lexer also differs in its results, where the C++ lexer has a defect:
   comment or run of whitespace only.
 
 The semantic messages have the identifiers of the C++ compiler on the lines where it reports them. The suites compare
-nothing more, and std.compiler.004 counts the texts and the notes that still differ. The range or the number of
-messages differs on purpose here:
+nothing more. The place, the text or the number of messages differs on purpose here:
 
+- An error is marked at what has to change. It is the name for a declaration (`tls`, `mtd`, a capture, a constant
+  without a value), the operand for an operator that refuses only this one (a shift, `ref`, `#move`, an index), and the
+  modifier itself when it does not apply. The C++ compiler marks the keyword, the operator or the `=`. An operator that
+  refuses both operands is marked at itself.
+- A `#simd` type, a generic struct whose constraint refuses the arguments, and the left side of an assignment to
+  something read-only are marked whole. The C++ compiler marks one part of them.
+- A value that a compound assignment cannot convert is marked, with a note on the target. The C++ compiler marks the
+  target.
+- `#code` without a type is shown so, not as `#code->any`, and a refused attribute of a source as `a file`.
+- A type that names something by its place in another one is shown whole: the array and not its element, the type of the
+  value and not the one behind an enum. An element of an array literal is not called the initial value of the variable.
+- A function type that follows the C convention is shown with its attribute, since the C++ message has the same text on
+  both sides.
+- A literal inside another value has the type that the value gives it: `(f32, f32)`, `[3] s32`, `rune`. Alone, it is an
+  `integer`, a `float` or a `character`.
+- A number is shown with all its bits, a failed assertion with its expression, an unused result with the call that
+  gives it, and a constraint on one line.
+- A missing field is reported with its struct and its declaration, whatever the literal is for.
+- The chain of a dependency starts at the first declaration that was needed, and its notes show each link once.
+- An expression that is not constant has a note on the variable that is read in the end. The C++ compiler stops at the
+  function that is called. A parameter is called a parameter, and a member of an enum an enum value.
+- The notes of a generic instance, of a macro, of a `let` variable and of a required field also come where the C++
+  compiler leaves them out. They do not come when the mistake is in a local function given to the macro.
+- An explicit cast is proposed only when it would be accepted, never to remove a `const`.
 - The range of a call, an index or a literal between brackets includes its closing token, and the one of a call that no
   function takes its opening one. The C++ compiler stops before.
 - A variable read before it has a value, or declared without the value its type needs, is marked at its name. The C++
   compiler marks a whole statement, or the first token of the type.
-- A type is named with its arguments, and with its `maybe`. A constant without a value is named. A literal that a condition gives a type to has this type in the message.
+- A type is named with its arguments, and with its `maybe`.
 - A lambda has no name in a note. The C++ compiler shows the one it made for it.
 - A field that a literal cannot give a type to is marked at its value, not at its name.
 - An error does not hide the independent ones of the same statement, nor those of the next functions.

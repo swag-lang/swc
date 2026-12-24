@@ -11,6 +11,8 @@ using Core
         private func VirtualProtect(address: *void, size: u64, protection: u32, previous: *u32)->s32
         private func GetCurrentProcess()->maybe *void
         private func FlushInstructionCache(process: maybe *void, address: *const void, size: u64)->s32
+        private func RtlAddFunctionTable(table: *const void, count: u32, start: u64)->u8
+        private func RtlDeleteFunctionTable(table: *const void)->u8
     }
 }
 else
@@ -28,8 +30,9 @@ else
 #[Swag.NoCopy]
 struct ExecutableMemory
 {
-    pages: maybe [*] u8
-    size:  u64
+    pages:  maybe [*] u8
+    size:   u64
+    tables: Array!{u64}     // Addresses of the tables that Windows knows
 }
 
 impl ExecutableMemory
@@ -41,6 +44,27 @@ impl ExecutableMemory
     {
         .pages = null
         .size  = 0
+        .tables.clear()
+    }
+
+    // Tells Windows how to leave the functions of the code at `first`, whose table is at `table`. Without it, neither
+    // a trace of the stack nor an exception goes past them.
+    mtd describe(first, table: u64, count: u32)
+    {
+        #static if #os == Swag.TargetOs.Windows
+        {
+            let start = cast(u64, unwrap .pages) + first
+            if count != 0 and RtlAddFunctionTable(cast(*const void, start + table), count, start) != 0
+            {
+                .tables.add(start + table)
+            }
+        }
+        else
+        {
+            discard first
+            discard table
+            discard count
+        }
     }
 
     // Returns the size of a page.
@@ -127,6 +151,12 @@ impl ExecutableMemory
         #static if #os == Swag.TargetOs.Windows
         {
             const Release = 0x8000_u32
+            for table in .tables
+            {
+                discard RtlDeleteFunctionTable(cast(*const void, table))
+            }
+
+            .tables.clear()
             discard VirtualFree(pages, 0, Release)
         }
         else

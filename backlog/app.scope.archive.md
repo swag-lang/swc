@@ -214,7 +214,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
   7z PPMd, BCJ2, Zstandard and Brotli coders, AES encryption, multi-volume sets and multi-input
   folders; xz block sizes other than the filter chains above and the other check types; Quantum
   CAB folders; and CAB sets that span several files.
-- Next: add PPMd and BCJ2 decoders to Core with their own vectors, then AES-256 7z headers once a
+- Next: connect the Zstandard and Brotli decoders of Core, add PPMd and BCJ2 ones with their own vectors, then AES-256 7z headers once a
   password prompt exists, and the Quantum decoder.
 - Done when: each variant extracts bytes whose recorded checksum matches, or reports the exact
   missing feature before extraction.

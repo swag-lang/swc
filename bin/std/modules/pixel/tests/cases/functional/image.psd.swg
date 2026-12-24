@@ -110,7 +110,7 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
             var reader  = expect ImageReader.decode("matted.psd", encoded)
             let image   = expect reader.read(0)
             assertImage(image, 4, 1, marked ? .RGBA8 : .RGB8)
-            Swag.require(reader.info.frames.count == 1 and reader.info.frames[0].pixelFormat == image.pixelFormat)
+            Swag.require(reader.info.frames.count == (marked ? 1 : 2) and reader.info.frames[0].pixelFormat == image.pixelFormat)
             assertPixel(image, 0, 0, Color.fromRgb(17, 23, 29))
             assertPixel(image, 1, 0, marked ? Color.fromArgb(128, 0, 128, 255) : Color.fromRgb(127, 191, 255))
             assertPixel(image, 2, 0, marked ? Color.fromArgb(0, 255, 255, 255) : Color.fromRgb(255, 255, 255))
@@ -330,8 +330,8 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSe
     const Invalid: [8] u8 = [0, 1, 2, 3, 4, 5, 6, 7]
     requireError(try Image.decode("bad.psd", Invalid))
 
-    var unsupported = psdHeader(4, 1, 1, 8, 7)
-    requireError(try Image.decode("multichannel.psd", nnBytes(unsupported.toSlice())), UnsupportedFormatError)
+    var unsupported = psdHeader(4, 1, 1, 8, 5)
+    requireError(try Image.decode("unknown-mode.psd", nnBytes(unsupported.toSlice())), UnsupportedFormatError)
 }
 
 // Several workers share the rows of a large composite. The stored form gives the reference.

@@ -34,6 +34,8 @@ ui_ItemFace      face %
 ui_ItemPage      page
 ui_ItemVariant   variante
 ui_ItemMask masque de la couche %
+ui_ItemInk ton direct
+ui_ItemSelection sélection mémorisée
 ui_ItemOrigin en %, %
 ui_ItemHidden masquée
 ui_ItemClipped écrêtée

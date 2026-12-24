@@ -13,12 +13,16 @@ impl Decoder
 {
     // Emits `lanes` operations on narrow integers.
     mtd emitNarrowOp(sub: Wide, bits, d, a, b, lanes, bStride: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .emitTyped(.Narrow, [cast(u32, sub), bits, d, a, b, lanes, bStride])
     }
 
     // Emits an instruction whose first operand has 8 or 16-bit integers.
     mtd emitNarrow(at, len: u32, opcode: SpvOp) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let first = .word(at, 3)
         let kind  = .valueKind(first)
@@ -51,6 +55,9 @@ impl Decoder
 
     // Emits a function of GLSL.std.450 on 8, 16 or 64-bit integers.
     mtd emitIntegerFunction(at: u32, kind: ScalarKind) fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let d     = .operand(at, 2)
         let a     = .operand(at, 5)
@@ -233,6 +240,7 @@ impl Machine
     // Checks an instruction on narrow integers from its operands, and writes the masks of its result.
     #[Swag.Safety(.All, false)]
     mtd checkNarrow(mod: *const Module, lane: *Lane, args: [*] u32)
+        where ends .faults
     {
         let mem   = lane.mem.storage()
         let unset = lane.unset.storage()

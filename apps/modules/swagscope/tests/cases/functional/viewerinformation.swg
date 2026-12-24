@@ -185,7 +185,7 @@ func assertInformationParity(name: string)
         let bounds = sheet.surfaceRect()
         let area   = window.documentArea()
         let inset  = window.themeMetrics().floating_Inset
-        Swag.require(sheet.docked and bounds.y == window.documentPanel.surfaceRect().y + window.stripInset())
+        Swag.require(sheet.docked and bounds.y == window.documentHost.surfaceRect().y + window.stripInset())
         Swag.require(window.documentPanel.surfaceRect().right() <= bounds.x)
         window.revealViewerBar()
         Swag.require(sheet.surfaceRect() == bounds and window.documentArea() == area)

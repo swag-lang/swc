@@ -271,6 +271,7 @@ impl Machine
     // Returns the two words that an atomic operation on a 64-bit integer reads and writes, or a
     // sink for an access outside the memory.
     mtd atomicWords(mod: *const Module, lane: *Lane, w0, w1: u32)->[*] u32
+        where result from me or lane
     {
         switch w0 & 15
         {

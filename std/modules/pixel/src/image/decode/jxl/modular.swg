@@ -13,6 +13,7 @@ internal const PaletteSizes:    [4] Tier = [{8, 0}, {10, 256}, {12, 1280}, {16, 
 internal const DeltaSizes:      [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281}]
 
 internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *ResidualPlan, usesShared: bool, samples: u64)->*const ResidualPlan fail
+    where result from shared or local
 {
     if usesShared
     {
@@ -412,6 +413,12 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
 
 // Reverses one component transform. Damaged chains of transforms can leave the sample range, so the sums wrap.
 internal func reverseColor(first, second, third: *Array!{s32}, value: u32, area: u64)
+    where first keeps second
+    where first keeps third
+    where second keeps first
+    where second keeps third
+    where third keeps first
+    where third keeps second
 {
     let a    = first.storage()
     let b    = second.storage()

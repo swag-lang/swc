@@ -82,7 +82,7 @@ using Core
         Swag.require(work.text("a") == Text and work.text("b") == Text)
     }
 
-    work.require("fix", "error[cmd_err_fix_no_edits]: command 'fix' needs '--edits'\nhelp: save the compiler output to a file and pass it as '--edits <file>'\nexit 1\n")
+    work.require("fix", "error[cmd_err_fix_no_edits]: command 'fix' needs '--edits' or '--clauses'\nhelp: save the compiler output to a file and pass it as '--edits <file>'\nexit 1\n")
     work.add("out", "build ok: 3 functions\n")
     work.require("fix -s --edits out", "error[cmd_err_invalid_file]: cannot use file 'out': it holds no edit record\nhelp: save the compiler output that reports 'edit' lines\nexit 4\n")
 

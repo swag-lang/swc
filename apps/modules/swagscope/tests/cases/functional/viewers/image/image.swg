@@ -612,8 +612,8 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     Swag.require(window.viewerBar.isLocallyVisible() and not window.app().isCursorHidden())
 }
 
-// A picture opened in a window of its own names itself on the strip's chip, with the cross that
-// closes it right after the name, and that cross closes the file.
+// A picture opened in a window of its own names itself in its top bar, not in the title, and the
+// bar's cross closes the file.
 #test
 {
     var host: Gui.Testing.HeadlessHost
@@ -621,16 +621,12 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     defer host.shutdown()
     completeImageViewerWindow(ref host, window)
 
-    let caption = window.cellCaption
-    Swag.require(window.workspace == null and caption.isVisible() and caption.close.isVisible())
-    Swag.require(caption.framed and not window.showsCaptionTitle())
-    let strip = host.surfaceWnd.captionContentRect()
-    let cross = caption.close.surfaceRect()
-    Swag.require(cross.x >= caption.title.surfaceRect().x)
-    Swag.require(Math.abs(cross.vertCenter() - host.surfaceWnd.localToSurface(strip.center()).y) <= 1)
+    let bar = window.paneBar
+    Swag.require(window.workspace == null and bar.isVisible() and bar.close.isLocallyVisible())
+    Swag.require(not window.showsCaptionTitle())
 
-    host.clickWnd(caption.close)
-    Swag.require(window.currentFile.isEmpty() and not caption.isVisible())
+    host.clickWnd(bar.close)
+    Swag.require(window.currentFile.isEmpty() and not bar.isVisible())
 }
 
 // A still picture reports that it is on screen, once, so the host can time a slideshow on it;

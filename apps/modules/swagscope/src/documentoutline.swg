@@ -237,6 +237,9 @@ impl DocumentOutline
     }
 
     mtd clear()
+        where ends .rowTitles
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .rowTimer)
         .listed = 0
@@ -385,6 +388,9 @@ impl DocumentOutline
 
     // Recreates only headings whose titles contain the local outline filter.
     mtd setFilter(filter: string)
+        where ends .rowTitles
+        where ends any Application
+        where ends any Timer
     {
         if .filter == filter
         {
@@ -475,6 +481,7 @@ impl DocumentOutline
     // At the end of a document, `atEnd`, every later heading is on screen with no room to rise to
     // the top, so a later heading the reader chose there stays marked.
     mtd markReading(target: u64, atEnd = false)
+        where ends any ListCtrl
     {
         if target == Swag.U64.Max
         {
@@ -565,6 +572,9 @@ impl DocumentOutline
 
     // Extend an authored page through its host margins while its outline is open.
     mtd setCanvasGround(owner: *Wnd, ground: Color)
+        where .canvasOwner keeps owner
+        where ends any Application
+        where ends any Theme
     {
         if .canvasGround == ground and (.canvasOwner == owner or ground.a == 0)
         {
@@ -622,6 +632,10 @@ impl DocumentOutline
     }
 
     mtd bindMarkdown(view: *Markdown.View, fileName: string)
+        where .follow keeps view
+        where ends .sigSelected
+        where ends any IconButton.sigCheckedChanged
+        where ends view.sigScrolled
     {
         .markdownFile = fileName
         .trackMarkdown(view)
@@ -645,6 +659,9 @@ impl DocumentOutline
 
     // Follows headings in a Markdown view, including notebooks rendered from an in-memory document.
     mtd trackMarkdown(view: *Markdown.View)
+        where .follow keeps view
+        where ends .sigSelected
+        where ends view.sigScrolled
     {
         .follow      = func|panel = me, view|() { panel.markReading(view.readingOffset(), atEnd: view.readingProgress() >= 1) }
         .sigSelected += func|view|(_, offset) { discard view.revealHeading(offset) }
@@ -722,6 +739,7 @@ impl IWnd for DocumentOutline
 
 // Opens the ancestors of a named structure entry before selecting its visible row.
 func revealStructureRow(list: *ListCtrl, line: *ListLine)
+    where ends list
 {
     if list.selectedLine() == line
     {

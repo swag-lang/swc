@@ -157,6 +157,7 @@ impl Body
 
     // Reads what follows `precision`. Every number of a Vulkan shader has the same.
     mtd parsePrecision() fail
+        where ends any TypeTable.types
     {
         let precision = wordOf(.tokenValue())
         if .kind() != .Keyword or (precision != .K_lowp and precision != .K_mediump and precision != .K_highp)
@@ -491,6 +492,7 @@ impl Body
 
     // Reads a type and the array sizes that follow it, before the name it declares.
     mtd parseType()->TypeId fail
+        where ends any TypeTable.types
     {
         var result: TypeId
         switch .kind()
@@ -633,6 +635,8 @@ impl Body
     // Reads the members of a struct or a block between braces, and stacks them on
     // `scratch.members`. A block passes its qualifiers, which its members share.
     mtd parseMembers(shared: Qualifiers) fail
+        where ends .scratch.members
+        where ends any TypeTable.types
     {
         try .expectToken(.LeftBrace)
         if .kind() == .RightBrace

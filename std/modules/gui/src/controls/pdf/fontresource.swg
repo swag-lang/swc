@@ -215,6 +215,7 @@ impl FontResource
     // is the code resolved through a character map, which is how a symbolic TrueType subset
     // with no usable names is reached.
     mtd const glyphFor(font: *Font, code: u32)->{index: u32, found: bool}
+        where ends any TrueType.Face
     {
         if .codeBytes > 1
         {
@@ -409,6 +410,8 @@ impl FontResource
     // Decodes one shown string, retaining the font addresses and advances used to draw it.
     // Accumulate the text matrix advance in the same order as the individual PDF operations.
     mtd const decodeRun(bytes: string, fontSize, charSpacing, wordSpacing: f32, item: *Item)->f32
+        where ends item.textAdvances
+        where ends item.textCodes
     {
         if .usesVerticalText()
         {
@@ -667,6 +670,7 @@ private func readCidDescriptor(parser: *PdfParser, descriptor: u32, result: *Cid
 
 // Completes a font whose metrics were read before the page needed its outlines.
 internal func loadFontProgram(parser: *PdfParser, font: *FontResource) fail
+    where ends parser
 {
     let descriptor = font.pendingProgramDescriptor
     if descriptor == InvalidNode

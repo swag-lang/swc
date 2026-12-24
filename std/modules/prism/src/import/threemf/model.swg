@@ -74,6 +74,7 @@ impl PropertyGroup
 
     // Returns the scene material of member `index` of `count`, `NoMaterial` before its first use.
     mtd materialPlace(index: u32, count: u64)->*u32
+        where ends .materials
     {
         while .materials.count < count
         {
@@ -1204,6 +1205,7 @@ private impl ModelReader
 
 // Records once in `ignored` that the importer did not read `feature`.
 func ignoreFeature(ignored: *Array!{String}, feature: string)
+    where ends ignored
 {
     for known in deref ignored where deref known == feature
     {

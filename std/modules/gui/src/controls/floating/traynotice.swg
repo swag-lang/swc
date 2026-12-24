@@ -65,6 +65,9 @@ impl TrayNotice
     // On desktops without icon geometry, the notice stands near the pointer's screen edge.
     #[Swag.Discardable]
     func open(iconOwner: *Surface, title, message: string, dontShowAgainLabel: maybe string = null, lifetime: Time.Duration = 10_s, preview: Image = {})->maybe *TrayNotice
+        where result from nothing
+        where ends any FontCache
+        where ends any Theme.res.icons.lists
     {
         Swag.assert(lifetime.seconds > 0, "a tray notice needs a positive lifetime")
 
@@ -203,6 +206,8 @@ impl TrayNotice
 
     // Dismisses this notice without changing its preference control.
     mtd close()
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         .stopTimer(ref .timer)
         .surface?.destroy()

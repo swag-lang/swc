@@ -132,6 +132,7 @@ impl Application
     }
 
     internal mtd captureMouse(window: *Wnd)
+        where .mouseCaptureWnd keeps window
     {
         if not .renderer.needsNativeWindow()
         {

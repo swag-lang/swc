@@ -189,6 +189,9 @@ impl ShaderGraph
     // Forgets the surface read so far, to read it as it is at `code`. The inputs with time samples
     // stay known.
     mtd restart(code: f64)
+        where ends .lost
+        where ends .reads
+        where ends .unknown
     {
         .code   = code
         .steps  = 0
@@ -213,6 +216,7 @@ impl ShaderGraph
 
     // Reports whether the value of input `name` of shader `prim` changes in time.
     mtd varies(prim: u32, name: string)->bool
+        where ends .sampled
     {
         if let property = .inputAttribute(prim, name)
         {
@@ -243,12 +247,14 @@ impl ShaderGraph
 
     // Records that a node of the network was not understood.
     mtd ignore(node: string)
+        where ends .unknown
     {
         .unknown.add(node)
     }
 
     // Records that a feature of the surface has no place in a scene.
     mtd lose(feature: string)
+        where ends .lost
     {
         .lost.add(feature)
     }
@@ -284,6 +290,7 @@ impl ShaderGraph
 
     // Returns the value of input `name` of shader `prim`, not authored when it has none.
     mtd input(prim: u32, name: string)->Signal
+        where ends .sampled
     {
         let attribute = Format.toString("inputs:%", name)
         return .evaluate(prim, attribute, 0)
@@ -291,6 +298,7 @@ impl ShaderGraph
 
     // Returns input `name` of shader `prim`, or a constant of `fallback` in every component.
     mtd scalarInput(prim: u32, name: string, fallback: f32)->Signal
+        where ends .sampled
     {
         let signal = .input(prim, name)
         return signal.isAuthored ? signal.component(0) : defaultScalar(fallback)
@@ -298,6 +306,7 @@ impl ShaderGraph
 
     // Returns input `name` of shader `prim`, or the constant color `fallback`.
     mtd colorInput(prim: u32, name: string, fallback: Vector3)->Signal
+        where ends .sampled
     {
         let signal = .input(prim, name)
         return signal.isAuthored ? signal : Signal{offset: [fallback.x, fallback.y, fallback.z, 1]}
@@ -331,6 +340,7 @@ impl ShaderGraph
 
     // Returns the first number of the constant value of input `name`, or `fallback`.
     mtd inputNumber(prim: u32, name: string, fallback: f64, index: u64 = 0)->f64
+        where ends .sampled
     {
         if let property = .inputAttribute(prim, name)
         {
@@ -425,6 +435,7 @@ impl ShaderGraph
 
     // Evaluates attribute `name` of `prim`: what it is connected to, else its own value.
     mtd evaluate(prim: u32, name: string, depth: u32)->Signal
+        where ends .sampled
     {
         .steps += 1
         if depth > MaxDepth or .steps > MaxSteps
@@ -462,6 +473,8 @@ impl ShaderGraph
 
     // Reports whether the value of an attribute changes in time, and keeps the answer.
     mtd isAnimated(property: *const Property)->bool
+        where .sampled keeps property
+        where ends .sampled
     {
         if property.sampleCount() < 2
         {
@@ -505,6 +518,7 @@ impl ShaderGraph
     // The vertices carry the display color, which multiplies the base color, so reading it is
     // white here. Other primvars have no place in a scene and give their fallback.
     mtd evaluatePrimvar(prim: u32, primvar, fallback: string, depth: u32)->Signal
+        where ends .sampled
     {
         if primvar == "displayColor"
         {
@@ -526,6 +540,7 @@ impl ShaderGraph
     // Two reads can be equal at one time and not at another, so an animated network keeps each: its
     // reads are the same ones in the same order at every time.
     mtd addRead(read: TextureRead)->Signal
+        where ends .reads
     {
         var result = Signal{scale: [1, 1, 1, 1], offset: [0, 0, 0, 0], isAuthored: true}
         result.read = cast(u32, .reads.count)
@@ -541,6 +556,8 @@ impl ShaderGraph
     }
 
     mtd evaluateTexture(prim: u32, output: string)->Signal
+        where ends .reads
+        where ends .sampled
     {
         var read: TextureRead
         read.path        = .inputText(prim, "file", "")
@@ -677,6 +694,7 @@ impl ShaderGraph
     // glTF nodes take the transform of glTF: their pivot is its top left corner, where V goes
     // down, and they scale, turn and move the other way.
     mtd placeCoordinates(prim: u32, name: string, isGltf: bool, depth: u32)->CoordinateMap
+        where ends .sampled
     {
         func inverse(value: f64)->f64 => value != 0 ? 1 / value : 0
 

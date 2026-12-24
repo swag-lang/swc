@@ -251,6 +251,7 @@ impl IActionUI for ModelCommands
 }
 
 func skyCommand(view: *ModelView, id: WndId)->Commands.Binding
+    where result from view or id
 {
     let strings = texts()
     if id == ModelCommands.LoadSky

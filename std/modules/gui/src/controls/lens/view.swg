@@ -530,6 +530,7 @@ impl View
     // alone. A missing menu family uses the lens family, and a missing group is direct.
     // Adjacent direct commands, or adjacent commands of one group, with different `menuSection` values receive a separator.
     mtd addCommand(family: string, id: WndId, aliases: maybe MenuLabelResolver = null, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+        where ends .commands
     {
         .commands.add(Command{commandId: id, family: family, aliases: aliases,
                               menuFamily: menuFamily, menuGroup: menuGroup, menuSection: menuSection,
@@ -544,6 +545,7 @@ impl View
     // from the strings of the application, so it follows the language, and answers an empty text
     // for a command it does not know.
     mtd addHelp(resolver: CommandHelpResolver)
+        where ends .helpers
     {
         .helpers.add(resolver)
     }
@@ -552,6 +554,7 @@ impl View
     // opens, so it follows the language of the application. `aliases` follows the same contract
     // as the overload with a fixed family label.
     mtd addCommand(family: MenuLabelResolver, id: WndId, aliases: maybe MenuLabelResolver = null, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+        where ends .commands
     {
         .commands.add(Command{commandId: id, familyText: family, aliases: aliases,
                               menuFamily: menuFamily, menuGroup: menuGroup, menuSection: menuSection,
@@ -560,6 +563,7 @@ impl View
 
     // Registers several commands under the section label `family`.
     mtd addCommands(family: string, ids: [..] const WndId, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+        where ends .commands
     {
         for id in ids
         {
@@ -569,6 +573,7 @@ impl View
 
     // Registers several commands under a section label read from `family` each time the lens opens.
     mtd addCommands(family: MenuLabelResolver, ids: [..] const WndId, menuFamily: maybe MenuLabelResolver = null, menuGroup: maybe MenuLabelResolver = null, menuSection: u32 = 0, inLens = true, inMenu = true)
+        where ends .commands
     {
         for id in ids
         {
@@ -583,6 +588,7 @@ impl View
     // command: a family without a visible command stays out of the menu. The lens keeps the order
     // of its registrations.
     mtd addMenuFamily(family: MenuLabelResolver)
+        where ends .menuFamilies
     {
         .menuFamilies.add(family)
     }
@@ -750,6 +756,7 @@ impl View
     // in the order they were added, before the commands. `showLink` controls whether this
     // source's shortcut appears in the footer for the current context.
     mtd addSource(prefix: Prefix, provide: Provider, showLink: maybe func||()->bool = null)
+        where ends .sources
     {
         .sources.add(Source{prefix, provide, showLink})
     }
@@ -760,6 +767,7 @@ impl View
     // selection, of the open file, of the stage — and reads the state of the application each time
     // the lens opens. They show in the order they were added, before the commands chosen last.
     mtd addRestSource(provide: Provider)
+        where ends .restSources
     {
         .restSources.add(provide)
     }
@@ -770,6 +778,8 @@ impl View
     // is how a rest source offers the actions of the object in hand: a selection's commands are
     // registered once, and only those that apply show.
     mtd addCommandRows(section: *Section, ids: [..] const WndId, enabledOnly = false)
+        where section.entries keeps ids
+        where ends section.entries
     {
         let found = .ownerOrParent()
         if not found
@@ -868,6 +878,7 @@ impl View
 
     // Closes the lens without running anything.
     mtd close()
+        where ends any Application.animator.animations
     {
         if not .isLocallyVisible()
         {
@@ -894,6 +905,7 @@ impl View
 
     // Replaces the query, as if the reader typed it.
     mtd setQuery(query: string)
+        where ends any EditBox.children
     {
         .input.setText(query, notify: false)
         .input.revealCaret()
@@ -2246,6 +2258,7 @@ private impl View
     // Returns the lines of the note of `section`, wrapped between the insets of the lens, then the
     // reason the command line of a help page cannot run. The lines borrow the section.
     internal mtd noteLines(section: *Section)->Array!{NoteLine}
+        where ends any FontCache
     {
         var result: #returntype
         let font  = .noteFont().font

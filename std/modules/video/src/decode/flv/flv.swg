@@ -30,6 +30,7 @@ struct StreamIndex
 impl StreamIndex
 {
     mtd build(source: *ByteSource, isPrefix: bool, options: IndexOptions, cancel: maybe *u32) fail
+        where ends .tags
     {
         discard cancel
         .tags.skipsSounds = options.pictureOnly

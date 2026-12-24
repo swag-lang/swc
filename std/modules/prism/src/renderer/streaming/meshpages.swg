@@ -218,6 +218,7 @@ impl MeshClusterDag
     // Fills `refine` with, for each group, the screen pixels whose error makes the cut refine it,
     // the largest of its own and of the groups below it, and zero when the cut does not refine it.
     mtd const cut(refine: *Array!{f32}, view: MeshClusterView)
+        where ends refine
     {
         refine.resize(.groups.count)
         for ref value in deref refine
@@ -311,6 +312,7 @@ impl MeshClusterDag
 
     // Adds to `output` the clusters a cut draws inside `frustum`, and returns their indices.
     mtd const drawn(refine: [..] const f32, frustum: Frustum3, output: *Array!{u32})->u64
+        where ends output
     {
         var result = 0_u64
         for group, number in .groups where refine[number] > 0
@@ -351,6 +353,7 @@ impl MeshClusterDag
     // its coarser products. The cut refines only groups in view, so the children out of view form
     // one ring around it.
     mtd const demand(wanted, resident: [..] const f32, output: *Array!{u32})
+        where ends output
     {
         let root = .root()
         for index in .groups.count

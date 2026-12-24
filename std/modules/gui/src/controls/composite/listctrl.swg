@@ -283,6 +283,8 @@ impl ListLine
     // Sets the label and icon of the cell in `column`, creating the cell when absent, and returns it.
     #[Swag.Discardable]
     mtd setItem(column: u32, name: string, icon: Icon = {})->*ListItem
+        where .items keeps icon
+        where ends .items
     {
         for itemIt in .items
         {
@@ -1587,6 +1589,7 @@ impl ListCtrl
 {
     // Changes the row-selection policy and normalizes the current selection.
     mtd setSelectionMode(mode: ListSelectionMode)
+        where ends .selModel.rangesStorage
     {
         if .selectionMode == mode
         {
@@ -1806,6 +1809,8 @@ impl ListCtrl
     // Creates a list without a column header.
     #[Swag.Discardable]
     func createSimple(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ListCtrl
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         with let list = Wnd.create!{ListCtrl}(parent, "", position, id)
@@ -1832,6 +1837,8 @@ impl ListCtrl
     // Creates a list control configured for multiple columns.
     #[Swag.Discardable]
     func createMultiColumns(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ListCtrl
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let list = Wnd.create!{ListCtrl}(parent, "", position, id)
@@ -1961,6 +1968,7 @@ impl ListCtrl
 
     // Selects or unselects one row and emits [[Gui.ListCtrl.sigSelectionChanged]] when needed.
     mtd selectLine(idx: u32, select: bool = true)
+        where ends .selModel.rangesStorage
     {
         let lineCount = .lineCount()
         Swag.assert(idx < lineCount)
@@ -2003,6 +2011,7 @@ impl ListCtrl
 
     // Selects or unselects an inclusive row range.
     mtd selectLines(start, end: u32, select: bool = true)
+        where ends .selModel.rangesStorage
     {
         let lineCount = .lineCount()
         Swag.assert(start < lineCount)
@@ -2058,6 +2067,7 @@ impl ListCtrl
 
     // Changes the checked state of one checkable row.
     mtd setLineChecked(index: u32, checked: bool = true, notify = true)
+        where ends .checkModel.rangesStorage
     {
         Swag.assert(not .isVirtual, "virtual lists do not support checked rows")
         Swag.assert(index < .lines.count, "list row index is out of range")
@@ -2078,6 +2088,7 @@ impl ListCtrl
 
     // Changes the checked state of a visible checkable row.
     mtd setLineChecked(line: *ListLine, checked: bool = true, notify = true)
+        where ends .checkModel.rangesStorage
     {
         let result = .idxLineToIdxList.tryFind(line.index)
         Swag.assert(result != null, "the list row is not visible in this control")
@@ -2237,6 +2248,9 @@ impl ListCtrl
 
     // Creates an empty root or child row and returns its retained object.
     mtd createLine(parentLine: maybe *ListLine)->*ListLine
+        where ends .lines
+        where ends .toFreeLines
+        where ends parentLine.lines
     {
         Swag.assert(not .isVirtual, "createLine cannot be called on a virtual list")
 
@@ -2264,6 +2278,9 @@ impl ListCtrl
     // Creates a row and initializes its first cell.
     #[Swag.Discardable]
     mtd createLine(name: string, icon: Icon = {}, parentLine: maybe *ListLine = null)->*ListLine
+        where ends .lines
+        where ends .toFreeLines
+        where ends parentLine.lines
     {
         let line = .createLine(parentLine)
         line.setItem(0, name, icon)
@@ -2273,6 +2290,8 @@ impl ListCtrl
     // Adds a non-selectable section label spanning the list. Add the section's items as sibling rows after it.
     #[Swag.Discardable]
     mtd createSectionHeading(text: string)->*ListLine
+        where ends .lines
+        where ends .toFreeLines
     {
         let line = .createLine(text)
         line.sectionHeading = true
@@ -2387,6 +2406,7 @@ impl ListCtrl
     // `align` sets the title where the column's cells stand; a column of figures set to the
     // right carries its title on the right too.
     mtd addColumn(name: string, width: f32 = 100, icon: Icon = {}, align = StringHorzAlignment.Left)
+        where ends any Header.items
     {
         Swag.assert((.header != null))
         .header.addColumn(name, width, icon, align)

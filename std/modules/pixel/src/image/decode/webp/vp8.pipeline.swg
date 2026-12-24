@@ -234,6 +234,8 @@ private impl Vp8Pipeline
 
 // Decodes every row of the picture. Returns before the checks of the partition ends.
 func vp8DecodeRows(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image, factor: s32) fail
+    where ends decoder.perMbFilterParams
+    where ends decoder.upMb
 {
     let windowRows = Math.min(decoder.mbHeight, WindowRows)
     if Swag.workerCount() < 2 or cast(u64, decoder.header.width) * cast(u64, decoder.header.height) < PipelinePixels

@@ -26,6 +26,7 @@ private func hyperlinkRange(source: string)->MergedCells fail
 impl Sheet
 {
     mtd readHyperlinks(source: string, parts: *const Package.PartReader, worksheetPath: string, budget: u64) fail
+        where ends .hyperlinks
     {
         var scan = Package.Scanner.create(source)
         var token:    Package.Token

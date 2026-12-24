@@ -11,6 +11,8 @@ internal struct StreamingIndices
 internal impl StreamingIndices
 {
     mtd add(index: u32)
+        where ends .items
+        where ends .positions
     {
         if index >= .positions.count
         {

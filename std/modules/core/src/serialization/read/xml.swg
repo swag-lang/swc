@@ -71,6 +71,7 @@ public impl Xml
     }
 
     internal mtd readStartTag()->string fail
+        where ends .stackTags
     {
         let tag = try .readTag()
         .stackTags.add(tag)
@@ -234,6 +235,7 @@ public impl Xml
 
     // Starts decoding from borrowed XML bytes and resets reusable state.
     mtd startRead(input: [..] const u8) fail
+        where .stream.readBuffer keeps input
     {
         .stream = ByteStream.openRead(input)
         .stackTags.clear()
@@ -267,6 +269,7 @@ public impl Xml
 
     // Reads the tag that opens a section.
     mtd beginSection(_: SectionKind) fail
+        where ends .stackTags
     {
         discard try .readStartTag()
     }
@@ -279,6 +282,7 @@ public impl Xml
 
     // Skips an optional XML declaration, then reads the tag that opens the document.
     mtd beginRoot() fail
+        where ends .stackTags
     {
         .zapBlanks()
         let rest = .stream.remainingString()
@@ -309,6 +313,7 @@ public impl Xml
 
     // Reads the start tag of `val`. A mismatch leaves the input ready for the next field.
     mtd beginElement(val: TypeValue)->bool fail
+        where ends .stackTags
     {
         let start = .stream.position()
         defer #fail .stream.setPosition(start)
@@ -355,6 +360,7 @@ public impl Xml
     // Completes a struct field, leaving the following field accessible after a payload error.
     #[Swag.NoDoc]
     mtd endElementPermissive(field: TypeValue) fail
+        where ends .stackTags
     {
         let start = .stream.position()
         var failure: Swag.Error
@@ -566,6 +572,7 @@ public impl Xml
 
     // Begins a sequence and returns whether it read a complete native array.
     mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
+        where ends data
     {
         let dynamicType = Reflection.dynamicArrayElementType(type)
         let elementType = dynamicType orelse type

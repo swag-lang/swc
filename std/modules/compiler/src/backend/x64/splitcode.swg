@@ -17,6 +17,7 @@ impl Emitter
 {
     // Writes what comes before the body of the function. Returns whether nothing follows.
     mtd emitLead()->bool
+        where ends .asm.fixups
     {
         let split = unwrap .split
         let asm   = ref .asm
@@ -47,6 +48,7 @@ impl Emitter
 
     // Writes the routine that calls the host until a function is there, or that stops with the program.
     mtd emitAwait()
+        where ends .asm.fixups
     {
         let split  = unwrap .split
         let asm    = ref .asm

@@ -54,6 +54,7 @@ struct Vp8Partition
 impl Vp8Partition
 {
     mtd init(data: [*] const u8, size: u32)
+        where .data keeps data
     {
         .data          = data
         .size          = size
@@ -295,6 +296,7 @@ struct Vp8Decoder
 func vp8Clip(value, minimum, maximum: s32)->s32 => Math.min(Math.max(value, minimum), maximum)
 
 func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayedOnly = true) fail
+    where decoder.source keeps source
 {
     if source.count < 10
     {
@@ -546,6 +548,8 @@ func vp8CheckPartitions(decoder: *const Vp8Decoder) fail
 }
 
 func vp8AllocatePlanes(decoder: *Vp8Decoder, rows: s32)
+    where ends decoder.perMbFilterParams
+    where ends decoder.upMb
 {
     decoder.yStride = decoder.mbWidth * 16
     decoder.cStride = decoder.mbWidth * 8

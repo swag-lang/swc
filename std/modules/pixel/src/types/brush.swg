@@ -162,6 +162,7 @@ impl Brush
     // `offset` is clamped to `[0, 1]`. Stops at the same offset retain their
     // insertion order, which preserves hard transitions.
     mtd addGradientStop(offset: f32, color: Color)
+        where ends .gradientStops
     {
         let clamped       = Math.saturate(offset)
         var insertAt: u64 = .gradientStops.count

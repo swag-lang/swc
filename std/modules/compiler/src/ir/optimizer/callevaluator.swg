@@ -46,6 +46,7 @@ struct KeptFunctions
 impl KeptFunctions
 {
     mtd start(module: *const IrModule)
+        where ends .functions
     {
         .clear()
         .functions.resize(module.functions.count)
@@ -118,6 +119,10 @@ impl CallEvaluator
     // Forgets the functions of the previous module. `kept` holds the ones of this module that were kept, and
     // `links` the functions that each one can reach.
     mtd start(kept: *const KeptFunctions, links: *const CallOrder, reads: maybe *Array!{u32} = null)
+        where .kept keeps kept
+        where .links keeps links
+        where .reads keeps reads
+        where ends .buckets
     {
         .kept  = kept
         .links = links
@@ -143,6 +148,9 @@ impl CallEvaluator
 
     // Replaces calls of `function` by their result, and tells whether there was one.
     mtd run(module: *const IrModule, function: *IrFunction)->bool
+        where ends .definition
+        where ends .given
+        where ends .registers
     {
         var hasCall = false
         for ref inst in function.code where inst.op == .Call and inst.dst != NoValue
@@ -178,6 +186,7 @@ impl CallEvaluator
 
     // Returns the result of function `index` for these arguments.
     mtd evaluate(module: *const IrModule, index: u32, arguments: [..] const u64)->Folded
+        where ends .registers
     {
         let limit = Math.max(.budget - CallBudget, 0)
         .frames.clear()

@@ -153,6 +153,7 @@ func texts()->*const Texts => ref g_Texts
 
 // Registers this viewer's strings before the registry names its plugin.
 func registerTexts(app: *Application)
+    where ends app
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
     Gui.registerStrings!{Texts}(ref g_Texts, "scope.archive")

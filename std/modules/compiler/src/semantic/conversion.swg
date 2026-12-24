@@ -173,6 +173,7 @@ private func planErased(program: *Program, value: Operand, target: TypeId, conte
 
 // Returns a type of addresses or of functions where the erased parameters are read as their bounds.
 func openErased(program: *Program, type: TypeId)->TypeId
+    where ends program.types
 {
     let types  = ref program.types
     let record = deref types.get(type)
@@ -208,6 +209,7 @@ func openErased(program: *Program, type: TypeId)->TypeId
 
 // Gives a function that receives the bound of an erased parameter the type of one that receives the argument.
 func fitErased(program: *Program, value: Operand, target: TypeId)->Operand
+    where ends program.types
 {
     let types  = ref program.types
     let from   = deref types.get(value.type)
@@ -2002,6 +2004,11 @@ private func convertElements(body: *Body, value: Operand, target: TypeId)->Opera
 
 // Returns whether a string, a slice, an address or a number is not zero, as a `bool`.
 func testNonZero(body: *Body, value: Operand)->Operand
+    where ends body.builder.guards
+    where ends body.builder.marks.counts
+    where ends body.builder.marks.ranges
+    where ends body.builder.target.code
+    where ends body.builder.target.values
 {
     let builder = ref body.builder
     if value.kind == .Data or value.kind == .Function
@@ -2047,6 +2054,10 @@ private func widened(body: *Body, value: Operand)->IrValue
 
 // Changes the width of an integer, extending it as `kind` does.
 func resize(body: *Body, value: IrValue, kind: TypeKind, type: IrType)->IrValue
+    where ends body.builder.guards
+    where ends body.builder.marks.ranges
+    where ends body.builder.target.code
+    where ends body.builder.target.values
 {
     let width  = bitWidth(kind)
     let target = irWidth(type)

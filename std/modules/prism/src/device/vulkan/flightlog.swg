@@ -25,6 +25,7 @@ impl VulkanFlightLog
     const Capacity = 128_u64
 
     mtd record(queueIndex: u32, value: u64, lists: [..] const (*const CommandList), operation: string)
+        where ends .entries
     {
         if .entries.isEmpty()
         {

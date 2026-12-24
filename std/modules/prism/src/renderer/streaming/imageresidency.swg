@@ -427,6 +427,7 @@ internal impl ImageStreaming
     // A loader can only prioritize work it has received. Rank headers and the next
     // missing levels before either admission cap, including reads mapped by the device.
     mtd queueRead(index: u32, base: bool, level: u32 = 0)
+        where ends .keys
     {
         let image  = ref .images[index]
         let detail = base ? 0 : .levelPriority(image, level, 1)
@@ -437,6 +438,8 @@ internal impl ImageStreaming
     // Brings the requests of a streamed image in line with its plan: cancels the levels finer
     // than its target, follows the demand, and requests the levels missing.
     mtd updateRequests(image: *StreamedImage, index: u32)
+        where ends .keys
+        where ends .loader
     {
         for level in image.target where image.requests[level].isValid()
         {
@@ -610,6 +613,7 @@ internal impl ImageStreaming
 
     // Only the next coarser prerequisite exposes a finer level to the upload budget.
     mtd queueLevel(index, end, raise: u32)
+        where ends .ready
     {
         let image = ref .images[index]
         if end <= image.target
@@ -735,6 +739,7 @@ internal impl ImageStreaming
 
     // Selects the levels to evict, keeping only the next candidate from each image in the heap.
     mtd planDrops(bytes: u64)
+        where ends .drops
     {
         if not bytes or not .evictable
         {
@@ -996,6 +1001,7 @@ internal impl Renderer
     // the image raised longest ago, never a tail. Each image then changes once, to a smaller
     // texture.
     mtd dropLevels(streaming: *ImageStreaming, bytes: u64)->bool fail
+        where ends streaming
     {
         if not bytes or not streaming.evictable
         {
@@ -1048,6 +1054,7 @@ internal impl Renderer
     // Replaces the textures of an image by smaller ones that hold its resident levels from
     // `dropTo` on, copied on the GPU: the move of a raise, toward a smaller allocation.
     mtd lowerResidency(streaming: *ImageStreaming, index: u32, image: *StreamedImage)->bool fail
+        where ends image.requests
     {
         var watch: Time.Stopwatch
         if not streaming.untimed

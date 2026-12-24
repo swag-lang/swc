@@ -609,6 +609,7 @@ private func filterRows(image: *const Pixel.Image, curve: maybe *const SrgbCurve
 // Decodes a whole image file and cooks its levels, which it delivers largest first, as a
 // streamed range of levels; publishes them as the pack of `cook` in `cache` when it has a key.
 func decodeCooked(context: *Streaming.DecodeContext, cook: TextureCook, cache: *Cook.Cache, encoder: maybe *VulkanBc7Encoder)->TextureFormat fail
+    where ends cache
 {
     let image = try Pixel.Image.decode(context.input)
     var stored: Pixel.CompressedTextureSource
@@ -715,6 +716,7 @@ internal impl ImageStreaming
     // Requests what an image without levels reads first: the lookup of its cooked pack when it may
     // have one, its whole file otherwise.
     mtd beginCooked(image: *StreamedImage, stamps: maybe *Cook.SourceStamps = null)
+        where ends .loader
     {
         if not image.cook.enabled
         {
@@ -727,6 +729,7 @@ internal impl ImageStreaming
 
     // Hashes the file unless the source index knows it, then looks for the selected pack.
     mtd requestCookLookup(image: *StreamedImage, vulkanBc7: bool, stamps: maybe *Cook.SourceStamps = null)
+        where ends .loader
     {
         image.stage   = .Header
         image.looking = true
@@ -738,6 +741,7 @@ internal impl ImageStreaming
     // A CPU pack can serve either mode. A Vulkan cook uses a separate key because its base
     // level uses a different fit. Keep the CPU key available for fallback.
     mtd readLookup(image: *StreamedImage)
+        where ends .loader
     {
         image.looking = false
         let lookup = catch Cook.Lookup.decode(.loader.data(image.head)) orelse Cook.Lookup{}
@@ -776,6 +780,7 @@ internal impl ImageStreaming
     // Requests the first `size` bytes of the cooked pack of an image; the index of a texture pack
     // fits in the first chunk boundary.
     mtd requestCookedHead(image: *StreamedImage, size: u64)
+        where ends .loader
     {
         .loader.release(image.head)
         image.head = .loader.request({source: .source, resource: image.cookPath.toString(), size: size, priority: .headPriority(image), profileAsset: image.profileName, profileType: .Texture})
@@ -784,6 +789,7 @@ internal impl ImageStreaming
     // Reads the whole file of an image and cooks it again, when its pack is missing or is not the
     // one the image needs. The file is used as it is when nothing is cooked on demand.
     mtd recook(image: *StreamedImage)
+        where ends .loader
     {
         image.cook.enabled = image.cook.enabled and .onDemand
         .loader.release(image.head)
@@ -794,6 +800,7 @@ internal impl ImageStreaming
     // Handles the failed read of the header of an image: a missing pack is cooked, a KTX2 file
     // that cannot be read fails.
     mtd headerFailed(image: *StreamedImage)
+        where ends .loader
     {
         if image.cook.enabled
         {
@@ -897,6 +904,8 @@ internal impl ImageStreaming
 
     // Requests `count` cooked levels of an image from `first` down, read as one range of its pack.
     mtd requestCookedRange(image: *StreamedImage, first, count: u32)->Streaming.Request
+        where image.mapped keeps me
+        where ends .uploads
     {
         let low  = image.levels.range(first + count - 1).offset
         let high = image.levels.range(first).offset + image.levels.range(first).size

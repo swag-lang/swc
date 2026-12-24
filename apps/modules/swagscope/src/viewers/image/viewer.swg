@@ -1061,6 +1061,9 @@ impl Panel
     }
 
     mtd resetThumbnailWindow()
+        where ends .thumbnailFailed
+        where ends .thumbnailReady
+        where ends .thumbnailRequested
     {
         .thumbnailGeneration += 1
         if .thumbnailTask.isPending()
@@ -1274,6 +1277,9 @@ impl Panel
     }
 
     mtd showCompactOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.optionsButton,
                                             func|view = me|(page)
@@ -1347,6 +1353,8 @@ impl Panel
     }
 
     mtd createTransformMenu()->*MenuCtrl
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         menu.addItems(PictureCommands.Transforms[0 until 2])
@@ -1424,6 +1432,11 @@ impl Panel
     // Gives the lens the neighbouring pictures, the orientation, the zoom, the animation and the
     // play mode of the picture.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries keeps me
+        where entries.invoke keeps me
+        where entries.resolved.target keeps me
+        where ends any Lens.Results.sections
+        where ends any Lens.Section.entries
     {
         let texts = texts()
         let lens  = appStrings()
@@ -1496,6 +1509,8 @@ impl Panel
     // checks them. A picture can be far larger than the window, so the levels reach down to 25 %
     // rather than staying around 100 % as a document's do.
     mtd showZoomMenu()
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         menu.addItems(PictureCommands.ZoomPresets)

@@ -44,21 +44,25 @@ impl WordBuffer
     {
         // Starts an instruction of `count` words and returns the place of its operands.
         mtd begin(op: SpvOp, count: u64)->[*] u32
+            where ends .words
         {
             let result = .words.emplaceAddress(cast(u32, count))
             result[0] = (cast(u32, count) << 16) | cast(u32, op)
             return result + 1
         }
 
-        mtd add(op: SpvOp) { discard .begin(op, 1); }
+        mtd add(op: SpvOp)
+            where ends .words { discard .begin(op, 1); }
 
         mtd add(op: SpvOp, a: u32)
+            where ends .words
         {
             let at = .begin(op, 2)
             at[0] = a
         }
 
         mtd add(op: SpvOp, a, b: u32)
+            where ends .words
         {
             let at = .begin(op, 3)
             at[0] = a
@@ -66,6 +70,7 @@ impl WordBuffer
         }
 
         mtd add(op: SpvOp, a, b, c: u32)
+            where ends .words
         {
             let at = .begin(op, 4)
             at[0] = a
@@ -74,6 +79,7 @@ impl WordBuffer
         }
 
         mtd add(op: SpvOp, a, b, c, d: u32)
+            where ends .words
         {
             let at = .begin(op, 5)
             at[0] = a
@@ -83,6 +89,7 @@ impl WordBuffer
         }
 
         mtd add(op: SpvOp, a, b, c, d, e: u32)
+            where ends .words
         {
             let at = .begin(op, 6)
             at[0] = a
@@ -95,6 +102,7 @@ impl WordBuffer
 
     // Appends an instruction whose operands are `head` then `tail`.
     mtd addList(op: SpvOp, head: [..] const u32, tail: [..] const u32)
+        where ends .words
     {
         let at = .begin(op, 1 + head.count + tail.count)
         Memory.copy(at, head.buffer, head.count * #sizeof(u32))
@@ -154,6 +162,7 @@ impl FunctionIr
 
     // Declares what an instruction of the function needs from the device.
     mtd need(capability: SpvCapability)
+        where ends .capabilities
     {
         .capabilities.addOnce(cast(u32, capability))
     }
@@ -291,6 +300,7 @@ impl ShaderModule
 {
     // Adds `entry` and returns its [[Ref]].
     mtd addGlobal(entry: Global)->Ref
+        where ends .globals
     {
         .globals.add(entry)
         return RefGlobal | cast(u32, .globals.count - 1)
@@ -298,6 +308,8 @@ impl ShaderModule
 
     // Adds a variable that holds a value of `type`.
     mtd addVariable(name: NameId, storage: SpvStorage, type: TypeId)->Ref
+        where ends .globals
+        where ends .types.types
     {
         let pointerType = .types.pointer(storage, type)
         return .addGlobal({kind: .Variable, storage: storage, name: name, type: type, pointerType: pointerType})
@@ -305,6 +317,7 @@ impl ShaderModule
 
     // Changes the type of the value of a variable.
     mtd retype(id: Ref, type: TypeId)
+        where ends .types.types
     {
         let variable = .globalAt(id)
         variable.type        = type
@@ -313,6 +326,7 @@ impl ShaderModule
 
     // Adds an empty function, in storage a previous shader left, and returns its place.
     mtd addFunction()->u32
+        where ends .functions
     {
         if .functionCount == .functions.count
         {
@@ -326,6 +340,10 @@ impl ShaderModule
 
     // Empties the module for a shader of `stage`, and keeps its storage.
     mtd reset(stage: Stage)
+        where ends .constants.constants
+        where ends .constants.parts
+        where ends .globals
+        where ends .types.types
     {
         .stage  = stage
         .layout = {}

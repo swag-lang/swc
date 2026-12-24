@@ -52,6 +52,7 @@ struct GlassReflectionLights
 impl GlassReflectionLights
 {
     mtd prepare(device: IDevice, lights: [..] const TracedLight)->u32 fail
+        where ends .inputs
     {
         if not lights.count
         {
@@ -163,6 +164,8 @@ impl GlassReflectionPass
 
     // Starts building the pipelines of both filters on the shared task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let history = filterSource(HistorySource)
         let spatial = filterSource(SpatialSource)
@@ -231,6 +234,7 @@ impl GlassReflectionPass
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, probes: ProbeResources, volume: u32, width, height: u32, settings: TracedReflectionSettings, bounds: Bounds, projection: Matrix4x4)
+        where ends graph
     {
         let grid    = transparentSignalSize(settings.resolution, width, height)
         let columns = grid.columns
@@ -271,6 +275,7 @@ impl GlassReflectionPass
     }
 
     mtd const resolveHistory(graph: *RenderGraph, pipeline: PipelineHandle, cut: GraphResource, previousOrigin: u32, previous, checkTarget: bool, dispatch: *ScreenDispatch)->{radiance, placements: GraphResource}
+        where ends graph
     {
         let width      = .extent[0]
         let height     = .extent[1]
@@ -306,6 +311,7 @@ impl GlassReflectionPass
     }
 
     mtd const resolveSpatial(graph: *RenderGraph, pipeline: PipelineHandle, samples, placements: GraphResource, dispatch: *ScreenDispatch)->GlassReflectionFilter
+        where ends graph
     {
         let width  = .extent[0]
         let height = .extent[1]

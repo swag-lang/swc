@@ -187,6 +187,7 @@ impl Capture
     // Writes the recording from the export thread, borrowing the interface through `exchange` for
     // the frames that show an annotation.
     internal mtd exportMediaOnWorker(path: string, quality: VideoQuality, progress: *CaptureVideoExportProgress, exchange: *CaptureFrameExchange) fail
+        where ends any TimedReader
     {
         .openMedia()
         if .media == .Video
@@ -203,6 +204,7 @@ impl Capture
     // opaque recorded pixels is returned as it is; any other is composed into `composed`, by the
     // interface thread when `exchange` is given.
     internal mtd exportedFrame(composed: *Image, exchange: maybe *CaptureFrameExchange = null)->*const Image fail
+        where result from me or composed
     {
         if .showsRecordedPixels()
         {
@@ -320,6 +322,10 @@ impl MainWnd
     // Composes `capture` here, where its forms can use the renderer, then encodes and writes the
     // picture to `destination` on a worker. Writes requested meanwhile follow in order.
     internal mtd startImageWrite(capture: *Capture, destination: String, linked = false, libraryItem = false)
+        where ends .imageWritesWaiting
+        where ends any Application
+        where ends any LibraryWnd.exportFiles
+        where ends any Timer
     {
         var image = capture.toImage()
         if not image.isValid()
@@ -465,6 +471,7 @@ impl MainWnd
     // The interface thread only composes the frames that show an annotation, one per event. The
     // result is published when the whole export succeeded.
     internal mtd startMediaExport(capture: *Capture, target: String, outcome: CaptureExportOutcome = .File)
+        where ends any Application
     {
         if .mediaExportJob
         {
@@ -548,6 +555,9 @@ impl MainWnd
     // Follows the running export: shows its progress, stops it when the private recording it reads
     // left its mount, and finishes one that waited for a modal command.
     internal mtd superviseMediaExport()
+        where ends any Application
+        where ends any TimedReader
+        where ends any Timer
     {
         let job = .mediaExportJob
         if not job
@@ -575,6 +585,7 @@ impl MainWnd
     // Finishes an export whose task ended. Replacing a private recording opens its document again,
     // which must wait for a modal command that may hold it.
     internal mtd landMediaExport(job: *CaptureMediaExportJob)
+        where ends any TimedReader
     {
         // The export has read what it needs: its reader must not hold the recording, nor its mount.
         job.capture.closeMedia()

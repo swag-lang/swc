@@ -167,10 +167,15 @@ private impl InterfaceWriter
         let isShort = tree.node(node).flags & NodeFlag.FuncShort != 0
         let name    = tree.slot(node, cast(u32, Slot.FunctionDecl.Name))
         var signed  = name
-        for slot in [cast(u32, Slot.FunctionDecl.Params), cast(u32, Slot.FunctionDecl.ReturnType), cast(u32, Slot.FunctionDecl.Constraints)]
+        for slot in [cast(u32, Slot.FunctionDecl.Params), cast(u32, Slot.FunctionDecl.ReturnType)]
         {
             let part = tree.slot(node, slot)
             signed = part != 0 ? Math.max(signed, .lastToken(part)) : signed
+        }
+
+        for constraint in tree.listOf(node, cast(u32, Slot.FunctionDecl.Constraints))
+        {
+            signed = Math.max(signed, .lastToken(constraint))
         }
 
         let first = .bodyToken(name, signed, isShort ? .SymEqualGreater : .SymLeftCurly)

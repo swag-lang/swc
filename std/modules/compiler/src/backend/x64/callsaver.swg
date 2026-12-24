@@ -38,6 +38,9 @@ impl Allocator
 {
     // Gives such a register to the spilled values that deserve it.
     internal mtd saveAroundCalls(body: *Body, abi: *const Abi)
+        where ends .moveAt
+        where ends .moves
+        where ends .saved
     {
         const MaxSteps = 20000
 

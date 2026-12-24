@@ -209,6 +209,7 @@ func findNextFunctions(body: *Body, name: NameId, known: SymbolId)->SymbolId
 
 // Returns whether the compiler provides what a name of the runtime tells. A program only reaches it by its full name.
 func isProvided(program: *Program, name: NameId)->bool
+    where ends program.provided
 {
     program.provided.growResize(name + 1)
     let known = ref program.provided[name]

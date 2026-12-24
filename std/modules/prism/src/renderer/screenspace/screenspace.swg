@@ -672,6 +672,8 @@ impl ScreenSpaceLighting
 
     // Prepares the common pipelines. Diagnostic and scene tracing variants compile on demand.
     internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         func prepare(device: *VulkanDevice, name, body: string, defines: string = "")
         {
@@ -1191,6 +1193,8 @@ impl ScreenSpaceLighting
     // Returns the guide of the signals of `size`, adding its dispatch to `dispatches` the first
     // time this frame needs it.
     mtd guide(graph: *RenderGraph, size: {width: u32, height: u32, scale: u32}, dispatches: *Array!{ScreenDispatch})->GraphResource
+        where ends dispatches
+        where ends graph
     {
         let index = size.scale - 1
         if .guides[index].isValid()
@@ -1216,6 +1220,8 @@ impl ScreenSpaceLighting
     // Declares the shared temporal denoiser for `signal`, at full resolution, and returns its
     // history image. A separate depth history rejects samples from a different surface.
     mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, signal, hitDistance: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: ScreenTemporalSignal, previousDepth: GraphResource, depthValid: bool, dispatches: *Array!{ScreenDispatch}, gatherState: {current: GraphResource, previous: GraphResource} = {{}, {}})->GraphResource
+        where ends dispatches
+        where ends graph
     {
         let guide   = .guide(graph, size, dispatches)
         let desc    = TextureDesc{width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true}
@@ -1297,6 +1303,8 @@ impl ScreenSpaceLighting
     // `gbuffer`, and returns what the shading reads. `historyValid` says whether the previous
     // frame was drawn the same way, so that the histories hold it.
     mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid, hybridReflections: bool)->ScreenLightingInputs
+        where ends .dispatches
+        where ends graph
     {
         // Advance even when the gather is disabled so that re-enabling it rejects stale hits.
         .surfaceFrame = .surfaceFrame == Swag.U32.Max ? 1 : .surfaceFrame + 1
@@ -1441,6 +1449,7 @@ impl ScreenSpaceLighting
     // with the same transform such as the visibility buffer, into `sceneColor`, a
     // single-sampled target, in place of a depth prepass; returns the recorder to add.
     mtd declareDepthCopy(graph: *RenderGraph, gbuffer, sceneColor: GraphResource)->*ScreenDepthCopyPass
+        where ends graph
     {
         .depthCopy = ScreenDepthCopyPass{pipeline: .depthCopyPipeline, gbuffer: gbuffer, color: sceneColor}
         let pass = graph.addPass("depth copy")
@@ -1455,6 +1464,7 @@ impl ScreenSpaceLighting
     // frame was drawn the same way; `jitterPhases` is the length of the jitter sequence, which a
     // thin-feature lock lasts.
     mtd declareAntiAliasing(graph: *RenderGraph, settings: ScreenSpaceSettings, sceneColor: GraphResource, width, height: u32, historyValid: bool, jitterPhases: u32)->GraphResource
+        where ends graph
     {
         let desc    = TextureDesc{width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true}
         let history = graph.createReprojectedHistory("anti-aliased scene", desc)
@@ -1546,6 +1556,7 @@ impl ScreenSpaceLighting
     // anti-aliasing compares with to tell the pixels the transparent draws change, before the
     // transparent pass; returns the recorder to add.
     mtd declareOpaqueCopy(graph: *RenderGraph, sceneColor: GraphResource, width, height: u32)->*ScreenDispatch
+        where ends graph
     {
         .opaque     = graph.createTexture("opaque scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         .opaqueCopy = ScreenDispatch.of(.opaqueCopyPipeline, ScreenOpaqueCopyConstants{size: [width, height]}, width, height)
@@ -1560,6 +1571,7 @@ impl ScreenSpaceLighting
     // Declares the copy of the lit scene color into the history the next frame's resolves read,
     // after every pass that draws the scene color; returns the recorder to add.
     mtd declareLitCopy(graph: *RenderGraph, pipeline: PipelineHandle, sceneColor: GraphResource)->*TransmissionCopyPass
+        where ends graph
     {
         .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit, gbuffer: .gbuffer}
         let pass = graph.addPass("lit scene copy")
@@ -1574,6 +1586,8 @@ impl ScreenSpaceLighting
     // `height`: the linear depth of each pixel in R, and the share of the light its casters leave
     // in A.
     mtd declareTracedShadow(graph: *RenderGraph, screen: ScreenSpaceSettings, settings: TracedShadowSettings, tracing: ScreenShadowTracing, width, height: u32)->GraphResource
+        where ends .dispatches
+        where ends graph
     {
         let size      = signalSize(settings.resolution, width, height)
         let reach     = Math.max(settings.distance, 0)
@@ -1613,6 +1627,7 @@ impl ScreenSpaceLighting
     // Declares the pass that shows `settings.debugView` over `display`, after the output pass;
     // returns the recorder to add, or null when the view shows nothing the frame computed.
     mtd declareDebug(graph: *RenderGraph, settings: ScreenSpaceSettings, display: GraphResource, width, height: u32, exposure: f32)->maybe *ScreenDebugPass
+        where ends graph
     {
         var source = GraphResource{}
         var kind   = ScreenBindingKind.Texture

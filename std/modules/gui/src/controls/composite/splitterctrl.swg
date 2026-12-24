@@ -546,6 +546,8 @@ impl SplitterCtrl
     // Creates an empty horizontal or vertical splitter.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, vertical = false, id: maybe WndId = null)->*SplitterCtrl
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
 
@@ -572,6 +574,12 @@ impl SplitterCtrl
     // Once sized, a sole pane fills the splitter and a new pane takes room from its neighbours.
     #[Swag.Discardable]
     mtd addPane(pane: *Wnd, paneSize: f32 = 100, showTitle = false)->*SplitterItem
+        where .children keeps pane
+        where pane.parent keeps me
+        where ends .children
+        where ends .items
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         pane.setParent(me)
         .numVisiblePanes += 1

@@ -960,6 +960,8 @@ private impl Layout
     // from a cue, so the seek lands on the same picture; only the reading before it shrinks. Returns
     // the start of the segment when no cluster qualifies.
     internal mtd clusterBefore(bytes: [..] const u8, timestampNanoseconds: u64, cancelled: maybe *u32 = null)->u64 fail
+        where ends .clusterOffsets
+        where ends .clusters
     {
         let start    = .segment.data
         let end      = Math.min(.segment.end, bytes.count)
@@ -1008,6 +1010,8 @@ private impl Layout
     // The verified prefix survives packet-window seeks. A known-size Cluster is skipped in
     // one step, so picture payloads never supply a candidate boundary.
     internal mtd hasTopLevelClusterAt(bytes: [..] const u8, offset: u64, cancelled: maybe *u32 = null)->bool fail
+        where ends .clusterOffsets
+        where ends .clusters
     {
         if offset < .segment.data or offset >= .segment.end
         {
@@ -2142,6 +2146,9 @@ private func pictureOrigin(index: *FileIndex)->s64 fail
 }
 
 internal func publishFullSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track}, pictures: *Array!{Subtitle.PictureTrack})
+    where index keeps pictures
+    where index keeps subtitles
+    where index keeps tracks
 {
     Sync.scopedLock(ref index.soundLock)
     index.soundTracks      = #move deref tracks
@@ -2162,6 +2169,7 @@ internal func selectSoundWindow(index: *FileIndex, timestampNanoseconds: u64)
 }
 
 internal func publishSeekSound(index: *FileIndex, tracks: *Array!{SoundFile}, subtitles: *Array!{Subtitle.Track}, pictures: *Array!{Subtitle.PictureTrack}, timestampNanoseconds: u64, coverEndHint: s64)
+    where ends index
 {
     // The window ends where its shortest sound track does, or at the text scan horizon when it
     // carries subtitles alone.
@@ -2440,6 +2448,7 @@ private impl EditionTracks
 
 // Publishes a bounded window around one position of an ordered edition, whose media can lie in several places.
 internal func buildEditionWindow(index: *FileIndex, timestampNanoseconds: u64) fail
+    where ends index
 {
     let edition = ref index.edition
     let origin  = try pictureOrigin(index)
@@ -2488,6 +2497,7 @@ internal func buildEditionWindow(index: *FileIndex, timestampNanoseconds: u64) f
 
 // Publishes a bounded packet window around one media-timeline position.
 internal func buildSoundWindow(index: *FileIndex, timestampNanoseconds: u64) fail
+    where ends index
 {
     if not index.edition.isEmpty()
     {

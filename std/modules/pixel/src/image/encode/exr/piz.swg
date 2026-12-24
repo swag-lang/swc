@@ -250,6 +250,7 @@ private func patchU32(output: *Array!{u8}, offset: u64, value: u32)
 
 // Appends the code lengths and the coded words. This is the inverse of `decodePizHuffman`.
 func encodePizHuffman(words: [..] const u16, scratch: *PizEncodeScratch, output: *Array!{u8})
+    where ends scratch.counts
 {
     scratch.counts.resize(65537)
     Memory.clear(scratch.counts.storage(), scratch.counts.count * 4)
@@ -337,6 +338,8 @@ func encodePizHuffman(words: [..] const u16, scratch: *PizEncodeScratch, output:
 }
 
 func encodePiz(source: [..] const u8, planes: [..] const ChunkPlane, rows: u64, scratch: *CompressScratch)
+    where ends scratch.huffman.counts
+    where ends scratch.words
 {
     // Gather each channel as one plane of 16-bit words and mark the values in use.
     scratch.words.resize(source.count / 2)

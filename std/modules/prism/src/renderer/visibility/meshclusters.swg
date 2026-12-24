@@ -112,6 +112,7 @@ impl MeshClusterTable
     // Returns `count` writable records of the table of frame slot `slot`, whose work is complete,
     // after releasing the storage entries that slot's last frame made.
     mtd begin(device: IDevice, slot: u32, count: u64)->[..] MeshClusterRecord fail
+        where ends .buffers
     {
         .entry = 0
         if .buffers.count <= slot
@@ -178,6 +179,7 @@ impl MeshClusterTable
     }
 
     mtd release(device: IDevice)
+        where ends .buffers
     {
         for ref table in .buffers
         {
@@ -349,6 +351,7 @@ func meshTaskCapacity(device: IDevice)->u64
 // record lies in the frame's cluster table. `occlusion` is the pyramid the task stage of the
 // opaque pass tests the clusters against, zero for none.
 func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: u64, pass: ShadingPass, constants: ForwardConstants, position: u32, commands: *CommandList, occlusion: MeshOcclusion)->u64
+    where ends commands.commands
 {
     let draws = ref renderer.recordedDraws
     func materialOf(renderer: *const Renderer, key: u64)->u32 => renderer.primitives[renderer.recordedDraws.items[key & Renderer.DrawIndexMask].primitive].material
@@ -392,6 +395,7 @@ func recordMeshClusters(renderer: *const Renderer, keys: [..] const u64, first: 
 // identifier of the bucket's first draw, `constants.visibilityDraw`, plus its place in the first
 // list.
 func recordCutClusters(renderer: *const Renderer, bucket: CullBucket, constants: ForwardConstants, commands: *CommandList, second = false)
+    where ends commands.commands
 {
     let draws = ref renderer.recordedDraws
     let gpu   = ref renderer.primitives[bucket.primitive]

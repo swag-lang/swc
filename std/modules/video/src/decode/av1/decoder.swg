@@ -27,6 +27,7 @@ struct Unit
 
 // Reads the unit at `position` and moves past it.
 func readUnit(bytes: [..] const u8, position: *u64)->Unit fail
+    where result from bytes
 {
     let left = bytes[deref position until bytes.count]
     var bits = BitReader{bytes: left}
@@ -119,6 +120,8 @@ impl Decoder
     // frames before. The picture borrows decoder storage until another one is shown or the decoder is reset.
     // Keep the decoder in place while using it.
     mtd decodePacket(bytes: [..] const u8)->maybe *const Surface fail
+        where ends .state.motionField
+        where ends .tiles
     {
         var shows:    bool
         var position: u64

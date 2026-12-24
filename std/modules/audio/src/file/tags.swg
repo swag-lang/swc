@@ -604,6 +604,8 @@ internal impl SoundTags
 
     // Reads common fields and optional artwork and text from the codec's comment payload.
     mtd decodeVorbisComment(block: [..] const u8, kind: VorbisCommentKind = .Flac, flags = SoundTagReadFlags.None)->bool
+        where ends .flacComments
+        where ends .oggComments
     {
         let withPicture      = kind != .Flac and flags.has(.Picture)
         let withOggComments  = kind != .Flac and flags.has(.OggComments)

@@ -58,6 +58,9 @@ impl ProbeDebug
     // view of `viewProjection` and the colors scaled by `exposure`. The pass reads the resources
     // `read` of the volume. Compiles the pipeline on `device` the first time.
     mtd declare(device: IDevice, graph: *RenderGraph, recorders: *Array!{IRenderPass}, probes: *const GlobalIllumination, read: ProbeResources, view: ProbeDebugView, color: GraphResource, viewProjection: Matrix4x4, exposure: f32, scene: *const RayScene) fail
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         if view == .None or not probes.active
         {

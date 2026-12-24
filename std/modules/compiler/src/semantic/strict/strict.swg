@@ -1,0 +1,262 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Strict safety: what the compiler cannot prove in a source with `Swag.StrictSafety` is refused.
+//
+// Three checkers look at each function alone, with the signatures of what it calls: see `docs/design/safety`. They do not
+// know each other, and only read the program, so that several threads can run them at once.
+
+// Tells a checker what it looks at.
+struct StrictFunction
+{
+    program:    *const Program
+    signatures: *const StrictSignatures
+    index:      u32     // Number of the function in the program
+    info:       *const FunctionInfo
+    code:       *const IrFunction        // Its code, before the optimizer
+    marks:      *const KeptMarks         // What the code generator knows of this code
+    effects:    *const ThreadEffects     // What the calls take and wait for
+}
+
+// Fills one placeholder of a message, or none when it has no name.
+struct StrictArgument
+{
+    name:  string = ""
+    value: String
+}
+
+// A mistake that a checker found.
+struct StrictFinding
+{
+    unit:   u32
+    start:  u32     // Offset of the text to show
+    length: u32     // Its length in bytes
+    id:     DiagnosticId
+    args:   [3] StrictArgument     // Values of the message
+}
+
+// Returns the text of an instruction of a function, which has no finding yet. In a macro of another source, it is the call.
+func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
+{
+    let program  = function.program
+    let unit     = ref program.units[function.info.unit]
+    let position = function.code.code[at].position
+    if position >= unit.base and position - unit.base < unit.source.count()
+    {
+        let start = position - unit.base
+        for ref token, i in unit.syntax.tokens.items where token.start == start
+        {
+            return {function.info.unit, start, unit.syntax.tokens.lengthOf(cast(u32, i)), .StrictErrEffect}
+        }
+    }
+
+    var node   = function.info.node
+    var number = function.marks.expansionAt(at)
+    while number != 0
+    {
+        let call = ref program.expansionCalls[number - 1]
+        if call.unit == function.info.unit
+        {
+            node = call.node
+        }
+
+        number = call.outer
+    }
+
+    return program.placeOf(function.info.unit, node)
+}
+
+// Reuses its memory from one function to the next.
+private struct StrictWorker
+{
+    memory:   MemoryChecker
+    threads:  ThreadChecker
+    values:   ValueChecker
+    findings: Array!{StrictFinding}
+}
+
+// Tells whether a body comes from a source, and not from the compiler or from another library.
+private func isWritten(kind: FunctionKind)->bool
+{
+    switch kind
+    {
+    case .Normal, .Test, .Main, .Run, .Init, .PreMain, .Drop, .Compute: return true
+    default: return false
+    }
+}
+
+// Checks the strict functions of a program, which has a cost for these only.
+func checkStrict(program: *Program, workers = 0_u32)
+{
+    var list: Array!{u32}
+    for ref info, i in program.functions where info.bodyState == .Done and
+                                               info.attributes.foreign == 0 and
+                                               isWritten(info.kind) and
+                                               info.target < program.module.functions.count and
+                                               program.units[info.unit].isStrict
+    {
+        list.add(cast(u32, i))
+    }
+
+    if list.isEmpty()
+    {
+        return
+    }
+
+    var signatures: StrictSignatures
+    var effects:    ThreadEffects
+    signatures.read(program)
+    effects.read(program, ref list)
+    readLends(program, ref signatures, ref effects)
+
+    // Each thread takes the functions that have its number in turn.
+    let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
+    var states: Array!{StrictWorker}
+    discard states.emplaceInitAddress(threads)
+
+    let shared = cast(*const Program, program)
+    Driver.forEachIndex(threads, threads, func|shared, ref states, ref list, ref signatures, ref effects|(number: u64)
+    {
+        let state = ref states[number]
+        var at    = number
+        while at < list.count
+        {
+            let info     = shared.functions.opIndexPtr(list[at])
+            let function = StrictFunction{
+                program: shared,
+                signatures: ref signatures,
+                index: list[at],
+                info: info,
+                code: ref shared.module.functions[info.target],
+                marks: ref shared.marks[info.target],
+                effects: ref effects}
+            state.memory.check(ref function, ref state.findings)
+            state.threads.check(ref function, ref state.findings)
+            state.values.check(ref function, ref state.findings)
+            at += states.count
+        }
+    })
+
+    checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
+    report(program, ref states)
+}
+
+// Finds what the functions that only their source can call leave to tasks, for their callers.
+private func readLends(program: *const Program, signatures: *const StrictSignatures, effects: *ThreadEffects)
+{
+    var checker: TaskChecker
+    var lends:   Array!{TaskLend}
+    var writes:  Array!{TaskWrite}
+    let list = effects.calledFirst()
+    for index in list
+    {
+        let info = program.functions.opIndexPtr(index)
+        if not program.units[info.unit].isStrict or
+           info.target >= program.module.functions.count or
+           effects.mustSay(program, index)
+        {
+            continue
+        }
+
+        lends.clear()
+        let function = StrictFunction{
+            program: program,
+            signatures: signatures,
+            index: index,
+            info: info,
+            code: ref program.module.functions[info.target],
+            marks: ref program.marks[info.target],
+            effects: effects}
+        checker.readLends(ref function, ref lends)
+        effects.setLends(index, ref lends)
+        if info.isClosure
+        {
+            writes.clear()
+            checker.readWrites(ref function, ref writes)
+            effects.setWrites(index, ref writes)
+        }
+    }
+}
+
+// Adds a mistake at a position of the sources, which is shown up to the end of its word.
+func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunction, id: DiagnosticId, position: u32, args: StrictArgument...)
+{
+    let program = function.program
+    let unit    = unitAt(program, position, function.info.unit)
+    let start   = position - program.units[unit].base
+    let tokens  = ref program.units[unit].syntax.tokens
+    var low     = 0_u64
+    var high    = tokens.items.count
+    while low + 1 < high
+    {
+        let middle = (low + high) / 2
+        if tokens.items[middle].start <= start
+        {
+            low = middle
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    var finding = StrictFinding{unit: unit, start: tokens.items[low].start, length: tokens.lengthOf(cast(u32, low)), id: id}
+    for ref arg, i in args
+    {
+        finding.args[i] = deref arg
+    }
+
+    findings.add(#move finding)
+}
+
+// Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
+private func report(program: *Program, states: *Array!{StrictWorker})
+{
+    var all: Array!{StrictFinding}
+    for ref state in states
+    {
+        for ref item in state.findings
+        {
+            all.add(#move item)
+        }
+    }
+
+    var order: Array!{u32}
+    for i in all.count
+    {
+        order.add(cast(u32, i))
+    }
+
+    order.sort(func|ref all|(left, right)
+    {
+        let first   = ref all[left]
+        let second  = ref all[right]
+        let byUnit  = first.unit <=> second.unit
+        let byStart = byUnit != 0 ? byUnit : first.start <=> second.start
+        return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
+    })
+
+    var trusted: TrustedCode
+    trusted.read(program)
+    for index, i in order
+    {
+        let item = ref all[index]
+        if trusted.accepts(item)
+        {
+            continue
+        }
+
+        if i != 0
+        {
+            let last = ref all[order[i - 1]]
+            if last.unit == item.unit and last.start == item.start and last.id == item.id
+            {
+                continue
+            }
+        }
+
+        program.reportAt(item.unit, item.id, item.start, item.length, {item.args[0].name, item.args[0].value.toString()}, {item.args[1].name, item.args[1].value.toString()}, {item.args[2].name, item.args[2].value.toString()})
+    }
+}

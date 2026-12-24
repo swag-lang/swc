@@ -97,6 +97,7 @@ impl TrackProperties
 {
     // Records what `box`, a child of a track or media box, states, and leaves the source on its data.
     mtd observe(source: *ByteSource, box: Box) fail
+        where ends .chapterTrackIds
     {
         discard catch .read(source, box)
         try source.seek(box.data)

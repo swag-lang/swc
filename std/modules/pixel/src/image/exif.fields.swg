@@ -166,6 +166,7 @@ impl Fields
     }
 
     internal mtd removeImageField(tag: u32)
+        where ends .image
     {
         for i in reversed(.image.count) where .image[i].tag == tag
         {
@@ -174,6 +175,7 @@ impl Fields
     }
 
     internal mtd addDensity(density: Metadata.Density)
+        where ends .image
     {
         .image.add(rationalField(TagResolutionX, density.x))
         .image.add(rationalField(TagResolutionY, density.y))

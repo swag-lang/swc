@@ -157,6 +157,7 @@ impl DiagnosticList
 
     // Forgets every diagnostic and keeps the storage.
     mtd clear()
+        where ends .items
     {
         .items.clear()
         .errorCount = 0
@@ -167,6 +168,7 @@ impl DiagnosticList
     // An identifier can have several templates. The first one whose placeholders all have an
     // argument is used.
     mtd report(id: DiagnosticId, start, length: u32, args: [..] const DiagnosticArgument)
+        where ends .items
     {
         let template = findTemplate(id, args)
         var item     = Diagnostic{id: id, severity: template.severity, start: start, length: length}
@@ -206,6 +208,7 @@ impl DiagnosticList
 
     // Adds a message that has no placeholder.
     mtd report(id: DiagnosticId, start, length: u32)
+        where ends .items
     {
         let none: [1] DiagnosticArgument = [{"", ""}]
         .report(id, start, length, none)

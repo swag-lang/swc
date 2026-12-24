@@ -72,6 +72,7 @@ private func stepChange!{T}(page: *RichDocumentPage!{T}, forward: bool)
 
 // Lists the review commands of a reader whose document keeps `Docx.Change` records, its markup and its accepted text.
 func describeChangeReview!{T}(page: *RichDocumentPage!{T}, entries: *Viewer.LensEntries, commands: ChangeCommands)
+    where entries.invoke keeps page
 {
     let strings = Docx.texts()
     let none    = page.document.changes.isEmpty()

@@ -271,6 +271,10 @@ impl ExtendedSound
 
     // Decodes the lossless frame of this access unit. Returns false when it has none.
     mtd decodeLossless(asset: *const ExtensionAsset, frames: u32)->bool fail
+        where ends .lossless.downmixCodes
+        where ends .lossless.lowValues
+        where ends .lossless.sets
+        where ends .lossless.values
     {
         if not .isPending
         {
@@ -499,6 +503,9 @@ impl Codec
     // completes it: that is the difference to the core alone, and takes the center surround channel
     // out of the side pair itself. A damaged extension leaves the sound without it.
     mtd decodeCoreSamples(unit: *const AccessUnit, isCompleted = false) fail
+        where ends .extended.core
+        where ends .refinement.bands
+        where ends .subbands
     {
         let packet = unit.core
         var reader = try BitReader.create(packet)

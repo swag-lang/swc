@@ -12,6 +12,8 @@ using Core
 // Returns the new index of each function, or [[Compiler.NoValue]] for a removed one. `names` is up to date afterwards, with
 // its links.
 func orderModule(module: *IrModule, names: *ModuleNames, kept: [..] const u32)->Array!{u32}
+    where ends names.links.places
+    where ends names.links.targets
 {
     names.readLinks(module)
     if not module.variables.isEmpty() and not names.hasStray(module)

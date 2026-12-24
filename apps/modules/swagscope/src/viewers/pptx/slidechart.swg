@@ -1196,6 +1196,7 @@ func chartsForSlide(source: string, parts: *const Package.PartReader, path: stri
 }
 
 func findSlideChart(charts: [..] const SlideChart, source: string)->maybe *const SlideChart
+    where result from charts
 {
     var scan = Package.Scanner.create(source)
     var token: Package.Token

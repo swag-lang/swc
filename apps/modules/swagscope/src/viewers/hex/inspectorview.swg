@@ -43,6 +43,7 @@ private
 impl InspectorView
 {
     func create(parent: *Wnd)->*InspectorView
+        where ends parent.children
     {
         with let scroll = Wnd.create!{ScrollWnd}(parent, "scope.hex.inspector.scroll", {})
         {
@@ -61,6 +62,7 @@ impl InspectorView
 
     // Returns the height the card needs for what it shows now.
     mtd contentHeight()->f32
+        where ends any FontCache
     {
         let headline = .theme().createDefaultFont(HeadlineSize)
         let caption  = .theme().createDefaultFontFs(CaptionSize)

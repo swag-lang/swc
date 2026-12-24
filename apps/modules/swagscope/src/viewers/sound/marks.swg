@@ -241,6 +241,7 @@ impl Panel
 
     // Repeats one loop of the file, from where playback stands when it is inside, else from its start.
     mtd playLoop(index: u64)
+        where ends .backHistory
     {
         if index >= .marks.loops.count or not .engineReady
         {
@@ -264,6 +265,7 @@ impl Panel
     }
 
     mtd playNamedLoop(arguments: [..] const string)
+        where ends .backHistory
     {
         var options: PlayLoopOptions
         discard catch Commands.parse(ref options, arguments) { return; }
@@ -283,6 +285,7 @@ impl Panel
 
     // Goes to an instant of the recording, on its exact frame when the voice can.
     mtd goToInstant(seconds: f64)
+        where ends .backHistory
     {
         if not .goToSampleFrame(.frameAt(seconds))
         {
@@ -322,10 +325,13 @@ impl Panel
         return result
     }
 
-    mtd seekPreviousLandmark() => .seekLandmark(.nearestLandmark(forward: false))
-    mtd seekNextLandmark()     => .seekLandmark(.nearestLandmark(forward: true))
+    mtd seekPreviousLandmark()
+        where ends .backHistory => .seekLandmark(.nearestLandmark(forward: false))
+    mtd seekNextLandmark()
+        where ends .backHistory     => .seekLandmark(.nearestLandmark(forward: true))
 
     mtd seekLandmark(index: u64)
+        where ends .backHistory
     {
         if index < .landmarks.count
         {
@@ -390,6 +396,7 @@ impl Panel
 
     // Offers the loops of the file to the lens and to tools.
     mtd describeLoops(entries: *Viewer.LensEntries, ready: bool)
+        where entries.invoke keeps me
     {
         let strings = texts()
         let loops   = ref .marks.loops
@@ -456,6 +463,7 @@ impl Panel
 
     // Registers the command whose value a tool reads.
     mtd registerViewCommands(catalog: *Commands.Catalog, label: string) fail
+        where ends catalog
     {
         let read = Commands.Binding{
             spec: {name: SoundCommands.ReadMarkers, title: texts().cmd_ReadMarkers,
@@ -472,6 +480,7 @@ impl Panel
 
     // Lists the loops in the information sheet, with the frames a sampler needs.
     mtd describeLoopFrames(sheet: *InfoSheet)
+        where ends sheet
     {
         const MostRows = 32_u64
         let strings = texts()
@@ -607,6 +616,7 @@ impl WaveformView
 
     // Draws the loops of the file: a line under the bars for each one, in Arc for the one that plays.
     mtd paintLoops(painter: *Painter, bars: Math.Rectangle)
+        where ends painter
     {
         let colors = .themeColors()
         let axis   = .axis()
@@ -629,6 +639,9 @@ impl WaveformView
 
     // Draws the markers across the bars, and their labels under them as far as the next one.
     mtd paintMarks(painter: *Painter, bars: Math.Rectangle, loopsHeight, labelsHeight: f32)
+        where ends .labels
+        where ends any FontCache
+        where ends painter
     {
         .labels.clear()
         let colors = .themeColors()

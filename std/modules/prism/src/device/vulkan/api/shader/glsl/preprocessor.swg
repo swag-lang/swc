@@ -42,6 +42,10 @@ struct Preprocessor
 //
 // `stream` can be reused from one shader to the next, and a warm one allocates almost nothing.
 func preprocess(source: *const Source, stream: *TokenStream) fail
+    where ends stream.names.entries
+    where ends stream.names.slots
+    where ends stream.storage.bodies
+    where ends stream.storage.macros
 {
     if source.text.count > MaxTextSize
     {

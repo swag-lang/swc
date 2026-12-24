@@ -659,6 +659,7 @@ func stopName(program: *const Program)->string  => program.isLoaded ? "__stopLoa
 
 // Returns the code of a function of [[ContextText]].
 func runtimeEntry(program: *Program, name: string)->u32
+    where ends program.names
 {
     return program.function(program.symbols[program.find(runtimeScope(program), program.names.intern(name))].index).target
 }
@@ -824,6 +825,8 @@ struct CompilerMessage
 impl CompilerMemory
 {
     mtd release()
+        where ends .messages
+        where ends .pages
     {
         for block in .blocks
         {
@@ -880,6 +883,7 @@ func allocationOf(memory: maybe *const CompilerMemory, address: u64)->[..] const
 
 // Returns where the module data holds a variable of [[ContextText]], or `U64.Max` when nothing uses it.
 func contextPlace(program: *Program, name: string)->u64
+    where ends program.names
 {
     if program.library.processUnit == 0
     {
@@ -893,6 +897,7 @@ func contextPlace(program: *Program, name: string)->u64
 
 // Tells a program that the compiler runs it.
 func markInterpreter(program: *Program, interpreter: *Interpreter)
+    where ends program.names
 {
     let place = contextPlace(program, "__isCompiler")
     if place != Swag.U64.Max

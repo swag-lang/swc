@@ -33,6 +33,7 @@ impl Emitter
     // Jumps, to the returned place, when the running thread is not the one that called the program.
     // Changes `scratch`.
     mtd skipOtherThread(scratch: Reg)->u32
+        where ends .asm.fixups
     {
         .loadThread(scratch)
         .asm.alu(.Cmp, true, scratch, memOperand(contextMem(cast(s32, #offsetof(Context.owner)))))
@@ -42,6 +43,7 @@ impl Emitter
     // Jumps, to the returned place, unless the running thread is the one that called the program or
     // becomes it now that no other is. Changes `r10`.
     mtd skipUnlessOwner()->u32
+        where ends .asm.fixups
     {
         const OwnerAt = cast(s32, #offsetof(Context.owner))
 
@@ -61,6 +63,7 @@ impl Emitter
     // Lets any thread call the program once the outermost call has ended, whose link is in `r10`, unless
     // it stopped or another thread is still running it.
     mtd emitRelease()
+        where ends .asm.fixups
     {
         let asm = ref .asm
         asm.testSelf(3, R10)
@@ -76,6 +79,7 @@ impl Emitter
     // Writes the entry of a call from another thread, whose function is in `rax`. The registers of the
     // host are saved, and `finish` writes what gives them back.
     mtd emitThreadEntry(savedFloats: u32, vectorBytes, saves: s32)
+        where ends .asm.fixups
     {
         let asm = ref .asm
         .moveVectors(savedFloats, vectorBytes, true)
@@ -98,6 +102,7 @@ impl Emitter
 
     // Writes the end of a call from another thread, whose entry is number `r12`.
     mtd emitThreadExit(savedFloats: u32, vectorBytes: s32)
+        where ends .asm.fixups
     {
         let asm = ref .asm
         asm.lea(true, R10, contextMem(cast(s32, #offsetof(Context.threads))))
@@ -120,6 +125,7 @@ impl Emitter
     // Finds the innermost call from the host on this thread, which has the lowest stack pointer above the
     // current one, and leaves its number in `r12`.
     mtd emitFindEntry()
+        where ends .asm.fixups
     {
         let asm = ref .asm
         asm.lea(true, R10, contextMem(cast(s32, #offsetof(Context.threads))))
@@ -141,6 +147,7 @@ impl Emitter
 
     // Goes back to `resume`, after the test of the stack, when the stack is the one of another thread.
     mtd emitThreadTest(resume: u32)
+        where ends .asm.fixups
     {
         .asm.need(64)
         .loadThread(R11)

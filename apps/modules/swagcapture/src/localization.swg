@@ -806,6 +806,7 @@ func resolvePropertyText(key: string)->maybe string
 
 // Registers the Swag Capture string table, its embedded translations, and its property resolver.
 func registerAppStrings(bundle: *Core.Resources.Bundle)
+    where ends bundle.embedded
 {
     Gui.registerStrings!{AppStrings}(ref g_AppStrings, "capture")
     bundle.addEmbedded(FrenchStringsName, FrenchStrings)

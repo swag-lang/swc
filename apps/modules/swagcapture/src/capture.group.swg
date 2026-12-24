@@ -79,6 +79,7 @@ impl Capture
     // Grows a selection so that whenever one member of a group is selected, the entire
     // outermost group is too. Called after a click/lasso builds a raw set.
     mtd expandGroups(sel: *Array!{u64})
+        where ends sel
     {
         let ids = .outerGroupsOf(deref sel)
         if ids.isEmpty()
@@ -99,6 +100,7 @@ impl Capture
     }
 
     mtd expandSelectionToGroups()
+        where ends .selection
     {
         .expandGroups(ref .selection)
     }

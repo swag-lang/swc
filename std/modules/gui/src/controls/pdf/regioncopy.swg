@@ -25,6 +25,8 @@ internal impl PdfView
     }
 
     mtd cancelRegionCopy()->bool
+        where ends any Application
+        where ends any Timer
     {
         let pending = .regionCopy.task.isPending() or .regionCopy.task.isDone()
         if not .regionCopy.active and not pending
@@ -62,6 +64,8 @@ internal impl PdfView
     }
 
     mtd regionCopyMouse(evt: *MouseEvent, local: Math.Point)->bool
+        where ends any Application
+        where ends any Timer
     {
         if not .regionCopy.active
         {
@@ -133,6 +137,7 @@ internal impl PdfView
     }
 
     mtd paintRegionCopy(painter: *Painter)
+        where ends painter
     {
         if .regionCopy.bounds.isEmpty() or not .isPageShown(.regionCopy.index)
         {
@@ -215,6 +220,7 @@ public impl PdfView
     // a surface or a document, or while a preceding copy is still finishing.
     #[Swag.Discardable]
     mtd beginRegionCopy()->bool
+        where ends .children
     {
         if not .hasDocument or not .surface or .regionCopy.task.isPending() or .regionCopy.task.isDone()
         {

@@ -146,6 +146,7 @@ impl ZLib
     // malformed stream or a checksum mismatch, and with [[Core.Errors.UnsupportedFormatError]]
     // for a preset dictionary, a window larger than 32 KiB, or output beyond the limit.
     mtd decompress(buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max)->Array!{u8} fail
+        where .decoder.stream.stream keeps buffer
     {
         var result: #returntype
         try .decompress(ref result, buffer, hintSize, maxOutputSize)
@@ -159,6 +160,7 @@ impl ZLib
     // [[Core.Errors.UnsupportedFormatError]]. Invalid streams have the same errors
     // as [[Core.Compress.ZLib.decompress]].
     mtd decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
+        where .decoder.stream.stream keeps buffer
     {
         var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
         defer result.buffer = null
@@ -172,6 +174,7 @@ impl ZLib
     // appended bytes. On failure, `result` retains its original bytes and count. The call
     // can reallocate the destination, invalidating borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
+        where .decoder.stream.stream keeps buffer
     {
         if overlapsStorage(result, buffer)
         {

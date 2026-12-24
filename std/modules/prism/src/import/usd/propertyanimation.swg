@@ -61,6 +61,7 @@ alias Evaluate = func||(f64, *Array!{f32})
 impl PropertyBaker
 {
     mtd add(path: AnimationPath, slot: TextureSlot = .BaseColor)
+        where ends .properties
     {
         .properties.add({path: path, slot: slot, first: .components})
         .components += path.components()
@@ -71,6 +72,8 @@ impl PropertyBaker
     // Values that hold in USD hold in the scene: with a step when every input holds, else with a
     // keyframe just before the jump.
     mtd sample(evaluate: Evaluate) fail
+        where ends .sampler.times
+        where ends .sampler.values
     {
         var blends, jumps: bool
         var codes:         Array!{f64}
@@ -432,6 +435,7 @@ impl SceneBuilder
 
     // Adds `channels` to the clip for object `target`.
     mtd attach(target: u32, channels: Array!{AnimationChannel})
+        where ends .animation.clip.channels
     {
         for channel in channels
         {
@@ -441,6 +445,7 @@ impl SceneBuilder
 
     // Adds the channels gathered so far to the one clip of the scene, which the nodes share.
     mtd publishAnimation()
+        where ends .scene.animations
     {
         let source = ref .animation.clip
         if source.channels.isEmpty()

@@ -139,6 +139,7 @@ private func cidMapCode(scanner: *PdfParser)->{value: u32, bytes: u8} fail
 }
 
 func isIdentityCidCollection(parser: *PdfParser, node: u32)->bool
+    where ends parser
 {
     return parser.stringValue(parser.dict(node, "Registry")) == "Adobe" and
            parser.stringValue(parser.dict(node, "Ordering")) == "Identity" and

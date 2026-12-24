@@ -48,6 +48,7 @@ impl Button
     //
     // The chosen look is laid over the resting one at `presence`.
     mtd paintMarkerButton(bc: *PaintContext, shape: MarkerShape, ink: MarkerInk, presence: f32, rightAligned: bool)
+        where ends any Painter
     {
         let theme      = .theme()
         let metrics    = .themeMetrics()
@@ -121,6 +122,8 @@ impl Button
 // Creates a check box or a radio button. A zero extent takes the theme size, and a zero width then
 // follows the caption, with the theme width as a floor.
 func createMarkerButton!{T}(parent: *Wnd, name: string, position: Math.Rectangle, id: maybe WndId)->*T
+    where result from nothing
+    where ends parent.children
 {
     let metrics = parent.themeMetrics()
     var pos     = position

@@ -14,6 +14,8 @@ impl ChainMatchFinder
     const HistorySize = 65536_u64
 
     mtd init(size: u64)
+        where ends .heads
+        where ends .links
     {
         let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 262144_u64)))
         let heads = .heads.emplaceAddress(slots)

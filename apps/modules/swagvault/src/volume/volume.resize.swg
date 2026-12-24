@@ -13,6 +13,7 @@ impl Volume
     //
     // Shrinking is [[Volume.shrink]], which first moves the blocks above the new end.
     mtd grow(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
+        where ends .blocks.free
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -88,6 +89,7 @@ impl Volume
     // logical capacity and every live block in place. It can be repeated on an
     // existing volume whenever its current file size has become identifying.
     mtd reapplyCamouflage(progress: maybe *VolumeProgress = null) fail
+        where ends .blocks.free
     {
         try .requireWritable()
         if .file.base or .file.protectedEnd
@@ -136,6 +138,7 @@ impl Volume
 
     // Changes the capacity in either direction, through [[Volume.grow]] or [[Volume.shrink]].
     mtd resize(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
+        where ends .blocks.free
     {
         if requestedSize > .containerSize
         {
@@ -171,6 +174,7 @@ impl Volume
     // Moves the blocks of `node` stored at or past `limit` into free blocks below it, through the
     // `plain` buffer, and returns the progress total `moved` grown by the bytes it moved.
     mtd relocateBelow(node: *Node, limit: u64, plain: [..] u8, progress: maybe *VolumeProgress, moved: u64)->u64 fail
+        where ends node.blocks
     {
         var result = moved
         var updated: Array!{BlockMapping}

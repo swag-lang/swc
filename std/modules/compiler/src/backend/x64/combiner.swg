@@ -46,6 +46,9 @@ private struct LoadPart
 impl Combiner
 {
     mtd run(body: *Body)
+        where .target keeps body
+        where ends .inner
+        where ends .parts
     {
         .target = body
         for block in body.blocks

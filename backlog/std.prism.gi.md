@@ -1526,6 +1526,17 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
   per frame. At frame 30 the volume reports sky visibility close to one at the left wall and
   floor junction (x 140..219, y 480..539), falling to zero after 16 still frames. The screen
   gather bounds this leak on rough receivers. Check the volume itself with the gather off.
+- Evidence: same turn on `periscope-black.glb`, after 64 warmup and 12 still frames.
+  At frames 30 and 31 a thin bright strip and a dotted line cross the floor at the foot of
+  the left wall. In the same rectangle, 34 and 11 pixels exceed the corresponding pose
+  after 64 still frames by more than 60 luminance codes on `887513bce1` (30 and 12 on
+  `6545c5d1a5`, first pass). At frame 30 a repeat gave 58 and 48 respectively. The strip
+  can be visible even below the silver fixture's 48-pixel limit.
+- Tracing sky visibility at an uncached hit near a perpendicular receiver plane removes
+  most of the excess. The final diffuse blend can still brighten the joint when the
+  reflected lobe sees no sky. Rejecting that outlier brings the mean absolute seam error
+  at frame 30 from 24.85 to 7.87 codes (19.51 to 4.64 on repeat). No pixels exceed the
+  60-code threshold on either corrected pass, though a faint line remains.
 - Next: check the ceiling seam in the dark control first. Separate probe visibility
   at the wall junction from screen-space reflections on the ceiling and the mirror.
 - Evidence: `render-benchmark/reports/periscope/report.html` compares a 45-degree
@@ -3163,6 +3174,40 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 - Local check only: on the Bistro exterior, Scooter camera at noon, same turn and resolution,
   red spots move across the leftmost 120 columns in both versions. Check the masonry at frames
   22 and 23 and the dark door at frames 30 and 31. The source remains unknown.
+- Evidence: `duo-split.glb` and `dye-honey.glb`, camera 0, High, GI on, 960x540 at half
+  scale, environment intensity 0, exposure 1. After 64 warmup and 12 still frames turn by
+  +1 degree per frame. At frame 30 a bright rectangle enters on the left pillar. In x 1..11,
+  y 190..217 the mean luminance exceeds the same pose after 64 still frames by 16.3 and
+  11.6 codes of 255 respectively on `6545c5d1a5`, versus 17.0 and 12.0 on `5f7e38db83`.
+  Immediately below it (y 222..249) the errors are +0.1 and -4.2 on `6545c5d1a5`.
+- Evidence: same turn at exposure 6 on `uplink-gold.glb`. Vertical stripes cross the left
+  wall at frames 22 and 23 in both versions. Average each column over y 180..319, then
+  compare it to the mean of its neighbors 16 pixels to either side. Over x 24..91 the
+  mean absolute difference at frame 22 is 1.38 codes in motion and 0.37 at rest on
+  `6545c5d1a5`. The pattern is fainter on `relay-silver.glb` (0.75 and 0.51).
+- At the entering edge, half the taps can fall outside the view and the other half across
+  the pillar. Disabling screen diffuse alone brings the Duo Split rectangle to +0.25 codes,
+  but raises the Uplink Gold frame error. Reorienting the existing four taps along the edge
+  keeps two on the pillar. With the BT.709 weights of `finalgather.motion.swg`, the signed
+  pillar errors change from +16.42 to -2.07 and +11.28 to -0.10. The wall contrast changes
+  from 1.41 to 0.53 and 0.90 to 0.34 respectively. Some shading remains on the moving walls.
+- Local check only: Bistro exterior at noon, Scooter, same turn and a lateral move of
+  0.006 camera distances per frame. With deferred meshes the foliage on the right at travel
+  frame 31 differs in shape from the settled pose. Mean error across both paths rose from
+  7.30 to 8.58. With geometry loaded up front and textures streamed, it fell from 7.05 to
+  6.71. Check mesh residency and detail changes on entry before attributing the difference
+  to the gather. Both runs reported eight quiet frames before warmup.
+- Regression: `shade-cool.glb`, camera 0, High, GI on, 960x540 at half scale, environment
+  intensity 0, exposure 1. After 64 warmup and 12 still frames move right by 0.006 camera
+  distances per frame. A bright patch enters at the upper right. In x 880..943, y 0..63
+  the mean signed luminance error against each pose after 64 still frames (frames 6, 7,
+  14, 15, 22, 23, 30, 31) rose from +2.61 on `6545c5d1a5` to +6.48 on `887513bce1`.
+  Reversing the run order gave +2.48 and +7.30. At the top edge only one end of the long
+  kernel fits. Retaining the compact grid until both ends fit brings the mean to +2.82.
+- Check repeatability on Hall Pin. On one rotation the image at frame 31 after 80 still
+  frames differed by 6.24 codes from the same pose revisited after 64 still frames. The
+  latter had isolated bright patches. Repeating the run gave 0.94 codes, against 0.95
+  before the corner changes. The cause of the outlying reference is unknown.
 - Next: compare the first four frames of each receiver with the settled pose on both sides of
   the column. Separate missing plane support from error already present in the borrowed light.
   Check the first eight frames after stopping on `forge-mirror.glb` as well.

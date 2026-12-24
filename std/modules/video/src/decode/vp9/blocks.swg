@@ -132,6 +132,8 @@ struct BlockGrid
 impl BlockGrid
 {
     mtd resize(columns, rows: u32)
+        where ends .infos
+        where ends .owners
     {
         .columns = columns
         .rows    = rows

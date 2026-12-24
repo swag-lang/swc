@@ -131,6 +131,8 @@ impl ClusterCutTables
     // Writes the tables of hierarchies `dags`, mesh `n` of the cut being `dags[n]`, which may be
     // empty, and their residency, every cluster in the pool where its group is resident.
     mtd build(device: IDevice, dags: [..] const (*const MeshClusterDag)) fail
+        where ends .meshes
+        where ends .residencyWords
     {
         .meshes.clear()
         .residencyWords.clear()
@@ -405,6 +407,7 @@ impl ClusterCutTables
 
     // Writes the residency of the meshes that changed since the last upload.
     mtd upload(device: IDevice) fail
+        where ends .residencyWords
     {
         let all = elementsOf(ref .residencyWords)
         for mesh in .dirty
@@ -434,6 +437,8 @@ impl ClusterCutTables
     // The first resident page can arrive mid-frame. Start its three compute
     // stages with instance culling to avoid compiling on that draw.
     func queuePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         for mode in Modes
         {
@@ -1441,6 +1446,8 @@ impl GpuClusterCut
     // copy of the wanted indices and the demand to the readback buffer of the slot again; then the
     // test of the clusters the cut listed against the pyramid.
     mtd const recordOcclusion(commands: *CommandList, pyramid: u32)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         if not .constants.viewCount and not .seeded
         {
@@ -1469,6 +1476,8 @@ impl GpuClusterCut
     // and descends those that show, as [[recordTraversal]] does over its own part of the queue,
     // with `constants`, which name the pyramid.
     mtd const recordHidden(commands: *CommandList, constants: ClusterCutConstants)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         let frame = ref .frames[.current]
         commands.setPipeline(.pipelines[1])
@@ -1510,6 +1519,8 @@ impl GpuClusterCut
     // [[recordStep]] records a step of the first; the visibility the steps before wrote is visible
     // too.
     mtd const recordLateStep(commands: *CommandList, constants: ClusterCutConstants, step: ClusterCutStep, argument: u32, arguments: u64)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         .barrierSteps(commands)
         var stepped = constants
@@ -1519,6 +1530,8 @@ impl GpuClusterCut
 
     // Makes what the steps before wrote to the cut buffer and the visibility visible to the next.
     mtd const barrierSteps(commands: *CommandList)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         for buffer in [.frames[.current].output, .visibility]
         {
@@ -1535,6 +1548,8 @@ impl GpuClusterCut
     // A frame whose instance culling seeds views records the reset before it and the rest after it
     // ([[recordReset]], [[recordTraversal]]).
     mtd const record(commands: *CommandList)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         .recordReset(commands)
         var barrier = Barrier.ofBuffer(.output(), .ShaderWrite, .ShaderWrite)
@@ -1546,6 +1561,7 @@ impl GpuClusterCut
 
     // Records the reset of the counters of the current frame and of its work block.
     mtd const recordReset(commands: *CommandList)
+        where ends commands.commands
     {
         if not .constants.viewCount and not .seeded
         {
@@ -1564,6 +1580,8 @@ impl GpuClusterCut
     // over the queue the steps before filled ([[ClusterCutStep]]); then the copy of the wanted
     // indices and the demand to the readback buffer of the slot.
     mtd const recordTraversal(commands: *CommandList)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         if not .constants.viewCount and not .seeded
         {
@@ -1628,6 +1646,8 @@ impl GpuClusterCut
     // and the count of what each cut draws; then the gate decides them from their whole cut, and
     // the dispatches over the queue cover all of it again.
     mtd const recordDescent(commands: *CommandList)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         .recordStep(commands, .Descend, 0, OneGroup, DescendStep)
         .recordStep(commands, .Requeue, 0, QueueArgs, DescendStep)
@@ -1665,6 +1685,8 @@ impl GpuClusterCut
     // visible: one workgroup with `OneGroup`, an indirect dispatch whose arguments lie at word
     // `arguments` of the work block otherwise. `marks` marks a step of the descent.
     mtd const recordStep(commands: *CommandList, step: ClusterCutStep, argument: u32, arguments: u64, marks = 0_u32)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         let output  = .frames[.current].output
         var barrier = Barrier.ofBuffer(output, .ShaderWrite, .ShaderWrite)
@@ -1680,6 +1702,8 @@ impl GpuClusterCut
     // Dispatches a step with `constants`: one workgroup with `OneGroup`, an indirect dispatch
     // whose arguments lie at word `arguments` of the work block otherwise.
     mtd const dispatchStep(commands: *CommandList, constants: ClusterCutConstants, arguments: u64)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         commands.setPushConstants(constants)
         if arguments == OneGroup
@@ -1706,6 +1730,7 @@ impl GpuClusterCut
     }
 
     mtd release(device: IDevice)
+        where ends .frames
     {
         for ref frame in .frames
         {
@@ -1973,6 +1998,12 @@ impl Renderer
     // runs once a frame has drawn, before the next one streams, or on the calling thread when no
     // frame is in flight ([[renderFrame]]).
     mtd refreshClusterSeeds(set: *ClusterSeedSet, same: maybe *const ClusterSeedSet, settings: *const RenderSettings)
+        where .seedsBefore.primitives keeps set
+        where set.primitives keeps me
+        where ends .seedsBefore.primitives
+        where ends set.meshes
+        where ends set.primitives
+        where ends set.seeds
     {
         // A renderer that cuts nothing on the GPU seeds nothing, and keeps a set that says so.
         let streaming = .meshStreaming
@@ -2090,6 +2121,7 @@ impl Renderer
     // Restore classic draws excluded by the seed filter if the root or any required paged
     // camera pass is unavailable. The cut may still measure that primitive for streaming.
     mtd restoreSeedDraws(world: *const RenderWorld, frame: *const CameraFrame, published: bool) fail
+        where ends .drawItems
     {
         if not .meshStreaming or not frame.clusterSeeds or not frame.clusterSeeds.count
         {
@@ -2395,6 +2427,7 @@ impl Renderer
     // buckets in a view, its place `ordinal` among the primitives of its runs, the local box of the
     // primitive in `world`, and its classic levels.
     mtd const addGateRecord(world: *const RenderWorld, words: *Array!{u32}, primitive, classicFirst, feedback, room, ordinal: u32)
+        where ends words
     {
         let streaming = unwrap .meshStreaming
         let gpu       = ref .primitives[primitive]
@@ -3397,6 +3430,7 @@ impl Renderer
     // value each needs for every cluster of every mesh of the tables, in order
     // ([[GpuClusterCut.feedback]]), as [[measureMeshClusters]] would for the same views.
     mtd readClusterDemand(words: [..] const u32)
+        where ends any MeshStreaming.cutClusters
     {
         let streaming = .meshStreaming
         if not streaming or
@@ -3423,6 +3457,9 @@ impl Renderer
     // Declares the cut of the frame in `graph` before the passes that draw its buckets, and returns
     // its cut buffer, which those passes read.
     mtd declareClusterCut(graph: *RenderGraph, recorders: *Array!{IRenderPass})->GraphResource
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let culling = ref .gpuCulling
         if culling.cutDeclared

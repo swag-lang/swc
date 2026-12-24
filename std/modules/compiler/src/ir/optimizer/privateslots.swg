@@ -44,6 +44,9 @@ impl PrivateSlots
 {
     // `definitions` describes the values of `function`, whose blocks `graph` holds.
     mtd find(function: *IrFunction, graph: *const FlowGraph, definitions: *const Definitions, callees: *const CalleeUses)
+        where ends .isPrivate
+        where ends .isRead
+        where ends .roots
     {
         .hasAny = false
         .isPrivate.clear()

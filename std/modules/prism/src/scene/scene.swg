@@ -46,6 +46,7 @@ impl Scene
 {
     // Lists `feature` once in `ignoredExtensions`.
     internal mtd noteIgnored(feature: string)
+        where ends .ignoredExtensions
     {
         for known in .ignoredExtensions where deref known == feature
         {

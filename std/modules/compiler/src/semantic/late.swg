@@ -10,6 +10,11 @@ using Core
 
 // Returns a value that what follows reads, after a test when it can be null.
 func requireValue(body: *Body, value: Operand, node: NodeId)->Operand
+    where ends body.builder.guards
+    where ends body.builder.marks.counts
+    where ends body.builder.marks.ranges
+    where ends body.builder.target.code
+    where ends body.builder.target.values
 {
     let isKnown = value.flags & .Checked != .Zero or not body.program.types.allowsNull(value.type)
     if isKnown or body.isLooking or not body.has(.Null)
@@ -76,6 +81,7 @@ func evaluateSlot(body: *Body, node: NodeId, isWritten = true)->Operand
 
 // Gives a `late` place the type of what can be written there, which is null only when `isReleased`.
 func openSlot(body: *Body, value: Operand, node: NodeId, isReleased = false)->Operand
+    where ends any Program.types
 {
     if not (value.flags & .Late)
     {

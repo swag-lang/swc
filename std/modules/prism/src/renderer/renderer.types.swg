@@ -331,11 +331,13 @@ internal impl FrameJobs
 {
     // Adds a job that any worker of the pool may run.
     mtd const pool(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+        where ends any TaskGraph
         => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
 
     // Adds a job that uses the device, which runs on the device thread: the executor the renderer
     // was given, or the thread that runs the graph.
     mtd const device(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
+        where ends any TaskGraph
     {
         let spawned = .parent.current().isValid()
         if let executor = .executor
@@ -349,7 +351,8 @@ internal impl FrameJobs
     }
 
     // Makes `after` start once `before` has completed.
-    mtd const precede(before, after: Threading.TaskNode) => .graph.precede(before, after)
+    mtd const precede(before, after: Threading.TaskNode)
+        where ends any TaskGraphNode => .graph.precede(before, after)
 }
 
 // The jobs that prepare the draws, the light grid and the shadow views of a view.

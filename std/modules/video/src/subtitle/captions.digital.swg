@@ -382,6 +382,7 @@ impl CaptionService
 impl ServiceDecoder
 {
     mtd startPacket(time: f64, first, second: u8)
+        where ends .services
     {
         // The low bits of the header count pairs, and zero stands for the largest packet.
         let pairs = cast(u32, first & 0x3F)
@@ -391,6 +392,7 @@ impl ServiceDecoder
     }
 
     mtd addToPacket(time: f64, first, second: u8)
+        where ends .services
     {
         if not .size
         {

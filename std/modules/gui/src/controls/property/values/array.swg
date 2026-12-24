@@ -1,6 +1,7 @@
 internal impl Properties
 {
     func setDescEditBox(item: *PropertiesItem)
+        where ends any EditBox.children
     {
         let arrData = cast(*Array!{u8}, unwrap item.data)
         item.editBox.setText(Format.toString("% elements", arrData.count))
@@ -81,6 +82,7 @@ internal impl Properties
 
     // Buffer base, element type and element count of an array item (static or dynamic).
     mtd arrayElementInfo(arrayItem: *PropertiesItem)->{ base: maybe [*] u8, valueType: maybe typeinfo, count: u64 }
+        where result from arrayItem
     {
         if Reflection.isDynamicArray(arrayItem.type)
         {
@@ -117,6 +119,7 @@ internal impl Properties
     // Resolve the array element row (a direct child of an array) from the clicked item or one
     // of its ancestors, so right-clicking a struct element's field still targets the element.
     mtd resolveArrayElement(item: *PropertiesItem)->maybe *PropertiesItem
+        where result from item
     {
         var scan = cast(maybe *PropertiesItem, item)
         while scan and scan.parent

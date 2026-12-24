@@ -25,6 +25,7 @@ struct TrackGroup
 impl Timeline
 {
     mtd indexTrackGroups()
+        where ends .groups
     {
         var previousProcess = NoIndex
         for ref track, index in .document.tracks
@@ -189,6 +190,7 @@ impl Timeline
     }
 
     mtd revealTrack(location: Location)
+        where ends any Application.toolTip
     {
         let display  = ref .tracks[location.track]
         let eventRow = .document.event(location).row
@@ -209,6 +211,7 @@ impl Timeline
     }
 
     mtd scrollToTrack(track: u32, eventRow = 0_u32)
+        where ends any Application.toolTip
     {
         let display = ref .tracks[track]
         if not display.shown
@@ -374,6 +377,8 @@ impl Timeline
     }
 
     mtd runTrackCommand(id: string)
+        where ends any Application
+        where ends any Timer
     {
         switch id
         {

@@ -75,6 +75,8 @@ internal impl WorldChanges
 
     // Appends the record of slot `slot` of `source`.
     mtd addSlot(source: *const RenderWorld, slot: u32)
+        where ends .deformation
+        where ends .records
     {
         var record = SlotRecord{transform: source.transforms[slot], normalMatrix: source.normalMatrices[slot], box: source.boxes[slot],
                                 localBox: source.localBoxes[slot], slot: slot, mesh: source.meshes[slot], generation: source.generations[slot],
@@ -249,6 +251,7 @@ internal impl RenderWorld
     //
     // When the entries do not follow the ones this world holds, its log answers from `first` on.
     mtd continueChanges(origin: u64, first: u64, entries: [..] const u32)
+        where ends .changeRing
     {
         .reserveChanges()
         let end = first + entries.count

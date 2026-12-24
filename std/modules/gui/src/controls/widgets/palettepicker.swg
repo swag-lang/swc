@@ -179,6 +179,8 @@ impl PalettePicker
     // Creates an empty palette picker.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*PalettePicker
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{PalettePicker}(parent, null, position, id)
@@ -189,6 +191,7 @@ impl PalettePicker
 
     // Changes color-item size and spacing.
     mtd setItemMetrics(size: s32, spacing: s32)
+        where ends .itemRects
     {
         Swag.assert(size > 0, "palette item size must be positive")
         Swag.assert(spacing >= 0, "palette spacing cannot be negative")
@@ -251,6 +254,7 @@ impl PalettePicker
 
     // Appends evenly spaced hues without duplicating the circular endpoint.
     mtd addHueRamp(count: s32, saturation, lightness: f32)
+        where ends .colors
     {
         Swag.assert(count >= 0, "palette color count cannot be negative")
         Swag.assert(saturation >= 0 and saturation <= 1, "saturation must be between zero and one")
@@ -267,6 +271,7 @@ impl PalettePicker
 
     // Appends a lightness ramp that includes both endpoints when possible.
     mtd addLightnessRamp(count: s32, base: Color)
+        where ends .colors
     {
         Swag.assert(count >= 0, "palette color count cannot be negative")
         let {h: hue, s: saturation, l: _} = base.toHsl()
@@ -283,6 +288,7 @@ impl PalettePicker
 
     // Appends a saturation ramp that includes both endpoints when possible.
     mtd addSaturationRamp(count: s32, base: Color, lightness: f32 = 0.5)
+        where ends .colors
     {
         Swag.assert(count >= 0, "palette color count cannot be negative")
         Swag.assert(lightness >= 0 and lightness <= 1, "lightness must be between zero and one")
@@ -300,6 +306,7 @@ impl PalettePicker
 
     // Appends one color.
     mtd addColor(color: Color)
+        where ends .colors
     {
         .colors.add(color)
         .invalidate()
@@ -307,6 +314,7 @@ impl PalettePicker
 
     // Appends all colors in insertion order.
     mtd addColors(colors: Array!{Color})
+        where ends .colors
     {
         .colors.add(colors.toSlice())
         .invalidate()

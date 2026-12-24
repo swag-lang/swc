@@ -66,6 +66,33 @@ to inspect an element without copying it. Their read-only overloads also work wh
 the element owns a resource and cannot be copied. Borrowing either end of a deque
 does not allocate or move its elements.
 
+## Owning one object
+
+[[Core.Own]] owns one object on the heap and deletes it at its end. The object keeps its
+address when the owner moves, and the owner cannot be copied. [[Core.Shared]] is for an
+object with several owners.
+
+[[Core.Children]] is the field of a tree node that owns the nodes under it. It writes the
+field that each node marks with [[Swag.Up]], so a child always shows the node it is under,
+or nothing:
+
+```swag
+struct Node
+{
+    #[Swag.Up] parent: maybe *Node
+    children:          Children!{Node}
+    name:              String
+}
+
+var root = Node{name: "root"}
+let leaf = root.children.addNew(ref root, Node{name: "leaf"})
+let away = root.children.take(0)     // `leaf.parent` is null again
+```
+
+[[Core.Handle]] is for the other links, such as a selection or the target of a callback. It
+is a number that a [[Core.HandleTable]] gives to an object, and finds nothing once the
+object left the table.
+
 ## Capacity and reuse
 
 Repeated insertion can grow a collection. Reserve capacity before a known batch

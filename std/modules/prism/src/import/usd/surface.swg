@@ -66,6 +66,7 @@ impl Surface
 
     // Reads the inputs of the surface shader `prim`, whose identifier is one that `canRead` accepts.
     func read(graph: *ShaderGraph, prim: u32, id: string)->Surface
+        where ends graph.sampled
     {
         switch id
         {

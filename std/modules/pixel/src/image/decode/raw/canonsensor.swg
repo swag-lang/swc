@@ -44,6 +44,7 @@ internal struct CanonSensorLayout
 }
 
 internal func readCanonCr2Note(reader: *Reader, root: *const Directory)->Reader fail
+    where result from reader
 {
     let exif = try reader.scalar(root.exifDirectory)
     if not exif

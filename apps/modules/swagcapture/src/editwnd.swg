@@ -31,6 +31,8 @@ impl IWnd for EditWnd
 impl EditWnd
 {
     func create(main: *MainWnd, parent: *Wnd)->*EditWnd
+        where result from nothing
+        where ends parent.children
     {
         let scroll = Wnd.create!{EditWnd}(parent)
         scroll.main = main

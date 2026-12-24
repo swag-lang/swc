@@ -166,6 +166,11 @@ impl FilterMatcher
     }
 
     mtd accepts(cell: string)->bool fail
+        where .expression keeps cell
+        where .words keeps cell
+        where ends .expression
+        where ends .words
+        where ends any Parser.RegExp
     {
         switch #complete .filter.test
         {

@@ -48,12 +48,14 @@ public interface IPacketCodec
 
     // Initializes codec state from the container's decoder configuration.
     mtd initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
+        where ends me
 
     // Restores the state used before the first access unit.
     mtd reset()
 
     // Decodes one complete access unit to interleaved PCM16 and returns bytes written.
     mtd decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
+        where ends me
 }
 
 // Returns whether `encoding` names packets a packet codec decodes.
@@ -377,6 +379,7 @@ public impl PacketDurationProbe
 
     // Prepares the probe for one stream of `encoding`, whose decoder configuration is `config`.
     mtd initialize(encoding: SoundFileEncoding, config: [..] const u8) fail
+        where ends .vorbis
     {
         if .vorbis != null
         {
@@ -567,6 +570,8 @@ public struct Codec
 impl Codec
 {
     mtd configure(sourceEncoding, destinationEncoding: SoundFileEncoding, type: *const Swag.TypeInfoStruct, allocator: IAllocator)
+        where .allocationAllocator keeps allocator
+        where .type keeps type
     {
         .sourceEncoding      = sourceEncoding
         .destinationEncoding = destinationEncoding
@@ -582,6 +587,7 @@ impl Codec
 
     // Destroys the codec that starts with this header, and frees it.
     mtd destroy()
+        where ends me
     {
         let allocator = .allocationAllocator
         if .type.opDrop

@@ -23,6 +23,7 @@ impl BorrowAnalyzer
     //
     // An address that the caller gave goes in the summary. One of the variables of the function is a mistake here.
     mtd meetTrap()
+        where ends .trapped
     {
         .canTrap = true
         if .hasOwn

@@ -73,6 +73,7 @@ impl JointInfluences
     // Gives the vertices of `primitive` their joints. `origins` names the point of each vertex. One
     // that no joint moves follows `ownJoint`. Reports whether one does.
     mtd const apply(primitive: *Primitive, origins: [..] const u32, ownJoint: u32)->bool
+        where ends primitive.influences
     {
         var result = false
         primitive.influences.resize(.sets)

@@ -107,6 +107,7 @@ impl PictureRuns
 
     // Goes on in `codec` from offset `position` of the elementary stream. The index in progress must be interrupted.
     mtd start(codec: TrackCodec, position: u64) fail
+        where ends .runs
     {
         var first: u64
         if not .runs.isEmpty()
@@ -165,6 +166,8 @@ impl PictureRuns
 
     // Moves every picture to the timeline of the program. The clock is closed on the way.
     mtd resolveTimes(clock: *ProgramClock, marks: *Array!{ClockMark}, interval: u64) fail
+        where ends clock.epochs
+        where ends marks
     {
         for run in .runs where not run.index.frames.isEmpty()
         {
@@ -253,6 +256,7 @@ impl JoinedStream
     // Configures the decoders with the pictures of `source`, whose times are final. `isPart` says that the
     // second field of the last frame can be missing.
     mtd open(source: *PictureRuns, isPart: bool) fail
+        where ends .runs
     {
         for run in source.runs
         {

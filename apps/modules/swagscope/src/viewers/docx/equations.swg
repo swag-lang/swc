@@ -716,6 +716,8 @@ impl EquationReader
 
     // Starts a formula at the element that opens it.
     mtd begin(token: *const Package.Token)
+        where ends .nodes
+        where ends .open
     {
         .nodes.clear()
         .open.clear()
@@ -807,6 +809,8 @@ impl EquationReader
 
     // Reads one token inside the formula, and returns whether it closed it.
     mtd read(token: *const Package.Token)->bool
+        where ends .nodes
+        where ends .open
     {
         if token.kind == .Text
         {

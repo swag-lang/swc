@@ -47,6 +47,7 @@ impl NameResolution
     // Reads the command that the first words of `line` name among `names`, the stable names of the
     // commands a console may run.
     func resolve(line: string, names: [..] const string)->NameResolution
+        where result from line or names
     {
         var result: #returntype
         result.status = .None

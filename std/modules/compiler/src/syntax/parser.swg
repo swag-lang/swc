@@ -15,6 +15,8 @@ struct ParseOptions
 // `tree` is replaced. A source with syntax errors still gets a tree: the parser drops or completes
 // what it cannot read, reports it once, and goes on with what follows.
 func parseTokens(source: *const SourceFile, tokens: *const TokenList, tree: *SyntaxTree, diagnostics: *DiagnosticList, options: ParseOptions = {})
+    where ends tree.nodes
+    where ends tree.pool
 {
     var parser = SyntaxParser{source, tokens, tree, diagnostics, options, tokens.items.storage()}
     parser.last = cast(u32, tokens.items.count - 1)
@@ -81,6 +83,9 @@ private struct Details
     counted:  bool
     atLeast:  bool
 }
+
+// First words of the clauses of a signature. `keeps` comes after the place that keeps.
+private const ClauseWords: [..] const string = ["result", "ends", "drops", "lends", "holds", "locks", "waits", "on", "never"]
 
 private struct SyntaxParser
 {
@@ -1914,7 +1919,7 @@ private impl SyntaxParser
     ////////////////////////////////////////////////////////////////////////////////////////////////
     // Functions as values
 
-    // Reads one capture: `name`, `ref name`, `var name` or `name = value`.
+    // Reads one capture: `name`, `ref name`, `const name`, `var name` or `name = value`.
     mtd parseCapture()->NodeId
     {
         let token = .index
@@ -1927,6 +1932,10 @@ private impl SyntaxParser
         if .accept(.KwdRef)
         {
             flags |= NodeFlag.CaptureAddress
+        }
+        else if flags == 0 and .accept(.KwdConst)
+        {
+            flags |= NodeFlag.CaptureConst
         }
 
         let context = .context
@@ -2981,7 +2990,7 @@ private impl SyntaxParser
             flags |= NodeFlag.FuncFallible
         }
 
-        let constraints = .parseConstraints()
+        let constraints = .parseConstraints(true)
         var body: NodeId
         if .accept(.SymEqualGreater)
         {
@@ -3031,7 +3040,7 @@ private impl SyntaxParser
         }
     }
 
-    mtd parseConstraints()->u32
+    mtd parseConstraints(isFunction = false)->u32
     {
         let mark = .scratch.count
         while .kind == .KwdWhere
@@ -3041,13 +3050,136 @@ private impl SyntaxParser
             {
                 .pushNode(.add(.ConstraintBlock, token, .parseList(.Statements, .SymLeftCurly)))
             }
+            else if isFunction and .startsClause()
+            {
+                .pushNode(.parseClause(token))
+            }
             else
             {
-                .pushNode(.add(.ConstraintExpr, token, .parseExpression()))
+                let subject = .parseExpression()
+                if isFunction and .isWord("keeps")
+                {
+                    let word = .consume()
+                    let kept = .scratch.count
+                    .pushNode(.parsePostfix())
+                    .pushNode(.tree.addWide(.ClauseDecl, token, 0, 0, word, subject, .takeList(kept), 0))
+                }
+                else
+                {
+                    .pushNode(.add(.ConstraintExpr, token, subject))
+                }
             }
         }
 
         return .takeList(mark)
+    }
+
+    // Returns whether the next token is `text`, a word that only means something in a clause.
+    mtd const isWord(text: string)->bool => .kind == .Identifier and not .startsLine() and .textOf(.index) == text
+
+    // Returns whether a clause of a signature comes, and not a condition.
+    //
+    // Its first word is an ordinary name anywhere else: what tells is that a name never comes right after another one, nor
+    // after a blank and a `.`, in an expression.
+    mtd const startsClause()->bool
+    {
+        if .kind != .Identifier or Slice.findLinear(ClauseWords, .textOf(.index)) == Swag.U64.Max
+        {
+            return false
+        }
+
+        let next = ref .items[.index + 1]
+        if (next.flags & .EolBefore) != .Zero
+        {
+            return false
+        }
+
+        return next.kind == .Identifier or
+               next.kind == .KwdMe or
+               next.kind == .TypeAny or
+               next.kind == .KwdTls or
+               next.kind == .SymDot and
+               (next.flags & .BlankBefore) != .Zero
+    }
+
+    // Reads a clause from its first word, after the `where` that `token` is.
+    mtd parseClause(token: TokenId)->NodeId
+    {
+        let word = .consume()
+        let mark = .scratch.count
+        var flags: u8
+        var subject, target: NodeId
+        switch .textOf(word)
+        {
+        case "result":
+            .expectWord("from")
+            .pushNode(.parsePostfix())
+            while .accept(.KwdOr)
+            {
+                .pushNode(.parsePostfix())
+            }
+
+        case "ends":
+            if .accept(.TypeAny)
+            {
+                flags = NodeFlag.ClauseAny
+                .pushNode(.parseType())
+            }
+            else if .accept(.KwdTls)
+            {
+                flags = NodeFlag.ClauseTls
+            }
+            else
+            {
+                .pushNode(.parsePostfix())
+            }
+
+        case "drops":
+            .pushNode(.parseType())
+
+        case "lends":
+            subject = .parsePostfix()
+            if .accept(.KwdTo)
+            {
+                target = .parsePostfix()
+            }
+            else
+            {
+                .errorExpectedWord("to")
+            }
+
+        case "never":
+
+            // The words of an effect are names: `touches` says what.
+            let isTouches = .isWord("touches")
+            .pushNode(.parseName())
+            if isTouches
+            {
+                .pushNode(.parseName())
+            }
+
+        default:
+            .pushNode(.parsePostfix())
+        }
+
+        return .tree.addWide(.ClauseDecl, token, flags, 0, word, subject, .takeList(mark), target)
+    }
+
+    mtd expectWord(text: string)
+    {
+        if .isWord(text)
+        {
+            discard .consume()
+            return
+        }
+
+        .errorExpectedWord(text)
+    }
+
+    mtd errorExpectedWord(text: string)
+    {
+        // What comes after the end of the line belongs to something else.
+        .error(.ParserErrClauseNeedsWord, .startsLine() ? .index - 1 : .index, {value: text})
     }
 
     ////////////////////////////////////////////////////////////////////////////////////////////////

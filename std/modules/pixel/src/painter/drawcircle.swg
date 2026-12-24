@@ -65,6 +65,7 @@ impl Painter
     //
     // The center is snapped to whole pixels and the radius to half pixels.
     mtd fillCircle(centerX, centerY: f32, radius: f32, brush: Brush)
+        where ends .sharedLinePath
     {
         if radius == 0 or .isInvisible(brush)
         {
@@ -76,6 +77,7 @@ impl Painter
     }
 
     mtd fillCircle(centerX, centerY: f32, radius: f32, color: Color)
+        where ends .sharedLinePath
     {
         if radius == 0 or .isInvisible(color)
         {
@@ -138,6 +140,7 @@ impl Painter
     // The geometry is not snapped, so the fill matches the ellipse that
     // [[Pixel.Painter.drawEllipse]] strokes with the same center and radii.
     mtd fillEllipse(centerX, centerY: f32, radiusX, radiusY: f32, brush: Brush)
+        where ends .sharedLinePath
     {
         if radiusX == 0 or radiusY == 0 or .isInvisible(brush)
         {
@@ -149,6 +152,7 @@ impl Painter
     }
 
     mtd fillEllipse(centerX, centerY: f32, radiusX, radiusY: f32, color: Color)
+        where ends .sharedLinePath
     {
         if radiusX == 0 or radiusY == 0 or .isInvisible(color)
         {
@@ -159,11 +163,13 @@ impl Painter
     }
 
     mtd fillEllipse(rect: Math.Rectangle, brush: Brush)
+        where ends .sharedLinePath
     {
         .fillEllipse(rect.horzCenter(), rect.vertCenter(), rect.width * 0.5, rect.height * 0.5, brush)
     }
 
     mtd fillEllipse(rect: Math.Rectangle, color: Color)
+        where ends .sharedLinePath
     {
         .fillEllipse(rect.horzCenter(), rect.vertCenter(), rect.width * 0.5, rect.height * 0.5, color)
     }

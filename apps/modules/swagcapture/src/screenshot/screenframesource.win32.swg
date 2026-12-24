@@ -449,6 +449,7 @@ impl ScreenFrameSource
 
     // A display change invalidates the cached GDI objects; the next grab recreates them.
     mtd reopen() fail
+        where ends any Source
     {
         .closeNative()
         .triedAccelerated = false

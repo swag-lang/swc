@@ -169,6 +169,8 @@ impl DuplicateScan
     }
 
     mtd advance(model: *const Model)
+        where ends .members
+        where ends .pending
     {
         let last = Math.min(model.entries.count, .cursor + 2048)
         while .cursor < last and not Swag.isCancelled()

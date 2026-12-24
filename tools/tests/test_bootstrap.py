@@ -75,6 +75,20 @@ class BootstrapTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'not the one'):
                 bootstrap.find_base(None, self.output, pin)
 
+    @unittest.skipIf(bootstrap.host() == 'windows', 'the compiler of this test is a shell script')
+    def test_a_step_is_built_once_from_the_sources_of_its_commit(self):
+        commit = bootstrap.git('rev-parse', 'HEAD')
+        compiler = self.root / 'compiler'
+        compiler.write_text('#!/bin/sh\n'
+                            'test -f runtime/allocator.swg && test -f std/modules/core/module.swg || exit 1\n'
+                            'while [ "$1" != --out-dir ]; do shift; done\n'
+                            'mkdir -p "$2" && printf step > "$2/swc"\n')
+        compiler.chmod(0o755)
+        with redirect_stdout(io.StringIO()) as printed:
+            for _ in range(2):
+                self.assertEqual(bootstrap.build_step(compiler, commit, self.output).read_bytes(), b'step')
+        self.assertEqual(printed.getvalue(), f'step {commit}\n')
+
     def test_a_published_release_is_pinned_and_gives_the_next_number(self):
         source, pin, packaged = (self.root / name for name in ('version.swg', 'pin.json', 'packaged.json'))
         source.write_text('const CompilerVersion  = 0\nconst CompilerRevision = 1\nconst CompilerBuildNum = 1198\n')

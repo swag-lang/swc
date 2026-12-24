@@ -1001,6 +1001,7 @@ internal namespace Win32Priv
     }
 
     func CreateThread(lpThreadAttributes: maybe *SECURITY_ATTRIBUTES, dwStackSize: SIZE_T, lpStartAddress: LPTHREAD_START_ROUTINE, lpParameter: *void, dwCreationFlags: DWORD, lpThreadId: *DWORD)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateThread(lpThreadAttributes, dwStackSize, lpStartAddress, lpParameter, dwCreationFlags, lpThreadId)
         if h == null
@@ -1138,7 +1139,8 @@ internal namespace Win32Priv
         }
     }
 
-    func CreateJobObjectW(lpJobAttributes: maybe *SECURITY_ATTRIBUTES, lpName: maybe LPCWSTR)->HANDLE => Win32Priv.CreateJobObjectW(lpJobAttributes, lpName)
+    func CreateJobObjectW(lpJobAttributes: maybe *SECURITY_ATTRIBUTES, lpName: maybe LPCWSTR)->HANDLE
+        where result from nothing => Win32Priv.CreateJobObjectW(lpJobAttributes, lpName)
 
     func AssignProcessToJobObject(hJob: HANDLE, hProcess: HANDLE) fail
     {
@@ -1200,6 +1202,7 @@ internal namespace Win32Priv
     }
 
     func CreateEventA(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCSTR)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateEventA(lpEventAttributes, bManualReset, bInitialState, lpName)
         if not h
@@ -1211,6 +1214,7 @@ internal namespace Win32Priv
     }
 
     func CreateEventW(lpEventAttributes: maybe *SECURITY_ATTRIBUTES, bManualReset: BOOL, bInitialState: BOOL, lpName: LPCWSTR)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateEventW(lpEventAttributes, bManualReset, bInitialState, lpName)
         if not h
@@ -1222,6 +1226,7 @@ internal namespace Win32Priv
     }
 
     func CreateMutexA(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCSTR)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateMutexA(lpMutexAttributes, bInitialOwner, lpName)
         if not h
@@ -1233,6 +1238,7 @@ internal namespace Win32Priv
     }
 
     func CreateMutexW(lpMutexAttributes: maybe *SECURITY_ATTRIBUTES, bInitialOwner: BOOL, lpName: LPCWSTR)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateMutexW(lpMutexAttributes, bInitialOwner, lpName)
         if not h
@@ -1285,6 +1291,7 @@ internal namespace Win32Priv
     }
 
     func CreateFileMappingW(hFile: HANDLE, lpFileMappingAttributes: maybe *SECURITY_ATTRIBUTES, flProtect: DWORD, dwMaximumSizeHigh: DWORD, dwMaximumSizeLow: DWORD, lpName: LPCWSTR)->HANDLE fail
+        where result from nothing
     {
         let result = Win32Priv.CreateFileMappingW(hFile, lpFileMappingAttributes, flProtect, dwMaximumSizeHigh, dwMaximumSizeLow, lpName)
         if not result
@@ -1509,6 +1516,7 @@ internal namespace Win32Priv
     }
 
     func CreateFileA(lpFileName: LPCSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
         if h == INVALID_HANDLE_VALUE
@@ -1520,6 +1528,7 @@ internal namespace Win32Priv
     }
 
     func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile)
         if h == INVALID_HANDLE_VALUE
@@ -1539,6 +1548,7 @@ internal namespace Win32Priv
     }
 
     func OpenFileById(hVolumeHint: HANDLE, lpFileId: *FILE_ID_DESCRIPTOR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwFlagsAndAttributes: DWORD)->HANDLE fail
+        where result from nothing
     {
         let h = Win32Priv.OpenFileById(hVolumeHint, lpFileId, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwFlagsAndAttributes)
         if h == INVALID_HANDLE_VALUE
@@ -1550,6 +1560,7 @@ internal namespace Win32Priv
     }
 
     func FindFirstFileNameW(lpFileName: LPCWSTR, dwFlags: DWORD, stringLength: *DWORD, linkName: LPWSTR)->HANDLE fail
+        where result from nothing
     {
         let handle = Win32Priv.FindFirstFileNameW(lpFileName, dwFlags, stringLength, linkName)
         if handle == INVALID_HANDLE_VALUE
@@ -1572,6 +1583,7 @@ internal namespace Win32Priv
     }
 
     func FindFirstFileA(lpFileName: LPCSTR, lpFindFileData: *WIN32_FIND_DATAA)->HANDLE fail
+        where result from nothing
     {
         let res = Win32Priv.FindFirstFileA(lpFileName, lpFindFileData)
         if res == INVALID_HANDLE_VALUE and GetLastError() != ERROR_FILE_NOT_FOUND
@@ -1583,6 +1595,7 @@ internal namespace Win32Priv
     }
 
     func FindFirstFileW(lpFileName: LPCWSTR, lpFindFileData: *WIN32_FIND_DATAW)->HANDLE fail
+        where result from nothing
     {
         let res = Win32Priv.FindFirstFileW(lpFileName, lpFindFileData)
         if res == INVALID_HANDLE_VALUE and GetLastError() != ERROR_FILE_NOT_FOUND
@@ -1594,6 +1607,7 @@ internal namespace Win32Priv
     }
 
     func FindFirstFileExA(lpFileName: LPCSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE fail
+        where result from nothing
     {
         let res = Win32Priv.FindFirstFileExA(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags)
         if res == INVALID_HANDLE_VALUE and GetLastError() != ERROR_FILE_NOT_FOUND
@@ -1605,6 +1619,7 @@ internal namespace Win32Priv
     }
 
     func FindFirstFileExW(lpFileName: LPCWSTR, fInfoLevelId: FINDEX_INFO_LEVELS, lpFindFileData: LPVOID, fSearchOp: FINDEX_SEARCH_OPS, lpSearchFilter: LPVOID, dwAdditionalFlags: DWORD)->HANDLE fail
+        where result from nothing
     {
         let res = Win32Priv.FindFirstFileExW(lpFileName, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags)
         if res == INVALID_HANDLE_VALUE and GetLastError() != ERROR_FILE_NOT_FOUND

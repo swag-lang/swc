@@ -443,6 +443,7 @@ internal impl HtmlView
 
     // Enables one-page horizontal navigation for ordinary text flow.
     mtd setHorizontalPaginationInternal(enabled: bool)->HtmlPaginationStatus
+        where ends .layout.pages
     {
         if enabled and .hasFixedViewport
         {
@@ -524,7 +525,8 @@ public impl HtmlView
     //
     // Flow is the default. Unsupported content leaves Flow active. Disabling pagination restores vertical
     // scrolling at the current page's source position. Page turns use [[Gui.HtmlView.showPage]].
-    mtd setHorizontalPagination(enabled: bool)->HtmlPaginationStatus => .setHorizontalPaginationInternal(enabled)
+    mtd setHorizontalPagination(enabled: bool)->HtmlPaginationStatus
+        where ends .layout.pages => .setHorizontalPaginationInternal(enabled)
 
     // Returns the current horizontal page count, or zero while Flow layout is active.
     mtd const pageCount()->u64 => .pageCountInternal()
@@ -567,6 +569,8 @@ internal impl HtmlView
 
     // Brings the sheets up to date with the document, reporting their files against its resource base.
     mtd collectStyleSheets(baseChanged = false)
+        where ends .pool.gridTemplates
+        where ends .pool.strings
     {
         .pool.clear()
         .styles.collect(ref .document, .documentStyle, .readerMode, .styleSource(), baseChanged)
@@ -808,6 +812,7 @@ internal impl HtmlView
     // Gives a completed layout to the scroll surface. Horizontal pages open on the one showing the
     // `previous` passage, or the document line `sourceTop` when no passage was captured.
     mtd presentLayout(previous: HtmlReadingPosition, sourceTop: f32)
+        where ends .layout.pages
     {
         let viewport = .viewportSize()
         if .horizontalPagination
@@ -1079,6 +1084,8 @@ internal impl HtmlView
     }
 
     mtd scheduleMore()
+        where ends any Application.timers
+        where ends any Application.timersToAdd
     {
         if .loadTimer or .preparation or (.sourceDone and not .virtualPendingSeek)
         {
@@ -1089,6 +1096,8 @@ internal impl HtmlView
     }
 
     mtd stopLoading()
+        where ends any Application.timersToDelete
+        where ends any Timer
     {
         if .loadTimer
         {
@@ -1248,6 +1257,8 @@ internal impl HtmlView
     // Returns false when the reference points outside the document, which is what tells the
     // caller to treat the link as a destination of its own.
     public mtd navigateToFragment(url: string)->bool
+        where ends any Application.timers
+        where ends any Application.timersToAdd
     {
         let hash = Utf8.indexOf(url, '#'_rune)
         if hash != 0
@@ -1566,7 +1577,9 @@ internal impl HtmlView
     //
     // [[Gui.HtmlView.linkHandler]] is not consulted, so a handler can call this. Returns false when
     // this view cannot show the destination, and emits no signal for it.
-    public mtd followLink(url: string)->bool => not .embedded and (.navigateToFragment(url) or .navigateToLocalDocument(url))
+    public mtd followLink(url: string)->bool
+        where ends any Application.timers
+        where ends any Application.timersToAdd => not .embedded and (.navigateToFragment(url) or .navigateToLocalDocument(url))
 
     // Replaces the page with another local file and returns to a passage captured in it.
     //
@@ -1574,6 +1587,7 @@ internal impl HtmlView
     // [[Gui.HtmlView.readingPosition]] while the same file was shown; without one, the page opens at
     // its top. The passage is restored once a page still loading has reached it.
     public mtd openFile(fileName: string, position: HtmlReadingPosition = {})
+        where ends .document.nodes
     {
         let path = String.from(fileName)
         let root = String.from(.localResourceRoot)
@@ -1883,6 +1897,8 @@ internal impl HtmlView
     // Offers the reading vocabulary at `surfacePos`: what a read-only document can give the
     // clipboard, with the same shortcuts the keyboard already binds.
     mtd showContextMenu(surfacePos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         menu.addItem(strings().edit_Copy, CtxCopy, shortcut: "Ctrl C", disabled: not .hasSelection())
@@ -2212,6 +2228,7 @@ internal impl HtmlView
     // pixels. False leaves the current viewport unchanged. Clear the override with
     // [[Gui.HtmlView.clearFixedViewport]].
     public mtd setFixedViewport(width, height: u32)->bool
+        where ends .layout.pages
     {
         if width > 100_000 or height > 100_000
         {
@@ -2511,6 +2528,7 @@ internal impl HtmlView
     // Later changes of width, style or theme are laid out on the worker too while the previous
     // layout stays on screen, so the interface never waits for the document.
     public func createText(contentParent: *Wnd, source: string, documentStyle: HtmlStyle = {}, progressive = false)->*HtmlView
+        where result from nothing
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.progressive = progressive
@@ -2539,6 +2557,10 @@ internal impl HtmlView
     // The view keeps its style, size, signals and progressive mode. Its scroll position returns to the top, the selection and search
     // are cleared, and [[Gui.HtmlView.sigDocumentChanged]] is emitted for the new document.
     public mtd setText(source: string)
+        where ends .document.nodes
+        where ends .parser.pending
+        where ends .parser.stack
+        where ends any HtmlDocument.nodes
     {
         .resetSource("", "", "")
         .loadText(source)
@@ -2550,6 +2572,9 @@ internal impl HtmlView
     // a destination further on waits until [[Gui.HtmlView.completeText]] supplies the whole document. Only the
     // first 64 KiB of `source` are shown, so the interface never waits for them.
     public mtd setOpeningText(source: string)
+        where ends .parser.pending
+        where ends .parser.stack
+        where ends any HtmlDocument.nodes
     {
         .resetSource("", "", "")
         .feedOpening(source)
@@ -2604,6 +2629,7 @@ internal impl HtmlView
     // Embedded fragments leave keyboard focus with their host during progressive loading.
     // A supplied image cache is consumed before layout; it must not own uploaded textures.
     func createEmbedded(contentParent: *Wnd, source: string, basePath: string, documentStyle: HtmlStyle = {}, preparedImages: maybe *HtmlImageCache = null)->*HtmlView
+        where result from nothing
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.embedded = true
@@ -2639,6 +2665,7 @@ internal impl HtmlView
     // When supplied, `localResourceRoot` confines linked stylesheets and images to that folder;
     // root-relative references resolve from that folder as well.
     public func createFile(contentParent: *Wnd, fileName: string, documentStyle: HtmlStyle = {}, localResourceRoot: string = "")->*HtmlView
+        where result from nothing
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
         result.progressive = true
@@ -2814,6 +2841,7 @@ internal impl IWnd for HtmlView
 internal impl HtmlCanvas
 {
     mtd clearTitleTip()
+        where ends any Application.toolTip
     {
         if .titleElement != HtmlNoNode
         {
@@ -2823,6 +2851,7 @@ internal impl HtmlCanvas
     }
 
     mtd updateTitleTip(node: u32, surfacePos: Math.Point)
+        where ends any Application.toolTip
     {
         var element  = .owner.hoverElement(node)
         let document = ref .owner.document

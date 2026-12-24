@@ -256,6 +256,7 @@ impl VulkanDevice
     }
 
     mtd releaseAccelerationRestore(restore: *VulkanAccelerationRestore)
+        where ends restore
     {
         restore.work.wait()
         .vkd.vkDestroyCommandPool(.device, restore.pool, null)

@@ -469,6 +469,7 @@ public impl Value
 
     // Reserves storage for decoder-owned collection children without changing the value.
     internal mtd reserveArrayItems(capacity: u64) fail
+        where ends .payload
     {
         if not (.payload is .Array)
         {
@@ -480,6 +481,7 @@ public impl Value
 
     // Reserves a packed decoder array and records its known homogeneous item kind.
     internal mtd reservePackedArrayItems(capacity: u64, itemKind: ValueKind) fail
+        where ends .payload
     {
         if not (.payload is .Array)
         {
@@ -493,6 +495,7 @@ public impl Value
     }
 
     internal mtd reserveMapEntries(capacity: u64) fail
+        where ends .payload
     {
         if not (.payload is .Map)
         {
@@ -503,6 +506,7 @@ public impl Value
     }
 
     internal mtd reserveRecordFields(capacity: u64) fail
+        where ends .payload
     {
         if not (.payload is .Record)
         {
@@ -525,6 +529,7 @@ public impl Value
 
     // Appends an owned copy of `value` to this array.
     mtd append(value: Value) fail
+        where ends .payload
     {
         if not (.payload is .Array)
         {
@@ -539,6 +544,7 @@ public impl Value
     // Appends packed scalar items in place without a temporary value. The packed decoder seeds
     // the array's item kind and reserves its storage before calling these methods.
     internal mtd appendBoolItem(value: bool)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
@@ -546,6 +552,7 @@ public impl Value
     }
 
     internal mtd appendSignedItem(value: s64)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
@@ -553,6 +560,7 @@ public impl Value
     }
 
     internal mtd appendUnsignedItem(value: u64)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
@@ -560,6 +568,7 @@ public impl Value
     }
 
     internal mtd appendFloat32BitsItem(bits: u32)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
@@ -567,6 +576,7 @@ public impl Value
     }
 
     internal mtd appendFloat64BitsItem(bits: u64)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
@@ -574,6 +584,7 @@ public impl Value
     }
 
     internal mtd appendValidatedTextItem(value: string)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         let slot = .payload.items.emplaceInitAddress()
@@ -581,6 +592,7 @@ public impl Value
     }
 
     internal mtd appendMove(value: #move Value) fail
+        where ends .payload
     {
         if not (.payload is .Array)
         {
@@ -594,6 +606,7 @@ public impl Value
 
     // Appends an item in the generic decoder after its array capacity is reserved.
     internal mtd appendDecodedArrayItem(value: #move Value)
+        where ends .payload
     {
         Swag.assert(.payload is .Array)
         .recordArrayItemKind(value.valueKind())
@@ -617,6 +630,7 @@ public impl Value
     //
     // The remaining items keep their order. Fails when `index` is out of range.
     mtd removeItem(index: u64)->Value fail
+        where ends .payload
     {
         if not (.payload is .Array) or index >= .payload.items.count
         {
@@ -645,6 +659,7 @@ public impl Value
     // Appends owned key and value copies. [[Core.Serialization.TagBin]] orders keys by their canonical
     // wire bytes; duplicate encoded keys fail when the map is serialized.
     mtd addEntry(key, value: Value) fail
+        where ends .payload
     {
         if not (.payload is .Map)
         {
@@ -655,6 +670,7 @@ public impl Value
     }
 
     internal mtd addEntryMove(key, value: #move Value) fail
+        where ends .payload
     {
         if not (.payload is .Map)
         {
@@ -679,6 +695,7 @@ public impl Value
     //
     // The remaining entries keep their order. Fails when `index` is out of range.
     mtd removeEntry(index: u64)->{key: Value, value: Value} fail
+        where ends .payload
     {
         if not (.payload is .Map) or index >= .payload.entries.count
         {
@@ -747,12 +764,14 @@ public impl Value
 
     // Adds a field with a stable, nonzero 32-bit ID to this record.
     mtd addField(id: u32, value: Value) fail
+        where ends .payload
     {
         let fields = try .fieldsForNew(id)
         fields.add({id: id, value: value})
     }
 
     internal mtd addFieldMove(id: u32, value: #move Value) fail
+        where ends .payload
     {
         let fields = try .fieldsForNew(id)
         fields.add(ValueField{id: id, value: #move value})
@@ -761,6 +780,7 @@ public impl Value
     // Appends a canonically ordered field without rescanning the record. Decoders use this
     // after they have validated strictly increasing IDs on the wire.
     internal mtd appendSortedFieldMove(id: u32, value: #move Value) fail
+        where ends .payload
     {
         if not (.payload is .Record)
         {
@@ -777,6 +797,7 @@ public impl Value
 
     // Replaces a record field with an owned copy of `value`, or adds it when absent.
     mtd setField(id: u32, value: Value) fail
+        where ends .payload
     {
         if not (.payload is .Record)
         {
@@ -801,6 +822,7 @@ public impl Value
 
     // Removes field `id` and reports whether a field was present.
     mtd removeField(id: u32)->bool fail
+        where ends .payload
     {
         if not (.payload is .Record)
         {

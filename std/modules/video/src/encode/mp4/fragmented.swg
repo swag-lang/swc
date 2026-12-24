@@ -183,6 +183,7 @@ impl FragmentedWriter
     // for key-frame entries until `end` and keeps writer memory bounded. Failure may leave a partial
     // destination file.
     func create(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, options: FragmentedOptions = {})->FragmentedWriter fail
+        where result from nothing
         => try createConfigured(fileName, width, height, timescale, avcConfig, [], options)
 
     // Creates a fragmented MP4 file with H.264 video and one AAC-LC sound track.
@@ -191,6 +192,7 @@ impl FragmentedWriter
     // `avcConfig` and `audio.decoderConfig` slices are copied. Submit sound through
     // [[Video.Mp4.FragmentedWriter.addAudioPacket]] after creation.
     func createWithAudio(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, audio: FragmentedAudioConfig, options: FragmentedOptions = {})->FragmentedWriter fail
+        where result from nothing
     {
         if not audio.decoderConfig.count
         {
@@ -207,6 +209,7 @@ impl FragmentedWriter
     // copied before returning. Use the zero-based `trackIndex` in
     // [[Video.Mp4.FragmentedWriter.addAudioPacket]] to select the destination track.
     func createWithAudioTracks(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, audioTracks: [..] const FragmentedAudioConfig, options: FragmentedOptions = {})->FragmentedWriter fail
+        where result from nothing
     {
         if not audioTracks.count or audioTracks.count > 4
         {
@@ -345,6 +348,7 @@ impl FragmentedWriter
     // packet plus its media-data header must fit a compact MP4 box. A grouped packet is copied
     // until its fragment is flushed; a packet larger than `maxBufferedBytes` is written alone.
     mtd addPacket(packet: EncodedPacket) fail
+        where ends .pendingPackets
     {
         try .raiseOutputFailure()
         if .isEnded

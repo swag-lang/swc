@@ -89,6 +89,8 @@ impl MiniBar
     // Creates an empty, hidden mini-bar over `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*MiniBar
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{MiniBar}(parent, null, {}, id)
         {
@@ -105,6 +107,8 @@ impl MiniBar
     // writes no word beside a glyph.
     #[Swag.Discardable]
     mtd addButton(icon: Icon, id: maybe WndId = null, toolTip: maybe string = null, flags = IconButtonFlags.None)->*IconButton
+        where ends .children
+        where ends .items
     {
         let metrics = .themeMetrics()
         var glyph   = icon
@@ -125,6 +129,8 @@ impl MiniBar
     // Appends a quiet text button, such as "Group", and returns it.
     #[Swag.Discardable]
     mtd addTextButton(text: string, id: maybe WndId = null)->*PushButton
+        where ends .children
+        where ends .items
     {
         let metrics = .themeMetrics()
         let button  = PushButton.create(me, text, {0, 0, 0, metrics.miniBar_ButtonSize}, id, .Flat)
@@ -138,6 +144,11 @@ impl MiniBar
     //
     // The bar adopts `control`, gives it the height of a button and places it in the row.
     mtd addItem(control: *Wnd)
+        where .children keeps control
+        where .items keeps control
+        where control.parent keeps me
+        where ends .children
+        where ends .items
     {
         if control.parent != me
         {
@@ -163,6 +174,7 @@ impl MiniBar
 
     // Appends the hairline that parts two groups.
     mtd addSeparator()
+        where ends .items
     {
         .items.add(MiniBarItem{})
         .arrange()
@@ -203,6 +215,7 @@ impl MiniBar
     // `room` when one is given: the part of the
     // parent that other floating surfaces, such as a dock or an inspector, leave free.
     mtd showNear(selection: Math.Rectangle, below = false, room: Math.Rectangle = {})
+        where ends any Application.animator.animations
     {
         let parent  = unwrap .parent
         let metrics = .themeMetrics()

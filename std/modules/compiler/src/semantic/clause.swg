@@ -1,0 +1,439 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// The clauses of the signatures: what a function says after `where` about its views, its locks and its effects.
+//
+// They are read with the signature, where each name must exist. Nothing checks yet that the body does what they say: see
+// `docs/design/safety`.
+
+// Tells what a clause says.
+enum ClauseKind: u8
+{
+    Result     // `result from <places>`: what the result shows
+    Keeps      // `<place> keeps <parameter>`
+    Ends       // `ends <place>`, `ends any <type>.<field>`
+    Drops      // `drops <type>`: a value of this type can end
+    Lends      // `lends <place> to <group>`
+    Holds      // `holds <lock>`: the caller has it
+    Locks      // `locks <level>`: the lowest level that it takes
+    Waits      // `waits <level>`
+    On         // `on <executor>`: where it runs
+}
+
+// Tells what a clause says that a function never does.
+#[Swag.EnumFlags]
+enum Effects: u32
+{
+    Zero = 0
+    Panics
+    Allocates
+    Locks
+    Waits
+    Recurses
+    Varies
+    Disk
+    Network
+    Process
+    Writes
+}
+
+// Tells where the fields of a place start.
+enum PlaceRoot: u8
+{
+    Param       // A parameter, the receiver among them
+    Global      // A global variable
+    Class       // Every object of a type
+    Thread      // The variables `tls`
+    Nothing     // The place shows nothing that belongs to the caller
+}
+
+// Holds a place that a clause names.
+struct ClausePlace
+{
+    root:       PlaceRoot     // Where it starts
+    index:      u32           // Number of the parameter, or symbol of the global
+    type:       TypeId        // Type of the object for a class, then type of the place
+    firstField: u32           // First of its names in [[Compiler.Semantic.Program.clauseFields]]
+    fieldCount: u32           // Number of these
+}
+
+// Holds a clause of a function.
+struct Clause
+{
+    kind:       ClauseKind      // What it says
+    node:       NodeId          // Its declaration
+    subject:    ClausePlace     // What keeps or is lent
+    firstPlace: u32             // First of its places in [[Compiler.Semantic.Program.clausePlaces]]
+    placeCount: u32             // Number of these
+    name:       NameId          // The level or the executor, whose declaration is not looked for
+}
+
+private const EffectNames: [..] const {name: string, effect: Effects} = [
+    {"panics",    .Panics},
+    {"allocates", .Allocates},
+    {"locks",     .Locks},
+    {"waits",     .Waits},
+    {"recurses",  .Recurses},
+    {"varies",    .Varies},
+    {"writes",    .Writes}]
+
+private const TouchedNames: [..] const {name: string, effect: Effects} = [
+    {"disk",    .Disk},
+    {"network", .Network},
+    {"process", .Process}]
+
+// Returns the name of the first of some effects, as the source writes it after `never`.
+func nameOfEffect(effects: Effects)->string
+{
+    for item in EffectNames where item.effect & effects != .Zero
+    {
+        return item.name
+    }
+
+    switch cast(u32, effects) & (~cast(u32, effects) + #wrap 1)
+    {
+    case cast(u32, Effects.Disk):    return "touches disk"
+    case cast(u32, Effects.Network): return "touches network"
+    default:                         return "touches process"
+    }
+}
+
+// Tells whether a function of a source can say that it never panics. This is asked before the signatures are read.
+func deniesPanics(program: *const Program, unit: u32)->bool
+{
+    let source  = ref program.units[unit]
+    let tokens  = ref source.syntax.tokens
+    var isNever = false
+    for ref token, i in tokens.items
+    {
+        let length = tokens.lengthOf(cast(u32, i))
+        if isNever and length == 6 and source.source.slice(token.start, length) == "panics"
+        {
+            return true
+        }
+
+        isNever = length == 5 and source.source.slice(token.start, length) == "never"
+    }
+
+    return false
+}
+
+// Returns the tests that a body makes.
+//
+// The checker proves the ones of a function that never panics, and of the functions whose clauses it finds. They are then there
+// in each configuration, so that all of them refuse the same programs.
+func checksOfBody(program: *const Program, info: *const FunctionInfo)->SafetyChecks
+{
+    let checks = info.attributes.checks
+    if not program.units[info.unit].isCalm or not (info.never & .Panics) and not hasFoundClauses(program, info)
+    {
+        return checks
+    }
+
+    return checks | .All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
+}
+
+// Tells whether a function has a condition after `where`, and not only clauses.
+func hasConditions(tree: *const SyntaxTree, node: NodeId, slot: u32)->bool
+{
+    for child in tree.listOf(node, slot) where tree.kindOf(child) != .ClauseDecl
+    {
+        return true
+    }
+
+    return false
+}
+
+// Reads the clauses of a function whose parameters are known.
+func readClauses(body: *Body, index: u32)
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    let tree    = body.tree()
+    var never:   Effects
+    var clauses: Array!{Clause}
+    for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) == .ClauseDecl
+    {
+        let word = program.names.get(program.nameOf(info.unit, tree.child(child, Slot.ClauseDecl.Word)))
+        if word == "never"
+        {
+            never |= readEffect(body, child)
+            continue
+        }
+
+        var clause = Clause{kind: kindOfWord(word), node: child}
+        var places: Array!{ClausePlace}
+        let nodes  = tree.childList(child, Slot.ClauseDecl.Places)
+        switch clause.kind
+        {
+        case .Locks, .Waits, .On:
+            clause.name = tree.kindOf(nodes[0]) == .Identifier ? body.nameOf(nodes[0]) : 0_u32
+            if clause.name == 0
+            {
+                body.report(.SemaErrClauseLevel, nodes[0], {"tok", word})
+                continue
+            }
+
+        case .Drops:
+            let type = resolveType(body, nodes[0])
+            if type == Native.Invalid
+            {
+                continue
+            }
+
+            places.add(ClausePlace{root: .Class, type: type})
+
+        default:
+            let isAny     = tree.node(child).flags & NodeFlag.ClauseAny != 0
+            var isRefused = false
+            for node in nodes
+            {
+                var place: ClausePlace
+                isRefused = not (isAny ? readClass(body, node, ref place) : readPlace(body, index, node, word, ref place)) or isRefused
+                places.add(place)
+            }
+
+            let subject = tree.child(child, Slot.ClauseDecl.Subject)
+            let target  = tree.child(child, Slot.ClauseDecl.Target)
+            isRefused = subject != 0 and not readPlace(body, index, subject, word, ref clause.subject) or isRefused
+            if target != 0
+            {
+                var place: ClausePlace
+                isRefused = not readPlace(body, index, target, word, ref place) or isRefused
+                places.add(place)
+            }
+
+            if isRefused
+            {
+                continue
+            }
+        }
+
+        if tree.node(child).flags & NodeFlag.ClauseTls != 0
+        {
+            places.add(ClausePlace{root: .Thread})
+        }
+
+        if clause.kind == .Ends and places[0].root == .Param
+        {
+            let param = deref ref program.params[info.firstParam + places[0].index]
+            if param.isMe and program.types.get(param.type).flags & .Const
+            {
+                body.report(.SemaErrClauseConstReceiver, nodes[0])
+                continue
+            }
+        }
+
+        clause.firstPlace = cast(u32, program.clausePlaces.count)
+        clause.placeCount = cast(u32, places.count)
+        program.clausePlaces.add(places.toSlice())
+        clauses.add(clause)
+    }
+
+    // Reading a place can resolve another signature, which adds its own clauses first.
+    let resolved = program.function(index)
+    resolved.firstClause = cast(u32, program.clauses.count)
+    resolved.clauseCount = cast(u32, clauses.count)
+    resolved.never       = never
+    program.clauses.add(clauses.toSlice())
+}
+
+private func kindOfWord(word: string)->ClauseKind
+{
+    switch word
+    {
+    case "result": return .Result
+    case "keeps":  return .Keeps
+    case "ends":   return .Ends
+    case "drops":  return .Drops
+    case "lends":  return .Lends
+    case "holds":  return .Holds
+    case "locks":  return .Locks
+    case "waits":  return .Waits
+    default:       return .On
+    }
+}
+
+private func readEffect(body: *Body, clause: NodeId)->Effects
+{
+    let nodes     = body.tree().childList(clause, Slot.ClauseDecl.Places)
+    let isTouches = nodes.count > 1
+    let node      = nodes[nodes.count - 1]
+    let word      = body.program.names.get(body.nameOf(node))
+    let known     = isTouches ? TouchedNames : EffectNames
+    for item in known where item.name == word
+    {
+        return item.effect
+    }
+
+    var names: String
+    for item, i in known
+    {
+        names += i == 0 ? "'" : i + 1 == known.count and isTouches ? "' or '" : "', '"
+        names += item.name
+    }
+
+    names += isTouches ? "'" : "' or 'touches'"
+    body.report(.SemaErrClauseEffect, node, {"tok", isTouches ? "never touches" : "never"}, {"values", names}, {"value", word})
+    return .Zero
+}
+
+// Reads `Type` or `Type.field`, after `ends any`. Returns false after an error.
+private func readClass(body: *Body, node: NodeId, place: *ClausePlace)->bool
+{
+    let program = body.program
+    let tree    = body.tree()
+    var parts: Array!{NodeId}
+    var at      = tree.kindOf(node) == .NamedType ? tree.slot(node, 0) : node
+    while tree.kindOf(at) == .MemberAccessExpr
+    {
+        parts.add(at)
+        at = tree.slot(at, 0)
+    }
+
+    // The names start with a type, that others can hold, and end with its fields.
+    var owner = parts.isEmpty() ? Operand{} : evaluateItemQuietly(body, at)
+    var isIn:  bool
+    var names: Array!{NameId}
+    for i in reversed(parts.count)
+    {
+        let part  = parts[i]
+        let field = tree.slot(part, 1)
+        if owner.kind == .Type
+        {
+            let held = isIn ? place.type : owner.type
+            completeType(program, held)
+            let found = findFields(body, held, body.nameOf(field), ref names)
+            if found != Native.Invalid
+            {
+                isIn       = true
+                place.type = found
+                continue
+            }
+
+            if isIn or
+               program.types.kindOf(owner.type) != .Struct or
+               program.find(program.types.structOf(owner.type).symbol, body.nameOf(field)) == 0
+            {
+                body.report(.SemaErrMissingStructMember, field, {"requested-type", program.typeName(held)}, {"value", program.names.get(body.nameOf(field))})
+                return false
+            }
+        }
+
+        owner = evaluateItemQuietly(body, part)
+    }
+
+    place.root = .Class
+    if isIn
+    {
+        keepFields(program, place, ref names)
+        place.type = owner.type
+        return true
+    }
+
+    place.type = resolveType(body, node)
+    return place.type != Native.Invalid
+}
+
+// Reads a parameter, a global, or a field of one. Returns false after an error.
+private func readPlace(body: *Body, index: u32, node: NodeId, word: string, place: *ClausePlace)->bool
+{
+    let program = body.program
+    let tree    = body.tree()
+    let info    = deref program.function(index)
+    var names: Array!{NameId}
+    var nodes: Array!{NodeId}
+    var at      = node
+    while tree.kindOf(at) == .MemberAccessExpr
+    {
+        nodes.add(tree.slot(at, 1))
+        at = tree.slot(at, 0)
+    }
+
+    var type = Native.Invalid
+    switch tree.kindOf(at)
+    {
+    case .AutoMemberAccessExpr where info.isMethod:
+        nodes.add(tree.slot(at, 0))
+        type = program.params[info.firstParam].type
+
+    case .Identifier:
+        let name = body.nameOf(at)
+        for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+        {
+            place.index = i
+            type        = program.params[info.firstParam + i].type
+        }
+
+        if type == Native.Invalid
+        {
+            if nodes.isEmpty() and program.names.get(name) == "nothing" and word == "result"
+            {
+                place.root = .Nothing
+                return true
+            }
+
+            let symbol = findSymbol(body, name)
+            if symbol == 0
+            {
+                body.report(.SemaErrUnknownSymbol, at, {"sym", program.names.get(name)})
+                return false
+            }
+
+            if program.symbols[symbol].kind == .Global
+            {
+                let value = evaluateItemQuietly(body, at)
+                place.root  = .Global
+                place.index = symbol
+                type        = value.isError() ? program.symbols[symbol].type : value.type
+            }
+        }
+
+    default:
+        break
+    }
+
+    if type == Native.Invalid
+    {
+        body.report(.SemaErrClausePlace, node, {"tok", word})
+        return false
+    }
+
+    place.type = type
+    for i in reversed(nodes.count)
+    {
+        let field  = nodes[i]
+        let owner  = place.type
+        let holder = TypeTable.isAddress(program.types.kindOf(owner)) ? program.types.get(owner).element : owner
+        place.type = findFields(body, owner, body.nameOf(field), ref names)
+        if place.type == Native.Invalid
+        {
+            body.report(.SemaErrMissingStructMember, field, {"requested-type", program.typeName(holder)}, {"value", program.names.get(body.nameOf(field))})
+            return false
+        }
+    }
+
+    keepFields(program, place, ref names)
+    return true
+}
+
+// Adds fields to `names`, with the `using` fields that lead to them. Returns the type of the last one, or `Invalid`.
+private func findFields(body: *Body, owner: TypeId, name: NameId, names: *Array!{NameId})->TypeId
+{
+    let program = body.program
+    completeType(program, TypeTable.isAddress(program.types.kindOf(owner)) ? program.types.get(owner).element : owner)
+    var written: WrittenPlace
+    let result = addFields(program, owner, [name], ref written)
+    names.add(written.names.toSlice())
+    return result
+}
+
+// Keeps the names of the fields of a place, once nothing else can add some between them.
+private func keepFields(program: *Program, place: *ClausePlace, names: *const Array!{NameId})
+{
+    place.firstField = cast(u32, program.clauseFields.count)
+    place.fieldCount = cast(u32, names.count)
+    program.clauseFields.add(names.toSlice())
+}

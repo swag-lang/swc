@@ -20,6 +20,7 @@ internal func loadNativeLibrary(path: string)->*const void fail
 }
 
 internal func nativeLibrarySymbol(handle: *const void, name: string)->maybe *const void
+    where result from nothing
 {
     // The symbol name is read up to its terminator, which a 'string' view does not guarantee.
     let symbolName = String.from(name)

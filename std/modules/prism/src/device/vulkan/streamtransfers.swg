@@ -240,6 +240,9 @@ impl VulkanDevice
     }
 
     mtd keepStreamRead(loader: *Streaming.Loader, request: Streaming.Request) fail
+        where me keeps loader
+        where ends any VulkanStreamBatch.reads
+        where ends loader
     {
         let batch = try .streamBatch()
         let claim = loader.retainReady(request)
@@ -249,6 +252,8 @@ impl VulkanDevice
 
     // Retains short generated tables whose source array would otherwise leave scope.
     mtd keepStreamPayload(bytes: [..] const u8)->[..] const u8 fail
+        where ends any VulkanStreamBatch.payloads
+        where ends me
     {
         let batch = try .streamBatch()
         var payload: Array!{u8}
@@ -372,6 +377,7 @@ impl VulkanDevice
     }
 
     mtd captureStreamBufferPrefix(source, target: *VulkanBuffer, size: u64) fail
+        where ends any VulkanStreamBatch.copies
     {
         let batch = try .streamBatch()
         batch.copies.add(VulkanStreamCopy{kind: .BufferPrefix, sourceBuffer: source.buffer, buffer: target.buffer, size: size})
@@ -417,6 +423,7 @@ impl VulkanDevice
     // Builds the levels of the 2D texture `handle` after its first, which was just written, with
     // the transfers being captured or the uploads of the frame.
     mtd generateStreamedMipmaps(handle: TextureHandle) fail
+        where ends any VulkanStreamBatch.copies
     {
         let texture = try .texture(handle)
         let image   = ref texture.image

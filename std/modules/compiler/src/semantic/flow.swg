@@ -368,6 +368,8 @@ func findPath(body: *const Body, parent, name: u32)->u32
 }
 
 func addPath(body: *Body, parent, name: u32)->u32
+    where ends body.paths
+    where ends body.variablePaths
 {
     let known = findPath(body, parent, name)
     if known != 0
@@ -403,6 +405,8 @@ func addPath(body: *Body, parent, name: u32)->u32
 //
 // The place can have a proof under another name.
 func pathOfField(body: *Body, parent, name: u32)->u32
+    where ends body.paths
+    where ends body.variablePaths
 {
     return body.checked.isEmpty() ? 0_u32 : addPath(body, parent, name)
 }
@@ -483,6 +487,7 @@ func withPath(body: *const Body, value: Operand, path: u32)->Operand
 
 // Returns the type of a value, without `maybe` when it is proven not to be null.
 func provenType(body: *const Body, value: Operand)->TypeId
+    where ends any Program.types
 {
     return value.flags & .Checked ? body.program.types.withoutFlags(value.type, .Maybe) : value.type
 }
@@ -495,6 +500,7 @@ func saveFacts(body: *Body)->Array!{u32}
 
 // Goes back to what was known when `facts` were saved.
 func restoreFacts(body: *Body, facts: *const Array!{u32})
+    where body.checked keeps facts
 {
     if body.checked.count != 0 or facts.count != 0
     {
@@ -657,6 +663,7 @@ func addFact(body: *Body, node: NodeId)
 //
 // It forgets what starts with a name that the loop writes to, and every field when one of `me` is written.
 func doubtFacts(body: *Body, nodes: NodeId...)
+    where ends body.doubted
 {
     let tree = body.tree()
     var names:  Array!{NameId}
@@ -769,6 +776,7 @@ func isVacant(body: *const Body, path: u32)->bool
 
 // Adds the use of a variable that can still have no value to what the whole function can report, once.
 func addEarlyUse(body: *Body, index: u32, id: DiagnosticId, node: NodeId, field: NameId = 0)
+    where ends body.early
 {
     let local = ref body.locals[index - 1]
     local.isUnset = false
@@ -780,6 +788,9 @@ func addEarlyUse(body: *Body, index: u32, id: DiagnosticId, node: NodeId, field:
 
 // Remembers that a place declared without a value has one.
 func markAssigned(body: *Body, path: u32)
+    where ends body.checked
+    where ends body.paths
+    where ends body.variablePaths
 {
     if path == 0
     {
@@ -844,6 +855,7 @@ func isAssigned(body: *const Body, path: u32)->bool
 //
 // A struct has one once each of its fields received one.
 func hasValueAt(body: *Body, index: u32)->bool
+    where ends any Program.names
 {
     let local = body.locals[index - 1]
     let path  = findPath(body, 0, index)
@@ -882,6 +894,8 @@ func hasValueAt(body: *Body, index: u32)->bool
 
 // Reports the use of a variable that can still have no value, or of its field `name`.
 func requireAssigned(body: *Body, index: u32, name: NameId, node: NodeId)->bool
+    where ends any Program.names
+    where ends body.early
 {
     if body.isLooking or body.isCapturing or hasValueAt(body, index)
     {

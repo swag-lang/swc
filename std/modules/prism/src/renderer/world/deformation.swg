@@ -72,6 +72,7 @@ impl ElementArray
     // Appends past the published prefix when there is room. Otherwise fills a replacement,
     // taking the common prefix from the published buffer. Compaction always replaces it.
     mtd writeSnapshot(device: *VulkanDevice, published: *ElementArray, elements: [..] const Vector4, kept: u64, appendOnly: bool) fail
+        where ends any VulkanStreamBatch.copies
     {
         .concurrentRead = published.concurrentRead
         if appendOnly and elements.count <= published.count
@@ -157,6 +158,7 @@ impl ElementArray
 
     // Fills a replacement buffer, taking its unchanged prefix from `source`.
     mtd writeAfterCopy(device: *VulkanDevice, source: BufferHandle, elements: [..] const Vector4, kept: u64) fail
+        where ends any VulkanStreamBatch.copies
     {
         try device.copyUploadBufferPrefix(source, .buffer, kept * #sizeof(Vector4))
         if kept < elements.count
@@ -190,6 +192,7 @@ impl DirtyRecords
 {
     // Marks record `index` as changed.
     mtd mark(index: u64)
+        where ends .indices
     {
         if not .whole
         {
@@ -211,6 +214,7 @@ impl DirtyRecords
     // run of consecutive marked records as one range, or the whole array when it was marked
     // whole or does not hold `elements` yet. Clears the marks.
     mtd write(device: IDevice, array: *ElementArray, elements: [..] const Vector4, stride: u64) fail
+        where ends .runs
     {
         if .isClean()
         {
@@ -372,6 +376,7 @@ impl IRenderPass for JointPalettePass
 
 // Records the palette pass of `frame` with `pipeline`; the caller places the barriers around it.
 func recordPalettes(commands: *CommandList, pipeline: PipelineHandle, frame: DeformationFrame)
+    where ends commands.commands
 {
     if not frame.pending
     {
@@ -411,6 +416,8 @@ impl DeformationResources
     // vertex inputs and push constants it extends; `storage` must outlive the returned
     // description. The vertex shader is the plain one with `VertexSource` inserted.
     mtd preparePipeline(desc: PipelineDesc, storage: *DeformedPipelineDesc)->PipelineDesc
+        where result from desc or storage
+        where ends storage.attributes
     {
         storage.attributes.add(desc.attributes)
         storage.attributes.add(VertexAttribute{location: 8, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.joints))})
@@ -424,6 +431,7 @@ impl DeformationResources
     // Copies the joint influences and morph offsets of `primitive` to the GPU, as the next
     // uploaded primitive.
     mtd addPrimitive(device: IDevice, primitive: *const Primitive) fail
+        where ends .primitives
     {
         .primitives.add(GpuDeformation{})
         let gpu         = .primitives.backPtr()
@@ -499,6 +507,8 @@ impl DeformationResources
     // Copies the inverse bind matrices of every skin of `scene` to the GPU, replacing those of the
     // scene uploaded before, and creates the palette pass when the device runs compute.
     mtd addSkins(device: IDevice, scene: *const Scene) fail
+        where ends .bindColumns
+        where ends .skinFirst
     {
         .bindColumns.clear()
         .skinFirst.clear()
@@ -544,6 +554,8 @@ impl DeformationResources
     // The joints that hold poses are listed for the palette pass, or completed here without
     // compute.
     mtd uploadFrame(device: IDevice, world: *const RenderWorld, inFlight: bool = false) fail
+        where ends .completed
+        where ends .palettes
     {
         let next = inFlight ? 3 - .current - .previous : .previous
         .previous = .current
@@ -606,6 +618,7 @@ impl DeformationResources
     // Lists the live skinned instances of `world` whose joints hold poses of a skin of the
     // uploaded scene.
     mtd listPalettes(world: *const RenderWorld)
+        where ends .palettes
     {
         .palettes.clear()
         let skinCount = .skinFirst.isEmpty() ? 0 : cast(u32, .skinFirst.count - 1)
@@ -630,6 +643,7 @@ impl DeformationResources
 
     // Returns a copy of `data` with the joints of `palettes` completed, as the palette pass does.
     mtd completePalettes(data: [..] const Vector4)->[..] const Vector4
+        where ends .completed
     {
         .completed.clear()
         .completed.add(data)
@@ -655,6 +669,7 @@ impl DeformationResources
     // `world`, whose plain vertex buffer is `vertices`, and returns the constants the draw pushes,
     // which read the arrays of `frame`. Instanced draws read their ranges from the draw table.
     mtd const bind(commands: *CommandList, world: *const RenderWorld, slot: u32, primitive: u32, vertices: BufferHandle, instanced: bool, frame: DeformationFrame)->DeformUniforms
+        where ends commands.commands
     {
         let gpu = ref .primitives[primitive]
 

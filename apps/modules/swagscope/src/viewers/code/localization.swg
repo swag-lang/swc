@@ -51,6 +51,7 @@ func texts()->*const Texts => ref g_Texts
 // The embedded translation is published before the table is registered, so the viewer follows
 // the language of the application around it. Calling this again is a no-op.
 func registerTexts(app: *Application)
+    where ends app
 {
     PlainText.registerTexts(app)
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)

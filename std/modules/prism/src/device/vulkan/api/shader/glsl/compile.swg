@@ -131,17 +131,20 @@ impl Context
             .workers.add(Memory.new!{Worker}())
         }
 
-        // Each task takes functions until none is left, so a large one delays nothing.
-        var next    = 0_u32
+        // Each task takes functions until none is left, so a large one delays nothing. All of them
+        // are compiled even when the calling work is asked to stop: other works can wait for the
+        // same words.
+        var next = 0_u32
+        var failed: Swag.AtomicFlag
         let workers = .workers.toSlice()[0 until count]
         let unit    = ref .unit
         var tasks: Swag.TaskGroup
         for place in 1 until count
         {
-            tasks.spawn(func|workers, unit, ref next, place|() fail { try workers[place].run(unit, ref next); })
+            tasks.spawn(func|workers, unit, ref next, ref failed, place|() fail { try workers[place].run(unit, ref next, ref failed); })
         }
 
-        try workers[0].run(unit, ref next)
+        try workers[0].run(unit, ref next, ref failed)
         try tasks.join()
 
         // The functions merge in their order, whichever worker has them.
@@ -253,14 +256,15 @@ impl Context
 
 private impl Worker
 {
-    // Compiles functions of `unit` that no other worker took yet.
-    mtd run(unit: *Unit, next: *u32) fail
+    // Compiles functions of `unit` that no other worker took yet, until one of them raises `failed`.
+    mtd run(unit: *Unit, next: *u32, failed: *Swag.AtomicFlag) fail
     {
         .types.resetOverlay(ref unit.module.types)
         .constants.resetOverlay(ref unit.module.constants)
         .owned.clear()
+        defer #fail failed.raise()
         let functions = ref unit.globals.functions
-        while not Swag.isCancelled()
+        while not failed.isRaised()
         {
             let index = Atomic.add(next, 1)
             if index >= functions.count

@@ -193,6 +193,7 @@ private struct SearchOptions
 }
 
 func registerFileIndexCommands(catalog: *Commands.Catalog) fail
+    where ends catalog
 {
     let index = Commands.Binding{spec: {name: "scope.files.index",
                                         title: "Index Files",

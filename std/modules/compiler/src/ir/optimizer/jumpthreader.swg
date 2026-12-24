@@ -48,6 +48,14 @@ impl JumpThreader
     // Threads the jumps of `function`, and tells whether there were some. `graph` must be built.
     // The blocks that nothing reaches any more stay.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+        where .definitions keeps graph
+        where ends .blocks
+        where ends .code
+        where ends .copied
+        where ends .isHeader
+        where ends .known
+        where ends function.blocks
+        where ends function.code
     {
         if not hasDecidedJoin(function, graph)
         {

@@ -224,6 +224,63 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr Owns()
 
+    // States that a field refers to something that the struct does not own.
+    //
+    // A value of the struct is then a view itself: it cannot outlive what the field shows. The compiler
+    // does not check this yet.
+    // ```swag
+    // struct Cursor
+    // {
+    //     #[Swag.View]
+    //     text: string     // Belongs to who made the cursor.
+    //     at:   u64
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.StructVariable)]
+    attr View()
+
+    // States that a field refers to the object that owns this one, such as the parent of a window.
+    //
+    // The field must be a `maybe *T`: it is null when nothing owns the object. The compiler does not
+    // check yet that it is kept right.
+    #[AttrUsage(AttributeUsage.StructVariable)]
+    attr Up()
+
+    // Names the lock that a variable is used with.
+    //
+    // `lock` is a field of the same struct, or a variable of the same namespace. In a source with [[Swag.StrictSafety]],
+    // the variable is only reached where the compiler sees that this lock is held: in the scope of `scopedLock`, or in a
+    // function with `where holds`. A lock that others can hold too, as `scopedLockShared` takes it, is enough to read.
+    // ```swag
+    // struct Cache
+    // {
+    //     #[Swag.Level("Cache")]
+    //     lock: Swag.Mutex
+    //     #[Swag.GuardedBy("lock")]
+    //     count: u32
+    // }
+    // ```
+    // A local variable needs no lock, since no other task has it.
+    #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
+    attr GuardedBy(lock: string)
+
+    // Names the level of a lock.
+    //
+    // A task that holds a lock only takes one of a higher level, so that tasks cannot wait for each other in a circle.
+    // All the locks with the same name have the same level: only [[Swag.lockAll]] takes two of them. A lock without a
+    // level is taken alone, or under a lock of a module that imports this one.
+    #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
+    attr Level(name: string)
+
+    // Orders the levels of a module, the lowest one first. A module has one order.
+    //
+    // The levels of an imported module are above those of the modules that import it.
+    // ```swag
+    // #global #[Swag.LevelOrder("Document", "Cache", "Pool")]
+    // ```
+    #[AttrUsage(AttributeUsage.File)]
+    attr LevelOrder(names: string...)
+
     // Makes a 'return' in the macro or mixin leave the macro itself rather than its caller.
     #[AttrUsage(AttributeUsage.Function)]
     attr CalleeReturn()
@@ -508,6 +565,25 @@ namespace Swag
     // Keeps the alias distinct from its target: no implicit conversion goes between them.
     #[AttrUsage(AttributeUsage.Alias)]
     attr Strict()
+
+    // Asks for the strict safety rules in a file. `swc audit` counts the files without it.
+    //
+    // The compiler checks today the use of the locks and what tasks reach: see [[Swag.GuardedBy]] and [[Swag.Level]].
+    #[AttrUsage(AttributeUsage.File)]
+    attr StrictSafety()
+
+    // Marks a function or a block whose safety somebody read instead of the compiler.
+    //
+    // `reason` says why it is right, for the next reader, and cannot be empty. `swc audit` lists these
+    // blocks. In a file with [[Swag.StrictSafety]], `Mutex.lock` and `Mutex.unlock` by hand need one.
+    // ```swag
+    // #[Swag.Trusted("The buffer has 'count' elements: 'resize' is the only place that writes both")]
+    // {
+    //     return .buffer[index]
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.Function | AttributeUsage.Scope)]
+    attr Trusted(reason: string)
 
     // Sets the alignment of a struct or a struct field, in bytes.
     #[AttrUsage(AttributeUsage.Struct | AttributeUsage.StructVariable)]

@@ -53,6 +53,7 @@ impl RenderOptions
     //
     // The HUD scale is the one given, so that the text keeps its size on a dense display.
     mtd const applyTo(view: *View, hudScale: f32 = 1)
+        where ends any DebugDraw.Hud.groups
     {
         view.setRenderSettings(.render)
         var hud = .hud
@@ -186,6 +187,7 @@ impl ViewOptions
     // The view is borrowed: it must outlive the rows of a grid that edits these options. The HUD
     // of the view keeps `hudScale`, whatever the grid shows.
     mtd bind(view: *View, options: RenderOptions, hudScale: f32 = 1)
+        where .view keeps view
     {
         .view     = view
         .options  = options
@@ -198,6 +200,7 @@ impl ViewOptions
     // A host hides the settings it drives itself, so that a reader does not change a value the
     // host overwrites. Fails when `path` names no field.
     mtd hide(path: string) fail
+        where ends .hidden
     {
         var type:   typeinfo = RenderSettings
         var offset: u64      = #offsetof(RenderOptions.render)
@@ -227,12 +230,14 @@ impl ViewOptions
     // that gives it with other settings fails and changes nothing. The options are borrowed while the
     // catalog holds them.
     mtd registerCommands(catalog: *Commands.Catalog, target, label: string, prefix: string = "prism.view.render") fail
+        where ends catalog
     {
         try Commands.addSettings(catalog, target, label, prefix, ref .options, me, "Render Settings", "Change Render Settings")
     }
 
     // Hands the current settings to the functions of `sigChanged`, or to the view when there is none.
     mtd apply()
+        where ends any DebugDraw.Hud.groups
     {
         if not .sigChanged.isEmpty()
         {

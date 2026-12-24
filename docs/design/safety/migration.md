@@ -35,7 +35,7 @@ Three things follow:
 
 ## Rules for the whole campaign
 
-- `master` stays green. A module becomes strict file by file, with `#[Swag.Strict]` at the top of the file, and then
+- `master` stays green. A module becomes strict file by file, with `#[Swag.StrictSafety]` at the top of the file, and then
   with one line in its `module.swg`. A strict file that calls one that is not uses what the analyses of today infer,
   and the audit counts this call.
 - The program does the same thing before and after. A change that corrects a defect is a commit of its own, with its
@@ -54,10 +54,10 @@ does today, and each agent runs the focused tests of its own files in between.
 | Role | Owns | Never touches |
 | --- | --- | --- |
 | **Lead** | The design, the grammar, the table of the signatures, the order of the batches, the merges | |
-| **Memory** | `analysis/strict/places*.swg`: owners, views, events | The other checkers |
-| **Threads** | `analysis/strict/tasks*.swg`: what tasks reach, guarded storage, partitions, levels and waits | The other checkers |
-| **Values** | `analysis/strict/facts*.swg`: conditions, integers, tests that stay in `release`, effects | The other checkers |
-| **Attacker** | The [counterexamples](counterexamples.md) of the design, `tests/safety/strict`, the generator, the interpreter that watches | The checkers. Gets the rules, never the code that checks them |
+| **Memory** | `semantic/strict/memory*.swg`: owners, views, events | The other checkers |
+| **Threads** | `semantic/strict/threads*.swg`: what tasks reach, guarded storage, partitions, levels and waits | The other checkers |
+| **Values** | `semantic/strict/values*.swg`: conditions, integers, tests that stay in `release`, effects | The other checkers |
+| **Attacker** | The [counterexamples](counterexamples.md) of the design, `tests/strict`, the generator, the interpreter that watches | The checkers. Gets the rules, never the code that checks them |
 | **Module agents** | One module at a time, with its tests | The compiler, and the modules of the others |
 
 - Each agent works in its own clone and pushes small batches to `master`, after a merge and the checks of
@@ -95,9 +95,13 @@ One agent, no change of the language. It answers the questions that can stop eve
 4. How many functions of `gui` need `ends any`, for an object or for a field, and how many of their callers hold a
    view across the call? How many correct functions does the joining of copied variables refuse?
 
-**Gate:** the owner reads the four numbers and takes the [decisions](README.md#decisions-to-take). If the prototype is
+**Gate:** the owner reads the four numbers and takes the [decisions](README.md#decisions). If the prototype is
 not under half of today's analyses, or if more than one function in five needs a clause, the design changes before
 anything else.
+
+**Result:** measured on 2026-12-24, in [measures.md](measures.md). The prototype is well under half, but 32% of the
+functions needed a clause and the tests in `release` cost 17% on the median. The design was then changed, and the owner
+opened the gate the same day: the limits and the choices are in [Decisions](README.md#taken).
 
 ### Step 1: foundation
 
@@ -106,13 +110,19 @@ The Lead alone, since everything else depends on it.
 - The clauses in the parser, the formatter, the documentation and the reference, without a meaning yet.
 - The table of the signatures: one word of effects and a short list of places for each function, in the interface of a
   module too, and what the end of each type does.
-- `Own`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.Strict]`.
+- `Own`, `Children`, `Handle`, `Up`, the marks of fields, `#[Swag.Trusted]`, `#[Swag.StrictSafety]`.
 - `swc fix --clauses`, from the analyses of today, and `swc audit`.
 
 **Gate:** clauses written by the tool in `swagvault` and `core`, the same program after as before, and `sema` not
 slower.
 
+**Result:** done on 2026-12-24, and for all the modules of `std` and `apps`. `design.safety.003` has the numbers.
+
 ### Step 2: the checkers
+
+`src/semantic/strict/strict.swg` runs the three checkers on the functions of the sources with `Swag.StrictSafety`, and
+`signature.swg` holds what their callers know. A program without such a source has no cost. The cases, and the names of the
+errors, are in [tests/strict](../../../tests/strict/README.md).
 
 Three checkers that read the same table and do not know each other, and the Attacker from the first day. Each one goes
 through the same path: the corpus says what to refuse and to accept, the checker follows, then `swagvault` gives the
@@ -122,7 +132,7 @@ that it read.
 **Gate for each checker:** the corpus passes, no hole known, no correct function of the pilot refused without an entry
 that says why, and the limits of speed held.
 
-`std.compiler.050`, which removes the tests that a loop repeats, belongs to Values and starts at once.
+`std.compiler.050`, which removes the tests that a loop repeats, belongs to Values. It started with step 1.
 
 ### Step 3: runtime and core
 
@@ -141,7 +151,7 @@ Four agents, one column each. For each file:
 2. Mark the pointer fields: owner, view, `Up` or `Handle`. This is the decision that takes thought.
 3. Give a level and a guard to each lock, and a case of the table to each global.
 4. Replace indices computed by hand in partitions with splitters.
-5. `#[Swag.Strict]`, the tests of the module, its goldens, its speed.
+5. `#[Swag.StrictSafety]`, the tests of the module, its goldens, its speed.
 
 `gui` starts with the tree of windows, which decides for the applications. `compiler` is a good judge of the rules, as
 it shares large tables between threads.
@@ -171,8 +181,8 @@ orders.
 | --- | --- | --- |
 | The rules have a hole | The Attacker, at any time | The hole stops new batches that rely on the rule, not the ones before |
 | Too many correct functions are refused | Step 0, then the pilot | A more precise rule if it is cheap, a clause otherwise |
-| `gui` does not fit, or aliases end too many views | Question 4 of step 0 | Delay the releases of windows to the end of the event, or exclusive access for some types |
-| The tests in `release` cost too much | Question 3 of step 0 | std.compiler.050 first, or `release-safe` has the guarantee |
+| `gui` does not fit, or aliases end too many views | Question 4 of step 0: with the releases at the end of the frame, 19 functions of `gui` | The end of the frame as the rule, and `Up` for the link to the parent |
+| The tests of values cost too much | Question 3 of step 0: seen, 17% on the median | `release-safe` has the guarantee, and `release` after std.compiler.050 if the cost allows it |
 | Clauses that say too much to pass | `swc audit` | A list to reduce for each module before its gate |
 | Another campaign changes the same files | At each merge | A module is announced in the backlog when an agent takes it, and given back at its gate |
 

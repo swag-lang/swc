@@ -54,6 +54,7 @@ internal func isPentaxPef(reader: *const Reader, root: *const Directory)->bool f
 }
 
 internal func readPentaxSensorNote(reader: *Reader, root: *const Directory)->Reader fail
+    where result from reader
 {
     var entry = root.makerNote
     if not entry

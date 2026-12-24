@@ -128,6 +128,11 @@ impl BorrowAnalyzer
 {
     // Judges `function`, whose blocks are complete, and writes the result in `findings`.
     mtd analyze(module: *const IrModule, function: *IrFunction, marks: *const KeptMarks, summaries: *const BorrowSummaries, level: MergeLevel, reader: u32)
+        where .function keeps function
+        where .marks keeps marks
+        where .module keeps module
+        where .summaries keeps summaries
+        where .table.constants keeps summaries
     {
         .module          = module
         .function        = function

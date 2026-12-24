@@ -2,6 +2,7 @@ impl ViewerWindow
 {
     // Copies bookmarks from every text session before the host discards or persists them.
     internal mtd rememberTextBookmarkSessions()
+        where ends .privacy
     {
         for instance in .instances
         {
@@ -157,6 +158,7 @@ impl ViewerWindow
                   archiveRecord = Swag.U64.Max)
     {
         .hideViewerRecent()
+        .hideFolderCard()
         .pendingRecentViewer = recentViewer
         .pendingViewerVisit  = viewerVisit or remember or fileStep or preserveViewerBar
         .pendingLocation     = {}
@@ -370,6 +372,7 @@ impl ViewerWindow
     // The event that says so is still on its way to its window, which the answer may destroy, so
     // the question waits for the next turn of the event loop.
     mtd retryRetirement()
+        where ends any Application
     {
         if not .awaitingRetirement
         {
@@ -548,6 +551,7 @@ impl ViewerWindow
     mtd closeFile(forExplorer = false, rememberExplorer = true)
     {
         .hideViewerRecent()
+        .hideFolderCard()
         .sceneAutoPlay = false
         .captureResume()
         .showPointer()
@@ -626,7 +630,7 @@ impl ViewerWindow
         .stopLoadingIndicator()
 
         .home.setMessage(message == appStrings().ui_DropTitle ? "" : message)
-        if .explorerActive or .home.retiring
+        if .explorerActive or .home.retiring or not .cardFolder.isEmpty()
         {
             .home.hide(keepActivities: true)
         }
@@ -696,6 +700,7 @@ impl ViewerWindow
 
     // Cooperatively retires every viewer without waiting on the GUI thread.
     mtd destroyInstances(preserveVisible = false)->bool
+        where ends .instances
     {
         if not .retireLocationViewer()
         {
@@ -1063,6 +1068,8 @@ impl ViewerWindow
 
     // Ends the wait presentation at once, whatever its clocks say: the document it announced is gone.
     mtd stopLoadingIndicator()
+        where ends any Application
+        where ends any Timer
     {
         .stopTimer(ref .loadingTimer)
 
@@ -1131,9 +1138,10 @@ impl ViewerWindow
                 }
 
                 .loadingOverlay.setProgress(progress)
+                // The floating parts may give the pane its bar: cover what is left once they are placed.
+                .layoutFloatingParts()
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
                 .loadingOverlay.bringToFront()
-                .layoutFloatingParts()
             }
         }
         else
@@ -1433,6 +1441,7 @@ impl ViewerWindow
 
     // Choosing the default removes the exception. No viewer association reaches saved state.
     mtd setFileViewer(file, defaultViewer, viewer: string)
+        where ends .fileViewerChoices
     {
         var path = String.from(file)
         Path.normalize(ref path)

@@ -24,6 +24,7 @@ impl DesktopInput
 {
     // Starts native input for a visible surface and makes it the keyboard target.
     func create(app: *Application, surface: *Surface)->DesktopInput
+        where result from app or surface
     {
         var result = DesktopInput{app: app, surface: surface, savedCursor: Input.mousePosition()}
         result.openNative()

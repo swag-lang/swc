@@ -773,6 +773,9 @@ impl Decoder
     }
 
     mtd decode(payload: [..] const u8, target: *PlanarFrame) fail
+        where .bits.data keeps payload
+        where ends .current.blocks
+        where ends .modes
     {
         defer #fail .reset()
         let packet = try Packet.open(payload)

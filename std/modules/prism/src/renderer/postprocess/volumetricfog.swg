@@ -220,6 +220,10 @@ impl ScreenSpaceLighting
     // which transparent surfaces read at their own depth, invalid when the fog is off or the world holds
     // no medium for it ([[Prism.VolumetricFogSettings.hasMedium]]).
     mtd declareVolumetricFog(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, sceneColor: GraphResource, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->IntegratedFog fail
+        where recorders keeps me
+        where ends .fogVolumeTexels
+        where ends graph
+        where ends recorders
     {
         if not .fogFrame.declared and not try .declareFogColumns(device, graph, camera, gbuffer, settings, lighting, world, historyValid, recorders)
         {
@@ -347,6 +351,9 @@ impl ScreenSpaceLighting
     // of its columns: the same cells at the same points as its injection, which then marks none.
     // Declares nothing when the cells read no page or the pipeline that marks them is still pending.
     mtd declareFogMarks(graph: *RenderGraph, gbuffer, marks: GraphResource, marksEntry: u32, recorders: *Array!{IRenderPass})
+        where recorders keeps me
+        where ends graph
+        where ends recorders
     {
         let fog      = ref .fogFrame
         let pipeline = .fogPipelines[fog.sharesReach ? FogCachedMarkPipeline : FogMarkPipeline]
@@ -383,6 +390,10 @@ impl ScreenSpaceLighting
     // keeps what its injection needs ([[FogFrame]]). Returns false, declaring nothing, when the
     // fog is off or the world holds no medium for it.
     mtd declareFogColumns(device: IDevice, graph: *RenderGraph, camera: *const CameraFrame, gbuffer: GraphResource, settings: VolumetricFogSettings, lighting: FogLighting, world: *const RenderWorld, historyValid: bool, recorders: *Array!{IRenderPass})->bool fail
+        where recorders keeps me
+        where ends .fogVolumeTexels
+        where ends graph
+        where ends recorders
     {
         .fogFrame = {}
         if not settings.hasMedium(world.fogVolumeCount()) or

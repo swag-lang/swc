@@ -22,6 +22,7 @@ struct SpareNames
 impl SpareNames
 {
     mtd add(function: u32, unused: *const Array!{UnusedName})
+        where ends .items
     {
         for item in deref unused
         {

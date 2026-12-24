@@ -56,6 +56,10 @@ impl Allocator
 {
     // Finds registers for the spilled values that the loops use.
     internal mtd splitAtLoops(body: *const Body, abi: *const Abi)
+        where ends .edgeHead
+        where ends .edges
+        where ends .leavingOf
+        where ends .transferOf
     {
         .regions.clear()
         .locals.clear()

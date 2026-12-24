@@ -7,9 +7,11 @@ using Core, Core.Math
 private const MaxEncodingProbe = 4096_u64
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
+    where result from nothing
     => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 
 func limitError(format: string, values: ...)->Errors.OverflowError
+    where result from nothing
     => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 
 // Returns the text of a document written in UTF-16 or UTF-32 as UTF-8, empty for any other one,

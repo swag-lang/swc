@@ -41,7 +41,10 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
 }
 
 // Does it for a module whose names are known, which are not up to date afterwards.
-internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null)
+//
+// `places` tells where the values of the data are once [[Compiler.placeData]] has emptied [[Compiler.IrModule.variables]].
+internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null, places: [..] const KeptPlace = [])
+    where ends code
 {
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
@@ -57,6 +60,7 @@ internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level
         plan.isDone.add(isDone)
     }
 
+    plan.places.add(places)
     plan.start(module, names, level, code)
     for ref function, i in module.functions where plan.isDone.count == 0 or not plan.isDone[i]
     {
@@ -86,8 +90,9 @@ internal struct OptimizationPlan
     signatures: Signatures
     parameters: ParameterUses
     queue:      FunctionQueue
-    isDone:     Array!{bool}        // Functions that stay as they are, or nothing
-    code:       maybe *KeptCode     // Code that some of them had the last time
+    isDone:     Array!{bool}          // Functions that stay as they are, or nothing
+    code:       maybe *KeptCode       // Code that some of them had the last time
+    places:     Array!{KeptPlace}     // Where the values of the data are, by offset
 }
 
 internal impl OptimizationPlan
@@ -111,6 +116,11 @@ internal impl OptimizationPlan
         .signatures.start(module)
         .parameters.start(module)
         .code = code
+        for ref it in module.variables
+        {
+            .places.add(KeptPlace{it.offset, it.size})
+        }
+
         if code
         {
             code.start(module, me, names.workers)
@@ -150,9 +160,15 @@ internal struct Optimizer
     columns:   ColumnPacker
     totals:    TotalPacker
     twins:     TwinPacker
+    work:      WorkSinker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
+    places:    PlaceKeeper
+    reuser:    PlaceReuser
+    guards:    GuardProver
+    products:  ProductNarrower
+    safeLoops: LoopGuardMover
     copies:    CopyCoalescer
     storer:    StoreCarrier
     sinker:    AddressSinker
@@ -180,6 +196,11 @@ internal impl Optimizer
 
     // Improves the functions that `plan` gives to this thread.
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
+        where .evaluator keeps plan
+        where .plan keeps plan
+        where ends .evaluator
+        where ends .uses
+        where ends plan.queue
     {
         .plan = plan
         .evaluator.start(ref plan.kept, ref plan.links, ref .reads)
@@ -248,6 +269,20 @@ internal impl Optimizer
             changed = true
         }
 
+        // What the cases of a choice share goes in each of them before a branch becomes a selection: it would
+        // otherwise always read what only one side needs, and the next turn would wait for it.
+        if level == .Full
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph, minTargets: 2)
+            {
+                changed = true
+                .graph.forgetValues()
+                discard .cfg.run(function)
+            }
+        }
+
         if level == .Full and .convertBranches(function)
         {
             // The jumps between tests can be selections now.
@@ -286,6 +321,7 @@ internal impl Optimizer
 
         if level == .Full
         {
+            .removeGuards(module, function)
             .unrollLoops(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
@@ -297,6 +333,13 @@ internal impl Optimizer
             {
                 .graph.forgetValues()
                 .numberValues(module, function)
+            }
+
+            .graph.build(function)
+            .graph.findLoops()
+            if .work.run(function, ref .graph)
+            {
+                .graph.forgetValues()
             }
         }
 
@@ -446,6 +489,7 @@ internal impl Optimizer
 
     // Converting a branch can make a short side of the one around it.
     mtd convertBranches(function: *IrFunction, isLate = false)->bool
+        where ends .cfg
     {
         const MaxRounds = 3
         var changed = false
@@ -509,6 +553,24 @@ internal impl Optimizer
         return true
     }
 
+    // Removes the tests that always pass, with what only they need.
+    mtd removeGuards(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        if .guards.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .deadCode.run(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            if .products.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+            }
+        }
+    }
+
     // Copying the turns of a loop tells how many the loops inside make.
     mtd unrollLoops(module: *IrModule, function: *IrFunction)
     {
@@ -552,9 +614,21 @@ internal impl Optimizer
             discard .cfg.run(function)
         }
 
+        .moveGuards(module, function)
         .jamLoops(module, function)
+        .reusePlaces(module, function)
         .graph.build(function)
         .graph.findLoops()
+        if .places.run(function, .plan!.places.toSlice(), ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
         if .carrier.run(function, ref .graph, ref .indices)
         {
             .numberValues(module, function)
@@ -595,6 +669,57 @@ internal impl Optimizer
         }
     }
 
+    // Reads in values what the memory is known to have. An address can come from such a value: the places that it gives
+    // are only seen the next time.
+    mtd reusePlaces(module: *IrModule, function: *IrFunction)
+    {
+        const MaxRounds = 3
+        for MaxRounds
+        {
+            .graph.build(function)
+            .graph.findLoops()
+            if not .reuser.run(function, .plan!.places.toSlice(), ref .graph)
+            {
+                return
+            }
+
+            .graph.forgetValues()
+            .numberValues(module, function)
+            discard .cfg.run(function)
+        }
+    }
+
+    // Tests before the loops what they tested at each turn. Their copies are loops as the ones of a program without tests.
+    mtd moveGuards(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        .graph.findLoops()
+        if not .safeLoops.run(function, ref .graph)
+        {
+            return
+        }
+
+        .graph.forgetValues()
+        discard .cfg.run(function)
+        .numberValues(module, function)
+        discard .cfg.run(function)
+        .graph.build(function)
+        if .products.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+        }
+
+        .graph.findLoops()
+        if .indices.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+        }
+
+        discard .mover.run(function, ref .graph)
+        .numberValues(module, function)
+        discard .cfg.run(function)
+    }
+
     // Runs at once several turns of the loops around others.
     mtd jamLoops(module: *IrModule, function: *IrFunction)
     {
@@ -616,6 +741,9 @@ internal impl Optimizer
     }
 
     mtd numberValues(module: *IrModule, function: *IrFunction)
+        where ends .webs
+        where ends function.code
+        where ends function.values
     {
         .graph.forgetValues()
         .graph.build(function)
@@ -627,6 +755,9 @@ internal impl Optimizer
 
     // Gives each call arguments of its own, that a pass can rewrite.
     mtd separateArguments(function: *IrFunction)
+        where .arguments keeps function
+        where function.arguments keeps me
+        where ends .arguments
     {
         .arguments.clear()
         for ref inst in function.code where traitsOf(inst.op) & .ReadsList

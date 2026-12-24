@@ -164,6 +164,7 @@ private const GlyfCoordinateBytes: [64] u8 = #run
 }
 
 func appendSimpleGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPpem: u16) fail
+    where ends faceData
 {
     if glyphData.count < 10
     {
@@ -352,6 +353,7 @@ private func translateGlyphPoints(points: [*] Vector, count: u64, dx, dy: f64)
 }
 
 func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, yPpem: u16, depth: u32) fail
+    where ends faceData
 {
     if depth >= MAX_RECURSE
     {
@@ -468,6 +470,7 @@ func appendCompositeGlyph(faceData: *FaceImpl, glyphData: [..] const u8, xPpem, 
 }
 
 func appendGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u16, depth: u32 = 0) fail
+    where ends faceData
 {
     if glyphIndex >= faceData.face.glyphCount
     {
@@ -508,6 +511,8 @@ func appendCharstringGlyph(faceData: *FaceImpl, glyphIndex: u32, xPpem, yPpem: u
 }
 
 func loadGlyphInternal(face: *Face, glyphIndex: u32) fail
+    where ends face.familyName
+    where ends face.glyph.bitmap.pitch
 {
     let faceData = faceImpl(face)
     let slot     = ref face.glyph

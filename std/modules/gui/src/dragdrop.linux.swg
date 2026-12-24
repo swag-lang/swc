@@ -144,6 +144,7 @@ namespace LinuxDrag
     }
 
     func decodeFiles(data: *DragData, bytes: [..] const u8)
+        where ends data.files
     {
         for line in Tokenize.split(cast(string, bytes), '\n'_u8)
         {
@@ -357,6 +358,7 @@ namespace LinuxDrag
 }
 
 internal func dispatchDragNativeEvent(surface: *Surface, event: *Linux.xcb_generic_event_t)->bool
+    where ends surface.dropTarget.formats
 {
     if event.response_type & 0x7F != Linux.XCB_CLIENT_MESSAGE
     {
@@ -845,6 +847,7 @@ impl Wnd
     // The payload and optional picture are borrowed for this call. A rejected or cancelled
     // drop returns None; successful drops return the recipient's allowed effect.
     public mtd startDrag(data: *DragData, allowed = DropEffect.Copy, picture: maybe *const Pixel.Image = null)->DropEffect
+        where ends any Surface.dropTarget.formats
     {
         let surface = .surface
         if not surface or

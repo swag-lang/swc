@@ -103,6 +103,8 @@ impl ImageRect
     // Creates an empty image window.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*ImageRect
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         let result = Wnd.create!{ImageRect}(parent, null, position, id)
@@ -117,6 +119,7 @@ impl ImageRect
 
     // Releases renderer-owned content and restores an empty image window.
     mtd clear()
+        where ends .movie.cachedFrames
     {
         if .uploadedTexture.isValid()
         {
@@ -129,6 +132,7 @@ impl ImageRect
 
     // Uses a borrowed image-list atlas as an animated sprite sheet.
     mtd setSpriteSheet(imageList: ImageList)
+        where ends .movie.cachedFrames
     {
         .clear()
         .movie.setSpriteSheet(imageList)
@@ -138,6 +142,7 @@ impl ImageRect
 
     // Displays the first frame of a borrowed image-list atlas without animation.
     mtd setImageList(imageList: ImageList)
+        where ends .movie.cachedFrames
     {
         .clear()
         .movie.setSpriteSheet(imageList)
@@ -149,6 +154,7 @@ impl ImageRect
     //
     // The whole texture becomes one frame: an image rectangle shows a picture, not an animation.
     mtd setTexture(texture: Texture)
+        where ends .movie.cachedFrames
     {
         .clear()
         .movie.setSpriteSheet(ImageList.create(texture))
@@ -160,6 +166,7 @@ impl ImageRect
     //
     // Keeps the current image when the renderer cannot allocate a texture.
     mtd setImage(image: Image)
+        where ends .movie.cachedFrames
     {
         if not image.isValid()
         {
@@ -182,6 +189,7 @@ impl ImageRect
 
     // Selects a frame, clamping the index to the available range.
     mtd setFrameIndex(index: s32)
+        where ends .movie.cachedFrames
     {
         .movie.setFrameIndex(index)
         .invalidate()

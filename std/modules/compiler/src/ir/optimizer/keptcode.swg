@@ -142,10 +142,11 @@ const WholeData = NoValue - 1
 private const KeptMark = 0x3130_4544_4F43_5753_u64
 private const RowBits  = 6_u64     // Bytes of the data that share an item of `rows`, as a power of two
 
+// Two equal numbers must not cancel each other: `hash` is turned first.
 #[Swag.Inline]
 private func mix(hash, value: u64)->u64
 {
-    let product = (hash ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
+    let product = ((hash << 23 | hash >> 41) ^ value) * #wrap 0x9E37_79B9_7F4A_7C15
     return product ^ (product >> 29)
 }
 
@@ -159,6 +160,9 @@ impl KeptCode
 
     // Takes the text of the next source of the module.
     mtd addSource(path: string, text: [..] const u8)
+        where .texts keeps text
+        where ends .sources
+        where ends .texts
     {
         let last = .sources.count ? .sources.back() : KeptSource{}
         let base = .sources.count ? last.base + last.size + 1 : 0
@@ -215,6 +219,7 @@ impl KeptCode
     //
     // The other ones can have the same code too, once those that they depend on are finished.
     mtd reuseAll(functions: *Array!{IrFunction}, isDone: *Array!{bool})
+        where ends isDone
     {
         let count = .functions.count
         if not .isRead
@@ -311,6 +316,7 @@ impl KeptCode
     // Writes the file again when enough of it changed, while the program goes on. No pass can have changed the module since the
     // last function.
     mtd save()
+        where ends .bodies
     {
         let count = .functions.count
         let left  = count - .reused.load()
@@ -942,7 +948,7 @@ private impl KeptCode
     }
 
     // Returns the value that holds a byte, or the one after its last. The next value wins.
-    func findPlace(places: [..] const KeptPlace, offset: u64)->u32
+    internal func findPlace(places: [..] const KeptPlace, offset: u64)->u32
     {
         var first = 0_u64
         var end   = places.count
@@ -1078,7 +1084,7 @@ private impl KeptCode
         var hash = mix(.functions[index].face, use.kept)
         hash = mix(hash, use.read)
         hash = mix(hash, use.written)
-        return mix(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index)))
+        return mix(hash, outlineOfSize(ref .module!.functions[index], .plan.calls.hasOneCall(index), .plan.calls.hasTwoCalls(index)))
     }
 
     // Lists what the optimizer read for a function.

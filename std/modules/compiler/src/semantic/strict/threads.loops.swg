@@ -1,0 +1,701 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Checks what the turns of a parallel loop write.
+//
+// A turn writes the element of its own index, and everything that the body reaches in this storage has the same form: the index
+// times a constant step, plus something below this step. The rule compares the forms, and proves nothing else.
+
+// Holds a number of the body as `index * step + rest`, where `rest` goes from `first` to `last`.
+private struct TurnNumber
+{
+    step, first, last: s64
+}
+
+// Holds an address of the body.
+private struct TurnForm
+{
+    using number: TurnNumber     // Bytes from the start of the storage
+    capture:      u64            // Place of the captured value that leads there
+    isStorage:    bool           // It leads to a captured storage, and not to something of the turn
+    isKnown:      bool           // `number` is right
+    isElement:    bool           // The storage is the elements of a collection, and not the collection
+    isInside:     bool           // The element that `number` tells owns what is there
+    isShown:      bool           // Something else can own what is there
+}
+
+private struct TurnAccess
+{
+    using form: TurnForm
+    at:         u32
+    end:        s64     // Bytes from the start to the end of what it reaches, in the first turn
+    position:   u32
+    isWrite:    bool
+}
+
+// Holds a variable of a loop in the body, which goes from `first` to `last` until its next value.
+private struct InnerRange
+{
+    next:        u32
+    first, last: s64
+}
+
+// Reuses its memory from one body to the next.
+struct TurnChecker
+{
+    private
+    {
+        function: maybe *const StrictFunction
+        origins:  ThreadOrigins
+        index:    IrValue     // The index of the turn, or `NoValue`
+        accesses: Array!{TurnAccess}
+        found:    Array!{ThreadOrigin}
+    }
+}
+
+impl TurnChecker
+{
+    // Adds to `findings` the mistakes of the body of a parallel loop.
+    mtd check(function: *const StrictFunction, loans: *const Array!{Loan}, findings: *Array!{StrictFinding})
+    {
+        .read(function, loans)
+        for ref access, i in .accesses
+        {
+            if .isFirst(access, i) and .isWritten(access)
+            {
+                let wrong = .wrongIn(access)
+                if wrong != NoValue
+                {
+                    let item = ref .accesses[wrong]
+                    addFinding(findings, function, .StrictErrSharedWrite, item.position, {"what", String.from(nameOfCapture(function, item.capture))})
+                }
+            }
+        }
+
+        .function = null
+    }
+
+    // Adds to `result` the first write that a body makes through each value that it captured.
+    mtd readWrites(function: *const StrictFunction, loans: *const Array!{Loan}, result: *Array!{TaskWrite})
+    {
+        .read(function, loans)
+        for ref access in .accesses where access.isWrite
+        {
+            var isKnown = false
+            for ref item in deref result where item.capture == access.capture
+            {
+                isKnown = true
+            }
+
+            if not isKnown
+            {
+                result.add({access.capture, access.position})
+            }
+        }
+
+        .function = null
+    }
+}
+
+private impl TurnChecker
+{
+    mtd read(function: *const StrictFunction, loans: *const Array!{Loan})
+    {
+        .function = function
+        .origins.read(function.code, function.info)
+        .accesses.clear()
+        .index = .findIndex()
+        for ref inst, i in function.code.code
+        {
+            .readInst(cast(u32, i), inst)
+        }
+
+        // What another loop or a task receives counts as a whole.
+        for ref loan in loans where loan.value != NoValue
+        {
+            .add(loan.at, loan.value, 0, loan.size, loan.isWrite, loan.position)
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Rule
+
+    mtd const isFirst(access: *const TurnAccess, index: u64)->bool
+    {
+        for i in index where .accesses[i].capture == access.capture and .accesses[i].isElement == access.isElement
+        {
+            return false
+        }
+
+        return true
+    }
+
+    mtd const isWritten(access: *const TurnAccess)->bool
+    {
+        for ref item in .accesses where item.isWrite and item.capture == access.capture and item.isElement == access.isElement
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the first access that does not have the form of the others, or `NoValue`.
+    mtd const wrongIn(first: *const TurnAccess)->u32
+    {
+        var low  = first.first
+        var high = first.end
+        for ref item, i in .accesses where item.capture == first.capture and item.isElement == first.isElement
+        {
+            low  = Math.min(low, item.first)
+            high = Math.max(high, item.end)
+            if item.isShown and not item.isWrite
+            {
+                continue
+            }
+
+            let isRight = item.isKnown and
+                          not item.isShown and
+                          item.step != 0 and
+                          item.step == first.step and
+                          high - low <= Math.abs(item.step)
+            if not isRight
+            {
+                return cast(u32, i)
+            }
+        }
+
+        return NoValue
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Accesses
+
+    mtd readInst(at: u32, inst: *const IrInst)
+    {
+        switch inst.op
+        {
+        case .Load:
+            .add(at, inst.a, inst.imm, widthOf(inst.type), false)
+
+        case .AtomicLoad:
+            .add(at, inst.a, 0, widthOf(inst.type), false)
+
+        case .Store:
+            .add(at, inst.a, inst.imm, widthOf(inst.type), true)
+
+        case .MemZero:
+            .add(at, inst.a, 0, inst.imm, true)
+
+        case .MemCopy:
+            .add(at, inst.a, 0, inst.imm, true)
+            .add(at, inst.b, 0, inst.imm, false)
+
+        case .MemEqual:
+            .add(at, inst.a, 0, Swag.U64.Max, false)
+            .add(at, inst.b, 0, Swag.U64.Max, false)
+
+        case .Vector:
+            .add(at, inst.a, 0, Swag.U64.Max, true)
+            .add(at, inst.b, 0, Swag.U64.Max, false)
+
+        case .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr,
+             .AtomicXor, .AtomicExchange, .AtomicCompare:
+            .add(at, inst.a, 0, widthOf(inst.type), true)
+
+        case .CallHost, .CallIndirect:
+            for i in cast(u32, inst.imm)
+            {
+                let value = .function!.code.arguments[inst.b + i]
+                .add(at, value, 0, Swag.U64.Max, true)
+                .addShown(at, value, true)
+            }
+
+        case .Call:
+            .readCall(at, inst)
+
+        default:
+            break
+        }
+    }
+
+    mtd readCall(at: u32, inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let callee   = program.owners[inst.a]
+        let info     = ref program.functions[callee]
+        if function.effects.callOf(callee) == .Start or isElementOf(program, info)
+        {
+            return
+        }
+
+        let places = ref .origins.places
+        if returnsInMemory(program, info.returnType)
+        {
+            .add(at, places.argumentOf(inst, 0), 0, program.types.sizeOf(info.returnType), true)
+        }
+
+        for i in info.paramCount
+        {
+            let type = program.params[info.firstParam + i].type
+            let kind = program.types.kindOf(type)
+            if not TypeTable.isAggregate(program.types.storageKind(type)) and not function.signatures.isView(program, type)
+            {
+                continue
+            }
+
+            let first = argumentOf(program, info, i)
+            var size  = Swag.U64.Max
+            if kind == .Pointer
+            {
+                size = program.types.sizeOf(program.types.get(type).element)
+            }
+            else if kind == .Slice and places.isConstant(places.argumentOf(inst, first + 1), ref size)
+            {
+                size *= program.types.sizeOf(program.types.get(type).element)
+            }
+
+            .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type))
+            .addShown(at, places.argumentOf(inst, first), true)
+        }
+    }
+
+    // Adds what a value that the closure owns shows, when a call receives this value as a whole.
+    mtd addShown(at: u32, address: IrValue, isWrite: bool)
+    {
+        let function = unwrap .function
+        let place    = .origins.places.placeOf(address)
+        if place.root != .Value or place.index + 1 != function.code.paramCount
+        {
+            return
+        }
+
+        let capture = captureAt(function, place.offset)
+        if capture != null and
+           not capture.isAddress and
+           function.signatures.isView(function.program, capture.type)
+        {
+            .accesses.add({
+                form: {capture: capture.offset, isStorage: true},
+                at: at,
+                position: positionShown(function, at, function.code.code[at].position),
+                isWrite: isWrite and canWrite(function.program, capture.type)})
+        }
+    }
+
+    mtd add(at: u32, address: IrValue, offset, size: u64, isWrite: bool, position = NoValue)
+    {
+        let function = unwrap .function
+        var form     = .formOf(address)
+        if not form.isStorage or isSharedCapture(function, form.capture)
+        {
+            return
+        }
+
+        let isLarge = size > cast(u64, Swag.S32.Max) or offset > cast(u64, Swag.S32.Max)
+        form.isKnown = form.isKnown and not isLarge
+        form.first   += isLarge or form.isInside ? 0 : cast(s64, offset)
+        form.last    += isLarge or form.isInside ? 0 : cast(s64, offset)
+        .accesses.add({
+            form: form,
+            at: at,
+            end: form.last + (isLarge or form.isInside ? 1 : cast(s64, size)),
+            position: position != NoValue ? position : positionShown(function, at, function.code.code[at].position),
+            isWrite: isWrite})
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Forms
+
+    // Finds the variable that goes over the indices that a call of the body receives.
+    mtd const findIndex()->IrValue
+    {
+        let code = .function!.code
+        for ref inst, i in code.code where inst.op == .Copy and inst.a == 0
+        {
+            // Only its next value is written there too.
+            var range: InnerRange
+            if .isCounter(inst.dst, cast(u32, i), ref range)
+            {
+                return inst.dst
+            }
+        }
+
+        return NoValue
+    }
+
+    // Returns whether a value only grows by a constant from the one that instruction `start` gives. `range.next` receives the
+    // place where it does.
+    mtd const isCounter(value: IrValue, start: u32, range: *InnerRange)->bool
+    {
+        let code   = .function!.code
+        var result = false
+        for ref inst, i in code.code where inst.dst == value and inst.op != .Branch and i != start
+        {
+            var step = 0_u64
+            let next = inst.op == .Copy ? .origins.definitionOf(inst.a) : NoValue
+            if result or
+               next == NoValue or
+               code.code[next].op != .Add or
+               code.code[next].a != value or
+               not .origins.places.isConstant(code.code[next].b, ref step) or
+               step == 0 or
+               step > cast(u64, Swag.S32.Max)
+            {
+                return false
+            }
+
+            range.next = next
+            result     = true
+        }
+
+        return result
+    }
+
+    // Finds what a variable of an inner loop can be at instruction `at`.
+    mtd const isInRange(value: IrValue, at: u32, range: *InnerRange)->bool
+    {
+        let code = .function!.code
+        for ref inst, i in code.code where inst.dst == value and inst.op == .Copy
+        {
+            var first = 0_u64
+            if not .origins.places.isConstant(inst.a, ref first) or not .isCounter(value, cast(u32, i), range)
+            {
+                continue
+            }
+
+            for ref test, j in code.code where (test.op == .LtU or test.op == .LtS) and test.a == value
+            {
+                // The body is between the test and the next value.
+                var last = 0_u64
+                if j < at and
+                   at < range.next and
+                   .origins.places.isConstant(test.b, ref last) and
+                   first < last and
+                   last <= cast(u64, Swag.S32.Max) and
+                   code.code[j + 1].op == .Branch and
+                   code.code[j + 1].dst == test.dst
+                {
+                    range.first = cast(s64, first)
+                    range.last  = cast(s64, last) - 1
+                    return true
+                }
+            }
+
+            return false
+        }
+
+        return false
+    }
+
+    // Finds what a number is in terms of the index.
+    mtd const isNumber(value: IrValue, at: u32, result: *TurnNumber, depth = 0_u32)->bool
+    {
+        const MaxDepth = 32
+        if depth > MaxDepth
+        {
+            return false
+        }
+
+        if value == .index and value != NoValue
+        {
+            deref result = {step: 1}
+            return true
+        }
+
+        let place = .origins.places.placeOf(value)
+        if place.root == .Value and place.index != value
+        {
+            if not .isNumber(place.index, at, result, depth + 1) or place.offset > cast(u64, Swag.S32.Max)
+            {
+                return false
+            }
+
+            result.first += cast(s64, place.offset)
+            result.last  += cast(s64, place.offset)
+            return true
+        }
+
+        let from = .origins.definitionOf(value)
+        if from == NoValue
+        {
+            var range: InnerRange
+            if not .isInRange(value, at, ref range)
+            {
+                return false
+            }
+
+            deref result = {first: range.first, last: range.last}
+            return true
+        }
+
+        let inst = .function!.code.code.opIndexPtr(from)
+        var other:    TurnNumber
+        var constant: u64
+        switch inst.op
+        {
+        case .Const where inst.imm <= cast(u64, Swag.S32.Max):
+            deref result = {first: cast(s64, inst.imm), last: cast(s64, inst.imm)}
+            return true
+
+        case .Copy, .ExtendU:
+            return .isNumber(inst.a, at, result, depth + 1)
+
+        case .Add, .Sub:
+            if not .isNumber(inst.a, at, result, depth + 1) or not .isNumber(inst.b, at, ref other, depth + 1)
+            {
+                return false
+            }
+
+            let isLess = inst.op == .Sub
+            result.step  += isLess ? -other.step : other.step
+            result.first += isLess ? -other.last : other.first
+            result.last  += isLess ? -other.first : other.last
+            return isSmall(result)
+
+        case .Mul, .Shl:
+            var by = inst.b
+            var on = inst.a
+            if inst.op == .Mul and .origins.places.isConstant(on, ref constant)
+            {
+                by = inst.a
+                on = inst.b
+            }
+
+            if not .origins.places.isConstant(by, ref constant) or
+               constant > (inst.op == .Shl ? 30_u64 : cast(u64, Swag.S32.Max)) or
+               not .isNumber(on, at, result, depth + 1)
+            {
+                return false
+            }
+
+            let times = inst.op == .Shl ? 1_s64 << cast(u32, constant) : cast(s64, constant)
+            deref result = {result.step * times, result.first * times, result.last * times}
+            return isSmall(result)
+
+        default:
+            return false
+        }
+    }
+
+    // Finds what an address leads to.
+    mtd formOf(address: IrValue, depth = 0_u32)->TurnForm
+    {
+        const MaxDepth = 32
+        let function = unwrap .function
+        let program  = function.program
+        let place    = .origins.places.placeOf(address)
+        if place.root == .Slot or place.root == .Global
+        {
+            return {}
+        }
+
+        let from = place.root == .Value ? .origins.definitionOf(place.index) : NoValue
+        if from == NoValue or depth > MaxDepth
+        {
+            return place.root == .Value and place.index < function.code.paramCount ? TurnForm{} : .guess(address)
+        }
+
+        let inst = function.code.code.opIndexPtr(from)
+        switch inst.op
+        {
+        case .Load:
+
+            // The captured values follow each other, and nobody writes them.
+            let base = .origins.places.placeOf(inst.a)
+            if base.root == .Value and
+               base.index == function.code.paramCount - 1 and
+               .origins.definitionOf(base.index) == NoValue
+            {
+                return moved({capture: base.offset + inst.imm, isStorage: true, isKnown: true}, place.offset)
+            }
+
+            var form = .formOf(inst.a, depth + 1)
+            if not form.isStorage
+            {
+                return .guess(address)
+            }
+
+            // A slice that is only read shows the same elements in each turn.
+            if form.isKnown and
+               not form.isInside and
+               not form.isElement and
+               form.step == 0 and
+               form.first == 0 and
+               form.last == 0 and
+               inst.imm == 0 and
+               isLentView(function, form.capture)
+            {
+                form.isElement = true
+                return moved(form, place.offset)
+            }
+
+            // A pointer in the storage leads where its owner says.
+            form.isShown  = form.isShown or not .isOwnedAt(inst.a, inst.imm)
+            form.isInside = true
+            return form
+
+        case .Add:
+            var form = .formOf(inst.a, depth + 1)
+            var number: TurnNumber
+            if not form.isStorage or form.isInside
+            {
+                return form.isStorage ? form : .guess(address)
+            }
+
+            form.isKnown = form.isKnown and .isNumber(inst.b, from, ref number)
+            form.step    += number.step
+            form.first   += number.first
+            form.last    += number.last
+            return moved(form, place.offset)
+
+        case .Call:
+            let info = ref program.functions[program.owners[inst.a]]
+            var form = .formOf(.origins.places.argumentOf(inst, 0), depth + 1)
+            if not form.isStorage or not info.isMethod or returnsInMemory(program, info.returnType)
+            {
+                return .guess(address)
+            }
+
+            // The elements of a collection of the turn belong to the turn.
+            if not isElementOf(program, info) or form.isInside or form.step != 0
+            {
+                form.isInside = true
+                return form
+            }
+
+            var number: TurnNumber
+            let size = cast(s64, program.types.sizeOf(program.types.get(info.returnType).element))
+            form.isKnown   = form.isKnown and .isNumber(.origins.places.argumentOf(inst, 1), from, ref number)
+            form.isElement = true
+            form.step      = number.step * size
+            form.first     = number.first * size
+            form.last      = number.last * size
+            return moved(form, place.offset)
+
+        default:
+            return .guess(address)
+        }
+    }
+
+    // Returns an unknown place of the captured storage that a value can lead to.
+    mtd guess(address: IrValue)->TurnForm
+    {
+        let function = unwrap .function
+        .found.clear()
+        .origins.find(function.program, function.signatures, address, ref .found)
+        for ref origin in .found where origin.root == .Capture
+        {
+            return {capture: origin.index, isStorage: true}
+        }
+
+        return {}
+    }
+
+    // Returns whether the object that holds a pointer owns what it shows: the end of the object ends it.
+    mtd const isOwnedAt(address: IrValue, offset: u64)->bool
+    {
+        let function = unwrap .function
+        let place    = .origins.places.placeOf(address).at(offset)
+        for ref mark in function.marks.fields where .origins.places.placeOf(mark.address).at(mark.offset).isSame(place)
+        {
+            return not function.signatures.isView(function.program, mark.owner)
+        }
+
+        return false
+    }
+}
+
+private func isSmall(number: *const TurnNumber)->bool
+{
+    const Most = cast(s64, Swag.S32.Max)
+    return Math.abs(number.step) <= Most and
+           Math.abs(number.first) <= Most and
+           Math.abs(number.last) <= Most
+}
+
+private func moved(form: TurnForm, offset: u64)->TurnForm
+{
+    var result = form
+    if form.isInside
+    {
+        return result
+    }
+
+    result.isKnown = form.isKnown and offset <= cast(u64, Swag.S32.Max)
+    result.first   += result.isKnown ? cast(s64, offset) : 0
+    result.last    += result.isKnown ? cast(s64, offset) : 0
+    return result
+}
+
+// Returns whether a function gives the address of the element that an index names, and of no other one.
+private func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if info.symbol == 0 or
+       info.paramCount != 2 or
+       program.types.kindOf(info.receiver) != .Struct or
+       program.names.get(program.symbols[info.symbol].name) != "opIndexPtr"
+    {
+        return false
+    }
+
+    let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
+    let name   = program.names.get(holder.name)
+    var space  = holder.parent
+    while program.symbols[space].kind == .Block
+    {
+        space = program.symbols[space].parent
+    }
+
+    return program.names.get(program.symbols[space].name) == "Core" and (name == "Array" or name == "StaticArray")
+}
+
+private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture
+{
+    let info = function.info
+    for i in info.captureCount
+    {
+        let capture = function.program.closureCaptures.opIndexPtr(info.firstCapture + i)
+        if offset >= capture.offset and
+           offset < capture.offset + (capture.isAddress ? #sizeof(u64) : Math.max(function.program.types.sizeOf(capture.type), 1))
+        {
+            return capture
+        }
+    }
+
+    return null
+}
+
+// Returns whether a closure only reads a variable, which shows a storage.
+private func isLentView(function: *const StrictFunction, offset: u64)->bool
+{
+    let capture = captureAt(function, offset)
+    let kind    = capture == null ? TypeKind.Void : function.program.types.kindOf(capture.type)
+    return capture != null and
+           capture.isLent and
+           capture.offset == offset and
+           (kind == .Slice or TypeTable.isAddress(kind))
+}
+
+private func nameOfCapture(function: *const StrictFunction, offset: u64)->string
+{
+    let capture = captureAt(function, offset)
+    return capture == null ? "" : function.program.names.get(capture.name)
+}
+
+// Returns whether every task can use a captured storage.
+private func isSharedCapture(function: *const StrictFunction, offset: u64)->bool
+{
+    let capture = captureAt(function, offset)
+    if capture == null
+    {
+        return false
+    }
+
+    let program = function.program
+    let type    = capture.isAddress ? capture.type : program.types.get(capture.type).element
+    return (capture.isAddress or TypeTable.isAddress(program.types.kindOf(capture.type))) and function.effects.isShareable(program, type)
+}

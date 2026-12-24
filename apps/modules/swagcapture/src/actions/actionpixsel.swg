@@ -128,6 +128,7 @@ impl MainWnd
     // the pixel above the selection to the pixel below. `masks`, when given,
     // receives the area each selection covers.
     mtd pixSelSmartFill(serial: u64 = 0, masks: maybe *Array!{Image} = null)
+        where ends masks
     {
         var forms = .getPixSels()
         if forms.isEmpty()
@@ -264,6 +265,8 @@ impl MainWnd
     // Lifts the pixels under each selection into an image form that can be moved, and fills the
     // holes they leave with a smart fill, as one undo step.
     mtd pixSelSmartMove()
+        where ends any EditView.capture
+        where ends any LibraryView.items
     {
         let forms = .getPixSels()
         if forms.isEmpty()

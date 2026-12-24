@@ -653,6 +653,7 @@ private func execType2!{cff2: bool}(state: *Type2State, code: [..] const u8, dep
 
 // Runs the Type 2 escape operators for curves, arithmetic, logic, stack values, and random values.
 func execType2Escape(state: *Type2State, op: u8) fail
+    where ends any FaceImpl.outlinePoints
 {
     try execType2EscapeImpl!{false}(state, op)
 }
@@ -1026,6 +1027,8 @@ private func runCff2Charstring(state: *Type2State, code: [..] const u8, vsIndex:
 // Pass a null `builder` to resolve the width alone, which stops at the first stack-clearing
 // operator instead of interpreting the whole outline.
 func runType2Charstring(font: *CffFont, gid: u32, builder: maybe *OutlineBuilder)->f64 fail
+    where ends any FaceImpl.outlineContours
+    where ends any FaceImpl.outlinePoints
 {
     if gid >= font.charStrings.count()
     {

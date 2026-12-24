@@ -10,6 +10,7 @@ internal impl Renderer
     // slot table of frame slot `slot`, which instanced draws read: the camera's opaque draws
     // first, then the casters and the thin casters of each shadow view.
     mtd writeDrawSlots(slot: u32, shadowViews: u64) fail
+        where ends .drawSlots.buffers
     {
         var count = .drawKeys.count
         for index in shadowViews
@@ -422,6 +423,8 @@ internal impl Renderer
     // Historical depth nominates candidates. Only an opaque draw retained in this
     // frame may prove that a candidate's entire projected bounds remain hidden.
     mtd cullOccludedDraws(world: *const RenderWorld, frame: *const CameraFrame, picking: bool)
+        where ends .drawKeys
+        where ends .drawOccluders
     {
         .viewState.occludedDraws = 0
         let feedback = ref .viewState.occlusion
@@ -520,6 +523,9 @@ internal impl Renderer
 // Draw indices fill the low 32 bits and are assigned in order. A stable radix sort of the high
 // bytes keeps the full key order, including ties in material or distance.
 internal func sortDrawKeys(keys, scratch: *Array!{u64})
+    where keys keeps scratch
+    where scratch keeps keys
+    where ends scratch
 {
     if keys.count < 4096
     {

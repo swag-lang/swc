@@ -216,6 +216,8 @@ impl TracedReflections
     // Starts building the reflection passes that every scene uses. The trace through the software
     // BVH, which is slow to compile, waits for a scene without a top level on a device with ray queries.
     internal func preparePipelines(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         if not device.caps.rayQuery
         {
@@ -230,6 +232,8 @@ impl TracedReflections
     }
 
     internal func prepareHardwareTrace(device: *VulkanDevice)
+        where ends any DebugDraw.Hud.groups
+        where ends device
     {
         let source = traceSource(true)
         device.prepareComputePipeline(traceDesc(source, true))
@@ -417,6 +421,8 @@ impl TracedReflections
 
     // Declares the screen trace, scene traversal and reconstruction into the view graph.
     mtd declare(graph: *RenderGraph, screen: *ScreenSpaceLighting, settings: ScreenSpaceSettings, hzb, lit: GraphResource, trace: TraceConstants, top: GraphResource, probes: ProbeResources, probeVolume: u32, cache: GraphResource, width, height: u32)->GraphResource
+        where ends .dispatches
+        where ends graph
     {
         .dispatches.clear()
         let gbuffer    = screen.gbuffer

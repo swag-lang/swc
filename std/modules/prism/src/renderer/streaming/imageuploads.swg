@@ -40,6 +40,7 @@ impl ImageUploadPool
     }
 
     mtd acquire(size: u64)->maybe *ImageUpload fail
+        where ends .buffers
     {
         let device        = unwrap .device
         let gpu:  IDevice = device

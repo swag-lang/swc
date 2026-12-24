@@ -177,6 +177,8 @@ impl Decoder
 
     // Emits an `Ins.Typed` instruction from its operands.
     mtd emitTyped(family: TypedFamily, operands: [..] const u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .emitIns(.Typed, [cast(u32, operands.count) + TypedArgs, cast(u32, family)])
         for value in operands
@@ -187,6 +189,8 @@ impl Decoder
 
     // Emits the conversion of `lanes` components.
     mtd emitConvert(source, target: ScalarKind, d, a, lanes: u32)
+        where ends any Module.code
+        where ends any Module.sites
     {
         .emitTyped(.Convert, [cast(u32, source), cast(u32, target), d, a, lanes])
     }
@@ -227,6 +231,9 @@ impl Decoder
     // Emits an instruction whose operands or result have components that are not 32-bit wide, and
     // returns whether it did. What does not depend on the width is left to the common path.
     mtd emitTypedInstruction(at, len: u32, opcode: SpvOp)->bool fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         if not .typed or .widened or len < 2
         {
@@ -356,6 +363,8 @@ impl Decoder
 
     // Emits a conversion between components of different kinds, when one of them is not 32-bit wide.
     mtd emitTypedConversion(at: u32, opcode: SpvOp)->bool fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let res    = .word(at, 2)
         let src    = .word(at, 3)
@@ -377,6 +386,8 @@ impl Decoder
 
     // Emits a shuffle of components of 64 bits.
     mtd emitWideShuffle(at, len: u32)->bool
+        where ends any Module.code
+        where ends any Module.sites
     {
         let res    = .word(at, 2)
         let first  = .word(at, 3)
@@ -400,6 +411,8 @@ impl Decoder
     // Emits a bit cast between vectors whose components have different widths, and returns whether
     // the words of the value change. The first component holds the lowest bits.
     mtd emitRepack(res, src: u32)->bool
+        where ends any Module.code
+        where ends any Module.sites
     {
         let source   = scalarBits(.valueKind(src))
         let target   = scalarBits(.valueKind(res))
@@ -418,6 +431,9 @@ impl Decoder
 
     // Emits a function of GLSL.std.450 on components that are not 32-bit wide, and returns whether it did.
     mtd emitTypedFunction(at, len: u32)->bool fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         if .word(at, 3) != .glslSet or len < 6
         {
@@ -527,6 +543,7 @@ impl Machine
     // Checks an `Ins.Typed` instruction, and writes the masks of its result.
     #[Swag.Safety(.All, false)]
     mtd checkTyped(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let args  = rec + TypedArgs
         let mem   = lane.mem.storage()
@@ -588,6 +605,7 @@ impl Machine
 
     // Checks a conversion of `lanes` components, and writes the masks of its result.
     mtd checkConvert(mod: *const Module, lane: *Lane, source, target: ScalarKind, d, a, lanes: u32)
+        where ends .faults
     {
         let unset = lane.unset.storage()
         let mem   = lane.mem.storage()

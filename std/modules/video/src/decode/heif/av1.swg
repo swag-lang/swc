@@ -28,6 +28,7 @@ impl Av1StillDecoder
     }
 
     mtd decode(bytes: [..] const u8, layout: *const Layout, options: DecodeOptions, opacity: bool)->*Hevc.Frame fail
+        where ends any Av1.Decoder
     {
         if not layout.configuration.count
         {
@@ -41,6 +42,7 @@ impl Av1StillDecoder
 
     // Forgets the pictures decoded so far, before a picture that needs none of them.
     mtd restart(configuration: *const Av1.Configuration) fail
+        where ends any Av1.Decoder
     {
         let decoder = .decoder orelse Memory.new!{Av1.Decoder}()
         .decoder = decoder
@@ -50,6 +52,7 @@ impl Av1StillDecoder
 
     // Decodes the picture that follows the one decoded last.
     mtd decodeNext(bytes: [..] const u8, configuration: *const Av1.Configuration, layout: *const Layout, options: DecodeOptions, opacity: bool)->*Hevc.Frame fail
+        where ends any Av1.Decoder
     {
         try checkSequence(bytes, configuration, layout, options, opacity)
         let picture = try (unwrap .decoder).decodePacket(bytes)

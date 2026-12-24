@@ -110,6 +110,7 @@ impl StreamingPhases
     mtd const now()->u64 => .enabled ? snapshotNow() : 0
 
     mtd finish(name: string, start: u64)
+        where ends .entries
     {
         if start
         {
@@ -152,6 +153,8 @@ struct ProfileWork
 impl ProfileWork
 {
     mtd const finish(asset: string = "", bytes: u64 = 0, assetType: ProfileAssetType = .Unspecified, phases: [..] const StreamingPhase = [], transfer: bool = false, proxyBatch: ProxyBuildSample = {})
+        where ends any ProfileSnapshot.pipelineSpans
+        where ends any ProfileSnapshot.streaming
     {
         if let snapshot = .capture where snapshot.collecting.load() == .session
         {
@@ -320,6 +323,7 @@ impl ProfileSnapshot
     }
 
     mtd wait()
+        where ends .thread
     {
         if .thread.isValid()
         {
@@ -332,6 +336,7 @@ impl ProfileSnapshot
 
     // Starts a span that belongs to a streaming worker, independent of any frame's lifetime.
     mtd beginWork(name: string, pipeline = false)->ProfileWork
+        where result from me or name
     {
         let session = .collecting.load()
         return session ? {me, session, snapshotNow(), name, pipeline} : ProfileWork{}
@@ -346,6 +351,7 @@ impl ProfileSnapshot
     }
 
     mtd endWait(thread: u64)
+        where ends .waits
     {
         let end = snapshotNow()
         Sync.scopedLock(ref .streamMutex)
@@ -358,6 +364,7 @@ impl ProfileSnapshot
     }
 
     mtd appendWait(thread: u64, wait: ProfileWait, end: u64)
+        where ends .waits
     {
         let start = Math.max(wait.start, .waitSession)
         if .waits.count < MaxWaitSpans and end >= start + MinWaitNs
@@ -397,6 +404,7 @@ impl ProfileSnapshot
     }
 
     mtd recordStartupWork(name: string, start: u64)->u64
+        where ends .startupWork
     {
         let end    = snapshotNow()
         let thread = Env.Process.currentThreadId()
@@ -425,6 +433,8 @@ impl ProfileSnapshot
 
     // Called after the renderer completes a view request, before the device publishes it.
     mtd addFrame(request: u64, stats: maybe *const FrameStats, images, meshes: Streaming.LoaderStats)
+        where ends .frameRows
+        where ends .timings
     {
         if not .isRecording()
         {

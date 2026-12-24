@@ -4,6 +4,10 @@ using Core
 
 // Adds the calls of the entries of one kind. Each test is between two calls that report it.
 func addCalls(program: *LoweredProgram, function: *IrFunction, block: u32, kind: EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource)
+    where ends function.arguments
+    where ends function.code
+    where ends function.values
+    where ends program.module.variables
 {
     func add(function: *IrFunction, block, callee: u32)
     {

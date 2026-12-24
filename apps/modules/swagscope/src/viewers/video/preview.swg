@@ -61,6 +61,7 @@ impl PreviewTiles
     }
 
     mtd add(tile: PreviewTile)
+        where ends .tiles
     {
         .uses += 1
         .tiles.add(tile)
@@ -80,6 +81,7 @@ impl PreviewTiles
     }
 
     mtd clear()
+        where ends .tiles
     {
         .tiles.clear()
         .bytes = 0
@@ -102,6 +104,7 @@ struct TimelinePreview
 impl TimelinePreview
 {
     func create(parent: *Wnd)->*TimelinePreview
+        where ends parent.children
     {
         with let result = Wnd.create!{TimelinePreview}(parent, "scope.video.preview")
         {
@@ -215,6 +218,7 @@ private impl IWnd for TimelinePreview
 // The result names its frame only when the place falls on a frame that decodes on its own: any
 // other picture is a neighbour, whose frame the container does not have to tell.
 func decodePreview(reader: *Reader, place: u64, seconds: f64)->PreviewTile fail
+    where ends reader
 {
     var clock: Time.Stopwatch
     clock.restart()

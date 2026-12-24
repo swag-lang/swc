@@ -66,6 +66,8 @@ impl LoopUnroller
     //
     // A loop inside of an unrolled one stays in each copy. Its turns are constant there, for another run.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+        where ends .known
+        where ends .turns
     {
         if graph.loops.count == 0
         {

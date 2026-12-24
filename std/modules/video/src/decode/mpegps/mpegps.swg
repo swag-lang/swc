@@ -110,6 +110,7 @@ impl StreamIndex
 
     // Sorts the packets of the program into its streams. Those that start past `limit` are left out.
     mtd readProgram(source: *ByteSource, cancel: maybe *u32, limit = Swag.U64.Max) fail
+        where ends .layouts
     {
         var slots:  [256] u32
         var reader: PacketReader
@@ -297,7 +298,8 @@ impl StreamIndex
     }
 
     // Returns what the pictures are read from, given the stored bytes.
-    mtd pictureSource(source: *ByteSource)->*ByteSource => .isProgram ? ref .pictures : source
+    mtd pictureSource(source: *ByteSource)->*ByteSource
+        where result from me or source => .isProgram ? ref .pictures : source
 
     // Returns when the last pictures of `source` end, from the last time a program states for
     // them, or zero for a bare stream, which states none.

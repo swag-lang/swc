@@ -377,6 +377,7 @@ struct RuleReader
 impl RuleReader
 {
     mtd readValidations(source: string)
+        where ends .validations
     {
         func parse(token: *const Package.Token)->Validation
         {
@@ -436,6 +437,7 @@ impl RuleReader
 
     // `sheet` is the index of the sheet that owns the names, or `Swag.U64.Max` for the names of the workbook.
     mtd readNames(source: string, sheet: u64)
+        where ends .names
     {
         var scan = Package.Scanner.create(source)
         var token: Package.Token
@@ -768,6 +770,7 @@ impl RuleReader
 
     // Reads the `conditional-formats` of the sheet named `own`.
     mtd readFormats(source, own: string)
+        where ends .sheet.sampled
     {
         const Periods = [["today", "today"],
                          ["yesterday", "yesterday"],
@@ -941,6 +944,7 @@ impl RuleReader
 
     // Closes the rules of the current sheet. Its name is `own`.
     mtd finishSheet(own: string)
+        where ends .sheets
     {
         // Rewrites a `style:map` condition, such as `cell-content()>40`, as a conditional format has it.
         func formatCondition(source: string)->String

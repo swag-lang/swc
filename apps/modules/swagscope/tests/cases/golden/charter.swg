@@ -134,8 +134,8 @@ func charterArchive(light: bool, name: string)
     workspace.openScene([root, nested, notes], .SideBySide, manual: true)
     openViews(ref host, workspace)
     let scene = unwrap workspace.scene()
-    scene.linked         = true
-    scene.links.explorer = true
+    workspace.setSceneLink(MediaCommands.Explorer, true)
+    Swag.require(scene.linked and scene.links.explorer)
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer

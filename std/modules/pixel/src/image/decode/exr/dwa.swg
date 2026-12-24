@@ -162,6 +162,7 @@ private func addLegacyDwaRules(rules: *Array!{DwaRule})
 }
 
 func classifyDwaPlanes(channels: [..] const Channel, locations: [..] const ChunkPlane, rules: [..] const DwaRule, triplets: *Array!{DwaTriplet})->Array!{DwaPlane}
+    where ends triplets
 {
     var result:      #returntype
     var layers:      HashTable!{string, u64}
@@ -509,6 +510,10 @@ private func takeDwaGroup(packed: [..] const u8, offset: *u64, size: u64)->[..] 
 }
 
 func decodeDwa(packed: [..] const u8, expected: u64, locations: [..] const ChunkPlane, channels: [..] const Channel, toLinear: [..] const u16, scratch: *ScanlineScratch) fail
+    where scratch.zlib keeps packed
+    where ends scratch.dwa.coefficients
+    where ends scratch.piz.direct
+    where ends scratch.piz.symbols
 {
     if packed.count < DwaHeaderBytes
     {

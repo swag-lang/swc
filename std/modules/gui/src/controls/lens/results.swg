@@ -169,6 +169,7 @@ impl Section
     // The pointer stays valid until the next row is added to this section.
     #[Swag.Discardable]
     mtd addEntry(title: string)->*Entry
+        where ends .entries
     {
         let result = .entries.emplaceInitAddress()
         result.title = title
@@ -184,6 +185,7 @@ impl Section
     // pointer stays valid until the next row is added to this section.
     #[Swag.Discardable]
     mtd addEntry(title: string, found: #move Match)->*Entry
+        where ends .entries
     {
         let result = .addEntry(title)
         result.answered = true
@@ -201,6 +203,7 @@ impl Section
     // The pointer stays valid until the next picture is added to this section.
     #[Swag.Discardable]
     mtd addPicture(title: string)->*Picture
+        where ends .pictures
     {
         let result = .pictures.emplaceInitAddress()
         result.title = title
@@ -209,6 +212,7 @@ impl Section
 
     // Ends the strip of pictures with a link: `text`, such as "Library →", runs `run` when chosen.
     mtd setLink(text: string, run: func||())
+        where .linkRun keeps run
     {
         .link    = text
         .linkRun = run
@@ -264,6 +268,7 @@ impl Results
     // On navigation, `show` receives the new page offset to store before the Lens collects
     // rows again. The provider can read that page from its existing results.
     mtd setPaging(offset, size, total: u64, show: func||(u64))
+        where .paging.show keeps show
     {
         Swag.assert(size and offset < total and offset % size == 0)
         .paging = {offset, size, total, show}
@@ -292,6 +297,7 @@ impl Results
     // writes none.
     #[Swag.Discardable]
     mtd addSection(label: string, count: u32 = 0)->*Section
+        where ends .sections
     {
         let result = .sections.addNew()
         result.label = label

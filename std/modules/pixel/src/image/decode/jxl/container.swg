@@ -71,6 +71,7 @@ func readMetadataBox(view: *CodestreamView, kind: u32, body: [..] const u8)
 internal func boxWord(data: [*] const u8)->u32 => Math.bigEndianToNative(cast([*] const u32, data)[0])
 
 internal func openContainer(data: [..] const u8, joined: *Array!{u8})->CodestreamView fail
+    where result from data or joined
 {
     if data.count >= 2 and data[0] == 255 and data[1] == 10
     {

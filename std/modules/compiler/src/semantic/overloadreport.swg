@@ -69,6 +69,7 @@ impl Program
 
     // Keeps a message of the current attempt.
     mtd keepMessage(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
+        where ends .kept
     {
         var item = KeptMessage{unit: unit, id: id, start: start, length: length}
         for ref arg in args

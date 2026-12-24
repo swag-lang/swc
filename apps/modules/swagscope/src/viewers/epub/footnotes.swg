@@ -239,6 +239,7 @@ impl FootnoteCatalog
 
     // Merges another per-chapter scan without exceeding the book-wide catalog limit.
     mtd append(other: [..] const FootnoteReference)
+        where ends .references
     {
         for reference in other where .references.count < FootnoteReferenceLimit
         {

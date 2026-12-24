@@ -38,6 +38,7 @@ impl HlodSpool
     }
 
     mtd storePayload(output: *HlodOutput, payload: *Array!{u8}) fail
+        where .pending keeps payload
     {
         let start = .pending.count
         if start
@@ -75,6 +76,7 @@ impl HlodSpool
     }
 
     mtd payload(offset, length: u64, scratch: *Array!{u8})->[..] const u8 fail
+        where result from me or scratch
     {
         if offset >= .written
         {
@@ -296,6 +298,7 @@ impl HlodCook
     // Cook packs and temporary blocks have the same interleaved headers
     // and geometry. Borrow one range at a time from the caller's payload.
     func nextPart(bytes: [..] const u8, offset: *u64, entry: *HlodPart)->[..] const u8 fail
+        where result from bytes
     {
         if bytes.count - deref offset < #sizeof(HlodPart)
         {
@@ -321,6 +324,7 @@ impl HlodCook
     }
 
     func checkedPart(payload: [..] const u8, cursor: *u64, entry: *HlodPart)->[..] const u8 fail
+        where result from payload
     {
         let geometry = try nextPart(payload, cursor, entry)
         if Hash.xxHash64(geometry) != entry.digest

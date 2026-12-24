@@ -87,6 +87,7 @@ impl Panel
     }
 
     mtd describeReadingCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let local = texts()
         entries.addArgumentCommand(ConfigureReading, appStrings().cmd_Options, .Options, func|view = me|(args) { view.setNamedReadingOptions(args) }, list: false, argumentHelp: "Use rowWidth: and valueWidth: with a supported byte count, format: with a number format, or bigEndian: true or false.", argumentType: HexOptions)

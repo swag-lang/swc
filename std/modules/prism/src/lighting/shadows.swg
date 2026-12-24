@@ -134,6 +134,7 @@ internal impl ShadowAtlas
 {
     // Makes the whole atlas of side `size` free.
     mtd reset(size: u32)
+        where ends .free
     {
         .size = size
         var levels = 1_u64
@@ -291,6 +292,9 @@ internal impl ShadowView
     }
 
     mtd sortDraws()
+        where ends .filterKeys
+        where ends .keys
+        where ends .sortScratch
     {
         sortDrawKeys(ref .keys, ref .sortScratch)
         sortDrawKeys(ref .filterKeys, ref .sortScratch)
@@ -556,6 +560,7 @@ internal impl ShadowMaps
     // have been joined in slot order. With active `casters`, the GPU culls the casters of the
     // primitives it draws ([[ShadowCulling]]), and each view walks only the slots of `casters`.
     mtd cull(world: *const RenderWorld, job: Threading.TaskJob, profiler: *FrameProfiler, parent: ProfileJob = {}, casters: ShadowCasterSlots = {})
+        where ends any TaskGraph
     {
         let views      = .views.toSlice()[0 until .viewCount]
         var dirtyViews = 0_u64

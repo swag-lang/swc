@@ -18,6 +18,7 @@ struct ExplorerFolderTreeEntry
     readAt:           u64      // Time of the last listing; zero lists again without a pause.
     link:             bool     // Leads elsewhere, maybe to a place that does not answer.
     probeAt:          u64      // When to look again for subfolders while the branch is closed.
+    file:             bool     // A file of the branch, shown while the tree lists them.
 }
 
 // How long the tree waits, in milliseconds, before it asks a drive the same question again.
@@ -81,12 +82,14 @@ struct ExplorerFolderTree
     private clicked    = Swag.U32.Max     // Row the last click opened, which a double click folds.
     private dragOrigin:   Math.Point
     private dragging:     bool            // Whether the pointer moves the pressed pin.
+    private dragPath:     String          // Folder or file of the pressed row, dragged once the pointer leaves it.
     private hovered    = Swag.U32.Max     // Drive under the pointer.
     private hoverPoint:   Math.Point
     private restores:     Array!{FolderRestore}
     private openings:     u64
     private nextDrives:   u64
     private retiring:     bool
+    private showsFiles:   bool     // Whether the branches list their files after their folders.
 }
 
 impl ExplorerFolderTree
@@ -190,6 +193,31 @@ impl ExplorerFolderTree
         .list.setLineHeight(Math.max(.themeMetrics().property_CondensedRowHeight, .list.font().regular!.height + 4))
     }
 
+    // Lists or hides the files of every open branch.
+    mtd setShowsFiles(shows: bool)
+    {
+        if .showsFiles == shows or .retiring
+        {
+            return
+        }
+
+        .showsFiles = shows
+        for line in .openBranches()
+        {
+            .reread(line)
+        }
+
+        for row in .list.lineCount()
+        {
+            let line = unwrap .list.lineAt(cast(u32, row))
+            .entries[line.index].probeAt = 0
+        }
+
+        .readBranches()
+    }
+
+    mtd const isShowingFiles()->bool => .showsFiles
+
     mtd refreshRoots()
     {
         if .retiring
@@ -273,6 +301,7 @@ impl ExplorerFolderTree
     // Opens these branches again as their rows appear. Each one opens once it has been read, so a
     // folder that is gone or a drive that does not answer stays closed.
     mtd restoreFolders(paths: [..] const String)
+        where ends .restores
     {
         for path in paths where .restores.count < MaxOpenFolders
         {
@@ -439,6 +468,8 @@ impl ExplorerFolderTree
     // Asks every worker to stop. The watches close on their own threads: the owner destroys the
     // tree once nothing is pending.
     mtd cancelForRetirement()
+        where ends any Application
+        where ends any Timer
     {
         if .retiring
         {
@@ -1185,6 +1216,7 @@ impl ExplorerFolderTree
         disk.read.clear()
         disk.restoring  = false
         disk.watchCount = 0
+        disk.wantFiles  = .showsFiles
 
         var next: maybe *ListLine
         for line, index in branches where Path.equals(.entries[rootOf(line).index].path, disk.root)
@@ -1391,6 +1423,7 @@ impl ExplorerFolderTree
     {
         let entry = ref .entries[line.index]
         return line.parent != null and
+               not .entries[line.index].file and
                not line.expanded and
                not entry.retry and
                not entry.link and
@@ -1637,10 +1670,22 @@ impl ExplorerFolderTree
                 continue
             }
 
+            let file = not folder.attributes.has(.Directory)
             var row = known.tryFind(rowKey(name))?.value
+            if row and .entries[row.index].file != file
+            {
+                row = null
+            }
+
             if not row
             {
-                row = .addFolder(name, path, line, .theme().icon(.Folder, .list.iconSize))
+                let icon = file ? .theme().fileGlyph(name, false, .list.iconSize) : .theme().icon(.Folder, .list.iconSize)
+                row = .addFolder(name, path, line, icon)
+                if file
+                {
+                    .entries[row.index].file = true
+                    row.forceExpandMark      = false
+                }
             }
             else if row.itemAt(0).name.text != name
             {
@@ -1688,7 +1733,7 @@ impl ExplorerFolderTree
 
         entry.hidden = hidden
         let item = line.itemAt(0)
-        item.icon    = .theme().icon(.Folder, .list.iconSize)
+        item.icon    = entry.file ? .theme().fileGlyph(item.name.text, false, .list.iconSize) : .theme().icon(.Folder, .list.iconSize)
         item.colorFg = {}
         if hidden
         {
@@ -1882,7 +1927,18 @@ impl ExplorerFolderTree
             return
         }
 
+        if .entries[line.index].file
+        {
+            .explorer.openTreeFile(path)
+            return
+        }
+
         .explorer.window.sendCommand!{PathOptions}(ViewerCommands.OpenPlace, {path: path})
+        if let workspace = .explorer.window.workspace
+        {
+            discard workspace.showLinkedFolderCard(.explorer.window, path)
+        }
+
 
         // Opening the current folder again moves nothing, yet its row must come back in view.
         if Path.equals(path, .current)
@@ -2024,13 +2080,41 @@ impl ExplorerFolderTree
         }
     }
 
+    // Drags the pressed row out as a file or a folder. A pin reorders its section while the pointer
+    // stays over the tree.
+    private mtd dragRow(evt: *MouseEvent)->bool
+    {
+        let view = .list.listView
+        if .dragPath.isEmpty()
+        {
+            return false
+        }
+
+        if view.mouseCapture() != view or not .app().mouse.isButtonPressed(.Left)
+        {
+            .dragPath.clear()
+            return false
+        }
+
+        if not view.exceedsDragThreshold(.dragOrigin, evt.surfacePos) or
+           .pressedPin() != Swag.U64.Max and view.surfaceRect().contains(evt.surfacePos)
+        {
+            return false
+        }
+
+        let path = #move .dragPath
+        .endPinDrag()
+        .explorer.dragPlace(view, path)
+        return true
+    }
+
     // Reads the mouse before the list, which would select what is pressed. Returns whether the
     // event stops here.
     private mtd handleMouse(evt: *MouseEvent)->bool
     {
         if evt.kind == .Move
         {
-            if .dragPin(evt)
+            if .dragRow(evt) or .dragPin(evt)
             {
                 return true
             }
@@ -2047,6 +2131,11 @@ impl ExplorerFolderTree
 
         let press   = evt.kind == .Pressed
         let release = evt.kind == .Released
+        if release
+        {
+            .dragPath.clear()
+        }
+
         if release and evt.button == .Left and .list.listView.mouseCapture() == .list.listView
         {
             .list.listView.releaseMouse()
@@ -2103,6 +2192,16 @@ impl ExplorerFolderTree
             .pressed = body and evt.modifiers == .None ? line.index : Swag.U32.Max
             .clicked = Swag.U32.Max
 
+            // A row with a place can be dragged out once the pointer leaves where it was pressed.
+            let entry = ref .entries[line.index]
+            .dragPath.clear()
+            if body and evt.modifiers == .None and not entry.retry and not entry.path.isEmpty()
+            {
+                .dragPath   = entry.path
+                .dragOrigin = evt.surfacePos
+                .list.listView.captureMouse()
+            }
+
             // The list selects what is pressed, which only a folder in its own place may be.
             if .holdsSelection(line)
             {
@@ -2121,7 +2220,7 @@ impl ExplorerFolderTree
         case .DoubleClick:
 
             // The first click may have moved another row under the pointer.
-            if body and .clicked == line.index
+            if body and .clicked == line.index and not .entries[line.index].file
             {
                 .list.toggleExpand(line)
             }
@@ -2144,7 +2243,9 @@ impl ExplorerFolderTree
     private mtd showContextMenu(position: Math.Point, path: string, pinned: bool)
     {
         let window = .explorer.window
-        let menu   = path.count ? window.createLocationMenu(path, directory: true) : MenuCtrl.createPopup(window, owner: window)
+        let row    = path.count ? .rowAt(path) : null
+        let folder = not row or not .entries[row.index].file
+        let menu   = path.count ? window.createLocationMenu(path, directory: folder) : MenuCtrl.createPopup(window, owner: window)
         if pinned
         {
             window.addPinOrderActions(menu, path)

@@ -181,6 +181,7 @@ func elfDynamicTagName(value: u64)->string
 // Adds everything an ELF file says about itself: how it is loaded, how it is linked, and what it
 // needs at run time.
 func reportElfImage(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     let texts = texts()
     let is64  = image.u8At(4) == 2

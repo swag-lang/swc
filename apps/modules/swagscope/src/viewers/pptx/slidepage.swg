@@ -31,6 +31,7 @@ struct SlidePage
 
 // The pictures that the relationships of a slide, layout, master or drawing part name.
 func slideImageCatalog(parts: *const Package.PartReader, path: string)->Package.ImageCatalog fail
+    where result from parts
 {
     let directory = Package.parentPath(path)
     let relations = Format.toString("%/_rels/%.rels", directory, Path.fileName(path) orelse "")

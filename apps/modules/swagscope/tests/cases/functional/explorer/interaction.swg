@@ -46,8 +46,8 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(explorer.pinFolder.flags.has(.IconOnly))
     Swag.require(iconOnlyWidth(explorer.pinFolder))
     Swag.require(explorer.pinFolder.toolTip == appStrings().explore_PinFolder)
-    Swag.require(explorer.paneButton.flags.has(.IconOnly))
-    Swag.require(iconOnlyWidth(explorer.paneButton))
+    Swag.require(explorer.addButton.flags.has(.IconOnly))
+    Swag.require(iconOnlyWidth(explorer.addButton))
 }
 
 // The caption action stays selected while the information sheet is open and closes it again.
@@ -286,7 +286,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(not window.explorerActive and window.home.isLocallyVisible())
 }
 
-// A file drag begins on a row or tile, while clicks and directory presses keep their usual route.
+// A drag begins on the row or tile of a file or folder, while clicks keep their usual route.
 #test
 {
     let root = Testing.tempFilePath("scope-drag-", "")
@@ -314,8 +314,9 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
         let filePoint   = source.localToSurface(file.center())
 
         host.mouseDown(folderPoint)
-        Swag.require(explorer.dragPath.isEmpty() and host.app.mouseCapture() == null)
+        Swag.require(Path.equals(explorer.dragPath, Path.combine(root, "Folder")) and host.app.mouseCapture() == source)
         host.mouseUp(folderPoint)
+        Swag.require(explorer.dragPath.isEmpty() and host.app.mouseCapture() == null)
         Swag.require(explorer.selected == explorer.shown[0])
 
         host.mouseDown(filePoint)

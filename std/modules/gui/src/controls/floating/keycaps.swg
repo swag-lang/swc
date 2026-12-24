@@ -15,6 +15,8 @@ using Core, Pixel
 // disabled row or of an inverted ground.
 #[Swag.Discardable]
 func paintKeyCaps(wnd: *Wnd, painter: *Painter, x, centerY: f32, shortcut: string, ink: Color = {})->f32
+    where ends any FontCache
+    where ends painter
 {
     let theme   = wnd.theme()
     let rects   = wnd.themeRects()
@@ -47,6 +49,7 @@ func paintKeyCaps(wnd: *Wnd, painter: *Painter, x, centerY: f32, shortcut: strin
 
 // Returns the width [[Gui.paintKeyCaps]] takes to draw `shortcut`, zero for an empty one.
 func keyCapsWidth(wnd: *Wnd, shortcut: string)->f32
+    where ends any FontCache
 {
     var width = 0_f32
     for cap in keyCaps(shortcut)

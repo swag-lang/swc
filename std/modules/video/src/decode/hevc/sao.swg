@@ -438,6 +438,8 @@ impl Decoder
 
     // Applies the sample adaptive offset of every coding tree block, clause 8.7.3.
     mtd applySampleAdaptiveOffset()
+        where ends .saoLines
+        where ends .saoRuns
     {
         let sps = unwrap .activeSps
         if not sps.saoEnabled or not .saoUsed
@@ -482,6 +484,8 @@ impl Decoder
     // The rows of a picture come in order: the last deblocked line of each stays among the saved
     // lines for the next one.
     mtd applySaoCtbRow(row: u32)
+        where ends .saoLines
+        where ends .saoRuns
     {
         if not .activeSps!.saoEnabled
         {

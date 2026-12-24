@@ -506,6 +506,7 @@ impl Track
     }
 
     mtd addPacket(result: *SoundPackets, packet: SoundPacket)
+        where ends result.packets
     {
         result.packets.add(packet)
         result.frameCount      += packet.sampleFrameCount
@@ -536,6 +537,8 @@ impl Track
 
     // Adds silence for what the fragments leave out before sample `index`, since they state the time of each one.
     mtd fillGap(result: *SoundPackets, index: u64, frameSamples: u32) fail
+        where ends result.packets
+        where ends result.places
     {
         let elapsed = cast(f64, .fragments[index].decodeTime - .fragments[result.firstSample].decodeTime) * .sampleRate / .timescale
         let missing = elapsed - cast(f64, result.frameCount)

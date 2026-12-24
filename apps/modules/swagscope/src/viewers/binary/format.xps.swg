@@ -487,6 +487,8 @@ private impl XpsReader
 // Adds an optional fixed-document report to the existing Binary inspection of a ZIP package.
 // Archive remains the default viewer and can inspect raw members independently of this report.
 func reportXpsPackage(fileName: string, size: u64, report: *Report, previews: *Array!{Preview})
+    where ends previews
+    where ends report.rows
 {
     let suffix = Path.lowercaseExtension(fileName)
     if (suffix != ".xps" and suffix != ".oxps") or Swag.isCancelled()

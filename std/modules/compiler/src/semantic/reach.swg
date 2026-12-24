@@ -29,6 +29,8 @@ impl DataMap
 
     // Notes that the data holds an address at `offset`.
     mtd noteAddress(offset: u64)
+        where ends .addresses
+        where ends .links
     {
         mark(ref .addresses, offset / 8)
         mark(ref .links, offset / 8)
@@ -36,6 +38,8 @@ impl DataMap
 
     // Notes that the data holds at `offset` a distance to other data.
     mtd noteDistance(offset: u64)
+        where ends .addresses
+        where ends .distances
     {
         mark(ref .addresses, offset / 8)
         mark(ref .distances, offset / 4)
@@ -122,6 +126,8 @@ impl Program
 // `sources` gives the function of the program that each one comes from, or `NoValue`. What is after `limit` is
 // not a value of the program. It gives the addresses that these values hold.
 func reachData(program: *Program, reached: *Array!{IrRelocation}, functions: [..] *const IrFunction, sources: [..] const u32, limit: u64)
+    where ends program.dataMap.marks
+    where ends reached
 {
     let map = ref program.dataMap
     reached.clear()

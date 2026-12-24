@@ -562,6 +562,7 @@ impl SurfaceWnd
     }
 
     mtd applyChromeTheme(wnd: *Wnd, evt: *ThemeEvent)
+        where ends any Theme
     {
         if not .hasChromePalette
         {
@@ -673,6 +674,10 @@ impl SurfaceWnd
 
     // Registers an application action in the caption, immediately before the native controls.
     internal mtd registerCaptionButton(button: *IconButton)
+        where .captionButtons keeps button
+        where ends .captionButtons
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         Swag.assert(button.parent == me)
         .captionButtons.add(button)
@@ -683,6 +688,10 @@ impl SurfaceWnd
 
     // Registers an application action after the app glyph and before the title.
     internal mtd registerLeadingCaptionButton(button: *IconButton)
+        where .leadingCaptionButtons keeps button
+        where ends .leadingCaptionButtons
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         Swag.assert(button.parent == me)
         .leadingCaptionButtons.add(button)
@@ -938,11 +947,13 @@ impl SurfaceWnd
     }
 
     func onMinimize(btn: *Button)
+        where ends any Wnd
     {
         btn.surface!.requestMinimize()
     }
 
     func onMaximize(btn: *Button)
+        where ends any Wnd
     {
         let srfn = unwrap btn.surface
         if srfn.isMaximized
@@ -956,11 +967,13 @@ impl SurfaceWnd
     }
 
     func onClose(btn: *Button)
+        where ends any Wnd
     {
         btn.surface!.requestClose()
     }
 
     internal mtd applySurfaceFlags()
+        where ends .children
     {
         // The glyph and the title are drawn after the view, which the strip floats over.
         .wndFlags.add(.AfterChildrenPaint)
@@ -1036,6 +1049,14 @@ impl SurfaceWnd
     }
 
     mtd create(userView: maybe *Wnd, hook: maybe HookEvent)
+        where .children keeps userView
+        where .view keeps userView
+        where userView.hookOnEvent keeps hook
+        where userView.parent keeps me
+        where ends .children
+        where ends any Theme
+        where ends any ThemeStyleRef
+        where ends any Wnd.children
     {
         .computeStyle()
 

@@ -369,6 +369,9 @@ impl HtmlImageCache
     // Takes over what `other` knows of the size of its images, so a layout running on another
     // thread neither decodes them again nor touches the originals.
     mtd copySizes(other: *const HtmlImageCache)
+        where .index keeps other
+        where .inlineIndex keeps other
+        where ends .entries
     {
         .index       = other.index
         .inlineIndex = other.inlineIndex
@@ -387,6 +390,7 @@ impl HtmlImageCache
     // Moves in the images another thread met past the first `known` ones, which are copies of
     // sizes this cache holds; those only report the raster size the new layout wants.
     mtd adopt(other: *HtmlImageCache, known: u64)
+        where ends .entries
     {
         for index in Math.min(known, .entries.count)
         {
@@ -480,6 +484,9 @@ impl HtmlImageCache
     }
 
     mtd paintEntry(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, density: f32, tint: Color)->bool
+        where .renderer keeps painter
+        where ends .parsing
+        where ends painter
     {
         let renderer = painter.renderer()
         let extent   = renderer.targetSize()
@@ -518,6 +525,9 @@ impl HtmlImageCache
     // Fills `frame` with copies of a picture, one of them standing at `tile`. One texture brush
     // repeats it even for a one-pixel strip, and the tile stays fixed when visibility clips the fill.
     mtd paintRepeated(painter: *Painter, entry: *HtmlImageEntry, frame, tile: Math.Rectangle, density: f32, tint: Color)
+        where .renderer keeps painter
+        where ends .parsing
+        where ends painter
     {
         let texture = .textureEntry(painter.renderer(), entry, tile.width * density, tile.height * density)
         if not texture or not texture.isValid()
@@ -627,6 +637,7 @@ impl HtmlImageCache
     }
 
     mtd paintLoading(wnd: *Wnd, painter: *Painter, frame: Math.Rectangle)
+        where ends painter.commandBuffer
     {
         painter.pushState()
         defer painter.popState()
@@ -659,6 +670,7 @@ impl HtmlImageCache
     // a local reference is followed: the engine never opens a network connection for a document
     // it is asked to display, which is what makes viewing an untrusted file safe.
     mtd fetch(source: string)->maybe *HtmlImageEntry
+        where ends .entries
     {
         if not source.count
         {

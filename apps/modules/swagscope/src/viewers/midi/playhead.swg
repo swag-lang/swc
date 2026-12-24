@@ -67,6 +67,7 @@ impl RollView
     }
 
     mtd paintPlayhead(painter: *Painter)
+        where ends painter
     {
         let line = .playheadRect()
         if not line.isEmpty()

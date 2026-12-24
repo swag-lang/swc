@@ -8,6 +8,7 @@ impl Body
 {
     // Folds loads and constants into an operation on vector values.
     mtd simplifyPacked(inst: *Inst)
+        where ends .addresses
     {
         let detail = cast(u32, inst.imm)
         let op     = vectorOpOf(detail)
@@ -225,6 +226,7 @@ impl Emitter
 {
     // Moves a vector between registers, or from memory.
     mtd moveVector(type: IrType, dst: Reg, source: Operand)
+        where ends .asm.fixups
     {
         if source.reg != dst
         {
@@ -233,12 +235,16 @@ impl Emitter
     }
 
     mtd storeVector(type: IrType, mem: Mem, src: Reg)
+        where ends .asm.fixups
     {
         .asm.vex(type == .V256, .None, .Op0F, 0x11, src, NoReg, memOperand(mem))
     }
 
     // Returns the register that holds `value`: its own, or `scratch`.
     mtd vectorIn(value: u32, scratch: Reg)->Reg
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let reg = .body.values[value].remat ? NoReg : .regOf(value)
         if reg != NoReg
@@ -252,6 +258,9 @@ impl Emitter
 
     // Writes an operation on vector values.
     mtd emitPackedValue(inst: *const Inst)
+        where ends .asm.fixups
+        where ends .pool
+        where ends .requests
     {
         let detail  = cast(u32, inst.imm)
         let op      = vectorOpOf(detail)

@@ -2422,6 +2422,8 @@ impl SlideShape
     // Supplies the text defaults a placeholder takes from the master's text styles when neither its own
     // list style nor its layout and master placeholders set them.
     mtd applyMasterTextStyle(theme: *const SlideTheme)
+        where .listTextStyles keeps theme
+        where ends .listTextStyles
     {
         if not .placeholder
         {
@@ -2511,6 +2513,7 @@ impl SlideShape
     // The placeholder that this one continues: the one with the same index in a layout, or the one with the same
     // role in a master.
     mtd const placeholderIn(shapes: [..] const SlideShape, inMaster = false)->maybe *const SlideShape
+        where result from shapes
     {
         if not .placeholder
         {

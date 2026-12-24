@@ -173,6 +173,9 @@ impl HtmlView
 
     // Shows the beginning of `source` and completes the document on a worker.
     mtd prepareText(source: string)
+        where ends .parser.pending
+        where ends .parser.stack
+        where ends any HtmlDocument.nodes
     {
         .feedOpening(source)
 
@@ -182,6 +185,9 @@ impl HtmlView
 
     // Lays out the first screens of `source`, whose document stays unfinished.
     mtd feedOpening(source: string)
+        where ends .parser.pending
+        where ends .parser.stack
+        where ends any HtmlDocument.nodes
     {
         var opening = Math.min(source.count, HtmlOpeningSize)
         while opening > 0 and opening < source.count and (source[opening] & 0xC0) == 0x80
@@ -197,6 +203,7 @@ impl HtmlView
 
     // Leaves a pass over a large document to a worker. Returns false when the view does it itself.
     mtd deferPreparation(kind: HtmlPreparationKind)->bool
+        where ends any HtmlPreparation
     {
         // The layout on screen stays until the new one arrives, but the theme it was made with may be
         // gone by then: its text is drawn with the fonts of the current one.
@@ -304,6 +311,7 @@ impl HtmlView
 
     // Stops the worker and waits until it no longer reads this view.
     mtd releasePreparation()
+        where ends any HtmlPreparation
     {
         if .preparation
         {

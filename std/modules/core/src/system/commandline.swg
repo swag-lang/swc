@@ -362,6 +362,7 @@ func isSameName(candidate: string, name: string)->bool
 // has a null `field` when no field matches, or when a field on the way is hidden by
 // [[Core.CommandLine.ArgParams]].
 func getField(typeStruct: *const Swag.TypeInfoStruct, name: string)->FieldResult
+    where result from typeStruct
 {
     var result: #returntype
     var current = typeStruct

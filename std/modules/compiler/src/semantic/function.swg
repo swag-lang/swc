@@ -50,6 +50,7 @@ func lowerProgram(program: *Program, first = 0_u32)
 
 // Checks what the sources of the imported modules need whatever the program does with them.
 func lowerImports(program: *Program)
+    where ends program.names
 {
     for i in program.units.count
     {
@@ -326,7 +327,7 @@ func lowerFunction(program: *Program, index: u32)
         parent: info.container,
         receiver: info.receiver,
         returnType: info.returnType,
-        checks: info.attributes.checks,
+        checks: checksOfBody(program, ref info),
         isNative: cast(bool, info.attributes.flags & .Native),
         isWindows: cast(bool, info.attributes.flags & .Windows),
         warnings: info.attributes.warnings,
@@ -556,6 +557,8 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
                    : body.irType(result)
     let builder = ref body.builder
     builder.start(name.toString(), type)
+    builder.isStrict   = program.units[info.unit].isStrict
+    builder.isAsked    = program.isStrict
     body.shown         = {}
     body.resultAddress = inMemory ? builder.newValue(.I64) : NoValue
     builder.target.hasNewResult = inMemory
@@ -741,6 +744,7 @@ private func closeFunction(body: *Body, info: FunctionInfo)
 //
 // The nodes of a function are all between the one that precedes it and its body.
 func findAddressed(body: *Body, before, last: NodeId)
+    where ends body.addressed
 {
     var seen: Array!{u32}
     addAddressed(body, before, last, ref seen)
@@ -798,7 +802,7 @@ private func addAddressed(body: *Body, before, last: NodeId, seen: *Array!{u32})
             next = nextMixin(body, i, next + 1)
         }
 
-        if node.kind == .ClosureArgument and node.flags & NodeFlag.CaptureAddress != 0
+        if node.kind == .ClosureArgument and node.flags & (NodeFlag.CaptureAddress | NodeFlag.CaptureConst) != 0
         {
             add(body, tree.child(i, Slot.ClosureArgument.Value))
         }

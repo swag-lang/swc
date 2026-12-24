@@ -100,6 +100,7 @@ impl Report
 {
     // Keeps a decoded mail attachment for extraction and returns whether it fit the bounds.
     mtd keepAttachment(name: string, data: [..] const u8)->bool
+        where ends .attachments
     {
         if .attachments.count >= MailAttachmentLimit or data.count > MailAttachmentBytes - .attachmentBytes
         {
@@ -116,6 +117,7 @@ impl Report
 
     // Opens a structure that every row added until the matching [[Report.endGroup]] sits under.
     mtd beginGroup(label: string, value: string = "", detail: string = "", offset = Swag.U64.Max, length = 0_u64, open = false)
+        where ends .rows
     {
         with var row: Row
         {
@@ -145,6 +147,7 @@ impl Report
     // The typed forms below format each value directly into its owning row, keeping numeric
     // formatting consistent across readers.
     mtd field(offset, length: u64, label, value: string, detail: string = "")
+        where ends .rows
     {
         with var row: Row
         {
@@ -162,6 +165,7 @@ impl Report
 
     // Adds a value read as a hexadecimal number as wide as the field that holds it.
     mtd hexField(offset, length: u64, label: string, value: u64, detail: string = "")
+        where ends .rows
     {
         with var row: Row
         {
@@ -179,6 +183,7 @@ impl Report
 
     // Adds a value read as a plain count.
     mtd numField(offset, length: u64, label: string, value: u64, detail: string = "")
+        where ends .rows
     {
         with var row: Row
         {
@@ -196,6 +201,7 @@ impl Report
 
     // Adds a size or an address, in the two readings either is always wanted in at once.
     mtd sizeField(offset, length: u64, label: string, value: u64, detail: string = "")
+        where ends .rows
     {
         with var row: Row
         {
@@ -213,6 +219,7 @@ impl Report
 
     // Adds one value that no single byte range produced, such as a total or a computed address.
     mtd derived(label, value: string, detail: string = "")
+        where ends .rows
     {
         with var row: Row
         {
@@ -228,6 +235,7 @@ impl Report
 
     // Records what the file did not let the reader see, where the reader would have looked.
     mtd note(text: string)
+        where ends .rows
     {
         with var row: Row
         {
@@ -241,6 +249,7 @@ impl Report
 
     // Records that a list was cut, so a short report is never mistaken for a short file.
     mtd listCut(shown, total: u64)
+        where ends .rows
     {
         if total <= shown
         {

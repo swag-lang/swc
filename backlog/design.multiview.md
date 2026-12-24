@@ -28,3 +28,11 @@ Related entries track the behavior behind the design.
   change navigation keep all three panes aligned, and inserts on either side leave a visible gap
   in the other panes. The two-file comparison keeps its existing behavior.
 - Related: app.scope.diff.001
+
+### design.multiview.009 — Check the pane drags on a real desktop
+
+- Evidence: folders drag from the listing, the tree, breadcrumb segments and tabs, and the hovered
+  pane names what releasing does. Starting those drags has only run headless.
+- Next: drag each source onto each zone on Windows and on Linux.
+- Done when: every drop in the table of the [pane design](../docs/design/multiview/panes.md)
+  shows its result under the pointer and produces it on a real desktop.

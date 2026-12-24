@@ -116,6 +116,7 @@ enum InstForm: u8
     Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
     MulAdd        // `a * c + b`, with `-a` for flag `Invert` and `-b` for flag `Swapped`, rounded once; with flag `MemB`, `c` is an address
     Mask          // `Eq` and `Ne`: compares `a & b` with zero
+    Bit           // `Eq` and `Ne`: compares with zero bit `b` of `a`
     Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
     SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
     Rotate        // `Shl` and `ShrU`: the bits that go out come back on the other side
@@ -253,6 +254,7 @@ struct Body
         packer:     Packer
         joiner:     StoreJoiner
         switcher:   Switcher
+        splitter:   TestSplitter
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
         order:      Array!{u32}     // IR block at each position of the layout
@@ -325,6 +327,7 @@ impl Body
         .joiner.run(me, ref .packer, 8, true)
         .unroller.run(me)
         .switcher.run(me)
+        .splitter.run(me)
         .combiner.run(me)
         .zeroJoiner.run(me)
         .findInnerLoops()
@@ -730,6 +733,7 @@ private impl Body
     }
 
     internal mtd addTemporary(type: IrType)->u32
+        where ends .values
     {
         .values.add(ValueInfo{type: type})
         return cast(u32, .values.count - 1)
@@ -1300,6 +1304,7 @@ private impl Body
     }
 
     internal mtd addAddress(address: Address)->u32
+        where ends .addresses
     {
         .addresses.add(address)
         return cast(u32, .addresses.count - 1)
@@ -2393,7 +2398,7 @@ private impl Body
     }
 
     // Returns whether `inst` changes what `compare` reads.
-    mtd const changesOperand(inst, compare: *const Inst)->bool
+    internal mtd const changesOperand(inst, compare: *const Inst)->bool
     {
         if (traits(inst.op) & .Writes) and (compare.flags & (.MemA | .MemB))
         {

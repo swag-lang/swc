@@ -50,6 +50,11 @@ impl Switcher
 {
     // Converts the tests of `body`, whose loops and packs are final.
     mtd run(body: *Body)
+        where .target keeps body
+        where ends .chain
+        where ends .chainOf
+        where ends .planned
+        where ends .predecessors
     {
         if not hasTests(body)
         {

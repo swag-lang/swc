@@ -198,6 +198,8 @@ impl Optimizer
     // Then the nearest dominator still open counts, here the one that holds `a`, and `c` is in the
     // frontier of `b`.
     mtd findDominators()
+        where ends .frontier
+        where ends .stack
     {
         .frontier.clear()
         .frontier.add({})

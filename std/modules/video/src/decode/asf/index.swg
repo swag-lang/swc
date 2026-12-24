@@ -273,6 +273,8 @@ impl SoundIndex
 
     // Opens the track, which borrows this index from then on.
     mtd open(source: *ByteSource, origin: f64)->SoundFile fail
+        where ends .sound.anchors
+        where ends .sound.packets
     {
         try .findPackets(source)
         if .sound.isEmpty()
@@ -297,6 +299,7 @@ impl Index
 
     // Reads the headers, and chooses the streams to open.
     mtd readHeader(source: *ByteSource) fail
+        where ends .sounds
     {
         try .header.read(source)
         if .header.isProtected

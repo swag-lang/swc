@@ -641,6 +641,7 @@ impl Container
 
     // Borrow one extent directly or assemble an optional prefix and the image item extents.
     mtd const itemBytes(item: *const Item, storage: *Array!{u8}, prefix: [..] const u8 = "")->[..] const u8 fail
+        where result from me or storage
     {
         if not item.extents.count
         {

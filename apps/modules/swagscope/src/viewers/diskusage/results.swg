@@ -291,6 +291,7 @@ impl Panel
     }
 
     mtd synchronizeFileSelection()
+        where ends any ListCtrl
     {
         if let index = .projected.rowIndex.tryFind(.query.selected)
         {
@@ -304,6 +305,7 @@ impl Panel
     }
 
     mtd synchronizeTypeSelection()
+        where ends any ListCtrl
     {
         .updating = true
         defer .updating = false
@@ -385,6 +387,7 @@ impl Panel
     }
 
     mtd registerUsageCommands(catalog: *Commands.Catalog, label: string) fail
+        where ends catalog
     {
         let summary = Commands.Binding{spec: {name: "scope.diskUsage.readDiskUsageSummary",
                                               title: texts().ui_Name,
@@ -452,6 +455,7 @@ func extensionColor(theme: *Theme, name: string)->Color
 }
 
 func fillFileRow(list: *ListCtrl, line: maybe *ListLine, index: u32)
+    where ends line.items
 {
     let panel = assume cast(*ListPane, list.parent).panel
     if not line or index >= panel.projected.rows.count
@@ -504,6 +508,7 @@ func fillFileRow(list: *ListCtrl, line: maybe *ListLine, index: u32)
 }
 
 func fillTypeRow(list: *ListCtrl, line: maybe *ListLine, index: u32)
+    where ends line.items
 {
     let panel = assume cast(*ListPane, list.parent).panel
     if not line or index >= panel.projected.types.count

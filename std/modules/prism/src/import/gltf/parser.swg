@@ -259,6 +259,7 @@ impl Parser
     // Checks the version, refuses a required extension that cannot be read, and lists the
     // optional ones that are not read.
     mtd checkExtensions(scene: *Scene) fail
+        where ends scene.ignoredExtensions
     {
         let asset = ref .document.asset
         if asset.version.isEmpty()
@@ -383,6 +384,7 @@ impl Parser
 
     // Keeps `bytes` alive as long as the parser, and returns them.
     mtd keep(bytes: #move Array!{u8})->[..] const u8
+        where ends .storage
     {
         .storage.add(#move bytes)
         return .storage.backPtr().toSlice()
@@ -390,6 +392,7 @@ impl Parser
 
     // Keeps `bytes` as the tightly packed elements of accessor `index`, and returns them.
     mtd keepAccessor(index: u32, bytes: #move Array!{u8})->[..] const u8
+        where ends .storage
     {
         .accessorStorage[index] = .storage.count + 1
         return .keep(#move bytes)
@@ -398,6 +401,8 @@ impl Parser
     // Loads every buffer, unless primitives may be left in their files: buffers are then loaded
     // when something the importer reads needs them.
     mtd loadBuffers() fail
+        where ends .bufferLoaded
+        where ends .buffers
     {
         for .document.buffers.count
         {
@@ -515,6 +520,8 @@ impl Parser
     // Validates every buffer view, and loads it unless primitives may be left in their files:
     // views are then loaded when something the importer reads needs them.
     mtd loadBufferViews() fail
+        where ends .viewLoaded
+        where ends .views
     {
         for view, index in .document.bufferViews
         {
@@ -1094,6 +1101,7 @@ impl Parser
     }
 
     mtd importMaterials()->Array!{Material} fail
+        where ends .materialTexCoords
     {
         var result: #returntype
         for material, index in .document.materials

@@ -271,6 +271,7 @@ impl OptionsPage
     }
 
     mtd refreshDriverAction()
+        where ends any Label.name
     {
         let action = .driverAction
         if not action
@@ -302,6 +303,7 @@ impl OptionsPage
 
     // Says the delay of entry `index` of `MainWindow.IdleChoices` in its sentence.
     mtd setTimeout(index: u32)
+        where ends any Label.name
     {
         .timeoutIndex = index
         var words = Format.toString(appStrings().ui_Minutes, MainWindow.IdleChoices[index])

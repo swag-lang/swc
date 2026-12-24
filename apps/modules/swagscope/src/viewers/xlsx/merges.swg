@@ -38,6 +38,7 @@ private func intersectsMerge(range, query: *const MergedCells)->bool
 impl Sheet
 {
     mtd indexMerges() fail
+        where ends .mergeLastRows
     {
         if .merges.isEmpty()
         {

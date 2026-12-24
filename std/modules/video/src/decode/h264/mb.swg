@@ -253,6 +253,7 @@ impl Slice
     // its top-left chroma block.
     #[Swag.Inline]
     func fillNeighbor(result: *MbNeighbor, inPicture: bool, mbInfo: [*] MbInfo, sliceId: u16, index, block, chroma: u64)
+        where result.info keeps mbInfo
     {
         result.available  = false
         result.info       = null
@@ -652,6 +653,8 @@ impl Slice
 
     // Adds one motion-compensation job.
     mtd addJob(mb: *Mb, x4, y4, w4, h4: s32, refIdx: [2] s8, mv0, mv1: [2] s16)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let job = .jobAt(mb, mb.jobCount)
         job.x        = x4 * 4
@@ -668,6 +671,9 @@ impl Slice
 
     // Returns one motion region, keeping the common first region in the hot macroblock record.
     mtd jobAt(mb: *Mb, index: u32)->*McJob
+        where result from me or mb
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         if index == 0
         {
@@ -694,6 +700,8 @@ impl Slice
 
     // Derives the motion of a P-skip macroblock, section 8.4.1.1.
     mtd deriveSkipP(mb: *Mb)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let a     = .motionAt(mb, 0, -1, 0)
         let b     = .motionAt(mb, 0, 0, -1)
@@ -721,6 +729,8 @@ impl Slice
     //
     // `quad` selects one 8x8 quadrant, or -1 for the whole macroblock.
     mtd deriveDirect(mb: *Mb, quad: s32)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         if .dec!.interlaced
         {
@@ -817,6 +827,8 @@ impl Slice
 
     // Spatial direct prediction, section 8.4.1.2.2.
     mtd deriveDirectSpatial(mb: *Mb, quad: s32)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let dec = unwrap .dec
         let col = unwrap .refs[1, 0].frame
@@ -970,6 +982,8 @@ impl Slice
 
     // Temporal direct prediction, section 8.4.1.2.3.
     mtd deriveDirectTemporal(mb: *Mb, quad: s32)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let dec        = unwrap .dec
         let col        = unwrap .refs[1, 0].frame
@@ -1447,6 +1461,8 @@ impl Slice
 
     // Decodes one skipped macroblock.
     mtd decodeSkipMb(mb: *Mb) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let dec = unwrap .dec
         if .header.type == SliceTypeP and not dec.interlaced
@@ -1553,6 +1569,8 @@ impl Slice
 
     // Parses one full macroblock with CAVLC entropy coding.
     mtd parseMbCavlc(mb: *Mb) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let dec    = unwrap .dec
         let pps    = unwrap dec.pps
@@ -2030,6 +2048,8 @@ impl Slice
 
     // Parses the prediction of one P macroblock; `mbType` is the inter code 0..4.
     mtd parseInterMbP(mb: *Mb, mbType: u32) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         if mbType > 4
         {
@@ -2072,6 +2092,8 @@ impl Slice
 
     // Parses the prediction of one B macroblock; `mbType` is the inter code 0..22.
     mtd parseInterMbB(mb: *Mb, mbType: u32) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         if mbType > 22
         {
@@ -2121,6 +2143,8 @@ impl Slice
 
     // Parses references and vectors for P partitions; `count` is 1 or 2.
     mtd parsePartitions(mb: *Mb, count: u32) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         var refs: [2] s32
         for part in cast(u64, count)
@@ -2184,6 +2208,8 @@ impl Slice
 
     // Applies one parsed partition motion: prediction plus difference, then the job.
     mtd applyMotion(mb: *Mb, list: u32, part: u32, refIdx: s32, mvd: [2] s16)
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let geometry    = .partGeometry(mb.shape, part)
         let predicted   = .predictMv(mb, list, geometry.x4, geometry.y4, geometry.w4, refIdx, geometry.hint)
@@ -2270,6 +2296,8 @@ impl Slice
 
     // Parses P_8x8 references and sub-partition vectors.
     mtd parseSubPartitions(mb: *Mb, refZero: bool) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         var refs: [4] s32
         for quad in 4_u64
@@ -2324,6 +2352,8 @@ impl Slice
 
     // Parses the vectors of one 8x8 quadrant, sub-block by sub-block.
     mtd parseSubMvs(mb: *Mb, list: u32, quad: s32, refIdx: s32) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         let qx        = (quad & 1) * 2
         let qy        = (quad >> 1) * 2
@@ -2402,6 +2432,8 @@ impl Slice
 
     // Parses the two-partition and one-partition B macroblocks, Table 7-14.
     mtd parsePartitionsB(mb: *Mb, mbType: u32) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         // Which lists each partition uses: bit 0 list 0, bit 1 list 1.
         let usage     = BListUsage[mbType]
@@ -2449,6 +2481,8 @@ impl Slice
 
     // Parses B_8x8 references and sub-partition vectors.
     mtd parseSubPartitionsB(mb: *Mb) fail
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         var refs: [2, 4] s32
         for list in 2_u32
@@ -2527,6 +2561,8 @@ impl Slice
     // The regions tile the macroblock, so none narrower or shorter than eight samples means
     // every quadrant lies inside one of them.
     mtd innerMotionOf(mb: *Mb)->u8
+        where mb.extraJobs keeps me
+        where ends any Decoder.parsedExtraJobs
     {
         if mb.class != MbClassInter
         {
@@ -2974,6 +3010,7 @@ impl Slice
 
     // Returns where one colour plane of `mb` keeps its coefficients and nonzero counts.
     mtd const planeResidual!{C}(mb: *Mb, plane: u32)->PlaneResidual!{C}
+        where result from mb
     {
         if plane == 0
         {

@@ -243,6 +243,7 @@ internal impl Properties
 
     // Shows the state of the hoisted flag in the header box.
     mtd syncGroupSwitch(group: *PropertiesItem)
+        where ends any Application
     {
         let sw = group.groupSwitch
         if not sw or group.switchCheck == null
@@ -495,6 +496,7 @@ internal impl Properties
     // chevron. A guide runs through the row and its margins, and stops at the bottom of the last
     // visible row of its group.
     mtd paintGroupGuides(painter: *Painter, item: *PropertiesItem, wndItem: *Wnd, r: Math.Rectangle)
+        where ends painter
     {
         let colors  = .themeColors()
         let metrics = .themeMetrics()
@@ -529,6 +531,7 @@ internal impl Properties
 
     // Draws the summary of a group header, and in a panel the hairline that follows its name.
     mtd paintGroupHeader(painter: *Painter, item: *PropertiesItem, wndItem: *Wnd)
+        where ends painter
     {
         if item.label == null
         {

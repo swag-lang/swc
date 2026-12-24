@@ -48,6 +48,9 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         {
             let list = tree.child(child, Slot.CompilerGlobal.What)
             traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
+            program.units[unit].isStrict = cast(bool, traits.attributes.flags & .StrictSafety)
+            program.units[unit].isCalm   = program.units[unit].isStrict and deniesPanics(program, unit)
+            program.isStrict  = program.isStrict or program.units[unit].isStrict
         }
         else if mode == cast(u32, cast(u8, GlobalMode.If))
         {
@@ -654,6 +657,8 @@ private func readAccess(program: *Program, unit: u32, node: NodeId, traits: *Tra
 
 // Adds the type of the struct or of the union that a symbol declares.
 func addStructType(program: *Program, name: NameId, id: SymbolId)->TypeId
+    where ends program.types.records
+    where ends program.types.structs
 {
     let type   = program.types.addStruct(name, id)
     let symbol = ref program.symbols[id]
@@ -888,7 +893,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
-        hasConstraints: tree.child(item.node, Slot.FunctionDecl.Constraints) != 0,
+        hasConstraints: hasConditions(tree, item.node, cast(u32, Slot.FunctionDecl.Constraints)),
         container: item.parent,
         unit: item.unit,
         node: item.node,
@@ -993,6 +998,9 @@ private func receiverAround(program: *Program, parent: SymbolId)->TypeId
 
 // Returns the place of a function in the module, which it now needs.
 func targetOf(program: *Program, index: u32)->u32
+    where ends program.module.functions
+    where ends program.needed
+    where ends program.owners
 {
     let info = program.function(index)
     if info.shared != 0
@@ -2493,6 +2501,11 @@ func resolveSignature(program: *Program, index: u32)
     resolved.returnType     = isInferred ? Native.Invalid : result
     resolved.isInferred     = isInferred
     resolved.signatureState = info.bindings != 0 and program.errors != hadErrors ? .Failed : .Done
+
+    if isPlain and tree.child(info.node, Slot.FunctionDecl.Constraints) != 0 and not body.isPattern
+    {
+        readClauses(ref body, index)
+    }
 
     if info.kind == .Host
     {

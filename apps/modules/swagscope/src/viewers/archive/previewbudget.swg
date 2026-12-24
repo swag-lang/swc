@@ -90,6 +90,7 @@ impl PreviewBudget
                            sourceRange: maybe *MemberRange = null,
                            pool: maybe *PreviewPool = null,
                            expectedVersion: File.Version = {})->PreviewBudget fail
+        where ends pool
     {
         let next = try .child(entry)
         try Zip.extractEntry(archiveFileName, entry, destination, sourceRange, pool, expectedVersion)

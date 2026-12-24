@@ -82,7 +82,8 @@ impl FragmentedPacketReader
     }
 
     // Releases the source file; repeated calls do nothing.
-    mtd close() => .source.close()
+    mtd close()
+        where ends .source => .source.close()
 
     // Returns the video width in pixels.
     mtd const width()->s32 => .layout.track.width
@@ -116,6 +117,7 @@ impl FragmentedPacketReader
     // to [[Video.Mp4.FragmentedWriter.addPacket]]. A negative composition time cannot be
     // represented by [[Video.EncodedPacket]] and produces an unsupported-format error.
     mtd readPacket(index: u64, bytes: *Array!{u8})->EncodedPacket fail
+        where result from bytes
     {
         if index >= .layout.track.fragments.count
         {
@@ -168,6 +170,7 @@ impl FragmentedPacketReader
     // The returned payload borrows `bytes` until it is changed. It contains no ADTS header and
     // can be passed to [[Video.Mp4.FragmentedWriter.addAudioPacket]].
     mtd readAudioPacket(trackIndex, packetIndex: u64, bytes: *Array!{u8})->EncodedPacket fail
+        where result from bytes
     {
         if trackIndex >= .layout.audioTracks.count or
            packetIndex >= .layout.audioTracks[trackIndex].fragments.count

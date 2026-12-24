@@ -604,6 +604,7 @@ private func settleLifetime(program: *Program, key: u64)
 // Completes the descriptions that waited for the fields of their type, once every type is known. Returns
 // whether this gives the program functions to write.
 func completeWaiting(program: *Program)->bool
+    where ends program.infos.order
 {
     let table = ref program.infos
     let count = program.functions.count + program.needed.count
@@ -1252,6 +1253,7 @@ func valueOfType(body: *Body, value: Operand)->Operand
 //
 // The function is written again with this name in memory.
 func boxLocal(body: *Body, value: Operand)
+    where ends body.boxed
 {
     let isVariable = value.local != 0 and value.flags & (OperandFlags.Mutable | .Parameter) != .Zero
     let name       = isVariable ? body.locals[value.local - 1].name : 0_u32
@@ -1263,6 +1265,7 @@ func boxLocal(body: *Body, value: Operand)
 
 // Returns the type that a generic struct named without arguments stands for where only a description is needed.
 func genericType(body: *Body, value: Operand)->Operand
+    where ends any Program.types
 {
     let isGeneric = value.kind == .Generic and body.program.symbols[value.first].kind == .Generic
     return isGeneric ? Operand.typeName(rootOf(body.program, body.program.symbols[value.first].index)) : value

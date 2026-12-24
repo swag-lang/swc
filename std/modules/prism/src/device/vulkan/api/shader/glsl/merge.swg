@@ -19,6 +19,11 @@ struct OverlayMerge
 impl OverlayMerge
 {
     mtd bind(module: *ShaderModule, types: *TypeTable, constants: *ConstantTable)
+        where .constants keeps constants
+        where .module keeps module
+        where .types keeps types
+        where ends .constantIds
+        where ends .typeIds
     {
         .module    = module
         .types     = types
@@ -31,6 +36,8 @@ impl OverlayMerge
 
     // Renames what the instructions of `function` name in the overlay.
     mtd merge(function: *FunctionIr)
+        where ends any ShaderModule.constants.constants
+        where ends any ShaderModule.constants.parts
     {
         .rename(function.variables.words.toSlice())
         .rename(function.code.words.toSlice())
@@ -181,6 +188,7 @@ impl ConstantTable
     // Constants that become equal are one from then on: `renamed` gets the [[Ref]] of each constant,
     // and the result tells whether one changed.
     mtd roundFloats(renamed: *Array!{Ref})->bool
+        where ends renamed
     {
         const Float16Type = TypeTable.scalarType(.Float16)
         var changed = false
@@ -241,6 +249,7 @@ impl ShaderModule
 {
     // Rounds the float constants once the front end no longer computes with them.
     mtd roundConstants(renamed: *Array!{Ref})
+        where ends renamed
     {
         if not .constants.roundFloats(renamed)
         {

@@ -20,6 +20,8 @@ struct Stream
 impl Stream
 {
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, width, height: s32, undisplayed: [..] const SampleEntry) fail
+        where ends .packets.displayed
+        where ends .packets.samples
     {
         .width       = width
         .height      = height

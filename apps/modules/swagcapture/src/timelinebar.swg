@@ -621,6 +621,7 @@ impl TimelineBar
 
     // Opens the timeline commands at the pointer that requested its context menu.
     mtd showActions(surfacePos: Math.Point, cutOnly = false)
+        where ends any SurfaceWnd
     {
         let main      = .main
         with let menu = MenuCtrl.createPopup(main, owner: main)
@@ -651,6 +652,7 @@ impl TimelineBar
 
     // Returns the capture the bar shows the time of.
     mtd capture()->maybe *Capture
+        where ends any TimedReader
     {
         let current = .main.getCapture()
         if current != .viewCapture
@@ -679,6 +681,7 @@ impl TimelineBar
 
     // Closes every reader of a capture before the library moves its media to the trash.
     mtd releaseCaptureMedia(file: string)
+        where ends any TimedReader
     {
         let media     = Capture.mediaPathOf(file, .Video)
         let displayed = .viewCapture and .viewCapture.isStoredIn(file)
@@ -698,6 +701,7 @@ impl TimelineBar
     }
 
     mtd forgetPrivateCapture()
+        where ends any TimedReader
     {
         .stop(materialize: false)
         .disposeAudio()
@@ -948,6 +952,7 @@ impl TimelineBar
 
     // Returns the duration visible on the track, in microseconds.
     mtd visibleDuration()->u64
+        where ends any TimedReader
     {
         let capture = unwrap .capture()
         return Math.max(cast(u64, cast(f64, capture.timeline.duration) / .zoom), 1_u64)
@@ -955,6 +960,7 @@ impl TimelineBar
 
     // Returns where `time`, in microseconds, lies on the track, in local coordinates.
     mtd trackX(time: u64)->f32
+        where ends any TimedReader
     {
         let track  = .trackRect()
         let offset = cast(f64, time) - cast(f64, .viewStart)
@@ -963,6 +969,7 @@ impl TimelineBar
 
     // Returns the time at `x`, in local coordinates on the track, in microseconds.
     mtd timeAt(x: f32)->u64
+        where ends any TimedReader
     {
         let track = .trackRect()
         let ratio = Math.clamp((x - track.x) / Math.max(track.width, 1), 0, 1)
@@ -971,6 +978,7 @@ impl TimelineBar
 
     // Zooms around the time under `x`, keeping that time under the pointer.
     mtd zoomAt(x, factor: f32)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or not capture.frames
@@ -991,6 +999,7 @@ impl TimelineBar
 
     // Moves the visible range by a fraction of its duration.
     mtd pan(fraction: f32)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or not capture.frames
@@ -1009,6 +1018,7 @@ impl TimelineBar
 
     // Follows playback only after the playhead leaves the visible range.
     mtd revealTime(time: u64)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or .zoom <= 1
@@ -1026,6 +1036,7 @@ impl TimelineBar
 
     // Returns a selected form edge a press takes, or none for the playhead.
     mtd edgeAt(x, y: f32)->TimelineEdge
+        where ends any TimedReader
     {
         let capture = unwrap .capture()
         let track   = .trackRect()
@@ -1063,6 +1074,7 @@ impl TimelineBar
 
     // Follows a drag on the track at `x`: an end of the kept part, or the playhead.
     mtd drag(x: f32)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or not capture.frames
@@ -1123,6 +1135,7 @@ impl TimelineBar
 
     // Ends the drag of a selected form edge as one undoable edit.
     mtd endEdgeDrag()
+        where ends any TimedReader
     {
         let edge = .dragEdge
         .dragEdge = .None
@@ -1163,6 +1176,7 @@ impl TimelineBar
 
     // Moves the playhead to the frame shown at `x`, in local coordinates on the track.
     mtd seek(x: f32)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or not capture.frames
@@ -1178,6 +1192,7 @@ impl TimelineBar
         capture == .viewCapture and (.seekTimer or (.playTimer and not .playStart)) ? .decoder.firstFrame : capture.playhead
 
     mtd seekVideoBy(offset: s64)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or capture.media != .Video or not capture.frames
@@ -1192,6 +1207,7 @@ impl TimelineBar
     }
 
     mtd stepVideoFrame(step: s64)
+        where ends any TimedReader
     {
         let capture = .capture()
         if not capture or capture.media != .Video or not capture.frames

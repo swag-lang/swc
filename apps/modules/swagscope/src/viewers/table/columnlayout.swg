@@ -17,6 +17,9 @@ impl ColumnLayout
 {
     // Follows the number of columns of the file, a new column coming last.
     mtd resize(count: u64)
+        where ends .hidden
+        where ends .order
+        where ends .widths
     {
         if count < .order.count
         {
@@ -115,6 +118,7 @@ impl ColumnLayout
 
     // Moves a presented column to `place` among the presented ones; past the last one is the end.
     mtd move(column, place: u32)->bool
+        where ends .order
     {
         let shown = .shown()
         let from  = .placeOf(column)

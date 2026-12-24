@@ -259,6 +259,7 @@ impl Parser
     // not a file, positions without their box, or a compressed strip. Anything malformed is also
     // left to the reading path, which reports it.
     mtd deferPrimitive(primitive: PrimitiveEntry, user: string, texCoordSets: u32, result: *Primitive)->bool fail
+        where ends result.deferred.ranges
     {
         // Skinning and morphing take their data at upload.
         if primitive.targets.count
@@ -365,6 +366,7 @@ impl Parser
     // Records accessor `index` in the recipe and returns its index there: `Missing` for none,
     // `Rejected` when it cannot be deferred. `fromDraco` says the Draco decoder fills it.
     mtd deferAccessor(index: u32, fromDraco: bool, deferral: *Deferral)->u32
+        where ends deferral.recipe.accessors
     {
         if index == Missing
         {

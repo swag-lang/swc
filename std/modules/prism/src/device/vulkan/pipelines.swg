@@ -135,6 +135,7 @@ func vulkanSource(text: string, prelude: string)->String
 
 // Identifies a failed stage without using the pipeline's name as a shader cache key.
 func shaderStageError(name: string, stage: Vulkan.Shader.Stage, diagnostics: string)->Vulkan.Shader.CompileError
+    where result from nothing
 {
     let message = Format.toString("shader '%' (%): %", name, stage.name(), diagnostics)
     return {Errors.mkString(message)}
@@ -203,6 +204,7 @@ impl VulkanDevice
 
     // Returns the cook source of a stage whose text [[VulkanDevice.stageText]] returned.
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
+        where result from me or glsl or fileName
     {
         // The driver has less to read. The optimizer shares the large functions, since a driver that
         // gets a copy for each call takes much longer to compile a traced shader.

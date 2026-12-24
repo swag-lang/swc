@@ -32,6 +32,7 @@ func quadraticFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y: f64, tolerance: f64)->boo
 func isDegenerateSegment(x0, y0, x1, y1: f64)->bool => Math.isEqualEpsilon(x0, x1, 0.000001) and Math.isEqualEpsilon(y0, y1, 0.000001)
 
 func addEdge(edges: *Array!{Edge}, x0, y0, x1, y1: f64)
+    where ends edges
 {
     if isDegenerateSegment(x0, y0, x1, y1)
     {
@@ -51,6 +52,7 @@ func addEdge(edges: *Array!{Edge}, x0, y0, x1, y1: f64)
 // The grayscale and distance rasterizers keep different facts about a segment, so each one
 // supplies the `addEdge` that appends to its own list.
 func flattenQuadratic!{T}(edges: *Array!{T}, x0, y0, x1, y1, x2, y2, tolerance: f64, depth: u32 = 0)
+    where ends edges
 {
     if depth >= 12 or quadraticFlatEnough(x0, y0, x1, y1, x2, y2, tolerance)
     {
@@ -84,6 +86,7 @@ func cubicFlatEnough(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y: f64, tolerance: f64
 }
 
 func flattenCubic!{T}(edges: *Array!{T}, x0, y0, x1, y1, x2, y2, x3, y3, tolerance: f64, depth: u32 = 0)
+    where ends edges
 {
     if depth >= 16 or cubicFlatEnough(x0, y0, x1, y1, x2, y2, x3, y3, tolerance)
     {
@@ -109,6 +112,8 @@ func flattenCubic!{T}(edges: *Array!{T}, x0, y0, x1, y1, x2, y2, x3, y3, toleran
 }
 
 func buildEdgesInto(outline: *const Outline, commands: *Array!{OutlineCommand}, edges: *Array!{Edge})
+    where ends commands
+    where ends edges
 {
     edges.clear()
     buildOutlineCommandsInto(outline, commands)

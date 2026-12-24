@@ -283,6 +283,8 @@ impl BorrowTable
     //
     // The roots keep their level when the table is for the same function, and it is never below `lowest`.
     mtd clear(isSame: bool, lowest: MergeLevel)
+        where ends .regions
+        where ends .sets
     {
         .hasMerged = false
         if not isSame
@@ -320,6 +322,7 @@ impl BorrowTable
 
     // Adds a region that no other one leads to.
     mtd addRoot(kind: RegionKind, index: u32)->u32
+        where ends .regions
     {
         let result = cast(u32, .regions.count)
         .regions.add(BorrowRegion{kind: kind, index: index, root: result})
@@ -336,6 +339,9 @@ impl BorrowTable
 
     // Returns the set of one address.
     mtd only(place: BorrowPlace)->PlaceSet
+        where ends .items
+        where ends .sets
+        where ends .work
     {
         .work.clear()
         .work.add(place)
@@ -344,6 +350,11 @@ impl BorrowTable
 
     // Returns the set of the addresses of two others.
     mtd join(a, b: PlaceSet)->PlaceSet
+        where ends .chosen
+        where ends .isCovered
+        where ends .items
+        where ends .sets
+        where ends .work
     {
         if a == b or b <= NullPlace
         {
@@ -401,10 +412,20 @@ impl BorrowTable
 
     // Returns the addresses `offset` bytes after others, plus any number of times `stride`.
     #[Swag.Inline]
-    mtd moved(set: PlaceSet, offset: u64, stride: u32 = 0)->PlaceSet => .movedBy(set, {0, stride, offset, 0, 0})
+    mtd moved(set: PlaceSet, offset: u64, stride: u32 = 0)->PlaceSet
+        where ends .chosen
+        where ends .isCovered
+        where ends .items
+        where ends .sets
+        where ends .work => .movedBy(set, {0, stride, offset, 0, 0})
 
     // Returns the addresses as far from others as `by` is from the start of its region.
     mtd movedBy(set: PlaceSet, by: BorrowPlace)->PlaceSet
+        where ends .chosen
+        where ends .isCovered
+        where ends .items
+        where ends .sets
+        where ends .work
     {
         if set <= NullPlace or by.offset == 0 and by.stride == 0
         {
@@ -422,6 +443,11 @@ impl BorrowTable
 
     // Returns a set without its addresses in `size` bytes after those of another one.
     mtd without(set, places: PlaceSet, size: u64)->PlaceSet
+        where ends .chosen
+        where ends .isCovered
+        where ends .items
+        where ends .sets
+        where ends .work
     {
         var isMet = false
         .work.clear()
@@ -448,6 +474,7 @@ impl BorrowTable
 
     // Returns the region of the code of a function.
     mtd codeOf(function: u32)->u32
+        where ends .regions
     {
         for i in .regions.count
         {
@@ -464,6 +491,11 @@ impl BorrowTable
     //
     // What a constant holds is known.
     mtd found(place: BorrowPlace, isOwned: bool)->PlaceSet
+        where ends .items
+        where ends .merged
+        where ends .regions
+        where ends .sets
+        where ends .work
     {
         let known = unwrap .constants
         if place.region != GlobalRegion or place.stride != 0 or known.isVariable(place.offset)
@@ -492,6 +524,8 @@ impl BorrowTable
 
     // Returns the address that the function finds at `place`, when it starts.
     mtd content(place: BorrowPlace, isOwned: bool)->BorrowPlace
+        where ends .merged
+        where ends .regions
     {
         let parent  = .regions[place.region]
         let root    = .regions[parent.root]

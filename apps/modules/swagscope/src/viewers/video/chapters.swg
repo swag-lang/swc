@@ -216,6 +216,7 @@ impl Panel
 {
     // Shows the chapters of the chosen edition on the timeline.
     mtd refreshChapterMarks()
+        where ends any VideoTimeline.chapters
     {
         .timeline.chapters.clear()
         for chapter in .chapters.list() where chapter.startSeconds > 0
@@ -244,6 +245,7 @@ impl Panel
 
     // Shows the first picture of a chapter: a picture that starts before it belongs to the previous one.
     mtd goToChapter(index: u64)
+        where ends .seekHistory.backVisits
     {
         if not .hasFrame or index >= .chapters.list().count
         {
@@ -263,6 +265,7 @@ impl Panel
     }
 
     mtd stepChapter(forward: bool)
+        where ends .seekHistory.backVisits
     {
         let seconds = .currentSeconds()
         .goToChapter(forward ? .chapters.next(seconds) : .chapters.previous(seconds))
@@ -280,6 +283,7 @@ impl Panel
     }
 
     mtd selectEdition(index: u64)
+        where ends any VideoTimeline.chapters
     {
         if index < .chapters.editions.count
         {
@@ -289,6 +293,7 @@ impl Panel
     }
 
     mtd goToNamedChapter(arguments: [..] const string)
+        where ends .seekHistory.backVisits
     {
         var options: ChapterOptions
         discard catch Commands.parse(ref options, arguments) { return; }
@@ -299,6 +304,7 @@ impl Panel
     }
 
     mtd selectNamedEdition(arguments: [..] const string)
+        where ends any VideoTimeline.chapters
     {
         var options: EditionOptions
         discard catch Commands.parse(ref options, arguments) { return; }
@@ -310,6 +316,7 @@ impl Panel
 
     // Offers the chapters to the lens and to tools: the steps, the list, and each chapter by name.
     mtd describeChapterCommands(entries: *Viewer.LensEntries)
+        where entries.invoke keeps me
     {
         let local    = texts()
         let chapters = .chapters.list()
@@ -424,6 +431,7 @@ impl Panel
 
     // Counts the chapters on the technical sheet, with what the film declares wrong about them.
     mtd describeChapterInformation(sheet: *InfoSheet)
+        where ends sheet
     {
         let warning = .chapters.warning()
         if .chapters.editions.isEmpty() and .chapters.elsewhere.isEmpty() and not warning.count

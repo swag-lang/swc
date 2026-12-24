@@ -30,6 +30,10 @@ impl SegmentSorter
 
     // Sorts the ranges by key. Equal keys keep their order.
     mtd sort(model: *Model, ignoreCase: bool)
+        where ends .gaps
+        where ends .order
+        where ends .pieces
+        where ends model
     {
         .order.clear()
         var isSorted = true

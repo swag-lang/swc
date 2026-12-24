@@ -32,21 +32,25 @@ struct DetailPage
 impl DetailPage
 {
     mtd addHeading(label: string)
+        where ends .rows
     {
         .rows.add({label: label, kind: DetailKind.Heading})
     }
 
     mtd addNote(label: string)
+        where ends .rows
     {
         .rows.add({label: label, kind: DetailKind.Note})
     }
 
     mtd addReading(label, value: string)
+        where ends .rows
     {
         .rows.add({label: label, value: value})
     }
 
     mtd addLink(label, value: string, command: string, argument: string)
+        where ends .rows
     {
         .rows.add({label: label, value: value, command: command, argument: argument})
     }
@@ -112,6 +116,7 @@ private const DetailPitch = 26.0
 impl DetailsView
 {
     func create(parent: *Wnd)->*DetailsView
+        where ends parent.children
     {
         with let result = Wnd.create!{DetailsView}(parent, "scope.font.details", {})
         {

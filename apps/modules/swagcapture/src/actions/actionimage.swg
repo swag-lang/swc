@@ -249,6 +249,7 @@ impl MainWnd
     // Returns the 3 × 3 grid of anchor buttons of an expand dialog; exactly one is checked, the
     // anchor in `g_ResizeMode`.
     func createBtnGrid(parent: *Wnd)->*Wnd
+        where ends parent
     {
         const S = 20
         const O = 4
@@ -418,6 +419,8 @@ impl MainWnd
     // Shrinks the canvas to what it shows, the opaque pixels of the image and the forms, drops the
     // forms left outside, and crops the image to the canvas, as one undo step.
     mtd trimCapture()
+        where ends any EditView.capture
+        where ends any LibraryView.items
     {
         let capture = unwrap .getCapture()
         capture.selection.clear()

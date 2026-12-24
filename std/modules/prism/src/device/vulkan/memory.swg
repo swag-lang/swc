@@ -69,6 +69,7 @@ impl VulkanMemory
 {
     // Releases every block; resources must be destroyed first.
     mtd release()
+        where ends .blocks
     {
         for ref block in .blocks where block.memory != cast(VkDeviceMemory, 0)
         {

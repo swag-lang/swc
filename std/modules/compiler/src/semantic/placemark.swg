@@ -40,6 +40,7 @@ private func isCaughtError(program: *Program, type: TypeId)->bool
 
 // Tells the same for a parameter. The value of the caller serves when it is in memory.
 func nameParam(body: *Body, local: *const Local, isCopied: bool)
+    where ends body.builder.marks.places
 {
     if local.value.kind != .Place or local.token == NoToken
     {
@@ -56,6 +57,7 @@ func nameParam(body: *Body, local: *const Local, isCopied: bool)
 
 // Tells that the error at `state` lives as long as the handler that names it.
 func nameState(body: *Body, state: IrValue, token: TokenId)
+    where ends body.builder.marks.places
 {
     let source   = ref body.program.units[body.unit]
     let position = source.base + source.syntax.tokens.items[token].start
@@ -80,6 +82,7 @@ func isNumber(program: *const Program, type: TypeId)->bool
 // Tells that a call wrote its result in `place`: a structure ends with the statement that built it, and an
 // array stays as long as the variables of the block.
 func nameResult(body: *Body, place: Operand)
+    where ends body.builder.marks.places
 {
     if place.kind != .Place or place.first == body.resultAddress or not body.isAggregate(place.type)
     {
@@ -101,10 +104,26 @@ func keepInFrame(body: *Body, place: Operand)
     }
 }
 
-// Tells whether what a field points to ends with the value around it: such is the buffer of a type that
-// releases it, and what the program says with `Swag.Owns`.
+// Tells the analyses which field of a value the code names.
+//
+// What the field points to ends with the value around it when it is the buffer of a type that releases it, or when the program
+// says so with `Swag.Owns`.
 func nameField(body: *Body, subject: Operand, field: *const Field)
 {
+    if body.builder.isStrict and subject.kind == .Place
+    {
+        body.builder.markField({
+            at: cast(u32, body.builder.target.code.count),
+            address: subject.first,
+            offset: subject.bits + field.offset,
+            place: field.offset,
+            owner: subject.type,
+            type: field.type,
+            name: field.name,
+            uses: field.uses,
+            position: body.builder.position})
+    }
+
     let program = body.program
     let kind    = program.types.kindOf(field.type)
     let owner   = program.types.kindOf(subject.type)
@@ -113,12 +132,20 @@ func nameField(body: *Body, subject: Operand, field: *const Field)
         return
     }
 
-    let isOwned = kind == .BlockPointer
-                  ? lifetimeOf(program, subject.type) & .Drop != .Zero
-                  : hasOwner(program, field)
-    if isOwned
+    if isOwnedTarget(program, subject.type, field)
     {
         body.builder.markOwned(subject.first, subject.bits + field.offset)
+    }
+}
+
+// Returns whether what a pointer field shows ends with the value of the type around it.
+func isOwnedTarget(program: *Program, owner: TypeId, field: *const Field)->bool
+{
+    switch program.types.kindOf(field.type)
+    {
+    case .BlockPointer: return lifetimeOf(program, owner) & .Drop != .Zero
+    case .Pointer:      return hasOwner(program, field)
+    default:            return false
     }
 }
 

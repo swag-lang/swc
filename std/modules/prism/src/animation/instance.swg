@@ -114,6 +114,8 @@ impl AnimationInstance
     // per light its shown nodes place, posed by the players and `root`. `world` must draw the scene
     // the rig was built from.
     mtd attach(world: *RenderWorld)
+        where ends world.lights.generations
+        where ends world.lights.records
     {
         .pose()
         .bound        = false
@@ -145,6 +147,8 @@ impl AnimationInstance
 
     // Removes the instances and lights the instance moves from `world`.
     mtd detach(world: *RenderWorld)
+        where ends world.freeSlots
+        where ends world.lights.freeSlots
     {
         for ref item in .items
         {

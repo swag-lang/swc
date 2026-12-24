@@ -51,6 +51,8 @@ impl Decoder
 {
     // Emits where the paths that leave the block being decoded meet again.
     mtd emitMerge()
+        where ends .patches
+        where ends any Module.code
     {
         if .mergeStack.isEmpty()
         {

@@ -40,6 +40,7 @@ impl TimelineVideoDecoder
 {
     // Starts the worker. `notifier` runs on the worker's thread once it has ended.
     mtd start(notifier: func||())
+        where .task keeps notifier
     {
         .wake.init()
         .released.init()
@@ -155,6 +156,8 @@ impl TimelineVideoDecoder
     // Shows on `capture` the newest decoded picture the clock has reached at frame `target`, and
     // hands its old plane storage back to the worker. Returns whether a picture was shown.
     mtd present(capture: *Capture, target: u64)->bool
+        where .slots keeps capture
+        where capture keeps me
     {
         var shown: bool
         scope

@@ -32,6 +32,7 @@ impl CodeTable
     // Builds the table of the codes `codes`, where a size of zero stands for no code. The value of a
     // code is its index, or the value in `values`.
     mtd build(sizes: [..] const u8, codes: [..] const u32, values: [..] const u32 = [])
+        where ends .nodes
     {
         .nodes.clear()
         discard .addNode(sizes, codes, values, 0, 0, ref .width)
@@ -121,6 +122,7 @@ struct CoefficientTable
 impl CoefficientTable
 {
     mtd build(sizes: [..] const u8, codes: [..] const u32, runs, levels: [..] const u8, firstLast: u32)
+        where ends .codes.nodes
     {
         var values: Array!{u32}
         for level, index in levels

@@ -140,6 +140,8 @@ impl Body
     // Compiles a constant that GLSL predefines.
     #[Swag.Propagate]
     mtd builtinConstant(name: NameId, line: u32)->Operand fail
+        where ends any ConstantTable.constants
+        where ends any ConstantTable.parts
     {
         let word = cast(Word, name)
         switch word

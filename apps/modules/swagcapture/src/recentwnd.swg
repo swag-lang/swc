@@ -61,6 +61,8 @@ struct RecentView
 impl RecentView
 {
     mtd showContextMenu(pos: Math.Point)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         with let menu = MenuCtrl.createPopup(me)
         {
@@ -149,6 +151,7 @@ impl RecentView
     // written. Caution is a state, not the accent: the yellow of the window stays the primary
     // action's.
     func paintLinkBadge(parent: *Wnd, painter: *Painter, rect: Math.Rectangle, infos: RecentInfos, corner: f32)
+        where ends painter
     {
         if not infos.showLinked or infos.linked.count == 0
         {
@@ -176,6 +179,8 @@ impl RecentView
     // floating ground, which reads over any picture, with a play glyph and the length in the
     // fixed-width family.
     func paintDurationBadge(parent: *Wnd, painter: *Painter, rect: Math.Rectangle, infos: RecentInfos, corner: f32)
+        where ends any FontCache
+        where ends painter
     {
         if not infos.duration
         {
@@ -586,6 +591,9 @@ impl RecentWnd
     }
 
     mtd cancelRequestedSelection()
+        where ends any Application
+        where ends any Capture
+        where ends any Gui.Timer
     {
         .loadJob?.task.cancel()
         .discardReadyCapture()
@@ -855,6 +863,7 @@ impl RecentWnd
     }
 
     mtd scheduleLoadRecent()
+        where ends any Application
     {
         if .loadDone or .loadTimer
         {
@@ -936,6 +945,7 @@ impl RecentWnd
     }
 
     mtd scheduleLoadNextRecent()
+        where ends any Application
     {
         if .loadTimer or
            .recentView.items.count >= MaxRecent or
@@ -951,6 +961,7 @@ impl RecentWnd
     // Loads the next preview into the strip, one per call; the first valid item starts a
     // separate full decode for the editor.
     mtd loadNextRecent()
+        where ends any Application
     {
         if .recentView.items.count >= MaxRecent or .pendingRecentIndex >= .pendingRecentFiles.count
         {
@@ -1004,6 +1015,8 @@ impl RecentWnd
     }
 
     mtd removeRecent()
+        where ends any Application
+        where ends any Gui.Timer
     {
         if .recentView.selected >= .recentView.items.count
         {

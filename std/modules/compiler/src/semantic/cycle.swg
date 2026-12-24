@@ -12,6 +12,7 @@ private const PathLimit = 256
 // Remembers a declaration while what it needs is checked.
 #[Swag.Inline]
 func openNeed(program: *Program, symbol: SymbolId)
+    where ends program.needs
 {
     program.needs.add(symbol)
 }

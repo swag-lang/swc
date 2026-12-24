@@ -47,6 +47,8 @@ impl PacketIndex
 {
     // Appends the packet `data` of a VP8, VP9 or AV1 stream, which `sample` places.
     mtd add(kind: PictureKind, data: [..] const u8, sample: SampleEntry) fail
+        where ends .frames
+        where ends .undisplayed
     {
         var summary: PacketSummary
         switch kind
@@ -61,6 +63,8 @@ impl PacketIndex
 
     // Appends the packet that `sample` places and `summary` describes.
     mtd place(summary: PacketSummary, sample: SampleEntry) fail
+        where ends .frames
+        where ends .undisplayed
     {
         const MaxPackets = 1 << 22_u64
         if .frames.count + .undisplayed.count == MaxPackets
@@ -87,6 +91,8 @@ impl PacketIndex
 
     // Leaves out the last group of a stream that goes on, once finished. Fails when nothing is left.
     mtd keepWholeGroups() fail
+        where ends .frames
+        where ends .undisplayed
     {
         try keepWholeGroups(ref .frames)
         var count = 0_u64
@@ -100,6 +106,7 @@ impl PacketIndex
 
     // Leaves out the packets after the last displayed picture, whose content nothing shows.
     mtd finish()
+        where ends .undisplayed
     {
         .undisplayed.resize(.undisplayed.count - .waiting)
         .waiting = 0
@@ -129,6 +136,8 @@ struct PacketTrack
 impl PacketTrack
 {
     mtd open(frames: [..] const SampleEntry, prefix: [..] const u8, undisplayed: [..] const SampleEntry) fail
+        where ends .displayed
+        where ends .samples
     {
         .prefix.clear()
         .prefix.add(prefix)
@@ -137,6 +146,8 @@ impl PacketTrack
 
     // Installs displayed packets, with the undisplayed ones each of them counts before itself.
     mtd replaceFrames(frames, undisplayed: [..] const SampleEntry) fail
+        where ends .displayed
+        where ends .samples
     {
         if not frames.count
         {
@@ -152,6 +163,8 @@ impl PacketTrack
     }
 
     mtd appendFrames(frames, undisplayed: [..] const SampleEntry) fail
+        where ends .displayed
+        where ends .samples
     {
         try checkIndex(frames, undisplayed.count, .samples[.displayed.back()].presentationTime)
         .appendIndex(frames, undisplayed)
@@ -247,6 +260,7 @@ impl PacketTrack
 
     // Returns one stored packet, borrowed until the next read of the track or its source.
     mtd readPacket(source: *ByteSource, index: u64)->[..] const u8 fail
+        where result from me or source
     {
         let sample  = .samples[index]
         let options = DecodeOptions{}

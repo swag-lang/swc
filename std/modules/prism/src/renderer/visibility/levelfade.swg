@@ -70,6 +70,7 @@ internal impl LevelFades
     // Starts a frame: the progress of its crossfades, and the draws the previous frame did not
     // draw forgotten.
     mtd beginFrame()
+        where ends .stale
     {
         .frame  += 1
         .fading = 0

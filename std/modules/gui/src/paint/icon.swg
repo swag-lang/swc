@@ -59,6 +59,7 @@ impl Icon
 
     // Replaces the referenced frame and logical draw size.
     mtd set(imageList: *ImageList, index: s32, width = 0_f32, height = 0_f32)
+        where .imageList keeps imageList
     {
         Swag.assert(imageList.isValid(), "image list is invalid")
         Swag.assert(index >= 0 and index < imageList.frameCount, "icon frame index is out of range")
@@ -75,6 +76,7 @@ impl Icon
     //
     // The `color` argument is the fallback for an icon whose [[Gui.Icon.color]] is transparent.
     mtd const paint(painter: *Painter, x, y: f32, color: Color = Argb.White)
+        where ends painter
     {
         if not .isValid()
         {

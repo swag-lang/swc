@@ -79,6 +79,10 @@ impl Optimizer
     // Decides which variables become values and places a phi where the paths that write one meet
     // and it is still needed.
     mtd placeVariables()
+        where ends .blockMarks
+        where ends .events
+        where ends .phis
+        where ends .sorted
     {
         .leaves.clear()
         .phis.clear()
@@ -102,6 +106,7 @@ impl Optimizer
 
     // Returns the number of leaves of a type, or zero when it cannot be split.
     mtd leafCount(type: TypeId)->u32
+        where ends .leafCounts
     {
         let kind = .types.get(type)
         switch kind.kind
@@ -284,6 +289,7 @@ impl Optimizer
 
     // Returns whether a pointer reaches a variable that is not in memory, and what part of it.
     mtd reachLeaves(pointer: Ref, path: *LeafPath)->bool
+        where ends .leafCounts
     {
         if not isLocal(pointer)
         {

@@ -1,0 +1,121 @@
+#global private
+
+/**
+# Signature Clauses
+After `where`, a function can also say what a call does that its types do not show: what its
+result refers to, what it keeps, what it ends, which locks it takes. A clause is read by the
+compiler, which refuses a name that does not exist, and it is part of the interface of the module.
+
+> WARNING:
+> The compiler checks `holds`, `lends`, `locks`, `waits` and `never locks` in a file with 'Swag.StrictSafety'.
+> It does not check the other clauses yet. They are written now for the checks that come later.
+
+A clause never takes part in overload resolution, unlike a condition. A function can have both,
+each one after its own `where`.
+*/
+
+/**
+# Views
+A place is a parameter, `me`, a global, or a field of one. `.items` is a field of the receiver.
+
+| Clause | Meaning |
+| --- | --- |
+| `result from a or b` | The result refers to what `a` or `b` refers to |
+| `result from nothing` | The result refers to nothing that the caller gave |
+| `.first keeps value` | After the call, `.first` refers to what `value` refers to |
+| `ends .items` | The call can release `.items`, or move it |
+| `ends any Pool`, `ends any Pool.items` | The same, for any object of this type |
+| `ends tls` | The call can run other code of this thread, which changes its `tls` variables |
+| `drops T` | The call can end a value of type `T` |
+*/
+
+struct Pool
+{
+    items: maybe [..] const s32
+    first: maybe *const s32
+}
+
+impl Pool
+{
+    mtd keep(value: *const s32)
+        where .first keeps value
+    {
+        .first = value
+    }
+
+    mtd clear()
+        where ends .items
+        where ends any Pool.first
+    {
+        .items = null
+        .first = null
+    }
+}
+
+func longest(a, b: string)->string
+    where result from a or b
+{
+    return a.count > b.count ? a : b
+}
+
+var Answer = 42_s32
+
+#test
+{
+    var pool: Pool
+    pool.keep(ref Answer)
+    Swag.require(pool.first != null)
+    pool.clear()
+    Swag.require(pool.first == null)
+    Swag.require(longest("one", "three") == "three")
+}
+
+/**
+# Locks and Threads
+
+| Clause | Meaning |
+| --- | --- |
+| `holds .lock` | The caller has this lock |
+| `locks Cache` | `Cache` is the lowest lock level that the call can take |
+| `waits Cache` | The call can wait for something of this level that is not a lock |
+| `on Main` | The function runs on this executor |
+| `lends value to group` | The call leaves `value` to a task of `group` |
+
+In a file with 'Swag.StrictSafety', a public function without `locks` nor `never locks` can take any
+lock, so that nobody calls it with a lock held.
+
+# Effects
+`never` promises that a call does not do something: `panics`, `allocates`, `locks`, `waits`,
+`recurses`, `varies` (give another result for the same arguments), `writes` (change something that the
+caller can see), or `touches` followed by `disk`, `network` or `process`.
+*/
+
+func half(value: s32)->s32
+    where never allocates
+    where never writes
+    where never touches disk
+{
+    return value / 2
+}
+
+#test
+{
+    Swag.require(half(8) == 4)
+}
+
+/**
+# The Words Stay Free
+The words of a clause mean something at this place only. They are ordinary names anywhere else, in
+a condition too.
+*/
+
+func sum!{ends: s32}(result, keeps: s32)->s32
+    where ends > 0
+{
+    return result + keeps + ends
+}
+
+#test
+{
+    Swag.require(sum!{1}(2, 3) == 6)
+}

@@ -41,35 +41,36 @@ enum SafetyChecks: u32
 enum AttributeFlags: u32
 {
     Zero         = 0x00
-    Flags        = 0x01           // `Swag.EnumFlags`
-    Strict       = 0x02           // `Swag.Strict`
-    Discardable  = 0x04           // `Swag.Discardable`
-    Distinct     = 0x08           // `Swag.NoDuplicate`
-    Open         = 0x10           // `Swag.Incomplete`
-    Propagate    = 0x20           // `Swag.Propagate`
-    NoInline     = 0x40           // `Swag.NoInline`
-    NoCopy       = 0x80           // `Swag.NoCopy`
-    Inline       = 0x100          // `Swag.Inline`
-    StrictFloat  = 0x200          // `Swag.StrictFloat`, which the declarations inside inherit
-    DynCast      = 0x400          // `Swag.DynCast`
-    Methods      = 0x800          // `Swag.ExportType` with the methods
-    Reflect      = 0x1000         // `Swag.ReflectPublic`
-    Macro        = 0x2000         // `Swag.Macro`
-    Mixin        = 0x4000         // `Swag.Mixin`
-    CalleeReturn = 0x8000         // `Swag.CalleeReturn`
-    Native       = 0x10000        // `Swag.CallingConvention(.C)`, which the declarations inside inherit
-    NoReturn     = 0x20000        // `Swag.NoReturn`
-    Implicit     = 0x40000        // `Swag.Implicit`
-    Commutative  = 0x80000        // `Swag.Commutative`
-    Multi        = 0x100000       // `Swag.AttrMulti`
-    Equals       = 0x200000       // `Swag.Operators(opEquals)`
-    Compare      = 0x400000       // `Swag.Operators(opCompare)`
-    Signal       = 0x1000000      // `Swag.Signal`, with `NoCopy`
-    Windows      = 0x800000       // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
-    Compiler     = 0x2000000      // `Swag.Compiler`
-    ConstExpr    = 0x4000000      // `Swag.ConstExpr` of a function
-    FullInit     = 0x8000000      // `Swag.FullInit`
-    Opaque       = 0x10000000     // `Swag.Opaque`
+    Flags        = 0x01          // `Swag.EnumFlags`
+    Strict       = 0x02          // `Swag.Strict`
+    Discardable  = 0x04          // `Swag.Discardable`
+    Distinct     = 0x08          // `Swag.NoDuplicate`
+    Open         = 0x10          // `Swag.Incomplete`
+    Propagate    = 0x20          // `Swag.Propagate`
+    NoInline     = 0x40          // `Swag.NoInline`
+    NoCopy       = 0x80          // `Swag.NoCopy`
+    Inline       = 0x100         // `Swag.Inline`
+    StrictFloat  = 0x200         // `Swag.StrictFloat`, which the declarations inside inherit
+    DynCast      = 0x400         // `Swag.DynCast`
+    Methods      = 0x800         // `Swag.ExportType` with the methods
+    Reflect      = 0x1000        // `Swag.ReflectPublic`
+    Macro        = 0x2000        // `Swag.Macro`
+    Mixin        = 0x4000        // `Swag.Mixin`
+    CalleeReturn = 0x8000        // `Swag.CalleeReturn`
+    Native       = 0x10000       // `Swag.CallingConvention(.C)`, which the declarations inside inherit
+    NoReturn     = 0x20000       // `Swag.NoReturn`
+    Implicit     = 0x40000       // `Swag.Implicit`
+    Commutative  = 0x80000       // `Swag.Commutative`
+    Multi        = 0x100000      // `Swag.AttrMulti`
+    Equals       = 0x200000      // `Swag.Operators(opEquals)`
+    Compare      = 0x400000      // `Swag.Operators(opCompare)`
+    Signal       = 0x1000000     // `Swag.Signal`, with `NoCopy`
+    Windows      = 0x800000      // `Swag.CallingConvention(.WindowsX64)`, with `Native`, for a program of another system
+    Compiler     = 0x2000000     // `Swag.Compiler`
+    ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
+    FullInit     = 0x8000000     // `Swag.FullInit`
+    Opaque       = 0x10000000    // `Swag.Opaque`
+    StrictSafety = 0x20000000    // `Swag.StrictSafety`, which is then in [[Compiler.Semantic.SourceUnit.isStrict]]
 }
 
 // Names a calling convention.
@@ -204,6 +205,13 @@ const KnownAttributes: [?] KnownAttribute =
         {"Operators", .Struct, .Operators},
         {"OperatorIgnore", .Field, .None},
         {"Owns", .Field, .None},
+        {"View", .Field, .None},
+        {"Up", .Field, .None},
+        {"Level", .Field | .Global, .Text},
+        {"LevelOrder", .File, .None},
+        {"GuardedBy", .Field | .Global, .Text},
+        {"StrictSafety", .File, .Flag, .StrictSafety},
+        {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},
         {"AttrUsage", .Other, .Usage},
@@ -315,6 +323,26 @@ private func noteRuntime(program: *Program, name: string)
     }
 }
 
+// Checks that a trusted block says why it is right.
+private func checkReason(program: *Program, unit: u32, item: NodeId, list: [..] const u32)
+{
+    let tree    = program.treeOf(unit)
+    var isEmpty = list.count != 1
+    if not isEmpty and tree.kindOf(list[0]) == .StringLiteral
+    {
+        isEmpty = true
+        for letter in program.tokenText(unit, tree.node(list[0]).token) where letter != '"' and letter != ' '
+        {
+            isEmpty = false
+        }
+    }
+
+    if isEmpty
+    {
+        program.report(unit, .SemaErrTrustedNeedsReason, list.count == 1 ? list[0] : item)
+    }
+}
+
 private func readAttribute(program: *Program, unit: u32, item, name, call: NodeId, target: AttributeTarget, result: *Attributes, use: AttributeUse)
 {
     let tree = program.treeOf(unit)
@@ -412,8 +440,14 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         {
             let isNull  = tree.kindOf(argument) == .NullLiteral and text == "Deprecated"
             let value   = isNull ? Operand.error() : evaluateValue(ref body, argument, Native.String)
-            let context = CastContext{role: .Argument, name: program.names.intern(text == "Deprecated" ? "msg" : "stages"), callee: program.names.intern(text), index: cast(u32, i) + 1}
+            let param   = text == "Deprecated" ? "msg" : text == "Trusted" ? "reason" : "stages"
+            let context = CastContext{role: .Argument, name: program.names.intern(param), callee: program.names.intern(text), index: cast(u32, i) + 1}
             discard value.isError() ? value : convert(ref body, value, Native.String, argument, context)
+        }
+
+        if text == "Trusted"
+        {
+            checkReason(program, unit, item, list)
         }
 
     case .Safety:

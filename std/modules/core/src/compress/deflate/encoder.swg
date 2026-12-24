@@ -591,6 +591,7 @@ impl Deflate
     }
 
     func radixSortSyms(numSyms: u32, sym0, sym1: [*] SymFreq)->[*] SymFreq
+        where result from sym0 or sym1
     {
         var hist: [256 * 2] u32
         for i in numSyms

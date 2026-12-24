@@ -564,6 +564,7 @@ func validateStrings(type: typeinfo, content: string, requireComplete = false) f
 
 // Registers the GUI string table, the languages it ships, and its embedded translations.
 internal func registerDefaultStrings(bundle: *Resources.Bundle)
+    where ends bundle.embedded
 {
     registerLanguage("fr", "Français")
     registerStrings!{Strings}(ref g_Strings, "gui")

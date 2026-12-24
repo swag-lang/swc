@@ -214,6 +214,11 @@ impl BorrowSummaries
     //
     // `relocated` has, for each 8 bytes of its data, the relocation of the address that starts there plus one, or zero.
     mtd start(module: *const IrModule, relocated: *const Array!{u32})
+        where .module keeps module
+        where .relocated keeps relocated
+        where ends .isGiven
+        where ends .levels
+        where ends .records
     {
         .module    = module
         .relocated = relocated
@@ -238,6 +243,7 @@ impl BorrowSummaries
 
     // States that `size` bytes of the data at `offset` are a variable of the program.
     mtd markVariable(offset, size: u64)
+        where ends .varying
     {
         let last = (offset + size + 7) / 8
         if .varying.count <= last / 64
@@ -262,6 +268,8 @@ impl BorrowSummaries
     //
     // It gives its own addresses in the parameters from `first` on.
     mtd keepNothing(function, first, count: u32)
+        where ends .giving.lost
+        where ends .giving.regions
     {
         .giving.open({isKnown: true, isFixed: true, writes: Swag.U64.Max})
         for i in first until count
@@ -281,17 +289,23 @@ impl BorrowSummaries
     mtd closeForeign(target: u32) { .records[target] = .giving.close() }
 
     // States that the function can return what it received as argument `param`, or the address it finds there.
-    mtd returnForeign(param: u32, isIndirect: bool) { .giving.addResult(param, isIndirect) }
+    mtd returnForeign(param: u32, isIndirect: bool)
+        where ends .giving.places
+        where ends .giving.regions { .giving.addResult(param, isIndirect) }
 
     // States that the function can write such an address where argument `goal` points to, or in a place that lasts
     // when it is `NoValue`.
-    mtd storeForeign(goal, param: u32, isIndirect: bool) { .giving.addStore(goal, param, isIndirect) }
+    mtd storeForeign(goal, param: u32, isIndirect: bool)
+        where ends .giving.entries
+        where ends .giving.places
+        where ends .giving.regions { .giving.addStore(goal, param, isIndirect) }
 
     // States that the function can look at the memory of others.
     mtd watchForeign() { .giving.owner.canTrap = true }
 
     // Adds what a declaration states of a function that has code.
     mtd state(fact: StatedFact)
+        where ends .stated
     {
         if not .statedAt.contains(fact.function)
         {
@@ -302,7 +316,9 @@ impl BorrowSummaries
     }
 
     // States that the function can write anything where argument `param` points to.
-    mtd loseForeign(param: u32) { .giving.lost.add(.giving.addArgument(param)) }
+    mtd loseForeign(param: u32)
+        where ends .giving.lost
+        where ends .giving.regions { .giving.lost.add(.giving.addArgument(param)) }
 
     // States that nothing is known of a function.
     mtd giveUp(function: u32)
@@ -417,6 +433,8 @@ impl BorrowSummaries
 
     // Gives their groups to the functions, which are not analyzed yet.
     mtd startGroups(order: *const CallGroups)
+        where ends .groupOf
+        where ends .isDone
     {
         let count = order.starts.count - 1
         .isDone.resize(count)
@@ -886,6 +904,11 @@ impl CallGroups
 
     // Finds the groups, and the calls between the functions.
     mtd build(module: *const IrModule, summaries: *const BorrowSummaries)
+        where ends .isOpen
+        where ends .linked
+        where ends .lowest
+        where ends .number
+        where ends .starts
     {
         let count = module.functions.count
         .links.clear()

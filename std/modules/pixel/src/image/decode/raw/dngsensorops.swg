@@ -397,6 +397,7 @@ private impl DngStage3Grid
 }
 
 internal func applyDngStage3(grid: *DngStage3Grid, operations: [..] const DngStage3Operation, maxDecodedBytes: u64) fail
+    where ends grid.pixels
 {
     var next: Array!{Math.Vector3}
     for ref operation in operations

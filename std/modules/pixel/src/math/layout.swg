@@ -1047,6 +1047,11 @@ impl Painter
     // measures without drawing.
     #[Swag.Discardable]
     mtd drawMath(left, top: f32, expression: *MathExpression, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let metrics = expression.measure(font, options)
         if color.a != 0
@@ -1060,6 +1065,11 @@ impl Painter
     // Draws a parsed expression centered on `(centerX, centerY)` and returns its metrics.
     #[Swag.Discardable]
     mtd drawMathCenter(centerX, centerY: f32, expression: *MathExpression, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         let metrics = expression.measure(font, options)
         if color.a != 0
@@ -1076,6 +1086,11 @@ impl Painter
     // every frame. Parse failures are reported through `fail`.
     #[Swag.Discardable]
     mtd drawMathLatex(left, top: f32, source: string, font: *Font, color: Color, options: MathLayoutOptions = {})->MathMetrics fail
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .scanContourEnds
+        where ends .scanPoints
+        where ends .vertexBuffer
     {
         var expression = try MathExpression.parse(source)
         return .drawMath(left, top, ref expression, font, color, options)

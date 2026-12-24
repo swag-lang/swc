@@ -101,6 +101,7 @@ func reportViews(program: *Program, workers = 0_u32)
         threads: size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()}
     schedule.run()
     reportEndedViews(program)
+    checkStrict(program, workers)
 }
 
 // Finds the function that ends the receiver of each method that can write it.

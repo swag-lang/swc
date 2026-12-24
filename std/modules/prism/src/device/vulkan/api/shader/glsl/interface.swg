@@ -34,6 +34,13 @@ private struct ResourceSlot
 impl InterfacePass
 {
     mtd run(unit: *Unit)
+        where .module keeps unit
+        where .unit keeps unit
+        where ends .firstSizes
+        where ends .sizes
+        where ends .taken
+        where ends any ShaderModule.types.members
+        where ends any ShaderModule.types.types
     {
         let isImplicit   = unit.source.dialect == .Implicit
         let mapsBindings = isImplicit or unit.source.compileOptions.autoBindUniforms

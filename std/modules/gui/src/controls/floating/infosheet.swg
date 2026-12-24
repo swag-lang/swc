@@ -601,6 +601,7 @@ impl InfoSheet
     // floating one takes the surface on its ringed corner, without the shadow its window casts. The
     // wash fades as the content is `scrolled` away under it, by that many logical pixels.
     func paintGround(wnd: *Wnd, painter: *Painter, body: Math.Rectangle, hue: Color, docked: bool, scrolled = 0.0_f32)
+        where ends painter
     {
         let metrics = wnd.themeMetrics()
         let colors  = wnd.themeColors()
@@ -662,6 +663,7 @@ impl InfoSheet
 
     // Hides the sheet: it is gone for the hand at once, and a floating one fades out.
     mtd close()
+        where ends any Application.animator.animations
     {
         if .docked
         {
@@ -674,6 +676,7 @@ impl InfoSheet
 
     // Shows the sheet when it is hidden and hides it when it is shown, as its key does.
     mtd toggle()
+        where ends any Application.animator.animations
     {
         if .isLocallyVisible()
         {
@@ -729,6 +732,7 @@ impl InfoSheet
     // A single page shows no tabs. The name of each page appears on the top line, and a click
     // shows that page.
     mtd beginPage(name: string)
+        where ends .pages
     {
         .pages.add(name)
         .writingPage = cast(u32, .pages.count - 1)
@@ -768,6 +772,7 @@ impl InfoSheet
     // A nonempty `copyValue` lets readers select this figure by click or arrow keys and copy it
     // with Ctrl+C. The clipboard receives `copyValue` even when the figure displays rounded data.
     mtd addFact(value: string, unit: maybe string = null, copyValue: string = "")
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Fact, label: unit orelse "", value: value, copyValue, page: .writingPage})
         if copyValue.count and .writingPage == .pageIndex
@@ -782,6 +787,7 @@ impl InfoSheet
     //
     // The tags of a page stand in a row under its figures, in the order they were added.
     mtd addTag(text: string)
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Tag, label: text, page: .writingPage})
         .relayout()
@@ -794,6 +800,7 @@ impl InfoSheet
     // A value wider than its column runs on the lines below it. A nonempty `copyValue` makes
     // the reading selectable and sets the exact clipboard text, as in [[Gui.InfoSheet.addFact]].
     mtd addReading(label: string, value: string, mono = false, copyValue: string = "")
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Reading, label: label, value: value, copyValue, mono: mono, page: .writingPage})
         if copyValue.count and .writingPage == .pageIndex
@@ -806,6 +813,7 @@ impl InfoSheet
 
     // Appends a section label opening the readings that follow.
     mtd addSection(label: string)
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Section, label: label, page: .writingPage})
         .relayout()
@@ -813,6 +821,7 @@ impl InfoSheet
 
     // Appends a track of a section: its faint number, its name, and its measures under it.
     mtd addTrack(number, name: string, measures: string = "")
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Track, number: number, label: name, value: measures, page: .writingPage})
         .relayout()
@@ -823,6 +832,7 @@ impl InfoSheet
     // The sheet fits the image to its width and keeps the aspect ratio. It borrows the texture
     // until the sheet is cleared, so its owner must keep the texture alive while it is displayed.
     mtd addPicture(picture: Texture)
+        where ends .blocks
     {
         if picture.isValid()
         {
@@ -833,6 +843,7 @@ impl InfoSheet
 
     // Appends a paragraph in the soft ink, wrapped to the width of the sheet.
     mtd addText(text: string)
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Text, label: text, page: .writingPage})
         .relayout()
@@ -840,6 +851,7 @@ impl InfoSheet
 
     // Appends what the sheet could not read, led by a caution dot, wrapped to its width.
     mtd addNote(text: string)
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Note, label: text, page: .writingPage})
         .relayout()
@@ -847,6 +859,7 @@ impl InfoSheet
 
     // Appends a link in Arc that posts the command `id` when it is clicked.
     mtd addLink(text: string, id: WndId)
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Link, label: text, page: .writingPage})
         .blocks[.blocks.count - 1].commandId = id
@@ -858,6 +871,7 @@ impl InfoSheet
     //
     // A non-empty `link` appears after the text in Arc and posts command `id` when clicked.
     mtd addFootnote(text: string, link: string = "", id: maybe WndId = null)
+        where ends .blocks
     {
         .blocks.add(InfoSheetBlock{kind: .Footnote, label: text, value: link, page: .writingPage})
         if id
@@ -876,6 +890,7 @@ impl InfoSheet
     // stands in Voltage.
     #[Swag.Discardable]
     mtd setAction(caption: string, id: WndId, quiet = false)->*PushButton
+        where ends .children
     {
         if .action
         {
@@ -893,6 +908,7 @@ impl InfoSheet
     // It shows only with a primary action, and calling this again replaces it.
     #[Swag.Discardable]
     mtd setSecondaryAction(caption: string, id: WndId)->*PushButton
+        where ends .children
     {
         if .secondary
         {

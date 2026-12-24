@@ -60,6 +60,14 @@ private func advance(item: *Sequence, factor, term: u64, type: IrType)
 impl Unroller
 {
     mtd run(body: *Body)
+        where .blocks keeps body
+        where .insts keeps body
+        where .target keeps body
+        where ends .blocks
+        where ends .insts
+        where ends .moved
+        where ends .names
+        where ends .places
     {
         .target    = body
         .isStarted = false

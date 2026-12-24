@@ -113,6 +113,7 @@ impl Capture
     // Turns the painter by `degrees` about the center of `around`, and
     // moves `rect` into the turned frame, where the center is the origin.
     func turnAbout(painter: *Painter, around: Math.Rectangle, rect: *Math.Rectangle, degrees: f32)
+        where ends painter.commandBuffer
     {
         painter.translateTransform(around.horzCenter(), around.vertCenter())
         rect.offset(-around.horzCenter(), -around.vertCenter())
@@ -121,6 +122,7 @@ impl Capture
 
     // Puts back the painter state a form layer leaves changed.
     func restorePaintState(painter: *Painter)
+        where ends painter.commandBuffer
     {
         with painter
         {
@@ -597,6 +599,7 @@ impl Capture
     // Paints the background image at `x, y` and zoom `z`, uploading it again first when it changed
     // since the last frame.
     mtd paintBackImage(painter: *Painter, x, y: f32, z: f32)
+        where ends painter
     {
         let editView = unwrap .editView
         let renderer = editView.app().renderer

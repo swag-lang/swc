@@ -280,6 +280,7 @@ impl Volume
     // Checkpoints pending changes, closes the file, and wipes every key the volume holds.
     // Closing a closed volume only wipes again.
     mtd close()
+        where ends .blocks.free
     {
         if .file.isOpen()
         {
@@ -420,6 +421,7 @@ impl Volume
     // authenticates the hidden range and rejects outer writes into it for this handle only.
     // Empty protection bytes leave normal allocation and writes unrestricted.
     func open(path: string, password: [..] const u8, readOnly = false, protectionPassword: [..] const u8 = "")->Volume fail
+        where result from nothing
     {
         if (try File.attributes(path)).has(.SparseFile)
         {

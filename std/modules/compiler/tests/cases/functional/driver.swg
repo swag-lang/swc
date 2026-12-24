@@ -118,7 +118,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("a.swg", "")
-    work.require("bogus", "error[cmd_err_invalid_command]: unknown command 'bogus'\nnote: available commands are 'syntax|sema|run|test|build|format|suite|doc|clean|smoke|new|fix|info'\n")
+    work.require("bogus", "error[cmd_err_invalid_command]: unknown command 'bogus'\nnote: available commands are 'syntax|sema|run|test|build|format|suite|doc|clean|smoke|new|fix|info|audit'\n")
     work.require("sema --bogus", "error[cmd_err_invalid_arg]: unknown command-line argument '--bogus'\nhelp: run 'help <command>' to list the options for the command\n")
     work.require("sema -f", "error[cmd_err_missing_arg_val]: argument '-f' is missing its value\nhelp: supply its value after the option\n")
     work.require("sema -f none.swg", "error[cmd_err_invalid_file]: cannot use file 'none.swg': path does not exist\nexit 1\n")

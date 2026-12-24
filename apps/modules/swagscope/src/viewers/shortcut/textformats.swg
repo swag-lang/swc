@@ -200,6 +200,7 @@ impl Document
 
     // Reads a freedesktop entry: a program with its actions, a link, or a folder.
     mtd readDesktopEntry(bytes: [..] const u8) fail
+        where ends .actions
     {
         const Section = "Desktop Entry"
         const Action  = "Desktop Action "

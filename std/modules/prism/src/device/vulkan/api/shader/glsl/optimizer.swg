@@ -110,6 +110,12 @@ impl Optimizer
     // Optimizes `module` in place, reusing the storage of the previous call. The result does not
     // depend on the number of threads.
     mtd run(module: *ShaderModule, level: OptimizationLevel)
+        where .constants keeps module
+        where .module keeps module
+        where .types keeps module
+        where ends .globalTraits
+        where ends .order
+        where ends .summaries
     {
         if level == .None or not module.functionCount
         {
@@ -232,6 +238,10 @@ impl Optimizer
 
     // Extends the arrays indexed by id with `count` new ones.
     mtd addIds(count: u32)
+        where ends .flags
+        where ends .info
+        where ends .places
+        where ends .replace
     {
         let first  = cast(u32, .replace.count)
         let values = .replace.emplaceAddress(count)
@@ -243,6 +253,10 @@ impl Optimizer
 
     // Returns a new local id.
     mtd newId()->Ref
+        where ends .flags
+        where ends .info
+        where ends .places
+        where ends .replace
     {
         .addIds(1)
         return .code.newId()

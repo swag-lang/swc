@@ -265,6 +265,7 @@ impl ConcatBuffer
     //
     // The buffer must not have allocated any bucket yet.
     mtd setAllocator(alloc: Swag.IAllocator)
+        where .allocator keeps alloc
     {
         Swag.assert(.firstBucket == null, "buffer is not empty")
         .allocator = alloc
@@ -284,6 +285,7 @@ impl ConcatBuffer
     // Leaves an empty, reusable buffer with the same allocator and bucket size.
     // Every borrowed bucket, position, and byte pointer is invalidated. Repeated calls are safe.
     mtd release()
+        where ends any ConcatBufferBucket
     {
         if not .firstBucket
         {
@@ -579,6 +581,8 @@ impl ConcatBuffer
 
     // Restores a position borrowed from this buffer; a default position selects its beginning.
     mtd setPosition(position: ConcatBufferPosition)
+        where .curBucket keeps position
+        where .currentSP keeps position
     {
         if not position.bucket
         {
@@ -602,6 +606,9 @@ impl ConcatBuffer
 
     // Truncates at a borrowed position; a default position clears the buffer and retains storage.
     mtd truncate(position: ConcatBufferPosition)
+        where .curBucket keeps position
+        where .currentSP keeps position
+        where .lastBucket keeps position
     {
         if not position.bucket
         {
@@ -651,6 +658,8 @@ impl ConcatBuffer
     // releasable through the selected allocator, which is captured from the context when unset.
     // The bucket header remains embedded; moving the buffer invalidates positions in that header.
     mtd setFirstBucket(data: [..] u8)
+        where .currentSP keeps data
+        where .embeddedFirstBucket.data keeps data
     {
         Swag.assert(.firstBucket == null)
         if not .allocator
@@ -730,6 +739,7 @@ impl ConcatBuffer
     // Multiple active buckets or an embedded first bucket are copied, leaving the buffer intact.
     // A buffer without allocated storage returns an empty string.
     mtd moveToString()->String
+        where ends any ConcatBufferBucket
     {
         if not .firstBucket
         {
@@ -765,6 +775,7 @@ impl ConcatBuffer
     // buffer and invalidates its borrows. Multiple buckets, embedded storage, or a
     // different allocator require a copy and leave the source unchanged.
     mtd moveToArray(alloc: maybe Swag.IAllocator = null)->Array!{u8}
+        where ends any ConcatBufferBucket
     {
         let target = alloc ? alloc : Swag.getContext().allocator
         if not .count() or .lastBucket != .firstBucket or .usesEmbeddedBucket or .allocator != target
@@ -781,6 +792,7 @@ impl ConcatBuffer
     // Merging invalidates all borrowed buckets, positions, and pointers and moves the cursor
     // to the end. An already linear or unallocated buffer is unchanged.
     mtd makeLinear()
+        where ends any ConcatBufferBucket
     {
         // Already linear (and only one single bucket)
         if .lastBucket == .firstBucket

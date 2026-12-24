@@ -136,6 +136,8 @@ impl IndexTables
 {
     // Reads the partitions that hold the essence `bodySid`, and the segments that index it.
     mtd read(source: *ByteSource, origin: u64, bodySid: u32, cancel: maybe *u32) fail
+        where ends .parts
+        where ends .segments
     {
         .isRead = true
         for position in try listPartitions(source, origin)

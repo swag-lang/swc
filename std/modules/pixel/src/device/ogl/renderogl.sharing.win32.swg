@@ -137,6 +137,8 @@ impl RenderOgl
     // [[Pixel.RenderOgl.takeSharedColorTexture]].
     // An expired reservation or an unavailable drawable fails without consuming it.
     mtd openSharedOffscreenContext(peer: *RenderOglPeerContext, width, height: s32)->RenderContext fail
+        where .nativeContext keeps peer
+        where ends .contexts
     {
         Swag.assert(not .contextCount and width > 0 and height > 0)
         if not peer.context or not peer.generation.isCurrent()

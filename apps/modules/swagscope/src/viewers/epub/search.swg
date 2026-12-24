@@ -122,6 +122,8 @@ impl RegexSearch
 
     // A false result ends the search, either with a capped result or with a failure.
     mtd collectChapter(path: string, index: u64)->bool
+        where ends .matcher.expression
+        where ends .pending
     {
         var failure: Swag.Error
         var bytes = catch readSearchChapter(path, .remainingBytes) into failure orelse {}

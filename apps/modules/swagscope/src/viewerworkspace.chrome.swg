@@ -27,6 +27,9 @@ struct SceneTabs
     closeHot:          bool
     hoverPoint:        Math.Point
     nextTabId:         u64 = 1
+    dragTab:           u64     // One more than the tab under a press that may become a drag.
+    dragFrom:          u64     // Tab on screen when it was pressed.
+    dragOrigin:        Math.Point
 }
 
 impl SceneTabs
@@ -40,6 +43,8 @@ impl SceneTabs
     const MinWidth  = 84.0     // Narrowest an inactive tab gets before the rest go in the chip.
 
     func create(workspace: *ViewerWorkspace)->*SceneTabs
+        where ends any SurfaceWnd
+        where ends workspace
     {
         let result = Wnd.create!{SceneTabs}(unwrap workspace.surface?.wnd, "scope.scene.tabs")
         result.workspace       = workspace
@@ -51,7 +56,8 @@ impl SceneTabs
         return result
     }
 
-    mtd font()->*Font => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
+    mtd font()->*Font
+        where ends any FontCache => .theme().createDefaultFont(.themeMetrics().wnd_TitleFontSize)
 
     // The air after the cross equals the air above and under it.
     mtd closeTrailing()->f32 => (ViewerWorkspace.ViewTitleHeight - CloseSize) * 0.5
@@ -421,6 +427,81 @@ impl SceneTabs
     }
 }
 
+impl SceneTabs
+{
+    private mtd pressTab(scene: u64, at: Math.Point)
+    {
+        .dragTab    = scene + 1
+        .dragFrom   = .workspace.active
+        .dragOrigin = at
+        .captureMouse()
+    }
+
+    private mtd endTabPress()
+    {
+        .dragTab = 0
+        if .mouseCapture() == me
+        {
+            .releaseMouse()
+        }
+    }
+
+    // A tab pulled out of the strip carries what its panes show. The tab the reader was looking
+    // at comes back, so the drop can land in it.
+    private mtd dragOutOfStrip(evt: *MouseEvent)
+    {
+        if not .app().mouse.isButtonPressed(.Left)
+        {
+            .endTabPress()
+            return
+        }
+
+        if .surfaceRect().contains(evt.surfacePos) or not .exceedsDragThreshold(.dragOrigin, evt.surfacePos)
+        {
+            return
+        }
+
+        let index     = .dragTab - 1
+        let workspace = .workspace
+        .endTabPress()
+        if index >= workspace.scenes.count
+        {
+            return
+        }
+
+        var data: DragData
+        var count: u64
+        for ref view in workspace.scenes[index]!.views where count < ViewerWorkspace.MaxViews
+        {
+            var path: String
+            if let document = view.document
+            {
+                path = document.isExploring() ? document.paneFolder() : document.paneFile()
+            }
+            else
+            {
+                path = view.path.isEmpty() ? view.explorerState.path : view.path
+            }
+
+            if not path.isEmpty()
+            {
+                data.addFile(path)
+                count += 1
+            }
+        }
+
+        if .dragFrom != index and .dragFrom < workspace.scenes.count
+        {
+            workspace.activeDocument().sendCommand!{TabOptions}(TabCommands.Select, {tab: .dragFrom + 1})
+        }
+
+        if count
+        {
+            discard .startDrag(ref data, .Copy)
+        }
+    }
+}
+
 impl IWnd for SceneTabs
 {
     mtd impl onDragDropEvent(evt: *DragDropEvent)
@@ -436,6 +517,12 @@ impl IWnd for SceneTabs
         {
         case .Accept:
             evt.accepted = index < .items.count
+
+        case .Move where .dragTab != 0:
+            .dragOutOfStrip(evt)
+
+        case .Released where .dragTab != 0:
+            .endTabPress()
 
         case .Move, .Enter, .Leave:
             .hoverPoint = evt.surfacePos
@@ -455,11 +542,13 @@ impl IWnd for SceneTabs
             }
             else if evt.button == .Left and item.scene == .workspace.active
             {
+                .pressTab(item.scene, evt.surfacePos)
                 // The active tab stands for its whole scene, as the strip around it does.
                 .workspace.releaseCellFocus()
             }
             else if evt.button == .Left
             {
+                .pressTab(item.scene, evt.surfacePos)
                 .workspace.activeDocument().sendCommand!{TabOptions}(TabCommands.Select, {tab: item.scene + 1})
             }
             else if evt.button == .Right
@@ -494,8 +583,7 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document
         {
             let document = view.document
-            let caption  = document.cellCaption
-            if child != caption and child != caption.title
+            if child != document.paneBar
             {
                 continue
             }
@@ -699,6 +787,7 @@ impl ViewerWorkspace
     // The seams belong to the ground between cells, including vacant ones. The shared
     // title strip and any panels that open over the workspace keep their own ground.
     mtd paintGridDividers(painter: *Painter, scene: *const ViewerScene)
+        where ends painter
     {
         let grid = scene.dimensions()
         let cols = cast(u64, grid.x)
@@ -720,6 +809,7 @@ impl ViewerWorkspace
     }
 
     mtd paintSceneChrome(painter: *Painter)
+        where ends painter
     {
         let scene = .scene()
         if not scene or .activeDocument().lens.isOpen()
@@ -778,6 +868,7 @@ struct SceneDivider
 impl SceneDivider
 {
     func create(workspace: *ViewerWorkspace, track: u64, columns: bool)->*SceneDivider
+        where ends workspace.children
     {
         let result = Wnd.create!{SceneDivider}(workspace, "scope.scene.divider")
         result.workspace       = workspace
@@ -919,6 +1010,7 @@ impl IWnd for SceneDivider
 impl ViewerWorkspace
 {
     mtd trackViewHover(evt: *MouseEvent)
+        where me keeps evt
     {
         let position = evt.surfacePos
         let moved    = not .pointerKnown or position != .pointerPosition
@@ -956,6 +1048,7 @@ impl ViewerWorkspace
     }
 
     mtd updateHoveredDocument(document: maybe *ViewerWindow)
+        where .hoveredDocument keeps document
     {
         if document == .hoveredDocument
         {
@@ -1029,6 +1122,7 @@ impl ViewerWorkspace
     {
         .dropView = Swag.U64.Max
         .dropHighlight?.hide()
+        .dropZones?.hide()
         .primary.dropHighlight.hide()
     }
 
@@ -1045,7 +1139,7 @@ impl ViewerWorkspace
         return Swag.U64.Max
     }
 
-    mtd dropFiles(evt: *DragDropEvent, onTabs = false)->bool
+    mtd dropFiles(evt: *DragDropEvent, onTabs = false, ownPane: maybe *ViewerWindow = null)->bool
     {
         if evt.kind == .Leave
         {
@@ -1095,10 +1189,32 @@ impl ViewerWorkspace
             }
         }
 
+        // Over a pane, the zones say what releasing does.
+        var zone = PaneDropZone.Refused
+        let view = scene and index != Swag.U64.Max ? scene.viewInCell(index) : Swag.U64.Max
+        if view != Swag.U64.Max
+        {
+            let own = ownPane != null and scene!.views[view].document == ownPane
+            zone = .hoverDropZones(view, evt.data.files[0], .surfaceToLocal(evt.surfacePos), own)
+            if zone == .Refused
+            {
+                .clearDropHighlight()
+                return true
+            }
+        }
+        else
+        {
+            .dropZones?.hide()
+        }
+
         if evt.kind == .Drop
         {
             .clearDropHighlight()
-            if not one
+            if zone != .Refused and zone != .Centre
+            {
+                discard .dropOnZone(view, zone, evt.data.files[0])
+            }
+            else if not one
             {
                 let paths = evt.data.files.toSlice()
                 let start = scene ? .vacantCellAt(scene, .surfaceToLocal(evt.surfacePos)) : Swag.U64.Max
@@ -1115,7 +1231,6 @@ impl ViewerWorkspace
                     return true
                 }
 
-                let view = scene.viewInCell(index)
                 if view == Swag.U64.Max
                 {
                     .focusVacancy(index)
@@ -1123,8 +1238,7 @@ impl ViewerWorkspace
                 }
                 else
                 {
-                    .dismissVacancy()
-                    .replaceDocument(view, evt.data.files[0])
+                    discard .dropOnZone(view, .Centre, evt.data.files[0])
                 }
             }
             else
@@ -1146,11 +1260,12 @@ impl ViewerWorkspace
         }
         else
         {
+            // The pane is outlined, and its zones stand over the outline.
             .dropView = index
             let targetScene = unwrap scene
-            let view        = targetScene.viewInCell(index)
             let rect        = view == Swag.U64.Max ? .gridCellRect(targetScene, index) : .dropRect(targetScene, view)
             .dropHighlight?.showTargetIn(rect)
+            .dropZones?.bringToFront()
         }
 
         evt.effect = effect

@@ -177,8 +177,8 @@ it, so discuss the contract before the code.
 
 ### Commands
 
-- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
-  `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
+- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix --edits`, `ClauseWriter` for `fix --clauses`,
+  `Information` for `info`, `SafetyAudit` for `audit`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
 - The level of the optimizer, the names and the directories that the command line gives win over the setup of a
@@ -186,6 +186,13 @@ it, so discuss the contract before the code.
   of the sources after the setup.
 - `--module-file` names the setup and chooses no source: `--file` and `--directory` do, from the directory of the setup.
 - `--work-dir` only gives `workDir` to the setup, as this compiler writes no intermediate file.
+- `build --show-checks` counts the tests that the written code makes while it runs, by kind, and those that are in a loop. It
+  reads the code after the optimizer, so a test that a function copied in its callers makes counts for each copy. A
+  library only holds what others can call: `--export-api-dir` keeps all of its functions.
+- `fix --clauses` runs `sema` on one module, then turns the summaries of the borrow analysis into the clauses that differ from
+  the defaults (`src/semantic/clauseproposal.swg`), and writes them under the signatures. It says nothing of locks, waits,
+  effects, `lends` and `drops`. What has no name where the function is declared becomes `ends any Type`, or is counted as
+  left out. A method of an `impl` of an interface gives its clauses to the interface.
 - `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR
@@ -330,6 +337,39 @@ it, so discuss the contract before the code.
   other, with what it costs to put numbers in the vectors and to take them out. It then writes a part of the block
   without calls in another order, where each instruction still comes after what it reads and after the accesses that
   can touch the same bytes. The backend does it for the smaller groups of `packer.swg`, one group of stores at a time
+- `guardprover.swg` removes the tests that lead to a trap when what comes before shows that they pass: the index that is
+  the counter of its loop, the overflow of a sum whose operands have known ends, a conversion after a test of the value.
+  It looks for each answer from the value to what it is computed from, by induction on the loops, with a limit on the
+  work spent for each test. It reads its own function only. A test that it cannot prove stays, with its place.
+  A constant added to an unsigned number is read as a signed one, so `count - 1` takes one away. `irproofs.swg` compares
+  random functions before and after, with their numbers near the ends of the types.
+- `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
+- `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
+  `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test
+  runs. When it does not, the loop that was written runs: its first turns happen, and the program stops at the same place.
+  Only a loop whose tests can all go is copied. `--show-checks` still counts the tests of the loop that was written.
+- `placekeeper.swg` keeps in a value what a short loop reads again and again in a variable that it also writes, such as a
+  position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
+  sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
+  What is added to the address of a variable is taken to stay in it.
+- `placereuser.swg` reads in a value what the memory is known to have when each way to a load has just written or read
+  the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
+  a wait for the memory. A place is a variable, or what is at an index that did not change since. No value lives through
+  a loop that does not access its place, where a register is more useful. `placefinder.swg` tells which variable an
+  access is in, for this pass and for `placekeeper.swg`.
+- `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
+  module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
+  register while it reads a text. A larger function that two loops call is copied too when the constants that it
+  gets remove a third of it, such as the direction of an image filter.
+- `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its
+  bit to be set in a constant, such as a test of blanks. It comes last, for the other passes to see one condition.
+- `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields
+  of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
+  what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
+  turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
+- `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
+  of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
+  by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -718,7 +758,10 @@ The commands:
 - The help that goes with an error is a `help:` record of its own.
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
+- `fix --clauses` changes nothing when the module has an error, and a second run writes nothing. A module with code for
+  each system needs one run for each, with `--os`.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
+- `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 
 The semantic layer:
 

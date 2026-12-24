@@ -125,6 +125,9 @@ impl InPlaceEditWnd
     // Builds the in-place editor over the grabbed area: a second main window in in-place mode that
     // edits `capture` where it was taken.
     func createMainFrame(main: *MainWnd, parent: *Wnd, capture: *Capture)->*InPlaceEditWnd
+        where result from nothing
+        where ends any Wnd
+        where ends parent.children
     {
         with let newMain = Wnd.create!{MainWnd}(main.parent, {})
         {
@@ -223,6 +226,7 @@ impl InPlaceEditWnd
 
     // The one bar under the zone.
     mtd createBar()
+        where ends any EditView.children
     {
         .bar = MiniBar.create(.editWnd.editView)
         .createKindButton()
@@ -465,6 +469,8 @@ impl InPlaceEditWnd
     // Changes the capture kind and its controls. A recording hides the picture draft without
     // changing its annotations.
     mtd setMedia(media: CaptureMedia)
+        where ends any EditView
+        where ends any MainWnd
     {
         if media == g_CaptureMedia
         {
@@ -551,6 +557,8 @@ impl InPlaceEditWnd
 
     // The keys of the editor at the foot of the screen, on the dimmed desktop.
     mtd createHintLine()
+        where ends any EditView
+        where ends any MainWnd
     {
         let texts = appStrings()
         .hintArea = CaptureHints.create(.editWnd.editView, .source)
@@ -580,6 +588,8 @@ impl InPlaceEditWnd
     mtd toolColor()->Color => .editMode == .Marker ? .editColorHilight : .editColor
 
     mtd setupCapture(capture: *Capture)
+        where capture keeps me
+        where ends any ThemeStyleRef
     {
         capture.gizmo.sigHasChanged = func|editor = me|() { editor.placeBar() }
         .updateEditMode()
@@ -776,6 +786,7 @@ impl InPlaceEditWnd
     // neither side. The bar is a child of the edit view, so it takes the very rectangle the view
     // draws the capture into: one conversion, and the bar cannot drift away from the zone.
     mtd placeBar()
+        where ends any ThemeStyleRef
     {
         // Once the zone is taken, the view lets its capture go while the overlay is still being
         // torn down: a recording runs frames before that, and there is nothing left to place.
@@ -794,6 +805,7 @@ impl InPlaceEditWnd
 
     // Aligns the kind button with the size reading in the same chip above the captured zone.
     mtd placeKindButton()
+        where ends any ThemeStyleRef
     {
         let view     = .editWnd.editView
         let metrics  = .themeMetrics()
@@ -819,6 +831,7 @@ impl InPlaceEditWnd
     }
 
     mtd followTarget(follow: bool)
+        where ends any IconButton.name
     {
         g_CaptureAnchored = follow
         if let link = .linkButton

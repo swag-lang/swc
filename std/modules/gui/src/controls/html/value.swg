@@ -90,6 +90,8 @@ struct HtmlValuePool
 impl HtmlValuePool
 {
     mtd clear()
+        where ends .gridTemplates
+        where ends .strings
     {
         .calc.clear()
         .strings.clear()
@@ -101,6 +103,7 @@ impl HtmlValuePool
     }
 
     mtd addCalc(node: HtmlCalcNode)->u32
+        where ends .calc
     {
         let index = cast(u32, .calc.count)
         .calc.add(node)
@@ -108,6 +111,7 @@ impl HtmlValuePool
     }
 
     mtd addString(value: string)->u32
+        where ends .strings
     {
         for index in .strings.count where .strings[index].toString() == value
         {
@@ -641,6 +645,7 @@ private func htmlParseCalcProduct(pool: *HtmlValuePool, text: string, scan: *u64
 
 // Reads the balanced text of a call whose opening parenthesis `scan` addresses.
 func htmlReadBalanced(text: string, scan: *u64)->string
+    where result from text
 {
     let start = deref scan + 1
     var depth = 1_u32
@@ -787,6 +792,7 @@ private func htmlFoldCalcArguments(pool: *HtmlValuePool, arguments: [..] const S
 
 // Parses a length, a percentage, a keyword size, or a math expression.
 func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext, foldAbsoluteCalc = true)->{ length: HtmlLength, matched: bool }
+    where ends pool.calc
 {
     var result: #returntype
     let trimmed = Latin1.trim(text)

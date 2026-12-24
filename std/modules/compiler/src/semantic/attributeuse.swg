@@ -32,6 +32,7 @@ struct AttributeValue
 
 // Remembers an attribute, and reports one that is written twice.
 func recordUse(program: *Program, use: AttributeUse, isMulti: bool, result: *Attributes)
+    where ends program.attributeUses
 {
     if use.known != 0 and not isMulti and findRepeated(program, use, result.uses)
     {
@@ -150,6 +151,7 @@ private func tagOfTest(program: *const Program, uses: u32)->string
 
 // Checks the attributes that the program declares where they are written. Returns whether this asks for functions.
 func checkAttributes(program: *Program)->bool
+    where ends program.names
 {
     let count = program.functions.count + program.needed.count
     while program.checkedUses < program.attributeUses.count
@@ -160,17 +162,23 @@ func checkAttributes(program: *Program)->bool
         {
             resolveUse(program, cast(u32, program.checkedUses - 1))
         }
-        else if program.names.get(use.known) == "Owns" and use.target == .Field
+        else if use.target == .Field
         {
-            checkOwner(program, cast(u32, program.checkedUses))
+            let name = program.names.get(use.known)
+            if name == "Owns" or name == "View" or name == "Up"
+            {
+                checkMark(program, cast(u32, program.checkedUses), name)
+            }
         }
     }
 
     return program.functions.count + program.needed.count != count
 }
 
-// Checks that a field that owns what it points to is a pointer, in a struct that releases it.
-private func checkOwner(program: *Program, number: u32)
+// Checks that a field can be what its mark says.
+//
+// One that owns what it points to is a pointer, in a struct that releases it.
+private func checkMark(program: *Program, number: u32, mark: string)
 {
     let use  = program.attributeUses[number - 1]
     let type = program.symbols[use.place].type
@@ -198,7 +206,21 @@ private func checkOwner(program: *Program, number: u32)
         let name      = program.names.get(field.name)
         let kind      = program.types.kindOf(field.type)
         let isPointer = kind == .Pointer or kind == .BlockPointer
-        if not isPointer
+        if mark == "View"
+        {
+            if isNumber(program, field.type)
+            {
+                program.reportToken(use.unit, .SemaErrViewNeedsReference, field.token, {"sym", name}, {"type", program.typeName(field.type)})
+            }
+        }
+        else if mark == "Up"
+        {
+            if kind != .Pointer or not (program.types.get(field.type).flags & .Maybe)
+            {
+                program.reportToken(use.unit, .SemaErrUpNeedsMaybePointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
+            }
+        }
+        else if not isPointer
         {
             program.reportToken(use.unit, .SemaErrOwnsNeedsPointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
         }

@@ -641,6 +641,8 @@ impl Indexer
 
     // Follows every arc authored at the sites of `index`, and at the ones they lead to.
     mtd evaluate(index: *PrimIndex) fail
+        where ends index.isShared
+        where ends index.nodes
     {
         for
         {

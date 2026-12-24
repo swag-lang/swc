@@ -38,6 +38,7 @@ impl FontFaces
 {
     // Reads the descriptors of an `@font-face` block.
     mtd add(body: string)
+        where ends .faces
     {
         const FaceLimit = 64_u64
         if .faces.count >= FaceLimit

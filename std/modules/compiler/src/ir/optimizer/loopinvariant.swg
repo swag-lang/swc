@@ -43,6 +43,8 @@ impl LoopInvariantMover
 {
     // Moves what can be moved, and tells whether something was. `graph` must know the loops.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+        where ends .moved
+        where ends .reads
     {
         if graph.loops.count == 0
         {

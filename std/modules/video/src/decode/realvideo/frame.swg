@@ -60,6 +60,7 @@ struct Frame
 impl Frame
 {
     mtd resize(width, height: s32)
+        where ends .blocks
     {
         .valid = false
         .planes[0].resize(width, height)

@@ -570,6 +570,8 @@ impl Header
     // Creates an empty header using the current theme height by default.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, id: maybe WndId = null)->*Header
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
 
@@ -590,6 +592,7 @@ impl Header
     // A negative `width` is clamped to zero.
     #[Swag.Discardable]
     mtd addColumn(name: string, width = 100_f32, icon: Icon = {}, align = StringHorzAlignment.Left)->*HeaderItem
+        where ends .items
     {
         let item = .items.allocate()
         item.name      = name

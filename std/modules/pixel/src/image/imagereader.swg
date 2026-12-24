@@ -199,12 +199,14 @@ interface IImageRegionDecoder
 interface IImageCompressedTextureDecoder
 {
     mtd readCompressed(target: *CompressedTextureSource, buffer: [..] const u8, index: u32, frame: ImageFrameInfo, options: DecodeOptions)->bool fail
+        where ends me
 }
 
 interface IImagePreviewDecoder
 {
     // Returns false without changing `target` when native preview decoding is unavailable.
     mtd decodePreview(target: *Image, buffer: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+        where target keeps me
 }
 
 internal func decodedPixelByteCount(width, height: s32, format: PixelFormat)->u64 fail
@@ -382,6 +384,7 @@ impl ImageReader
     }
 
     mtd release()
+        where ends .decoder
     {
         if .decoder
         {
@@ -778,6 +781,7 @@ public impl ImageReader
     }
 
     internal mtd indexImages(decoderType: *const TypeInfoStruct, options: DecodeOptions) fail
+        where .decoderType keeps decoderType
     {
         let decoder = .createDecoder(decoderType, options)
         .multiple = Swag.makeInterface(decoder, decoderType, IImageSetDecoder)

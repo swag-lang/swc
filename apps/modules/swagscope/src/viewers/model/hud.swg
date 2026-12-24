@@ -63,6 +63,7 @@ impl ModelView
     // Lists in `.badges` how the picture differs from the factory settings: what an inspection
     // draws first, then the settings of the look.
     mtd collectBadges()
+        where ends .badges
     {
         .badges.clear()
         if .showsNeutralLighting()

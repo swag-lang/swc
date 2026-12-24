@@ -1,6 +1,7 @@
 internal impl Properties
 {
     mtd refreshBool(item: *PropertiesItem)
+        where ends any Application
     {
         if item.checkBox != null
         {

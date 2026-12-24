@@ -192,6 +192,7 @@ impl Capture
     // Starts the drag a left press asks for: a lasso, a move of what is under the pointer, or the
     // creation of a form with the current tool. Returns true when the press was fully handled.
     mtd startDrag(view: *EditView, localPos: Math.Point, evt: *MouseEvent)->bool
+        where ends .selection
     {
         // Ctrl+Shift force the selection mode
         let ctrlPressed = evt.modifiers.has(.Control)

@@ -100,6 +100,7 @@ impl ScenePlayer
     }
 
     mtd stop()
+        where ends any Voice
     {
         if .film
         {
@@ -112,6 +113,7 @@ impl ScenePlayer
     }
 
     mtd seek(seconds: f64)
+        where ends any Sound.Panel.backHistory
     {
         if .film
         {
@@ -136,6 +138,7 @@ impl ScenePlayer
     }
 
     mtd setSilent(silent: bool)
+        where ends any Sound.Panel.backHistory
     {
         if .film
         {
@@ -367,6 +370,9 @@ impl ViewerWorkspace
     }
 
     mtd createMediaLinkSheet()->*OptionSheet.View
+        where ends any CaptionButton
+        where ends any SurfaceWnd
+        where ends any ViewerWindow
     {
         let workspace = me
         let anchor    = .isMediaScene() ? .mediaLinks : .mediaTransport
@@ -376,6 +382,9 @@ impl ViewerWorkspace
     }
 
     mtd showMediaLinks()
+        where ends any CaptionButton
+        where ends any SurfaceWnd
+        where ends any ViewerWindow
     {
         let anchor = .isMediaScene() ? .mediaLinks : .mediaTransport
         .createMediaLinkSheet().doModal(ref anchor.button, autoDestroy: true)
@@ -851,7 +860,7 @@ impl ViewerWorkspace
             {
                 for view in scene.views where view.document
                 {
-                    view.document.layoutCellCaption()
+                    view.document.refreshPaneBar()
                 }
             }
         }

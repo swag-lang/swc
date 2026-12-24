@@ -27,12 +27,16 @@ struct SceneView
     leftPane:        bool
     treeMode:        bool
     openFolders:     Array!{String}     // Open branches of the tree while its document is away.
+    treeFiles:       TreeFilesChoice    // Whether the reader chose to list the files of the tree.
+    card:            String             // Folder whose card a pane reading files shows.
     location:        LocationViewRequest
     exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
     offset:          f64
     behind:          bool
     cellPlusOne:     u64     // Zero follows document order. A file placed in a hole keeps its chosen cell.
+    paneId:          u64     // Given when another pane first refers to this one; zero until then.
+    follows:         u64     // Identity of the pane whose choices this one shows, or zero.
 }
 
 impl SceneView
@@ -45,6 +49,17 @@ impl SceneView
         }
 
         return explorerHistoryShowsPlaces(ref .explorerHistory)
+    }
+
+    // Tells whether the pane browses places rather than reading a file, loaded or not.
+    mtd const isBrowsing()->bool
+    {
+        if .document
+        {
+            return .document.isExploring()
+        }
+
+        return .treeMode or not .explorerState.path.isEmpty() or not .explorerHistory.entries.isEmpty()
     }
 
     mtd const sessionExplorer()->maybe *Explorer
@@ -155,6 +170,7 @@ struct ViewerScene
     active:             u64
     recent:             u64
     tabId:              u64     // Survives index changes while the scene belongs to the strip.
+    lastPaneId:         u64     // The identity given to the latest pane another one referred to.
     split:              f32         = 0.5
     columnCuts:         SceneTrackCuts
     rowCuts:            SceneTrackCuts
@@ -252,6 +268,7 @@ impl ViewerScene
     }
 
     mtd removeView(index: u64)
+        where ends .views
     {
         if .hasFolderTreeLayout()
         {
@@ -406,6 +423,9 @@ struct ViewerWorkspace
     late primary:        *ViewerWindow
     late tabs:           *SceneTabs
     late newTabButton:   *IconButton
+    linkGlyphs:          Array!{*IconButton}     // Glyphs on the edges two panes share.
+    linkEdges:           Array!{PaneEdge}
+    dropZones:           maybe *PaneDropZones
     columnDividers:      [3] maybe *SceneDivider
     rowDividers:         [3] maybe *SceneDivider
     late mediaLinks:     *CaptionButton
@@ -500,15 +520,21 @@ impl ViewerWorkspace
             case KeyEvent as key:
                 return key.target != null and workspace.routeSceneKey(key, key.target)
 
-            case DragDropEvent as drag where (drag.data.hasFiles() or drag.data.hasContents()) and
-                                             (workspace.isTiled() or workspace.documentCount() > 1):
+            case DragDropEvent as drag where drag.data.hasFiles() or drag.data.hasContents():
 
-                // A cell owns its file drops. An explorer still ignores its own drag.
+                // A cell owns its file drops. Over its own pane, an explorer only offers the edges
+                // that open a new one.
                 let explorer = workspace.activeDocument().explorer
-                if not explorer or not explorer.draggingFile or not explorer.isOwnerOf(drag.target)
+                let own      = explorer and explorer.draggingFile and explorer.isOwnerOf(drag.target)
+                if not workspace.isTiled() and workspace.documentCount() <= 1 and not own
+                {
+                    return false
+                }
+
+                if not own or drag.data.hasFiles()
                 {
                     let onTabs = drag.target == workspace.tabs or workspace.tabs.isAncestorOf(drag.target)
-                    return workspace.dropFiles(drag, onTabs: onTabs)
+                    return workspace.dropFiles(drag, onTabs: onTabs, ownPane: own ? workspace.activeDocument() : null)
                 }
 
             case MouseEvent as pointer where pointer.kind == .Move or pointer.kind == .Enter or pointer.kind == .Leave:
@@ -653,11 +679,18 @@ impl ViewerWorkspace
             let history = view.explorerHistory.entries.isEmpty() ? null : ref view.explorerHistory
             document.openExplorer(view.explorerState.path, restore: ref view.explorerState, history: history, tree: view.treeMode)
             document.explorer?.folderTree?.restoreFolders(view.openFolders.toSlice())
+            document.explorer?.setTreeFiles(view.treeFiles)
             if not view.location.key.isEmpty()
             {
                 discard document.openLocationViewer(view.location.key, view.location.paths.toSlice())
             }
 
+            return
+        }
+
+        if not view.card.isEmpty()
+        {
+            discard document.showFolderCard(view.card)
             return
         }
 
@@ -838,6 +871,8 @@ impl ViewerWorkspace
             scene.links.solo = Swag.U64.Max
         }
 
+        // Opening something directly in a pane ends what it was following.
+        view.follows = 0
         document.queueFile(path)
         if not select
         {
@@ -1043,6 +1078,8 @@ impl ViewerWorkspace
 
             view.explorerHistory = explorer.history
             view.treeMode        = explorer.treeMode
+            view.treeFiles       = explorer.treeFiles
+            view.card.clear()
             if explorer.treeMode
             {
                 view.openFolders = explorer.folderTree!.openFolders()
@@ -1060,6 +1097,13 @@ impl ViewerWorkspace
         view.explorerHistory.clear()
         view.explorerArchive = false
         view.treeMode        = false
+        view.card            = document.cardFolder
+        if not view.card.isEmpty()
+        {
+            view.path.clear()
+            return
+        }
+
         if document.currentFile != view.path or
            document.activeChoiceIndex >= document.instances.count
         {
@@ -1294,6 +1338,7 @@ impl ViewerWorkspace
 
         .clearDropHighlight()
         .retireDocument(unwrap scene.views[closing].document)
+        scene.releaseFollowers(closing)
         scene.removeView(closing)
         scene.links.leader = remapClosedView(scene.links.leader, closing)
         scene.links.solo   = remapClosedView(scene.links.solo, closing)
@@ -1621,7 +1666,8 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
-                view.document.cellCaption.markActive(.marksActiveCell(view.document))
+                view.document.paneBar.refresh()
+                view.document.paneBar.form.invalidate()
             }
         }
         else
@@ -1660,6 +1706,8 @@ impl ViewerWorkspace
             .columnDividers[index]!.place(.dividerRect(columns: true, track: index + 1))
             .rowDividers[index]!.place(.dividerRect(columns: false, track: index + 1))
         }
+
+        .placeLinkGlyphs()
 
         .switchBackdrop?.setPosition(area, computeLayout: false)
         .refreshComparison()
@@ -1782,7 +1830,9 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document and (view.document == child or view.document.isOwnerOf(child))
         {
             let document = view.document
-            if child == document.cellCaption.close
+            // A cross closes its pane without first making it the one the keys act on.
+            if child == document.paneBar.close or
+               document.explorer != null and child == document.explorer.closeButton
             {
                 return false
             }
@@ -1794,7 +1844,7 @@ impl ViewerWorkspace
             }
 
             let content = document.currentView
-            let caption = child == document.cellCaption or child == document.cellCaption.title
+            let caption = child == document.paneBar
             let frame   = ScenePlayer.from(document).film?.imageView == child
             if child == document or child == content or caption or frame
             {

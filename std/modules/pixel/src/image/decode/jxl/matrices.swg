@@ -309,6 +309,8 @@ internal struct BlockMatrices
 impl BlockMatrices
 {
     internal mtd read(input: *BitInput, shared: *const ResidualPlan, firstStream: u32) fail
+        where ends .rules
+        where ends .steps
     {
         if try input.read(1)
         {

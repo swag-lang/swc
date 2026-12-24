@@ -2,6 +2,141 @@
 
 using Core, Gui
 
+// A pane follows at most one other pane, named by identity so that moving panes around keeps
+// every link. Several panes may follow the same one.
+impl ViewerScene
+{
+    mtd paneId(index: u64)->u64
+    {
+        let view = ref .views[index]
+        if not view.paneId
+        {
+            .lastPaneId += 1
+            view.paneId = .lastPaneId
+        }
+
+        return view.paneId
+    }
+
+    // Returns the view `index` follows, or `Swag.U64.Max`.
+    mtd const sourceOf(index: u64)->u64
+    {
+        let id = .views[index].follows
+        for view, source in .views where id and view.paneId == id
+        {
+            return source
+        }
+
+        return Swag.U64.Max
+    }
+
+    // Tells whether `index` follows `source`, directly or through other panes.
+    mtd const followsPane(index, source: u64)->bool
+    {
+        var current = index
+        for .views.count
+        {
+            current = .sourceOf(current)
+            if current == Swag.U64.Max
+            {
+                return false
+            }
+
+            if current == source
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Links `index` to `source`; `Swag.U64.Max` cuts its link. A link that would make a pane
+    // follow itself is refused.
+    mtd follow(index, source: u64)->bool
+    {
+        if source == Swag.U64.Max
+        {
+            .views[index].follows = 0
+            return true
+        }
+
+        if index == source or .followsPane(source, index)
+        {
+            return false
+        }
+
+        .views[index].follows = .paneId(source)
+        return true
+    }
+
+    mtd const hasLinks()->bool
+    {
+        for _, index in .views where .sourceOf(index) != Swag.U64.Max
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd cutLinks()
+    {
+        for ref view in .views
+        {
+            view.follows = 0
+        }
+    }
+
+    // Hands the followers of a closing pane over to what it was following itself.
+    mtd releaseFollowers(index: u64)
+    {
+        let id = .views[index].paneId
+        if not id
+        {
+            return
+        }
+
+        for ref view in .views where view.follows == id
+        {
+            view.follows = .views[index].follows
+        }
+    }
+
+    // Links the panes of a row by their places: each browsing pane drives the browsing pane in the
+    // next cell, and the last one drives every pane that reads a file.
+    mtd deriveFollows()
+    {
+        .cutLinks()
+        var last = Swag.U64.Max
+        for cell in .cellCount()
+        {
+            let index = .viewInCell(cell)
+            if index == Swag.U64.Max or not .views[index].isBrowsing()
+            {
+                continue
+            }
+
+            if last != Swag.U64.Max
+            {
+                discard .follow(index, last)
+            }
+
+            last = index
+        }
+
+        if last == Swag.U64.Max
+        {
+            return
+        }
+
+        for view, index in .views where not view.isBrowsing()
+        {
+            discard .follow(index, last)
+        }
+    }
+}
+
 impl ViewerWorkspace
 {
     // The folder an Explorer setup starts from: the current Explorer location or a lone file's folder.
@@ -151,6 +286,7 @@ impl ViewerWorkspace
         }
 
         scene.active = scene.viewInCell(keepContentActive ? explorers : 0)
+        scene.deriveFollows()
         .showScene()
         catch .primary.saveState()
         return true
@@ -231,6 +367,7 @@ impl ViewerWorkspace
         view.treeMode    = true
         view.explorerHistory.push("")
         ViewerWorkspace.attachDocument(me, view, remember: false)
+        scene.deriveFollows()
         .showScene()
         catch .primary.saveState()
         return true
@@ -322,6 +459,7 @@ impl ViewerWorkspace
                 scene.maximized = false
                 scene.views.add({cellPlusOne: 3})
                 ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: false)
+                discard scene.follow(scene.views.count - 1, scene.viewInCell(1))
                 .showScene()
                 catch .primary.saveState()
             }
@@ -335,6 +473,7 @@ impl ViewerWorkspace
         }
 
         let scene = unwrap .scene()
+        scene.cutLinks()
         scene.links.explorer = false
         scene.linked         = false
         scene.manual         = false
@@ -360,7 +499,7 @@ impl ViewerWorkspace
         return true
     }
 
-    // The view of the Explorer whose choices the content cell of `document` shows, in a linked tab.
+    // The view of the Explorer whose choices the pane of `document` shows, in a linked tab.
     mtd linkedExplorerView(document: *ViewerWindow)->u64
     {
         let scene = .scene()
@@ -372,36 +511,25 @@ impl ViewerWorkspace
             return Swag.U64.Max
         }
 
-        var cell = Swag.U64.Max
-        for view, index in scene.views where view.document == document
+        let index = scene.viewIndex(document)
+        if index == Swag.U64.Max
         {
-            cell = scene.cellOf(index)
+            return index
         }
 
-        if cell == Swag.U64.Max
+        let source = scene.sourceOf(index)
+        if source == Swag.U64.Max
         {
-            return cell
+            return source
         }
 
-        var fallback = Swag.U64.Max
-        for view, index in scene.views
+        let explorer = scene.views[source].document
+        if not explorer or not explorer.isExploring()
         {
-            if let source = view.document where source.isExploring() and
-                                                .explorerContentCell(scene, index) == cell
-            {
-                if source == document.linkedFileSource
-                {
-                    return index
-                }
-
-                if not view.leftPane and not document.isExploring()
-                {
-                    fallback = index
-                }
-            }
+            return Swag.U64.Max
         }
 
-        return fallback
+        return document.isExploring() and explorer != document.linkedFileSource ? Swag.U64.Max : source
     }
 
     // The file the content cell linked to the Explorer of `source` shows, or nothing.
@@ -479,6 +607,7 @@ impl ViewerWorkspace
     }
 
     mtd fileSequenceExplorer(document: *ViewerWindow)->maybe *Explorer
+        where document.linkedFileSource keeps me
     {
         let index = .linkedExplorerView(document)
         if index == Swag.U64.Max
@@ -488,7 +617,8 @@ impl ViewerWorkspace
 
         let source   = unwrap .scene()!.views[index].document
         let explorer = unwrap source.explorer
-        if explorer.showingPlaces()
+        // A tree lists no folder of its own to step through.
+        if explorer.showingPlaces() or explorer.treeMode
         {
             return null
         }
@@ -596,20 +726,16 @@ impl ViewerWorkspace
             return false
         }
 
+        // Any browsing pane can drive its neighbours once the tab has room for two.
         let scene = unwrap .scene()
-        if scene.compared
+        if scene.compared or scene.cellCount() < 2
         {
             return false
         }
 
-        for view, index in scene.views
+        for view in scene.views where view.isBrowsing()
         {
-            if let document = view.document where document.isExploring() and
-                                                  (.explorerContentCell(scene, index) != Swag.U64.Max or
-                                                   .explorerFollowing(scene, index) != Swag.U64.Max)
-            {
-                return true
-            }
+            return true
         }
 
         return false
@@ -618,55 +744,60 @@ impl ViewerWorkspace
     mtd hasViewLinks()->bool =>
         .canLinkExplorer() or (.documentCount() > 1 and (.isMediaScene() or .canLinkFraming() or .canLinkScroll()))
 
-    // Prefer an existing content panel after the Explorer in grid order, then a vacant cell.
+    // The cell that shows what the Explorer of `source` chooses: the nearest pane reading a file
+    // down its chain, or else a free cell.
     private mtd explorerContentCell(scene: *const ViewerScene, source: u64)->u64
     {
-        let cells   = scene.cellCount()
-        let first   = scene.cellOf(source)
-        var vacancy = Swag.U64.Max
+        var reached: Array!{u64}
+        reached.add(source)
+        var next: u64
+        while next < reached.count
+        {
+            let from = reached[next]
+            next += 1
+            for view, index in scene.views where scene.sourceOf(index) == from and not reached.contains(index)
+            {
+                if not view.isBrowsing()
+                {
+                    return scene.cellOf(index)
+                }
+
+                reached.add(index)
+            }
+        }
+
+        let cells = scene.cellCount()
+        let first = scene.cellOf(source)
         for distance in 1 until cells
         {
-            let cell  = (first + distance) % cells
-            let index = scene.viewInCell(cell)
-            if index == Swag.U64.Max
-            {
-                if vacancy == Swag.U64.Max
-                {
-                    vacancy = cell
-                }
-            }
-            else if let document = scene.views[index].document where not document.isExploring() or
-                                                                     document.linkedFileSource == scene.views[source].document
+            let cell = (first + distance) % cells
+            if scene.viewInCell(cell) == Swag.U64.Max
             {
                 return cell
             }
         }
 
-        return vacancy
+        return Swag.U64.Max
     }
 
-    // The Explorer in the cell right after the source, which follows the folders the source selects.
-    // An archive listing keeps its own navigation.
+    // The Explorer following the source, which follows the folders the source selects. An
+    // archive listing keeps its own navigation.
     private mtd explorerFollowing(scene: *const ViewerScene, source: u64)->u64
     {
-        let next = scene.cellOf(source) + 1
-        if next >= scene.cellCount()
+        for view, index in scene.views
         {
-            return Swag.U64.Max
-        }
+            if scene.sourceOf(index) != source
+            {
+                continue
+            }
 
-        let index = scene.viewInCell(next)
-        if index == Swag.U64.Max
-        {
-            return index
-        }
-
-        if let document = scene.views[index].document where not scene.views[index].leftPane and
-                                                            document.isExploring() and
-                                                            ((scene.views[source].document?.explorer?.treeMode orelse false) or
-                                                             not document.explorer!.listing.isArchive)
-        {
-            return index
+            if let document = view.document where document.isExploring() and
+                                                  not document.explorer!.treeMode and
+                                                  ((scene.views[source].document?.explorer?.treeMode orelse false) or
+                                                   not document.explorer!.listing.isArchive)
+            {
+                return index
+            }
         }
 
         return Swag.U64.Max
@@ -730,6 +861,29 @@ impl ViewerWorkspace
         return true
     }
 
+    // A pane reading files that follows a tree shows the card of the folder chosen there.
+    mtd showLinkedFolderCard(source: *ViewerWindow, path: string)->bool
+    {
+        let scene = .scene()
+        if not scene
+        {
+            return false
+        }
+
+        let index = .linkedExplorerView(scene, source)
+        if index == Swag.U64.Max or .explorerFollowing(scene, index) != Swag.U64.Max
+        {
+            return false
+        }
+
+        for view, i in scene.views where scene.sourceOf(i) == index and not view.isBrowsing()
+        {
+            return view.document?.showFolderCard(path) orelse false
+        }
+
+        return false
+    }
+
     // Returns the content window paired with an Explorer, allocating its vacant cell on demand.
     mtd linkedExplorerDestination(source: *ViewerWindow)->maybe *ViewerWindow
     {
@@ -752,6 +906,7 @@ impl ViewerWorkspace
             if target == Swag.U64.Max
             {
                 scene.views.add({cellPlusOne: cell + 1})
+                discard scene.follow(scene.views.count - 1, index)
                 ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: false)
                 .layoutScene()
                 return scene.views.back().document
@@ -816,7 +971,8 @@ impl ViewerWorkspace
 
     mtd dropLinkedExplorerFile(scene: *const ViewerScene, cell: u64, path: string)->bool
     {
-        if not scene.linked or not scene.links.explorer or scene.compared
+        // A folder is listed by the pane it lands on, which then follows nothing.
+        if not scene.linked or not scene.links.explorer or scene.compared or Directory.exists(path)
         {
             return false
         }
@@ -917,6 +1073,7 @@ impl ViewerWorkspace
 
             target = scene.views.count
             scene.views.add({cellPlusOne: cell + 1})
+            discard scene.follow(target, index)
             ViewerWorkspace.attachDocument(me, scene.views.backPtr(), remember: false)
             .layoutScene()
         }

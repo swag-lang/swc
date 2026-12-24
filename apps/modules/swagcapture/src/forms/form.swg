@@ -31,15 +31,19 @@ enum FormSubKind
 interface IForm is BaseForm
 {
     mtd paintGizmo(painter: *Painter, z: f32, flags: FormFlags)
+        where ends me
+        where ends painter
     mtd paint(painter: *Painter, cxt: FormPaintContext)
     mtd mouse(view: *EditView, pos: Math.Point, evt: *MouseEvent)->bool
     mtd isInside(pt: Math.Point)->bool
     mtd hitTest(pt: Math.Point, z: f32)->bool
     mtd boundRect()->Math.Rectangle
+        where ends me
     mtd moveForm(newPosX, newPosY: s32)
     mtd moveBaseForm(newPosX, newPosY, newSizeX, newSizeY: s32)
     mtd scaleBaseForm(scale: f32)
     mtd setBaseForm(newPosX, newPosY, newSizeX, newSizeY: s32)
+        where ends me
     mtd movePoint(pt: u32, newPosX, newPosY: s32)
     mtd edit(evt: *MouseEvent, movingStart: Math.Point, localPos: Math.Point, zoom: f32)->bool
     mtd setup(capt: maybe *Capture)

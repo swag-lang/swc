@@ -49,6 +49,7 @@ struct LoweringOptions
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
     public isLoaded:        bool                                      // The file is a library that a program can load itself: it shares the context of that program
     internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
+    internal proposal:      maybe *Semantic.ClauseProposal            // Receives the clauses that the signatures of the module lack
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
@@ -548,6 +549,12 @@ internal impl Lowering
 {
     // Checks everything, and writes the functions that are not in `later`. The arguments must stay alive.
     mtd start(sources: [..] const LoweringSource, options: LoweringOptions, later: maybe *const HashSet!{u64} = null)
+        where .program.facts keeps options
+        where .program.proposal keeps options
+        where .sources keeps sources
+        where ends .program.ends
+        where ends .program.placed
+        where ends .program.units
     {
         .startImports(sources, options, later)
         .startOwn(sources, options)
@@ -594,6 +601,7 @@ internal impl Lowering
         program.describesLinks  = options.describesLinks
         program.isLoaded        = options.isLoaded and options.isFile
         program.facts           = options.facts
+        program.proposal        = options.proposal
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
@@ -644,6 +652,14 @@ internal impl Lowering
     // Checks the sources of the program itself, after [[startImports]] with the same arguments. Those of the imported
     // modules can be at another place since then.
     mtd startOwn(sources: [..] const LoweringSource, options: LoweringOptions)
+        where .program.facts keeps options
+        where .program.modules keeps options
+        where .program.proposal keeps options
+        where .program.units keeps sources
+        where .sources keeps sources
+        where ends .program.ends
+        where ends .program.placed
+        where ends .program.units
     {
         let program = ref .program
         let first   = importedCount(sources, options.modules)
@@ -656,6 +672,7 @@ internal impl Lowering
         program.context = options.context
         program.config  = cast(u64, options.config)
         program.facts   = options.facts
+        program.proposal = options.proposal
         program.workers = options.workers
         for i in first
         {

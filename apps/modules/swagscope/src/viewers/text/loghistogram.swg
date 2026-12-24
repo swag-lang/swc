@@ -26,6 +26,7 @@ struct LogHistogram
 impl LogHistogram
 {
     func create(parent: *Wnd)->*LogHistogram
+        where ends parent.children
     {
         with let result = Wnd.create!{LogHistogram}(parent, {0, 0, 0, Height}, LogHistogram.Id)
         {

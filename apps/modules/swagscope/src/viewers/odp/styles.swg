@@ -201,6 +201,7 @@ private func opacity(value: string, transparency: bool)->f32
 private impl Paint
 {
     internal mtd overlay(other: *const Paint)
+        where .fill keeps other
     {
         if other.mask & 1
         {

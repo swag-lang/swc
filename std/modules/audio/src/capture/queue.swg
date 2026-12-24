@@ -250,6 +250,7 @@ impl CaptureQueue
     // `info.frameCount * channelCount` interleaved samples. `gapFrames` covers missing source
     // samples and blocks dropped because the queue filled. The caller may reuse both outputs.
     mtd pop(samples: *Array!{s16}, info: *CaptureBlock)->bool
+        where ends samples
     {
         .mutex.lock()
         defer .mutex.unlock()

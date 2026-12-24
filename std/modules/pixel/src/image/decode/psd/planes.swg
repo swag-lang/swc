@@ -403,6 +403,8 @@ impl Plane
 {
     // Starts PackBits rows whose `rows` sizes come first in `source`.
     mtd openPacked(source: [..] const u8, rows: u64, big: bool) fail
+        where .lengths keeps source
+        where .packed keeps source
     {
         .lengthSize = big ? 4 : 2
         let table = rows * .lengthSize
@@ -441,6 +443,7 @@ impl Plane
 
     // Returns row `y`, unpacking into `target` when needed. Packed rows are read in order.
     mtd readRow(y: u64, target: [*] u8, rowBytes: u64)->[*] const u8 fail
+        where result from me or target
     {
         if .stored
         {

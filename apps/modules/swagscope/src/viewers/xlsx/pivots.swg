@@ -502,6 +502,7 @@ impl SavedPivot
     }
 
     mtd const groupLabel(sheet: *const Sheet, group: u32)->string
+        where result from me or sheet
     {
         if group >= .groups.count
         {

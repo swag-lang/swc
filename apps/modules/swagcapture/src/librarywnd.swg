@@ -338,6 +338,8 @@ impl LibraryWnd
     }
 
     mtd setSortMethod(method: SortMethod)
+        where ends any LibraryView.rankThread
+        where ends any LibraryView.selModel
     {
         .sortMethod = method
         .view.sort()
@@ -345,6 +347,8 @@ impl LibraryWnd
     }
 
     mtd setSortOrder(invert: bool)
+        where ends any LibraryView.rankThread
+        where ends any LibraryView.selModel
     {
         .invertSort = invert
         .view.sort()
@@ -362,6 +366,8 @@ impl LibraryWnd
     }
 
     mtd requestClose()
+        where ends any LibraryView.rankThread
+        where ends any LibraryView.thread
     {
         .view.stopLoading()
     }
@@ -409,6 +415,7 @@ impl LibraryWnd
     // Drops the capture `file` from the page once it left the library, or with the others when a
     // batch is open.
     mtd onLibraryFileDeleted(file: String)
+        where ends .removedFiles
     {
         .removedFiles.add(file)
         if not .removing
@@ -421,6 +428,8 @@ impl LibraryWnd
     // than after each capture that leaves the library. The loader stops meanwhile, so it reads
     // none of the files on their way out.
     mtd beginRemovals()
+        where ends any LibraryView.rankThread
+        where ends any LibraryView.thread
     {
         .view.stopLoading()
         .removing = true
@@ -428,6 +437,8 @@ impl LibraryWnd
 
     // Closes the batch, drops the captures that left from the page, and resumes the loader.
     mtd endRemovals()
+        where ends .dateFilters
+        where ends .removedFiles
     {
         .removing = false
         .dropRemovedFiles()
@@ -449,6 +460,8 @@ impl LibraryWnd
 
     // Registers the command families of the library and its keyboard navigation.
     mtd registerActions()
+        where ends .actions
+        where ends .keyShortcuts
     {
         registerLibraryActions(me)
 
@@ -539,6 +552,8 @@ impl LibraryWnd
 {
     // The header of the page: the title row and the row of tabs and chips.
     mtd createHeader()
+        where ends .children
+        where ends any FontCache
     {
         let metrics = .themeMetrics()
         let theme   = .theme()
@@ -615,6 +630,12 @@ impl LibraryWnd
 
     // The captures themselves, on the ground of the window.
     mtd createCaptureGrid()
+        where ends .children
+        where ends .dateFilters
+        where ends .style
+        where ends any LinePathList
+        where ends any MainWnd
+        where ends me
     {
         with .captureHost = Wnd.create!{ScrollWnd}(me)
         {
@@ -637,6 +658,8 @@ impl LibraryWnd
 
     // One quiet menu of the title row: its word and the arrow that says a menu opens.
     mtd createMenuButton(parent: *Wnd, text: string)->*IconButton
+        where ends any FontCache
+        where ends parent.children
     {
         let button = IconButton.createQuiet(parent)
         button.setQuietText(text)
@@ -645,6 +668,7 @@ impl LibraryWnd
 
     // The quiet menus of the page: how it is shown, what it filters, which folder it reads.
     mtd createCommandBar(parent: *Wnd)
+        where ends parent
     {
         // The menus stand centred on the line of the title, as the search does: the same air above
         // and under them, or they stretch to the foot of the row and their words sink.
@@ -674,6 +698,7 @@ impl LibraryWnd
 
     // Use the space below the tabs so the loading mark never moves a menu or covers a capture.
     mtd createSpinner()
+        where ends any Wnd.children
     {
         let iconSize     = themeRowIconSize(.themeMetrics())
         with let spinner = Spinner.create(.header, Math.Rectangle{0, 0, iconSize, iconSize})
@@ -820,6 +845,7 @@ impl LibraryWnd
 
     // Offers the first six tags alphabetically as chips; the chip of the tag in force is chosen.
     mtd updateTagChips()
+        where ends any StackLayoutCtrl
     {
         if .tagChips == null
         {
@@ -937,6 +963,8 @@ impl LibraryWnd
     // the library keeps its captures in, and the emptying of the recycle bin, whose tab is on
     // the page already.
     mtd showFolderMenu(btn: *IconButton)
+        where ends any SurfaceWnd.children
+        where ends any Wnd
     {
         with let menu = MenuCtrl.createPopup(me, owner: me)
         {
@@ -995,6 +1023,7 @@ impl LibraryWnd
     // .view.items, and deleting from the list being iterated would skip entries and
     // desync the selection.
     mtd removeSelected()
+        where ends .removedFiles
     {
         let files = .selectedCaptureFiles()
         if files.isEmpty()
@@ -1035,6 +1064,7 @@ impl LibraryWnd
     // Brings the selected captures back from the recycle bin into the library, and says when
     // some of them stayed there.
     mtd restoreSelected()
+        where ends any LibraryView.allItems
     {
         var failed = false
         for name in .selectedFiles()
@@ -1062,6 +1092,7 @@ impl LibraryWnd
     // Erases the selected captures from the recycle bin for good, and says when some of them
     // could not be erased.
     mtd deleteForeverSelected()
+        where ends any LibraryView.allItems
     {
         var failed = false
         for name in .selectedFiles()
@@ -1082,6 +1113,7 @@ impl LibraryWnd
     }
 
     mtd moveSelHome()
+        where ends any LibraryView.selModel
     {
         if not .view.items.isEmpty()
         {
@@ -1090,6 +1122,7 @@ impl LibraryWnd
     }
 
     mtd moveSelEnd()
+        where ends any LibraryView.selModel
     {
         if not .view.items.isEmpty()
         {
@@ -1100,6 +1133,7 @@ impl LibraryWnd
     // The arrows walk the grid from the focused cell. Without one, the first arrow starts the walk
     // on the first cell, so the keyboard reaches the grid before anything was clicked.
     mtd moveSelLeft()
+        where ends any LibraryView.selModel
     {
         if .startWalk()
         {
@@ -1113,6 +1147,7 @@ impl LibraryWnd
     }
 
     mtd moveSelRight()
+        where ends any LibraryView.selModel
     {
         if .startWalk()
         {
@@ -1126,6 +1161,7 @@ impl LibraryWnd
     }
 
     mtd moveSelTop()
+        where ends any LibraryView.selModel
     {
         if .startWalk()
         {
@@ -1142,6 +1178,7 @@ impl LibraryWnd
     // A shorter last row has no cell under the focused one: Down lands on its last cell, as the
     // nearest one below.
     mtd moveSelBottom()
+        where ends any LibraryView.selModel
     {
         if .startWalk()
         {
@@ -1196,6 +1233,7 @@ impl LibraryWnd
     }
 
     mtd refreshPreviewMetadata(file: String, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null)
+        where me keeps tags
     {
         .view.mutexLoaded.lock()
         defer .view.mutexLoaded.unlock()
@@ -1242,6 +1280,7 @@ impl LibraryWnd
 
     // Queues a metadata edit in the file-writer lane, then updates the visible preview.
     mtd updateMetadata(file: String, tags: maybe *const Array!{String} = null, favorite: maybe *const bool = null, rating: maybe *const u8 = null)
+        where ends any Application
     {
         .main.queueCaptureMetadata(file, tags: tags, favorite: favorite, rating: rating)
         .refreshPreviewMetadata(file, tags, favorite, rating)
@@ -1250,6 +1289,8 @@ impl LibraryWnd
     // Asks for the tags of the selected captures and writes them to every one. A single capture
     // starts from its own tags.
     mtd editSelectedTags()
+        where ends any Application
+        where ends any Surface
     {
         let files = .selectedCaptureFiles()
         if files.isEmpty()
@@ -1313,6 +1354,7 @@ impl LibraryWnd
     }
 
     mtd toggleSelectedFavorite()
+        where ends any Application
     {
         let files    = .selectedCaptureFiles()
         var favorite = false
@@ -1331,6 +1373,7 @@ impl LibraryWnd
     }
 
     mtd rateSelected(value: u8)
+        where ends any Application
     {
         for file in .selectedCaptureFiles()
         {
@@ -1480,6 +1523,9 @@ impl LibraryWnd
     // Completes a media write owned by MainWnd so a bulk export advances only after the
     // destination is fully published, and stops with the same failure report as sync exports.
     mtd completeAsyncExport(source: String, failed: bool)->bool
+        where ends .exportFiles
+        where ends any Application
+        where ends any Gui.Timer
     {
         if not .exporting
         {
@@ -1502,6 +1548,9 @@ impl LibraryWnd
 
     // Stops the export after the item in progress was cancelled.
     mtd cancelExport()
+        where ends .exportFiles
+        where ends any Application
+        where ends any Gui.Timer
     {
         if .exporting
         {
@@ -1606,6 +1655,7 @@ impl LibraryWnd
     // Rebuilds what the library can be narrowed to: the dates its captures were taken on, newest
     // first, for the lens; the tags, as chips; the folders, as tabs.
     mtd rebuildSidebar()
+        where ends .dateFilters
     {
         .dateFilters.clear()
         g_Library.files.sort(func(a, b) => b.lastWriteTime <=> a.lastWriteTime)
@@ -1655,6 +1705,7 @@ impl LibraryWnd
     //
     // A list is replaced only when it changed: the tag chips borrow the names of the tags.
     mtd refreshAutomaticFilters(force = false)
+        where ends .dateFilters
     {
         var filters = .collectNamedFilters()
         if not Slice.equals(.sidebarApplications.toSlice(), filters.applications.toSlice())
@@ -1690,6 +1741,10 @@ impl LibraryWnd
     // Answers the lens on the library page: its commands, the folders to open, the dates, the
     // applications and the tags to narrow it to.
     mtd describeLens(results: *Lens.Results)
+        where results keeps me
+        where ends any Theme.res.icons
+        where ends me
+        where ends results.sections
     {
         let texts = appStrings()
         let query = results.query.toString()
@@ -1733,6 +1788,9 @@ impl LibraryWnd
     // open, export, tags, favourite, move, delete — and their rating, then what the page shows.
     // Every other command of the page is one word away.
     mtd describeLensRest(results: *Lens.Results)
+        where results keeps me
+        where ends me
+        where ends results.sections
     {
         let texts = appStrings()
         if .trashMode
@@ -1780,6 +1838,8 @@ impl LibraryWnd
 
     // Returns the section of `results` labelled `label`, adding it the first time.
     func sectionOf(results: *Lens.Results, label: string)->*Lens.Section
+        where result from results
+        where ends results.sections
     {
         for section in results.sections where section!.label == label
         {
@@ -1791,6 +1851,9 @@ impl LibraryWnd
 
     // Adds the commands of `ids` the query names, with their wording and state, under `family`.
     mtd describeCommands(results: *Lens.Results, query: string, family: string, ids: [..] const WndId)
+        where results keeps ids
+        where results keeps me
+        where ends results.sections
     {
         for id in ids
         {
@@ -1830,6 +1893,8 @@ impl LibraryWnd
     // Adds the actions on the selected captures the query names: open, export, tags, favorite
     // and rating, as the context menu of a capture offers them.
     mtd describeActions(results: *Lens.Results, query: string)
+        where results keeps me
+        where ends results.sections
     {
         if .trashMode or .view.focusItem >= .view.items.count
         {
@@ -1858,6 +1923,8 @@ impl LibraryWnd
     // Adds what can be done with the focused cell and the selection, as far as the query names it,
     // under `family`: open, then locate an image, or export, tag and favour the captures.
     mtd describeItemActions(results: *Lens.Results, query: string, family: string, focused: *LibraryItem)
+        where results keeps me
+        where ends results.sections
     {
         if focused.kind == .Image
         {
@@ -1873,6 +1940,9 @@ impl LibraryWnd
     // Adds the rating `stars` to `section`: its star score, its key, and the rating of the
     // selection it sets.
     mtd addRatingEntry(section: *Lens.Section, stars: u8)->*Lens.Entry
+        where result from section
+        where section.entries keeps me
+        where ends section.entries
     {
         with let entry = section.addEntry(ratingLabel(stars))
         {
@@ -1893,6 +1963,8 @@ impl LibraryWnd
 
     // Adds the commands of the folder menu the query names.
     mtd describeFolderCommands(results: *Lens.Results, query: string)
+        where results keeps me
+        where ends results.sections
     {
         .describeCommands(results, query, appStrings().ui_BarFolders, FolderIds)
     }
@@ -1900,6 +1972,10 @@ impl LibraryWnd
     // Adds the folders the query names: the library, its sub-folders and those of the folder
     // shown, the recycle bin among them.
     mtd describeFolders(results: *Lens.Results, query: string)
+        where results keeps me
+        where ends any Theme.res.icons
+        where ends me
+        where ends results.sections
     {
         var folders: Array!{String}
         folders.add(Library.getFolder())
@@ -1992,6 +2068,9 @@ impl LibraryWnd
 
     // Adds the applications or the tags the query names; choosing one narrows the library to it.
     mtd describeNamed(results: *Lens.Results, query: string, family: string, values: *Array!{LibraryNamedFilter}, application: bool)
+        where results keeps me
+        where ends me
+        where ends results.sections
     {
         for value in deref values
         {
@@ -2021,6 +2100,7 @@ impl LibraryWnd
     // sidebar lists are brought up to date first; the filter sheet keeps a copy, since its
     // choices run after a load may have replaced them.
     mtd currentFilterNames(applications: bool)->Array!{String}
+        where ends .dateFilters
     {
         .refreshAutomaticFilters()
         let names = applications ? ref .sidebarApplications : ref .sidebarTags
@@ -2036,6 +2116,9 @@ impl LibraryWnd
     // Shows how the library is presented under `btn`: thumbnail size, order, and the marks painted
     // over each thumbnail.
     mtd showViewOptions(btn: *IconButton)
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(me, func|libWnd = me|(page) { libWnd.describeViewOptions(page) }, owner: me)
         sheet.doModal(btn, autoDestroy: true)
@@ -2054,6 +2137,9 @@ impl LibraryWnd
     // Shows the filters under `btn`: the content kinds, the favorites, one page per application,
     // tag and rating, the link states, and the reset.
     mtd showFilterOptions(btn: *IconButton)
+        where ends any SurfaceWnd
+        where ends any Wnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(me, func|libWnd = me|(page) { libWnd.describeFilterOptions(page) }, owner: me)
         sheet.doModal(btn, autoDestroy: true)
@@ -2119,6 +2205,7 @@ impl LibraryWnd
 
     // Shows only the captures tagged `name`, or every capture when it is empty.
     mtd setTagFilter(name: string)
+        where ends any StackLayoutCtrl
     {
         .tagFilter = name
         .view.filter()
@@ -2127,6 +2214,7 @@ impl LibraryWnd
 
     // Paints a rating as the number of familiar filled stars represented by its choice.
     mtd paintRatingStars(painter: *Painter, rect: Math.Rectangle, rating: u8)
+        where ends painter
     {
         let size  = RatingStarSize
         let color = .themeColors().arc

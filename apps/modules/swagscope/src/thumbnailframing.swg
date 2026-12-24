@@ -103,6 +103,7 @@ impl ThumbnailFraming
     }
 
     func labelImage(image: *Image)
+        where ends image
     {
         if not image.isValid() or
            (image.width == 1 and image.height == 1) or
@@ -222,6 +223,7 @@ impl ThumbnailFraming
     }
 
     mtd const paint(host: *Wnd, painter: *Painter, texture: Texture, tile: Math.Rectangle, shape: ThumbnailShape, presentation = ThumbnailPresentation.Default)
+        where ends painter
     {
         let explorer  = presentation != .Default
         let fullBleed = presentation == .Cover and not .contain

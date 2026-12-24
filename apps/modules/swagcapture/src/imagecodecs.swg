@@ -22,6 +22,7 @@ func openAnimation(fileName: string)->ImageReader fail =>
     try ImageFileDecoder.openAnimation(fileName, Decoders)
 
 func encode(image: *const Image, fileName: string, options: maybe any)->ConcatBuffer fail
+    where result from nothing
 {
     let codec = ImageFileEncoder.find(fileName, Encoders)
     if not codec

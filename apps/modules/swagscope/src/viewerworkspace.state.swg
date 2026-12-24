@@ -18,6 +18,9 @@ struct SavedSceneView
     leftPane:    bool
     treeMode:    bool
     openFolders: Array!{String}     // Open branches of the tree.
+    treeFiles:   TreeFilesChoice
+    card:        String             // Folder whose card the pane shows.
+    follows:     u64                // One more than the index of the followed view, or zero.
 }
 
 struct SavedScene
@@ -176,7 +179,7 @@ impl ViewerWorkspace
 
                 if places
                 {
-                    record.views.add({places: true, leftPane: view.leftPane, treeMode: view.treeMode,
+                    record.views.add({places: true, leftPane: view.leftPane, treeMode: view.treeMode, treeFiles: view.treeFiles,
                                       openFolders: rememberedFolders(view, ref owner.privacy),
                                       cellPlusOne: cell, history: #move history})
                 }
@@ -188,9 +191,13 @@ impl ViewerWorkspace
                         state.selected.clear()
                     }
 
-                    record.views.add({path: view.path, explorer: #move state, leftPane: view.leftPane, treeMode: view.treeMode,
+                    record.views.add({path: view.path, explorer: #move state, leftPane: view.leftPane, treeMode: view.treeMode, treeFiles: view.treeFiles,
                                       openFolders: rememberedFolders(view, ref owner.privacy),
                                       cellPlusOne: cell, history: #move history})
+                }
+                else if handoff and not view.card.isEmpty() and owner.privacy.mayRemember(view.card)
+                {
+                    record.views.add({cellPlusOne: cell, card: view.card})
                 }
                 else if handoff and not view.location.key.isEmpty()
                 {
@@ -211,6 +218,16 @@ impl ViewerWorkspace
                 {
                     // The linked reader is empty after a restart. Its cell stays in the layout.
                     record.views.add({cellPlusOne: cell})
+                }
+            }
+
+            // Links are written as indices of the saved views; one to a view left out is dropped.
+            if record.views.count == scene.views.count
+            {
+                for ref view, index in record.views
+                {
+                    let source = scene.sourceOf(index)
+                    view.follows = source == Swag.U64.Max ? 0 : source + 1
                 }
             }
 
@@ -241,6 +258,7 @@ impl ViewerWorkspace
 
     // Resolving an alias or an offline share can block inside the filesystem.
     mtd scanSavedScenes()
+        where ends .restoreScan
     {
         for ref record in .restored
         {
@@ -324,6 +342,7 @@ impl ViewerWorkspace
                     restored.leftPane    = view.leftPane or view.tree
                     restored.treeMode    = view.treeMode or view.tree
                     restored.openFolders = #move view.openFolders
+                    restored.treeFiles   = view.treeFiles
                     if .indexRestartSession.active
                     {
                         restored.explorerHistory = restartNavigationHistory(ref view.history, ref .primary.privacy)
@@ -351,7 +370,11 @@ impl ViewerWorkspace
                     let history = .indexRestartSession.active ? restartNavigationHistory(ref view.history, ref .primary.privacy) : NavigationHistory{}
                     scene.views.add({path: #move view.path, explorerState: #move state, leftPane: view.leftPane,
                                      treeMode: view.treeMode, openFolders: #move view.openFolders,
-                                     cellPlusOne: view.cellPlusOne, explorerHistory: history})
+                                     treeFiles: view.treeFiles, cellPlusOne: view.cellPlusOne, explorerHistory: history})
+                }
+                else if .indexRestartSession.active and not view.card.isEmpty() and .primary.privacy.mayRemember(view.card)
+                {
+                    scene.views.add({cellPlusOne: view.cellPlusOne, card: #move view.card})
                 }
                 else if .indexRestartSession.active and not view.location.key.isEmpty()
                 {
@@ -375,6 +398,14 @@ impl ViewerWorkspace
                 else if .indexRestartSession.active
                 {
                     scene.views.add({cellPlusOne: view.cellPlusOne})
+                }
+            }
+
+            if scene.views.count == record.views.count
+            {
+                for ref view, index in record.views where view.follows and view.follows <= scene.views.count
+                {
+                    discard scene.follow(index, view.follows - 1)
                 }
             }
 
@@ -410,6 +441,12 @@ impl ViewerWorkspace
             scene.compared = record.compared and scene.views.count == 2
             scene.linked   = record.linked and (scene.views.count > 1 or record.links.explorer and scene.cellCount() > 1)
             scene.links    = record.links
+
+            // Sessions written before panes named their source linked neighbouring cells.
+            if scene.linked and scene.links.explorer and not scene.hasLinks()
+            {
+                scene.deriveFollows()
+            }
 
             // Older sessions stored Stop with Shortest as their default.
             if not record.savedEndMode and scene.links.end == .Shortest

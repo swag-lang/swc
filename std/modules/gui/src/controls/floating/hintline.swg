@@ -148,6 +148,8 @@ impl HintLine
     // Creates an empty hint line floating over `parent`.
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*HintLine
+        where result from nothing
+        where ends parent.children
     {
         with let result = Wnd.create!{HintLine}(parent, null, {}, id)
         {
@@ -162,6 +164,7 @@ impl HintLine
     //
     // With an empty `key`, shows words alone, such as what the tool in hand does.
     mtd addHint(key: string, text: string)
+        where ends .hints
     {
         .hints.add(HintLineItem{key, text})
         .relayout()
@@ -169,6 +172,7 @@ impl HintLine
 
     // Removes every hint, keeping the reading.
     mtd clearHints()
+        where ends .hints
     {
         .hints.clear()
         .relayout()

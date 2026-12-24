@@ -201,6 +201,12 @@ private impl Allocator
                 .intervals[.ownerOf(inst.a)].isWidened = true
             }
         }
+
+        // A value of 64 bits can live there after its low half was read: the high one must stay.
+        for ref inst in body.insts where inst.op == .Truncate and .ownerOf(inst.a) == .ownerOf(inst.dst)
+        {
+            .intervals[.ownerOf(inst.dst)].isWidened = false
+        }
     }
 
     mtd reset(body: *const Body)

@@ -397,6 +397,7 @@ impl GizmoRect
     // is a hairline box with round handles and a rotation knob; the capture's own gizmo is square
     // handles on its edges and corners, with no frame.
     mtd paint(painter: *Painter, hot: bool, col: Color)
+        where ends painter
     {
         let anchorSize2 = .anchorSize * 0.5
 

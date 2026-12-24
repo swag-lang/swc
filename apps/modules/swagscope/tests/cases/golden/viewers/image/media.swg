@@ -43,7 +43,7 @@ using Core, Pixel, Gui, Viewers
     let information = window.infoSheet.text()
     Swag.require(Utf8.contains(information, "Author\nCamera owner"))
     Swag.require(Utf8.contains(information, "96 × 64 px"))
-    Swag.require(window.informationCaptionButton.isLocallyVisible())
+    Swag.require(window.paneBar.facts.isLocallyVisible())
     host.settleAnimations(window)
     var image = host.render(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "viewer.media.information")

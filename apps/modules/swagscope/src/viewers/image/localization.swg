@@ -147,6 +147,7 @@ func frameCountText(count: s32)->String => Format.toString("% %", count, count =
 // The embedded translation is published before the table is registered, so the viewer follows
 // the language of the application around it. Calling this again is a no-op.
 func registerTexts(app: *Application)
+    where ends app
 {
     app.resources.addEmbedded(FrenchStringsName, FrenchStrings)
     Gui.registerStrings!{Texts}(ref g_Texts, "scope.image")

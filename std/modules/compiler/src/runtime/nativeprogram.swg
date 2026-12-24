@@ -26,6 +26,7 @@ struct ProgramOptions
     public hasDebugInfo: bool                                  // Let a debugger show the lines of the sources
     public isTest:       bool                                  // Run the `#test` functions in place of `#main`
     public workers:      u32                                   // Largest number of threads, or zero for one per processor; the bytes do not depend on it
+    public countsChecks: bool                                  // Fill [[Compiler.CompiledProgram.checks]]
 
     // Directory of the archives that the sources name, when they do not give a whole path, or nothing for the current one.
     public directory: string = ""
@@ -60,6 +61,7 @@ struct CompiledProgram
     public debugFile:  Array!{u8}         // Content of [[Compiler.NativeOptions.debugName]], or nothing
     public errorCount: u32                // Number of errors added to the sources
     public linked:     Array!{String}     // Paths of the archives and of the libraries that it looked for, with those that are not there
+    public checks:     KeptChecks         // The tests that the program makes while it runs, when [[Compiler.ProgramOptions.countsChecks]] asks for them
 }
 
 // Compiles parsed sources to the bytes of a program that runs alone, or of a library.
@@ -333,7 +335,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
     }
 
-    optimizeModule(module, ref names, options.level, options.workers, code: keepsCode ? ref kept : null)
+    optimizeModule(module, ref names, options.level, options.workers, code: keepsCode ? ref kept : null, places: kept.places.toSlice())
     if isOptimized
     {
         if not comparesPlaces
@@ -350,6 +352,11 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             splitEntries(module, isWindows, options.workers)
             shareSlots(module, options.workers)
         }
+    }
+
+    if options.countsChecks
+    {
+        result.checks = KeptChecks.of(module)
     }
 
     // So does what the optimizer used, before the code is written.

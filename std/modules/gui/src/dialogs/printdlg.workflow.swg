@@ -70,6 +70,8 @@ impl PreviewPages
 }
 
 func createWorkDialog(from: *Surface, title: string)->*Dialog
+    where result from nothing
+    where ends from
 {
     let dlg      = Dialog.create(from, title: title)
     let progress = ProgressBar.create(dlg.createContentView(), flags: .Indeterminate)

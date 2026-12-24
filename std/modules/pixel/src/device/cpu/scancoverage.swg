@@ -35,6 +35,7 @@ internal impl ScanScratch
 {
     // Reuses the crossing buffers of the preceding shape or tile.
     mtd startRows(height: s32)->[..] ScanSample
+        where ends .rows
     {
         .order.clear()
         let count = cast(u64, height) * VerticalSamples
@@ -63,6 +64,7 @@ internal impl ScanScratch
     // previous permutation often leaves only local exchanges. The repair has a
     // fixed budget, so a different set of edges falls back to a full sort.
     mtd reorderLine(line: *Array!{Crossing})->bool
+        where ends .reordered
     {
         let count = line.count
         if .order.count != count
@@ -102,6 +104,10 @@ internal impl ScanScratch
     }
 
     mtd sortLine(line: *Array!{Crossing})
+        where ends .keys
+        where ends .order
+        where ends .reordered
+        where ends .sorted
     {
         #[Swag.Inline]
         func insertWithGap(points: [*] Crossing, count, gap: u64)
@@ -210,6 +216,7 @@ internal impl ScanScratch
     // Opposite crossings make one interval. When all pairs have the same
     // winding inside, the nonzero rule is the union of those intervals.
     mtd prepareIntervals(line: *const Array!{Crossing}, target: *Array!{ScanInterval})->{valid: bool, left, right: f32}
+        where ends target
     {
         target.clear()
         let points   = line.storage()

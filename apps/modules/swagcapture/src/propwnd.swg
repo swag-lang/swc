@@ -582,6 +582,7 @@ impl PropWnd
 
     // Appends a section label opening the head rows that follow.
     mtd addHeadSection(label: string)
+        where ends any StackLayoutCtrl.children
     {
         SectionLabel.create(.topLayout, label, {0, 0, 0, .themeMetrics().inspector_SectionHeight})
     }
@@ -589,6 +590,7 @@ impl PropWnd
     // Appends a head row and returns the cell its editor fills: `label` in the label column of the
     // inspector and the editor after it, or, without a label, the editor across the whole row.
     mtd addHeadRow(label: string)->*Wnd
+        where ends any StackLayoutCtrl.children
     {
         let metrics  = .themeMetrics()
         let height   = metrics.control_InspectorHeight
@@ -617,6 +619,7 @@ impl PropWnd
 
     // Appends the name of a choice whose glyphs need the whole row, on a line of its own.
     mtd addHeadCaption(label: string)
+        where ends any StackLayoutCtrl.children
     {
         with let name = Label.create(.topLayout, label, {0, 0, 0, .themeMetrics().control_InspectorHeight}, flags: .SecondaryText)
         {

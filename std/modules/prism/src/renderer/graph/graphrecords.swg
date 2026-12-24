@@ -143,6 +143,7 @@ impl GraphRecords
 
     // Releases every buffer.
     mtd release(device: IDevice)
+        where ends .buffers
     {
         for ref owned in .buffers
         {
@@ -159,6 +160,7 @@ impl GraphRecords
 impl GraphRecordBuffer
 {
     mtd create(device: IDevice, slots: u64) fail
+        where ends .entries
     {
         let size = slots * GraphRecords.RecordBytes
         .buffer = try device.createBuffer(BufferDesc{size: size, usage: .Storage, memory: .Upload}, [])

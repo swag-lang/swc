@@ -33,6 +33,7 @@ func pageKeyDirection(key: *const KeyEvent)->s32
 
 // Creates one page arrow; a negative direction means previous and a positive one means next.
 func createPageStep(parent: *Wnd, direction: s32)->*IconButton
+    where ends parent.children
 {
     with let result = createActionButton(parent, direction < 0 ? .ChevronLeft : .ChevronRight)
     {
@@ -123,6 +124,10 @@ struct PageSteps
 impl PageSteps
 {
     internal mtd bindCommands(target: *Wnd, previous, next, page: WndId)
+        where .commandTarget keeps target
+        where .nextCommand keeps next
+        where .pageCommandId keeps page
+        where .previousCommand keeps previous
     {
         .commandTarget   = target
         .previousCommand = previous
@@ -153,6 +158,10 @@ impl PageSteps
 
     // Creates previous, the direct address, and next in reading and keyboard order.
     mtd create(parent: *Wnd, id: WndId, unit: PageUnit, turn: func||(s32), select: func||(u64))->*IconButton
+        where .selectPage keeps select
+        where .turnPage keeps turn
+        where ends any FontCache
+        where ends parent.children
     {
         .unit           = unit
         .turnPage       = turn
@@ -194,6 +203,9 @@ impl PageSteps
 
     // Creates previous and next alone, for a reader that names its places on the reading line itself.
     mtd createArrows(transport: *Wnd, unit: PageUnit, turn: func||(s32), select: func||(u64))
+        where .selectPage keeps select
+        where .turnPage keeps turn
+        where ends transport.children
     {
         .unit           = unit
         .turnPage       = turn
@@ -205,6 +217,7 @@ impl PageSteps
     // Writes the position and returns whether its width changed, which the reading line then
     // lays out again.
     mtd setCounterText(text: string)->bool
+        where ends any IconButton.name
     {
         if let counter = .counter
         {
@@ -235,6 +248,7 @@ impl PageSteps
 
     // Keeps the position and the address dialog on the same range. Readers may supply a labelled readout.
     mtd setPageRange(index, count: u64)
+        where ends any IconButton.name
     {
         .ordinal    = index
         .totalSteps = count
@@ -305,6 +319,7 @@ impl PageSteps
 
     // Creates the same validated address sheet for mouse, keyboard and lens activation.
     mtd createPageDialog()->*EditDlg
+        where ends any Surface
     {
         var options: EditDlgOptions
         options.title = pageCommand(.unit)
@@ -362,12 +377,14 @@ impl PageSteps
     }
 
     internal mtd addPageJump(entries: *LensEntries)
+        where entries.invoke keeps me
     {
         .addPageJump(entries, .pageCommandId)
     }
 
     // Publishes direct navigation with the same wording as the counter.
     mtd addPageJump(entries: *LensEntries, id: string)
+        where entries.invoke keeps me
     {
         entries.addArgumentCommand(id,
                                    pageCommand(.unit),

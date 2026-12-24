@@ -31,6 +31,7 @@ interface IPropertyEditor
     // carries no per-field state: read any per-field configuration from the attributes of
     // `value`, and wire `data`, the row, and `list` into the widget callbacks.
     mtd construct(list: *Properties, value: Swag.TypeValue, data: maybe [*] u8, parent: maybe *PropertiesItem)->*PropertiesItem
+        where ends list
 }
 
 // One registered editor of the property grid.

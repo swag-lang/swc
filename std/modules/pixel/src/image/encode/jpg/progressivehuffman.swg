@@ -15,6 +15,7 @@ impl ProgressiveTokens
 {
     #[Swag.Inline]
     mtd add(symbol, suffix: u32)
+        where ends .values
     {
         .counts[symbol] += 1
         let token = (symbol << 16) | suffix

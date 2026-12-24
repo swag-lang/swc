@@ -31,6 +31,7 @@ impl MaterialAssembly
     // Reads the animated inputs at each of their samples, once `surface`, the one at rest, has met
     // them.
     mtd rangeOf(surface: Surface)->SurfaceRange
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         var result: #returntype
         let codes = .graph.sampleCodes()
@@ -81,6 +82,7 @@ impl MaterialAssembly
     //
     // An image does not change in time: an input that would alter its texels is left out.
     mtd animate()->Array!{AnimationChannel} fail
+        where ends any SceneBuilder.scene.ignoredExtensions
     {
         if not .range.isAnimated
         {

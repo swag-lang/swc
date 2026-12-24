@@ -575,6 +575,7 @@ private impl Application
     // Publishes the confirmation before notifying controls. A Lost callback may change the
     // native focus again, so only restore the requested surface if it still owns the keyboard.
     internal mtd updateNativeFocus(surface: maybe *Surface)
+        where .nativeFocusSurface keeps surface
     {
         if .nativeFocusSurface == surface
         {
@@ -754,6 +755,7 @@ private impl Application
     }
 
     internal mtd sendPostedEvents()
+        where ends .toDelete
     {
         // Dispatch a snapshot: a posted event can open a modal loop, which drains the queue again,
         // and the lock must not be held while handlers run.
@@ -793,6 +795,7 @@ private impl Application
     }
 
     internal mtd sendDestroyEvents()
+        where ends .toDelete
     {
         if .inModalLoop
         {
@@ -819,6 +822,9 @@ private impl Application
     // Unregisters and releases `surface`. Callers close a surface with `Surface.destroy`, which
     // reaches this through the destroy event of its root window.
     internal mtd destroySurface(surface: *Surface)
+        where .toDelete keeps surface
+        where ends .postedEvents
+        where ends .toDelete
     {
         if surface == .mainSurface
         {
@@ -885,6 +891,7 @@ private impl Application
 
     // Retires a window's timers before deferred destruction releases its storage.
     internal mtd unregisterWndTimers(wnd: *Wnd)
+        where ends .timersToDelete
     {
         for t in .timers
         {
@@ -1362,6 +1369,8 @@ internal impl Application
 
     // Registers a surface with initialized renderer state; its creator owns its lifetime.
     mtd registerSurface(surface: *Surface)
+        where .surfaces keeps surface
+        where ends .surfaces
     {
         Swag.assert(not .surfaces.contains(surface), "surface is already registered")
         .surfaces.add(surface)
@@ -1450,6 +1459,7 @@ impl Application
     }
 
     internal mtd retirePdfWorker(release: func||(bool)->bool)
+        where ends .retiredPdfWorkers
     {
         if not release(false)
         {
@@ -1472,6 +1482,7 @@ impl Application
 
     // Hosts call this before deleting their final context. Repeated cleanup is harmless.
     internal mtd releaseRenderResources()
+        where ends any ThemeImages
     {
         if .appIconLoaded
         {
@@ -1496,6 +1507,7 @@ impl Application
 
     // Publishes the accepted recipient and presentation before sending focus events.
     internal mtd updateKeyboardFocus(wnd: maybe *Wnd, visible: bool)
+        where .keyboardFocusWnd keeps wnd
     {
         if .keyboardFocusWnd != wnd
         {
@@ -1594,6 +1606,7 @@ impl Application
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the
     // application. When omitted, the first surface selects [[Pixel.RenderOgl]].
     mtd setRenderer(renderer: Pixel.IRenderer)
+        where .renderer keeps renderer
     {
         Swag.assert(not .mainSurface, "renderer must be selected before creating a surface")
         .renderer = renderer
@@ -2285,6 +2298,7 @@ impl Application
     // 'captureMouse' is the way a window takes the mouse; this one exists for the headless
     // host and its tests, which simulate the platform side themselves.
     internal mtd setMouseCaptureRaw(wnd: maybe *Wnd)
+        where .mouseCaptureWnd keeps wnd
     {
         .mouseCaptureWnd = wnd
     }
@@ -2292,6 +2306,8 @@ impl Application
     // Sends the destroy event to `wnd`, unregisters it, and queues its storage for release.
     // Callers close a window with `Wnd.destroy`, which defers this to the end of the frame.
     internal mtd destroyWnd(wnd: *Wnd)
+        where .toDelete keeps wnd
+        where ends .toDelete
     {
         .retireUserHotKeys(wnd)
         var evt = DestroyEvent{}
@@ -2416,6 +2432,7 @@ impl Application
 
     // Posts a thread-safe request to leave the event loop with `quitCode`.
     mtd postQuitEvent(quitCode: s32 = 0)
+        where ends .postedEvents
     {
         let evt = Event.create!{QuitEvent}()
         evt.quitCode = quitCode
@@ -2427,6 +2444,8 @@ impl Application
     // Allocate the event with [[Gui.Event.create]]: the queue owns it and releases it after
     // dispatch. A [[Gui.CommandEvent]] retains a copy of its identifier when it is posted.
     mtd postEvent(event: IEvent)
+        where .postedEvents keeps event
+        where ends .postedEvents
     {
         if event is CommandEvent as command
         {
@@ -2448,6 +2467,8 @@ impl Application
     // `time` is the period and must be positive. The application owns the timer: release it
     // with [[Gui.Application.removeTimer]], or let the destruction of `target` retire it.
     mtd addTimer(time: Time.Duration, target: *Wnd)->*Timer
+        where ends .timers
+        where ends .timersToAdd
     {
         let timer = Memory.new!{Timer}()
         Swag.assert(time.milliseconds() > 0, "timer period must be positive")
@@ -2472,6 +2493,9 @@ impl Application
     // is what answers that: once a retirement has been flushed the timer is released, and reading
     // its own fields to recognize the duplicate request would read freed memory.
     mtd removeTimer(timer: *Timer)
+        where .timersToDelete keeps timer
+        where ends .timersToDelete
+        where ends timer
     {
         if not .ownsTimer(timer)
         {
@@ -2522,6 +2546,8 @@ impl Application
     // Register a window once. Destroying it drops it from the list, so a normal teardown needs
     // no [[Gui.Application.unregisterFrameEvent]].
     mtd registerFrameEvent(target: *Wnd)
+        where .frameEvents keeps target
+        where ends .frameEvents
     {
         Swag.assert(not .frameEvents.contains(target))
         .frameEvents.add(target)
@@ -2536,6 +2562,8 @@ impl Application
     }
 
     internal mtd registerHookEvents(target: *Wnd)
+        where .hookOnEvent keeps target
+        where ends .hookOnEvent
     {
         Swag.assert(not .hookOnEvent.contains(target))
         .hookOnEvent.add(target)
@@ -2548,11 +2576,13 @@ impl Application
 
     // Selects the cursor for the current frame; the next frame restores automatic selection.
     mtd setFrameCursor(cursor: Cursor)
+        where .frameCursor.cursor keeps cursor
     {
         .frameCursor = cursor
     }
 
     internal mtd pointerCursor(target: maybe *Wnd)->Cursor
+        where result from me or target
     {
         if .cursorHidden
         {
@@ -2609,6 +2639,7 @@ impl Application
     // Closing the main surface or requesting quit destroys the remaining surfaces before this
     // returns false. The host may create a new main surface and start another session.
     mtd runHostedFrame()->bool
+        where ends .toDelete
     {
         .runFrame()
         if .mainSurface and not .mustQuit
@@ -2664,6 +2695,7 @@ impl Application
 
     // Ends the innermost modal loop with `exitId` as its result.
     mtd exitModal(exitId: string = "")
+        where .endModalExit keeps exitId
     {
         .endModal     = true
         .endModalExit = exitId
@@ -2710,6 +2742,9 @@ impl Application
 
     // Registers or replaces a system-wide keyboard shortcut routed to `target` as `wndId`.
     mtd registerHotKey(modifiers: Input.KeyModifiers, key: Input.Key, wndId: WndId, target: *Wnd) fail
+        where .hotKeys keeps target
+        where .hotKeys keeps wndId
+        where ends .hotKeys
     {
         for ref c in .hotKeys
         {

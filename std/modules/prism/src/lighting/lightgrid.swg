@@ -548,12 +548,14 @@ impl LightGrid
     //
     // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants.
     mtd const bind(commands: *CommandList, probeVolume: u32 = 0, probeData: u32 = 0)
+        where ends commands.commands
     {
         commands.setPushConstants(LightConstants{lightData: .descriptor.index, probeVolume: probeVolume, probeData: probeData})
     }
 
     // Releases what the grid created on `device`.
     mtd release(device: IDevice)
+        where ends .slots
     {
         for ref slot in .slots
         {
@@ -1051,11 +1053,14 @@ internal impl LightGrid
     // Records the passes that fill the cluster table and the light index list of the uploaded
     // light data from the inputs of the last build, made with `onGpu`. The light data is in the
     // `ShaderWrite` state, and stays in it.
-    mtd const recordClusters(commands: *CommandList) => LightClusterPass.of(me).recordClusters(commands)
+    mtd const recordClusters(commands: *CommandList)
+        where ends commands.barrierData
+        where ends commands.commands => LightClusterPass.of(me).recordClusters(commands)
 
     // Packs the inputs of the GPU build from the clipped slices, as `shaders/lightclusters.comp`
     // reads them, and the most light indices its lists can take: every tile of every rectangle.
     mtd packClusterInputs()
+        where ends .buildWords
     {
         let tiles = .tilesX + .tilesY
         .buildWords.clear()
@@ -1163,6 +1168,7 @@ internal impl LightGrid
 
     // Joins the slices into the cluster table and the index list, cluster by cluster.
     mtd joinSlices()
+        where ends .indices
     {
         .indices.clear()
         let tiles = .tilesX * .tilesY
@@ -1249,6 +1255,8 @@ internal impl LightClusterPass
 
     // Records the dispatches that count, place and list the lights of each cluster.
     mtd const recordClusters(commands: *CommandList)
+        where ends commands.barrierData
+        where ends commands.commands
     {
         var barrier = Barrier.ofBuffer(.buffer, .ShaderWrite, .ShaderWrite)
         barrier.beforeStages = .Compute

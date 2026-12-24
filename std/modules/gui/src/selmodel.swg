@@ -74,18 +74,21 @@ impl SelModel
 
     // Selects one index.
     mtd select(index: u32)
+        where ends .rangesStorage
     {
         .selectRange(index, index)
     }
 
     // Unselects one index.
     mtd unselect(index: u32)
+        where ends .rangesStorage
     {
         .unselectRange(index, index)
     }
 
     // Sets the selected state of one index.
     mtd setSelected(index: u32, selected: bool)
+        where ends .rangesStorage
     {
         if selected
         {
@@ -99,6 +102,7 @@ impl SelModel
 
     // Selects the inclusive range between `first` and `last`.
     mtd selectRange(first, last: u32)
+        where ends .rangesStorage
     {
         var rangeStart = Math.min(first, last)
         var rangeEnd   = Math.max(first, last)
@@ -144,6 +148,7 @@ impl SelModel
 
     // Unselects the inclusive range between `first` and `last`.
     mtd unselectRange(first, last: u32)
+        where ends .rangesStorage
     {
         let rangeStart = Math.min(first, last)
         let rangeEnd   = Math.max(first, last)

@@ -815,14 +815,13 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     let closed = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
     Swag.require(not closed.hidden and not closed.checked)
-    Swag.require(explorer.paneButton.isLocallyVisible() and not explorer.paneButton.isChecked)
+    Swag.require(explorer.addButton.isLocallyVisible())
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
     let scene = unwrap workspace.scene()
     Swag.require(scene.cellCount() == 2 and scene.linked and scene.links.explorer)
     Swag.require(workspace.explorerPaneOpen(workspace.primary))
-    explorer.layoutTools()
-    Swag.require(explorer.paneButton.isChecked)
+    Swag.require(workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).checked)
     let content = unwrap scene.views[1].document
     Swag.require(content.home.isVisible() and content.home.isVacant())
     Swag.require(content.home.openButton.isVisible() and content.home.exploreButton.isVisible())
@@ -842,13 +841,11 @@ func scopedAlignmentWave(path: string, delay: u32)
         Swag.require(explorer.isLinkedEntry(entry) == Path.equals(entry.path, first))
     }
 
-    content.layoutCellCaption()
-    Swag.require(content.followLink.isLocallyVisible())
-    Swag.require(content.followLink.text().count == 0 and content.followLink.flags.has(.IconOnly))
-    Swag.require(content.followLink.icon == content.theme().icon(.Link, themeRowIconSize(content.themeMetrics())))
-    Swag.require(content.followLink.position.width == Explorer.ControlSize and Path.equals(content.followLink.toolTip, folder))
+    content.refreshPaneBar()
+    Swag.require(content.paneBar.link.isLocallyVisible() and content.paneBar.link.isChecked)
+    Swag.require(Utf8.contains(content.paneBar.link.toolTip, Path.fileName(folder) orelse folder))
     workspace.selectView(1)
-    host.clickWnd(content.followLink)
+    Swag.require(workspace.focusLinkedExplorer(content))
     Swag.require(workspace.activeDocument() == workspace.primary and explorer.isAncestorOf(workspace.primary.focusedWindow()))
 
     // The pane follows the descending Explorer order and stops at both ends.
@@ -867,7 +864,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     }
 
     Swag.require(content.sendComputeCommandStateEvent(ViewerCommands.PreviousFile).disabled)
-    host.clickWnd(content.cellCaption.close)
+    host.clickWnd(content.paneBar.close)
     completeViewerClosing(ref host, content)
     Swag.require(scene.views[1].document == content and workspace.explorerPaneOpen(workspace.primary))
     Swag.require(content.currentFile.isEmpty() and content.home.isVisible() and content.home.isVacant())
@@ -902,10 +899,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     let scene    = unwrap workspace.scene()
     let viewer   = workspace.activeDocument()
     let instance = viewer.currentView
-    let button   = viewer.explorerPaneCaptionButton
-    Swag.require(button.isVisible() and not button.isChecked)
+    Swag.require(viewer.paneBar.add.isLocallyVisible() and not viewer.explorerPaneCaptionButton.isLocallyVisible())
 
-    host.clickWnd(button)
+    Swag.require(viewer.runCommand(SceneCommands.ExplorerPane))
     host.pump()
     Swag.require(workspace.scene() == scene and scene.layout == .SideBySide and scene.views.count == 2)
     Swag.require(scene.linked and scene.links.explorer and workspace.activeDocument() == viewer)
@@ -914,9 +910,8 @@ func scopedAlignmentWave(path: string, delay: u32)
     let explorer         = unwrap explorerDocument.explorer
     completeExplorer(ref host, explorer)
     Swag.require(Path.equals(explorer.listing.path, folder))
-    Swag.require(button.isVisible() and button.isChecked)
-    let viewerIcon   = button.icon
-    let explorerIcon = explorer.paneButton.icon
+    let viewerIcon   = viewer.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon
+    let explorerIcon = explorerDocument.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon
     Swag.require(viewerIcon.isValid() and viewerIcon.index == cast(s32, ViewerIcons.LinkedExplorer))
     Swag.require(explorerIcon.isValid() and explorerIcon.index == cast(s32, ViewerIcons.LinkedViewer))
     Swag.require(viewer.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).icon.index == viewerIcon.index)
@@ -940,9 +935,54 @@ func scopedAlignmentWave(path: string, delay: u32)
     Swag.require(Path.equals(viewer.currentFile, second))
 
     workspace.selectView(scene.viewInCell(1))
-    host.clickWnd(button)
+    Swag.require(viewer.runCommand(SceneCommands.ExplorerPane))
     host.pump()
     Swag.require(workspace.scene() == scene and scene.layout == .Single and scene.views.count == 1)
     Swag.require(not scene.linked and not scene.links.explorer and workspace.activeDocument() == viewer)
-    Swag.require(Path.equals(viewer.currentFile, second) and button.isVisible() and not button.isChecked)
+    Swag.require(Path.equals(viewer.currentFile, second) and not viewer.sendComputeCommandStateEvent(SceneCommands.ExplorerPane).checked)
+}
+
+// A link names the pane it follows: swapping the panes keeps it, and closing a pane in the middle
+// of a chain hands its followers to what it was following.
+#test
+{
+    let folder = Testing.tempFilePath("scope-link-identity-", "")
+    let nested = Path.combine(folder, "Nested")
+    let inner  = Path.combine(nested, "Inner.txt")
+    expect Directory.create(nested, recurse: true)
+    defer catch Directory.delete(folder, recurse: true)
+    discard expect File.writeAllText(inner, "Inner")
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.primary.openExplorer(folder)
+    completeExplorer(ref host, unwrap workspace.primary.explorer)
+    Swag.require(workspace.openExplorerSetup(explorers: 2))
+    let scene  = unwrap workspace.scene()
+    let left   = unwrap scene.views[scene.viewInCell(0)].document
+    let middle = unwrap scene.views[scene.viewInCell(1)].document
+    let reader = unwrap scene.views[scene.viewInCell(2)].document
+    completeExplorer(ref host, unwrap middle.explorer)
+
+    func followed(scene: *const ViewerScene, document: *ViewerWindow)->maybe *ViewerWindow
+    {
+        let source = scene.sourceOf(scene.viewIndex(document))
+        return source == Swag.U64.Max ? null : scene.views[source].document
+    }
+
+    Swag.require(followed(scene, left) == null and followed(scene, middle) == left and followed(scene, reader) == middle)
+
+    // Swapping the cells of the two Explorers changes no link.
+    workspace.selectView(scene.viewIndex(left))
+    Swag.require(workspace.moveView(.Right, swap: true))
+    Swag.require(scene.cellOf(scene.viewIndex(left)) == 1)
+    Swag.require(followed(scene, middle) == left and followed(scene, reader) == middle)
+
+    // The reader takes the place of the Explorer that leaves the chain.
+    workspace.closeView(scene.viewIndex(middle))
+    Swag.require(followed(scene, reader) == left)
+    Swag.require(workspace.openLinkedExplorerFile(left, inner))
+    completeQueuedViewerFile(ref host, reader)
+    Swag.require(Path.equals(reader.currentFile, inner))
 }

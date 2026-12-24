@@ -322,6 +322,21 @@ internal impl Properties
 {
     // Sets the fonts and the margins of the presentation in force.
     mtd applyKindMetrics(theme: *Theme)
+        where .fontCategory.bold keeps theme
+        where .fontCategory.boldItalic keeps theme
+        where .fontCategory.italic keeps theme
+        where .fontCategory.light keeps theme
+        where .fontCategory.regular keeps theme
+        where .fontCategory.semiBold keeps theme
+        where .fontName.bold keeps theme
+        where .fontName.regular keeps theme
+        where .fontSection.bold keeps theme
+        where .fontSection.boldItalic keeps theme
+        where .fontSection.italic keeps theme
+        where .fontSection.light keeps theme
+        where .fontSection.regular keeps theme
+        where .fontSection.semiBold keeps theme
+        where ends any FontCache
     {
         // Every kind titles a structure in bold one step above the body, and labels its
         // sections in the small spaced semibold capitals of a section label.
@@ -477,6 +492,10 @@ impl Properties
     // Creates an empty property grid with the `kind` presentation.
     #[Swag.Discardable]
     func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, id: maybe WndId = null)->*Properties
+        where result from nothing
+        where ends any Font
+        where ends any FontCache
+        where ends parent
     {
         with let ed = Wnd.create!{Properties}(parent, "", position, id)
         {
@@ -520,6 +539,7 @@ impl Properties
     // over. A host that keeps its own rows beside the
     // generated ones adds them again.
     mtd setKind(kind: PropertiesKind)
+        where ends any FontCache
     {
         if .kind == kind
         {
@@ -543,6 +563,7 @@ impl Properties
     // It lets a host that does not own the displayed structures plug in dynamic visibility and
     // enabling, read-only state, and change reactions. Null removes it.
     mtd setNotify(itf: maybe IPropertyNotify)
+        where .hostNtfy keeps itf
     {
         .hostNtfy = itf
     }
@@ -591,6 +612,11 @@ impl Properties
     // Set it before the first row is added, so it stays the first child of the rows. The grid
     // owns it from then on; call [[Gui.Properties.layoutHeader]] after its height changed.
     mtd setHeader(header: *Wnd)
+        where header.parent keeps me
+        where me keeps header
+        where ends any PropertiesView.children
+        where ends any Theme
+        where ends any ThemeStyleRef
     {
         header.setParent(.edView)
         .layoutHeader()
@@ -753,6 +779,7 @@ impl Properties
     // far survives on an external manager, detached from the rows; the internal one is cleared
     // with the content it refers to.
     mtd clear()
+        where ends .added
     {
         if not .externUndoMgr
         {
@@ -884,6 +911,7 @@ impl Properties
     // k is `base[k] + (item.data - base[0])`. Items under a dynamic array keep a single
     // address (their element storage is not at a fixed struct offset).
     internal mtd assignInstances(fromIdx: u64, bases: [..] const (*u8))
+        where me keeps bases
     {
         if bases.count <= 1
         {

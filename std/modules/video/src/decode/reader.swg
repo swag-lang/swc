@@ -73,6 +73,7 @@ interface IDecoder
     // Repositioning to the frame the decoder is already on does nothing, which is what makes
     // ordered playback free of seeks.
     mtd seekFrame(source: *ByteSource, index: u64) fail
+        where ends me
 
     // Decodes the frame the decoder is positioned on into `target`, then advances to the next.
     //
@@ -87,6 +88,7 @@ interface IDecoder
     // drop work — a player hopelessly behind its clock — can jump to the result and pay for
     // one decoded frame instead of every frame in between.
     mtd syncFrameAt(index: u64)->u64
+        where ends me
 }
 
 // Optional discovery for a decoder whose stream can be identified from a bounded prefix.
@@ -211,6 +213,8 @@ interface IPlanarDecoder
     //
     // Answers the same picture [[Video.IDecoder.decodeFrame]] would, in the codec's own layout.
     mtd decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
+        where me keeps target
+        where target.luma keeps me
 }
 
 // Optional decoder capability handing planar pictures over with every bit their codec decodes.
@@ -221,6 +225,11 @@ interface IDeepDecoder
 {
     // Decodes the frame the decoder is positioned on into `target`, then advances to the next.
     mtd decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail
+        where ends me
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
 }
 
 // Optional decoder capability reaching a clean decode point by time without the frames around it.
@@ -236,6 +245,10 @@ interface IKeyPictureDecoder
     // Reads that point alone, so the next decoded picture is it. Returns false when the stream has
     // no index to find one by; the reader then seeks the way it seeks to a frame.
     mtd seekKeyPicture(source: *ByteSource, seconds: f64)->bool fail
+        where ends any Flv.StreamIndex
+        where ends any MpegTs.StreamIndex
+        where ends any Mxf.StreamIndex
+        where ends me
 }
 
 // Where the picture that [[Video.Reader.decodeFrameNear]] decoded stands in the stream.
@@ -262,6 +275,10 @@ internal interface ITimeSeekDecoder
     //
     // Returns false when the picture has a rank already: the reader then seeks to that rank.
     mtd seekTime(source: *ByteSource, seconds: f64, position: *FramePosition)->bool fail
+        where ends any Flv.StreamIndex
+        where ends any MpegTs.StreamIndex
+        where ends any Mxf.StreamIndex
+        where ends me
 
     // Returns `position` with its final rank, or as it is while the index does not reach it. Fails when
     // the index will never do.
@@ -652,6 +669,7 @@ impl Reader
     // must stay valid and unchanged until the reader is closed. `pictureOnly`, `program` and `storedOrder`
     // have the meaning they have for [[Video.Reader.open]].
     func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
+        where result from bytes
     {
         var result: #returntype
         result.source = ByteSource.openMemory(bytes)
@@ -733,6 +751,8 @@ impl Reader
 
     // Closes the source and releases the decoder. Repeated calls do nothing.
     mtd close()
+        where ends .decoder
+        where ends .source
     {
         if .decoder
         {
@@ -1120,6 +1140,7 @@ impl Reader
     // [[Video.Reader.hasPlanarFrames]] first. A damaged frame fails as it does for
     // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
+        where ends .missingFrames
     {
         try .decodePlanarInto(target, index)
         target.color.complete(ref .info.color)
@@ -1134,6 +1155,11 @@ impl Reader
     //
     // Fails as that method does.
     mtd decodeFrameDeepInto(target: *DeepFrame, index: u64) fail
+        where ends .missingFrames
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma
     {
         try .decodePlanarInto(target, index)
         target.color.complete(ref .info.color)
@@ -1201,6 +1227,7 @@ impl Reader
     // several seconds of the film. Any other stream decodes the first clean point at or after the
     // frame at that time. This is the picture a thumbnail or a chapter mark wants.
     mtd decodeKeyPicture(seconds: f64)->Image fail
+        where ends .missingFrames
     {
         if not .decoder
         {
@@ -1267,6 +1294,7 @@ impl Reader
     // `index` is zero-based. Prefer [[Video.Reader.decodeFrameInto]] when decoding more than
     // one frame: it reuses the pixel storage instead of allocating a frame every time.
     mtd decodeFrame(index: u64)->Image fail
+        where ends .missingFrames
     {
         var result: #returntype
         try .decodeFrameInto(ref result, index)
@@ -1309,6 +1337,7 @@ impl Reader
     // }
     // ```
     mtd decodeFrameInto(target: *Image, index: u64) fail
+        where ends .missingFrames
     {
         if not .decoder
         {
@@ -1345,6 +1374,7 @@ impl Reader
     // frame fails as it does for [[Video.Reader.decodeFrameInto]]. When its position is provisional,
     // [[Video.Reader.missingFramesAt]] does not record it.
     mtd decodeFrameNear(target: *Image, seconds: f64)->FramePosition fail
+        where ends .missingFrames
     {
         var position: FramePosition
         if try .seekProvisional(seconds, ref position)
@@ -1363,13 +1393,19 @@ impl Reader
     //
     // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
     // [[Video.Reader.decodeFramePlanesInto]] for the layout.
-    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail => try .decodePlanarNear(target, seconds)
+    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
+        where ends .missingFrames => try .decodePlanarNear(target, seconds)
 
     // Decodes the frame presented at `seconds` into `target` at the precision of its codec.
     //
     // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
     // [[Video.Reader.decodeFrameDeepInto]] for the layout.
-    mtd decodeFrameDeepNear(target: *DeepFrame, seconds: f64)->FramePosition fail => try .decodePlanarNear(target, seconds)
+    mtd decodeFrameDeepNear(target: *DeepFrame, seconds: f64)->FramePosition fail
+        where ends .missingFrames
+        where ends target.alpha
+        where ends target.chromaB
+        where ends target.chromaR
+        where ends target.luma => try .decodePlanarNear(target, seconds)
 
     private mtd decodePlanarNear!{T}(target: *T, seconds: f64)->FramePosition fail
     {

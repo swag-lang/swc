@@ -28,6 +28,7 @@ enum DiagnosticId: u16
     LexErrInvalidChar
     LexErrReservedIdentifier
     ParserErrTerminalBang
+    ParserErrClauseNeedsWord
     ParserErrUnexpectedToken
     ParserErrReturnValueBeforeClosing
     ParserErrExpectedToken
@@ -373,6 +374,10 @@ enum DiagnosticId: u16
     SemaErrGenericStructWhereFailed
     SemaErrGenericStructWhereNotBool
     SemaErrGenericStructWhereNotConst
+    SemaErrClausePlace
+    SemaErrClauseLevel
+    SemaErrClauseEffect
+    SemaErrClauseConstReceiver
     SemaErrGenericTypeDeductionConflict
     SemaErrGenericValueDeductionConflict
     SemaNoteGenericContext
@@ -469,6 +474,9 @@ enum DiagnosticId: u16
     SemaErrInvalidAttributeParameterType
     SemaErrOwnsNeedsPointer
     SemaErrOwnsNeedsDrop
+    SemaErrViewNeedsReference
+    SemaErrUpNeedsMaybePointer
+    SemaErrTrustedNeedsReason
     SemaErrOperatorAttributeInvalidOperator
     SemaErrOperatorGenerationDuplicate
     SemaErrOperatorGenerationFieldUnsupported
@@ -541,6 +549,17 @@ enum DiagnosticId: u16
     SemaHelpDereferencePointerOperand
     SemaNoteUnsignedSigned
     SemaNoteCyclicDependencyLink
+    StrictErrUnguardedStorage
+    StrictErrLockOrder
+    StrictErrUnboundedWait
+    StrictErrMissingClause
+    StrictErrEffect
+    StrictErrUntrustedOperation
+    StrictErrLentStorage
+    StrictErrNotSendable
+    StrictErrSharedWrite
+    StrictErrSharedArgument
+    StrictErrEscapingView
 }
 
 // Holds the English text of one message.
@@ -578,6 +597,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrInvalidNumberSuffix,                   "lex_err_invalid_number_suffix",                     .Error,   "identifier '{tok}' is attached to a numeric literal; [help] separate it with a space, or write a literal suffix after '_' as in '10_u32'"},
     {.LexErrInvalidChar,                           "lex_err_invalid_char",                              .Error,   "character U+{value} is not allowed in source code; [help] remove this character, or enclose it in a comment or literal"},
     {.LexErrReservedIdentifier,                    "lex_err_reserved_identifier",                       .Error,   "identifier '{tok}' is reserved; [help] rename it without the '__' prefix, which belongs to compiler and runtime internals"},
+    {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
@@ -997,6 +1017,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}': {what}"},
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
+    {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause '{tok}' needs a parameter, a global, or a field of one"},
+    {.SemaErrClauseLevel,                          "sema_err_clause_level",                             .Error,   "clause '{tok}' needs a name"},
+    {.SemaErrClauseEffect,                         "sema_err_clause_effect",                            .Error,   "clause '{tok}' accepts {values}, found '{value}'"},
+    {.SemaErrClauseConstReceiver,                  "sema_err_clause_const_receiver",                    .Error,   "a 'const' method cannot end what its receiver holds; [help] remove 'const' from the method, or this clause"},
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},
@@ -1113,6 +1137,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInvalidAttributeParameterType,        "sema_err_invalid_attribute_parameter_type",         .Error,   "parameter type '{type}' is not allowed in an attribute; [help] use bool, char, string, integer, float, rune, enum, typeinfo, type, or a typed variadic of one of those"},
     {.SemaErrOwnsNeedsPointer,                     "sema_err_owns_needs_pointer",                       .Error,   "'Swag.Owns' needs a pointer field, but '{sym}' has type '{type}'; [help] remove the attribute: a value field already lives and dies with its struct"},
     {.SemaErrOwnsNeedsDrop,                        "sema_err_owns_needs_drop",                          .Error,   "'Swag.Owns' on '{sym}' needs an 'opDrop' in '{type}' to release what the field owns; [help] declare 'opDrop' and release the pointee there, or remove the attribute"},
+    {.SemaErrViewNeedsReference,                   "sema_err_view_needs_reference",                     .Error,   "'Swag.View' needs a field that can refer to something, but '{sym}' has type '{type}'; [help] remove the attribute"},
+    {.SemaErrUpNeedsMaybePointer,                  "sema_err_up_needs_maybe_pointer",                   .Error,   "'Swag.Up' needs a 'maybe *T' field, but '{sym}' has type '{type}'; [help] declare it 'maybe': nothing owns the object at first"},
+    {.SemaErrTrustedNeedsReason,                   "sema_err_trusted_needs_reason",                     .Error,   "'Swag.Trusted' needs a text that says why this code is right"},
     {.SemaErrOperatorAttributeInvalidOperator,     "sema_err_operator_attribute_invalid_operator",      .Error,   "'Swag.Operators' cannot generate operator overload '{value}'; [help] generated operators are limited to 'opEquals' and 'opCompare'"},
     {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
@@ -1192,4 +1219,27 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteAssignmentTargetHere,                "sema_note_assignment_target_here",                  .Note,    "while checking this assignment target"},
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
-    {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"}]
+    {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{sym}' is used without its lock '{value}'; [help] take the lock of the same object with 'Swag.scopedLock', or add 'where holds' to the function"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{what}' needs the lock '{value}' of the same object; [help] take it with 'Swag.scopedLock' before the call"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{tok}' cannot be written with a lock that others can hold too; [help] take the lock with 'Swag.scopedLock'"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "variable '{type}' can be written by every task; [help] make it atomic or 'tls', or guard it with 'Swag.GuardedBy'"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "a lock held at the start of this loop is not held when it starts again; [help] take and release each lock in one scope"},
+    {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{what}' can take any lock, and {value} is held here; [help] call it without the lock, or say what it takes with 'where locks' or 'where never locks'"},
+    {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "{sym} is not above {value}, which is held here; [help] take the lowest level first, or release the held lock before"},
+    {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{tok}' appears more than once in the order of the levels of this module; [help] keep one 'Swag.LevelOrder' with each level once"},
+    {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{type}' gives back a lock that is not the last one taken; [help] release the other locks before the wait"},
+    {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this takes {sym}, which is not {value} or above it as the signature says; [help] correct the clause 'locks' of the function"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
+    {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
+    {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},
+    {.StrictErrLentStorage,                        "strict_err_lent_storage",                           .Error,   "a task can still use '{sym}'; [help] wait for the task with 'join' before"},
+    {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "a task cannot receive '{sym}', which others can reach; [help] give the task its own value, or guard it with a lock"},
+    {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
+    {.StrictErrSharedArgument,                     "strict_err_shared_argument",                        .Error,   "the call leaves '{sym}' to a task, and another argument leads to it too; [help] give storage that is apart"},
+    {.StrictErrEscapingView,                       "strict_err_escaping_view",                          .Error,   "'{sym}' ends before the task that uses it; [help] declare it before the group of the task"},
+    {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

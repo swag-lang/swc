@@ -98,6 +98,7 @@ impl DebugViews
 
     // Draws through `overlay`.
     mtd attach(overlay: *Prism.DebugDraw.Overlay)
+        where .overlay keeps overlay
     {
         .overlay = overlay
     }
@@ -105,6 +106,7 @@ impl DebugViews
     // Writes the batches of `scene`, whose radius is `radius`, in place of those of the scene
     // shown before, and shows those `settings` asks for.
     mtd build(scene: *const Prism.Scene, radius: f32, settings: ViewerSettings)
+        where ends .shapes
     {
         .release()
         let placed = placements(scene)

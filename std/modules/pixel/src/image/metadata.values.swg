@@ -84,6 +84,7 @@ func densityOf(metadata: [..] const ImageMetadata)->Density
 // Adds a PNG `pHYs` record, which the encoders translate, and updates the JFIF and EXIF records
 // that hold a density already.
 func setDensity(metadata: *Array!{ImageMetadata}, density: Density)
+    where ends metadata
 {
     Swag.assert(density.isKnown(), "image density must be positive")
     for i in reversed(metadata.count) where isDensityRecord(ref (deref metadata)[i])

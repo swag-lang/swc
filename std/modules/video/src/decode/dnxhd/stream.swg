@@ -23,6 +23,8 @@ impl Stream
 {
     // Installs the samples of a track. `config` begins as its first sample does.
     mtd open(config: [..] const u8, frames: [..] const SampleEntry, prefix: [..] const u8) fail
+        where ends .packets.displayed
+        where ends .packets.samples
     {
         try .setup.read(config)
         .packets.isIntraOnly = true

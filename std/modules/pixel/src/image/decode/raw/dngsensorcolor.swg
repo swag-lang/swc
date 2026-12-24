@@ -208,6 +208,8 @@ private func checkIdentityDngCalibration(field: DngSensorField) fail
 }
 
 internal func dngCameraToSrgb(profile: *const DngSensorIfd, adjusted: *DngColorProfile)->Math.Matrix3x3 fail
+    where ends adjusted.hueSatMap
+    where ends adjusted.toneRamp
 {
     // A developed preview needs an unambiguous in-file profile. Leave specialized
     // profile transforms to a full raw developer rather than silently bypassing them.

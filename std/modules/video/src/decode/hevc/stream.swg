@@ -123,6 +123,9 @@ impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
     mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = [], lostStarts: [..] const u32 = []) fail
+        where ends .lostStarts
+        where ends .rankOfSample
+        where ends .sampleAtRank
     {
         if not config.count
         {
@@ -384,6 +387,8 @@ impl HevcStream
 
     // Extends a running stream with samples the container has since indexed.
     mtd appendFrames(frames: [..] const SampleEntry) fail
+        where ends .rankOfSample
+        where ends .sampleAtRank
     {
         if not frames.count
         {

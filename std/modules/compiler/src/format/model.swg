@@ -240,6 +240,10 @@ impl Model
 {
     // Splits a parsed source into pieces. The texts of `options` must outlive the use of the model.
     mtd build(source: *const SourceFile, tokens: *const TokenList, options: *const Options)
+        where ends .gaps
+        where ends .pieces
+        where ends .stack
+        where ends .tokenToPiece
     {
         .options = deref options
         if options.indentStyle == .Tabs
@@ -280,6 +284,7 @@ impl Model
 
     // Finds the matching brackets and the depths again, after pieces have moved.
     mtd computeBrackets()
+        where ends .stack
     {
         .stack.clear()
         for ref piece, i in .pieces
@@ -318,6 +323,7 @@ impl Model
 
     // Appends a body, unless one already starts at the same brace.
     mtd addBlock(block: Block)
+        where ends .blocks
     {
         if .pieces[block.open].block != NoPiece
         {
@@ -514,6 +520,7 @@ impl Model
 
     // Stores the first piece of each line in `lineStarts`.
     mtd collectLineStarts()
+        where ends .lineStarts
     {
         .lineStarts.clear()
         for i in .count() where not .pieces[i].removed
@@ -654,7 +661,8 @@ impl Model
     }
 
     // Ties the indent of a line to a piece of an earlier line.
-    mtd addHangingLine(line, open, offset: u32) { .hangingLines.add(HangingLine{line, open, offset, cast(u32, .hangingLines.count)}) }
+    mtd addHangingLine(line, open, offset: u32)
+        where ends .hangingLines { .hangingLines.add(HangingLine{line, open, offset, cast(u32, .hangingLines.count)}) }
 
     // Puts the ties in the order of their lines. The last tie of a line wins.
     mtd sortHangingLines()
@@ -683,6 +691,7 @@ impl Model
     // Returns the column after the last piece of the line that starts at `lineStart`, and stores the
     // column of each of its pieces.
     mtd const lineColumns(lineStart: u32, result: maybe *Array!{PieceColumn} = null)->u32
+        where ends result
     {
         if result
         {

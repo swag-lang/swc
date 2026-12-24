@@ -110,6 +110,8 @@ impl IconBar
     // Creates an empty icon bar with a non-negative icon size, item padding, and item spacing.
     #[Swag.Discardable]
     func create(parent: *Wnd, iconSize: f32, position: Math.Rectangle = {}, id: maybe WndId = null, orientation = IconBarOrientation.Horizontal, itemPadding = 4_f32, itemSpacing = 8_f32)->*IconBar
+        where result from nothing
+        where ends parent.children
     {
         Swag.assert(parent != null)
         Swag.assert(iconSize >= 0 and itemPadding >= 0 and itemSpacing >= 0)
@@ -125,6 +127,7 @@ impl IconBar
     // Appends an icon button with optional command identifier and interaction flags.
     #[Swag.Discardable]
     mtd addButton(icon: Icon, id: maybe WndId = null, flags = IconButtonFlags.None)->*IconButton
+        where ends .children
     {
         var sizedIcon = icon
         sizedIcon.sizeX, sizedIcon.sizeY = .iconSize
@@ -150,11 +153,13 @@ impl IconBar
 
     // Appends a radio-style button that remains checked after its first activation.
     #[Swag.Discardable]
-    mtd addRadioButton(icon: Icon, id: maybe WndId = null)->*IconButton => .addButton(icon, id, .Radio)
+    mtd addRadioButton(icon: Icon, id: maybe WndId = null)->*IconButton
+        where ends .children => .addButton(icon, id, .Radio)
 
     // Appends a toggle button that flips checked state on every activation.
     #[Swag.Discardable]
-    mtd addToggleButton(icon: Icon, id: maybe WndId = null)->*IconButton => .addButton(icon, id, .Toggle)
+    mtd addToggleButton(icon: Icon, id: maybe WndId = null)->*IconButton
+        where ends .children => .addButton(icon, id, .Toggle)
 
     // Changes the layout axis and immediately recomputes the bar size.
     mtd setOrientation(orientation: IconBarOrientation)

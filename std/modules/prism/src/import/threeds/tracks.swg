@@ -129,6 +129,7 @@ impl Track
 
     // Adds to `frames` those where the track needs a value, up to `last`.
     mtd const listFrames(frames: *Array!{f64}, last: f64)
+        where ends frames
     {
         if .keys.count < 2
         {

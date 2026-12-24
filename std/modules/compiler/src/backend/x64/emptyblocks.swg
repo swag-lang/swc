@@ -11,22 +11,15 @@ impl Emitter
 {
     // Gives their last target to the branches of the function that was prepared.
     mtd skipEmptyBlocks()
+        where ends .isSkipped
     {
         const MaxSteps = 8
 
         .isSkipped.clear()
-
-        // A value moves between two places at the start or at the end of a block.
-        if not .allocator.regions.isEmpty() or
-           not .allocator.leavings.isEmpty() or
-           not .allocator.transfers.isEmpty()
-        {
-            return
-        }
-
         let blocks  = ref .body.blocks
         var hasSome = false
-        for i in 1 until blocks.count where .isEmptyBlock(cast(u32, i))
+        .enterRegion(NoValue)
+        for i in 1 until blocks.count where .isEmptyBlock(cast(u32, i)) and not .movesAt(cast(u32, i))
         {
             if not hasSome
             {
@@ -36,6 +29,8 @@ impl Emitter
 
             .isSkipped[i] = true
         }
+
+        .enterRegion(NoValue)
 
         if not hasSome
         {
@@ -86,6 +81,9 @@ impl Emitter
 
         return count
     }
+
+    // Tells whether values of the function that was prepared have another place in a loop.
+    mtd const hasRegions()->bool => not .allocator.regions.isEmpty()
 
     // Returns the block that is written after the current one.
     mtd const following()->u32
@@ -164,7 +162,7 @@ impl Emitter
     }
 
     // Tells whether a block writes no code before its jump.
-    private mtd const isEmptyBlock(index: u32)->bool
+    private mtd isEmptyBlock(index: u32)->bool
     {
         let block = .body.blocks[index]
         let last  = ref .body.insts[block.end - 1]
@@ -173,7 +171,35 @@ impl Emitter
             return false
         }
 
+        // A value can have another place in a loop.
+        .enterRegion(index)
         return .writesNothing(ref block)
+    }
+
+    // Tells whether a value moves between two places at the start or at the end of block `index`, or on the way to it.
+    private mtd const movesAt(index: u32)->bool
+    {
+        if not .allocator.transfers.isEmpty() and .allocator.transferOf[index] != NoValue
+        {
+            return true
+        }
+
+        if .allocator.leavings.isEmpty()
+        {
+            return false
+        }
+
+        if .allocator.leavingOf[index] != NoValue
+        {
+            return true
+        }
+
+        for ref leaving in .allocator.leavings where leaving.target == index
+        {
+            return true
+        }
+
+        return false
     }
 
     // Tells whether the instructions of a block before its last one write no code.

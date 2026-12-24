@@ -70,6 +70,7 @@ impl Library
     // Changes the root used for new captures and indexing, creating its private recycle
     // folder and invalidating the in-memory index.
     mtd setFolder(folder: String) fail
+        where ends .files
     {
         let target = folder.isEmpty() ? getDefaultFolder() : folder
         try ensureFolder(target)
@@ -244,6 +245,7 @@ impl Library
     // onDeleteFile; it can be brought back from the trash view. Returns false if the source
     // is invalid, is absent from the library index, or could not be moved.
     mtd removeFile(name: string)->bool
+        where ends .files
     {
         // An observer can destroy the object that supplied `name` (the recent strip does
         // exactly that). Take a view, whose borrow does not cover the text, and keep an owned
@@ -287,6 +289,7 @@ impl Library
     // when `folder` is the library itself. `name` must outlive the observers of `onDeleteFile`,
     // which may destroy the item it was read from: the caller passes a copy it owns.
     mtd moveTo(name: String, folder: String)->String
+        where ends .files
     {
         discard g_CaptureSaves.flush(name)
         g_Main?.releaseCaptureMedia(name)
@@ -316,6 +319,7 @@ impl Library
     // strip registers each capture it shows, so that a delete from the strip finds it, and the
     // index may already hold it: a fill, or the video recovery, can run while the strip loads.
     mtd addFile(name: String)
+        where ends .files
     {
         let file = catch File.info(name)
         {

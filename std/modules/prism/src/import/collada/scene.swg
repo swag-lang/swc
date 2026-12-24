@@ -87,6 +87,8 @@ struct SceneBuilder
 impl SceneBuilder
 {
     mtd run() fail
+        where ends any Scene.nodes
+        where ends any Scene.roots
     {
         let document = .document
         let shown    = document.child(document.child(document.root(), "scene"), "instance_visual_scene")

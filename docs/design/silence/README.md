@@ -135,7 +135,7 @@ checked in both.
 | Dialog status glyph | 24 logical |
 | Dock cell | 30 |
 | Icon cell in a row of icons | 28, glyph 16 |
-| Gap between two neighboring icon actions | 4 (`action_Gap`, `wnd_CaptionActionGap`) |
+| Gap between two neighboring icon actions | 2 (`action_Gap`, `wnd_CaptionActionGap`) |
 | Spacing | 4 · 8 · 12 · 16 · 20 · 24 · 32 · 48 |
 | Reading column | ~900 for code, ~640 for prose |
 
@@ -782,6 +782,15 @@ the screen to its work.
   `I` opens file and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
+- Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
+  File** selector, the pane's navigation and path, then link, add pane and close, with View As,
+  Contents and Information for a file. It alone names the file and carries its cross: no chip, no
+  title-strip duplicate. A glyph on the edge two panes share cuts or restores their link, and a
+  drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
+  the viewer's own actions. A narrow
+  pane folds the selector into one button and drops readings before it cuts the name. Over a film,
+  and in full screen, the bar floats and comes and goes with the viewer's commands. The
+  [pane design](../multiview/panes.md) holds the rest.
 - Explorer: every cell carries its own header line and its own foot line; the window strip
   holds its tabs and none of the explorer's navigation. The page keeps `clamp(width / 40, 16,
   32)` of air at each side, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
@@ -874,12 +883,9 @@ the screen to its work.
   opens in the linked content cell. Activating a folder takes the next linked explorer to that
   folder while the source stays in place. A single click selects an entry. A double click or
   Enter opens it. An archive listing keeps its own navigation and does not take part in the chain.
-  **Linked Explorer** in a single-file viewer opens the file’s folder on the left and links its
-  choices to the viewer on the right. The same action closes the Explorer.
-  **Left Pane** opens a linked Explorer on the left in tree mode. **Tree View** toggles the
-  active Explorer between the Places tree and its flat presentation, keeping the cell in
-  the scene. The tree uses the same Places sections as the flat page, including special folders
-  and recent folders. Section labels stay in place as folder branches expand or collapse.
+  The selector turns a pane into a tree, a folder or a file without moving it, and the tree opens
+  the files it lists in the pane that follows it. The tree uses the same Places sections as the
+  flat page, including special folders and recent folders. Section labels stay in place as folder branches expand or collapse.
   Only drives and network shares unfold, so a folder has one place in the tree. Pinned, special
   and recent folders are shortcuts: choosing one opens the folder and selects its own row under
   its drive. A drive mounted inside another one shows among the drives only. The tree follows

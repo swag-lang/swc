@@ -29,6 +29,7 @@ impl RestoredPackets
 {
     // Indexes `packets`, which address the file, and returns the same packets addressing the presented stream.
     mtd index(packets: [..] const SoundPacket, options: PacketStreamOptions, fileSize: u64)->Array!{SoundPacket} fail
+        where ends .entries
     {
         let sizes = options.inflatedSizes
         if options.layout or (sizes.count and (options.packetPrefix.count or sizes.count != packets.count))

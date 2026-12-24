@@ -130,6 +130,7 @@ private func isMachFat(image: *BinaryImage)->bool
 
 // Adds everything a Mach-O image says about itself, one slice at a time when it carries several.
 func reportMachO(image: *BinaryImage, report: *Report)
+    where ends report.rows
 {
     image.bigEndian = false
     let magic = image.u32At(0)

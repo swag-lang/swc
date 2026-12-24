@@ -10,6 +10,7 @@ internal struct ShortcutCommand
 }
 
 internal func addShortcutCommand(commands: *Array!{ShortcutCommand}, owner: *Wnd, id: WndId, chord: maybe *const KeyShortcut, system = false)
+    where ends commands
 {
     var command: maybe *ShortcutCommand
     for ref existing in deref commands where existing.id == id
@@ -42,6 +43,7 @@ internal func addShortcutCommand(commands: *Array!{ShortcutCommand}, owner: *Wnd
 }
 
 internal func collectShortcutCommands(owner: *Wnd, commands: *Array!{ShortcutCommand})
+    where ends commands
 {
     for ref chord in owner.keyShortcuts
     {
@@ -417,6 +419,7 @@ private func captureShortcut(surface: *Surface, system: bool)->KeyShortcut
 }
 
 internal func editKeyboardShortcuts(surface: *Surface, commands: [..] const ShortcutCommand)
+    where ends surface
 {
     let app   = surface.app
     let text  = strings()

@@ -162,6 +162,10 @@ impl Painter
     //
     // The edges are snapped to the device-pixel grid, so adjacent fills meet without a seam.
     mtd fillRect(left, top, width, height: f32, brush: Brush)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(brush)
         {
@@ -194,11 +198,19 @@ impl Painter
     }
 
     mtd fillRect(rect: Math.Rectangle, brush: Brush)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         .fillRect(rect.x, rect.y, rect.width, rect.height, brush)
     }
 
     mtd fillRect(left, top, width, height: f32, color: Color)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(color)
         {
@@ -210,6 +222,10 @@ impl Painter
     }
 
     mtd fillRect(rect: Math.Rectangle, color: Color)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         .fillRect(rect.x, rect.y, rect.width, rect.height, color)
     }
@@ -270,6 +286,7 @@ impl Painter
     //
     // The straight edges are snapped to the device-pixel grid; the radii are used as given.
     mtd fillRoundRect(left, top, width, height: f32, radiusX, radiusY: f32, brush: Brush)
+        where ends .sharedLinePath
     {
         if width == 0 or height == 0 or .isInvisible(brush)
         {
@@ -288,11 +305,13 @@ impl Painter
     }
 
     mtd fillRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, brush: Brush)
+        where ends .sharedLinePath
     {
         .fillRoundRect(rect.x, rect.y, rect.width, rect.height, radiusX, radiusY, brush)
     }
 
     mtd fillRoundRect(left, top, width, height: f32, radiusX, radiusY: f32, color: Color)
+        where ends .sharedLinePath
     {
         if width == 0 or height == 0 or .isInvisible(color)
         {
@@ -304,6 +323,7 @@ impl Painter
     }
 
     mtd fillRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, color: Color)
+        where ends .sharedLinePath
     {
         .fillRoundRect(rect.x, rect.y, rect.width, rect.height, radiusX, radiusY, color)
     }
@@ -313,6 +333,7 @@ impl Painter
     // The radii are given clockwise from the top left, as a style sheet writes them. Corners that
     // would overlap are scaled down together; see [[Pixel.LinePath.setRoundRectRaw]].
     mtd fillRoundRect(rect: Math.Rectangle, topLeft, topRight, bottomRight, bottomLeft: f32, brush: Brush)
+        where ends .sharedLinePath
     {
         if rect.width == 0 or rect.height == 0 or .isInvisible(brush)
         {
@@ -329,6 +350,7 @@ impl Painter
 
     // Fills a rounded rectangle whose corners carry their own radius.
     mtd fillRoundRect(rect: Math.Rectangle, topLeft, topRight, bottomRight, bottomLeft: f32, color: Color)
+        where ends .sharedLinePath
     {
         if rect.width == 0 or rect.height == 0 or .isInvisible(color)
         {
@@ -386,6 +408,10 @@ impl Painter
     // nested translucent rings drew the same ramp, but each ring rounded the ground it landed on,
     // and a wide shadow, one ring per device pixel, came out much darker than it was asked to be.
     mtd fillShadow(rect: Math.Rectangle, cornerRadius, spread: f32, color: Color)
+        where ends .commandBuffer
+        where ends .gradientStops
+        where ends .sharedLinePath
+        where ends .vertexBuffer
     {
         if spread <= 0 or color.a == 0
         {

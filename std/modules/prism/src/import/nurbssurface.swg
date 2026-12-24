@@ -167,6 +167,8 @@ impl NurbsSurface
     // Prepares a grid of `maxPoints` points at most, and returns whether the surface fits in it. Both
     // directions have to be valid.
     mtd prepare(maxPoints: u64)->bool
+        where ends .uSamples
+        where ends .vSamples
     {
         let across = .u.sampleBound()
         let along  = .v.sampleBound()
@@ -186,6 +188,8 @@ impl NurbsSurface
     //
     // A point the weights send to infinity makes the result not finite, which the caller refuses.
     mtd place(controls: [..] const Vector3, format: string) fail
+        where ends .normals
+        where ends .positions
     {
         Swag.assert(controls.count == cast(u64, .u.count) * .v.count)
         .positions.clear()
@@ -288,6 +292,8 @@ impl NurbsSurface
     // corner, and the end of each face in `corners`. A quad with a side of no length, as around a
     // pole, is a triangle, and one that has two is left out.
     mtd const addFaces(corners, ends: *Array!{u32})
+        where ends corners
+        where ends ends
     {
         corners.reserve(corners.count + (.columns - 1) * (.rows - 1) * 4)
         for row in .rows - 1

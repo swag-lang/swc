@@ -8,6 +8,7 @@ impl Decoder
 {
     // Registers a type.
     mtd addType(id: u32, info: TypeInfo)
+        where ends any Module.types
     {
         .ids[id].kind = .Type
         .ids[id].type = cast(u32, .mod.types.count)
@@ -16,6 +17,8 @@ impl Decoder
 
     // Decodes one type declaration.
     mtd declareType(at, len: u32, opcode: SpvOp) fail
+        where ends any Module.members
+        where ends any Module.types
     {
         let id = .word(at, 1)
         var info: TypeInfo
@@ -166,6 +169,8 @@ impl Decoder
 
     // Defines a constant of the module.
     mtd declareConstant(at, len: u32, opcode: SpvOp) fail
+        where ends any Module.template
+        where ends any Module.unset
     {
         let typeId   = .word(at, 1)
         let id       = .word(at, 2)
@@ -317,6 +322,7 @@ impl Decoder
 
     // Decodes the declarations that precede the functions.
     mtd declareModuleScope(count: u32) fail
+        where ends .functionAt
     {
         var at     = 5_u32
         var inFunc = false

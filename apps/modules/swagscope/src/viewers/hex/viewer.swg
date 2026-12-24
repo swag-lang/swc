@@ -692,6 +692,12 @@ impl Panel
 
     // Gives the lens the commands, the options and the zoom of the byte view.
     mtd describeLens(entries: *Viewer.LensEntries)
+        where entries keeps me
+        where entries.invoke keeps me
+        where entries.positionInvoke keeps me
+        where entries.resolved.target keeps me
+        where ends any Lens.Results.sections
+        where ends any Lens.Section.entries
     {
         .describeReadingCommands(entries)
         Viewer.describeZoomPresets(entries, "scope.hex.setZoom", .zoomPercent(), me, func(view, percent) { view.setZoomPercent(percent) })
@@ -824,6 +830,9 @@ impl Panel
 
     // Opens how the bytes are laid out and read: row width, value width, representation, byte order.
     mtd showOptions()
+        where ends any IconButton
+        where ends any SurfaceWnd
+        where ends me
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
         sheet.doModal(.optionsButton, autoDestroy: true)
@@ -1322,12 +1331,14 @@ impl Panel
     }
 
     mtd collectSearchMatches(source: string, baseOffset: u64, result: *Array!{Viewer.SearchMatch})
+        where ends result
     {
         .searchPattern.collectMatches(source, baseOffset, result)
     }
 
     // Reveals the byte range the host's search matched, and reports whether `offset` lies inside the file.
     mtd revealOffset(offset, length: u64)->bool
+        where ends .navigationHistory
     {
         return .navigateTo(offset, length)
     }
@@ -1344,6 +1355,7 @@ impl Panel
 
     // Asks for the virtual address that maps to file offset zero; entering zero clears it.
     mtd promptBaseAddress()
+        where ends any Surface
     {
         let current = Format.toString("0x%{X}", .baseAddress)
         with var options: EditDlgOptions

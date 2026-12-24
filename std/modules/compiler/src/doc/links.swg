@@ -33,6 +33,7 @@ impl LinkTable
 {
     // Gives `name` to a target, unless a better one has it.
     mtd add(name: string, target: LinkTarget)
+        where .targets keeps name
     {
         if name.count == 0
         {
@@ -52,6 +53,7 @@ impl LinkTable
 
     // Gives a target its three names: the complete one, the one behind its owner, and its own.
     mtd addNames(target: LinkTarget, shortRank: LinkRank)
+        where .targets keeps target
     {
         var entry = target
         entry.rank = .Qualified

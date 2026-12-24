@@ -41,6 +41,14 @@ impl ZeroTrimmer
 {
     // Rewrites `function`, and tells whether it changed. `graph` must be built.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+        where .code keeps function
+        where .definitions keeps graph
+        where function.code keeps me
+        where ends .code
+        where ends .isExposed
+        where ends .places
+        where ends .trims
+        where ends function.values
     {
         .definitions = graph.describeValues(function)
         .findPlaces(function)

@@ -59,6 +59,8 @@ impl ArchiveExtraction
 
     // Extracts `members` of `archiveFile` under `target`; `owner` receives a [[Gui.TaskEvent]] when it ends.
     mtd start(archiveFile: string, members: #move Array!{Viewers.Archive.ZipEntry}, strip, target: string, owner: *Wnd)
+        where .owner keeps owner
+        where .task keeps owner
     {
         Swag.assert(not .started)
 

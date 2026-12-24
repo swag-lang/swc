@@ -99,6 +99,69 @@ func replaced(text, from, by: string)->String
     requireSame(ref work, Start, replaced(End, "large(ref p, 5)", "large(ref p, 5), \"more\", small(ref p)"))
 }
 
+// A function of a cycle that the optimizer leaves as it is gives its new code to those that copied the old one.
+#test
+{
+    const Types = """
+        struct Text { items: [64] u64; count: u64; }
+        impl Text
+        {
+            mtd add(value: u64) { .items[.count] = value; .count += 1; }
+            mtd opDrop() { .count = 0; }
+        }
+        struct Inner { first: u64; }
+        struct Names { count: u64; }
+        struct Holder { inner: Inner; names: Names; }
+        impl Inner
+        {
+            mtd const walk(text: *Text, n: u32, names: *const Names, holder: *const Holder)
+            {
+                for i in n
+                {
+                    text.add(holder.pick(i).count)
+                    text.add(holder.pick(i / 2).count)
+                    text.add(holder.pick(i / 3).count)
+                }
+                text.add(names.count)
+            }
+        }
+        impl Holder
+        {
+            mtd const pick(n: u32)->Text
+            {
+                var result: Text
+                .inner.walk(ref result, n, ref .names, me)
+                return result
+            }
+        }
+        """
+    const Main = """
+        #[Swag.NoInline]
+        func ask(holder: *const Holder, n: u32)->u64
+        {
+            let text = holder.pick(n)
+            return text.items[0]
+        }
+        #main
+        {
+            var holder: Holder
+            holder.names.count = 7
+            Swag.print(ask(ref holder, 0), "\\n")
+        }
+        """
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    work.add("app/module.swg", "#run {}\n")
+    work.options.cacheDirectory = Path.combine(work.directory, "cache")
+    work.options.compiler       = Path.combine(work.directory, "compiler")
+    for 3
+    {
+        requireSame(ref work, Types, Main)
+    }
+
+    requireSame(ref work, replaced(Types, "first: u64;", "first: u64; more: u64;"), Main)
+}
+
 // Optimizes a source with what is kept in a file, and returns the functions that were optimized and those that were not.
 func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64}
 {

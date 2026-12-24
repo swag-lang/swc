@@ -134,6 +134,7 @@ public impl ImageView
     // view.setPixelFilter(func(image) => image.inspected({rendition: .Alpha}))
     // ```
     mtd setPixelFilter(filter: maybe ImageViewPixelFilter)
+        where .pixelFilter.apply keeps filter
     {
         .tileRender.clear()
         .resetFilteredPicture()

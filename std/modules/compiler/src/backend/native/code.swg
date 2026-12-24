@@ -84,7 +84,8 @@ impl CodeMap
         .isOpen       = false
     }
 
-    mtd addFrame(row: FrameRow) { .frames.add(row) }
+    mtd addFrame(row: FrameRow)
+        where ends .frames { .frames.add(row) }
 
     // Forgets the rows at `end`, the end of a function: the next one can start there.
     mtd endFunction(end: u32)
@@ -104,6 +105,7 @@ impl CodeMap
 
     // Adds a row, which replaces the last one when nothing was written since.
     mtd addLine(row: LineRow)
+        where ends .lines
     {
         if .isOpen
         {

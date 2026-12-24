@@ -204,6 +204,7 @@ impl IrFunction
 {
     // Adds a value of type `type`.
     mtd addValue(type: IrType)->IrValue
+        where ends .values
     {
         deref append(ref .values) = type
         return cast(u32, .values.count - 1)
@@ -211,6 +212,7 @@ impl IrFunction
 
     // Adds a stack variable.
     mtd addSlot(size, align: u32)->u32
+        where ends .slots
     {
         .slots.add(IrSlot{size, align})
         return cast(u32, .slots.count - 1)
@@ -218,6 +220,7 @@ impl IrFunction
 
     // Reserves a block, to be referred to before it is filled.
     mtd addBlock()->u32
+        where ends .blocks
     {
         deref append(ref .blocks) = IrBlock{0, 0}
         return cast(u32, .blocks.count - 1)
@@ -243,6 +246,7 @@ impl IrFunction
 
     // Adds an instruction to `block`, the one last begun.
     mtd emit(block: u32, inst: IrInst)
+        where ends .code
     {
         deref append(ref .code) = inst
         .blocks[block].count    += 1

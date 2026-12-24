@@ -138,15 +138,15 @@ func decodeNamedFailure(content: string, fileName: string)->String
 // One triangle in Wavefront OBJ.
 const TriangleObj = "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"
 
-// Imports the glTF, GLB and OBJ fixtures, read whole or by range, and returns how many fail
-// with [[Prism.ImportCancelledError]].
+// Imports the glTF, GLB and OBJ fixtures, read whole or by range, and a file whose importer never
+// looks at the cancellation. Returns how many fail with [[Prism.ImportCancelledError]].
 func cancelledImports()->u32
 {
     var result   = 0_u32
     let gltf     = testFixturePath("cube.gltf")
     let glb      = testFixturePath("cube.glb")
     let deferred = ImportOptions{deferMeshBuffers: true, deferImageFiles: true}
-    for attempt in 4
+    for attempt in 5
     {
         var error: Swag.Error
         switch attempt
@@ -154,6 +154,7 @@ func cancelledImports()->u32
         case 0:  discard catch Scene.load(gltf) into error
         case 1:  discard catch Scene.load(glb) into error
         case 2:  discard catch Scene.load(glb, deferred) into error
+        case 3:  discard catch Scene.decode("TRI!", "triangle.tri") into error
         default: discard catch Scene.decode(TriangleObj, "triangle.obj") into error
         }
 
@@ -176,6 +177,7 @@ func cancelledImports()->u32
         return
     }
 
+    Scene.registerImporter!{TriangleImporter}()
     Swag.require(cancelledImports() == 0)
     Swag.require((expect Scene.decode(TriangleObj, "triangle.obj")).triangleCount() == 1)
 
@@ -194,5 +196,5 @@ func cancelledImports()->u32
 
     Threading.waitUntil("the cancellation worker starts", func|ref started|()->bool => started.isRaised())
     task.cancel()
-    Swag.require((expect task.take()) == 4)
+    Swag.require((expect task.take()) == 5)
 }

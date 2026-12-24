@@ -363,7 +363,8 @@ impl RichString
 
     // Replaces the content with the literal text `str`, as [[Pixel.RichString.set]] does.
     #[Swag.Inline]
-    mtd opSet(str: string) => .set(str)
+    mtd opSet(str: string)
+        where ends .spans => .set(str)
 
     // Returns whether the text is empty.
     #[Swag.Inline]
@@ -381,6 +382,7 @@ impl RichString
 
     // Removes the text and its style runs.
     mtd clear()
+        where ends .spans
     {
         .text.clear()
         .spans.clear()
@@ -398,6 +400,7 @@ impl RichString
     // heading.set(sectionName, {bold: true})
     // ```
     mtd set(text: maybe string, style: RichStyle = {})
+        where ends .spans
     {
         let value = text orelse ""
         if style.isPlain() and .spans.isEmpty() and .text == value
@@ -422,6 +425,7 @@ impl RichString
     // line.append(" is up to date.")
     // ```
     mtd append(text: maybe string, style: RichStyle = {})
+        where ends .spans
     {
         let value = text orelse ""
         if not value.count
@@ -443,6 +447,7 @@ impl RichString
     // `target` is what [[Pixel.RichString.urlTarget]] reports for the link; without one the link
     // text is its own target. The link is drawn in the link colors of the format, in `style`.
     mtd appendLink(text: string, target: maybe string = null, style: RichStyle = {})
+        where ends .spans
     {
         if not text.count
         {
@@ -482,6 +487,7 @@ impl RichString
     // title.setMarkup(Format.toString(texts.replaceTitle, RichString.escape(fileName)))
     // ```
     mtd setMarkup(markup: maybe string)
+        where ends .spans
     {
         .text.clear()
         .spans.clear()

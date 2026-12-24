@@ -169,6 +169,7 @@ impl IActionUI for ActionRecording
 }
 
 func describeRecordingScreens(results: *Lens.Results, target: *Wnd, recorder: *const Recorder)
+    where ends results.sections
 {
     if not recorder.screenSelection
     {

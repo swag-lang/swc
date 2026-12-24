@@ -52,6 +52,8 @@ impl ExplorerChip
     const MaxWidth      = 160.0
 
     func create(parent: *Wnd)->*ExplorerChip
+        where ends any FontCache
+        where ends parent
     {
         with let result = Wnd.create!{ExplorerChip}(parent, "scope.explorer.chip")
         {
@@ -162,11 +164,29 @@ impl Explorer
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
         .searchButton.show(listing)
-        let leftPane = .window.workspace?.folderTreeWindow()
-        .leftPaneButton.show(leftPane != .window and (.window.workspace?.canToggleFolderTree(.window) orelse false))
-        .leftPaneButton.setChecked(leftPane != null)
-        .paneButton.show(.window.workspace?.canToggleExplorerPane(.window) orelse false)
-        .paneButton.setChecked(.window.workspace?.explorerPaneOpen(.window) orelse false)
+        .addButton.show(.window.workspace?.canAddPane() orelse false)
+        let source    = .window.paneSourceName()
+        let following = not source.isEmpty()
+        .linkButton.show(following or .window.canFollowPane())
+        .linkButton.toolTip = following ? Format.toString(texts.scene_Following, source) : String.from(texts.scene_PaneFollow)
+        if following and space >= 800
+        {
+            .linkButton.updateFlags(remove: .IconOnly)
+            .linkButton.setQuietText(source)
+            .linkButton.resize(Math.ceil(Math.min(.linkButton.itf.measureContent({}).x, 180)), ControlSize)
+        }
+        else
+        {
+            .linkButton.setQuietText("")
+            .linkButton.updateFlags(add: .IconOnly)
+            .linkButton.resize(ControlSize, ControlSize)
+        }
+
+        .linkButton.setChecked(following)
+
+        .closeButton.show((.window.workspace?.scene()?.views.count orelse 0) > 1)
+        .paneForm.refresh(space < 560)
+        .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = ControlGap
@@ -201,6 +221,12 @@ impl Explorer
             }
         }
 
+        // Then the form selector folds into one button.
+        if space - .navigationWidth(historyCount) - 2 * HeaderGap - toolsWidth < wanted
+        {
+            .paneForm.refresh(true, folded: true)
+        }
+
         // Then the history buttons leave, then the pin, the linked pane and the search glyph, which
         // the View menu, the lens and the keyboard still reach: the name of the folder is the last thing
         // the line keeps.
@@ -212,9 +238,20 @@ impl Explorer
 
         .pinFolder.show(.pinFolder.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-        .leftPaneButton.show(.leftPaneButton.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
-        .paneButton.show(.paneButton.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
-        toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+
+        // A very narrow cell then gives up the pane controls, which the menu of the path still
+        // offers.
+        if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        {
+            .linkButton.hide()
+            .addButton.hide()
+            toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+        }
+
+        if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        {
+            .paneForm.hide()
+        }
 
         .searchButton.show(listing and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -230,7 +267,13 @@ impl Explorer
             room     = right - HeaderGap - .navigationWidth(navCount)
         }
 
-        for button in [.searchButton, .modeMenu] where open and room < fieldMinimum
+        if open and room < fieldMinimum
+        {
+            .paneForm.hide()
+            room = right - HeaderGap - .navigationWidth(navCount)
+        }
+
+        for button in [.searchButton, .linkButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -245,7 +288,13 @@ impl Explorer
         .backButton.show(navCount >= 2)
         .forwardButton.show(navCount == 3)
         .upButton.show(navCount >= 1)
-        for button in [.leftPaneButton, .backButton, .forwardButton, .upButton] where button.isLocallyVisible()
+        if .paneForm.isLocallyVisible()
+        {
+            .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
+            x += .paneForm.width() + HeaderGap
+        }
+
+        for button in [.backButton, .forwardButton, .upButton] where button.isLocallyVisible()
         {
             button.setPosition({x, top, ControlSize, ControlSize})
             x += ControlSize + ControlGap
@@ -441,11 +490,16 @@ impl Explorer
         deref right -= ChipGap
     }
 
-    // Returns the width of the left pane toggle and the visible history buttons.
+    // Returns the width of the form selector and the visible history buttons.
     private mtd navigationWidth(historyCount: u64)->f32
     {
-        let count = historyCount + (.leftPaneButton.isLocallyVisible() ? 1 : 0)
-        return count != 0 ? cast(f32, count) * ControlSize + cast(f32, count - 1) * ControlGap : 0
+        let history = historyCount != 0 ? cast(f32, historyCount) * ControlSize + cast(f32, historyCount - 1) * ControlGap : 0
+        if not .paneForm.isLocallyVisible()
+        {
+            return history
+        }
+
+        return .paneForm.width() + (history != 0 ? HeaderGap + history : 0)
     }
 
     // Enables the navigation of the cell as far as its own history goes.
@@ -633,6 +687,13 @@ impl Explorer
             .hide()
         }
 
+        with .filesLink = IconButton.createQuiet(.foot, menu: false, id: "scope.tree.files")
+        {
+            .style.setStyleSheetColors("btnIcon_Text $link")
+            .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.TreeFiles) }
+            .hide()
+        }
+
         with .skippedLink = IconButton.createQuiet(.foot, menu: true)
         {
             .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.SkippedPlaces) }
@@ -680,9 +741,14 @@ impl Explorer
             .compareLink.hide()
             .stopLink.hide()
             .skippedLink.hide()
+            let tree = .treeMode and (.failure == null or not .failure.isLocallyVisible())
+            .filesLink.setQuietText(.treeShowsFiles() ? appStrings().explore_HideFiles : appStrings().explore_ShowFiles)
+            .filesLink.show(tree)
             .layoutFoot()
             return
         }
+
+        .filesLink.hide()
 
         let text         = appStrings()
         var line: String = .status.text()
@@ -755,7 +821,7 @@ impl Explorer
             right -= HeaderGap
         }
 
-        for link in [.compareLink, .openLink, .skippedLink, .stopLink] where link.isLocallyVisible()
+        for link in [.compareLink, .openLink, .skippedLink, .stopLink, .filesLink] where link.isLocallyVisible()
         {
             let width = link.position.width
             right -= width
@@ -763,16 +829,6 @@ impl Explorer
             right -= HeaderGap
         }
 
-        // A folder cell of a grid names its folder first, on the chip that carries its cross.
-        var start   = left
-        let caption = .window.cellCaption
-        if caption != null and caption.parent == .foot and caption.isLocallyVisible()
-        {
-            let width = caption.widthFor(Math.max(right - left, 0))
-            caption.place(left, FootHeight * 0.5, width)
-            start = Math.min(left + width + ViewerReadingLine.GroupSpacing, right)
-        }
-
-        .footLabel.setPosition({start, 0, Math.max(right - start, 0), FootHeight})
+        .footLabel.setPosition({left, 0, Math.max(right - left, 0), FootHeight})
     }
 }

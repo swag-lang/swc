@@ -181,6 +181,7 @@ impl Encoder
     // more bits than its samples is stored instead, so no quantized packet outgrows one and a half
     // times the picture by more than its headers, escape bytes included.
     mtd encode(frame: *const Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
+        where ends .sliceScratch
     {
         let expected = cast(u64, .width) * cast(u64, .height) * 3 / 2
         if frame.width != .width or frame.height != .height or frame.bytes.count != expected
@@ -271,6 +272,7 @@ impl Encoder
     // Encodes one picture with the supplied base quantizer for the next picture only.
     // This is used by the software rate controller; fixed-QP callers use `encode`.
     internal mtd encodeAtQp(frame: *const Nv12Frame, decodeTime: u64, duration, qp: u32)->EncodedPacket fail
+        where ends .sliceScratch
     {
         if not .quantizationQp or qp < 1 or qp > 51
         {
@@ -302,6 +304,7 @@ impl Encoder
     // picture is encoded normally, preserving the configured clean-point interval. The packet
     // borrows its bytes until the next encode or repeat call.
     mtd repeatPrevious(decodeTime: u64, duration: u32)->EncodedPacket fail
+        where ends .sliceScratch
     {
         if not .hasFrame
         {

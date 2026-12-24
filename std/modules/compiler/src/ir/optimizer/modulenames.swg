@@ -44,6 +44,7 @@ impl ModuleNames
     // The first `lentCount` functions get a copy of their code. It is in the memory of a file, where the first change of each
     // page would stop all the threads.
     mtd read(module: *IrModule, workers = 0_u32, lentCount = 0_u32)
+        where ends .storage
     {
         .lentCount = lentCount
         .workers   = workersFor(module, workers)
@@ -54,7 +55,9 @@ impl ModuleNames
     }
 
     // Finds the values that the addresses in the data are in, and lead to.
-    mtd readLinks(module: *const IrModule) { .links.read(module, .workers) }
+    mtd readLinks(module: *const IrModule)
+        where ends .links.places
+        where ends .links.targets { .links.read(module, .workers) }
 
     // Reads the functions that were added to `module` after the others.
     mtd readMore(module: *IrModule)
@@ -101,6 +104,7 @@ impl ModuleNames
 
     // Reads a function whose code was written again.
     mtd readAgain(module: *IrModule, function: u32)
+        where ends .storage
     {
         var names: Array!{ModuleName}
         addNames(module, ref module.functions[function], ref names)

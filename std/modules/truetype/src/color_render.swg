@@ -23,6 +23,8 @@ func compositeColorGlyphPixel(dst: [*] u8, color: u32, coverage: u8)
 }
 
 func renderColorGlyph(face: *Face, baseGlyph: u32, paletteIndex: u16, foregroundArgb: u32) fail
+    where ends face.familyName
+    where ends face.glyph.bitmap.pitch
 {
     let faceData = faceImpl(face)
     let layers   = try readColorGlyphLayers(faceData, baseGlyph, paletteIndex)

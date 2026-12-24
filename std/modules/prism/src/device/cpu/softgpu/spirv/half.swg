@@ -19,6 +19,9 @@ impl Decoder
 {
     // Emits an instruction whose first operand has 16-bit floats, by computing it with 32-bit ones.
     mtd emitHalf(at, len: u32, opcode: SpvOp) fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let res      = .word(at, 2)
         let function = opcode == SpvOp.ExtInst
@@ -98,6 +101,9 @@ impl Decoder
 
     // Emits `Modf` or `Frexp`, whose second result goes through a pointer.
     mtd emitHalfSplit(at: u32, glslOp: GlslOp) fail
+        where ends any Module.code
+        where ends any Module.sites
+        where ends any Module.template
     {
         let res   = .word(at, 2)
         let a     = .word(at, 5)
@@ -120,6 +126,8 @@ impl Decoder
 
     // Stores the words at `slot`, the second result of the instruction that defines `res`, through a pointer.
     mtd emitSecondResult(res, ptrId, slot: u32) fail
+        where ends any Module.code
+        where ends any Module.sites
     {
         let type = .ids[res].type
         let d    = .ids[res].slot

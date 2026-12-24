@@ -21,6 +21,8 @@ impl CycleCopies
 
     // Copies the functions of `module` that `calls`, its direct calls, tells to be in a cycle.
     mtd start(module: *const IrModule, calls: *const CallOrder)
+        where ends .functions
+        where ends .indices
     {
         .indices.clear()
         .functions.clear()

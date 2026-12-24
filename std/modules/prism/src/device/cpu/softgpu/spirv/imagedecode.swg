@@ -35,6 +35,9 @@ impl Decoder
 {
     // Emits the operations of one image instruction.
     mtd emitImage(at, len: u32, opcode: SpvOp) fail
+        where ends .sharedSlots
+        where ends any Module.code
+        where ends any Module.sites
     {
         var rec: [ImgLen] u32
         for i in ImgLen

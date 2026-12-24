@@ -474,6 +474,7 @@ impl StackLayoutCtrl
 {
     // Creates an empty stack using `mode`.
     func create(parent: *Wnd, mode: StackLayoutMode = .Top, position: Math.Rectangle = {})->*StackLayoutCtrl
+        where ends parent.children
     {
         let res = Wnd.create!{StackLayoutCtrl}(parent, position)
         res.mode = mode

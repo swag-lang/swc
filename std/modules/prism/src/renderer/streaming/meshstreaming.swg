@@ -104,6 +104,7 @@ internal impl GeometryStreams
 
     // Returns the streams with `indices`, for [[Prism.Renderer.writeGeometry]].
     mtd const view(indices: [..] const u32)->GeometryView
+        where result from me or indices
     {
         var result: #returntype
         result.vertices    = .vertices.toSlice()
@@ -470,6 +471,7 @@ internal impl MeshStreaming
     const PriorityStep = 0.25_f32
 
     func create(cache: maybe *Cook.Cache, onDemand: bool, scheduler: maybe *StreamingScheduler = null)->*MeshStreaming
+        where result from nothing
     {
         let result = Memory.new!{MeshStreaming}()
         if not scheduler
@@ -504,6 +506,7 @@ internal impl MeshStreaming
 
     // Waits for the loads in flight, then frees `streaming`.
     func close(streaming: *MeshStreaming)
+        where ends streaming
     {
         streaming.clear()
         Memory.delete(streaming)
@@ -585,6 +588,9 @@ internal impl MeshStreaming
     // Starts loading every streamed primitive, once `meshes` holds them all: the index of its
     // pack when it is cooked, its whole geometry otherwise.
     mtd start(primitiveCount: u64, active: bool = true, firstStream: u64 = 0)
+        where ends .active.items
+        where ends .active.positions
+        where ends .byPrimitive
     {
         let previous = .byPrimitive.count
         .byPrimitive.resize(primitiveCount)
@@ -821,6 +827,7 @@ internal impl MeshStreaming
 
     // Releases a request a primitive holds, and forgets its owner.
     mtd forget(request: Streaming.Request)
+        where ends .loader
     {
         if request.isValid()
         {
@@ -857,6 +864,7 @@ internal impl MeshStreaming
     }
 
     mtd releaseLoads(index: u32)
+        where ends .loader
     {
         let streamed = ref .meshes[index]
         .forget(streamed.head)
@@ -1027,6 +1035,8 @@ internal impl MeshStreaming
 
     // Releases the source of the old pack after its outstanding reads.
     mtd retireLevelPack(streamed: *StreamedMesh)
+        where .retiredPacks keeps streamed
+        where ends .retiredPacks
     {
         if let pack = streamed.pack
         {
@@ -1046,6 +1056,7 @@ internal impl MeshStreaming
     // Retries the classic level from the source ranges. Keep the old source while its resident
     // cluster cut is still drawable. The replacement pack is published atomically.
     mtd levelsFailed(index: u32)
+        where ends .retiredPacks
     {
         let streamed = ref .meshes[index]
         .stop(index)
@@ -1193,6 +1204,7 @@ internal impl MeshStreaming
     }
 
     mtd resetClusterDemand()
+        where ends .clusterDemand
     {
         // A busy loader or a full upload budget can skip the previous admission.
         // Carry its outstanding pages forward until the device can retire them.
@@ -1229,6 +1241,7 @@ internal impl MeshStreaming
 
     // Adds `demands` to the clusters the plan to come needs.
     mtd addClusterDemand(demands: [..] const MeshClusterDemand)
+        where ends .clusterDemand
     {
         for demand in demands
         {
@@ -1288,6 +1301,8 @@ internal impl MeshStreaming
     mtd const wantedLevel(streamed: *const StreamedMesh)->u32 => wantedMeshLevel!{StreamedMesh}(streamed, .levelError, .shadowError)
 
     mtd plan(budget: u64)
+        where ends .planScratch.keys
+        where ends .planScratch.steps
     {
         .clusterBudget = .planScratch.planMeshes!{StreamedMesh}(.meshes.toSlice(), .active.items.toSlice(), budget, .wholeBytes, .levelError, .shadowError)
     }
@@ -1386,6 +1401,7 @@ internal impl MeshStreaming
     // Requests the level of a primitive that is the cut at `threshold` of its hierarchy: the
     // clusters the cut draws, which the views' own cuts read and share, then their merge.
     mtd requestCut(streamed: *const StreamedMesh, threshold, priority: f32)->Streaming.Request
+        where ends .loader
     {
         let dag  = ref streamed.clusters
         let pack = unwrap streamed.pack
@@ -2435,6 +2451,7 @@ internal impl Renderer
     // Releases the classic levels of the primitive and withdraws it from the traced scene.
     // The packed pages have their own residency.
     mtd releaseLevels(primitive: u32)
+        where ends .rayScene
     {
         if .rayScene.uploaded and primitive < .rayScene.spans.count
         {
@@ -2462,6 +2479,8 @@ internal impl Renderer
     // Writes a geometry now if it fits. A geometry larger than an empty frame's budget
     // can reserve the transfer slot, then uses whatever room subsequent frames leave it.
     mtd uploadMeshGeometry(streaming: *MeshStreaming, delivery: MeshDelivery, level: u32, view: GeometryView, spent: *u64)->GeometryBuffers fail
+        where streaming keeps me
+        where ends streaming
     {
         let mesh = ref streaming.meshes[delivery.mesh]
         if mesh.uploadSequence

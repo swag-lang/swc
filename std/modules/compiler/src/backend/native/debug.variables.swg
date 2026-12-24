@@ -139,6 +139,8 @@ impl DebugWriter
 
     // Writes the parameters and the variables of a function, whose record is open, then closes it.
     mtd writeVariables(function: u64)
+        where ends .result.infoFields
+        where ends .typeUses
     {
         let bytes  = ref .result.info
         let scopes = Native.ShownScopes.of(ref .places, function)
@@ -180,6 +182,8 @@ impl DebugWriter
 
     // Starts the record of a function whose variables are known.
     mtd beginFunction(function: u64, range: Native.Range, place: Native.Place)
+        where ends .result.infoFields
+        where ends .typeUses
     {
         const CallFrame = 0x9C_u8
 

@@ -924,6 +924,7 @@ internal impl Codec
 
     // Decodes the subbands of a frame, with the center surround channel for `isExtended`.
     mtd decodeSubbands(packet: [..] const u8, reader: *BitReader, header: *const FrameHeader, isExtended: bool) fail
+        where ends .subbands
     {
         .subframeCount = reader.read(4) + 1
         if reader.read(3) + 1 != header.primaryChannels
@@ -950,6 +951,7 @@ internal impl Codec
     }
 
     mtd decodeFrame!{T}(destination: [*] T, packet: [..] const u8, reader: *BitReader, header: *const FrameHeader) fail
+        where ends .subbands
     {
         try .decodeSubbands(packet, reader, header, .channels != header.channels)
         .synthesize!{T}(destination, header, .subbands.storage(), header.frames / 32)

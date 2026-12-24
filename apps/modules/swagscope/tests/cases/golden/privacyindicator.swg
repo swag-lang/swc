@@ -35,10 +35,9 @@ using Core, Gui, Pixel
 #[Swag.TestTag("golden")]
 #test
 {
-    let root = Testing.tempFilePath("scope-private-document-caption-", "")
-    expect Directory.create(root)
-    defer catch Directory.delete(root, recurse: true)
-    let file = Path.combine(root, "note.txt")
+    let file = goldenTempFile("note.txt")
+    defer discardIsolatedScopeFixture(file)
+    let root = unwrap Path.directoryName(file)
     discard expect File.writeAllText(file, "A private note.")
     var publisher: File.MountPrivacyPublisher
     expect publisher.open(root, true)

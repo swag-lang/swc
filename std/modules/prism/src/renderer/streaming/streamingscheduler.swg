@@ -22,15 +22,19 @@ impl StreamingScheduler
     const PollIntervalMs = 4_u64
 
     mtd submit(work: *Swag.Work, body: func||())
+        where .executor keeps work
+        where work keeps body
     {
         work.submit(body, executor: ref .executor)
     }
 
-    mtd beginWork(name: string)->ProfileWork => .profileCapture?.beginWork(name) orelse ProfileWork{}
+    mtd beginWork(name: string)->ProfileWork
+        where result from me or name => .profileCapture?.beginWork(name) orelse ProfileWork{}
 
     // Heap telemetry is independent of request scheduling. Reuse the last valid sample while
     // the driver is measuring, while the device allocator enforces its hard memory limit.
     mtd sampleMemory(device: *VulkanDevice, previous: DeviceMemory)->DeviceMemory
+        where .memoryWork keeps device
     {
         if not previous.measured
         {

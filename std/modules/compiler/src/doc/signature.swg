@@ -96,6 +96,7 @@ impl DeclReader
 
     // Appends the lines of the comment before a declaration.
     mtd const appendLeadingComment(lines: *Array!{string}, node: NodeId)
+        where ends lines
     {
         let token = .firstToken(node)
         if token != NoToken
@@ -106,6 +107,7 @@ impl DeclReader
 
     // Appends the lines of the comment that documents a declaration.
     mtd const appendComment(lines: *Array!{string}, decl: *const Decl)
+        where ends lines
     {
         let isValue = decl.kind == .Constant or
                       decl.kind == .Alias or
@@ -131,6 +133,7 @@ impl DeclReader
     //
     // `references` locate the names whose declaration is known. `unknown` counts those that only a compilation knows.
     mtd const signatureOf(decl: *const Decl, references: *Array!{CodeReference}, unknown: *u64)->String
+        where ends references
     {
         let first = .firstToken(decl.root)
         let last  = .endOfSignature(decl)

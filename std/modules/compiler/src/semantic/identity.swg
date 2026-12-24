@@ -28,6 +28,7 @@ func holdsIdentity(types: *const TypeTable, type: TypeId)->bool
 
 // Adds the places of the words that belong to a struct itself, in the order of its fields.
 func addIdentities(types: *const TypeTable, type: TypeId, base: u64, result: *Array!{u64})
+    where ends result
 {
     let layout = types.structOf(type)
     if not layout.isDynamic

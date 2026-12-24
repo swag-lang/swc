@@ -59,6 +59,8 @@ impl Decoder
 {
     // Emits an instruction on a ray query or an acceleration structure.
     mtd emitRay(at, len: u32, opcode: SpvOp)
+        where ends any Module.code
+        where ends any Module.sites
     {
         let result = producesValue(opcode)
         let first  = result ? 3_u32 : 1
@@ -75,6 +77,8 @@ impl Machine
     // Returns the state of the query that a pointer designates, or null before its initialization.
     // With `create`, a query without a state receives one.
     mtd queryAt(mod: *const Module, lane: *Lane, w0, w1: u32, create: bool)->maybe *SoftGpu.Ray.Query
+        where result from lane
+        where ends lane.queries
     {
         if (w0 & 15) != SpaceLocal or not mod.holdsVariables(w1, 1)
         {
@@ -124,6 +128,8 @@ impl Machine
     // Executes an `Ins.RayQuery` instruction. One on a query without the state that it needs gives
     // zeros, or does nothing.
     mtd execRay(mod: *const Module, bindings: IBindings, lane: *Lane, rec: [*] u32)
+        where ends .faults
+        where ends lane.queries
     {
         let mem    = lane.mem.storage()
         let memf   = asF32(mem)
@@ -266,6 +272,7 @@ impl Machine
 
     // Records a fault of a ray query.
     mtd reportRay(mod: *const Module, lane: *Lane, detail: string)
+        where ends .faults
     {
         if let fault = .report(mod, lane, .RayQuery)
         {
@@ -275,6 +282,8 @@ impl Machine
 
     // Checks an `Ins.RayQuery` instruction, and writes the masks of its result.
     mtd checkRay(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
+        where ends lane.queries
     {
         let mem    = lane.mem.storage()
         let memf   = asF32(mem)
@@ -357,6 +366,7 @@ impl Machine
 
     // Checks that a query has the intersection whose property an instruction reads.
     mtd checkIntersection(mod: *const Module, lane: *Lane, query: *const SoftGpu.Ray.Query, opcode: SpvOp, committed: bool)
+        where ends .faults
     {
         let kind = committed ? query.committed.kind : query.candidate.kind
         if kind == .None
@@ -391,6 +401,7 @@ impl Machine
 
     // Checks the operands of `OpRayQueryInitializeKHR`.
     mtd checkRayOperands(mod: *const Module, lane: *Lane, rec: [*] u32)
+        where ends .faults
     {
         let unset     = lane.unset.storage()
         let origin    = rec[7]

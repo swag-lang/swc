@@ -20,6 +20,16 @@ private const NotUtf8 = "source file is not valid UTF-8; [help] save the file us
     requireKinds("/* // */b", [.Identifier])
 }
 
+// A comment parts two tokens as a blank does, and keeps the line breaks found before it.
+#test
+{
+    Swag.require(lexText("a/* c */(").flagsOf(1) == .BlankBefore)
+    Swag.require(lexText("a /* c */(").flagsOf(1) == .BlankBefore)
+    Swag.require(lexText("a\n/* c */[").flagsOf(1) == (.BlankBefore | .EolBefore))
+    Swag.require(lexText("a // c\n[").flagsOf(1) == (.BlankBefore | .EolBefore))
+    Swag.require(lexText("a/*\n*/{").flagsOf(1) == (.BlankBefore | .EolBefore))
+}
+
 // Block comments nest.
 #test
 {

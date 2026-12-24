@@ -165,6 +165,7 @@ impl Explorer
         .addButton.show(.window.workspace?.canAddPane() orelse false)
         .closeButton.show((.window.workspace?.scene()?.views.count orelse 0) > 1)
         .paneForm.refresh(space < 560)
+        .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
         .tools.spacing = ControlGap
@@ -211,6 +212,18 @@ impl Explorer
         .pinFolder.show(.pinFolder.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
 
+        // A very narrow cell then gives up the pane controls, which the lens still reaches.
+        if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        {
+            .addButton.hide()
+            toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
+        }
+
+        if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        {
+            .paneForm.hide()
+        }
+
         .searchButton.show(listing and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
@@ -223,6 +236,12 @@ impl Explorer
         {
             navCount -= 1
             room     = right - HeaderGap - .navigationWidth(navCount)
+        }
+
+        if open and room < fieldMinimum
+        {
+            .paneForm.hide()
+            room = right - HeaderGap - .navigationWidth(navCount)
         }
 
         for button in [.searchButton, .modeMenu] where open and room < fieldMinimum
@@ -240,8 +259,12 @@ impl Explorer
         .backButton.show(navCount >= 2)
         .forwardButton.show(navCount == 3)
         .upButton.show(navCount >= 1)
-        .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
-        x += .paneForm.width() + HeaderGap
+        if .paneForm.isLocallyVisible()
+        {
+            .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
+            x += .paneForm.width() + HeaderGap
+        }
+
         for button in [.backButton, .forwardButton, .upButton] where button.isLocallyVisible()
         {
             button.setPosition({x, top, ControlSize, ControlSize})
@@ -442,6 +465,11 @@ impl Explorer
     private mtd navigationWidth(historyCount: u64)->f32
     {
         let history = historyCount != 0 ? cast(f32, historyCount) * ControlSize + cast(f32, historyCount - 1) * ControlGap : 0
+        if not .paneForm.isLocallyVisible()
+        {
+            return history
+        }
+
         return .paneForm.width() + (history != 0 ? HeaderGap + history : 0)
     }
 

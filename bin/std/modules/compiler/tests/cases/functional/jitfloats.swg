@@ -329,8 +329,8 @@ private func roundedProduct(b: *IrBuilder)->u32
     return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
 }
 
-// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves `a * b - c`, the marked
-// operations and the strict functions.
+// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves the marked operations and the
+// strict functions.
 #test
 {
     #[Swag.CallingConvention(.C)]
@@ -389,7 +389,7 @@ private func roundedProduct(b: *IrBuilder)->u32
         for i in 9_u32
         {
             Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
-            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 2 or i == 5 or i == 6 ? 0.0 : rest))
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 5 or i == 6 ? 0.0 : rest))
         }
 
         Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)

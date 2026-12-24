@@ -73,7 +73,7 @@ private func isVectorized(module: *const IrModule)->bool
 }
 
 // Fused operations, in one direction and the other, with a rounding less only after `contractFloats`, which
-// leaves `a * b - c` and the marked operations.
+// leaves the marked operations.
 #test
 {
     func write(b: *IrWriter, offset: u32, op: IrOp, isFirst: bool, marks = 0_u64)
@@ -128,7 +128,7 @@ private func isVectorized(module: *const IrModule)->bool
             }
 
             cast(Loop, program.address(0))(ref out, ref a, ref b, Count)
-            let isFused = k == 0 or (isJoined and (k == 1 or k == 3))
+            let isFused = k == 0 or (isJoined and k > 0 and k < 4)
             for value in out
             {
                 Swag.require(value == (not isFused ? 0.0 : k == 3 ? -rest : rest))

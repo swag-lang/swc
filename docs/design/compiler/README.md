@@ -116,9 +116,7 @@ it, so discuss the contract before the code.
 
 - A diagnostic is an identifier, a severity, a byte range and a complete English text. Notes and
   helps follow the error they belong to. The caller chooses how to print them.
-- The identifiers and the texts are those of `src/Support/Report/Msg/`, except three helps that still
-  teach a retired syntax there: `lex_err_invalid_number_suffix`, `parser_err_empty_literal_suffix` and
-  `parser_err_type_pattern_binding_position`.
+- Each message has a stable identifier, which tests and tools match.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.

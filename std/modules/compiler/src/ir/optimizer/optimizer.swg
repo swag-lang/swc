@@ -149,6 +149,7 @@ internal struct Optimizer
     jammer:    LoopJammer
     columns:   ColumnPacker
     totals:    TotalPacker
+    twins:     TwinPacker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
@@ -290,6 +291,12 @@ internal impl Optimizer
             if .divisions.run(function)
             {
                 .graph.forgetValues()
+            }
+
+            if .twins.run(function)
+            {
+                .graph.forgetValues()
+                .numberValues(module, function)
             }
         }
 

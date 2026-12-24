@@ -1,5 +1,5 @@
 #global #[Swag.StrictSafety]
-#global private
+#global public
 using Core
 
 // A function that ends a place of its caller says it, and the caller believes it.
@@ -13,25 +13,25 @@ struct Pool
 impl Pool
 {
     // Right.
-    public mtd reset()
+    mtd reset()
         where ends .names
     {
         .names.clear()
     }
 
-    public mtd resetSilently()
+    mtd resetSilently()
     {
         .names.clear()     // swc-expected-error {{strict_err_missing_clause}}
     }
 
-    public mtd resetOther()
+    mtd resetOther()
         where ends .hits
     {
         .names.clear()     // swc-expected-error {{strict_err_missing_clause}}
     }
 
     // Right: the whole receiver contains the field.
-    public mtd resetAll()
+    mtd resetAll()
         where ends me
     {
         .names.clear()
@@ -39,18 +39,18 @@ impl Pool
     }
 
     // Right: the call only changes a number.
-    public mtd hit(index: u64)
+    mtd hit(index: u64)
     {
         .hits[index] += 1
     }
 }
 
-public func clearText(text: *String)
+func clearText(text: *String)
 {
     text.clear()     // swc-expected-error {{strict_err_missing_clause}}
 }
 
-public func replaceText(text: *String)
+func replaceText(text: *String)
 {
     deref text = String.from("b")     // swc-expected-error {{strict_err_missing_clause}}
 }

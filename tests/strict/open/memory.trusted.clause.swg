@@ -1,5 +1,5 @@
 #global #[Swag.StrictSafety]
-#global private
+#global public
 using Core
 
 // A trusted block does not hide what its function has to say.
@@ -11,7 +11,7 @@ struct Bytes
 
 impl Bytes
 {
-    public mtd reset()
+    mtd reset()
     {
         #[Swag.Trusted("The text is empty after this")]
         {
@@ -20,7 +20,7 @@ impl Bytes
     }
 
     // Right.
-    public mtd resetSaid()
+    mtd resetSaid()
         where ends .text
     {
         #[Swag.Trusted("The text is empty after this")]

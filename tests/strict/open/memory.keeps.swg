@@ -1,5 +1,5 @@
 #global #[Swag.StrictSafety]
-#global private
+#global public
 using Core
 
 // A function that leaves a view in a place of its caller says it, and the place then shows the parameter.
@@ -14,33 +14,33 @@ struct Reader
 impl Reader
 {
     // Right.
-    public mtd open(text: string)
+    mtd open(text: string)
         where .text keeps text
     {
         .text = text
         .at   = 0
     }
 
-    public mtd openSilently(text: string)
+    mtd openSilently(text: string)
     {
         .text = text     // swc-expected-error {{strict_err_missing_clause}}
     }
 
     // Right: the call keeps nothing of it.
-    public mtd measure(text: string)
+    mtd measure(text: string)
     {
         .at = text.count
     }
 }
 
-public func keepInList(all: *Array!{string}, text: string)
+func keepInList(all: *Array!{string}, text: string)
     where ends all.buffer
 {
     all.add(text)     // swc-expected-error {{strict_err_missing_clause}}
 }
 
 // Right.
-public func keepSaid(all: *Array!{string}, text: string)
+func keepSaid(all: *Array!{string}, text: string)
     where ends all.buffer
     where all keeps text
 {

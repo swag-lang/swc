@@ -1,5 +1,5 @@
 #global #[Swag.StrictSafety]
-#global private
+#global public
 using Core
 
 // What the result of a function shows, as its signature or the defaults say.
@@ -44,7 +44,7 @@ impl Holder
 // Right: there is one parameter to show.
 func only(text: string, count: u64)->string => count ? text : ""
 
-public func several(left, right: string)->string     // swc-expected-error {{strict_err_wrong_result}}
+func several(left, right: string)->string     // swc-expected-error {{strict_err_wrong_result}}
 {
     return left.count ? left : right
 }

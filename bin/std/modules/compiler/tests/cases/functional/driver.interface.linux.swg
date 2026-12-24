@@ -162,3 +162,14 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
         Swag.require(Utf8.contains(cast([..] const u8, actual), it.message), actual.toString())
     }
 }
+
+// A foreign function follows the convention of Swag unless it names another one. Both agree on simple values.
+#test
+{
+    var work: DriverWorkspace
+    work.add("use.swg", "#[Swag.Foreign(\"libc.so.6\")]\nfunc abs(value: s32)->s32\n#main { Swag.print(abs(-3), \"\\n\") }\n")
+    for engine in ["jit", "native"]
+    {
+        work.require(Format.toString("run -f use.swg -e % -od out -s", engine), "3\nexit 0\n")
+    }
+}

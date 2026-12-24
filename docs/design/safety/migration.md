@@ -99,6 +99,10 @@ One agent, no change of the language. It answers the questions that can stop eve
 not under half of today's analyses, or if more than one function in five needs a clause, the design changes before
 anything else.
 
+**Result:** measured on 2026-12-24, in [measures.md](measures.md). The prototype is well under half, but 32% of the
+functions need a clause and the tests in `release` cost 17% on the median. The gate is closed until the design changes
+(design.safety.002).
+
 ### Step 1: foundation
 
 The Lead alone, since everything else depends on it.
@@ -171,8 +175,8 @@ orders.
 | --- | --- | --- |
 | The rules have a hole | The Attacker, at any time | The hole stops new batches that rely on the rule, not the ones before |
 | Too many correct functions are refused | Step 0, then the pilot | A more precise rule if it is cheap, a clause otherwise |
-| `gui` does not fit, or aliases end too many views | Question 4 of step 0 | Delay the releases of windows to the end of the event, or exclusive access for some types |
-| The tests in `release` cost too much | Question 3 of step 0 | std.compiler.050 first, or `release-safe` has the guarantee |
+| `gui` does not fit, or aliases end too many views | Question 4 of step 0: with the releases at the end of the frame, 19 functions of `gui` | The end of the frame as the rule, and `Up` for the link to the parent |
+| The tests in `release` cost too much | Question 3 of step 0: seen, 17% on the median | std.compiler.050 first, and `release-safe` has the guarantee until then |
 | Clauses that say too much to pass | `swc audit` | A list to reduce for each module before its gate |
 | Another campaign changes the same files | At each merge | A module is announced in the backlog when an agent takes it, and given back at its gate |
 

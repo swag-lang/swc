@@ -49,10 +49,20 @@ private func sharedMappingCount()->u64 fail
     return count
 }
 
+// Returns the number of shared segments that this process created. The list covers the whole system, so
+// the fifth column, the process that created the segment, keeps the others out.
 private func sharedSegmentCount()->u64 fail
 {
     let segments = try File.readAllLines("/proc/sysvipc/shm")
-    return segments.count - 1
+    let self     = Format.toString("%", Linux.getpid())
+    var count    = 0_u64
+    for line in segments[1 to]
+    {
+        let words = Tokenize.split(line.toString(), ' '_u8)
+        count += words.count > 4 and words[4] == self.toString() ? 1 : 0
+    }
+
+    return count
 }
 
 // Opens the complete first monitor reported by the physical display enumeration.
@@ -140,30 +150,69 @@ private func sharedSegmentCount()->u64 fail
                  firstMetrics.copyMicroseconds > 0 and
                  firstMetrics.copiedPixels == 320 * 240)
 
-    Memory.set(image.pixels.storage(), 0x5A, image.byteCount)
-    let repeatedFresh = expect source.grabInto(ref image, copyUnchanged: false)
-    Swag.require(not repeatedFresh, "identical X11 pixels should not be a fresh frame")
+    // The screen can change at any time. A grab is fresh exactly when the pixels it delivers differ from
+    // the cached ones, and a desktop that stays still for one grab gives the unchanged case.
+    var previous = Image.create(320, 240, .BGRA8)
+    struct Probe
+    {
+        source:        *Source
+        image:         *Image
+        previous:      *Image
+        copyUnchanged: bool
+        fill:          u8
+        grabs:         u64
+        unchanged:     u64
+        time:          u64
+    }
+
+    var probe = Probe{ref source, ref image, ref previous, false, 0x5A, 1, 0, firstCaptureTime}
+    func grabUntilUnchanged(probe: *Probe)
+    {
+        Threading.waitUntil("a grab finds an unchanged screen", func|probe|()->bool
+        {
+            let source = probe.source
+            Memory.copy(probe.previous.pixels.storage(), source.last.pixels.storage(), probe.previous.byteCount)
+            Memory.set(probe.image.pixels.storage(), probe.fill, probe.image.byteCount)
+            let fresh = expect source.grabInto(probe.image, copyUnchanged: probe.copyUnchanged)
+            probe.grabs += 1
+            if fresh
+            {
+                Swag.require(Memory.compare(probe.previous.pixels.storage(), source.last.pixels.storage(), probe.previous.byteCount) != 0,
+                             "identical X11 pixels should not be a fresh frame")
+                Swag.require(Memory.compare(probe.image.pixels.storage(), source.last.pixels.storage(), probe.image.byteCount) == 0)
+                probe.time = source.lastFrameCaptureMicroseconds()
+                return false
+            }
+
+            probe.unchanged += 1
+            Swag.require(source.lastFrameCaptureMicroseconds() == probe.time)
+            return true
+        })
+    }
+
+    grabUntilUnchanged(ref probe)
     for byte in image.pixels
     {
         Swag.require(byte == 0x5A, "an unchanged grab should leave a reusable target untouched")
     }
 
-    Swag.require(source.lastFrameCaptureMicroseconds() == firstCaptureTime)
     let repeatedMetrics = source.metrics()
-    Swag.require(repeatedMetrics.acquiredFrames == 2 and
-                 repeatedMetrics.unchangedFrames == 1 and
+    Swag.require(repeatedMetrics.acquiredFrames == probe.grabs and
+                 repeatedMetrics.unchangedFrames == probe.unchanged and
                  repeatedMetrics.changeDetectionMicroseconds > 0)
 
+    // A replacement target receives the cached frame, whether the grab found it changed or not.
     image = Image.create(8, 8, .RGBA8)
-    let replacementFresh = expect source.grabInto(ref image, copyUnchanged: false)
-    Swag.require(not replacementFresh and image.width == 320 and image.height == 240,
+    discard expect source.grabInto(ref image, copyUnchanged: false)
+    Swag.require(image.width == 320 and image.height == 240)
+    Swag.require(Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0,
                  "a replacement target should receive the cached X11 frame")
-    Swag.require(Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0)
 
-    Memory.set(image.pixels.storage(), 0xA5, image.byteCount)
-    let copiedFresh = expect source.grabInto(ref image)
-    Swag.require(not copiedFresh and
-                 Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0,
+    probe.copyUnchanged = true
+    probe.fill          = 0xA5
+    probe.time          = source.lastFrameCaptureMicroseconds()
+    grabUntilUnchanged(ref probe)
+    Swag.require(Memory.compare(image.pixels.storage(), source.last.pixels.storage(), image.byteCount) == 0,
                  "default unchanged grabs should copy the cached frame")
 
     let capture = source.sources[0].capture.nativeConnection()
@@ -179,14 +228,14 @@ private func sharedSegmentCount()->u64 fail
                  resetMetrics.copiedPixels == 0 and
                  resetMetrics.mirroredPixels == 0)
     Swag.require(source.sources[0].capture.nativeConnection() == capture and
-                 source.lastFrameCaptureMicroseconds() == firstCaptureTime)
+                 source.lastFrameCaptureMicroseconds() == probe.time)
 
     expect source.reopen()
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
     Swag.require(source.lastFramePresentationMicroseconds() == 0)
     let secondFresh = expect source.grabInto(ref image, copyUnchanged: false)
     Swag.require(secondFresh)
-    Swag.require(source.lastFrameCaptureMicroseconds() >= firstCaptureTime)
+    Swag.require(source.lastFrameCaptureMicroseconds() >= probe.time)
     Swag.require(image.width == 320 and image.height == 240)
     Swag.require(image.pixels.storage() == storage)
     let secondMetrics = source.metrics()
@@ -233,9 +282,22 @@ private func sharedSegmentCount()->u64 fail
                  native.capture.nativeConnection() == connection)
 
     native.options.x = originalX
+    var previous = Image.create(64, 48, .BGRA8)
+    Memory.copy(previous.pixels.storage(), source.last.pixels.storage(), previous.byteCount)
     let staleAfterFailure = expect source.grabInto(ref image, copyUnchanged: false)
-    Swag.require(not staleAfterFailure and source.lastFrameCaptureMicroseconds() == captureTime,
-                 "a failed reopen should preserve the cached Linux frame")
+
+    // The screen can have changed meanwhile: then the grab is fresh and its pixels differ.
+    if staleAfterFailure
+    {
+        Swag.require(Memory.compare(previous.pixels.storage(), source.last.pixels.storage(), previous.byteCount) != 0,
+                     "a failed reopen should preserve the cached Linux frame")
+    }
+    else
+    {
+        Swag.require(source.lastFrameCaptureMicroseconds() == captureTime,
+                     "a failed reopen should preserve the cached Linux frame")
+    }
+
     expect source.reopen()
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
     let freshAfterReopen = expect source.grabInto(ref image)
@@ -278,16 +340,7 @@ private func sharedSegmentCount()->u64 fail
         Swag.require((expect sharedMappingCount()) == mappings)
     }
 
-    for 100
-    {
-        if (expect sharedSegmentCount()) == segments
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require((expect sharedSegmentCount()) == segments)
+    // The server releases a segment when it gets to the detach request.
+    Threading.waitUntil("the shared segments are released", func|segments|()->bool => (expect sharedSegmentCount()) == segments)
     Console.println("X11 socket recovery: shared memory=", usedSharedMemory)
 }

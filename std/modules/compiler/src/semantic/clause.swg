@@ -36,6 +36,7 @@ enum Effects: u32
     Disk
     Network
     Process
+    Writes
 }
 
 // Tells where the fields of a place start.
@@ -75,7 +76,8 @@ private const EffectNames: [..] const {name: string, effect: Effects} = [
     {"locks",     .Locks},
     {"waits",     .Waits},
     {"recurses",  .Recurses},
-    {"varies",    .Varies}]
+    {"varies",    .Varies},
+    {"writes",    .Writes}]
 
 private const TouchedNames: [..] const {name: string, effect: Effects} = [
     {"disk",    .Disk},

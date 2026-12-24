@@ -30,8 +30,8 @@ struct MemoryFlow
     high:        Array!{u64}
     told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
-    known:       HashSet!{u32}     // The same regions
-    outlined:    HashSet!{u64}     // The same as `told`, for the words that a region has in its outline
+    known:       RegionVisits     // The same regions
+    outlined:    MarkTable     // The same as `told`, for the words that a region has in its outline
 }
 
 impl MemoryFlow
@@ -61,7 +61,7 @@ impl MemoryFlow
     {
         let key    = cast(u64, region) << 32 | bit
         let result = not .outlined.contains(key)
-        discard .outlined.add(key)
+        .outlined.set(key, 1)
         return result
     }
 
@@ -602,7 +602,7 @@ impl MemoryChecker
     private mtd readReachable(at, start: u32, first, size: u64, name: NameId)
     {
         .readRegion(at, .graph.find(start), first, size, name, 0)
-        .flow.known.clear()
+        .flow.known.start(.graph.regions.count)
         .flow.seen.clear()
         discard .flow.known.add(.graph.find(start))
         .flow.seen.add(.graph.find(start))

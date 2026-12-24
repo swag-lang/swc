@@ -26,7 +26,7 @@ struct MemorySplit
     before:    Array!{u32}     // Where the blocks before each one start in `froms`
     froms:     Array!{u32}
     reads:     Array!{SplitRead}
-    known:     HashTable!{u64, u32}     // By variable and instruction: the version that a mark reads
+    known:     MarkTable     // By variable and instruction: the version that a mark reads
 }
 
 // Holds a variable that is written several times. The count that goes with an address is in the next value.
@@ -90,7 +90,7 @@ impl MemoryChecker
                 {
                     let read    = split.reads[next]
                     let version = split.current[split.variable[read.value]]
-                    split.known.add(cast(u64, read.value) << 32 | read.at, version)
+                    split.known.set(cast(u64, read.value) << 32 | read.at, version)
                     .markRead(version)
                     next += 1
                 }
@@ -377,14 +377,14 @@ impl MemoryChecker
             return value
         }
 
-        let known = split.known.tryFind(cast(u64, value) << 32 | at)
-        if known == null
+        let known = split.known.find(cast(u64, value) << 32 | at)
+        if known == Swag.U64.Max
         {
             return value
         }
 
         let base = cast(u32, split.variable.count)
-        return .numberOf(base + known.value * 2 + value - split.variables[split.variable[value]].value, base)
+        return .numberOf(base + cast(u32, known) * 2 + value - split.variables[split.variable[value]].value, base)
     }
 
     // Returns the value that the marks know for one of the code.

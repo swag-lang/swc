@@ -640,14 +640,14 @@ impl MemoryChecker
 
             // Two calls that show the same place give the same region.
             let key  = cast(u64, .graph.find(part.region)) << 40 ^ part.first << 20 ^ type
-            let same = .loose.tryFind(key)
-            if same != null
+            let same = .loose.find(key)
+            if same != Swag.U64.Max
             {
-                .graph.unite(region, same.value)
+                .graph.unite(region, cast(u32, same))
                 return true
             }
 
-            .loose.add(key, region)
+            .loose.set(key, region)
         }
         else if parts.count > ManyParts
         {
@@ -658,14 +658,14 @@ impl MemoryChecker
                 key = mixed(key, cast(u64, .graph.find(part.region)) << 32 | part.first & 0xFFFFFFFF)
             }
 
-            let same = .shownTypes[known].region != NoValue ? .shownTypes[known].region : .many.tryFind(key) ? .many.tryFind(key)!.value : NoValue
+            let same = .shownTypes[known].region != NoValue ? .shownTypes[known].region : .many.contains(key) ? cast(u32, .many.find(key)) : NoValue
             if same != NoValue
             {
                 .graph.unite(region, same)
                 return true
             }
 
-            .many.add(key, region)
+            .many.set(key, region)
             .shownTypes[known].region = region
         }
 
@@ -736,8 +736,8 @@ impl MemoryChecker
     mtd addShownParts(region: u32, first, size: u64, from, type: TypeId, parts: *Array!{ShownPart}, depth: u32)
     {
         .steps.clear()
-        .stepped.clear()
-        .shared.clear()
+        .stepped.start(.graph.regions.count)
+        .shared.start(.graph.regions.count)
         .steps.add(ShownStep{region, first, size, from, depth})
         var at = 0_u64
         while at < .steps.count and not .graph.isOver()
@@ -758,14 +758,14 @@ impl MemoryChecker
             return
         }
 
-        let known = .far.tryFind(type)
-        if known == null
+        let known = .far.find(type)
+        if known == Swag.U64.Max
         {
-            .far.add(type, start)
+            .far.set(type, start)
         }
         else
         {
-            .graph.unite(known.value, start)
+            .graph.unite(cast(u32, known), start)
         }
     }
 
@@ -773,8 +773,8 @@ impl MemoryChecker
     private mtd readOutline(step: *ShownStep)->bool
     {
         let start = .graph.find(step.region)
-        let far   = .far.tryFind(step.from)
-        if step.first != 0 or step.size != WholeSize or far != null and .graph.find(far.value) == start
+        let far   = .far.find(step.from)
+        if step.first != 0 or step.size != WholeSize or far != Swag.U64.Max and .graph.find(cast(u32, far)) == start
         {
             return true
         }

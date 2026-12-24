@@ -76,7 +76,7 @@ private struct StrictWorker
     values:   ValueChecker
     findings: Array!{StrictFinding}
     order:    Array!{u32}     // Functions of a source, each one after those that it calls and that have no clause
-    visits:   HashTable!{u32, bool}     // Functions that are in the order, or false for those that wait for one
+    visits:   MarkTable       // Functions that are in the order, or 0 for those that wait for one
 }
 
 // Tells whether a body comes from a source, and not from the compiler or from another library.
@@ -234,10 +234,10 @@ impl StrictWorker
 
     private mtd visit(program: *const Program, signatures: *StrictSignatures, function: u32)
     {
-        let known = .visits.tryFind(function)
-        if known != null
+        let known = .visits.find(function)
+        if known != Swag.U64.Max
         {
-            if not known.value
+            if known == 0
             {
                 signatures.change(function).isInferred = false
             }
@@ -245,7 +245,7 @@ impl StrictWorker
             return
         }
 
-        .visits.add(function, false)
+        .visits.set(function, 0)
         let info = ref program.functions[function]
         for ref inst in program.module.functions[info.target].code
         {
@@ -259,7 +259,7 @@ impl StrictWorker
             }
         }
 
-        .visits.add(function, true)
+        .visits.set(function, 1)
         .order.add(function)
     }
 }

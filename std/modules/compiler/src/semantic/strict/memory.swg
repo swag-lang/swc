@@ -130,12 +130,12 @@ struct MemoryChecker
     paramPlace: Array!{MemoryPlace}     // By number of the parameter
     result:     u32     // Region of the result, or `NoValue`
     error:      u32     // Region of the error, or `NoValue`
-    globals:    HashTable!{u32, u32}
-    loose:      HashTable!{u64, u32}
-    many:       HashTable!{u64, u32}     // By what a list of places is: the region that is any of them
+    globals:    MarkTable
+    loose:      MarkTable
+    many:       MarkTable     // By what a list of places is: the region that is any of them
     events:     Array!{MemoryEvent}
     stores:     Array!{MemoryStore}
-    judged:     HashTable!{u64, u32}     // Stores already judged, by what they do
+    judged:     MarkTable     // Stores already judged, by what they do
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
     ended:      Array!{u32}
@@ -155,9 +155,9 @@ struct MemoryChecker
     drops:        Array!{MemoryDrop}
     shownTypes:   Array!{ShownType}     // For one call
     steps:        Array!{ShownStep}
-    stepped:      HashSet!{u32}
-    shared:       HashSet!{u32}     // Outlines that another region took during the same search
-    far:          HashTable!{TypeId, u32}     // By type: region of the objects that no name leads to
+    stepped:      RegionVisits
+    shared:       RegionVisits     // Outlines that another region took during the same search
+    far:          MarkTable     // By type: region of the objects that no name leads to
     visits:       RegionVisits
     climbs:       RegionVisits
     climbStart:   Array!{u32}            // By region: its first place in the search of where a place comes from
@@ -470,14 +470,14 @@ impl MemoryChecker
     mtd globalRegion(symbol: SymbolId)->u32
         where ends .graph.regions
     {
-        let known = .globals.tryFind(symbol)
-        if known != null
+        let known = .globals.find(symbol)
+        if known != Swag.U64.Max
         {
-            return known.value
+            return cast(u32, known)
         }
 
         let region = .graph.add(.Global, symbol, .program!.types.plainOf(.program.symbols[symbol].type))
-        .globals.add(symbol, region)
+        .globals.set(symbol, region)
         return region
     }
 

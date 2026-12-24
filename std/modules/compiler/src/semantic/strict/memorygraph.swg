@@ -61,7 +61,7 @@ struct Region
     root:       u32     // Slot, parameter or symbol of the global
     firstWord:  u32
     wordCount:  u32
-    outline:    u32        // Region that has its words, as long as the code reads none of them, or `NoValue`
+    outline:    u32     // Region that has its words, as long as the code reads none of them, or `NoValue`
     firstLink:  u32
     isShowing:  bool     // It owns nothing that its addresses show
     isLoose:    bool     // It can be any part of what it is inside
@@ -80,12 +80,6 @@ struct RegionAlias
     next:  u32
 }
 
-private struct KnownLink
-{
-    owner: u32     // Region that has it
-    link:  u32
-}
-
 private struct RegionPair
 {
     first, second: u32
@@ -101,9 +95,9 @@ struct RegionGraph
     steps:   u64     // Work done for the function, which has a limit
     limit:   u64
 
-    private outlines: HashTable!{TypeId, u32}     // By type: the region with the words of those that the code does not name
-    private pending: Array!{RegionPair}
-    private known:   HashTable!{u64, KnownLink}     // By what a link says
+    private outlines: MarkTable     // By type: the region with the words of those that the code does not name
+    private pending:  Array!{RegionPair}
+    private known:    MarkTable     // By what a link says: the region that has it, and its number
 }
 
 // Tells which regions a search already met, and forgets them all at once.
@@ -118,20 +112,30 @@ impl RegionVisits
     // Starts a new search among `count` regions.
     mtd start(count: u64)
     {
-        if .stamps.count < count or .stamp == Swag.U32.Max
+        if .stamp == Swag.U32.Max
         {
-            reset(ref .stamps, count, 0_u32)
+            .stamps.clear()
             .stamp = 0
         }
 
+        .grow(count)
         .stamp += 1
     }
 
-    mtd const contains(region: u32)->bool => .stamps[region] == .stamp
+    private mtd grow(count: u64)
+    {
+        if count > .stamps.count
+        {
+            .stamps.resize(Math.max(count, 2 * .stamps.count))
+        }
+    }
 
-    // Remembers a region. Returns false when it was there.
+    mtd const contains(region: u32)->bool => region < .stamps.count and .stamps[region] == .stamp
+
+    // Remembers a region, which can be newer than the search. Returns false when it was there.
     mtd add(region: u32)->bool
     {
+        .grow(region + 1)
         if .stamps[region] == .stamp
         {
             return false
@@ -305,11 +309,11 @@ impl RegionGraph
         let start = .find(region)
         let goal  = .find(link.region)
         let key   = linkKey(start, goal, ref link)
-        let entry = .known.tryFind(key)
+        let entry = .known.find(key)
         .steps += 1
-        if entry != null and entry.value.owner == start
+        if entry != Swag.U64.Max and entry >> 32 == start
         {
-            let known = ref .links[entry.value.link]
+            let known = ref .links[entry & 0xFFFFFFFF]
             if known.kind == link.kind and
                .find(known.region) == goal and
                known.first == link.first and
@@ -320,7 +324,7 @@ impl RegionGraph
             }
         }
 
-        .known.add(key, KnownLink{start, cast(u32, .links.count)})
+        .known.set(key, cast(u64, start) << 32 | .links.count)
         var added = link
         added.next = .regions[start].firstLink
         .regions[start].firstLink = cast(u32, .links.count)
@@ -350,16 +354,20 @@ impl RegionGraph
             return item.outline
         }
 
-        if item.firstWord != NoValue or item.flags != .Zero or item.isShowing or item.isOutline or item.type != type
+        if item.firstWord != NoValue or
+           item.flags != .Zero or
+           item.isShowing or
+           item.isOutline or
+           item.type != type
         {
             return start
         }
 
-        let known  = .outlines.tryFind(type)
-        let result = known != null ? known.value : .add(.Zero, 0, type)
-        if known == null
+        let known  = .outlines.find(type)
+        let result = known != Swag.U64.Max ? cast(u32, known) : .add(.Zero, 0, type)
+        if known == Swag.U64.Max
         {
-            .outlines.add(type, result)
+            .outlines.set(type, result)
             .regions[result].isOutline = true
         }
 
@@ -448,7 +456,7 @@ impl RegionGraph
         where ends .regions
         where ends .words
     {
-        let start  = .find(region)
+        let start = .find(region)
         .open(start)
         let width  = types.sizeOf(.regions[start].type)
         let offset = place != AnyOffset and width != 0 ? place % width : place
@@ -583,7 +591,7 @@ impl RegionGraph
 
             let item = .regions[from]
             .regions[from].up = into
-            let kept    = ref .regions[into]
+            let kept = ref .regions[into]
             kept.outline = kept.outline != NoValue ? kept.outline : item.outline
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
             kept.isLost    = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))

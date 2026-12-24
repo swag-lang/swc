@@ -48,7 +48,7 @@ impl MemoryChecker
                     var back = link
                     back.region = cast(u32, i)
                     .backLinks[next[goal]] = back
-                    next[goal] += 1
+                    next[goal]  += 1
                 }
 
                 at = link.next
@@ -66,19 +66,15 @@ impl MemoryChecker
     // the same too.
     private mtd joinLoose()
     {
-        var first:    HashTable!{u64, u32}
-        var hasLoose: HashSet!{TypeId}
+        var first:    MarkTable
+        var hasLoose: MarkTable
+        var done:     MarkTable
         for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.firstWordOf(cast(u32, i)) != NoValue
         {
-            discard hasLoose.add(region.type)
+            hasLoose.set(region.type, 1)
         }
 
-        if hasLoose.isEmpty()
-        {
-            return
-        }
-
-        for i in .graph.words.count
+        for i in .graph.words.count where hasLoose.count != 0
         {
             let word = .graph.words[i]
             if word.use == .Owned or word.use == .None
@@ -86,31 +82,40 @@ impl MemoryChecker
                 continue
             }
 
-            // The holder of a word is not written in it: the target knows it.
             let target = .graph.find(word.target)
             var at     = .graph.regions[target].firstLink
+            let seen   = mixed(cast(u64, target) << 32 | at, word.offset)
+            if done.contains(seen)
+            {
+                continue
+            }
+
+            done.set(seen, 1)
             while at != NoValue
             {
-                let link   = .graph.links[at]
-                let holder = .graph.find(link.region)
-                if link.kind == .Shown and
-                   link.first == word.offset and
-                   hasLoose.contains(.graph.regions[holder].type) and
-                   not (.graph.regions[holder].flags & .Local)
+                let link = .graph.links[at]
+                at = link.next
+                if link.kind != .Shown or link.first != word.offset
                 {
-                    let key   = cast(u64, .graph.regions[holder].type) << 32 | word.offset & 0xFFFFFFFF
-                    let known = first.tryFind(key)
-                    if known != null
-                    {
-                        .graph.unite(known.value, target)
-                    }
-                    else
-                    {
-                        first.add(key, target)
-                    }
+                    continue
                 }
 
-                at = link.next
+                let holder = ref .graph.regions[.graph.find(link.region)]
+                if holder.flags & .Local or not hasLoose.contains(holder.type)
+                {
+                    continue
+                }
+
+                let key   = cast(u64, holder.type) << 32 | word.offset & 0xFFFFFFFF
+                let known = first.find(key)
+                if known != Swag.U64.Max
+                {
+                    .graph.unite(cast(u32, known), target)
+                }
+                else
+                {
+                    first.set(key, target)
+                }
             }
         }
     }
@@ -547,7 +552,9 @@ impl MemoryChecker
             at += 1
             .graph.steps += .backStart[region + 1] - .backStart[region] + 1
             let isEvent = region == event and not isAny and not .graph.regions[region].isLoose
-            if not isEvent and not .graph.regions[region].isOutline and .types.ownsInside(type, .graph.regions[region].type)
+            if not isEvent and
+               not .graph.regions[region].isOutline and
+               .types.ownsInside(type, .graph.regions[region].type)
             {
                 .push(region)
             }
@@ -895,10 +902,10 @@ impl MemoryChecker
             key = mixed(key, part)
         }
 
-        let known = .judged.tryFind(key)
-        if known != null
+        let known = .judged.find(key)
+        if known != Swag.U64.Max
         {
-            let other = ref .stores[known.value]
+            let other = ref .stores[known]
             if other.at == store.at and
                other.source == store.source and
                other.first == store.first and
@@ -913,7 +920,7 @@ impl MemoryChecker
             }
         }
 
-        .judged.add(key, index)
+        .judged.set(key, index)
         return false
     }
 
@@ -1015,13 +1022,13 @@ impl MemoryChecker
         var result = place.root == .Param ? .paramPlace[place.index] : MemoryPlace{}
         if place.root == .Global
         {
-            let known = .globals.tryFind(place.index)
-            if known == null
+            let known = .globals.find(place.index)
+            if known == Swag.U64.Max
             {
                 return {}
             }
 
-            result.region = known.value
+            result.region = cast(u32, known)
             result.flags  = .Global
             result.root   = place.index
         }

@@ -357,6 +357,19 @@ namespace Swag
         deref high = top
         return total
     }
+    // Returns how much of a text goes into `room` bytes without a part of a character at its end. A text that is not UTF-8 is cut
+    // at the byte.
+    func keptLength(text: [*] const u8, count, room: u64)->u64
+    {
+        if count <= room { return count }
+        var start = room
+        for 3
+        {
+            if start == 0 or (text[start] & 0xC0) != 0x80 { break }
+            start -= 1
+        }
+        return text[start] >= 0xC0 ? start : room
+    }
     func keepError(target: *Error, error: any)
     {
         let words  = cast([*] const u64, ref error)
@@ -371,17 +384,14 @@ namespace Swag
         var used = 0_u64
         for i in 62
         {
-            let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
-            if count == 0 { continue }
-            let text = cast([*] const u8, fields[i])
-            if count > 760 - used
-            {
-                // A longer text stays where it was made.
-                target.texts &= ~(1_u64 << cast(u32, i))
-                continue
-            }
+            if (target.texts >> cast(u32, i)) & 1 == 0 or fields[i] == 0 { continue }
+            let text  = cast([*] const u8, fields[i])
+            let count = keptLength(text, fields[i + 1], 760 - used)
             for j in count { target.text[used + j] = text[j] }
-            fields[i] = cast(u64, ref target.text[used])
+
+            // An empty text shows no place either, neither where it was made nor here.
+            fields[i]     = count != 0 ? cast(u64, ref target.text[used]) : cast(u64, "".buffer)
+            fields[i + 1] = count
             used += count
         }
         runHook(words[1], 1, ref target.content[0])

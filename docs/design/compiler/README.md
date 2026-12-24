@@ -369,13 +369,21 @@ it, so discuss the contract before the code.
   What is added to the address of a variable is taken to stay in it.
 - `placereuser.swg` reads in a value what the memory is known to have when each way to a load has just written or read
   the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
-  a wait for the memory. A place is a variable, or what is at an index that did not change since. No value lives through
-  a loop that does not access its place, where a register is more useful. `placefinder.swg` tells which variable an
+  a wait for the memory. A place is a variable, or what is at an index that did not change since. A variable that a loop
+  always loads first is loaded before it, for the turns to give each other its value. No value lives through a loop that
+  does not access its place, where a register is more useful, unless this loop is very short. `placefinder.swg` tells which variable an
   access is in, for this pass and for `placekeeper.swg`.
+- `chainshortener.swg` adds last, in a loop of one block, what comes from the turn before: the order of the terms of
+  a sum of integers is free, and the processor can then start a turn sooner.
 - `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
   register while it reads a text. A larger function that two loops call is copied too when the constants that it
   gets remove a third of it, such as the direction of an image filter.
+- `indexstepper.swg`, in the backend, reads the memory at an index that was just moved from the new index: `text[at]` after
+  `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
+  starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.
+- `lateblocks.swg`, in the backend, writes after the function what a loop only runs when an integer is equal to a constant,
+  such as the escapes in a text. The other turns take no jump before the end of the loop.
 - `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its
   bit to be set in a constant, such as a test of blanks. It comes last, for the other passes to see one condition.
 - `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields

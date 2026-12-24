@@ -1,0 +1,145 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Writes loops of one block, with long chains of operations whose terms change from one turn to the next.
+struct ChainWriter
+{
+    dice:  IrDice
+    b:     IrWriter
+    pool:  Array!{u32}
+    state: [5] u32
+}
+
+impl ChainWriter
+{
+    mtd term()->u32
+    {
+        return .dice.chance(50) ? .dice.pick(.state) : .pool[.pool.count - 1 - .dice.below(Math.min(.pool.count, 6))]
+    }
+
+    mtd write()
+    {
+        let b    = ref .b
+        let head = b.addBlock()
+        let done = b.addBlock()
+        let turn = b.value(.I32)
+        b.copy(turn, b.integer(.I32, 0))
+        for i in .state.count
+        {
+            .state[i] = b.value(.I32)
+            b.copy(.state[i], b.op(.Truncate, .I32, b.op(.Mul, .I64, i & 1, b.integer(.I64, i * 0x1234_5677 + 3))))
+        }
+
+        b.jump(head)
+        b.begin(head)
+        .pool.add(turn)
+        for 4 + .dice.below(12)
+        {
+            const Links: [4] IrOp = [.Add, .Add, .Xor, .Or]
+            let op    = .dice.pick(Links)
+            var chain = .term()
+            for 1 + .dice.below(5)
+            {
+                if .dice.chance(15)
+                {
+                    // A term of the chain changes before its end.
+                    b.copy(.dice.pick(.state), .term())
+                }
+
+                if .dice.chance(10)
+                {
+                    // Something else reads the start of the chain.
+                    .pool.add(chain)
+                }
+
+                let other = .dice.chance(30) ? b.op(.dice.chance(50) ? .Mul : .ShrU, .I32, .term(), b.integer(.I32, 3 + .dice.below(9))) : .term()
+                chain = .dice.chance(50) ? b.op(op, .I32, chain, other) : b.op(op, .I32, other, chain)
+            }
+
+            .pool.add(chain)
+            if .dice.chance(60)
+            {
+                b.copy(.dice.pick(.state), chain)
+            }
+        }
+
+        b.copy(turn, b.op(.Add, .I32, turn, b.integer(.I32, 1)))
+        b.branch(b.op(.LtU, .I32, turn, b.integer(.I32, 9)), head, done)
+        b.begin(done)
+        var sum = b.integer(.I64, 7)
+        for value in .state
+        {
+            sum = b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), b.op(.ExtendU, .I64, value))
+        }
+
+        b.ret(sum)
+    }
+}
+
+// The new chains give the same numbers.
+#test
+{
+    let seeds   = seedCount(300)
+    var changed = 0_u32
+    for seed in seeds
+    {
+        var module: IrModule
+        var writer = ChainWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), pool: {}, state: [0, 0, 0, 0, 0]}
+        writer.write()
+        let source = module
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+
+        var chains: ChainShortener
+        changed += chains.run(ref module.functions[0]) ? 1 : 0
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module, ref source), Format.toString("seed %", seed).toString())
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+    }
+
+    Swag.require(changed > seeds / 8, Format.toString("%", changed).toString())
+}
+
+// What comes from the turn before is added last, and a loop whose turns do not wait for each other stays the same.
+#test
+{
+    for isCarried in [true, false]
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "sums", .I64, [.I64, .I64, .I64])
+        let turn   = b.value(.I64)
+        let result = b.value(.I64)
+        let head   = b.addBlock()
+        let done   = b.addBlock()
+        b.copy(turn, b.integer(.I64, 0))
+        b.copy(result, 1)
+        b.jump(head)
+        b.begin(head)
+        let last  = b.op(.Xor, .I64, isCarried ? result : turn, b.integer(.I64, 5))
+        let one   = b.op(.Add, .I64, last, turn)
+        let two   = b.op(.Add, .I64, one, 2)
+        let three = b.op(.Add, .I64, two, b.op(.Shl, .I64, turn, b.integer(.I64, 2)))
+        b.copy(result, three)
+        b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
+        b.branch(b.op(.LtU, .I64, turn, 0), head, done)
+        b.begin(done)
+        b.ret(result)
+
+        let source = module
+        var chains: ChainShortener
+        Swag.require(chains.run(ref module.functions[0]) == isCarried)
+        Swag.require(checkModule(ref module, ref source))
+        if not isCarried
+        {
+            continue
+        }
+
+        // Only the end of the chain reads the value.
+        for ref inst in module.functions[0].code where inst.op == .Add and (inst.a == last or inst.b == last)
+        {
+            Swag.require(inst.dst == three)
+        }
+    }
+}

@@ -12,6 +12,7 @@ impl Emitter
     // Gives their last target to the branches of the function that was prepared.
     mtd skipEmptyBlocks()
         where ends .isSkipped
+        where ends .regionSlots
     {
         const MaxSteps = 8
 

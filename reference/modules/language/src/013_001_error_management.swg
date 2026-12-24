@@ -5,6 +5,13 @@
 Swag models errors as values. A function marked with 'fail' can either return
 its normal result or exit early with 'fail errorValue'. The caller then chooses
 whether to propagate, catch, dismiss, or expect success.
+
+A raised error has its own copy of its texts: 'fail' copies each field of type
+'string'. The copies of one error share 760 bytes, in the order of its fields. A text
+that does not fit in what is left is cut at its last whole character, and becomes
+empty when nothing is left. Do not rely on a longer constant text either: it can be
+cut too. Any other field, such as a slice or a pointer, keeps its value and still
+shows the place where it was made.
 */
 
 struct MyError
@@ -59,8 +66,8 @@ To retain it after the handler ends, give it an explicit [[Swag.Error]] owner wi
 # Retaining Errors
 [[Swag.Error.capture]] copies a live caught payload and retains its runtime message
 storage. The owner may then outlive the handler, including a worker thread.
-Other borrowed fields still need their original owners, and the backing allocator
-must remain alive until every error owner and raised capture ends.
+Borrowed fields other than 'string' still need their original owners, and the
+backing allocator must remain alive until every error owner and raised capture ends.
 
 To store the outcome directly, declare the owner and write 'into saved'. The owner
 is evaluated once before the operand. Failure retains the handled payload without

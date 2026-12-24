@@ -322,7 +322,7 @@ impl MemoryChecker
         let marks = unwrap .marks
         if marks.errorValue != NoValue
         {
-            .error = .graph.add(.Result, 1, Native.Invalid)
+            .error = .graph.add(.Result, 1, .signatures!.structs.error)
             .bind(marks.errorValue, .error, 0)
             at = Math.max(at, marks.errorValue + 1)
         }
@@ -334,6 +334,7 @@ impl MemoryChecker
             .graph.regions[place.region].isShowing = true
             .bind(at, place.region, 0)
             .paramPlace.add(place)
+            .readCaptures(place.region)
         }
 
         let signature = .signatures!.of(.index)
@@ -517,6 +518,32 @@ impl MemoryChecker
         if type != Native.Invalid and .program!.types.sizeOf(type) == .code!.slots[slot].size
         {
             .graph.hint(.slotRegion[slot], type)
+        }
+    }
+
+    // Reads the types of what a closure captured. It shows everything, except what moved in it.
+    private mtd readCaptures(region: u32)
+    {
+        let program = unwrap .program
+        let info    = unwrap .info
+        var words: Array!{AddressWord}
+        for i in info.firstCapture until info.firstCapture + info.captureCount
+        {
+            let capture = ref program.closureCaptures[i]
+            if capture.isAddress
+            {
+                discard .graph.addWord(region, capture.offset, {offset: capture.offset, size: 8, target: capture.type, use: .View})
+                continue
+            }
+
+            words.clear()
+            .types.addWords(capture.type, capture.offset, ref words)
+            for ref word in words where word.use != .None
+            {
+                var fact = deref word
+                fact.use = capture.isOwned ? word.use : AddressUse.View
+                discard .graph.addWord(region, word.offset, fact)
+            }
         }
     }
 

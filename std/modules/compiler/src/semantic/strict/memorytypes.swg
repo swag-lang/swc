@@ -31,9 +31,13 @@ struct StructFacts
     private
     {
         uses:      Array!{AddressUse}     // By the number of the field
+        isHandled: Array!{bool}           // By the number of the field: a table of handles finds an object there
         firstHeir: Array!{u32}            // First struct that starts with a value of each one, or `NoValue`
         nextHeir:  Array!{u32}            // Next one that starts with the same struct
     }
+
+    globals: Array!{TypeId}     // Types of the variables of the program, without those of the runtime, which keep none of its objects
+    error:   TypeId             // Type of what an error leaves in, or `Invalid`
 }
 
 impl StructFacts
@@ -43,15 +47,32 @@ impl StructFacts
         let types     = ref program.types
         let allocator = findAllocator(program)
         .uses.resize(types.fields.count)
+        reset(ref .isHandled, types.fields.count, false)
+        .error = knownErrorType(program)
+        .globals.clear()
+        for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.type != Native.Invalid and moduleOf(program, symbol.unit) != RuntimeModule
+        {
+            let type = types.plainOf(symbol.type)
+            if not .globals.contains(type)
+            {
+                .globals.add(type)
+            }
+        }
+
         reset(ref .firstHeir, types.structs.count, NoValue)
         reset(ref .nextHeir, types.structs.count, NoValue)
         for ref layout, i in types.structs
         {
             // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
-            let isTable = layout.symbol != 0 and program.names.get(program.symbols[layout.symbol].name) == "HandleSlot"
+            let name    = layout.symbol != 0 ? program.names.get(program.symbols[layout.symbol].name) : ""
+            let isTable = name == "HandleSlot"
+
+            // The address in a lock is what the system keeps of it.
+            let isLock = Utf8.startsWith(name, "Mutex") and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
-                .uses[k] = isTable ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
+                .isHandled[k] = isTable
+                .uses[k] = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
             }
 
             if layout.state != .Done or layout.fieldCount == 0
@@ -95,6 +116,9 @@ impl StructFacts
 
     // Returns what the address in a field means for its struct.
     mtd const useOf(field: u32)->AddressUse => .uses[field]
+
+    #[Swag.Inline]
+    mtd const finds(field: u32)->bool => .isHandled[field]
 }
 
 // Returns the interface `Swag.IAllocator`, whose objects stay as long as what they gave.
@@ -197,6 +221,7 @@ struct MemoryTypes
         owned:   HashTable!{u64, bool}     // What a value has inside, itself included
         content: HashTable!{u64, bool}     // The same, behind the addresses that it owns
         reached: HashTable!{u64, bool}     // The same, behind every address
+        met:     HashTable!{u64, bool}     // The same, and what the tables of handles find
         ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
         seen:    HashSet!{u32}
@@ -215,6 +240,7 @@ impl MemoryTypes
             .owned.clear()
             .content.clear()
             .reached.clear()
+            .met.clear()
             .ended.clear()
             .viewing.clear()
         }
@@ -232,6 +258,9 @@ impl MemoryTypes
     mtd ownsInside(type, item: TypeId)->bool => .find(ref .content, type, item, true, false, false)
 
     // Returns whether the addresses of a value can lead to one of type `item`, whoever owns it.
+    // Returns whether a function that has a value of `type` can find one of type `item`, by a handle too.
+    mtd reaches(type, item: TypeId)->bool => .find(ref .met, type, item, true, true, true)
+
     mtd leadsTo(type, item: TypeId)->bool => .find(ref .reached, type, item, true, true, false)
 
     // Returns whether an object that starts with a value of `type` has one of type `item` inside, or is one.
@@ -402,7 +431,7 @@ impl MemoryTypes
                     }
                     else if use == .None
                     {
-                        if step.isContent and types.plainOf(types.fields[i].type) == goal
+                        if step.isContent and types.plainOf(types.fields[i].type) == goal or isAny and isOpen and facts.finds(i) and .follow(types.fields[i].type)
                         {
                             return true
                         }

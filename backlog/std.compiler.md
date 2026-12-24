@@ -17,7 +17,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 ### std.compiler.004 — Pass the whole language suite
 
 - Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The sources of `errors/sema` and of
-  `sanity` pass. Left: 3 rejected of `jit`, 4 rejected of `sema`, 4 of `safety`, 7 of `native` and 2 wrong of
+  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety`, 4 of `native` and 2 wrong of
   `errors/native`.
 - Evidence: the 2 sources of `errors/native` expect `sema_err_constant_storage_not_static` when a program reads
   `const P = #run f()`, where `f` returns an address that it allocated. This compiler copies what the address leads to

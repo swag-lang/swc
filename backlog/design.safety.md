@@ -119,6 +119,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Question: the design does not say what a lock without a level is. Taken: it is right alone or under a lock of a module that imports
   this one, and refused with any other one.
 - Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
+- Refusals of right programs, found by the generator: a view that is replaced by a part of itself, `text = same(text)`, is taken for a view
+  of its own variable (`threads.lend_updated_view.swg`). A public function that allocates or releases memory cannot say `never locks`,
+  because of the lock of the runtime, and nothing else that it can say lets a caller use it under its highest lock
+  (`threads.locks_allocates.swg`). Proposal: `never locks` leaves out the locks of the runtime, which call nothing of the program.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   with `const name` in a capture and `lends values` alone, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
@@ -166,6 +170,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   accepted functions use an ended one.
 - Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
   interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
+- Evidence: of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
+  source: is a lock taken under one that is not below it, does a task and the rest reach one storage, does one write it. 279 have two
+  locks in a wrong order. 47 have a real conflict, with a write,
+  that no run reaches: in a branch, on an empty list, or after a test that stops. 14 lend a whole structure
+  and use its other field, where a pointer to one field is accepted. 63 capture with `ref` what both only read: right by the design,
+  where a view or a pointer is accepted today and `const name` will be (`threads.const_capture.later.swg`). One spawns two
+  writers in a loop, and one captures what ends before its group. The last 4 are wrong, and of one kind, which is in 005.
 - Next: the variants of the cases that the checkers judge, then more forms in the generator: handles, interfaces, guarded storage.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

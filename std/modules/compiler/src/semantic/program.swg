@@ -255,7 +255,7 @@ struct Program
     optimized:       OptimizedFunctions                  // Functions that the long evaluations already optimized
     texts:           u32                                 // Function that finds the texts of an error plus one, or zero
     judged:          Array!{JudgedTest}                  // Functions that run the tests, when one of the checks can fail
-    isJudged:        bool                                // They are written
+    searched:        u64                                 // Number of functions among which the tests have one
 
     private
     {
@@ -380,7 +380,7 @@ impl Program
         .library.hasBuild    = false
         .library.hasVerdict  = false
         .judged.clear()
-        .isJudged            = false
+        .searched            = 0
         .library.hasReversed = false
         .library.infoUnit    = 0
         .library.infoType    = Native.Invalid

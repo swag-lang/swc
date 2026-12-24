@@ -69,12 +69,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   copy reads together what several stores wrote, so the processor waits, at least 15 million times.
 - Evidence: a test done twice, a truth value tested again and a mask tested after its operation take less than 0.2% of
   these instructions together.
-- Next: let `SlotMerger` do the writes that fill such a variable where the copy is, directly in the place, when each one
-  dominates the copy and nothing else reads the variable. A first version passed the `jit` and `native` suites, but the
-  compiler that it built crashed: find the wrong function by building `swc` with the pass on a part of the functions.
-- Next: in `deref p = T{...}`, `VectorLifter` turns the copies of 16 and 32 bytes into loads and stores of vectors before
-  `SlotPromoter` runs, which then keeps the variable in memory. Check that running the promoter first, or letting it
-  split a vector, builds the structure in place.
+- Evidence: the fields of a structure that has default values, that `list.add` receives, or that is a copy with a few
+  changes are now written in the destination. A loop on `deref p = T{...}` takes 0.48 instead of 2.05 s. When `swc`
+  builds `std/modules/net` on one thread, 100,403 wide loads read what narrower stores just wrote, instead of 289,160.
+  One start of `swagvault` has 69,262 of them for 438 million instructions: little is left to gain there.
+- Next: `return a.isSet ? a : T{...}` builds the value in the result, copies it to the stack, then back. Remove both
+  copies when nothing writes to either place between them.
 - Next: raise `MaxOnlySize` of the inliner from 400 to 1000. It removes 0.7% of these instructions and adds 0.15% to the
   size of `swc`. Times, applications and suites were not checked.
 - Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers

@@ -55,6 +55,7 @@ private struct SlotPiece
 private const MaxPieces       = 64     // More than that is an array
 private const MaxCopiedPieces = 8      // More than that is cheaper to copy as memory
 private const MaxBuiltPieces  = 24     // The same for what the function writes field by field
+private const MaxExits        = 2      // Copies of what the function writes: `list.add` has one for each of its two ways
 
 impl SlotPromoter
 {
@@ -497,14 +498,26 @@ private impl SlotPromoter
         while changed
         {
             changed = false
+
+            // What a variable receives is judged once it is known to be built for another place.
+            var isFilled = false
+            for index in .copies
+            {
+                isFilled = .fillBuilt(ref function.code[index]) or isFilled
+            }
+
+            if isFilled
+            {
+                .shareScalars(function)
+            }
+
             for index in .copies
             {
                 let inst        = ref function.code[index]
                 let target      = .origins[inst.a]
                 let source      = .origins[inst.b]
-                let keepsTarget = target.slot == NoValue or .slots[target.slot].isKept
-                let keepsSource = source.slot == NoValue or .slots[source.slot].isKept
-                if keepsTarget == keepsSource
+                let keepsTarget = not .isPromoted(target)
+                if keepsTarget == not .isPromoted(source)
                 {
                     continue
                 }
@@ -512,36 +525,43 @@ private impl SlotPromoter
                 // Bytes that no scalar covers can only be left out when they hold nothing.
                 let promoted = keepsTarget ? source : target
                 let state    = ref .slots[promoted.slot]
-
-                // The function writes the fields in any case: in the destination, they need no copy.
-                let isBuilt = keepsTarget and state.exitCount == 1 and state.storeCount > 1 and not state.isMixed
-                if isBuilt and not state.isFilled
-                {
-                    state.isFilled = true
-                    if state.isReceiver
-                    {
-                        .fill(promoted, inst.imm)
-                        for other in .copies
-                        {
-                            .checkBorders(function.code[other].a, function.code[other].imm)
-                        }
-                    }
-                }
-
-                if state.isKept
-                {
-                    changed = true
-                    continue
-                }
-
-                let covered = .coverageOf(promoted, inst.imm)
-                if covered.count > (state.isFilled ? MaxBuiltPieces : MaxCopiedPieces) or keepsTarget and covered.size != inst.imm and state.isReceiver
+                let covered  = .coverageOf(promoted, inst.imm)
+                let limit    = state.isFilled and not state.isMixed ? MaxBuiltPieces : MaxCopiedPieces
+                if covered.count > limit or keepsTarget and covered.size != inst.imm and state.isReceiver
                 {
                     state.isKept = true
                     changed      = true
                 }
             }
         }
+    }
+
+    // Splits all of the source of `copy` when the function writes some of its fields for a place in memory.
+    //
+    // The function writes them in any case. In the destination, they need no copy, which would also have to wait for
+    // them. Returns true when that can add scalars.
+    mtd fillBuilt(copy: *const IrInst)->bool
+    {
+        let source = .origins[copy.b]
+        if not .isPromoted(source) or .isPromoted(.origins[copy.a])
+        {
+            return false
+        }
+
+        let state     = ref .slots[source.slot]
+        let minStores = state.isMixed ? 1_u32 : 2
+        if state.isFilled or state.exitCount > MaxExits or state.storeCount < minStores
+        {
+            return false
+        }
+
+        state.isFilled = true
+        if state.isReceiver
+        {
+            .fill(source, copy.imm)
+        }
+
+        return state.isReceiver
     }
 
     // Adds scalars where a range has none.

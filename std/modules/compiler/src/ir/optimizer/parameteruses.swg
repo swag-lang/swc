@@ -51,25 +51,23 @@ impl ParameterUses
     // Reads every function of `module`, with at most `workers` threads.
     mtd find(module: *const IrModule, workers: u32)
     {
-        const GroupSize = 64_u64
-        let count  = module.functions.count
-        let groups = (count + GroupSize - 1) / GroupSize
+        let count = module.functions.count
         var parts: Array!{Array!{ParameterLink}}
-        parts.resize(groups)
+        parts.resize((count + GroupSize - 1) / GroupSize)
         .uses.resize(count)
         .firstLink.clear()
         .firstLink.resize(count + 1)
-        Driver.forEachIndex(groups, workers, func|me, module, ref parts|(group: u64)
+        forEachGroup(count, workers, func|me, module, ref parts|(start, end: u64)
         {
             var finder: ParameterFinder
-            for i in group * GroupSize until Math.min((group + 1) * GroupSize, module.functions.count)
+            for i in start until end
             {
                 me.firstLink[i] = cast(u32, finder.links.count)
                 finder.run(ref module.functions[i])
                 me.uses[i] = finder.use
             }
 
-            parts[group] = #move finder.links
+            parts[start / GroupSize] = #move finder.links
         })
 
         .links.clear()

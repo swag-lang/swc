@@ -8,7 +8,18 @@ using Core
 // Each copy of such a constant then clears the place of the zeros, and copies or writes the rest. The other
 // constants stay as they are. Call it before [[Compiler.placeData]], which leaves out the bytes that no value of
 // [[Compiler.IrModule.variables]] holds.
-func splitConstants(module: *IrModule)
+//
+// At most `workers` threads take part, or one per processor when it is zero.
+func splitConstants(module: *IrModule, workers = 0_u32)
+{
+    var names: ModuleNames
+    names.read(module, workers)
+    names.readLinks(module)
+    splitConstants(module, ref names)
+}
+
+// Does it for a module whose names and links are known, and leaves them up to date.
+internal func splitConstants(module: *IrModule, names: *ModuleNames)
 {
     if module.variables.isEmpty()
     {
@@ -16,7 +27,7 @@ func splitConstants(module: *IrModule)
     }
 
     var splitter: ConstantSplitter
-    splitter.run(module)
+    splitter.run(module, names)
 }
 
 // Tells how a copy makes a part of a constant.
@@ -55,6 +66,21 @@ private struct SplitConstant
     runs:      Array!{WordRun}          // Those of a part `Runs`
 }
 
+// Finds how some functions use the constants that can be split.
+private struct CopyFinder
+{
+    constants: *const Array!{SplitConstant}
+    owners:    Array!{u32}     // As in [[ConstantSplitter.owners]]
+    writes:    Array!{u32}     // For each value of a function, the number of instructions that write it
+    found:     FoundCopies
+}
+
+private struct FoundCopies
+{
+    copied:  Array!{u32}     // The constant of each copy
+    refused: Array!{u32}     // Constants that are used in another way
+}
+
 private const WordSize = 8_u64
 
 // Returns about how many bytes of machine code one part takes in each copy.
@@ -76,107 +102,25 @@ private struct ConstantSplitter
     constants:  Array!{SplitConstant}     // For each value of the data
     links:      Array!{u64}               // Offsets of the addresses that the data holds, in increasing order
     owners:     Array!{u32}               // For each value of a function, the constant whose address it is, or `NoValue`
-    writes:     Array!{u32}               // For each value of a function, the number of instructions that write it
+    rewritten:  Array!{u32}               // Functions that named one of these constants
     code:       Array!{IrInst}            // New code of a function
     splitCount: u64                       // Number of constants to split
     writer:     u32                       // Function that writes the runs, or `NoValue`
 }
 
-private impl ConstantSplitter
+private impl CopyFinder
 {
-    mtd run(module: *IrModule)
-    {
-        if not .findCandidates(module)
-        {
-            return
-        }
-
-        for ref function in module.functions where .findAddresses(module, function)
-        {
-            .countCopies(module, function)
-        }
-
-        for ref it, i in .constants where not it.isRefused and it.copies != 0
-        {
-            .split(module, module.variables[i], it)
-            .splitCount += it.parts.isEmpty() ? 0 : 1
-        }
-
-        if .splitCount == 0
-        {
-            return
-        }
-
-        let functions = module.functions.count
-        .placeRuns(module)
-        for i in functions
-        {
-            let function = ref module.functions[i]
-            if .findAddresses(module, function)
-            {
-                .rewrite(module, function)
-            }
-        }
-
-        .replaceVariables(module)
-    }
-
-    // Refuses the values that the program can reach through the data. Returns false when the values are not known well
-    // enough to change any.
-    mtd findCandidates(module: *const IrModule)->bool
-    {
-        const MinSize = 128_u64
-
-        .constants.resize(module.variables.count)
-        for ref it, i in module.variables
-        {
-            .constants[i].isRefused = not it.isConstant or it.size <= MinSize
-        }
-
-        var targets = readDistances(module)
-        targets.add(module.distances.toSlice())
-        for ref it in module.relocations
-        {
-            .links.add(it.offset)
-            if not it.isFunction
-            {
-                targets.add(it.target)
-            }
-        }
-
-        for place in [module.interpreted, module.sources] where place != 0
-        {
-            targets.add(place - 1)
-        }
-
-        for target in targets
-        {
-            let owner = findVariable(module, target)
-            if owner == NoValue
-            {
-                return false
-            }
-
-            .constants[owner].isRefused = true
-        }
-
-        .links.sort()
-        return true
-    }
-
-    // Finds the values of a function that are the address of a constant to split. Returns false when there is none.
-    mtd findAddresses(module: *const IrModule, function: *const IrFunction)->bool
+    mtd run(module: *const IrModule, function: *IrFunction, names: [..] const ModuleName)
     {
         var hasAddress = false
-        for ref inst in function.code where inst.op == .GlobalAddress
+        for ref it in names
         {
-            let owner = findVariable(module, inst.imm)
-            hasAddress = hasAddress or (owner != NoValue and not .constants[owner].isRefused)
+            hasAddress = hasAddress or .canSplit(it)
         }
 
         if not hasAddress
         {
-            return false
+            return
         }
 
         reset(ref .owners, function.values.count, NoValue)
@@ -184,26 +128,15 @@ private impl ConstantSplitter
         for ref inst in function.code where writesValue(inst)
         {
             .writes[inst.dst] += 1
-            if inst.op == .GlobalAddress
-            {
-                let owner = findVariable(module, inst.imm)
-                if owner != NoValue and not .constants[owner].isRefused
-                {
-                    .owners[inst.dst] = owner
-                    .constants[owner].isRefused = inst.imm != module.variables[owner].offset
-                }
-            }
         }
 
-        return true
-    }
-
-    // Counts the copies of each constant, and refuses those that are used in another way.
-    mtd countCopies(module: *const IrModule, function: *IrFunction)
-    {
-        for i in function.values.count where .owners[i] != NoValue and .writes[i] != 1
+        for ref it in names where .canSplit(it)
         {
-            .constants[.owners[i]].isRefused = true
+            .owners[it.inst.dst] = it.index
+            if it.inst.imm != module.variables[it.index].offset or .writes[it.inst.dst] != 1
+            {
+                .found.refused.add(it.index)
+            }
         }
 
         for ref inst in function.code
@@ -213,9 +146,11 @@ private impl ConstantSplitter
                 let owner = .owners[inst.b]
                 if owner != NoValue
                 {
-                    let it = ref .constants[owner]
-                    it.copies    += 1
-                    it.isRefused = it.isRefused or inst.detail != 0 or inst.imm != module.variables[owner].size - 1
+                    .found.copied.add(owner)
+                    if inst.detail != 0 or inst.imm != module.variables[owner].size - 1
+                    {
+                        .found.refused.add(owner)
+                    }
                 }
 
                 continue
@@ -225,10 +160,161 @@ private impl ConstantSplitter
             {
                 if .owners[deref operand] != NoValue
                 {
-                    .constants[.owners[deref operand]].isRefused = true
+                    .found.refused.add(.owners[deref operand])
                 }
             }
         }
+    }
+
+    mtd const canSplit(name: *const ModuleName)->bool
+    {
+        return name.op == .GlobalAddress and
+               name.index != NoValue and
+               not (deref .constants)[name.index].isRefused
+    }
+}
+
+private impl ConstantSplitter
+{
+    mtd run(module: *IrModule, names: *ModuleNames)
+    {
+        if not .findCandidates(module, names)
+        {
+            return
+        }
+
+        .countCopies(module, names)
+        var copied: Array!{u32}
+        for ref it, i in .constants where not it.isRefused and it.copies != 0
+        {
+            copied.add(cast(u32, i))
+        }
+
+        Driver.forEachIndex(copied.count, names.workers, func|me, module, ref copied|(i: u64)
+        {
+            me.split(module, module.variables[copied[i]], ref me.constants[copied[i]])
+        })
+
+        for i in copied
+        {
+            .splitCount += .constants[i].parts.isEmpty() ? 0 : 1
+        }
+
+        if .splitCount == 0
+        {
+            return
+        }
+
+        .placeRuns(module)
+        for i in cast(u32, names.lists.count) where .namesSplit(names.lists[i].names)
+        {
+            .rewrite(module, ref module.functions[i], names.lists[i].names)
+            .rewritten.add(i)
+        }
+
+        .replaceVariables(module, names)
+    }
+
+    // Refuses the values that the program can reach through the data. Returns false when the values are not known well
+    // enough to change any.
+    mtd findCandidates(module: *const IrModule, names: *const ModuleNames)->bool
+    {
+        const MinSize = 128_u64
+
+        .constants.resize(module.variables.count)
+        for ref it, i in module.variables
+        {
+            .constants[i].isRefused = not it.isConstant or it.size <= MinSize
+        }
+
+        let links    = ref names.links
+        let count    = module.relocations.count
+        var isSorted = true
+        .links.reserve(count)
+        for ref it, i in module.relocations
+        {
+            isSorted = isSorted and (i == 0 or .links[i - 1] <= it.offset)
+            .links.add(it.offset)
+            if not it.isFunction and not .refuse(links.targets[i])
+            {
+                return false
+            }
+        }
+
+        for i in count until links.places.count
+        {
+            if not .refuse(links.places[i]) or not .refuse(links.targets[i])
+            {
+                return false
+            }
+        }
+
+        for place in [module.interpreted, module.sources] where place != 0
+        {
+            if not .refuse(findVariable(module, place - 1))
+            {
+                return false
+            }
+        }
+
+        if not isSorted
+        {
+            .links.sort()
+        }
+
+        return true
+    }
+
+    mtd refuse(constant: u32)->bool
+    {
+        if constant == NoValue
+        {
+            return false
+        }
+
+        .constants[constant].isRefused = true
+        return true
+    }
+
+    // Counts the copies of each constant, and refuses those that are used in another way.
+    mtd countCopies(module: *IrModule, names: *const ModuleNames)
+    {
+        var found: Array!{FoundCopies}
+        found.resize((module.functions.count + GroupSize - 1) / GroupSize)
+        forEachGroup(module.functions.count, names.workers, func|me, module, names, ref found|(start, end: u64)
+        {
+            var finder = CopyFinder{constants: ref me.constants}
+            for i in start until end
+            {
+                finder.run(module, ref module.functions[i], names.lists[i].names)
+            }
+
+            found[start / GroupSize] = #move finder.found
+        })
+
+        for ref list in found
+        {
+            for constant in list.copied
+            {
+                .constants[constant].copies += 1
+            }
+
+            for constant in list.refused
+            {
+                .constants[constant].isRefused = true
+            }
+        }
+    }
+
+    // Tells whether a function names a constant that now has parts.
+    mtd const namesSplit(names: [..] const ModuleName)->bool
+    {
+        for ref it in names where it.op == .GlobalAddress and it.index != NoValue and not .constants[it.index].parts.isEmpty()
+        {
+            return true
+        }
+
+        return false
     }
 
     // Chooses the parts of a constant that give the smallest program, or none when the whole constant does.
@@ -612,8 +698,14 @@ private impl ConstantSplitter
     }
 
     // Replaces the copies of the constants that have parts.
-    mtd rewrite(module: *const IrModule, function: *IrFunction)
+    mtd rewrite(module: *const IrModule, function: *IrFunction, names: [..] const ModuleName)
     {
+        reset(ref .owners, function.values.count, NoValue)
+        for ref it in names where it.op == .GlobalAddress and it.index != NoValue
+        {
+            .owners[it.inst.dst] = it.index
+        }
+
         .code.clear()
         for ref block in function.blocks
         {
@@ -688,19 +780,24 @@ private impl ConstantSplitter
     }
 
     // Keeps only the parts that are copied in the values of the data.
-    mtd replaceVariables(module: *IrModule)
+    mtd replaceVariables(module: *IrModule, names: *ModuleNames)
     {
         const Align = 16_u32
 
         var variables: Array!{IrVariable}
+        var places:    Array!{u32}     // New index of each value, or `NoValue` for one in parts
         variables.reserve(module.variables.count)
+        places.reserve(module.variables.count)
         for ref it, i in module.variables
         {
             if .constants[i].parts.isEmpty()
             {
+                places.add(cast(u32, variables.count))
                 variables.add(it)
                 continue
             }
+
+            places.add(NoValue)
 
             // The byte after a value belongs to it.
             for part in .constants[i].parts where part.kind == .Copy
@@ -716,5 +813,13 @@ private impl ConstantSplitter
         }
 
         module.variables = #move variables
+        names.move(values: places.toSlice())
+        names.links.moveValues(module, places.toSlice())
+        for i in .rewritten
+        {
+            names.readAgain(module, i)
+        }
+
+        names.readMore(module)
     }
 }

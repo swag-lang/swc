@@ -32,6 +32,17 @@ enum OptimizationLevel: u8
 // `isDone` tells the functions that stay as they are, or is empty.
 func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
+    if level != .None
+    {
+        var names: ModuleNames
+        names.read(module, workers)
+        optimizeModule(module, ref names, level, workers, isDone)
+    }
+}
+
+// Does it for a module whose names are known, which are not up to date afterwards.
+internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [])
+{
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
     if level == .None
@@ -46,7 +57,7 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var plan: OptimizationPlan
-    plan.start(module, level)
+    plan.start(module, names, level)
     plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
@@ -71,16 +82,20 @@ internal struct OptimizationPlan
 
 internal impl OptimizationPlan
 {
-    mtd start(module: *IrModule, level: OptimizationLevel)
+    mtd start(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel)
     {
-        .calls.build(module)
+        // The propagation adds no call.
+        Driver.forEachIndex(2, names.workers, func|me, module, names|(i: u64)
+        {
+            (i == 0 ? ref me.calls : ref me.links).build(module, names, hasAddresses: i == 1)
+        })
+
         if level == .Full
         {
             var parameters: ParameterPropagator
-            parameters.run(module, ref .calls)
+            parameters.run(module, names, ref .calls)
         }
 
-        .links.build(module, hasAddresses: true)
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
@@ -137,7 +152,9 @@ internal impl Optimizer
     // Improves every function of `module`, whatever was optimized before.
     mtd optimize(module: *IrModule, level: OptimizationLevel)
     {
-        .alone.start(module, level)
+        var names: ModuleNames
+        names.read(module, 1)
+        .alone.start(module, ref names, level)
         .run(module, level, ref .alone)
     }
 

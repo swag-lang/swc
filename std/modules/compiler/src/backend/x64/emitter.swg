@@ -657,6 +657,14 @@ private impl Emitter
         var isUsed: [8] bool
         for ref function in .module.functions
         {
+            // Most programs use all of them in their first functions.
+            if isUsed[cast(u8, Routine.Equal)] and
+               isUsed[cast(u8, Routine.Copy)] and
+               isUsed[cast(u8, Routine.Clear)]
+            {
+                break
+            }
+
             for ref inst in function.code
             {
                 switch inst.op

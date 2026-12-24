@@ -40,7 +40,9 @@ private func isKept(source: IrModule)->bool
 private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, function: *IrFunction))
 {
     var optimizer: Optimizer
-    optimizer.alone.start(module, .Full)
+    var names:     ModuleNames
+    names.read(module)
+    optimizer.alone.start(module, ref names, .Full)
     optimizer.plan = ref optimizer.alone
     let function = ref module.functions[0]
     let source   = deref module
@@ -440,7 +442,7 @@ private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, func
         for op in [IrOp.DivU, .RemU]
         {
             var module: IrModule
-            var b    = start(ref module)
+            var b     = start(ref module)
             let small = b.op(.ExtendU, .I32, b.op(.Truncate, .I8, 0))
             b.ret(b.op(.ExtendU, .I64, b.op(op, .I32, small, b.integer(.I32, 3 << zeros))))
             Swag.require(isKept(module) and checkModule(ref module))

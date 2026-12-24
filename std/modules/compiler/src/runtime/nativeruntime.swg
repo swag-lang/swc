@@ -30,6 +30,14 @@ struct NativeRuntime
 // [[Compiler.IrHostFunction.address]] instead, or gives its own imports, and does not call it.
 func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = [], system = Swag.TargetOs.Linux, isTest = false)->NativeRuntime
 {
+    var names: ModuleNames
+    names.read(module)
+    return addNativeRuntime(module, ref names, sources, system, isTest)
+}
+
+// Does it for a module whose names are known, and leaves them up to date.
+internal func addNativeRuntime(module: *IrModule, names: *ModuleNames, sources: [..] const LoweringSource, system: Swag.TargetOs, isTest: bool)->NativeRuntime
+{
     var runtime = lowerRuntime(system)
     var result: #returntype
     var linker  = Linker{module: module, runtime: ref runtime.module}
@@ -79,14 +87,17 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
     }
 
     linker.copyFunctions()
-    for ref function in module.functions
+    names.readMore(module)
+    for list in names.lists
     {
-        for ref inst in function.code where inst.op == .CallHost or inst.op == .HostAddress
+        for ref it in list.names where it.op == .CallHost or it.op == .HostAddress
         {
-            if inst.a < hostCount and places[inst.a] != NoValue
+            if it.index < hostCount and places[it.index] != NoValue
             {
-                inst.op = inst.op == .CallHost ? .Call : .FuncAddress
-                inst.a  = places[inst.a]
+                it.op      = it.op == .CallHost ? .Call : .FuncAddress
+                it.index   = places[it.index]
+                it.inst.op = it.op
+                it.inst.a  = it.index
             }
         }
     }
@@ -109,6 +120,7 @@ func addNativeRuntime(module: *IrModule, sources: [..] const LoweringSource = []
 
     Swag.assert(result.imports.count == module.hosts.count)
     result.trap = addTrapFunction(module, report, sources)
+    names.readMore(module)
     return result
 }
 

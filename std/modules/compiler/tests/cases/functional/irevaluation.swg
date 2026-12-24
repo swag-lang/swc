@@ -106,7 +106,9 @@ func addPureShape(module: *IrModule, shape: PureShape)
         var kept: KeptFunctions
         kept.start(ref module)
         var links: CallOrder
-        links.build(ref module)
+        var names: ModuleNames
+        names.read(ref module)
+        links.build(ref module, ref names)
         var evaluator: CallEvaluator
         evaluator.start(ref kept, ref links)
         Swag.require(evaluator.run(ref module, caller.function()) == (shape < FirstKeptShape))
@@ -150,7 +152,9 @@ func addPureShape(module: *IrModule, shape: PureShape)
         var kept: KeptFunctions
         kept.start(module)
         var links: CallOrder
-        links.build(module)
+        var names: ModuleNames
+        names.read(module)
+        links.build(module, ref names)
         var evaluator: CallEvaluator
         evaluator.start(ref kept, ref links)
         for i in FuzzInputs.count

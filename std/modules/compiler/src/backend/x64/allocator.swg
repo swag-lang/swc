@@ -413,7 +413,9 @@ private impl Allocator
             return vectorOpOf(cast(u32, inst.imm)) == .Sha256Rounds ? 1_u32 << Xmm0 : 0
 
         case .Call, .CallHost, .CallIndirect:
-            return abi.callerSaved | highClobbers(body)
+
+            // Nothing is left to keep when the function ends by a jump to the other one.
+            return inst.form == .Last ? 0_u32 : abi.callerSaved | highClobbers(body)
 
         case .DivS, .DivU, .RemS, .RemU:
             if not (inst.flags & .ImmB) or dividesByWideProduct(body, inst)

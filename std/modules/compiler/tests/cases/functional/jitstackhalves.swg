@@ -89,3 +89,35 @@ func countUseless(code: [..] const u8)->u32
         Swag.require(countUseless(bytes) == 0, Format.toString("%", kept).toString())
     }
 }
+
+// A function that ends by a jump to another one keeps nothing on the stack for after it.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "other", .I64, [.I64, .I64])
+    b.ret(b.op(.Mul, .I64, b.op(.Add, .I64, 0, 1), 0))
+    module.functions[0].isKept = true
+
+    b = IrWriter.start(ref module, "short", .I64, [.I64, .I64])
+    let small = b.addBlock()
+    let large = b.addBlock()
+    b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 2)), small, large)
+    b.begin(small)
+    b.ret(0)
+    b.begin(large)
+    b.ret(b.call(.Call, .I64, 0, [0, b.integer(.I64, 0)]))
+    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    Swag.require(checkModule(ref module))
+
+    var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
+    emitter.begin()
+    emitter.emit(1)
+    emitter.asm.finish()
+
+    // A place of the stack ends the operand by the SIB byte of `rsp`.
+    let bytes = emitter.asm.code.toSlice()[emitter.functions[1] until emitter.functions[1] + emitter.sizes[1]]
+    for i in bytes.count - 1 where bytes[i] == 0x89 or bytes[i] == 0x8B
+    {
+        Swag.require(i + 2 >= bytes.count or bytes[i + 1] & 0xC7 != 0x44 or bytes[i + 2] != 0x24)
+    }
+}

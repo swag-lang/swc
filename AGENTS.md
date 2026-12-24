@@ -71,10 +71,9 @@ Use `python tools/tool.py` or a compiler from the intended checkout when multipl
 present. Treat [bin/help/](bin/help/) as generated output: edit its source under `bin/reference` or the
 relevant module, then regenerate it through `python tools/tool.py docs`.
 
-Keep `SWC_BUILD_NUM` in [src/Main/Version.h](src/Main/Version.h) at its current value during
-ordinary compiler changes. Change it only for an explicit release or cache-identity decision.
-Because it participates in compiler cache identity, isolate or clear affected caches before
-validating changed compiler behavior against artifacts from an older binary.
+Keep the build number of [version.swg](bin/std/modules/compiler/src/version.swg) during ordinary
+compiler changes: only `python tools/tool.py swcs package` increments it, for a release. The kept code of the
+scripts can be cleared with `swcs clean --cache` before validating a changed compiler.
 
 Do not commit built executables: neither compilers nor applications are stored in the repository.
 
@@ -153,5 +152,4 @@ outcomes stay together so an entry can mature without moving or changing identit
 [backlog/README.md](backlog/README.md) defines ownership and numbering. Keep entries in each file
 in ascending numeric order, with new entries appended to the entry list using the next unused
 identifier after the highest one issued for that file. Problems of `swcs`, the compiler written in Swag, go to
-[backlog/std.compiler.md](backlog/std.compiler.md). What concerns only `swc`, the C++ compiler, goes to
-[src/backlog/](src/backlog/README.md), which is deleted with its sources.
+[backlog/std.compiler.md](backlog/std.compiler.md). The retired C++ compiler has no backlog entry of its own.

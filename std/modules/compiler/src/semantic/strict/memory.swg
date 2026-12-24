@@ -200,6 +200,16 @@ struct MemoryChecker
     leadingStart: Array!{u32}
     leading:      Array!{u32}
 
+    // Used by one function at a time, for the time of a walk.
+    slotOf: Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
+    sames:  Array!{u32}
+    nextOf: Array!{u32}     // By region: where its next link goes
+
+    looseTypes:  MarkTable       // Types with a region that can be any part of something
+    wordTargets: MarkTable       // By region and offset: an address at this offset shows it
+    shownFirst:  MarkTable       // By type and offset: the first region that such an address shows
+    joined:      Array!{u64}     // Two regions to make one
+
     flow:  MemoryFlow
     split: MemorySplit
 }
@@ -514,11 +524,11 @@ impl MemoryChecker
     {
         let code  = unwrap .code
         let types = ref .program!.types
-        var slotOf: Array!{u32}
-        reset(ref slotOf, code.values.count, NoValue)
+        let slotOf = ref .slotOf
+        reset(slotOf, code.values.count, NoValue)
         // Each arm of a choice takes again the address of the variable that has the result.
-        var sames: Array!{u32}
-        reset(ref sames, code.values.count, 0_u32)
+        let sames = ref .sames
+        reset(sames, code.values.count, 0_u32)
         for ref inst in code.code where inst.op == .SlotAddress and inst.imm == 0 and inst.dst != NoValue
         {
             if sames[inst.dst] == 0

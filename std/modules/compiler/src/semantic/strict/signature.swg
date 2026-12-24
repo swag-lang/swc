@@ -149,6 +149,7 @@ impl StrictSignatures
     mtd read(program: *Program)
     {
         resolveEnds(program)
+        .readMethods(program)
         for ref layout in program.types.structs
         {
             .owners.add(layout.symbol != 0 and
@@ -185,17 +186,9 @@ impl StrictSignatures
                               not saysMemory(item.clauses)
 
             readResult(ref types, program, info, item, .structs.allocator)
-            let isMethod = info.container != 0 and
-                           info.symbol != 0 and
-                           info.isMethod and
-                           program.units[info.unit].isStrict and
-                           program.symbols[info.container].kind == .Implementation and
-                           program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
-            let method = isMethod ? interfaceMethod(program, cast(u32, i)) : NoValue
-            if method != NoValue
+            if .methods.contains(cast(u32, i))
             {
                 // A call finds the clauses of the interface, and not what this body does.
-                .methods.add(cast(u32, i), method)
                 item.isInferred = false
             }
         }
@@ -207,6 +200,31 @@ impl StrictSignatures
         }
 
         .readEnders(program)
+    }
+
+    // Finds the interface method that each strict one gives a body to.
+    //
+    // It comes first: the signature of a method that nothing calls is only read here, and adds types and functions to the program.
+    private mtd readMethods(program: *Program)
+    {
+        var index = 0_u32
+        while index < program.functions.count
+        {
+            let info     = ref program.functions[index]
+            let isMethod = info.container != 0 and
+                           info.symbol != 0 and
+                           info.isMethod and
+                           program.units[info.unit].isStrict and
+                           program.symbols[info.container].kind == .Implementation and
+                           program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
+            let method   = isMethod ? interfaceMethod(program, index) : NoValue
+            if method != NoValue
+            {
+                .methods.add(index, method)
+            }
+
+            index += 1
+        }
     }
 
     private mtd readEnders(program: *Program)

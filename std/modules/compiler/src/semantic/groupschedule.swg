@@ -14,6 +14,9 @@ private const TakenSize = 1_000_u64
 // A group of functions that call each other goes to one thread once the groups that it calls are judged. The threads share
 // what is known of them, and nothing else than the groups that wait makes them wait for each other.
 //
+// The checkers of strict safety judge the functions of a strict source, so that only those that other code can reach are
+// analyzed here: what they do tells what this code does.
+//
 // The order in [[CallGroups]] decides what an analysis knows of another function, whatever the threads do. An address found
 // in a constant can lead to a function that no call shows: when its summary is still to come, the analysis starts again
 // after it.
@@ -34,6 +37,9 @@ struct GroupSchedule
         size:      Array!{u64}     // Instructions of each group
         priority:  Array!{u64}     // Those of the longest chain of groups that starts there
         ready:     PriorityQueue!{ReadyGroup}
+        isNeeded:  Array!{bool}     // By group, empty when all are analyzed
+        calleesAt: Array!{u32}      // By group: its first one in `callees`
+        callees:   Array!{u32}      // Groups that the functions of each group call
         left:      u32     // Groups that are not finished
         idle:      u32     // Threads without a group
         mutex:     Swag.Mutex
@@ -139,7 +145,12 @@ private impl GroupSchedule
         .size.resize(count)
         .priority.resize(count)
         .links.reserve(.order.links.count)
-        for link in .order.links where known.groupOf[link.caller] != known.groupOf[link.callee]
+        if .program.isStrict and .program.proposal == null
+        {
+            .chooseNeeded(count)
+        }
+
+        for link in .order.links where known.groupOf[link.caller] != known.groupOf[link.callee] and .needs(known.groupOf[link.caller])
         {
             .addLink(known.groupOf[link.caller], known.groupOf[link.callee])
         }
@@ -167,9 +178,86 @@ private impl GroupSchedule
         }
 
         .ready.initialize(func(left, right) => left.priority > right.priority ? -1 : left.priority < right.priority ? 1 : 0)
-        for group in count where .waits[group] == 0
+        for group in count where .waits[group] == 0 and .needs(group)
         {
             .addReady(group)
+        }
+    }
+
+    mtd const needs(group: u32)->bool => .isNeeded.isEmpty() or .isNeeded[group]
+
+    // Finds the groups with a function that is not strict, and those that they lead to.
+    mtd chooseNeeded(count: u32)
+    {
+        let groupOf = ref .summaries.groupOf
+        .calleesAt.resize(count + 1)
+        for link in .order.links where groupOf[link.caller] != groupOf[link.callee]
+        {
+            .calleesAt[groupOf[link.caller]] += 1
+        }
+
+        for i in count
+        {
+            .calleesAt[i + 1] += .calleesAt[i]
+        }
+
+        .callees.resize(.calleesAt[count])
+        for link in .order.links where groupOf[link.caller] != groupOf[link.callee]
+        {
+            let group = groupOf[link.caller]
+            .calleesAt[group] -= 1
+            .callees[.calleesAt[group]] = groupOf[link.callee]
+        }
+
+        // A group comes after those that it calls.
+        .isNeeded.resize(count)
+        .left = 0
+        for group in reversed(count)
+        {
+            for function in .order.groupAt(group) where not isStrictCode(.program, function)
+            {
+                .isNeeded[group] = true
+            }
+
+            for i in .calleesAt[group] until .calleesAt[group + 1] where .isNeeded[group]
+            {
+                .isNeeded[.callees[i]] = true
+            }
+
+            .left += .isNeeded[group] ? 1_u32 : 0
+        }
+    }
+
+    // Adds a group that no call led to, and those that it calls.
+    mtd require(group: u32)
+    {
+        if .needs(group)
+        {
+            return
+        }
+
+        var added: Array!{u32}
+        added.add(group)
+        .isNeeded[group] = true
+        while not added.isEmpty()
+        {
+            let next = added.popBack()
+            .left += 1
+            for i in .calleesAt[next] until .calleesAt[next + 1] where not .summaries.isEnded(.callees[i])
+            {
+                if not .isNeeded[.callees[i]]
+                {
+                    .isNeeded[.callees[i]] = true
+                    added.add(.callees[i])
+                }
+
+                .addLink(next, .callees[i])
+            }
+
+            if .waits[next] == 0
+            {
+                .addReady(next)
+            }
         }
     }
 
@@ -250,6 +338,7 @@ private impl GroupSchedule
         }
         else
         {
+            .require(needed)
             .addLink(item.group, needed)
         }
     }

@@ -158,6 +158,18 @@ impl ProgramRunner
         return {}
     }
 
+    // Leaves the program as it is, without its end: nothing can use it any more, and its memory stays.
+    //
+    // Its threads sleep from their next instruction on, except on Windows.
+    mtd abandon()
+    {
+        (unwrap .printed).memory = {}
+        if .isCompiled
+        {
+            .compiled.abandon()
+        }
+    }
+
     // Returns the compiled code.
     mtd program()->*JitProgram => ref .compiled
 

@@ -722,21 +722,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.
 
-### std.compiler.095 — Keep a failed test on the JIT from disturbing the next ones
-
-- Evidence: on the JIT, a test that stops on a runtime error does not run its `defer` actions, and the next test runs in
-  the same process. Two tests show it in release and devmode: the first sets a global flag, defers its reset and reads a
-  null, and the second finds the flag still set. A native executable stops at the first failure.
-- Evidence: in a run of `swagscope`, `explorer.swg:767` stopped on "value is null" at `.postedEvents.add(event)` of
-  `Application.postEvent`, which holds `mutexPostedEvents` there. The next test never ended, with every sampled thread
-  on a futex. That this lock blocked it is likely and not proved. The null itself is not explained: it came after two
-  other failed tests.
-- Evidence: `modelreopen.swg` failed on its time limit in devmode, then the process stopped with a memory access
-  violation in one run and a segmentation fault in another. Threads of the failed test that still run would explain it,
-  which is not proved.
-- Next: choose between running the deferred actions of a failed test and continuing with the next test in a new process.
-- Done when: a test that fails while it holds a lock or owns a thread changes nothing in the tests after it.
-
 ### std.compiler.096 — Build an application on the interfaces of the standard modules
 
 - Put off by the owner: a program is compiled from the sources of its modules, and std.compiler.072 looks for the same

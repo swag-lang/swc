@@ -209,7 +209,7 @@ private func stopWithError(body: *Body, state: IrValue, node: NodeId)
     if not program.hasRuntime
     {
         discard loadProcess(program)
-        let host  = Operand.constant(Native.U64, program.context)
+        let host  = Operand.value(Native.U64, hostContext(body))
         let error = Operand.value(program.types.pointerTo(errorType(program)), state)
         discard callLibrary(body, "__stopWithError", [host, error, expressionLocation(body, node)], node)
     }

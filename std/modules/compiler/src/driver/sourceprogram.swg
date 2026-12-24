@@ -932,7 +932,14 @@ impl SourceProgram
             return
         }
 
-        var runner: ProgramRunner
+        // A test that stops can leave code that still runs, which nothing can take away then.
+        let runner      = Memory.new!{ProgramRunner}()
+        var isAbandoned = false
+        defer if not isAbandoned
+        {
+            Memory.delete(runner)
+        }
+
         let reason = runner.load(ref .lowered.module, engine, ref .printed, .options.workers)
         if reason.length
         {
@@ -958,6 +965,7 @@ impl SourceProgram
         let first        = deref passed
         let firstRefused = deref refused
         var isReady      = true
+        var test         = 0_u64
         for kind in entryOrder(isTest) where isReady
         {
             if kind == .Test and isIsolated and .hasEntry(.Test) and not Directory.exists(sandbox)
@@ -970,7 +978,17 @@ impl SourceProgram
             {
                 if kind == .Test
                 {
-                    .runTest(ref runner, name, entry, passed, refused)
+                    test += 1
+                    if .runTest(runner, name, entry, passed, refused) or not .canGoOn(engine)
+                    {
+                        continue
+                    }
+
+                    // It keeps its locks and its threads. The other tests run without them.
+                    isAbandoned = true
+                    isReady     = false
+                    runner.abandon()
+                    .runOthers(test, name, isIsolated, passed, refused)
                 }
                 else
                 {
@@ -998,25 +1016,41 @@ impl SourceProgram
         }
     }
 
-    // Runs one test between the lines that a tool reads to follow the run.
-    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)
+    // Returns whether other processes can run the tests that follow one that was stopped.
+    private mtd const canGoOn(engine: Engine)->bool => engine == .Jit and .options.testCompiler.length != 0
+
+    // Runs one test between the lines that a tool reads to follow the run. Returns false when it was stopped, and no
+    // source expected it.
+    private mtd runTest(runner: *ProgramRunner, engine: string, entry: LoweredEntry, passed, refused: *u32)->bool
     {
-        let place = nameOfTest(.sources.toSlice(), entry.position)
-        let done  = deref passed + deref refused
-        .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, deref refused, place))
+        .startTest(entry, deref passed + deref refused, deref refused)
         for ready in .lowered.entries where ready.kind == .Ready
         {
             discard runner.call(ready.function)
         }
 
-        let stop = runner.callTest(entry.function)
-        for ref check in .printed.checks
+        let stop   = runner.callTest(entry.function)
+        let checks = #move .printed.checks
+        return .endTest(engine, entry, stop, checks.toSlice(), passed, refused)
+    }
+
+    private mtd startTest(entry: LoweredEntry, done, refused: u32)
+    {
+        .writer.write(Format.toString("[swag.test] event=start executed=% failed=% name=%\n", done, refused, nameOfTest(.sources.toSlice(), entry.position)))
+    }
+
+    // Counts a test and writes what it did. Returns false when it was stopped, and no source expected it.
+    private mtd endTest(engine: string, entry: LoweredEntry, stop: ProgramStop, checks: [..] const ProgramStop, passed, refused: *u32)->bool
+    {
+        let place = nameOfTest(.sources.toSlice(), entry.position)
+        let done  = deref passed + deref refused
+        for ref check in checks
         {
             discard .finishes(check)
         }
 
-        let isPassed = (.meetsStop(stop) or .finishes(stop)) and .printed.checks.isEmpty()
-        .printed.checks.clear()
+        let isEnded  = .meetsStop(stop) or .finishes(stop)
+        let isPassed = isEnded and checks.count == 0
         if isPassed
         {
             deref passed += 1
@@ -1028,6 +1062,173 @@ impl SourceProgram
         }
 
         .writer.write(Format.toString("[swag.test] event=% executed=% failed=% name=%\n", isPassed ? "pass" : "fail", done + 1, deref refused, place))
+        return isEnded
+    }
+
+    // Runs the tests from the one of index `first` in other processes, each one until a test stops it.
+    private mtd runOthers(first: u64, engine: string, isIsolated: bool, passed, refused: *u32)
+    {
+        var tests: Array!{LoweredEntry}
+        for entry in .lowered.entries where entry.kind == .Test
+        {
+            tests.add(entry)
+        }
+
+        if first == tests.count
+        {
+            return
+        }
+
+        let directory = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-tests-%", Env.Process.currentProcessId()))
+        let path      = Path.combine(directory, "tests")
+        let sandbox   = isIsolated ? String.join("", sandboxOfTests(), "-next") : String{}
+        defer
+        {
+            discard catch Directory.delete(directory, recurse: true)
+            if isIsolated
+            {
+                discard removeSandbox(sandbox)
+            }
+        }
+
+        var image: TestImage
+        if not .makeTests(ref image, tests.toSlice(), sandbox) or not saveTests(path, ref image)
+        {
+            .writer.error("cmd_err_program_not_loaded", "cannot write the program for the tests that follow the one that was stopped")
+            return
+        }
+
+        image = {}
+        var next = first
+        while next < tests.count
+        {
+            if isIsolated and not removeSandbox(sandbox)
+            {
+                .writer.error("cmd_err_program_not_loaded", Format.toString("cannot empty the sandbox of the tests, '%'", sandbox))
+                return
+            }
+
+            if not .runProcess(path, tests.toSlice(), ref next, engine, passed, refused)
+            {
+                return
+            }
+        }
+    }
+
+    // Runs the tests from `next` in one process, and moves `next` after the last one that ran. Returns false when the
+    // process cannot run them.
+    private mtd runProcess(path: string, tests: [..] const LoweredEntry, next: *u64, engine: string, passed, refused: *u32)->bool
+    {
+        var process = catch TestProcess.start(.options.testCompiler, path, deref next)
+        {
+            .writer.error("cmd_err_program_not_loaded", "cannot start a process for the tests that follow the one that was stopped")
+            return false
+        }
+
+        // What the program prints before its first test was already written.
+        let writer        = .writer
+        let write: Output = func|writer|(text) { writer.write(text) }
+        let hide:  Output = func||(_) {}
+        var event: TestEvent
+        if not process.next(ref event, hide) or event.mark != .Ready
+        {
+            if event.mark != .Refused or .finishes(event.result.stop)
+            {
+                .writer.error("cmd_err_program_not_loaded", Format.toString("the process of the tests ended with code % before the first one", process.exitCode()))
+            }
+
+            return false
+        }
+
+        while deref next < tests.count
+        {
+            let entry = tests[deref next]
+            .startTest(entry, deref passed + deref refused, deref refused)
+            deref next += 1
+            if not process.next(ref event, write)
+            {
+                let stop = ProgramStop{message: Format.toString("the process of the test ended with code %", process.exitCode()), position: entry.position}
+                discard .endTest(engine, entry, stop, [], passed, refused)
+                return true
+            }
+
+            discard .endTest(engine, entry, event.result.stop, event.result.checks.toSlice(), passed, refused)
+            if event.result.stop.message.length
+            {
+                process.stop()
+                return true
+            }
+        }
+
+        if process.next(ref event, write)
+        {
+            discard .finishes(event.result.stop)
+        }
+
+        return true
+    }
+
+    // Makes the code of the program for other processes.
+    private mtd makeTests(image: *TestImage, tests: [..] const LoweredEntry, sandbox: string)->bool
+    {
+        // The addresses are those of this process.
+        for ref host in .lowered.module.hosts where not host.isIndirect and not host.isWindows
+        {
+            host.address = null
+        }
+
+        if not .makeImage(ref image.code, ref .lowered, .options.workers)
+        {
+            return false
+        }
+
+        image.code.entries.clear()
+        for entry in tests
+        {
+            image.code.entries.add(entry.function)
+        }
+
+        for kind in entryOrder(true) where kind != .Test
+        {
+            for entry in .lowered.entries where entry.kind == kind
+            {
+                if kind == .Drop or kind == .Stop
+                {
+                    image.ends.add(entry.function)
+                    continue
+                }
+
+                image.starts.add(entry.function)
+                if kind == .Run
+                {
+                    image.runs.add(entry.function)
+                }
+            }
+        }
+
+        for entry in .lowered.entries where entry.kind == .Ready
+        {
+            image.readies.add(entry.function)
+        }
+
+        // Each process gets the same directory, which is empty when it starts.
+        image.sandbox = sandbox
+        for argument in Tokenize.split(.printed.arguments, 0_u8) where argument.count != 0
+        {
+            if sandbox.count != 0 and (argument == "swag.sandbox" or Utf8.startsWith(argument, "swag.sandbox="))
+            {
+                image.arguments.append("swag.sandbox=")
+                image.arguments.append(sandbox)
+            }
+            else
+            {
+                image.arguments.append(argument)
+            }
+
+            image.arguments.append(0_u8)
+        }
+
+        return true
     }
 
     // Tells that the messages that did not come yet and stop a program are expected from the tests.

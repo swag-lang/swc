@@ -4,6 +4,11 @@ using Core, Compiler
 #main
 {
     let arguments = Swag.args()
+    if arguments.count > 1 and arguments[1] == Driver.TestProcessArgument
+    {
+        Env.exit(Driver.runTestProcess(arguments[1 until arguments.count], func(text) => Console.print(text)))
+    }
+
     var options: Driver.Options
     var writer    = Driver.RecordWriter{output: func(text) => Console.print(text)}
     options.directory      = expect Directory.currentPath()
@@ -12,6 +17,7 @@ using Core, Compiler
     let program            = catch Env.Process.currentExecutablePath() orelse String.from(Env.executablePath())
     options.root           = Driver.findRoot(Path.directoryName(program.toString()) orelse ".", options.directory)
     options.compiler       = program
+    options.testCompiler   = program
     options.cacheDirectory = Driver.cacheDirectory()
     if Driver.parseArguments(arguments[1 until arguments.count], ref options, ref writer)
     {

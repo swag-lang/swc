@@ -116,6 +116,7 @@ struct Options
         root:            String                          // Absolute directory that holds `runtime` and `std`, or nothing
         cacheDirectory:  String                          // Absolute directory that keeps the code of scripts for their next run, and what the builds read and wrote, or nothing
         compiler:        String                          // Path of the running program, whose change makes this code useless, or nothing
+        testCompiler:    String                          // Program that runs the tests after one that was stopped, with [[Compiler.Driver.runTestProcess]], or nothing to run them in this process
         os:              Swag.TargetOs    = #os          // System that the sources are read for, which must be the running one to run a program
         pageDirectory:   String                          // Directory of the documentation, or nothing for `.output/doc`
         styleSheet:      String                          // Path of the style sheet there, or nothing for the choice of each module

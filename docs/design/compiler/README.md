@@ -564,6 +564,12 @@ it, so discuss the contract before the code.
 - A program that uses memory that it does not own stops at the place of the mistake, and `swc` goes on. When a
   function of a library made it, the place is the call of the program that led there.
 - The file is code that the process runs. On Linux, one that another user owns or can write is not read.
+- A test that stops keeps its locks and its threads, and leaves the global variables as they are. When the JIT runs it
+  and no source expects the stop, `runOthers` therefore writes the program as `modules` does for a script, and this
+  compiler loads it in a new process, which runs the next tests until one stops. No source is compiled again, and
+  nothing is made while no test stops. The first process still writes every record and compares the stops with what the
+  sources expect. On Linux, its code can no longer run, and a thread of the stopped test sleeps in the handler of
+  the fault.
 
 ### Documentation
 

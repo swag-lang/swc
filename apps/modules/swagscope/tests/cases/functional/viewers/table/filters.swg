@@ -202,29 +202,24 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
     defer host.shutdown()
     let view = assume cast(*Table.Panel, window.currentView)
 
-    func advance(host: *Testing.HeadlessHost)
+    Threading.waitUntil("every row of the table to load", func|host = ref host, view|()->bool
     {
         host.pump()
         host.fireTimers()
-        Threading.Thread.sleep(1_ms)
-    }
-
-    for 5000 where view.document.rowCount() != Rows or view.load.isPending()
-    {
-        advance(ref host)
-    }
-
-    Swag.require(view.document.rowCount() == Rows)
+        return view.document.rowCount() == Rows and not view.load.isPending()
+    })
     window.searchBox.setText("needle")
     Swag.require(not window.searchComplete and view.searchRunning)
     let first = window.searchMatches.count
     Swag.require(first > 0 and first < Rows and window.searchIndex == 0)
 
     view.sendCommandEvent("scope.table.sortColumn", ["column: 1", "descending: false"])
-    for 5000 where not view.indexed or not window.searchComplete
+    Threading.waitUntil("the sorted table to be indexed and searched", func|host = ref host, view, window|()->bool
     {
-        advance(ref host)
-    }
+        host.pump()
+        host.fireTimers()
+        return view.indexed and window.searchComplete
+    })
 
     Swag.require(view.indexed and window.searchComplete and not view.searchRunning)
     Swag.require(window.searchMatches.count == Rows, Format.toString("% matches", window.searchMatches.count).toString())

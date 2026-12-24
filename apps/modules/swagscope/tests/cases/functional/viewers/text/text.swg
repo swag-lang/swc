@@ -78,19 +78,15 @@ func textViewerFixturePath()->String => Path.combine(scopeTestFixtureDirectory()
 
 func finishTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
-    for 8
+    Threading.waitUntil("the text statistics to settle", func|host, view|()->bool
     {
         view.statisticsTask.wait()
         host.pump()
-        if view.hasStatistics and
-           view.statisticsEncoding == view.encoding and
-           view.statisticsStart == view.contentStart
-        {
-            return
-        }
-    }
+        return view.hasStatistics and
+               view.statisticsEncoding == view.encoding and
+               view.statisticsStart == view.contentStart
+    })
 
-    Swag.require(false, "text statistics did not settle")
 }
 
 // Lines are counted in the units of their encoding: a byte 0x0A inside a wider character is not a

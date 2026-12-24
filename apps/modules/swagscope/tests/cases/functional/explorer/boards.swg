@@ -5,18 +5,7 @@ using Core, Pixel, Gui
 // Waits for the explorer's listing, letting the window take what it published.
 func settleBoardListing(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    for 16
-    {
-        if not explorer.load.started
-        {
-            return
-        }
-
-        explorer.load.task.wait()
-        host.pump()
-    }
-
-    Swag.require(false, "exploration did not settle")
+    completeExplorer(host, explorer)
 }
 
 // Builds the real window in the shipped frame, at the size of the pictures, its explorer showing

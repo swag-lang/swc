@@ -100,6 +100,7 @@ func charterAlbum(light: bool, name: string)
 func charterArchive(light: bool, name: string)
 {
     var host: Testing.HeadlessHost
+    defer g_ExplorerClock = {}
     let window = archiveSheetPage(ref host, light)
     var image  = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, name)

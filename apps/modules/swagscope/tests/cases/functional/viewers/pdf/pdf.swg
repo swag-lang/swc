@@ -37,7 +37,7 @@ internal func createMultipagePdfFixture(pageCount: u32)->String
 
 internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 {
-    for 32
+    Threading.waitUntil("the thumbnails of the gallery viewport", func|host, view|()->bool
     {
         view.requestThumbnails()
         if view.thumbnailTask.isPending()
@@ -47,14 +47,10 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 
         host.pump()
         let range = view.gallery.visibleRange()
-        if range.first >= view.thumbnailStart and
-           range.end <= view.thumbnailStart + view.previewTextures.count
-        {
-            return
-        }
-    }
+        return range.first >= view.thumbnailStart and
+               range.end <= view.thumbnailStart + view.previewTextures.count
+    })
 
-    Swag.require(false, "thumbnail batch never covered the gallery viewport")
 }
 
 // A long document can be browsed independently of the reading position. Only the visible
@@ -440,23 +436,18 @@ func recordPdfFailure(view: *Wnd, reason: string)
     // The page carrying the match is decoded on a worker, and the geometry of a match answers
     // once that page has landed, which is when the host's own poll picks the marker up.
     var bounds: Math.Rectangle
-    for 4000
+    Threading.waitUntil("the page of the match to be decoded", func|host = ref host, result = ref result, ref matches, ref bounds|()->bool
     {
         discard host.render()
         host.fireTimers()
-        if result.searchBounds(matches[0], ref bounds)
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return result.searchBounds!(matches[0], ref bounds)
+    })
 
     Swag.require(not bounds.isEmpty())
-    result.clearSearch()
+    result.clearSearch!()
     Swag.require(view.pdfView.selectedText().isEmpty())
     matches.clear()
-    collectViewerMatches(result.collectMatches, "absent", ref matches)
+    collectViewerMatches(unwrap result.collectMatches, "absent", ref matches)
     Swag.require(matches.isEmpty())
 }
 
@@ -591,13 +582,11 @@ func recordPdfFailure(view: *Wnd, reason: string)
 
         let view = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
         completeViewerBackgroundLoad(ref host, ref view.load)
-        var attempts = 0
-        while not view.pdfView.textCoverage().complete and attempts < 5_000
+        Threading.waitUntil("the text of the document to be extracted", func|host = ref host, view|()->bool
         {
-            Threading.Thread.sleep(1_ms)
             host.pump()
-            attempts += 1
-        }
+            return view.pdfView.textCoverage().complete
+        })
 
         host.runFrames(1)
         window.infoSheet.selectPage(1)
@@ -656,11 +645,11 @@ func recordPdfFailure(view: *Wnd, reason: string)
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     view.pdfView.setPageLayout(.Single)
     window.toggleInformation()
-    for 500 where not view.pdfView.textCoverage().complete
+    Threading.waitUntil("the text of the document to be extracted", func|host = ref host, view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         host.pump()
-    }
+        return view.pdfView.textCoverage().complete
+    })
 
     host.runFrames(1)
     let sheet = window.infoSheet
@@ -769,11 +758,11 @@ func recordPdfFailure(view: *Wnd, reason: string)
             Swag.require(Utf8.contains(information, "XMP meta:MetadataDate\n2024-08-03 10:15:40 +05:30"), information)
 
             // Wait for the background text-layer reading to refresh the sheet before selecting.
-            for 500 where not view.pdfView.textCoverage().complete
+            Threading.waitUntil("the text of the document to be extracted", func|host = ref host, view|()->bool
             {
-                Threading.Thread.sleep(1_ms)
                 host.pump()
-            }
+                return view.pdfView.textCoverage().complete
+            })
 
             host.runFrames(1)
             host.focus(window.infoSheet)

@@ -31,16 +31,11 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
 {
     discard host.render(window)
     let first = view.framesShown
-    for 1000
+    Threading.waitUntil("the requested frame to be presented", func|host, view, first|()->bool
     {
-        if view.framesShown >= first + 2
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return view.framesShown >= first + 2 and view.texture.isValid() and not view.stale and not view.isLoading()
+    })
 
     Swag.require(view.framesShown >= first + 2 and
                  view.texture.isValid() and
@@ -65,16 +60,11 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
     var host: Testing.HeadlessHost
     let {window: window, view: view, frame: _} = openModel(ref host)
     let shown = view.framesShown
-    for 1000
+    Threading.waitUntil("the view to keep asking for frames", func|host = ref host, view, shown|()->bool
     {
-        if view.framesShown >= shown + 3
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return view.framesShown >= shown + 3 and not view.stale
+    })
 
     Swag.require(view.framesShown >= shown + 3 and not view.stale)
     discard host.render(window)

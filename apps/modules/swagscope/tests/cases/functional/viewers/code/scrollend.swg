@@ -6,11 +6,17 @@ func settleCodeLoad(host: *Testing.HeadlessHost, view: *Code.Panel)
 {
     // The application paints between two chunks, which is when the view learns how tall the
     // text it holds is.
-    for 512 where view.loadTimer != null
+    Threading.waitUntil("the source to load", func|host, view|()->bool
     {
+        if not view.loadTimer
+        {
+            return true
+        }
+
         host.fireTimer(view.loadTimer)
         discard host.render(view)
-    }
+        return not view.loadTimer
+    })
 
     discard host.render(view)
     host.pump()

@@ -53,18 +53,16 @@ func observeViewerPlacement(app: *Application)
     window.openFile(fileName, remember: false)
     surface.show()
 
-    var watch: Time.Stopwatch
-    watch.restart()
-    while watch.elapsedMicroseconds() < 10_000_000
+    Threading.waitUntil("the document to load", func|app = ref app, window|()->bool
     {
         app.runFrame()
-        if window.currentView is Markdown.View as view where not view.isLoading()
+        if not (window.currentView is Markdown.View)
         {
-            break
+            return false
         }
 
-        Threading.Thread.sleep(1_ms)
-    }
+        return not (assume cast(*Markdown.View, window.currentView)).isLoading()
+    })
 
     Swag.require(not expect cast(*Markdown.View, window.currentView).isLoading())
     let normal = surface.position

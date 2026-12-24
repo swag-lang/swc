@@ -41,6 +41,7 @@ internal func archiveSheetPage(host: *Testing.HeadlessHost, light: bool)->*Viewe
 #test
 {
     var host: Testing.HeadlessHost
+    defer g_ExplorerClock = {}
     let window = archiveSheetPage(ref host, false)
     var image  = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, "explorer.archive")

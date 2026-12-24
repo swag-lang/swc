@@ -238,12 +238,18 @@ func scopedAlignmentWave(path: string, delay: u32)
     workspace.selectScene(0)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
-    for 8 where document.readingState.restoring
+    Threading.waitUntil("the sound reading state to settle", func|host = ref host, document|()->bool
     {
+        if not document.readingState.restoring
+        {
+            return true
+        }
+
         Swag.drainWork()
         host.pump()
         host.fireTimers()
-    }
+        return not document.readingState.restoring
+    })
 
     let restored = unwrap ScenePlayer.from(document).sound
     Swag.require(not document.readingState.restoring, "sound reading state did not settle")

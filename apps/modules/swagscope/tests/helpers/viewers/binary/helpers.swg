@@ -5,9 +5,13 @@ using Core, Gui, Viewers
 // Completes the binary document load and its delayed activity indicator.
 func finishBinaryViewer(host: *Testing.HeadlessHost, view: *Binary.Panel)
 {
-    var attempts: u32
-    while view.isLoading() and attempts < 10_000
+    Threading.waitUntil("the binary document to load", func|host, view|()->bool
     {
+        if not view.isLoading()
+        {
+            return true
+        }
+
         if view.loadTask.isPending()
         {
             view.loadTask.wait()
@@ -19,10 +23,8 @@ func finishBinaryViewer(host: *Testing.HeadlessHost, view: *Binary.Panel)
             host.fireTimer(view.loadTimer)
         }
 
-        attempts += 1
-    }
-
-    Swag.require(not view.isLoading())
+        return not view.isLoading()
+    })
 }
 
 // Builds the binary viewer test surface after its background load completes.

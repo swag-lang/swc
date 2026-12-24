@@ -58,11 +58,7 @@ private func openingOf(path: string)->Docx.Document
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, path, false, 900, 600)
     let page   = assume cast(*Docx.Panel, window.currentView)
-    for 10_000 where page.view!.isLoading()
-    {
-        Swag.drainWork()
-        host.pump()
-    }
+    completeLoading(ref host, "the document to load", func|page|()->bool => page.view!.isLoading())
 
     Swag.require(not page.load.isPending() and not page.opening.isPending())
     Swag.require(page.document.paragraphs == 2500)

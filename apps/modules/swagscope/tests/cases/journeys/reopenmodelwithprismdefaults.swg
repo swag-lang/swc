@@ -4,8 +4,8 @@ using Core, Gui, Viewers.Model
 
 func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
 {
-    let deadline = Time.monotonicMilliseconds() + 30_000
-    while true
+    var result: maybe *ModelView
+    Threading.waitUntil("the model document to present its view", func|app, workspace, ref result|()->bool
     {
         app.runFrame()
         let document = workspace.activeDocument()
@@ -14,18 +14,16 @@ func waitForModel(app: *Application, workspace: *ViewerWorkspace)->*ModelView
                                                            not view.isLoading() and
                                                            view.paintedFrames != 0
         {
-            return view
+            result = view
+            return true
         }
 
         let failure = workspace.surface!.renderFailure.toString()
         Swag.require(failure.count == 0, failure)
-        if Time.monotonicMilliseconds() >= deadline
-        {
-            Swag.require(false, viewerLoadTimeout(document))
-        }
+        return false
+    })
 
-        Threading.Thread.sleep(2_ms)
-    }
+    return unwrap result
 }
 
 // Models open with factory renderer settings after loading a legacy profile or restarting Scope.

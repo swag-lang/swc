@@ -7,19 +7,22 @@ using Viewers.Model
 // materials: a frame shown while their pipelines still compile holds the background alone.
 func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView)->Image
 {
-    var settled = 0_u32
-    for 6000 where settled < 20
+    // Ready once nothing compiles and two frames were presented since: the first of them may have
+    // been on its way before the last pipeline was there.
+    var mark = view.framesShown
+    Threading.waitUntil("the model view to prepare its scene", func|host, view, ref mark|()->bool
     {
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
         let cooks = view.view!.cookStats()
-        let busy  = view.collectedCamera != view.cameraRevision or
-                    cooks.shaders.cooking or
-                    cooks.pipelines.cooking
-        settled = busy ? 0 : settled + 1
-    }
+        if view.collectedCamera != view.cameraRevision or cooks.shaders.cooking or cooks.pipelines.cooking
+        {
+            mark = view.framesShown
+            return false
+        }
 
-    Swag.require(settled == 20, "the model view is still preparing its scene")
+        return view.framesShown >= mark + 2
+    })
+
     return host.render(window)
 }
 

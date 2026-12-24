@@ -23,19 +23,9 @@ func openMenuExplorer(host: *Testing.HeadlessHost, width = 1280_f32)->*ViewerWin
 func waitMenuExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     let explorer = unwrap window.explorer
-    for 64
-    {
-        host.pump()
-        if not explorer.load.started
-        {
-            break
-        }
-
-        explorer.load.task.wait()
-    }
-
     host.pump()
-    Swag.require(not explorer.load.started)
+    completeExplorer(host, explorer)
+    host.pump()
 }
 
 func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)

@@ -27,12 +27,12 @@ using Core, Gui, Gui.Testing, Viewers
     host.setup(880, 560)
     var result    = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
     let panel     = assume cast(*Html.Panel, result.view)
-    let isLoading = unwrap result.isLoading
-    for 100 where isLoading()
+    var isLoading = unwrap result.isLoading
+    Threading.waitUntil("the html document to load", func|host = ref host, ref isLoading|()->bool
     {
-        Threading.Thread.sleep(5_ms)
         host.app.runFrame()
-    }
+        return not isLoading()
+    })
 
     Swag.require(not isLoading())
     panel.resize(880, 560)

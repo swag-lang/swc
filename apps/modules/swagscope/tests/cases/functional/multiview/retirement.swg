@@ -6,14 +6,11 @@ using Core, Gui
 // pump, so the caller can still read a document that waits to be destroyed.
 func completeRetirement(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
 {
-    let deadline = Time.monotonicMilliseconds() + 5_000
-    while not workspace.retiring.isEmpty() and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the closed documents to retire", func|host, workspace|()->bool
     {
         host.fireTimer(workspace.retireTimer)
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(workspace.retiring.isEmpty())
+        return workspace.retiring.isEmpty()
+    })
 }
 
 // A closed tab still needs its lens while the viewer finishes retiring.

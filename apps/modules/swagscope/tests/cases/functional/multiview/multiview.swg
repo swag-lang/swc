@@ -266,16 +266,11 @@ using Core, Gui, Pixel, Audio
     Swag.require(not a.playing and not b.playing)
     Swag.require(not a.sceneSilent and b.sceneSilent)
     host.keyPress(.Right, .Control)
-    for 400
+    Threading.waitUntil("both films to step to their frames", func|host = ref host, workspace, a, b|()->bool
     {
         host.tickTimer(workspace.mediaTimer)
-        if a.frameIndex == 1 and b.frameIndex == 2
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return a.frameIndex == 1 and b.frameIndex == 2
+    })
 
     Swag.require(a.frameIndex == 1 and b.frameIndex == 2)
     workspace.selectView(1)
@@ -405,13 +400,14 @@ using Core, Gui, Pixel, Audio
     host.sendMouseEvent(short.playButton, .DoubleClick, point, .Left, .None)
     Swag.require(not scene.maximized)
     short.elapsed = short.video.durationInSeconds()
-    var wait: Time.Stopwatch
-    wait.start()
-    while short.playing and wait.elapsedMilliseconds() < 2_000
+
+    // The other film must not reach its end while the wait lasts, however long that is.
+    long.clock.stop()
+    Threading.waitUntil("the short film to stop", func|workspace, short|()->bool
     {
         workspace.synchronizeMedia()
-        Threading.Thread.sleep(1_ms)
-    }
+        return not short.playing
+    })
 
     Swag.require(not short.playing and long.playing and document.pendingFile.isEmpty())
     host.clickWnd(workspace.mediaPlayPause)
@@ -422,12 +418,12 @@ using Core, Gui, Pixel, Audio
     Swag.require(document.runCommand(MediaCommands.PlayModes[2]) and workspace.scenePlayModeIs(.Folder))
     workspace.playScene()
     short.elapsed = short.video.durationInSeconds()
-    wait.restart()
-    while short.playing and wait.elapsedMilliseconds() < 2_000
+    long.clock.stop()
+    Threading.waitUntil("the short film to be replaced by the next one", func|workspace, short|()->bool
     {
         workspace.synchronizeMedia()
-        Threading.Thread.sleep(1_ms)
-    }
+        return not short.playing
+    })
 
     Swag.require(document.pendingFile == next and long.playing)
     completeQueuedViewerFile(ref host, document)

@@ -68,11 +68,7 @@ private func finishStagedPage(host: *Testing.HeadlessHost, session: *const Viewe
     g_Release.signal()
     let page = assume cast(*StagedPage, session.view)
     completeViewerBackgroundLoad(host, ref page.load)
-    for 10_000 where session.isLoading!()
-    {
-        Swag.drainWork()
-        host.pump()
-    }
+    completeLoading(host, "the document page to load", func|session|()->bool => session.isLoading!())
 
     Swag.require(not session.isLoading!())
 }

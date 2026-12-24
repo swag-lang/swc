@@ -43,11 +43,11 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
         Swag.require(button.surfaceRect().width > 0 and Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
     }
 
-    for 500 where view.stale
+    Threading.waitUntil("the model view to present its current settings", func|host = ref host, view|()->bool
     {
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return not view.stale
+    })
 
     Swag.require(not view.stale)
     Swag.require(not runModelLensRow(ref host, view, strings.cmd_ShowBounds))
@@ -289,21 +289,19 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
     expect File.writeAllBytes(bad, [0x00_u8])
 
     expect view.runViewCommand(ModelCommands.LoadSky, ["file:", sky])
-    let deadline = Time.monotonicMilliseconds() + 10_000
-    while view.skyLoad.started and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the chosen sky to load", func|host = ref host, view|()->bool
     {
         host.runFrames(1)
-        Threading.Thread.sleep(10_ms)
-    }
+        return not view.skyLoad.started
+    })
 
     Swag.require(view.skyPath == sky and view.settings.environmentBackground and not view.settings.solarSky)
     expect view.runViewCommand(ModelCommands.LoadSky, ["file:", bad])
-    let failureDeadline = Time.monotonicMilliseconds() + 10_000
-    while view.skyLoad.started and Time.monotonicMilliseconds() < failureDeadline
+    Threading.waitUntil("the broken sky to be refused", func|host = ref host, view|()->bool
     {
         host.runFrames(1)
-        Threading.Thread.sleep(10_ms)
-    }
+        return not view.skyLoad.started
+    })
 
     Swag.require(view.skyNotice and view.skyPath == sky)
     expect view.runViewCommand(ModelCommands.ResetSky)
@@ -367,16 +365,12 @@ func runModelLensRow(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView
 
     discard host.render(window)
     let prismView = unwrap view.view
-    for 500
+    Threading.waitUntil("a frame of the screen-space debug view to be measured", func|host = ref host, prismView|()->bool
     {
-        if prismView.frameStats().passMs("screen-space debug view") > 0
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        let stats = prismView.frameStats()
+        return not stats.gpuTimed or stats.passMs("screen-space debug view") > 0
+    })
 
     let stats = prismView.frameStats()
     Swag.require(not stats.gpuTimed or stats.passMs("screen-space debug view") > 0)

@@ -57,19 +57,22 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
 {
     completeViewerWindowClassification(host, window)
 
-    var steps = 0_u32
-    while window.activeChoiceIndex < window.instances.count and steps < 4_096
+    Threading.waitUntil("the picture to load", func|host, window|()->bool
     {
+        if window.activeChoiceIndex >= window.instances.count
+        {
+            return true
+        }
+
         let instance = ref window.instances[window.activeChoiceIndex]
         if not instance.view or not instance.isLoading or not instance.isLoading()
         {
-            break
+            return true
         }
 
-        Threading.Thread.sleep(1_ms)
         host.fireTimers()
-        steps += 1
-    }
+        return false
+    })
 
     expireViewerLoadingLinger(window)
 }
@@ -681,15 +684,17 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
             view.imageView.setFrameIndex(lastFrame)
             view.resize(720, 440)
             view.applyLayout()
-            for 120
+            Threading.waitUntil("the animation to end its cycle", func|host = ref host, ref reports|()->bool
             {
                 if reports.finished
                 {
-                    break
+                    return true
                 }
 
+                host.fireTimers()
                 discard host.render()
-            }
+                return reports.finished != 0
+            })
 
             view.refreshFrame()
             Swag.require(reports.finished == 1)

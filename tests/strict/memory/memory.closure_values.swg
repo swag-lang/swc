@@ -72,6 +72,16 @@ func inALoop()
     }
 }
 
+// A closure that receives another one.
+func givenToAClosure()
+{
+    var name = String.from("a")
+    let text = name.toString()
+    let runs = func||(action: func||()) { action(); }
+    runs(func|ref name|() { name.clear(); })
+    discard text.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
 // Right: the result is taken again after each change.
 func takenAgain()
 {

@@ -1216,7 +1216,7 @@ impl MemoryChecker
                 continue
             }
 
-            let info  = ref .program!.functions[event.given != NoValue ? .callees[event.at] : event.callee]
+            let info  = ref .program!.functions[event.given != NoValue ? .calledAt(event.at) : event.callee]
             let param = event.given != NoValue ? event.given : event.param
             let inst  = ref code.code[event.at]
             let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
@@ -1249,6 +1249,13 @@ impl MemoryChecker
                 at += TypeTable.isPair(kind) ? 2_u64 : 1
             }
         }
+    }
+
+    // Returns the function that an instruction calls, by its name or in a closure.
+    private mtd const calledAt(at: u32)->u32
+    {
+        let closure = .called.tryFind(at)
+        return closure != null ? closure.value : .callees[at]
     }
 
     // Returns whether a parameter is the object whose `Children` a call changes: its fields `Up` need it.

@@ -200,6 +200,7 @@ impl ThreadEffects
 
     // Keeps what the body of a function leaves to tasks, unless its signature already says it.
     mtd setLends(function: u32, lends: *const Array!{TaskLend})
+        where ends .lent
     {
         let item = .items.opIndexPtr(function)
         if item.lendCount == 0
@@ -234,6 +235,7 @@ impl ThreadEffects
 
     // Keeps what the body of a closure writes through what it captured.
     mtd setWrites(function: u32, writes: *const Array!{TaskWrite})
+        where ends .writes
     {
         let item = .items.opIndexPtr(function)
         item.firstWrite = cast(u32, .writes.count)
@@ -1057,6 +1059,7 @@ func isLock(program: *const Program, type: TypeId)->bool
 
 // Returns whether a parameter receives a closure, which can own what it captured.
 func isClosureParam(program: *const Program, type: TypeId)->bool
+    where never writes
 {
     return program.types.kindOf(type) == .Closure or isMovedFunc(program, type)
 }

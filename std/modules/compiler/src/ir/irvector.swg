@@ -117,6 +117,7 @@ func packedDetail(op: IrVector, lane: IrType, isWide: bool, selector: u8 = 0)->u
 // Returns the type of the lanes that `detail` tells for a `Packed`.
 #[Swag.Inline]
 func packedLane(detail: u32)->IrType
+    where never writes
 {
     let code = cast(u8, detail >> 20 & 0xF)
     return deref cast(*const IrType, ref code)

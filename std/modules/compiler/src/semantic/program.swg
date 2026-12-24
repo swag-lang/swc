@@ -517,7 +517,8 @@ impl Program
 
     // Returns the syntax tree of a source.
     #[Swag.Inline]
-    mtd const treeOf(unit: u32)->*const SyntaxTree => ref .units[unit].syntax.tree
+    mtd const treeOf(unit: u32)->*const SyntaxTree
+        where never writes => ref .units[unit].syntax.tree
 
     // Returns the kind of a token.
     mtd const tokenKind(unit: u32, token: TokenId)->TokenKind
@@ -527,6 +528,7 @@ impl Program
 
     // Returns the text of a token.
     mtd const tokenText(unit: u32, token: TokenId)->string
+        where never writes
     {
         if token == NoToken
         {
@@ -1029,7 +1031,8 @@ impl Program
 
     // Returns a function record.
     #[Swag.Inline]
-    mtd function(index: u32)->*FunctionInfo => ref .functions[index]
+    mtd function(index: u32)->*FunctionInfo
+        where never writes => ref .functions[index]
 
     // Returns the parameters of a function.
     mtd const paramsOf(index: u32)->[..] const Parameter

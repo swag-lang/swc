@@ -167,7 +167,8 @@ func canCompare(type: maybe typeinfo)->bool
     func hasDrop(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasDrop)
 
     // Returns whether values of `type` need a post-move hook after their bytes are relocated.
-    func hasPostMove(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasPostMove)
+    func hasPostMove(type: maybe typeinfo)->bool
+        where never writes => type and (type.flags & TypeInfoFlags.HasPostMove)
 
     // Returns whether values of `type` need a post-copy hook after their bytes are copied.
     func hasPostCopy(type: maybe typeinfo)->bool => type and (type.flags & TypeInfoFlags.HasPostCopy)

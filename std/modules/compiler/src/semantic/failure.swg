@@ -561,6 +561,7 @@ private func errorType(program: *Program)->TypeId => libraryType(program, progra
 
 // Returns the type of the place that an error leaves in, or `Invalid` when no code of the program has one.
 func knownErrorType(program: *Program)->TypeId
+    where ends program.names
 {
     let space = program.find(RootSymbol, program.names.intern("Swag"))
     let known = ref program.symbols[program.find(space, program.names.intern(program.hasRuntime ? "__Failure" : "Error"))]

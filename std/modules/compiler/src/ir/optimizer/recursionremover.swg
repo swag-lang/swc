@@ -195,6 +195,7 @@ private func tailSize(function: *const IrFunction, index: u32, block: IrBlock)->
 }
 
 func canMerge(op: IrOp)->bool
+    where never writes
 {
     switch op
     {

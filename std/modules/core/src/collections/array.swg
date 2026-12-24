@@ -125,6 +125,7 @@ impl Array
     // Returns the address of the element at `index`.
     #[Inline]
     mtd const opIndexPtr(index: u64)->*const T
+        where never writes
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
         return unwrap .buffer + index
@@ -133,6 +134,7 @@ impl Array
     // Returns the mutable address of the element at `index`.
     #[Inline]
     mtd opIndexPtr(index: u64)->*T
+        where never writes
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         return unwrap .buffer + index
@@ -344,7 +346,8 @@ impl Array
     // The pointer is mutable whatever the receiver, exactly like reading the field was: a
     // container that hands out its storage hands out the storage itself.
     #[Inline]
-    mtd const storage()->[*] T => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
+    mtd const storage()->[*] T
+        where never writes => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
 
     #[Inline]
     private mtd initNewSlots(index, num: u64)
@@ -440,6 +443,7 @@ impl Array
 
     // Drops every element and leaves the array empty, keeping its buffer for reuse.
     mtd clear()
+        where ends .buffer
     {
         #static if Reflection.hasDrop(T)
         {
@@ -472,6 +476,8 @@ impl Array
     // The containment check is a linear search. The value is copied; pass it with `#move` to move
     // it instead. Use [[Core.Array.addOnceBorrowed]] for an element of this array.
     mtd addOnce(value: #fwd T)
+        where .buffer keeps value
+        where ends .buffer
     {
         if .contains(value)
         {
@@ -498,6 +504,8 @@ impl Array
     // The value is copied; pass it with `#move` to move it instead. Use [[Core.Array.addBorrowed]]
     // to borrow an element of this array.
     mtd add(value: #fwd T)
+        where .buffer keeps value
+        where ends .buffer
     {
         // Growing releases the storage `value` may live in, so take it out first.
         if .count == .capacity
@@ -544,6 +552,7 @@ impl Array
     //
     // The caller must initialize every new element before the array reads, copies, or drops it.
     mtd emplaceAddress(num: u32 = 1)->[*] T
+        where ends .buffer
     {
         if not num
         {
@@ -557,6 +566,7 @@ impl Array
 
     // Appends `num` default-initialized elements and returns the address of the first one.
     mtd emplaceInitAddress(num: u32 = 1)->[*] T
+        where ends .buffer
     {
         if not num
         {
@@ -575,6 +585,7 @@ impl Array
     // The value is copied; pass it with `#move` to move it instead. Use [[Core.Array.insertBorrowedAt]]
     // to borrow an element of this array.
     mtd insertAt(index: u64, value: #fwd T)
+        where ends .buffer
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         if index == .count
@@ -810,6 +821,7 @@ impl Array
     //
     // This takes constant time, but does not preserve the order of the remaining elements.
     mtd removeAt(index: u64)
+        where ends .buffer
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         .count -= 1
@@ -829,6 +841,7 @@ impl Array
     //
     // This is slower than [[Core.Array.removeAt]], but preserves the order of the remaining elements.
     mtd removeAtOrdered(index: u64, numValues: u64 = 1)
+        where ends .buffer
     {
         if not numValues
         {
@@ -981,6 +994,7 @@ impl Array
     //
     // Asserts if the array is empty.
     mtd removeBack()
+        where ends .buffer
     {
         Swag.assert(.count > 0, "array is empty")
         Swag.drop(.buffer + .count - 1)

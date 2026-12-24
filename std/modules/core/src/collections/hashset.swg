@@ -306,6 +306,7 @@ impl HashSet
 
     // Drops every key, releases the slots, and leaves the set empty.
     mtd free()
+        where ends .table
     {
         if not .table
         {

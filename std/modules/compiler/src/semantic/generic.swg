@@ -434,6 +434,7 @@ func bareStruct(body: *Body, symbol: SymbolId, node: NodeId)->TypeId
 
 // Returns whether a type is an instance of `Swag.MovedFunc`, which holds a closure that owns something.
 func isMovedFunc(program: *const Program, type: TypeId)->bool
+    where never writes
 {
     if program.types.kindOf(type) != .Struct
     {

@@ -176,12 +176,12 @@ impl MemoryChecker
         {
             if word.use == .View or word.use == .Up or word.use == .Unknown
             {
-                .addShownParts(place.region, word.offset, word.size, word.type, Native.Invalid, ref shown, 0)
+                .addShownParts(place.region, word.offset, word.size, word.type, Native.Invalid, ref shown)
             }
             else if word.use == .Owned and word.target != Native.Invalid
             {
                 let held = .graph.wordAt(place.region, word.offset, ref .types)
-                .addShownParts(.graph.words[held].target, 0, WholeSize, word.target, Native.Invalid, ref shown, 1)
+                .addShownParts(.graph.words[held].target, 0, WholeSize, word.target, Native.Invalid, ref shown)
             }
         }
 
@@ -288,7 +288,8 @@ impl MemoryChecker
         }
     }
 
-    mtd const placeAt(address: IrValue, offset, size: u64)->MemoryPlace =>
+    mtd const placeAt(address: IrValue, offset, size: u64)->MemoryPlace
+        where never writes =>
         {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
 
     private mtd readWord(target, address: IrValue, offset: u64)
@@ -454,6 +455,9 @@ impl MemoryChecker
     }
 
     mtd move(at: u32, source: MemoryPlace, callee: u32)
+        where ends .events
+        where ends .moveAts
+        where ends .moved
     {
         var place = source
         let type  = .graph.regions[.graph.find(source.region)].type

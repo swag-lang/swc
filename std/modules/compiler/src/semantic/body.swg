@@ -265,7 +265,8 @@ impl Body
     #[Swag.Inline]
     {
         // Returns the syntax of the source.
-        mtd const tree()->*const SyntaxTree => .program.treeOf(.unit)
+        mtd const tree()->*const SyntaxTree
+            where never writes => .program.treeOf(.unit)
 
         // Returns whether the code detects a mistake.
         mtd const has(check: SafetyChecks)->bool => .checks & check != .Zero

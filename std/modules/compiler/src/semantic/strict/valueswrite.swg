@@ -116,6 +116,8 @@ impl WriteReader
 
     // Returns who sees the values that a call of the function `target` takes over, or `Unknown` when nobody else does.
     mtd stateOfTaken(inst: *const IrInst, target: u32)->WriteState
+        where ends .captured
+        where ends .pending
     {
         var result: WriteState
         for i in cast(u32, inst.imm) where takesArgument(unwrap .program, target, i)
@@ -128,10 +130,13 @@ impl WriteReader
     }
 
     // Adds to `result` each address that a place of the variables can hold. Returns false when one is not known.
-    mtd const valuesIn(place: AddressPlace, result: *Array!{IrValue})->bool => .addresses.valuesIn(place, result)
+    mtd const valuesIn(place: AddressPlace, result: *Array!{IrValue})->bool
+        where ends result => .addresses.valuesIn(place, result)
 
     // Returns who sees what is at the address that a value holds.
     mtd stateOf(value: IrValue)->WriteState
+        where ends .captured
+        where ends .pending
     {
         if value >= .states.count
         {

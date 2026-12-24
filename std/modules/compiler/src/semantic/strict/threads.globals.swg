@@ -10,6 +10,7 @@ using Core
 
 // Adds a mistake for each global variable of a strict source that some code can write.
 func checkGlobals(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects, findings: *Array!{StrictFinding})
+    where ends findings
 {
     var waiting: Array!{bool}
     var isAny = false

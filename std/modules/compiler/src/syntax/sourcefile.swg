@@ -69,7 +69,8 @@ impl SourceFile
     #[Swag.Inline]
     {
         // Returns the number of bytes in the text.
-        mtd const count()->u64 => .byteCount
+        mtd const count()->u64
+            where never writes => .byteCount
 
         // Returns the first byte of the text. [[Compiler.SourceFile.Padding]] zero bytes follow the last one.
         mtd const start()->[*] const u8 => .bytes.storage()
@@ -80,6 +81,7 @@ impl SourceFile
 
     // Returns `length` bytes of the text from `offset`, cut at the end of the text.
     mtd const slice(offset, length: u64)->string
+        where never writes
     {
         let first = Math.min(offset, .byteCount)
         return Swag.makeString(.bytes.storage() + first, Math.min(length, .byteCount - first))

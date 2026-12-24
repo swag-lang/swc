@@ -19,6 +19,8 @@ interface IEncoder
 
     // Starts writing the document to `result`.
     mtd start(result: *ConcatBuffer) fail
+        where me keeps result
+        where ends me
 
     // Finishes writing the document and reports errors detected during finalization.
     //
@@ -27,6 +29,7 @@ interface IEncoder
 
     // Opens the field `val`.
     mtd beginField(val: Swag.TypeValue) fail
+        where ends me
 
     // Closes a field that [[Core.Serialization.IEncoder.beginField]] opened.
     mtd endField(val: Swag.TypeValue) fail
@@ -121,6 +124,8 @@ impl Encoder
 {
     // Starts writing the document to `result`.
     mtd start(result: *ConcatBuffer) fail
+        where .serializer keeps result
+        where ends .serializer
     {
         .serializer.startWrite(result)
         .serializer.beginRoot()
@@ -131,6 +136,9 @@ impl Encoder
     // TagBin takes the stable record identity from `rootType`.
     // JSON ignores the type information; XML uses it to reject unsupported root shapes.
     mtd start(result: *ConcatBuffer, rootType: typeinfo) fail
+        where .serializer keeps result
+        where .serializer keeps rootType
+        where ends .serializer
     {
         #static if T == Write.TagBin or T == Write.Xml
         {
@@ -561,6 +569,7 @@ impl Encoder
     // then [[Core.Serialization.Encoder.end]]. When appending, a returned error leaves the
     // existing bytes and cursor intact.
     mtd writeAll(result: *ConcatBuffer, value: any) fail
+        where .serializer keeps result
     {
         Swag.assert(Reflection.isStruct(Swag.kindOf(value)))
         let start     = result.position()

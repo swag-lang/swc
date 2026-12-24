@@ -13,6 +13,7 @@ impl ValueChecker
 {
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
+        where ends findings
     {
         .effects.check(function, findings)
         checkHiddenEnds(function, findings)

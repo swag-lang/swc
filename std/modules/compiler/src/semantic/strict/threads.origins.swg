@@ -89,6 +89,7 @@ impl ThreadOrigins
 
     // Adds to `result` what a value leads to, each thing once.
     mtd find(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
+        where ends result
     {
         .question += 1
         .follow(program, signatures, value, result)
@@ -96,6 +97,7 @@ impl ThreadOrigins
 
     // Adds to `result` what the values at a place in the memory lead to.
     mtd findContent(program: *const Program, signatures: *const StrictSignatures, address: IrValue, offset, size: u64, result: *Array!{ThreadOrigin})
+        where ends result
     {
         .question += 1
         .followContent(program, signatures, address, offset, size, result)
@@ -103,6 +105,7 @@ impl ThreadOrigins
 
     // Adds to `result` what the variables of the stack in it show, and what this shows in turn.
     mtd findShown(program: *const Program, signatures: *const StrictSignatures, result: *Array!{ThreadOrigin})
+        where ends result
     {
         // A variable is never larger than that.
         const Whole = cast(u64, Swag.U32.Max)

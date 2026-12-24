@@ -9,17 +9,22 @@ using Core
 #[Swag.Inline]
 {
     // The classes of characters of the C library in its default locale.
-    func isSpace(c: u8)->bool     => c == ' ' or (c - #wrap 9) <= 4
-    func isDigit(c: u8)->bool     => (c - #wrap '0') <= 9
+    func isSpace(c: u8)->bool
+        where never writes     => c == ' ' or (c - #wrap 9) <= 4
+    func isDigit(c: u8)->bool
+        where never writes     => (c - #wrap '0') <= 9
     func isUpper(c: u8)->bool     => (c - #wrap 'A') <= 25
-    func isWordStart(c: u8)->bool => ((c | 0x20) - #wrap 'a') <= 25 or c == '_'
-    func isWordPart(c: u8)->bool  => isWordStart(c) or isDigit(c)
+    func isWordStart(c: u8)->bool
+        where never writes => ((c | 0x20) - #wrap 'a') <= 25 or c == '_'
+    func isWordPart(c: u8)->bool
+        where never writes  => isWordStart(c) or isDigit(c)
     func toLower(c: u8)->u8       => isUpper(c) ? c | 0x20 : c
     func anchorByte(c: u8)->u8    => isWordPart(c) or c == '-' ? c : cast(u8, '_')
     func toUpper(c: u8)->u8       => (c - #wrap 'a') <= 25 ? c & 0xDF : c
 
     // Returns the bytes of `text` from `start` to `stop`, which is not part of them.
-    func cut(text: string, start, stop: u64)->string => Swag.makeString(text.buffer + start, stop - start)
+    func cut(text: string, start, stop: u64)->string
+        where never writes => Swag.makeString(text.buffer + start, stop - start)
 
     // Returns the bytes of `text` from `start` to its end.
     func cut(text: string, start: u64)->string => Swag.makeString(text.buffer + start, text.count - start)
@@ -27,6 +32,7 @@ using Core
 
 // Returns whether `what` is in `text` at `at`.
 func hasAt(text: string, at: u64, what: string)->bool
+    where never writes
 {
     if at + what.count > text.count
     {
@@ -66,6 +72,7 @@ func findLast(text: string, what: u8)->u64
 
 // Returns `text` without the white space around it.
 func trim(text: string)->string
+    where never writes
 {
     var first = 0_u64
     var last  = text.count

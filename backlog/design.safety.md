@@ -166,17 +166,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a function with such a condition has no address and implements no method of an interface, and an `opDrop` cannot have
   one. A condition that writes is refused.
 - Evidence: a call through a function value does what its function does when the caller always puts the same one there, and is
-  refused under `never` otherwise. A call through an interface has the clauses of its method, and nothing checks yet that the
-  implementation keeps them. A test that `Swag.Safety` turns off inside a function that never panics is not seen: this should be an
-  operation of trusted code.
+  refused under `never` otherwise. A call through an interface has the clauses of its method, and the body of each implementation is
+  checked against them. The implementation repeats `never panics`, since its tests are only written where its source says it.
+- Evidence: `Swag.Safety` does not turn off a test of a function that never panics, except in a block of trusted code.
 - Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
   and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
   `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
 - Evidence: `valuesend.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
   end writes in an owner of its first part. In `core`, the collections, `String` and `Own` promise it. `Shared` does not, since its count is
   seen by others.
-- Question: the promise of these ends leaves out what an allocator writes in itself, as the count of an arena. Proposal: say in the design that
-  `never writes` does not cover the state of the allocators, and give no condition of a signature on this state.
+- Decided: `never writes` leaves out the state of the allocators. `allocatorstate.swg` marks it, each call makes it forgotten, and a condition on
+  it is refused. The address of a field of an allocator that is given to another function as `*u64` is not followed there.
 - Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no
   clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
   promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven
@@ -188,7 +188,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Next: the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
+- Question: how a parameter says what the function that it receives never does. Proposal: a clause on the parameter, `where body never
+  writes`, as `keeps` and `lends` already start with a place. The body of the function is checked with this promise for its calls to `body`.
+  At each call, a closure written there is read like a private function, a function given by its name needs the clause, and a value of the
+  caller needs the same clause on its own parameter. A field or a variable of a function type cannot say it, so that a call through it stays
+  refused under `never`. The design says that the type of the callback has the clauses, as in `func(u32) never writes`: it would make two types of one signature, and
+  each conversion, generic argument and overload would have to choose.
+- Question: `where never writes besides body` for functions such as `sort`, which do what the closure does. Proposal: leave it out. Without a clause
+  on the parameter, the function does not promise anything, as today.
+- Next: the clauses of a parameter that is a function, once the question above is decided.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

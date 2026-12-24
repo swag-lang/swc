@@ -12,7 +12,8 @@ using Swag
     //
     // These are the only Latin-1 characters of the Unicode decimal digit category, so a parser can
     // take `c - '0'` as the digit value.
-    func isDigit(c: u8) => c >= '0' and c <= '9'
+    func isDigit(c: u8)
+        where never writes => c >= '0' and c <= '9'
 
     // Returns whether `c` is a Latin-1 number.
     //

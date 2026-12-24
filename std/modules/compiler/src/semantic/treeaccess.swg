@@ -3,6 +3,7 @@
 
 // Returns what a named slot of a node holds, such as `Slot.IfStmt.Then`.
 func child!{E}(tree: *const SyntaxTree, node: NodeId, slot: E)->u32
+    where never writes
 {
     return tree.slotAt(node, cast(u32, slot))
 }

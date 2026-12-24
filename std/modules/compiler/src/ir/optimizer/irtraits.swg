@@ -89,10 +89,12 @@ private const TypeMasks: [9] u64 = [0,
 #[Swag.Inline]
 {
     // Returns the traits of `op`. A `Return` reads nothing when its type is `Void`.
-    func traitsOf(op: IrOp)->IrTraits => Traits[cast(u8, op)]
+    func traitsOf(op: IrOp)->IrTraits
+        where never writes => Traits[cast(u8, op)]
 
     // Returns the traits of `inst`, with the operands it really has.
     func traitsOf(inst: *const IrInst)->IrTraits
+        where never writes
     {
         if inst.op == .Return and inst.type == .Void
         {
@@ -103,14 +105,17 @@ private const TypeMasks: [9] u64 = [0,
     }
 
     // Returns the size of a value of type `type`, in bytes.
-    func sizeOf(type: IrType)->u32 => TypeSizes[cast(u8, type)]
+    func sizeOf(type: IrType)->u32
+        where never writes => TypeSizes[cast(u8, type)]
 
     // Returns the bits a value of type `type` can use.
     func maskOf(type: IrType)->u64 => TypeMasks[cast(u8, type)]
 
-    func isInteger(type: IrType)->bool => type >= .I8 and type <= .I64
+    func isInteger(type: IrType)->bool
+        where never writes => type >= .I8 and type <= .I64
     func isFloat(type: IrType)->bool   => type == .F32 or type == .F64
-    func isVector(type: IrType)->bool  => type >= .V128
+    func isVector(type: IrType)->bool
+        where never writes  => type >= .V128
 }
 
 // Reads `bits`, the value of an integer of type `type`, as a signed number.

@@ -441,6 +441,9 @@ means "besides what the end of `T` does". Each caller adds the end of the real t
 when this end does not promise more, or is not known, as for what a closure captured. An owner such as `Own!{T}` can hold an object
 that only starts with `T`. Giving it one whose end writes, when the end of `T` does not, is refused where the object is given.
 
+`never writes` leaves out the state of an allocator, which a value that ends changes. The fields of an object that implements
+`IAllocator` are forgotten at each call, and a condition of a signature or of `Swag.prove` on them is an error.
+
 What the compiler adds around a test that stops the program is no effect, except for `never panics`.
 
 A module can state a promise for everything it exports. Who imports it then knows without reading it.

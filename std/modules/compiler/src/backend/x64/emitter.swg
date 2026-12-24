@@ -267,6 +267,9 @@ impl Emitter
 
     // Writes function `index` of the module.
     mtd emit(index: u32)
+        where ends .asm.fixups
+        where ends .map.shownPlaces
+        where ends .reach
     {
         .prepare(index)
         .write()

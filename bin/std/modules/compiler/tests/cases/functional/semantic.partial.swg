@@ -144,6 +144,42 @@ const Allocation =
     expectMessages(wrong.toString(), expected.toString())
 }
 
+// A number that is an address of the evaluation by chance is a constant, unlike the bytes of an address.
+//
+// The table has numbers near every place where a system without random addresses puts the memory of the evaluation.
+#test
+{
+    let source =
+        """func build()->[20480] u64
+           {
+               var table: [20480] u64
+               for i in 20480 { table[i] = cast(u64, i) << 16; }
+               return table
+           }
+           const Table = #run build()
+           #main { Swag.print(Table[3], " ", Table[20479]) }"""
+    expectOutput(source, "196608 1342111744")
+
+    let wrong =
+        """func read()->u64
+           {
+               var local = 1_u64
+               var place = ref local
+               return deref cast(*const u64, ref place)
+           }
+           const A = #run read()
+           const B = #run { var both = [read(), 5]; return both; }
+           #main { }"""
+
+    var expected: String
+    for place in ["7:16", "8:11"]
+    {
+        expected.appendFormat("% sema_err_expr_not_const: expression needs a compile-time value, but its result is a number made from an address, which is only known when the program runs\n", place)
+    }
+
+    expectMessages(wrong, expected.toString())
+}
+
 // What a `#run` returns is copied with what it points to, once each.
 #test
 {

@@ -177,10 +177,20 @@ func locationAt(program: *Program, unit, position: u32)->Operand
     return tokenLocation(program, place, cast(u32, low), "")
 }
 
-// Writes a value of type `Swag.SourceCodeLocation` in the module data.
+// Writes a value of type `Swag.SourceCodeLocation` in the module data. The checks of an instruction, and those of the
+// instances of a function, share one when it names no function.
 private func makeLocation(program: *Program, unit: u32, extent: Extent, function: string)->Operand
 {
-    let type   = locationType(program)
+    let type = locationType(program)
+    let key  = cast(u64, extent.first) << 32 | extent.end
+    if function.count == 0
+    {
+        if let known = program.locations.tryFind(key)
+        {
+            return Operand.data(type, known.value)
+        }
+    }
+
     let file   = program.units[unit].source
     let place  = (cast #unconst (*SourceFile, file)).locationOf(extent.first)
     let path   = file.path.toString()
@@ -199,6 +209,11 @@ private func makeLocation(program: *Program, unit: u32, extent: Extent, function
     for i in bounds.count
     {
         program.writeData(offset + program.types.fields[layout.firstField + cast(u32, texts.count + i)].offset, 4, bounds[i])
+    }
+
+    if function.count == 0
+    {
+        program.locations.add(key, offset)
     }
 
     return Operand.data(type, offset)

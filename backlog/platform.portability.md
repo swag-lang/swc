@@ -782,20 +782,14 @@ products.
   and no comment in the file asks a field to stay first.
 - Related: compiler.safety.033
 
-### platform.portability.091 — Finish Linux cache cleanup and fault-boundary validation
+### platform.portability.091 — Finish the validation of the fault boundary on Linux
 
-- Evidence: cross-target JIT execution uses host context, TLS and process storage; native output
-  keeps its target instructions.
-  DWARF frame registration preserves C++ cleanup through generated faults, and native ELF/JIT
-  tests recover protected-page faults and stack exhaustion. Compiler-owned pthread callbacks
-  now retire before their code is unmapped, including active callbacks which delete their key.
-  Linux directory locks remain advisory: the cleaner in `Command.Clean.cpp` removes whole trees
-  without coordinating with API readers or publication locks in descendant directories.
-- Next: coordinate cleanup of entries and their ancestors with API readers/publication, including
-  a cleaner racing a waiting reader across directory replacement. Extend fault-boundary coverage
-  across native callbacks and nested JIT calls while preserving C++ cleanup.
-- Done when: concurrent cleanup cannot invalidate an active reader/publication generation,
-  and nested JIT/native fault recovery preserves ownership without stale code or storage.
+- Evidence: `faults.linux.swg` of the compiler module sends a fault of machine code to the routine that stops
+  its program, and gives any other signal back to the handler that was there before. A fault inside a native
+  callback, or in code that runs while another program of the JIT runs, has no known test. The script cache
+  writes each file under another name, then moves it: its cleanup needs no lock.
+- Next: add tests that fault across a native callback and across nested calls of the JIT.
+- Done when: the recovery of these faults preserves ownership, without stale code or storage.
 - Related: platform.portability.001, platform.portability.093
 
 ### platform.portability.093 — Finish Linux native debug support

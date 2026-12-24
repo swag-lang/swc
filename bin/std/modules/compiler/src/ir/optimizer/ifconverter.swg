@@ -16,6 +16,7 @@ struct IfConverter
         definitions: Array!{u32}            // Number of instructions that write each value
         constants:   Array!{u32}            // Instruction that writes each constant, or `NoValue`
         tests:       Array!{u32}            // The same, for each comparison
+        writers:     Array!{u32}            // The same, for the last instruction that writes any value
         renamed:     Array!{u32}            // Value that stands for each variable on one side
         yes:         Array!{Result}
         no:          Array!{Result}
@@ -93,9 +94,11 @@ private impl IfConverter
 
         reset(ref .constants, function.values.count, NoValue)
         reset(ref .tests, function.values.count, NoValue)
+        reset(ref .writers, function.values.count, NoValue)
         for ref inst, at in function.code where writesValue(inst)
         {
             .definitions[inst.dst] += 1
+            .writers[inst.dst]     = cast(u32, at)
             if inst.op == .Const
             {
                 .constants[inst.dst] = cast(u32, at)
@@ -195,7 +198,7 @@ private impl IfConverter
             }
 
             let it = function.blocks[side == 0 ? last.a : last.b]
-            if .isRare(function, last, side == 0) and .hasSlowUpdate(function, it)
+            if .isRare(function, last, side == 0) and (.hasSlowUpdate(function, it) or .movesCursor(function, it, last))
             {
                 return .None
             }
@@ -337,6 +340,60 @@ private impl IfConverter
         }
 
         return false
+    }
+
+    // Tells whether `block` changes a variable that gives the address of what the condition of `branch` reads, like
+    // `if text[i] == '\\' { i += 1 }`.
+    //
+    // In a loop, a selection would make each address wait for the previous load.
+    mtd movesCursor(function: *IrFunction, block: IrBlock, branch: IrInst)->bool
+    {
+        let at = .tests[branch.dst]
+        for i in block.first until block.first + block.count - 1
+        {
+            let inst = ref function.code[i]
+            if writesValue(inst) and .definitions[inst.dst] > 1 and .dependsOn(function, function.code[at].a, inst.dst, false, 0)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether `value` comes from a load whose address depends on `variable`. `isAddress` tells that `value` is a
+    // part of this address.
+    mtd dependsOn(function: *IrFunction, value, variable: u32, isAddress: bool, depth: u32)->bool
+    {
+        const MaxDepth = 6_u32
+
+        if isAddress and value == variable
+        {
+            return true
+        }
+
+        let at = .writers[value]
+        if depth == MaxDepth or .definitions[value] != 1 or at == NoValue
+        {
+            return false
+        }
+
+        let inst = function.code[at]
+        switch inst.op
+        {
+        case .Load:
+            return not isAddress and .dependsOn(function, inst.a, variable, true, depth + 1)
+
+        case .Copy, .ExtendS, .ExtendU, .Truncate:
+            return .dependsOn(function, inst.a, variable, isAddress, depth + 1)
+
+        case .Add, .Sub, .Mul, .Shl, .And:
+            return .dependsOn(function, inst.a, variable, isAddress, depth + 1) or
+                   .dependsOn(function, inst.b, variable, isAddress, depth + 1)
+
+        default:
+            return false
+        }
     }
 
     // Tells whether `if a and b { x } else { y }` starts at `block`, as two branches with the same `y`,

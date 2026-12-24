@@ -416,12 +416,13 @@
     expectOutput(source, "7 7 2\n")
 }
 
-// A constant union can replace a part of the address that another field writes.
+// A union can replace a part of the address that another field writes, but not in a constant.
 #test
 {
     let source =
         #raw """union U { a: string; b: u32 }
-           const Mixed: U = {a: "x", b: 1}
-           #main { Swag.print(Mixed.b, " ", Mixed.a.count, "\n") }"""
+           #main { let mixed: U = {a: "x", b: 1}; Swag.print(mixed.b, " ", mixed.a.count, "\n") }"""
     expectOutput(source, "1 1\n")
+    expectMessages("union U { a: string; b: u32 }\nconst Mixed: U = {a: \"x\", b: 1}",
+                   "2:18 sema_err_expr_not_const: a value of type 'U' that is known at compile time cannot hold only a part of an address; [help] replace the whole address, or use a local variable")
 }

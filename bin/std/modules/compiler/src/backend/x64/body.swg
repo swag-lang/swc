@@ -824,7 +824,7 @@ private impl Body
     }
 
     // Tells whether blocks `first` to `last` call a function.
-    mtd const hasCall(first, last: u32)->bool
+    internal mtd const hasCall(first, last: u32)->bool
     {
         for i in .blocks[first].first until .blocks[last].end
         {

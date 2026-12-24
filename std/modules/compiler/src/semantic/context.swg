@@ -32,7 +32,7 @@ enum MessageKind: u8
     Warning
     Assertion
     Check
-    Safety    // A check of the runtime that a source asks for
+    Safety     // A check of the runtime that a source asks for
 }
 
 // Returns the kind that a program gives as a number.
@@ -800,12 +800,12 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
 // Holds what an evaluation at compile time asked the compiler for.
 struct CompilerMemory
 {
-    blocks:   Array!{[..] u8}             // Memory of its allocator
+    blocks:   Array!{[..] u8}              // Memory of its allocator
     pages:    Array!{ExecutableMemory}     // Memory that it asked to Windows
-    slots:    Array!{u64}                 // What it keeps for each thread, in Windows
-    size:     u64     // Their size
-    stop:     CompilerMessage             // What stopped it
-    messages: Array!{CompilerMessage}     // What it said before it went on
+    slots:    Array!{u64}                  // What it keeps for each thread, in Windows
+    size:     u64                          // Their size
+    stop:     CompilerMessage              // What stopped it
+    messages: Array!{CompilerMessage}      // What it said before it went on
     hasPanic: bool
     printed:  String     // What it printed
     canPrint: bool

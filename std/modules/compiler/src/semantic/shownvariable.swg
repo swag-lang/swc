@@ -45,8 +45,8 @@ func openShown(body: *Body, info: FunctionInfo, content: NodeId, firstLocal: u64
         }
     }
 
-    let base   = program.units[info.unit].base
-    let start  = positionOf(program, info.unit, info.node)
+    let base  = program.units[info.unit].base
+    let start = positionOf(program, info.unit, info.node)
     body.shown = ShownCode{true, info.unit, start, base + tokens.items[last].start}
 
     let builder = ref body.builder
@@ -135,7 +135,10 @@ func showLocal(body: *Body, local: *Local)
     }
 
     // A variable without a value yet is copied when it gets one.
-    if value.kind != .Value or value.first < builder.target.paramCount or not (value.flags & .Variable) or isWritten(builder, value.first)
+    if value.kind != .Value or
+       value.first < builder.target.paramCount or
+       not (value.flags & .Variable) or
+       isWritten(builder, value.first)
     {
         storeShown(body, index, value)
     }

@@ -27,10 +27,10 @@ impl UpdateWriter
         switch .next(6)
         {
         case 4, 5: return .places[.next(2)]
-        case 0:  return .slot
-        case 1:  return .b.binary(.Add, .I64, .slot, scaled)
-        case 2:  return .b.binary(.Add, .I64, .slot, .b.constant(.I64, 8))
-        default: return .b.binary(.Add, .I64, .b.binary(.Add, .I64, .slot, scaled), .b.constant(.I64, 8))
+        case 0:    return .slot
+        case 1:    return .b.binary(.Add, .I64, .slot, scaled)
+        case 2:    return .b.binary(.Add, .I64, .slot, .b.constant(.I64, 8))
+        default:   return .b.binary(.Add, .I64, .b.binary(.Add, .I64, .slot, scaled), .b.constant(.I64, 8))
         }
     }
 
@@ -89,12 +89,12 @@ impl UpdateWriter
         let result = .next(3) or op == .Shl ? .b.binary(op, .type, value, other) : .b.binary(op, .type, other, value)
         switch .next(8)
         {
-        case 0: .b.copy(.values[.next(3)], .operand())
-        case 1: .b.copy(.values[.next(3)], result)
-        case 2: .b.copy(.values[.next(3)], value)
-        case 3: .b.copy(.index, .b.binary(.Xor, .I64, .index, .b.constant(.I64, 1)))
-        case 4: .b.store(.type, .address(), .operand(), 0)
-        case 5: .b.copy(.values[.next(3)], .b.load(.type, .address(), 0))
+        case 0:  .b.copy(.values[.next(3)], .operand())
+        case 1:  .b.copy(.values[.next(3)], result)
+        case 2:  .b.copy(.values[.next(3)], value)
+        case 3:  .b.copy(.index, .b.binary(.Xor, .I64, .index, .b.constant(.I64, 1)))
+        case 4:  .b.store(.type, .address(), .operand(), 0)
+        case 5:  .b.copy(.values[.next(3)], .b.load(.type, .address(), 0))
         default: break
         }
 

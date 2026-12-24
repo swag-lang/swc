@@ -131,8 +131,8 @@ struct AppStrings
     hint_Save:                    string = "save"                            // What Ctrl+S does in the in-place editor.
     hint_CalloutTail:             string = "Drag the point of the tail to aim it"     // Hint while the words of a callout are typed in place.
     hint_NewLine:                 string = "new line"                        // What Enter does while the words of a form are typed in place.
-    hint_Nudge: string = "nudge"     // What the arrows do to the selection.
-    hint_NudgeFar: string = "nudge ×10"     // What the arrows held with Shift do to it.
+    hint_Nudge:                   string = "nudge"                           // What the arrows do to the selection.
+    hint_NudgeFar:                string = "nudge ×10"                       // What the arrows held with Shift do to it.
     hint_Duplicate:               string = "duplicate"                       // What Ctrl+D does to the selection.
     hint_Delete:                  string = "delete"                          // What Delete does to the selection.
     hint_TypeWords:               string = "type the words"                  // What Enter does to a selected form with words.

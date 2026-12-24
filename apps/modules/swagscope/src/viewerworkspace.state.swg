@@ -560,9 +560,9 @@ impl IWnd for SceneSwitcherList
 
         painter.fillRect(0, area.height - 35, area.width, 1, colors.line)
         let hints: [3] HintLineItem = [
-            {Input.formatKeyShortcut(.Control, .Tab), text.scene_SwitchNext},
+            {Input.formatKeyShortcut(.Control, .Tab),   text.scene_SwitchNext},
             {Input.formatKeyShortcut(.CtrlShift, .Tab), text.scene_SwitchPrevious},
-            {"", text.scene_SwitchOpen}]
+            {"",                                        text.scene_SwitchOpen}]
         HintLabel.paint(me, painter, {12, area.height - 34, area.width - 24, 34}, hints)
     }
 

@@ -23,13 +23,13 @@ private struct SlotPlace
 {
     slot:      u32 = NoValue     // Slot it points into, or `NoValue`
     offset:    s64
-    isKnown:   bool              // `offset` is the only one
-    isForeign: bool              // It cannot point into a slot
+    isKnown:   bool     // `offset` is the only one
+    isForeign: bool     // It cannot point into a slot
 }
 
 private struct ZeroTrim
 {
-    at:           u32
+    at: u32
     first, count: u64     // Bytes left to clear
 }
 
@@ -91,7 +91,9 @@ private impl ZeroTrimmer
                 let isLeft = .places[inst.a].slot != NoValue or .places[inst.a].isForeign
                 var place  = .places[isLeft ? inst.a : inst.b]
                 let other  = .definitions.at[isLeft ? inst.b : inst.a]
-                let isStep = other != NoValue and function.code[other].op == .Const and not .definitions.isVariable[function.code[other].dst]
+                let isStep = other != NoValue and
+                             function.code[other].op == .Const and
+                             not .definitions.isVariable[function.code[other].dst]
                 if isStep
                 {
                     place.offset += #wrap cast #bit (s64, function.code[other].imm)
@@ -162,7 +164,11 @@ private impl ZeroTrimmer
         let zero  = function.code[at]
         let place = .places[zero.a]
         let units = zero.imm / UnitBytes
-        if place.slot == NoValue or not place.isKnown or units == 0 or units > MaxUnits or zero.imm % UnitBytes != 0
+        if place.slot == NoValue or
+           not place.isKnown or
+           units == 0 or
+           units > MaxUnits or
+           zero.imm % UnitBytes != 0
         {
             return
         }
@@ -231,7 +237,10 @@ private impl ZeroTrimmer
     mtd unitsOf(address: u32, step, size: u64, place: SlotPlace, units: u64)->u64
     {
         let target = .places[address]
-        if target.slot != place.slot or not target.isKnown or size < UnitBytes or size > MaxUnits * UnitBytes
+        if target.slot != place.slot or
+           not target.isKnown or
+           size < UnitBytes or
+           size > MaxUnits * UnitBytes
         {
             return 0
         }

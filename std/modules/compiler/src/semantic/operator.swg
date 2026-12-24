@@ -429,13 +429,12 @@ private func negate(body: *Body, value: Operand, node: NodeId)->Operand
 func literalOf(value: WideInteger)->Operand
 {
     return {
-        kind:   .Constant,
-        type:   Native.IntegerLiteral,
-        first:  cast(u32, value.high & Swag.U32.Max),
+        kind: .Constant,
+        type: Native.IntegerLiteral,
+        first: cast(u32, value.high & Swag.U32.Max),
         second: cast(u32, value.high >> 32),
-        bits:   value.toBits(),
-        count:  value.isNegative ? 1 : 0
-        }
+        bits: value.toBits(),
+        count: value.isNegative ? 1 : 0}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -950,9 +949,9 @@ func plainLiteral(tree: *const SyntaxTree, node: NodeId)->string
     switch given == 0 ? AstKind.Invalid : tree.kindOf(given)
     {
     case .IntegerLiteral, .HexaLiteral, .BinaryLiteral: return "integer"
-    case .FloatLiteral:                                 return "float"
-    case .CharacterLiteral:                             return "character"
-    default:                                            return ""
+    case .FloatLiteral:     return "float"
+    case .CharacterLiteral: return "character"
+    default: return ""
     }
 }
 

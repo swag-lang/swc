@@ -676,7 +676,7 @@ private impl Allocator
             .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:
-            let op = vectorOpOf(cast(u32, inst.imm))
+            let op    = vectorOpOf(cast(u32, inst.imm))
             let isSum = op >= .MulAdd and op <= .MulAdd52High and not (inst.flags & .MemB)
             .intervals[inst.dst].hintValue = isSum ? inst.c : inst.a != NoValue ? inst.a : inst.b
 
@@ -866,7 +866,7 @@ private impl Allocator
         }
 
         .intervals[last].member = into.member
-        into.member             = other
+        into.member = other
         into.cost   += from.cost
         into.end    = Math.max(into.end, from.end)
         if into.hintReg == NoReg
@@ -875,8 +875,8 @@ private impl Allocator
         }
 
         // Interleave the ranges, joining the ones that touch.
-        var a    = into.range
-        var b    = from.range
+        var a = into.range
+        var b = from.range
         last = NoValue
         while a != NoValue or b != NoValue
         {

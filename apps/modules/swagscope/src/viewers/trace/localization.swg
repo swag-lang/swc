@@ -13,10 +13,10 @@ struct Texts
     ui_TrackId:                    string = "TID %"
     ui_Overview:                   string = "Overview"
     ui_Elapsed:                    string = "Elapsed Time"
-    hint_Hold: string = "hold"     // What to do with Space before the wheel or a drag.
-    hint_Zoom: string = "wheel to zoom"     // What the wheel does while Space is held.
-    hint_Pan: string = "drag to pan"     // What a drag does while Space is held.
-    hint_Apply: string = "apply"     // What Enter does in a field.
+    hint_Hold:                     string = "hold"              // What to do with Space before the wheel or a drag.
+    hint_Zoom:                     string = "wheel to zoom"     // What the wheel does while Space is held.
+    hint_Pan:                      string = "drag to pan"       // What a drag does while Space is held.
+    hint_Apply:                    string = "apply"             // What Enter does in a field.
     ui_TrackCount:                 string = "% tracks"
     ui_VisibleTracks:              string = "% of % tracks"
     ui_Tracks:                     string = "Tracks"

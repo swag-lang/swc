@@ -82,7 +82,11 @@ func nameLength(token: string)->u64
     }
 
     var end = 1_u64
-    while end < token.count and (Latin1.isLetterOrDigit(token[end]) or token[end] == '.' or token[end] == '_' or token[end] == '-')
+    while end < token.count and
+          (Latin1.isLetterOrDigit(token[end]) or
+           token[end] == '.' or
+           token[end] == '_' or
+           token[end] == '-')
     {
         end += 1
     }
@@ -440,8 +444,8 @@ private func appendJsonObject(result: *Array!{String}, prefix, object: string) f
 func argumentsToJson(tokens: [..] const string, type: maybe typeinfo = null)->String
 {
     let options = type ? CommandLine.options(type) : Array!{CommandLine.Option}{}
-    var result = String.from("{")
-    var index  = 0_u64
+    var result  = String.from("{")
+    var index   = 0_u64
     while index < tokens.count
     {
         let length = nameLength(tokens[index])
@@ -460,7 +464,7 @@ func argumentsToJson(tokens: [..] const string, type: maybe typeinfo = null)->St
         if not value and index + 1 < tokens.count
         {
             index += 1
-            value  = tokens[index]
+            value = tokens[index]
         }
 
         result.append(result.count > 1 ? ",\"" : "\"")

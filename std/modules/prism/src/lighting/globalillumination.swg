@@ -36,16 +36,16 @@ struct GlobalIllumination
     constantEntry:   Descriptor
     rays:            BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
     raysEntry:       Descriptor
-    cache:           RadianceCache          // Persistent world-space radiance gathered by probe rays.
-    irradianceStore: Descriptor             // The irradiance atlas as a storage image.
-    visibilityStore: Descriptor             // The distance atlas as a storage image.
-    trace:           TraceConstants         // Tables of the traced scene of the frame, for the trace.
-    hits:            BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
+    cache:           RadianceCache      // Persistent world-space radiance gathered by probe rays.
+    irradianceStore: Descriptor         // The irradiance atlas as a storage image.
+    visibilityStore: Descriptor         // The distance atlas as a storage image.
+    trace:           TraceConstants     // Tables of the traced scene of the frame, for the trace.
+    hits:            BufferHandle       // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
     hitsEntry:       Descriptor
     pipelines:       [7] PipelineHandle     // By ProbeStage.
     tracePipelines:  [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
     lightPipelines:  [2] PipelineHandle     // Lighting of the deferred hits, for the general then the diffuse hardware trace.
-    defersLight:     bool                   // Whether the trace of the frame leaves the light of its hits to a pass of its own.
+    defersLight:     bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
     traceVariant:    ProbeTraceVariant
     traceRayQuery:   bool
     passes:          [7] ProbePass

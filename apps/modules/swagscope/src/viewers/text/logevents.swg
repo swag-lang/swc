@@ -657,7 +657,7 @@ impl LogEvents
     {
         if not .marking and .list.selectedLineCount() == 1 and .list.focusIndex < .rows.count
         {
-            let event  = ref .view.logNavigation.index.events[.rows[.list.focusIndex]]
+            let event = ref .view.logNavigation.index.events[.rows[.list.focusIndex]]
             .view.sendCommand!{LogEventOptions}(LogEventCommand, {offset: event.startOffset})
         }
     }

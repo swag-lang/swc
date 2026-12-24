@@ -5,7 +5,7 @@ using Core
 // Holds one value of a record.
 struct DwarfValue
 {
-    what:  u8      // Number of the attribute
+    what:  u8     // Number of the attribute
     form:  u8
     bits:  u64     // The number, or the place of the bytes in the file
     count: u64     // Number of these bytes
@@ -30,23 +30,23 @@ struct DwarfRecords
 
 impl DwarfRecords
 {
-    const Name       = 0x03_u8
-    const Location   = 0x02_u8
-    const Size       = 0x0B_u8
-    const LowPc      = 0x11_u8
-    const HighPc     = 0x12_u8
-    const Value      = 0x1C_u8
-    const Count      = 0x37_u8
-    const Place      = 0x38_u8
-    const Encoding   = 0x3E_u8
-    const Type       = 0x49_u8
-    const Ranges     = 0x55_u8
+    const Name     = 0x03_u8
+    const Location = 0x02_u8
+    const Size     = 0x0B_u8
+    const LowPc    = 0x11_u8
+    const HighPc   = 0x12_u8
+    const Value    = 0x1C_u8
+    const Count    = 0x37_u8
+    const Place    = 0x38_u8
+    const Encoding = 0x3E_u8
+    const Type     = 0x49_u8
+    const Ranges   = 0x55_u8
 
     func open(elf: *const ElfReader)->DwarfRecords
     {
         var result  = DwarfRecords{elf: elf}
         let section = elf.section(".debug_info")
-        var reader = DwarfReader{elf: elf, at: section.offset}
+        var reader  = DwarfReader{elf: elf, at: section.offset}
         Swag.require(reader.next!{u32}() + 4_u64 == section.size and reader.next!{u16}() == 4)
         Swag.require(reader.next!{u32}() == 0 and reader.next!{u8}() == 8)
         var open: Array!{u32}
@@ -60,9 +60,9 @@ impl DwarfRecords
                 continue
             }
 
-            var shape = DwarfReader{elf: elf, at: shapeOf(elf, code)}
-            let index = cast(u32, result.items.count)
-            var item  = DwarfRecord{at: at, tag: shape.unsigned(), depth: cast(u32, open.count), parent: open.isEmpty() ? index : open.back()}
+            var shape       = DwarfReader{elf: elf, at: shapeOf(elf, code)}
+            let index       = cast(u32, result.items.count)
+            var item        = DwarfRecord{at: at, tag: shape.unsigned(), depth: cast(u32, open.count), parent: open.isEmpty() ? index : open.back()}
             let hasChildren = shape.next!{u8}() == 1
             for
             {
@@ -101,9 +101,7 @@ impl DwarfRecords
 
             discard reader.unsigned()
             discard reader.next!{u8}()
-            while reader.unsigned() | reader.unsigned()
-            {
-            }
+            while reader.unsigned() | reader.unsigned() {}
         }
     }
 
@@ -112,24 +110,39 @@ impl DwarfRecords
         var result = DwarfValue{what: what, form: form}
         switch form
         {
-        case 0x01: result.bits = reader.next!{u64}()
-        case 0x05: result.bits = reader.next!{u16}()
-        case 0x06, 0x13, 0x17: result.bits = reader.next!{u32}()
+        case 0x01:
+            result.bits = reader.next!{u64}()
+
+        case 0x05:
+            result.bits = reader.next!{u16}()
+
+        case 0x06, 0x13, 0x17:
+            result.bits = reader.next!{u32}()
+
         case 0x08:
             result.bits  = reader.at
             result.count = reader.elf.text(reader.at).count
             reader.at    += result.count + 1
 
-        case 0x0B: result.bits = reader.next!{u8}()
-        case 0x0D: result.bits = cast #bit (u64, reader.signed())
-        case 0x0F: result.bits = reader.unsigned()
+        case 0x0B:
+            result.bits = reader.next!{u8}()
+
+        case 0x0D:
+            result.bits = cast #bit (u64, reader.signed())
+
+        case 0x0F:
+            result.bits = reader.unsigned()
+
         case 0x18:
             result.count = reader.unsigned()
             result.bits  = reader.at
             reader.at    += result.count
 
-        case 0x19: result.bits = 1
-        default:   Swag.require(false)
+        case 0x19:
+            result.bits = 1
+
+        default:
+            Swag.require(false)
         }
 
         return result

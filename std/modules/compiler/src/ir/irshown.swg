@@ -23,13 +23,13 @@ enum IrShownKind: u8
 // Describes a type of the sources to a debugger.
 struct IrShownType
 {
-    public name:    String          // Name in the source
-    public kind:    IrShownKind     // Family
-    public size:    u64             // Size in bytes
+    public name:    String            // Name in the source
+    public kind:    IrShownKind       // Family
+    public size:    u64               // Size in bytes
     public element: u32 = NoValue     // Type it is made from, or [[Compiler.NoValue]]
-    public count:   u64     // Number of elements of an array
-    public first:   u32     // First of its members in [[Compiler.IrShown.members]]
-    public members: u32     // Number of members
+    public count:   u64               // Number of elements of an array
+    public first:   u32               // First of its members in [[Compiler.IrShown.members]]
+    public members: u32               // Number of members
 }
 
 // Describes a field of a structure or of a union, a value of an enumeration, or a parameter of a function type.

@@ -157,7 +157,7 @@ struct FunctionMarks
     owned:          Array!{OwnedMark}
     leaves:         Array!{LeaveMark}     // In the order of the instructions
     contexts:       Array!{ContextMark}
-    elements:       Array!{ElementMark}       // In the order of the values
+    elements:       Array!{ElementMark}     // In the order of the values
     takes:          Array!{TakeMark}
     renewals:       Array!{u32}               // Calls that put right a value just copied or moved, by index
     ends:           Array!{u32}               // Calls that run what a value does at its end, by index

@@ -440,7 +440,7 @@ private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, func
         for op in [IrOp.DivU, .RemU]
         {
             var module: IrModule
-            var b    = start(ref module)
+            var b     = start(ref module)
             let small = b.op(.ExtendU, .I32, b.op(.Truncate, .I8, 0))
             b.ret(b.op(.ExtendU, .I64, b.op(op, .I32, small, b.integer(.I32, 3 << zeros))))
             Swag.require(isKept(module) and checkModule(ref module))

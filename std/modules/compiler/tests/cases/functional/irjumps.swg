@@ -6,11 +6,11 @@ using Core
 private enum JumpShape
 {
     Peek
-    Constant        // The join compares what a path wrote with a constant
-    Looped          // The reads are in a loop that they end
-    Rewritten       // The condition of the second read is another one
-    Storing         // Memory changes between them
-    Dividing        // The join does something too long to copy
+    Constant      // The join compares what a path wrote with a constant
+    Looped        // The reads are in a loop that they end
+    Rewritten     // The condition of the second read is another one
+    Storing       // Memory changes between them
+    Dividing      // The join does something too long to copy
 }
 
 private const FirstKept = JumpShape.Rewritten

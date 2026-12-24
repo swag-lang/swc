@@ -1431,8 +1431,8 @@ impl ViewerWindow
         case ViewerCommands.Explore:
             evt.argumentHelp = "Use path: with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
             evt.argumentType = PathOptions
-            name = texts.cmd_Explore
-            icon = .commandGlyph(.ExploreFolder)
+            name             = texts.cmd_Explore
+            icon             = .commandGlyph(.ExploreFolder)
 
         case ViewerCommands.ReturnToExplorer:
             name     = texts.cmd_ReturnToExplorer
@@ -1576,9 +1576,9 @@ impl ViewerWindow
         case ViewerCommands.GoToLine:
             evt.argumentHelp = "Use position: with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
             evt.argumentType = Viewer.PositionOptions
-            name   = texts.cmd_GoToLine
-            icon   = .commandGlyph(.GoTo)
-            hidden = not .canGoToLine()
+            name             = texts.cmd_GoToLine
+            icon             = .commandGlyph(.GoTo)
+            hidden           = not .canGoToLine()
 
         case ViewerCommands.FindNext:
             name     = texts.cmd_FindNext
@@ -1610,9 +1610,9 @@ impl ViewerWindow
         case ViewerSearchResults.ContextCommand:
             evt.argumentHelp = "Use radius: with 12, 24 or 48 characters per side."
             evt.argumentType = SearchContextOptions
-            name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
-            icon   = .commandGlyph(.Information)
-            hidden = not .searchResults.canShowContext()
+            name             = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
+            icon             = .commandGlyph(.Information)
+            hidden           = not .searchResults.canShowContext()
 
         case ViewerCommands.SearchProjection:
             name    = texts.cmd_SearchProjection
@@ -1758,11 +1758,11 @@ impl ViewerWindow
         case ViewerCommands.SearchBelow:
             evt.argumentHelp = "Use query: with the names and facts to look for, or omit it to keep the query in force."
             evt.argumentType = QueryOptions
-            name    = texts.explore_SearchBelow
-            icon    = .commandGlyph(.Search)
-            hidden  = not exploring or not .explorer!.canSearchBelow()
-            toggle  = true
-            checked = exploring and .explorer!.search.below
+            name             = texts.explore_SearchBelow
+            icon             = .commandGlyph(.Search)
+            hidden           = not exploring or not .explorer!.canSearchBelow()
+            toggle           = true
+            checked          = exploring and .explorer!.search.below
 
         case ViewerCommands.SearchFolder:
             name    = texts.explore_SearchFolder
@@ -1823,13 +1823,13 @@ impl ViewerWindow
         case ViewerCommands.PinFolder:
             let eligible = .canPinCurrentFolder()
             let pinned   = eligible and .isFolderPinned(.explorer!.listing.path)
-            name    = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
-            icon    = .commandGlyph(pinned ? .StarFilled : .Star)
-            hidden  = not eligible
+            name             = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
+            icon             = .commandGlyph(pinned ? .StarFilled : .Star)
+            hidden           = not eligible
             evt.argumentHelp = "Use path: with a folder to toggle its pin, or omit it to use the current folder."
             evt.argumentType = PathOptions
-            checked = pinned
-            toggle  = true
+            checked          = pinned
+            toggle           = true
 
         case ViewerCommands.MovePinUp, ViewerCommands.MovePinDown:
             let up = evt.id == ViewerCommands.MovePinUp
@@ -3018,11 +3018,13 @@ func sortCommandName(column: u32)->string
 }
 
 struct PathOptions { path: String }
+
 struct PlaceSectionOptions
 {
     #[CommandLine.ArgParams(help: "Section of places to fold or unfold.")]
     section: ViewerHomePlaceGroup
 }
+
 struct PinPlaceOptions
 {
     #[CommandLine.ArgParams(help: "Pinned folder to move.")]
@@ -3031,16 +3033,19 @@ struct PinPlaceOptions
     #[CommandLine.ArgParams(help: "New place in the list, from 1.")]
     position: u64
 }
+
 private struct QueryOptions
 {
     #[CommandLine.ArgParams(help: "Names and facts to look for. Without it, the current query is kept.")]
     query: String
 }
+
 private struct CriterionOptions
 {
     #[CommandLine.ArgParams(help: "Criterion to remove, as the query writes it, such as ext:md. Without it, the last one is removed.")]
     criterion: String
 }
+
 struct LinkOptions
 {
     #[CommandLine.ArgParams(help: "Web address to open in the browser.")]
@@ -3052,12 +3057,15 @@ struct LinkOptions
     #[CommandLine.ArgParams(help: "Heading to show in that file.")]
     section: String
 }
+
 private struct RecentRetentionOptions { enabled: bool }
+
 private struct ViewerOptions
 {
     #[CommandLine.ArgParams(help: "Key of a viewer that can show the current file.")]
     viewer: String
 }
+
 private struct OffsetOptions
 {
     #[CommandLine.ArgParams(help: "Position of the first byte, from 0.")]
@@ -3066,16 +3074,19 @@ private struct OffsetOptions
     #[CommandLine.ArgParams(help: "Number of bytes to highlight.")]
     length: u64
 }
+
 struct TabOptions
 {
     #[CommandLine.ArgParams(help: "Number of the tab, from 1.")]
     tab: u64
 }
+
 struct SearchMatchOptions
 {
     #[CommandLine.ArgParams(help: "Number of the match in the search results, from 1.")]
     match: u64
 }
+
 private struct SearchContextOptions
 {
     #[CommandLine.ArgParams(help: "Characters to show on each side of a match: 12, 24 or 48.")]

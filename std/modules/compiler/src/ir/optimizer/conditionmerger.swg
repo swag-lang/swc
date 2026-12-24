@@ -13,9 +13,9 @@ struct ConditionMerger
     {
         definitions: Definitions
         sets:        Array!{ValueSet}
-        setOf:       Array!{u32}     // Set of each truth value, or `NoValue`
-        isMerged:    Array!{bool}    // The truth values to compute again from their set
-        reads:       Array!{u32}     // Number of reads of each value
+        setOf:       Array!{u32}      // Set of each truth value, or `NoValue`
+        isMerged:    Array!{bool}     // The truth values to compute again from their set
+        reads:       Array!{u32}      // Number of reads of each value
         plans:       Array!{BranchPlan}
         planOf:      Array!{u32}     // Plan of each block that branches elsewhere, or `NoValue`
         inside:      Array!{u32}     // First block of the last region that holds each block
@@ -42,9 +42,9 @@ private struct ValueSet
 {
     ranges: [MaxRanges] ValueRange
     count:  u32
-    value:  u32      // The integer that is tested, or `NoValue` when the truth value is constant
+    value:  u32     // The integer that is tested, or `NoValue` when the truth value is constant
     type:   IrType
-    tests:  u32      // Number of comparisons it comes from
+    tests:  u32     // Number of comparisons it comes from
 }
 
 // Holds one way out of a region: the block it leads to, and the integers that take it.
@@ -140,7 +140,7 @@ private impl ValueSet
     mtd add(first, last: u64)
     {
         .ranges[.count] = ValueRange{first, last}
-        .count          += 1
+        .count += 1
     }
 
     mtd const isFull()->bool => .count == 1 and .ranges[0].first == 0 and .ranges[0].last == maskOf(.type)
@@ -149,8 +149,8 @@ private impl ValueSet
     mtd const complement(result: *ValueSet)->bool
     {
         deref result = ValueSet{value: .value, type: .type, tests: .tests}
-        var next     = 0_u64
-        var isOpen   = true
+        var next   = 0_u64
+        var isOpen = true
         for range in .ranges[0 until .count]
         {
             if range.first > next
@@ -340,7 +340,9 @@ private impl ConditionMerger
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
-                if not writesValue(inst) or function.values[inst.dst] != .I8 or .definitions.isVariable[inst.dst]
+                if not writesValue(inst) or
+                   function.values[inst.dst] != .I8 or
+                   .definitions.isVariable[inst.dst]
                 {
                     continue
                 }
@@ -373,7 +375,10 @@ private impl ConditionMerger
 
         case .Eq, .Ne:
             var bits: u64
-            if inst.type == .I8 and .constantOf(function, inst.b, ref bits) and .setOf[inst.a] != NoValue and bits <= 1
+            if inst.type == .I8 and
+               .constantOf(function, inst.b, ref bits) and
+               .setOf[inst.a] != NoValue and
+               bits <= 1
             {
                 // The opposite of a truth value, or the same.
                 let source = ref .sets[.setOf[inst.a]]
@@ -602,18 +607,18 @@ private impl ConditionMerger
         }
 
         let set = ref .sets[.setOf[last.dst]]
-        .exitCount        = 2
-        .exits[0].block   = last.a
-        .exits[1].block   = last.b
-        .exits[0].set     = deref set
-        .inside[block]    = block
+        .exitCount      = 2
+        .exits[0].block = last.a
+        .exits[1].block = last.b
+        .exits[0].set   = deref set
+        .inside[block]  = block
         if set.value == NoValue or not set.complement(ref .exits[1].set)
         {
             .inside[block] = NoValue
             return false
         }
 
-        var plan:  BranchPlan
+        var plan: BranchPlan
         var found = false
         var tests = set.tests
         for MaxRegion
@@ -698,7 +703,9 @@ private impl ConditionMerger
                 continue
             }
 
-            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or .definitions.isVariable[inst.dst] or isOptional(inst)
+            if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or
+               .definitions.isVariable[inst.dst] or
+               isOptional(inst)
             {
                 return false
             }
@@ -739,9 +746,9 @@ private impl ConditionMerger
             return false
         }
 
-        .exitCount    -= 1
-        .exits[index] = .exits[.exitCount]
-        deref tests   += set.tests
+        .exitCount          -= 1
+        .exits[index]       = .exits[.exitCount]
+        deref tests         += set.tests
         .inside[exit.block] = start
         return .addExit(last.a, ref yes) and .addExit(last.b, ref no)
     }
@@ -862,7 +869,7 @@ private impl ConditionMerger
         }
 
         // The count is cut, since the bit is read before the limit counts.
-        let isIn       = put(me, function, .LeU, type, .I8, value, limit, 0, position)
+        let isIn         = put(me, function, .LeU, type, .I8, value, limit, 0, position)
         let word: IrType = last < 32 ? .I32 : .I64
         if sizeOf(type) < sizeOf(word)
         {

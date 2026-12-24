@@ -308,7 +308,10 @@ private impl SlotPromoter
         while at != NoValue
         {
             let piece = ref .pieces[at]
-            if piece.type == .V128 and piece.offset % 16 == 0 and piece.offset < offset + 16 and offset < piece.offset + 16
+            if piece.type == .V128 and
+               piece.offset % 16 == 0 and
+               piece.offset < offset + 16 and
+               offset < piece.offset + 16
             {
                 count += 1
             }

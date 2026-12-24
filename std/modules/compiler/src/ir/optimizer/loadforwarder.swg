@@ -45,11 +45,11 @@ private struct Step
 
 private enum PartKind: u8
 {
-    Value         // `value`
-    Unsigned      // `value`, an `I32`, zero-extended
-    Signed        // The same one, sign-extended
-    Slot          // Address of stack variable `value`
-    Data          // Address of the module data
+    Value        // `value`
+    Unsigned     // `value`, an `I32`, zero-extended
+    Signed       // The same one, sign-extended
+    Slot         // Address of stack variable `value`
+    Data         // Address of the module data
 }
 
 // Holds a part of an address: `value * factor`, as it is when a turn starts.
@@ -65,8 +65,8 @@ private struct Access
     at:      u32
     type:    IrType
     isStore: bool
-    isKnown: bool             // The next fields hold the address
-    isEven:  bool             // The address changes by `stride` at each turn
+    isKnown: bool     // The next fields hold the address
+    isEven:  bool     // The address changes by `stride` at each turn
     count:   u32
     parts:   [MaxParts] Part
     offset:  u64
@@ -632,7 +632,7 @@ private func addPart(access: *Access, kind: PartKind, value: u32, factor: u64)->
     }
 
     access.parts[at] = Part{kind, value, factor}
-    access.count += 1
+    access.count     += 1
     return true
 }
 

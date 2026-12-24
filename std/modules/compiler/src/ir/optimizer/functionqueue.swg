@@ -13,11 +13,11 @@ struct FunctionQueue
     private
     {
         links:     maybe *const CallOrder
-        pending:   Array!{u32}        // Functions and cycles that each function waits for
-        waiting:   WaitList           // Functions that wait for each function
-        outside:   WaitList           // Functions that wait for each cycle
-        members:   Array!{u32}        // Functions of each cycle that are not finished
-        priority:  Array!{u64}        // Work that only starts after each function, with its own
+        pending:   Array!{u32}     // Functions and cycles that each function waits for
+        waiting:   WaitList        // Functions that wait for each function
+        outside:   WaitList        // Functions that wait for each cycle
+        members:   Array!{u32}     // Functions of each cycle that are not finished
+        priority:  Array!{u64}     // Work that only starts after each function, with its own
         ready:     PriorityQueue!{ReadyFunction}
         left:      u32     // Functions that are not finished
         idle:      u32     // Threads without a function
@@ -97,7 +97,9 @@ impl FunctionQueue
                 .pending[function] += 1
             }
 
-            for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and not calls.isRecursive[callee] and not module.functions[callee].isKept
+            for callee in calls.callsOf(function) where links.cycleOf[callee] == cycle and
+                                                        not calls.isRecursive[callee] and
+                                                        not module.functions[callee].isKept
             {
                 .waiting.add(callee, function)
                 .pending[function] += 1
@@ -160,7 +162,7 @@ private impl FunctionQueue
         {
             let cycle = links.cycleOf[function]
             order[place[cycle]] = function
-            place[cycle] += 1
+            place[cycle]        += 1
         }
 
         reset(ref .priority, .left, 0)
@@ -172,10 +174,12 @@ private impl FunctionQueue
             {
                 after = Math.max(after, .priority[waiter])
             }
+
             .outside.visit(links.cycleOf[function])
             {
                 after = Math.max(after, .priority[waiter])
             }
+
             .priority[function] = after + module.functions[function].code.count
         }
     }

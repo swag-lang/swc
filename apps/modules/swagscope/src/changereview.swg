@@ -20,6 +20,7 @@ private struct MarkupOptions
     #[CommandLine.ArgParams(help: "Draw the tracked changes, or read the text with every change accepted.")]
     show: bool
 }
+
 private struct ChangeOptions
 {
     #[CommandLine.ArgParams(help: "Number of the tracked change, from 1, in the order of the list.")]

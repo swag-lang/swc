@@ -19,8 +19,8 @@ struct JumpThreader
         definitions: Definitions
         known:       Array!{PathValue}     // What the path wrote, the last one winning
         isHeader:    Array!{bool}
-        copied:      Array!{u32}           // Blocks of the path to copy
-        code:        Array!{IrInst}        // The new code, after the one of the function
+        copied:      Array!{u32}        // Blocks of the path to copy
+        code:        Array!{IrInst}     // The new code, after the one of the function
         blocks:      Array!{IrBlock}
         budget:      u32
     }

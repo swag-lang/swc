@@ -239,8 +239,8 @@ impl State
             return
         }
 
-        let copy: String = str
-        let keys: String = shortcut
+        let copy:   String = str
+        let keys:   String = shortcut
         var taught: Array!{HintLineItem}
         taught.add(hints)
         .hide()

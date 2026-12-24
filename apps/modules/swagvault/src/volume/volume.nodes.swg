@@ -312,7 +312,8 @@ impl Volume
             .drop(existingId)
         }
 
-        let updated      = unwrap .nodeById(id)
+        let updated = unwrap .nodeById(id)
+
         // The name is a view of 'newPath'. It is read again because the removal above ends every
         // view 'resolveParent' may have taken from this volume.
         let nameParts    = splitPath(newPath)

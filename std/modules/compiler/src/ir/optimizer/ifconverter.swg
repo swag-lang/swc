@@ -275,8 +275,12 @@ private impl IfConverter
         let test = function.code[at]
         switch test.op
         {
-        case .Eq: return isYes
-        case .Ne: return not isYes
+        case .Eq:
+            return isYes
+
+        case .Ne:
+            return not isYes
+
         case .LtU, .LeU:
             let isLimitLast = .constants[test.b] != NoValue
             let limit       = isLimitLast ? test.b : test.a
@@ -285,7 +289,8 @@ private impl IfConverter
                    function.code[.constants[limit]].imm <= MaxRange and
                    isLimitLast == isYes
 
-        default: return false
+        default:
+            return false
         }
     }
 
@@ -293,7 +298,11 @@ private impl IfConverter
     mtd isScale(function: *IrFunction, value: u32)->bool
     {
         let at = .constants[value]
-        return .definitions[value] == 1 and at != NoValue and (function.code[at].imm == 3 or function.code[at].imm == 5 or function.code[at].imm == 9)
+        return .definitions[value] == 1 and
+               at != NoValue and
+               (function.code[at].imm == 3 or
+                function.code[at].imm == 5 or
+                function.code[at].imm == 9)
     }
 
     // Tells whether `block` multiplies a variable to change it, like `value = value * 10 + digit`.
@@ -336,7 +345,7 @@ private impl IfConverter
             }
 
             products[count] = {variable, inst.dst}
-            count           += 1
+            count += 1
         }
 
         return false
@@ -352,7 +361,9 @@ private impl IfConverter
         for i in block.first until block.first + block.count - 1
         {
             let inst = ref function.code[i]
-            if writesValue(inst) and .definitions[inst.dst] > 1 and .dependsOn(function, function.code[at].a, inst.dst, false, 0)
+            if writesValue(inst) and
+               .definitions[inst.dst] > 1 and
+               .dependsOn(function, function.code[at].a, inst.dst, false, 0)
             {
                 return true
             }
@@ -498,7 +509,10 @@ private impl IfConverter
         {
             let inst   = ref function.code[at]
             let traits = traitsOf(inst.op)
-            if traits & (.Effect | .LoadsMemory | .Divides) or inst.op == .SqrtF or inst.op == .DivF or isOptional(inst)
+            if traits & (.Effect | .LoadsMemory | .Divides) or
+               inst.op == .SqrtF or
+               inst.op == .DivF or
+               isOptional(inst)
             {
                 return false
             }

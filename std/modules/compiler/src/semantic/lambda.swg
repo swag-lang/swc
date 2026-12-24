@@ -84,7 +84,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
         let isOwn   = not isGiven or tree.child(child, Slot.LambdaParam.Type) != 0
         var param   = readParam(ref inner, child, isOwn ? statedNode(tree, children, i) : 0_u32, isGiven ? program.types.paramOf(expected, i + skipped) : Native.Invalid)
         param.isMove = param.isMove or not isOwn and program.types.movesParam(expected, i + skipped)
-        isWrong = isWrong or param.type == Native.Invalid
+        isWrong      = isWrong or param.type == Native.Invalid
         params.add(param)
     }
 

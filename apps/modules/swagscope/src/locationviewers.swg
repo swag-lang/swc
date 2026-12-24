@@ -19,7 +19,7 @@ private struct LocationPathOptions
 {
     #[CommandLine.ArgParams(help: "One or more folders or volumes.")]
     paths: Array!{String
-}
+        }
 }
 
 impl ViewerPluginRegistry

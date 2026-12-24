@@ -90,8 +90,8 @@ private func countValues(function: *const IrFunction, type: IrType)->u32
             let original = module
             let function = ref module.functions[index]
 
-            var cfg: CfgSimplifier
-            var graph: FlowGraph
+            var cfg:    CfgSimplifier
+            var graph:  FlowGraph
             var ranges: RangeSplitter
             discard cfg.run(function)
             graph.build(function)

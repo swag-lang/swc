@@ -10,9 +10,9 @@ struct ParameterPropagator
 {
     private
     {
-        first:      Array!{u32}              // First of the parameters of each function in `known`
+        first:      Array!{u32}     // First of the parameters of each function in `known`
         known:      Array!{KnownArgument}
-        definition: Array!{u32}              // Definition of each value of the caller, or `NoValue`
+        definition: Array!{u32}     // Definition of each value of the caller, or `NoValue`
         code:       Array!{IrInst}
     }
 }
@@ -127,8 +127,7 @@ private impl ParameterPropagator
 
         let inst = ref function.code[definition]
         let bits = inst.op == .Const ? inst.imm & maskOf(inst.type) : inst.imm
-        if inst.op != .Const and inst.op != .GlobalAddress or
-           argument.state == .Same and (argument.op != inst.op or argument.imm != bits)
+        if inst.op != .Const and inst.op != .GlobalAddress or argument.state == .Same and (argument.op != inst.op or argument.imm != bits)
         {
             argument.state = .Different
             return

@@ -85,11 +85,11 @@ func calleesOf(module: *IrModule, merged: u32, comparesPlaces = false)->Array!{u
     let first = addQuotient(ref module, 3)
     discard addQuotient(ref module, 4)
     discard addQuotient(ref module, 3, 8)
-    let kept    = ref module.functions[addQuotient(ref module, 3)]
+    let kept = ref module.functions[addQuotient(ref module, 3)]
     kept.isKept = true
     let inlined = ref module.functions[addQuotient(ref module, 3)]
     inlined.isInlined = true
-    let strict  = ref module.functions[addQuotient(ref module, 3)]
+    let strict = ref module.functions[addQuotient(ref module, 3)]
     strict.isStrictFloat = true
     let slotted = ref module.functions[addQuotient(ref module, 3)]
     discard slotted.addSlot(8, 8)
@@ -142,7 +142,7 @@ func calleesOf(module: *IrModule, merged: u32, comparesPlaces = false)->Array!{u
 
         let a      = seed * #wrap 0x9E37_79B9
         let wanted = observe(ref module, a, seed & 3)
-        merged     += mergeFunctions(ref module, seed & 1 != 0)
+        merged += mergeFunctions(ref module, seed & 1 != 0)
         Swag.require(verifyModule(ref module).isValid())
         let found = observe(ref module, a, seed & 3)
         Swag.require(wanted.result.status == .OutOfBudget or areSame(ref wanted, ref found), Format.toString("seed %", seed).toString())

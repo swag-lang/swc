@@ -10,10 +10,10 @@ using Core
 // before those that need it, so the program owns the state of the runtime and pays nothing to reach it.
 struct ProgramLinks
 {
-    libraries: [..] const string = []       // Libraries of other programs that this one starts, each one after those it needs
-    modules:   [..] const u32    = []       // Modules of the program that these libraries hold
-    own:       u32               = NoValue  // Module that this library gives to other programs, or `NoValue` for a program
-    name:      string            = ""       // Name of this library
+    libraries: [..] const string = []          // Libraries of other programs that this one starts, each one after those it needs
+    modules:   [..] const u32    = []          // Modules of the program that these libraries hold
+    own:       u32               = NoValue     // Module that this library gives to other programs, or `NoValue` for a program
+    name:      string            = ""          // Name of this library
 }
 
 // Names the functions of a library that a program calls when it starts and when it ends.
@@ -34,10 +34,10 @@ private struct ProgramLinker
 {
     program:   *LoweredProgram
     links:     ProgramLinks
-    variables: Array!{LinkedVariable}      // In the order of their places
-    known:     HashTable!{u64, u64}        // Slot of each variable that another program owns, by the place of the variable
+    variables: Array!{LinkedVariable}     // In the order of their places
+    known:     HashTable!{u64, u64}       // Slot of each variable that another program owns, by the place of the variable
     slots:     Array!{LinkedSlot}
-    copies:    Array!{u32}                 // Relocations that stay the address of the copy here
+    copies:    Array!{u32}     // Relocations that stay the address of the copy here
 }
 
 // Makes a program share its variables with its libraries, or a library with the programs that use it.
@@ -392,8 +392,8 @@ private impl ProgramLinker
 private func addStart(program: *LoweredProgram, table: u64, finder: u32)->u32
 {
     var function: IrFunction
-    function.name       = "startLibrary"
-    let chain           = function.addValue(.I64)
+    function.name = "startLibrary"
+    let chain = function.addValue(.I64)
     function.paramCount = 1
     let block = function.addBlock()
     function.beginBlock(block)

@@ -1189,7 +1189,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteEnclosingScopeHere,                  "sema_note_enclosing_scope_here",                    .Note,    "the enclosing 'scope' starts here"},
     {.SemaNoteEnumUnderlyingCast,                  "sema_note_enum_underlying_cast",                    .Note,    "the enum's underlying type is '{opt-type}'"},
     {.SemaNoteSwitchMissingEnumValueHere,          "sema_note_switch_missing_enum_value_here",          .Note,    "missing enum value is declared here"},
-    {.SemaNoteAssignmentTargetHere,                 "sema_note_assignment_target_here",                  .Note,     "while checking this assignment target"},
-    {.SemaHelpDereferencePointerOperand,            "sema_help_dereference_pointer_operand",             .Help,     "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
-    {.SemaNoteUnsignedSigned,                       "sema_note_unsigned_signed",                         .Note,     "value exceeds the maximum of the signed target type"},
-    {.SemaNoteCyclicDependencyLink,                 "sema_note_cyclic_dependency_link",                  .Note,     "depends on '{tok}' here"}]
+    {.SemaNoteAssignmentTargetHere,                "sema_note_assignment_target_here",                  .Note,    "while checking this assignment target"},
+    {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
+    {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
+    {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"}]

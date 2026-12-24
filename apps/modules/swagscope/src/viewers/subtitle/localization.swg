@@ -6,19 +6,19 @@ using Core, Gui
 // Visible strings of the subtitle document viewer.
 struct Texts
 {
-    ui_OneCue:                string = "1 cue"                   // Count of one subtitle cue.
-    ui_Cues:                  string = "% cues"                  // Count of several subtitle cues.
-    ui_SkippedCueRecords:     string = "Cue Records Skipped"     // Count of malformed or empty records discarded while reading the source.
-    ui_CuePosition:           string = "Cue % / %"               // Current cue number and total, at the foot of the list.
-    ui_GoToCue:               string = "Go to Cue"               // Title of cue navigation.
-    ui_GoToCueNumber:         string = "Go to Cue %"             // Lens row going to the cue numbered after a colon.
-    ui_CopyCue:               string = "Copy Cue"                // Puts the words of the current cue on the clipboard.
-    ui_CopySelectedCues:      string = "Copy Selected Cues"      // Copies the selected contiguous range with cue numbers and times.
-    ui_SelectCuesHint: string = "Select several cues"     // Tooltip of the cue sheet, over the keys that do it.
-    hint_ShiftClick: string = "click: select up to a cue"     // What a click held with Shift does.
-    hint_ExtendRange: string = "extend the selection"     // What the arrows held with Shift do.
-    hint_CopyRange: string = "copy the cues"     // What Ctrl Shift C does.
-    ui_CopyDialogue:          string = "Copy Dialogue"     // Puts the words of every cue, without their times, on the clipboard.
+    ui_OneCue:                string = "1 cue"                         // Count of one subtitle cue.
+    ui_Cues:                  string = "% cues"                        // Count of several subtitle cues.
+    ui_SkippedCueRecords:     string = "Cue Records Skipped"           // Count of malformed or empty records discarded while reading the source.
+    ui_CuePosition:           string = "Cue % / %"                     // Current cue number and total, at the foot of the list.
+    ui_GoToCue:               string = "Go to Cue"                     // Title of cue navigation.
+    ui_GoToCueNumber:         string = "Go to Cue %"                   // Lens row going to the cue numbered after a colon.
+    ui_CopyCue:               string = "Copy Cue"                      // Puts the words of the current cue on the clipboard.
+    ui_CopySelectedCues:      string = "Copy Selected Cues"            // Copies the selected contiguous range with cue numbers and times.
+    ui_SelectCuesHint:        string = "Select several cues"           // Tooltip of the cue sheet, over the keys that do it.
+    hint_ShiftClick:          string = "click: select up to a cue"     // What a click held with Shift does.
+    hint_ExtendRange:         string = "extend the selection"          // What the arrows held with Shift do.
+    hint_CopyRange:           string = "copy the cues"                 // What Ctrl Shift C does.
+    ui_CopyDialogue:          string = "Copy Dialogue"                 // Puts the words of every cue, without their times, on the clipboard.
     ui_CopyNormalized:        string = "Copy Normalized Transcript…"
     ui_ExportNormalized:      string = "Export Normalized Transcript…"
     ui_NormalizationTitle:    string = "Normalize Subtitle Transcript"

@@ -305,8 +305,8 @@ impl ModuleSet
     // any other one the directory of a workspace or the one that holds the module.
     private mtd find(index: u32, at: u64, options: *const Options, writer: *RecordWriter)->u32
     {
-        let name     = String.from(.modules[index].imports[at].name)
-        let place    = interfacePlace(options, name.toString(), options.importDirs.toSlice())
+        let name  = String.from(.modules[index].imports[at].name)
+        let place = interfacePlace(options, name.toString(), options.importDirs.toSlice())
         if place.length
         {
             return .addInterface(place.toString(), name.toString())

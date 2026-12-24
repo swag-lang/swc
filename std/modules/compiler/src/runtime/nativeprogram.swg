@@ -234,7 +234,10 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     {
     case .Executable:
         let work = options.isTest ? EntryKind.Test : EntryKind.Main
-        if not options.isTest and not hasEntry(program, .Main) and not hasEntry(program, .Init) and not hasEntry(program, .Drop)
+        if not options.isTest and
+           not hasEntry(program, .Main) and
+           not hasEntry(program, .Init) and
+           not hasEntry(program, .Drop)
         {
             fail Errors.BadParameterError{"the program has no `#main`"}
         }

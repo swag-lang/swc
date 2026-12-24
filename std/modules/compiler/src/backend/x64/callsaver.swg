@@ -14,11 +14,11 @@ struct CallSaved
 // Moves a saved value around a call.
 struct CallMove
 {
-    saved:   u32     // Index in `Allocator.saved`
-    at:      u32     // Index of the call
-    next:    u32     // Next one of the same call
-    isStore: bool    // The copy is not up to date before the call
-    isLoad:  bool    // Something reads the register before another call destroys it
+    saved:   u32      // Index in `Allocator.saved`
+    at:      u32      // Index of the call
+    next:    u32      // Next one of the same call
+    isStore: bool     // The copy is not up to date before the call
+    isLoad:  bool     // Something reads the register before another call destroys it
 }
 
 // Registers for the values that live across few calls.
@@ -62,7 +62,7 @@ impl Allocator
         .moveAt.fill(NoValue)
         for ref move, i in .moves
         {
-            move.next = .moveAt[move.at]
+            move.next        = .moveAt[move.at]
             .moveAt[move.at] = cast(u32, i)
         }
     }
@@ -77,7 +77,10 @@ impl Allocator
         let interval = ref .intervals[value]
         let def      = body.onlyDef(value)
         if interval.cost <= CallCost or
-           not interval.isShared and def and (traits(def.op) & .Address) and body.isRecomputable(def)
+           not interval.isShared and
+           def and
+           (traits(def.op) & .Address) and
+           body.isRecomputable(def)
         {
             return
         }
@@ -94,7 +97,7 @@ impl Allocator
             while at < .clobbers.count and .clobbers[at].at < range.end
             {
                 let clobber = .clobbers[at]
-                at          += 1
+                at += 1
                 deref steps += 1
                 let inst = ref body.insts[clobber.at / 4]
                 if not isCallOp(inst.op)
@@ -212,11 +215,15 @@ impl Allocator
             var isStraight = true
             for k in before.at until after.at
             {
-                let inst   = ref body.insts[k]
-                isStraight = isStraight and inst.op != .Jump and inst.op != .Branch and inst.op != .Nop and
-                             inst.op != .Return and inst.op != .Trap
-                isWritten  = isWritten or inst.dst != NoValue and .ownerOf(inst.dst) == value
-                isRead     = isRead or k != before.at and .reads(body, inst, value)
+                let inst = ref body.insts[k]
+                isStraight = isStraight and
+                             inst.op != .Jump and
+                             inst.op != .Branch and
+                             inst.op != .Nop and
+                             inst.op != .Return and
+                             inst.op != .Trap
+                isWritten = isWritten or inst.dst != NoValue and .ownerOf(inst.dst) == value
+                isRead    = isRead or k != before.at and .reads(body, inst, value)
             }
 
             // The arguments of the second call are read once the values are stored.

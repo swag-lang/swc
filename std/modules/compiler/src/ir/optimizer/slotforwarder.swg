@@ -26,11 +26,11 @@ struct SlotForwarder
 
 private struct ForwardedSlot
 {
-    isExposed: bool               // Its address goes elsewhere: anything can access it
-    writes:    u32                // Number of instructions that write to it
-    copy:      u32 = NoValue      // Copy that fills it, the only write of a slot to forward
-    block:     u32                // Block of that copy
-    source:    u32                // Address it reads from
+    isExposed: bool     // Its address goes elsewhere: anything can access it
+    writes:    u32      // Number of instructions that write to it
+    copy:      u32 = NoValue     // Copy that fills it, the only write of a slot to forward
+    block:     u32      // Block of that copy
+    source:    u32      // Address it reads from
     firstRead: u32 = NoValue
 }
 
@@ -85,17 +85,10 @@ private impl SlotForwarder
         {
             switch inst.op
             {
-            case .SlotAddress:
-                .roots[inst.dst] = inst.a
-
-            case .Copy, .Sub:
-                .roots[inst.dst] = .roots[inst.a]
-
-            case .Add:
-                .roots[inst.dst] = .roots[inst.a] != NoValue ? .roots[inst.a] : .roots[inst.b]
-
-            default:
-                break
+            case .SlotAddress: .roots[inst.dst] = inst.a
+            case .Copy, .Sub:  .roots[inst.dst] = .roots[inst.a]
+            case .Add:         .roots[inst.dst] = .roots[inst.a] != NoValue ? .roots[inst.a] : .roots[inst.b]
+            default:           break
             }
         }
     }
@@ -162,7 +155,10 @@ private impl SlotForwarder
                     }
 
                     let isOpening = inst.op == .Call and module.functions[inst.a].isOpening
-                    if traitsOf(inst.op) & .Effect and not (traitsOf(inst.op) & .Ends) and inst.op != .Prefetch and not isOpening
+                    if traitsOf(inst.op) & .Effect and
+                       not (traitsOf(inst.op) & .Ends) and
+                       inst.op != .Prefetch and
+                       not isOpening
                     {
                         .writes.add({at, cast(u32, i), NoValue})
                     }
@@ -277,7 +273,9 @@ private impl SlotForwarder
             }
 
             let inst = function.code[at]
-            if inst.op != .Add or .definitions.at[inst.b] == NoValue or function.code[.definitions.at[inst.b]].op != .Const
+            if inst.op != .Add or
+               .definitions.at[inst.b] == NoValue or
+               function.code[.definitions.at[inst.b]].op != .Const
             {
                 return false
             }

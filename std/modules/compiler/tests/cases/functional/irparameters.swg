@@ -39,7 +39,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         discard removeUnusedFunctions(ref module, [main.index])
         let original = module
 
-        var calls: CallOrder
+        var calls:      CallOrder
         var parameters: ParameterPropagator
         calls.build(ref module)
         parameters.run(ref module, ref calls)
@@ -104,7 +104,7 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         Swag.require(not module.functions[1].isLocal)
         Swag.require(module.functions[0].isLocal == (reach == .Recursive or reach == .Different))
         let size = module.functions[0].code.count
-        var calls: CallOrder
+        var calls:      CallOrder
         var parameters: ParameterPropagator
         calls.build(ref module)
         parameters.run(ref module, ref calls)

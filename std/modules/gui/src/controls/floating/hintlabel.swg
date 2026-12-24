@@ -40,7 +40,7 @@ impl HintLabel
     #[Swag.Discardable]
     func create(parent: *Wnd, id: maybe WndId = null)->*HintLabel
     {
-        let height = parent.themeMetrics().hintLine_Height
+        let height      = parent.themeMetrics().hintLine_Height
         with let result = Wnd.create!{HintLabel}(parent, null, {0, 0, 0, height}, id)
         {
             .backgroundStyle = .Transparent

@@ -1363,8 +1363,8 @@ impl ViewerWindow
         }
 
         .viewerCaptionButton.setIconColor(alternateViewer ? .themeColors().signature : Color{})
-        .findCaptionButton.toolTip        = text.ui_FilterFiles
-        .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
+        .findCaptionButton.toolTip     = text.ui_FilterFiles
+        .commandsCaptionButton.toolTip = Gui.strings().lens_Commands
         .fullScreenCaptionButton.setToolTip(text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
         .informationCaptionButton.toolTip = (.workspace?.wantsComparisonSheet() orelse false) ?
                                             String.from(text.scene_ComparisonSheet) : .captionFileAction(text.cmd_Information)

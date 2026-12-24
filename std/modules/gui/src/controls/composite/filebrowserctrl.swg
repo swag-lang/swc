@@ -723,8 +723,8 @@ private impl FileBrowserCtrl
 
         with .upButton = IconButton.create(row, .theme().icon(.ParentFolder, iconSize), {0, 0, side, side})
         {
-            .dockStyle  = .Right
-            .margin.z   = metrics.fileBrowser_GlyphGap
+            .dockStyle = .Right
+            .margin.z  = metrics.fileBrowser_GlyphGap
             .setToolTip(strings().browser_TipUp, Input.formatKeyShortcut(.Alt, .Up))
             .sigPressed += func|fileBrowser = me|(_) { discard fileBrowser.goUp() }
         }

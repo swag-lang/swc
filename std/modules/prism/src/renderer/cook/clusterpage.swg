@@ -647,7 +647,7 @@ namespace ClusterPage
     {
         var result: #returntype
         let source = Swag.makeSlice(cast([*] const u32, data.buffer), data.count / 4)
-        var head: ClusterPageHead
+        var head:   ClusterPageHead
         Memory.copy(ref head, data.buffer, #sizeof(ClusterPageHead))
         if head.layout & WideIndices
         {

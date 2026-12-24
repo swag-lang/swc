@@ -257,7 +257,9 @@ private impl LoopInvariantMover
         let isOther = .isInvariant(graph, def.a, loop)
         let changed = isOther ? def.b : def.a
         let other   = isOther ? def.a : def.b
-        if isOther == .isInvariant(graph, def.b, loop) or .definitions.isVariable[changed] or .countReads(function, inner) != 1
+        if isOther == .isInvariant(graph, def.b, loop) or
+           .definitions.isVariable[changed] or
+           .countReads(function, inner) != 1
         {
             return
         }

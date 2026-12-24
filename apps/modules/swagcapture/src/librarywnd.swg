@@ -1883,9 +1883,9 @@ impl LibraryWnd
             }
 
             let id = RatingCommandIds[stars]
-            .shortcut   = me.keyShortcutName(id)
-            .id         = id
-            .target     = me
+            .shortcut = me.keyShortcutName(id)
+            .id       = id
+            .target   = me
         }
 
         return entry

@@ -38,8 +38,8 @@ public struct PopupMenuItem
 {
     public
     {
-        using item: Item           // Embedded label, icon, identifier, and user data.
-        shortcut:   String         // Optional shortcut, drawn as key caps at the end of the entry.
+        using item: Item       // Embedded label, icon, identifier, and user data.
+        shortcut:   String     // Optional shortcut, drawn as key caps at the end of the entry.
 
         // Re-reads 'name' on every layout, or `null` when the label was set once.
         nameResolver: maybe MenuLabelResolver

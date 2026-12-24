@@ -184,7 +184,10 @@
     settings.setQuality(.High)
     settings.setQuality(.Medium)
     Swag.require(settings.samples == 2)
-    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders and not settings.shadowMeshShaders)
+    Swag.require(not settings.visibilityBuffer and
+                 not settings.softwareRaster and
+                 not settings.meshShaders and
+                 not settings.shadowMeshShaders)
 
     settings.samples = 4
     settings.visibilityBuffer = true
@@ -443,5 +446,8 @@ func requireReferenceSettings(settings: RenderSettings)
     Swag.require(not settings.resolution.dynamic and settings.resolution.sharpness == 0)
     Swag.require(not settings.volumetricFog.enabled and not settings.emissiveLights)
     Swag.require(not settings.gpuLightClusters and not settings.gpuCulling)
-    Swag.require(not settings.visibilityBuffer and not settings.softwareRaster and not settings.meshShaders and not settings.shadowMeshShaders)
+    Swag.require(not settings.visibilityBuffer and
+                 not settings.softwareRaster and
+                 not settings.meshShaders and
+                 not settings.shadowMeshShaders)
 }

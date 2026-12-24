@@ -70,7 +70,9 @@ private func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
 {
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue
     {
-        for at in block.first until block.first + block.count where function.code[at].op == .Mul and function.code[at].type >= .I32 and isInteger(function.code[at].type)
+        for at in block.first until block.first + block.count where function.code[at].op == .Mul and
+                                                                    function.code[at].type >= .I32 and
+                                                                    isInteger(function.code[at].type)
         {
             return true
         }
@@ -141,7 +143,9 @@ private impl StrengthReducer
                 }
 
                 let factor = .factorOf(function, inst, counter)
-                if factor and .productOf(counter, factor, loop) == NoValue and .products.count < MaxProducts
+                if factor and
+                   .productOf(counter, factor, loop) == NoValue and
+                   .products.count < MaxProducts
                 {
                     .products.add(CounterProduct{counter: counter, factor: factor, loop: loop, value: 0, next: .firstOf[counter]})
                     .firstOf[counter] = cast(u32, .products.count - 1)
@@ -160,7 +164,10 @@ private impl StrengthReducer
         }
 
         let at = .definitions.at[inst.a]
-        if inst.type != .I32 or .definitions.isVariable[inst.a] or at == NoValue or .definitions.block[inst.a] != block
+        if inst.type != .I32 or
+           .definitions.isVariable[inst.a] or
+           at == NoValue or
+           .definitions.block[inst.a] != block
         {
             return NoValue
         }
@@ -263,11 +270,14 @@ private impl StrengthReducer
             count         = product.loop == last ? count : 0
             last          = product.loop
             product.value = NoValue
-            if product.steps == 1 and product.others <= MaxOtherWrite and product.growth and count < MaxOfLoop
+            if product.steps == 1 and
+               product.others <= MaxOtherWrite and
+               product.growth and
+               count < MaxOfLoop
             {
                 product.value = function.addValue(.I64)
-                count += 1
-                found = true
+                count         += 1
+                found         = true
             }
         }
 
@@ -282,7 +292,9 @@ private impl StrengthReducer
         {
             // The sum can have a name, as long as the same turn computes it.
             let at = .definitions.at[inst.a]
-            if .definitions.isVariable[inst.a] or at == NoValue or not graph.isInLoop(.definitions.block[inst.a], loop)
+            if .definitions.isVariable[inst.a] or
+               at == NoValue or
+               not graph.isInLoop(.definitions.block[inst.a], loop)
             {
                 return 0
             }

@@ -96,10 +96,10 @@ private enum UndoKind: u8
     Spare
     Known
     Equal
-    Bucket      // `index` is a bucket
-    Memory      // The content of the memory
-    OwnMemory   // The content of the slots that only the function can reach
-    Context     // The context of the thread
+    Bucket        // `index` is a bucket
+    Memory        // The content of the memory
+    OwnMemory     // The content of the slots that only the function can reach
+    Context       // The context of the thread
 }
 
 private struct Undo
@@ -534,6 +534,7 @@ private impl ValueNumbering
         switch fact.op
         {
         case .Eq, .Ne:
+
             // The operands of a commutative operation are sorted by number.
             let isLeft   = .facts[fact.a].op == .Const
             let constant = isLeft ? fact.a : fact.b
@@ -688,6 +689,7 @@ private impl ValueNumbering
             .visitCall(inst)
 
         case .Return:
+
             // Nothing reads the slots of the function after it.
             for i in .unreadCount where .isOwn(.unread[i].base)
             {
@@ -942,7 +944,7 @@ private impl ValueNumbering
             if .isOwn(range.base) and not .writesSlot(inst, .facts[range.base].root)
             {
                 .zeros[zeroCount] = range
-                zeroCount += 1
+                zeroCount         += 1
             }
         }
 
@@ -1105,6 +1107,7 @@ private impl ValueNumbering
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), .numberOf(cast(u32, inst.imm)))
 
         default:
+
             // A float that must be rounded is not the same as one that the backend can leave exact.
             let b       = traits & .ReadsB ? .numberOf(inst.b) : 0
             let rounded = isRounded(inst) ? RoundedFloat : 0
@@ -1230,7 +1233,7 @@ private impl ValueNumbering
         if .zeroCount < ZeroCount and range.size != 0
         {
             .zeros[.zeroCount] = range
-            .zeroCount += 1
+            .zeroCount         += 1
         }
     }
 
@@ -1282,7 +1285,10 @@ private impl ValueNumbering
             return
         }
 
-        if isFixed and isVector(inst.type) and inst.imm == 0 and .hasData(address.offset, sizeOf(inst.type))
+        if isFixed and
+           isVector(inst.type) and
+           inst.imm == 0 and
+           .hasData(address.offset, sizeOf(inst.type))
         {
             // What a constant holds does not depend on the memory.
             var constant = constantVector(ref .module!.data, inst.a, address.offset, inst.type)
@@ -1292,14 +1298,16 @@ private impl ValueNumbering
         }
 
         let number = .numberInMemory(inst.type, address.base, address.offset)
-        let known   = .contentOf(number)
+        let known  = .contentOf(number)
         if .canMaterialize(known)
         {
             .define(inst.dst, known)
             return
         }
 
-        if known == number and not isVector(inst.type) and .isZero(address.base, address.offset, sizeOf(inst.type))
+        if known == number and
+           not isVector(inst.type) and
+           .isZero(address.base, address.offset, sizeOf(inst.type))
         {
             .define(inst.dst, .numberOfConstant(inst.type, 0))
             return
@@ -1542,7 +1550,9 @@ private impl ValueNumbering
             }
 
             // No bit that can be one stays.
-            if lane == .I64 and right.isKnown and (right.bits >= width or op == .ShrU and .bitsOf(a) >> right.bits == 0)
+            if lane == .I64 and
+               right.isKnown and
+               (right.bits >= width or op == .ShrU and .bitsOf(a) >> right.bits == 0)
             {
                 return .numberOfConstant(inst.type, 0)
             }
@@ -1763,7 +1773,9 @@ private impl ValueNumbering
                 return NoValue
             }
 
-            if left.isKnown != right.isKnown and traitsOf(inst.op) & .Compares and .facts[left.isKnown ? b : a].op == .Sub
+            if left.isKnown != right.isKnown and
+               traitsOf(inst.op) & .Compares and
+               .facts[left.isKnown ? b : a].op == .Sub
             {
                 let previous = inst.a
                 let order    = .simplifyOrder(inst, left.isKnown ? b : a, left.isKnown ? left.bits : right.bits, left.isKnown)
@@ -1820,7 +1832,10 @@ private impl ValueNumbering
 
         let first  = .facts[above]
         let second = .facts[below]
-        if first.op != second.op or first.type != second.type or first.a != second.b or first.b != second.a
+        if first.op != second.op or
+           first.type != second.type or
+           first.a != second.b or
+           first.b != second.a
         {
             return NoValue
         }
@@ -2168,7 +2183,9 @@ private impl ValueNumbering
         case .Eq, .Ne:
 
             // Nothing the program declares is at address zero.
-            if bits == 0 and (isObject(fact.op) or fact.op == .FuncAddress) and fact.imm <= Swag.S32.Max
+            if bits == 0 and
+               (isObject(fact.op) or fact.op == .FuncAddress) and
+               fact.imm <= Swag.S32.Max
             {
                 return .numberOfConstant(.I8, inst.op == .Ne ? 1 : 0)
             }
@@ -2265,7 +2282,7 @@ private impl ValueNumbering
 
 #[Swag.Inline]
 {
-    private func isObject(op: IrOp)->bool      => op == .SlotAddress or op == .GlobalAddress
+    private func isObject(op: IrOp)->bool => op == .SlotAddress or op == .GlobalAddress
 }
 
 // Returns the bits of the exact inverse of a power of two, or zero for another number or when a product

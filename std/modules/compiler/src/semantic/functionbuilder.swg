@@ -59,20 +59,20 @@ private const StackAlignment = 16_u32
 // jumps to begins.
 struct FunctionBuilder
 {
-    target:   IrFunction                // Function being written
-    position: u32                       // Source position given to the next instructions
-    block:    u32                       // Current block
-    isDead:   bool                      // Whether the current position cannot be reached
-    origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
-    checks:   SafetyChecks = .All       // Static checks asked for the next instructions
-    isGuarded: bool                     // The next instructions ask before they write what a call can hold
-    guards:   Array!{GuardRange}        // Where that changes
-    levels:   WarningLevels            // What the attributes around them do to each warning
-    marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
-    extent:   u32                       // Innermost block or statement, from the scopes of `marks`
-    room:     u32                       // Innermost block
-    shadows:  Array!{ShownRegister}     // Variables in registers that a debugger shows
-    firstHidden: u32 = NoValue          // First block of code that never runs, whose jumps to those before reach nothing
+    target:      IrFunction                // Function being written
+    position:    u32                       // Source position given to the next instructions
+    block:       u32                       // Current block
+    isDead:      bool                      // Whether the current position cannot be reached
+    origins:     Array!{ElementOrigin}     // What is known of the addresses of elements
+    checks:      SafetyChecks = .All       // Static checks asked for the next instructions
+    isGuarded:   bool                      // The next instructions ask before they write what a call can hold
+    guards:      Array!{GuardRange}        // Where that changes
+    levels:      WarningLevels             // What the attributes around them do to each warning
+    marks:       FunctionMarks             // What the analysis of the values reads beside the instructions
+    extent:      u32                       // Innermost block or statement, from the scopes of `marks`
+    room:        u32                       // Innermost block
+    shadows:     Array!{ShownRegister}     // Variables in registers that a debugger shows
+    firstHidden: u32 = NoValue             // First block of code that never runs, whose jumps to those before reach nothing
 
     private
     {

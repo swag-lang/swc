@@ -216,7 +216,7 @@ impl FrameAnalysisPane
     mtd translate()
     {
         let words = texts()
-        .close.toolTip  = words.cmd_ToggleFrameAnalysis
+        .close.toolTip = words.cmd_ToggleFrameAnalysis
         .budget.setToolTip(words.ui_FrameBudget)
         .budget.addToolTipHint(Input.formatKeyShortcut(.None, .Return), words.hint_Apply)
         .budgetLabel.setText(words.ui_BudgetUnit)

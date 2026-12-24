@@ -17,20 +17,20 @@ enum CastRole: u8
 // Describes a requested conversion.
 struct CastContext
 {
-    isGiven:  bool         // An element of an array literal, which a struct takes as a field does
-    role:     CastRole     // What the value is for
-    wraps:    bool         // `#wrap`: values out of range are cut
-    bits:     bool         // `#bit`: the bits are kept as they are
-    isOpen:   bool         // One of the arguments that a `...` takes, read-only or not
-    unconst:  bool         // `#unconst`: a read-only target can become writable
-    name:     NameId       // Declaration the value is for
-    callee:   NameId       // Function or struct that holds this declaration
-    index:    u32          // Argument number, from one
-    isNative: bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
-    isAlone:  bool         // The functions of the structs take no part
-    isMoved:  bool         // The parameter is declared with `#move`
-    isComputed: bool       // The result of an operator that also assigns, where nothing can be written around it
-    isPassed: bool         // In a literal without a type that is an argument, which takes what the argument would
+    isGiven:    bool         // An element of an array literal, which a struct takes as a field does
+    role:       CastRole     // What the value is for
+    wraps:      bool         // `#wrap`: values out of range are cut
+    bits:       bool         // `#bit`: the bits are kept as they are
+    isOpen:     bool         // One of the arguments that a `...` takes, read-only or not
+    unconst:    bool         // `#unconst`: a read-only target can become writable
+    name:       NameId       // Declaration the value is for
+    callee:     NameId       // Function or struct that holds this declaration
+    index:      u32          // Argument number, from one
+    isNative:   bool         // Given to a function of another language, whose declaration tells less about the pointers behind a pointer
+    isAlone:    bool         // The functions of the structs take no part
+    isMoved:    bool         // The parameter is declared with `#move`
+    isComputed: bool         // The result of an operator that also assigns, where nothing can be written around it
+    isPassed:   bool         // In a literal without a type that is an argument, which takes what the argument would
 }
 
 // Names how a value is converted.
@@ -1139,7 +1139,9 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         stored.type = from.element
     }
 
-    if decided.step == .Retype and TypeTable.isAddress(from.kind) and TypeTable.isInteger(body.program.types.storageKind(target))
+    if decided.step == .Retype and
+       TypeTable.isAddress(from.kind) and
+       TypeTable.isInteger(body.program.types.storageKind(target))
     {
         body.builder.target.readsDigits = true
     }
@@ -1370,7 +1372,7 @@ private func givenName(body: *Body, value: Operand, node: NodeId)->String
         return signatureOf(program, program.owners[value.first])
     }
 
-    let count   = body.openFields.count
+    let count = body.openFields.count
     if node == 0 or
        insideParens(body.tree(), node) != body.openRecord or
        program.types.kindOf(value.type) != .Record or

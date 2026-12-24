@@ -336,7 +336,10 @@ impl BorrowSummaries
         var right = .regions[otherFirst + other]
         while left.parent != NoValue and right.parent != NoValue
         {
-            if left.offset != right.offset or left.stride != right.stride or left.first != right.first or left.last != right.last
+            if left.offset != right.offset or
+               left.stride != right.stride or
+               left.first != right.first or
+               left.last != right.last
             {
                 return false
             }

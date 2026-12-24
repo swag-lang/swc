@@ -328,8 +328,8 @@ struct Wnd
         cursor:  Cursor     // Cursor requested while the pointer is over this window.
         toolTip: String     // Plain tooltip text; empty disables the tooltip.
 
-        toolTipShortcut: String                    // Shortcut of the action the tooltip names, drawn as key caps after its words.
-        toolTipHints:    Array!{HintLineItem}      // Other keys the tooltip teaches, one line each under its words.
+        toolTipShortcut: String     // Shortcut of the action the tooltip names, drawn as key caps after its words.
+        toolTipHints:    Array!{HintLineItem}     // Other keys the tooltip teaches, one line each under its words.
 
         keyShortcuts: Array!{KeyShortcut}     // Key combinations routed from this subtree.
         actions:      Array!{IActionUI}       // Command actions exposed or consumed by this window.

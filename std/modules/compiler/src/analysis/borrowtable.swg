@@ -116,8 +116,12 @@ impl BorrowPlace
                : other.stride % .stride == 0 and
                  other.offset % .stride == .offset and
                  (.last == 0 or
-                  other.last != 0 and other.first >= .first and other.last <= .last or
-                  other.stride == 0 and other.offset >= .first and other.offset < .last) and
+                  other.last != 0 and
+                  other.first >= .first and
+                  other.last <= .last or
+                  other.stride == 0 and
+                  other.offset >= .first and
+                  other.offset < .last) and
                  (.isWord() or not other.isWord())
     }
 

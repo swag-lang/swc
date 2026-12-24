@@ -1105,8 +1105,8 @@ func checkTransparentMotion(gpu: Prism.IDevice, scale: f32, leaves: bool = false
     var box:   [3] f32
     for step in 3 * endings
     {
-        let variant = step % 3
-        let last    = 15 + step / 3
+        let variant  = step % 3
+        let last     = 15 + step / 3
         var renderer = antiAliasingRenderer(gpu, ref scene, true)
         renderer.settings.resolution.maxScale = scale
         renderer.settings.screenSpace.antiAliasing.transparencyResponse = variant == 1 ? 0 : 4

@@ -24,8 +24,8 @@ struct Combiner
     private
     {
         target: maybe *Body
-        first:  u32      // First instruction of the block
-        at:     u32      // Instruction that ends the tree
+        first:  u32     // First instruction of the block
+        at:     u32     // Instruction that ends the tree
         parts:  Array!{LoadPart}
         inner:  Array!{u32}     // Values that the load replaces
     }
@@ -50,12 +50,15 @@ impl Combiner
         {
             // The root of a tree comes last, so it is seen before the smaller trees inside.
             .first = block.first
-            var i  = block.end
+            var i = block.end
             while i > block.first
             {
                 i -= 1
                 let inst = ref body.insts[i]
-                if inst.op == .Select and inst.form == .None and (inst.type == .I32 or inst.type == .I64) and body.values[inst.dst].uses
+                if inst.op == .Select and
+                   inst.form == .None and
+                   (inst.type == .I32 or inst.type == .I64) and
+                   body.values[inst.dst].uses
                 {
                     .at = i
                     .joinChoices(inst)
@@ -89,6 +92,7 @@ impl Combiner
                     }
 
                 case .Add:
+
                     // The two parts share no bit.
                     if not .rotate(inst) and not .addCarry(inst)
                     {
@@ -118,7 +122,11 @@ private impl Combiner
     mtd innerDef(value: u32)->maybe *Inst
     {
         let info = ref .body().values[value]
-        if info.uses != 1 or info.defs != 1 or info.lastDef <= .first or info.lastDef > .at or .at - info.lastDef > MaxDistance
+        if info.uses != 1 or
+           info.defs != 1 or
+           info.lastDef <= .first or
+           info.lastDef > .at or
+           .at - info.lastDef > MaxDistance
         {
             return null
         }
@@ -196,6 +204,7 @@ private impl Combiner
         let body  = .body()
         let left  = .innerDef(inst.a)
         let right = .innerDef(inst.b)
+
         // With `^`, a count of zero would give zero.
         if inst.op != .Or or
            not left or
@@ -245,11 +254,11 @@ private impl Combiner
             let back  = inst.b
             body.values[source].uses += 1
             body.values[count].uses  += 1
-            inst.op   = op
-            inst.form = .Rotate
-            inst.a    = source
-            inst.b    = count
-            inst.c    = NoValue
+            inst.op                  = op
+            inst.form                = .Rotate
+            inst.a                   = source
+            inst.b                   = count
+            inst.c                   = NoValue
             body.release(shift)
             body.release(back)
             return true
@@ -276,15 +285,14 @@ private impl Combiner
                 break
             }
 
-            let isMask = def.op == .And and def.form == .None and def.flags == .ImmB and (def.imm & 63) == 63 or
-                         def.op == .And and def.form == .None and def.flags == .ImmB and (def.imm & 31) == 31 and body.insts[.at].type == .I32
+            let isMask = def.op == .And and def.form == .None and def.flags == .ImmB and (def.imm & 63) == 63 or def.op == .And and def.form == .None and def.flags == .ImmB and (def.imm & 31) == 31 and body.insts[.at].type == .I32
             if not isMask and (def.op != .Truncate and def.op != .ExtendU and def.op != .ExtendS or def.flags != .Zero)
             {
                 break
             }
 
             deref since = Math.min(deref since, .indexOf(def))
-            result = def.a
+            result      = def.a
         }
 
         return result
@@ -371,12 +379,12 @@ private impl Combiner
         let isOther  = isSecond == ((inst.flags & .Invert) == .Invert)
         let truth    = inner.dst
         let isEither = not isFirst and not isOther
-        inner.op     = isEither ? .Or : .And
-        inner.type   = .I8
-        inner.flags  = .Zero
-        inner.a      = isFirst ? second : first
-        inner.b      = isFirst ? first : second
-        inner.c      = NoValue
+        inner.op    = isEither ? .Or : .And
+        inner.type  = .I8
+        inner.flags = .Zero
+        inner.a     = isFirst ? second : first
+        inner.b     = isFirst ? first : second
+        inner.c     = NoValue
         if isFirst != isOther
         {
             inner.form = .AndNot
@@ -384,10 +392,10 @@ private impl Combiner
 
         body.values[truth].type = .I8
         body.values[base].uses  -= 1
-        inst.a     = value
-        inst.b     = base
-        inst.c     = truth
-        inst.flags = isEither ? .Invert : .Zero
+        inst.a                  = value
+        inst.b                  = base
+        inst.c                  = truth
+        inst.flags              = isEither ? .Invert : .Zero
         return true
     }
 
@@ -444,7 +452,11 @@ private impl Combiner
         {
             let extended = .innerDef(isSecond ? inst.b : inst.a)
             let base     = isSecond ? inst.a : inst.b
-            if not extended or extended.op != .ExtendU or extended.flags != .Zero or extended.form != .None or inst.a == inst.b
+            if not extended or
+               extended.op != .ExtendU or
+               extended.flags != .Zero or
+               extended.form != .None or
+               inst.a == inst.b
             {
                 continue
             }
@@ -576,7 +588,11 @@ private impl Combiner
             }
 
             let def = .innerDef(isSecond ? inst.c : inst.a)
-            if not def or def.op != .NegF or def.form != .None or def.flags != .Zero or not .isSame(def.a, .indexOf(def))
+            if not def or
+               def.op != .NegF or
+               def.form != .None or
+               def.flags != .Zero or
+               not .isSame(def.a, .indexOf(def))
             {
                 continue
             }
@@ -595,7 +611,11 @@ private impl Combiner
         }
 
         let def = .innerDef(inst.b)
-        if def and def.op == .NegF and def.form == .None and def.flags == .Zero and .isSame(def.a, .indexOf(def))
+        if def and
+           def.op == .NegF and
+           def.form == .None and
+           def.flags == .Zero and
+           .isSame(def.a, .indexOf(def))
         {
             inst.b     = def.a
             inst.flags |= .Swapped
@@ -730,12 +750,12 @@ private impl Combiner
         }
 
         // The addresses go up with the place, or down.
-        let start   = body.addresses[low.c]
-        let end     = body.addresses[high.c]
-        let isSwap  = end.disp < start.disp
-        let lowest  = isSwap ? high.c : low.c
-        let base    = body.addresses[lowest]
-        var oldest  = .at
+        let start  = body.addresses[low.c]
+        let end    = body.addresses[high.c]
+        let isSwap = end.disp < start.disp
+        let lowest = isSwap ? high.c : low.c
+        let base   = body.addresses[lowest]
+        var oldest = .at
         for part in .parts
         {
             let load    = body.insts[part.at]

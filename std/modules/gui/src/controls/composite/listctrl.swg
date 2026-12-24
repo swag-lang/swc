@@ -97,7 +97,7 @@ struct ListItem
         horzAlign = StringHorzAlignment.Left     // Cell content alignment.
         mono:       bool       // Whether the cell is a measure — a date, a size — set in the fixed-width face.
 
-        keys:       bool       // Whether the cell is a keyboard shortcut, drawn as key caps.
+        keys: bool     // Whether the cell is a keyboard shortcut, drawn as key caps.
 
         matchStart: u32     // Byte offset of the first highlighted label byte.
         matchCount: u32     // Number of label bytes to highlight; zero means none.

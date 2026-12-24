@@ -7,13 +7,13 @@ struct CallLiveness
 {
     private
     {
-        bit:     Array!{u32}     // Bit of each value, or `NoValue`
-        values:  Array!{u32}     // Value of each bit
-        isCheap: Array!{bool}    // Values that only hold constants, computed again rather than kept
-        starts:  Array!{u64}     // Values needed at the start of each block
-        callee:  u32             // Function whose calls count, or `NoValue` for every call
-        kept:    u64             // Values needed after one of these calls
-        most:    u32             // Most values needed after the same one
+        bit:     Array!{u32}      // Bit of each value, or `NoValue`
+        values:  Array!{u32}      // Value of each bit
+        isCheap: Array!{bool}     // Values that only hold constants, computed again rather than kept
+        starts:  Array!{u64}      // Values needed at the start of each block
+        callee:  u32              // Function whose calls count, or `NoValue` for every call
+        kept:    u64              // Values needed after one of these calls
+        most:    u32              // Most values needed after the same one
     }
 }
 

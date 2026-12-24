@@ -33,7 +33,7 @@ struct NativeImport
 // Gives the bytes of a file to link with a program.
 struct NativeArchive
 {
-    public name:  string               // Name that the imports refer to: a path, or the name of a library
+    public name:  string     // Name that the imports refer to: a path, or the name of a library
     public bytes: [..] const u8
 }
 

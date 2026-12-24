@@ -33,7 +33,7 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .Nop:                                                             break
         case .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress: traits = .Writes
         case .Copy, .Neg, .Not, .NegF, .SqrtF:                                 traits = Unary
-        case .FloorF, .CeilF, .TruncF, .RoundF:                               traits = Unary
+        case .FloorF, .CeilF, .TruncF, .RoundF:                                traits = Unary
         case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:            traits = Unary
         case .ExtendS, .ExtendU, .Truncate, .IntToFloatS, .IntToFloatU:        traits = Unary
         case .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:              traits = Unary

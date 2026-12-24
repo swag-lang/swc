@@ -28,13 +28,13 @@ struct StoreCarrier
 // Holds what replaces the loads of one loop.
 private struct Carrier
 {
-    loop:       u32
-    store:      u32      // Index of the instruction
-    load:       u32      // One of the loads
-    firstTerm:  u32      // Address of the load, without its constant part
-    endTerm:    u32
-    offset:     u64      // This part
-    value:      u32      // The variable
+    loop:      u32
+    store:     u32     // Index of the instruction
+    load:      u32     // One of the loads
+    firstTerm: u32     // Address of the load, without its constant part
+    endTerm:   u32
+    offset:    u64     // This part
+    value:     u32     // The variable
 }
 
 private const MaxSteps = 6_u32     // Instructions followed to the bounds of a counter
@@ -106,7 +106,9 @@ private impl StoreCarrier
                     continue
                 }
 
-                let isFirst = inst.op == .Store and .stores[loop] == NoValue and graph.dominates(cast(u32, b), .latches[loop])
+                let isFirst = inst.op == .Store and
+                              .stores[loop] == NoValue and
+                              graph.dominates(cast(u32, b), .latches[loop])
                 .stores[loop] = isFirst ? at : Changing
                 found         = found or isFirst
             }

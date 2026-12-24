@@ -38,7 +38,7 @@ impl TreeWriter
 
         for 4
         {
-            let type: IrType = .dice.chance(50) ? .I32 : .I64
+            let type:   IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
             switch .dice.below(8)
             {
@@ -132,7 +132,7 @@ impl TreeWriter
         let source = .operand(type)
         let left   = .b.binary(.Shl, type, source, .b.constant(type, amount))
         .disturb(5)
-        let right  = .b.binary(.dice.chance(90) ? .ShrU : .ShrS, type, .dice.chance(90) ? source : .operand(type), .b.constant(type, other))
+        let right = .b.binary(.dice.chance(90) ? .ShrU : .ShrS, type, .dice.chance(90) ? source : .operand(type), .b.constant(type, other))
         .reuse(type, left)
         .disturb(5)
         return .dice.chance(20) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
@@ -153,7 +153,7 @@ impl TreeWriter
         let left   = .b.binary(.Shl, type, source, isLeft ? amount : back)
         .reuse(type, back)
         .disturb(5)
-        let right  = .b.binary(.ShrU, type, source, isLeft == .dice.chance(90) ? back : amount)
+        let right = .b.binary(.ShrU, type, source, isLeft == .dice.chance(90) ? back : amount)
         .reuse(type, right)
         return .dice.chance(15) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
     }
@@ -173,7 +173,7 @@ impl TreeWriter
             let isHigh   = .dice.chance(50)
             let top      = .b.binary(isHigh ? .MulHigh : .Mul, .I64, a, b)
             .disturb(5)
-            let low      = .b.binary(isHigh ? .Mul : .MulHigh, .I64, isTurned ? b : a, isTurned ? a : b)
+            let low = .b.binary(isHigh ? .Mul : .MulHigh, .I64, isTurned ? b : a, isTurned ? a : b)
             high = top
             a    = low
         }
@@ -241,9 +241,9 @@ impl TreeWriter
     // Compares two integers, or one with a constant.
     mtd test()->u32
     {
-        const Ops:   [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
-        const Types: [3] IrType = [.I8, .I32, .I64]
-        const Limits: [6] u64 = [0, 1, 0x7E, 0x7F, 0x7FFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF]
+        const Ops:    [6] IrOp   = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
+        const Types:  [3] IrType = [.I8, .I32, .I64]
+        const Limits: [6] u64    = [0, 1, 0x7E, 0x7F, 0x7FFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF]
         let type = .dice.pick(Types)
         let one  = .operand(type)
         if .dice.chance(50)
@@ -311,10 +311,10 @@ impl TreeWriter
 
     mtd masks(type: IrType)->u32
     {
-        let x      = .operand(type)
-        let y      = .operand(type)
-        let z      = .operand(type)
-        let first  = .b.binary(.And, type, .dice.chance(50) ? .b.unary(.Not, type, x) : x, y)
+        let x     = .operand(type)
+        let y     = .operand(type)
+        let z     = .operand(type)
+        let first = .b.binary(.And, type, .dice.chance(50) ? .b.unary(.Not, type, x) : x, y)
         .disturb(5)
         let second = .dice.chance(50) ? .b.binary(.And, type, x, z) : .b.binary(.And, type, z, .b.unary(.Not, type, x))
         .reuse(type, first)

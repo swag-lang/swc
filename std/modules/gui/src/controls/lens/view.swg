@@ -114,9 +114,9 @@ struct View
     hotPicture:        PictureHit
     segment:           u64     // Segment the keys chose in the chosen row of an inline section, by index into its entries.
     inlineChoices:     Array!{InlineChoice}
-    aboutTitleWidth:   f32             // Widest title among the rows that can show a description.
-    escapeWidth:       f32             // Width of the key that closes the lens, or zero until it is measured again.
-    foundCommand:      bool            // Whether the help page on screen is that of the one command a search found.
+    aboutTitleWidth:   f32      // Widest title among the rows that can show a description.
+    escapeWidth:       f32      // Width of the key that closes the lens, or zero until it is measured again.
+    foundCommand:      bool     // Whether the help page on screen is that of the one command a search found.
 }
 
 internal struct InlineChoice
@@ -842,7 +842,7 @@ impl View
     {
         .updateBackdrop()
         .returnFocus = .focusedWindow()
-        .escapeWidth  = 0
+        .escapeWidth = 0
         .input.setPlaceholder(strings().lens_Placeholder)
         .input.style.setFont(.theme().createDefaultFontFamily(.themeMetrics().lens_InputFontSize))
         .labelPaging()
@@ -2291,7 +2291,10 @@ private impl View
     }
 
     // Reports whether `entry` is a row of the console, which leads with its command.
-    mtd isConsoleRow(entry: *const Entry)->bool => .results.prefix == .Action and not entry.paint and entry.lead.isEmpty() and entry.argument == .None
+    mtd isConsoleRow(entry: *const Entry)->bool => .results.prefix == .Action and
+                                                   not entry.paint and
+                                                   entry.lead.isEmpty() and
+                                                   entry.argument == .None
 
     // Returns the height of the row of `entry` in `section`.
     mtd entryHeight(section: *Section, entry: *const Entry)->f32
@@ -2677,7 +2680,9 @@ private impl View
 
         let title = match(.results.folded, entry.title)
         let named = match(.results.folded, command)
-        let found = not .results.query.isEmpty() and title.score >= ClearMatchScore and named.score < ClearMatchScore
+        let found = not .results.query.isEmpty() and
+                    title.score >= ClearMatchScore and
+                    named.score < ClearMatchScore
         return found ? entry.title : String{}
     }
 
@@ -2685,7 +2690,10 @@ private impl View
     // page says everything its row would, and its arguments with it.
     mtd openSoleCommand()
     {
-        if .results.prefix != .Action or .results.query.isEmpty() or .results.pending or .showsCommandLine()
+        if .results.prefix != .Action or
+           .results.query.isEmpty() or
+           .results.pending or
+           .showsCommandLine()
         {
             return
         }
@@ -2718,7 +2726,7 @@ private impl View
         // The page keeps the keys and the state its row showed: a command may name them only there.
         with ref .results.sections[0]!.entries[0]
         {
-            .defaultKey          = row.defaultKey
+            .defaultKey = row.defaultKey
             .alternateDefaultKey = row.alternateDefaultKey
             if .shortcut.isEmpty()
             {

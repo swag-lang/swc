@@ -973,7 +973,7 @@ impl Panel
     // Selects the bytes of the structure behind tab `index`, the caret on its first byte.
     mtd selectStructure(index: u64)
     {
-        let tab    = ref .structure.tabs[index]
+        let tab = ref .structure.tabs[index]
         .grid.sendCommand!{OffsetCommandOptions}(Action.GoTo, {offset: tab.offset, length: tab.length, select: true})
     }
 

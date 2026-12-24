@@ -51,7 +51,14 @@ func keepWholeTests(lowered: *LoweredProgram)
         function.blocks = #move builder.target.blocks
     }
 
+    // What asks whether to run the tests has no entry.
+    if lowered.testGuard != NoValue
+    {
+        kept.add(lowered.testGuard)
+    }
+
     let moved = removeUnusedFunctions(module, kept.toSlice())
+    lowered.testGuard = lowered.testGuard == NoValue ? NoValue : moved[lowered.testGuard]
     for ref entry in lowered.entries
     {
         entry.function = moved[entry.function]

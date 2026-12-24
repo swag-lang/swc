@@ -49,6 +49,7 @@ struct SourceProgram
         madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
         madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
         madeCount:   u64                   // Number of functions of the program it holds
+        madeTests:   u32                   // Number of tests of the program it holds
         making:      Time.Stopwatch        // Time that this file takes
     }
 }
@@ -904,12 +905,6 @@ impl SourceProgram
 
         .writer.write(process.standardOutput())
         .writer.write(process.standardError())
-        var count = 0_u32
-        for entry in .lowered.entries where entry.kind == .Test
-        {
-            count += 1
-        }
-
         let tally = isTest ? tallyOf(process.standardOutput()) : {}
         if tally.failed and process.exitCode() == 102
         {
@@ -924,7 +919,7 @@ impl SourceProgram
         }
         else if isTest
         {
-            deref passed += count
+            deref passed += .madeTests
         }
 
         .stage("run", ["native"], watch.elapsedMicroseconds(), errors)
@@ -1027,25 +1022,30 @@ impl SourceProgram
             native: native}
 
         // The tests can have run already with another engine, which changes the program.
-        .madeCount = .lowered.module.functions.count
-        var program = catch (.options.command == .Build
-                             ? finishProgram(ref .lowered, .sources.toSlice(), choices)
-                             : compileProgram(.sources.toSlice(), choices)) as error
+        var again: LoweredProgram
+        if .options.command != .Build
+        {
+            var lowering = choices.lowering
+            lowering.isFile = true
+            again           = lowerSources(.sources.toSlice(), lowering)
+            if again.errorCount != 0 and not .keepExpected(ref again)
+            {
+                return false
+            }
+        }
+
+        let whole = .options.command == .Build ? ref .lowered : ref again
+        .madeCount = whole.module.functions.count
+        .madeTests = 0
+        for entry in whole.entries where entry.kind == .Test
+        {
+            .madeTests += 1
+        }
+
+        var program = catch finishProgram(whole, .sources.toSlice(), choices) as error
         {
             let because = (catch cast(Swag.BaseError, error) orelse {}).message orelse "the file cannot be made"
             .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", because))
-            return false
-        }
-
-        if program.errorCount
-        {
-            // The sources had no error the first time.
-            for ref source in .sources where source.diagnostics().hasErrors()
-            {
-                .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", source.diagnostics().items[0].message))
-                break
-            }
-
             return false
         }
 
@@ -1062,6 +1062,41 @@ impl SourceProgram
             .madeLibrary = buildImportLibrary(file, symbols.toSlice())
         }
 
+        return true
+    }
+
+    // Leaves out of a program of tests what its errors reach, and returns false after one that no source expects.
+    private mtd keepExpected(program: *LoweredProgram)->bool
+    {
+        for i in .set.files.count
+        {
+            for ref item in .set.units[i].diagnostics.items where item.severity == .Error
+            {
+                if .options.command != .Test or not .expected[i].awaits(ref .set.files[i], item)
+                {
+                    // The sources had no such error the first time.
+                    .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", item.message))
+                    return false
+                }
+            }
+        }
+
+        for ref item in .imports
+        {
+            for ref messages in item.messages where messages.hasErrors()
+            {
+                .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", messages.items[0].message))
+                return false
+            }
+        }
+
+        if not program.addedError.isEmpty()
+        {
+            .writer.error("cmd_err_native_artifact_refused", Format.toString("cannot build the program: %", program.addedError))
+            return false
+        }
+
+        keepWholeTests(program)
         return true
     }
 

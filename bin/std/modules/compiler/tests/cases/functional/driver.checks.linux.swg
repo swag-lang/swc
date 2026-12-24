@@ -111,3 +111,40 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
         Swag.require(Utf8.contains(bytes, "t.swg:3:6"), actual.toString())
     }
 }
+
+// An error that a source expects when it is compiled leaves its other tests in the file, and stops no other `#run`.
+#test
+{
+    const Source = #raw """
+        var first, second, last: s32
+        late var place: *s32
+        #[Swag.Safety(.Null, true)]
+        func read()->s32
+        {
+            return deref place     // swc-expected-error {{safety_err_runtime}}
+        }
+        #run { first = 1 }
+        #run
+        {
+            second = 2
+            Swag.assert(first == 5)     // swc-expected-error {{sema_err_assert_failed}}
+        }
+        #run { last = first + 2 }
+        #test { discard #run read() }
+        #test { Swag.require(first == 1 and last == 3) }
+        #test { Swag.require(last == 3) }
+        """
+    for config in ["devmode", "release"]
+    {
+        var work: DriverWorkspace
+        work.add("t.swg", Source)
+        let actual = work.run(Format.toString("test -f t.swg -od out -e native -bc %", config))
+        Swag.require(Utf8.contains(cast([..] const u8, actual), "test ok: 2 passed"), actual.toString())
+    }
+
+    // The others still stop the build.
+    var work: DriverWorkspace
+    work.add("t.swg", "#run { Swag.assert(false) }\n#test {}\n")
+    let actual = work.run("test -f t.swg -od out -e native")
+    Swag.require(Utf8.contains(cast([..] const u8, actual), "cannot build the program: assertion does not hold"), actual.toString())
+}

@@ -832,3 +832,31 @@
            #main { var s: S; s.run(); s.p = .B; s.run() }"""
     expectOutput(source, "1120")
 }
+
+#test
+{
+    // An alias of a function can hold its first generic arguments. The call gives or lets deduce the other ones.
+    let source =
+        """func fill!{T, Count: s32}(value: T)->[Count] T { var r: [Count] T
+            for i in Count { r[i] = value }
+            return r }
+           func convert!{T, U}(value: U)->T => cast(T, value)
+           func sizes!{T, U, V}()->u64 => #sizeof(T) * 100 + #sizeof(U) * 10 + #sizeof(V)
+           func three!{V}(value: V)->[3] V { alias Inner = fill!{V, 3}
+            return Inner(value) }
+           alias Four  = fill!{u8, 4}
+           alias Again = Four
+           alias ToF32 = convert!{f32}
+           alias One   = sizes!{u8}
+           alias Two   = One!{u16}
+           #main { #assert(#typeof(Four(5)) == #type [4] u8)
+            #assert(#typeof(Again(5)) == #type [4] u8)
+            #assert(#typeof(ToF32(5_u8)) == #type f32)
+            #assert(#typeof(three(5_u8)) == #type [3] u8)
+            Swag.print(Again(5)[3], " ", ToF32(3_u8) == 3 and ToF32(4_s32) == 4, " ", Two!{u32}(), " ", One!{u8, u8}(), " ", three(7_u8)[2]) }"""
+    expectOutput(source, "5 true 124 111 7")
+    expectMessages("""func same!{T}(value: T)->T => value
+alias Bad = same!{f32, s32}
+#main { discard Bad(3) }""",
+                   "2:13 sema_err_generic_function_instantiation_failed: cannot instantiate generic function 'same': it accepts 1 generic argument, found 2")
+}

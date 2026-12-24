@@ -479,7 +479,8 @@ private func collectSymbols(program: *Native.Program, options: NativeOptions) fa
                 try refuse(Format.toString("the symbol `%` is both imported and defined", symbol))
             }
 
-            if program.imports[known.value].library != library
+            let found = program.imports[known.value].library
+            if found != library and not (options.format == .Pe and isSameLibrary(found, library))
             {
                 try refuse(Format.toString("the symbol `%` is imported from two libraries", symbol))
             }

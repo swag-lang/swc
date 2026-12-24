@@ -536,18 +536,25 @@ private func openBinding(program: *const Program, index: u32)->Binding
 // Evaluates the arguments written between braces. Returns false after an error.
 private func bindExplicit(body: *Body, index: u32, binding: *Binding, list: [..] const u32, node: NodeId)->bool
 {
+    // Those of an alias are the first ones.
+    var known = 0_u64
+    while known < binding.values.count and binding.values[known].kind != .Nothing
+    {
+        known += 1
+    }
+
     let program = body.program
     let first   = program.generics[index].firstParam
     let name    = program.names.get(program.generics[index].name)
     var isRight = true
-    if list.count > binding.values.count
+    if known + list.count > binding.values.count and list.count != 0
     {
         let limit = binding.values.count
         let what  = Format.toString("% generic %", limit, limit == 1 ? "argument" : "arguments")
-        let given = Format.toString("%", list.count)
+        let given = Format.toString("%", known + list.count)
         if program.generics[index].symbol != 0
         {
-            body.report(.SemaErrGenericStructTooManyArgs, list[limit], {"sym", name}, {"what", what}, {"value", given})
+            body.report(.SemaErrGenericStructTooManyArgs, list[limit - known], {"sym", name}, {"what", what}, {"value", given})
         }
         else
         {
@@ -560,14 +567,15 @@ private func bindExplicit(body: *Body, index: u32, binding: *Binding, list: [..]
 
     for child, i in list
     {
-        let param = program.genericParams[first + i]
+        let place = known + i
+        let param = program.genericParams[first + place]
         if body.tree().kindOf(child) == .NamedArgument
         {
             isRight = not body.unsupported(child, "a named generic argument").isError() and isRight
             continue
         }
 
-        binding.nodes[i] = child
+        binding.nodes[place] = child
         if param.isValue
         {
             var expected = Native.Invalid
@@ -577,18 +585,45 @@ private func bindExplicit(body: *Body, index: u32, binding: *Binding, list: [..]
                 expected = resolveType(ref inner, param.type)
             }
 
-            binding.values[i] = evaluateConstant(body, child, expected, 0)
+            binding.values[place] = evaluateConstant(body, child, expected, 0)
         }
         else
         {
             let type = resolveType(body, child)
-            binding.values[i] = type == Native.Invalid ? Operand.error() : Operand.typeName(type)
+            binding.values[place] = type == Native.Invalid ? Operand.error() : Operand.typeName(type)
         }
 
-        isRight = isRight and not binding.values[i].isError()
+        isRight = isRight and not binding.values[place].isError()
     }
 
     return isRight
+}
+
+// Gives a generic function the arguments that an alias holds, after those of the alias that this one names.
+private func bindAlias(program: *Program, index: u32, binding: *Binding, lender: SymbolId)->bool
+{
+    if lender == 0
+    {
+        return true
+    }
+
+    let symbol = deref ref program.symbols[lender]
+    if not bindAlias(program, index, binding, cast(u32, symbol.value.count))
+    {
+        return false
+    }
+
+    let tree = program.treeOf(symbol.unit)
+    let node = genericList(tree, tree.child(symbol.node, Slot.AliasDecl.Target))
+    var body = Body.forConstants(program, symbol.unit, symbol.parent)
+    if not bindExplicit(ref body, index, binding, tree.childList(node, Slot.GenericArgListExpr.Arguments), node)
+    {
+        return false
+    }
+
+    // They are not in the source of the call.
+    binding.nodes.fill(0)
+    return true
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -1043,6 +1078,7 @@ struct GenericRequest
 {
     node:     NodeId                   // The whole call
     explicit: maybe [..] const u32     // Arguments between braces, or null
+    lender:   SymbolId                 // The alias that gives those before them, or zero
     values:   Array!{Operand}          // Values of the arguments, `Nothing` for those that have no type of their own
     nodes:    Array!{NodeId}           // Their expressions, or zero for the receiver
     order:    Array!{u32}              // Argument of each parameter, or `NoValue`
@@ -1074,7 +1110,8 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
     {
         binding.values = request.sharedValues
     }
-    else if not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
+    else if not bindAlias(program, place, ref binding, request.lender) or
+       not bindExplicit(body, place, ref binding, request.explicit orelse [], request.node) or
        not deduceAll(body, index, ref binding, request)
     {
         return NoValue

@@ -1746,3 +1746,14 @@
            }"""
     expectOutput(other, "P ?svPB v v \n")
 }
+
+#test
+{
+    // The receiver of a generic operator is only checked once an operator asks for it, as `swc` does.
+    let source =
+        """struct Point { x: s32 }
+           impl Point { func opUnary!{op: Swag.Operator}(me)->Point => {-me.x} }
+           #main { let a = Point{4}
+            Swag.print(a.x) }"""
+    expectOutput(source, "4")
+}

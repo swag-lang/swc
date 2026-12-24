@@ -1294,15 +1294,17 @@ func resolveSymbol(program: *Program, id: SymbolId)
     case .Alias:
         var body   = Body.forConstants(program, unit, parent)
         let target = program.treeOf(unit).child(node, Slot.AliasDecl.Target)
-        let named  = aliasedSymbol(ref body, target)
-        if named != 0
+        let given  = genericList(program.treeOf(unit), target)
+        let named  = aliasedSymbol(ref body, given == 0 ? target : program.treeOf(unit).child(given, Slot.GenericArgListExpr.What))
+        if named.first != 0 and (given == 0 or program.symbols[named.first].kind == .Function)
         {
             if program.symbols[id].attributes.flags & .Strict != .Zero
             {
                 program.report(unit, .SemaErrNotType, target)
             }
 
-            program.symbols[id].value = {first: named}
+            // Generic arguments stay in the alias, after those of the one it names.
+            program.symbols[id].value = {first: named.first, bits: given == 0 ? named.bits : id, count: named.bits}
             program.symbols[id].state = .Done
             return
         }
@@ -1358,8 +1360,15 @@ private func namesVariadic(body: *Body, node: NodeId)->bool
     return program.types.kindOf(type) == .Variadic
 }
 
-// Returns the declaration an alias names, or zero when it names a type.
-private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
+// Returns the list of generic arguments that the target of an alias is, or zero.
+func genericList(tree: *const SyntaxTree, target: NodeId)->NodeId
+{
+    let node = tree.kindOf(target) == .NamedType ? tree.slot(target, 0) : target
+    return tree.kindOf(node) == .GenericArgListExpr ? node : 0
+}
+
+// Returns the declaration an alias names, or zero when it names a type, with the alias that gives it generic arguments.
+private func aliasedSymbol(body: *Body, node: NodeId)->Operand
 {
     let program = body.program
     let tree    = body.tree()
@@ -1377,10 +1386,10 @@ private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
     else if tree.kindOf(name) == .MemberAccessExpr
     {
         // Only a namespace has members that are not types.
-        let owner = aliasedSymbol(body, tree.child(name, Slot.MemberAccessExpr.Left))
+        let owner = aliasedSymbol(body, tree.child(name, Slot.MemberAccessExpr.Left)).first
         if owner == 0 or program.symbols[owner].kind != .Namespace
         {
-            return 0
+            return {}
         }
 
         let member = body.nameOf(tree.child(name, Slot.MemberAccessExpr.Name))
@@ -1394,14 +1403,14 @@ private func aliasedSymbol(body: *Body, node: NodeId)->SymbolId
     switch program.symbols[found].kind
     {
     case .Function, .Constant, .Global, .Namespace, .Generic:
-        return found
+        return {first: found}
 
     case .Alias:
         resolveSymbol(program, found)
-        return program.symbols[found].value.first
+        return program.symbols[found].value
 
     default:
-        return 0
+        return {}
     }
 }
 

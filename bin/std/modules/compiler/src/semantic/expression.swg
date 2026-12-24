@@ -672,7 +672,14 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         return {kind: .Generic, first: id}
 
     case .Alias where symbol.value.first != 0:
-        return symbolOperand(body, symbol.value.first, node)
+        var named = symbolOperand(body, symbol.value.first, node)
+        if named.kind == .Functions
+        {
+            // The alias can hold generic arguments, which the call receives.
+            named.bits = symbol.value.bits
+        }
+
+        return named
 
     case .Attribute:
         return Operand.typeName(attributeType(body.program, id))
@@ -2125,12 +2132,13 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let types   = ref program.types
     let tree    = body.tree()
     let record  = deref types.get(value.type)
-    if record.kind == .BlockPointer and types.plainOf(record.element) == Native.Void
+    let isPointer = record.kind == .BlockPointer or record.kind == .Pointer
+    if isPointer and types.plainOf(record.element) == Native.Void
     {
         return body.reject(.SemaErrPointerArithmeticVoidPtr, node, {"type", program.typeName(value.type)})
     }
 
-    let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or record.kind == .BlockPointer or record.kind == .CString
+    let isValid = record.kind == .Array or TypeTable.isPair(record.kind) and not TypeTable.isDynamic(record.kind) and record.kind != .Variadic or isPointer or record.kind == .CString
     if not isValid
     {
         return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
@@ -2167,11 +2175,11 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
     let type     = isString ? Native.String : types.sliceOf(element, isConst ? .Const : .Zero)
     value = record.kind == .Array and not isConst ? body.lent(value) : value
     let size   = body.sizeOf(element)
-    let isLong = record.kind == .Array or value.kind == .Data and record.kind != .BlockPointer
+    let isLong = record.kind == .Array or value.kind == .Data and not isPointer
     let known  = record.kind == .Array ? record.count : value.count
     if high.kind == .Nothing
     {
-        if record.kind == .BlockPointer
+        if isPointer
         {
             return body.reject(.SemaErrTypeNotIndexable, node, {"type", program.typeName(value.type)})
         }
@@ -2225,7 +2233,7 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
         base  = body.addressOf(value)
         limit = builder.constant(.I64, record.count)
     }
-    else if record.kind == .BlockPointer
+    else if isPointer
     {
         base = body.scalar(value)
     }

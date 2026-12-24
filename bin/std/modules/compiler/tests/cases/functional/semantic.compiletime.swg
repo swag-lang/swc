@@ -582,3 +582,18 @@
            #main { Swag.print(Sum, " ", sum(100), "\n") }"""
     expectOutput(source, "6513 6513\n")
 }
+
+#test
+{
+    // The type of a variable gives the number of elements of its array.
+    let source =
+        """struct Holder { list: [5] s32 }
+           var A: [6] u8
+           var B: Holder
+           var C: [A.count + 1] u8
+           #assert(A.count == 6)
+           #assert(B.list.count == 5)
+           #main { const Count = C.count
+            Swag.print(Count, B.list.count) }"""
+    expectOutput(source, "75")
+}

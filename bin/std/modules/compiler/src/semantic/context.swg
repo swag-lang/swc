@@ -745,6 +745,8 @@ func lowerContext(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] con
 struct CompilerMemory
 {
     blocks:   Array!{[..] u8}             // Memory of its allocator
+    pages:    Array!{ExecutableMemory}     // Memory that it asked to Windows
+    slots:    Array!{u64}                 // What it keeps for each thread, in Windows
     size:     u64     // Their size
     stop:     CompilerMessage             // What stopped it
     messages: Array!{CompilerMessage}     // What it said before it went on
@@ -772,6 +774,8 @@ impl CompilerMemory
             Memory.free(cast #unconst ([*] u8, block.buffer), block.count)
         }
 
+        .pages.clear()
+        .slots.clear()
         .messages.clear()
         .printed.clear()
         .blocks.clear()

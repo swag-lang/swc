@@ -36,6 +36,7 @@ struct CallSite
     hasReceiver: bool                     // The first argument is written before the dot
     destination: Operand                  // Where the result can be built
     explicit:    maybe [..] const u32     // Generic arguments between braces, or null
+    lender:      SymbolId                 // The alias that gives the first generic arguments, or zero
     rejected:    Array!{Rejection}        // Generic functions that refused the call
     given:       Operand                  // Generic argument that an operator gives
     isCommuted:  bool                     // The receiver is written after the other operand
@@ -104,6 +105,7 @@ func evaluateCall(body: *Body, node: NodeId, expected: TypeId)->Operand
 
     if target.kind == .Functions
     {
+        site.lender = cast(u32, target.bits)
         let isPlain = site.hasReceiver and not body.program.function(body.program.symbols[target.first].index).isMethod
         if isPlain and
            tree.kindOf(callee) == .AutoMemberAccessExpr and
@@ -679,7 +681,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         if item.kind == .Function and (isReachable(program, body.unit, symbol) or isOwned and isInsideType(body, item.parent))
         {
             // Arguments between braces are for a generic function.
-            if site.explicit == null or program.function(item.index).generic != 0
+            if site.explicit == null and site.lender == 0 or program.function(item.index).generic != 0
             {
                 resolveSignature(program, item.index)
                 candidates.add(item.index)
@@ -701,7 +703,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite)->Opera
         symbol = item.next
     }
 
-    if candidates.count == 0 and site.explicit != null
+    if candidates.count == 0 and (site.explicit != null or site.lender != 0)
     {
         return body.unsupported(site.calleeNode, "generic arguments for a function without generic parameters")
     }
@@ -1063,6 +1065,7 @@ func specializeFor(body: *Body, function: u32, site: *CallSite)->u32
     }
 
     request.explicit = site.explicit
+    request.lender   = site.lender
     request.given    = site.given
     request.order    = #move order
     return specialize(body, function, ref request)

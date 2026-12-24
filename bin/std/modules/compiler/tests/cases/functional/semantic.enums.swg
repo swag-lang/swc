@@ -471,3 +471,21 @@
              Swag.print(-x) } }"""
     expectOutput(source, "010-1-2")
 }
+
+#test
+{
+    // The functions of an enum see its values, before what is around the enum.
+    let source =
+        """const Red = 9
+           enum Color { Red, Green }
+           impl Color
+           {
+               const Best = Green
+               func isRed(me) => me == Red
+               mtd isGreen()->bool => me == Green
+               func own()->s32 { let Green = 3
+                return Green }
+           }
+           #main { Swag.print(Color.isRed(.Red), Color.isRed(.Green), Color.Green.isGreen(), Color.own(), Color.Best == .Green, Red) }"""
+    expectOutput(source, "truefalsetrue3true9")
+}

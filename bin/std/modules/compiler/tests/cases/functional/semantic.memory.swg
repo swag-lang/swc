@@ -263,3 +263,19 @@
            #main { Swag.print(#sizeof(E), " ", #sizeof(F), " ", #offsetof(F.b), " ", #sizeof([3] E), "\\n") }"""
     expectOutput(source, "1 8 4 3\n")
 }
+
+#test
+{
+    // A pointer to one value can give a slice, which has the count that the range tells.
+    let source =
+        """struct Pair { a: s32 }
+           #main { var list = [10, 20, 30]
+            let p = ref list[1]
+            let s = p[0 to 1]
+            #assert(#typeof(s) == #type [..] s32)
+            s[0] = 5
+            var pairs: [2] Pair = [{1}, {2}]
+            let q = ref pairs[0]
+            Swag.print(list[1], " ", s.count, " ", s[1], " ", q[1 until 2][0].a) }"""
+    expectOutput(source, "5 2 30 2")
+}

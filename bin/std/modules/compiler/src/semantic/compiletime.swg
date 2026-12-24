@@ -883,6 +883,7 @@ private func bindHosts(program: *Program, image: *const Image, interpreter: *Int
     }
 
     bindContext(program, interpreter, memory)
+    bindWindows(program, interpreter, memory)
     for i in program.module.hosts.count where memory.canPrint
     {
         let call = runtimeCallOf(program, cast(u32, i))

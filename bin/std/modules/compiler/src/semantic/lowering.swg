@@ -288,6 +288,7 @@ namespace Swag
         mtd const value()->maybe any
         {
             if .kind == 0 { return null }
+            if .kind == 1 { return sharedOf(me).value() }
             settleError(cast(*Error, cast(u64, me)))
             let words = [cast(*const void, ref .content[0]), cast(*const void, .kind)]
             return deref cast(*const maybe any, ref words)
@@ -295,6 +296,11 @@ namespace Swag
         mtd opDrop() { dropError(me) }
         mtd opPostCopy()
         {
+            if .kind == 1
+            {
+                discard Swag.atomicAdd(cast(*u64, .origin), 1)
+                return
+            }
             settleError(me)
             if .kind != 0 { runHook(.kind, 1, ref .content[0]) }
         }
@@ -304,7 +310,11 @@ namespace Swag
             var made: [160] u64
             let other = cast(*Error, ref made)
             other.kind = 0
-            if error != null { keepError(other, error) }
+            if error != null
+            {
+                keepError(other, error)
+                shareError(other)
+            }
             replaceError(me, other)
         }
         mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
@@ -357,6 +367,38 @@ namespace Swag
         }
         runHook(words[1], 1, ref target.content[0])
     }
+    // An error that a program captures is in a block that its copies share: `kind` is then one, and `origin` the
+    // address of the block. It starts with the number of owners and the allocator, before the error.
+    func sharedOf(target: *const Error)->*Error => cast(*Error, target.origin + 32)
+    func shareError(target: *Error)
+    {
+        let allocator = Swag.getContext().defaultAllocator
+        if allocator == null { return; }
+        settleError(target)
+        var request: AllocatorRequest
+        request.size      = 32 + #sizeof(Error)
+        request.alignment = 16
+        allocator.alloc(ref request)
+        let block  = cast([*] u64, unwrap request.address)
+        let source = cast([*] const u64, target)
+        block[0] = 1
+        deref cast(*IAllocator, ref block[1]) = allocator
+        for i in 160 { block[i + 4] = source[i] }
+        settleError(cast(*Error, ref block[4]))
+        target.kind   = 1
+        target.origin = cast(u64, block)
+    }
+    func releaseShared(place: u64)
+    {
+        if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1 { return; }
+        dropError(cast(*Error, place + 32))
+        let allocator = deref cast(*const IAllocator, place + 8)
+        var request: AllocatorRequest
+        request.address   = cast(*void, place)
+        request.size      = 32 + #sizeof(Error)
+        request.alignment = 16
+        allocator.free(ref request)
+    }
     func textsOf(kind: u64)->u64 => kind & 0
     func runHook(kind, which: u64, address: *void)
     {
@@ -369,6 +411,12 @@ namespace Swag
     {
         let kind = target.kind
         if kind == 0 { return; }
+        if kind == 1
+        {
+            target.kind = 0
+            releaseShared(target.origin)
+            return
+        }
         settleError(target)
         target.kind = 0
         runHook(kind, 0, ref target.content[0])
@@ -388,6 +436,7 @@ namespace Swag
     func settleError(target: *Error)
     {
         let address = cast(u64, target)
+        if target.kind == 1 { return; }
         if target.origin == 0 or target.origin == address { return; }
         let fields = cast([*] u64, ref target.content[0])
         for i in 62

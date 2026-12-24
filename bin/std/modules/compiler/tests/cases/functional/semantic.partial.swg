@@ -165,3 +165,47 @@ const Allocation =
     expectMessages("#main { let v = [[10], [20, 30]]; Swag.print(v[2, 0]) }", "1:48 sema_err_index_out_of_range: index 2 is out of range for a sequence of size 2")
     expectMessages("#main { let v = [[10], [20, 30]]; var i = 1; i += 0; Swag.print(v[i][0]) }", "1:67 sema_err_expr_not_const: expression needs a compile-time value")
 }
+
+// What a `#run` with a value writes in the variables is there for the next one, and when the program starts.
+#test
+{
+    let source =
+        """var count: s32
+           var text = ""
+           func next()->s32 { count += 1; return count }
+           func write()->s32 { text = "abc"; return count }
+           func twice!{T}()->s32 => #run next()
+           const A = #run next()
+           const B = #run next() + A * 10
+           const C = #run write()
+           #main
+           {
+               Swag.print(A + B + C > 0, " ")
+               let values = [#run next(), 5]
+               Swag.print(twice!{s32}() + twice!{u8}() > 0, values.count, " ", count, text)
+           }"""
+    expectOutput(source, "true true2 5abc")
+}
+
+// A constant without a type has 128 bits, and fits its type at the end.
+#test
+{
+    let source =
+        """#main
+           {
+               let byte: u8 = (1 << 70) >> 65
+               Swag.print((1 << 100) >> 98, 5 >> 100, -1 >> 100, (-1 << 80) >> 79, byte, " ")
+               Swag.print(18446744073709551616 / 4294967296, " ", (18446744073709551615 + 1) == 18446744073709551616, " ")
+               Swag.print((1 << 64) - 1, " ", 0xFFFF_FFFF_FFFF_FFFF & -1, " ", ~0xFFFF_FFFF_FFFF_FFFF == 0, " ")
+               Swag.print(((1 << 70) | 1) > 5, (1 << 70) / 3 % 10, cast(bool, 1 << 64), cast(f64, 1 << 70) == 2.0 * (1 << 69))
+           }"""
+    expectOutput(source, "40-1-232 4294967296 true 18446744073709551615 18446744073709551615 false true1truetrue")
+}
+
+#test
+{
+    expectMessages("const A = 1 << 70", "1:11 sema_err_literal_too_big: literal '1180591620717411303424' overflows all native types")
+    expectMessages("const A: u64 = 1 << 64", "1:16 sema_err_literal_overflow: literal '18446744073709551616' overflows type 'u64'")
+    expectMessages("const A: s64 = 1 << 63", "1:16 sema_err_literal_overflow: literal '9223372036854775808' overflows type 's64'")
+    expectMessages("const A = 1 << 127", "1:11 safety_err_integer_overflow: integer overflow")
+}

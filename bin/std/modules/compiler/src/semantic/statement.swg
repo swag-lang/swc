@@ -1098,6 +1098,11 @@ private func lowerDefer(body: *Body, node: NodeId)
         return
     }
 
+    if guardsBorrows(body) and body.function != NoValue
+    {
+        discard body.program.latest.add(targetOf(body.program, body.function))
+    }
+
     let inner = tree.child(node, Slot.DeferStmt.Body)
     if tree.kindOf(inner) == .DeferStmt
     {

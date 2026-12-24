@@ -63,6 +63,15 @@ func reportReleases(program: *Program, groups: *const CallGroups, isWrong: *cons
         follower.summaries[i].isKnown = true
     }
 
+    // The checks of the values that a call uses only look at the addresses that they receive.
+    follower.isWatcher.resize(count)
+    for function in borrowChecks(program)
+    {
+        follower.isWatcher[function]         = true
+        follower.isTried[function]           = true
+        follower.summaries[function].isKnown = true
+    }
+
     follower.groups = groups
     follower.groupOf.resize(count)
     for i in groups.starts.count - 1
@@ -93,6 +102,7 @@ private struct ReleaseFollower
     summaries: Array!{ReleaseSummary}
     lost:      Array!{bool}     // Functions that always leave with an error
     isTried:   Array!{bool}     // Functions whose code was looked at
+    isWatcher: Array!{bool}     // Functions that check the program, and change nothing that it sees
     groups:    maybe *const CallGroups
     groupOf:   Array!{u32}      // Group of each function, by index in `groups`
     analyzer:  ReleaseAnalyzer
@@ -175,7 +185,7 @@ private impl ReleaseFollower
         const MaxTurns = 4
         let program = unwrap .program
         var group: Array!{u32}
-        for function in all where not findsContext(ref program.module.functions[function])
+        for function in all where not .isWatcher[function] and not findsContext(ref program.module.functions[function])
         {
             group.add(function)
         }

@@ -242,3 +242,26 @@
            #main { var v = V{5}; quiet(ref v); Swag.print(v.x == 5) }"""
     expectOutput(source, "false")
 }
+
+// A range that includes the largest number, and a loop that would run a negative number of times.
+#test
+{
+    func ofRange(low, high: string)->String
+    {
+        return Format.toString("func pick(low, high: u64)->u64 { var a: [4] s32; return a[low to high].count; }\n#main { Swag.print(pick(%, %)) }", low, high)
+    }
+
+    func ofCount(count: string)->String
+    {
+        return Format.toString("func run(count: s8)->s32 { var n = 0; for count { n += 1 }; return n; }\n#main { Swag.print(run(%)) }", count)
+    }
+
+    expectOutput(ofRange("0", "3"), "4")
+    expectOutput(ofCount("3"), "3")
+    expectOutput(ofCount("0"), "0")
+    expectTrap(ofRange("0", "Swag.U64.Max"), .Bounds, 1, 59)
+    expectTrap(ofCount("-2"), .BadCount, 1, 43)
+
+    // A range whose first number is after its last one is empty.
+    expectOutput("func run(low, high: s32)->s32 { var n = 0; for low until high { n += 1 }; return n; }\n#main { Swag.print(run(0, -2)) }", "0")
+}

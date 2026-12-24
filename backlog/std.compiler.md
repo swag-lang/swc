@@ -133,6 +133,8 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Evidence: the owner keeps `src/` for now. Once it is gone, `bin/` may take the name `src/`, because it only holds sources.
   `findRoot` of `driver/moduleset.swg` looks for a directory named `bin`, so a published base has to know the new name
   before the rename, which needs every session to pause.
+- Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these texts and tools, and write `bin/help` with
   `python tools/tool.py docs`. Measure the figures of
   `performance.md` again with `swc`.
@@ -178,29 +180,40 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 - Related: std.compiler.022
 
-### std.compiler.026 — Name what a program finds in a library that it loads itself
+### std.compiler.026 — Share the state of a library that a program loads itself
 
-- Evidence: a library that a program loads itself now has the context and the allocator of that program, on Linux and on
-  Windows. The consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` still fails, only because it
-  looks for names that `swc-cpp` made: `__swc_api_<module name in hexadecimal>__ctx_dynamic_read_context`. swc exports
-  the same function as `ctxDynamicReadContext`. With these names in a copy of the consumer, and nothing else changed, it
-  passes as a file on Linux in release and devmode, which is how `tools/tool.py` runs it.
+- Evidence: the consumer `runtime_context_dynamic_consumer` of `bin/unittests/workspace` states that a library shares the
+  context of the program that loads it, and it looks for names that `swc-cpp` made:
+  `__swc_api_<module name in hexadecimal>__ctx_dynamic_read_context`. swc exports the same function as
+  `ctxDynamicReadContext`. With these names in a copy, the comparison of the contexts included, it passes as a file on
+  Linux in release and devmode, which is how `tools/tool.py` runs it. With its own names it fails.
 - Evidence: on Windows the consumer also looks for `__swc_rt_stage`, which `Core.NativeLibrary` calls when a library has
   it. Without that part, the copy passes under Wine in release.
-- Open decision, for the owner. Either the consumer uses the names of swc, which are those of the sources; this is the
-  smallest change, and `swc-cpp` then fails it. Or the sources state the name of an export, with an attribute, and the
-  consumer uses it; the names then no longer depend on the compiler. Or swc also exports each function by the name of
-  `swc-cpp`, which doubles the exports and keeps names that nobody can read.
-- Open decision: remove the call of `__swc_rt_stage` from `Core.NativeLibrary` and from the Windows part of the consumer
-  with `swc-cpp`, or export this function from the libraries of swc.
-- Evidence: a program that the compiler runs in memory lends nothing, so a library that it loads has a runtime of its own,
-  and the copy fails with `--test-jit`. A program that only takes the address of `dlopen` lends nothing either.
+- Evidence: a program that the compiler runs in memory shares nothing, and the copy fails with `--test-jit`. A program that
+  only takes the address of `dlopen` shares nothing either.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
   `const Valid = #run Path.isValidPathName("a")`. The message says so.
-- Next: decide the names, then change the consumer or the exports.
-- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`.
+- Decision for the owner: what a Swag library that a program loads itself shares with it. This consumer is the only
+  code of `bin/` found to load a Swag library; the other uses of `NativeLibrary` load those of the system.
+  - Option 1, recommended: it shares nothing. The library has its own runtime, context and allocator, and the caller
+    passes what it needs as arguments. The commit "Share the context of a program with the libraries that it loads
+     itself" is reverted. The consumer uses its exported names, checks
+    that the two contexts differ, and loses `verifyExpandedContextSlot`, which tests a hook that only `swc-cpp` writes.
+    Memory allocated on one side must be released there, and an error cannot cross the border.
+  - Option 2: it takes the context of the program, through a call of its `name#start` with the tables of the program.
+    It needs a check that both sides have the same layout of `Swag.Context`, and rules for the allocator of the
+    library and for the threads that still run when it closes. The consumer changes its names, and its test of
+    the thread slot on Windows. It can come after option 1 without a change to the programs written for it.
+    This is what that commit does, on Linux and Windows, with one difference: the program lends the function that finds
+    a context, as there is no call to `name#start` when the system starts the library. Nothing checks the layout yet.
+    The threads of the library end before it closes. The program has no more code when it loads nothing.
+  - Option 3: the names and the hook of `swc-cpp` come back too, so that the consumer passes as it is. It keeps an
+    interface that nothing else uses.
+- Recommendation: option 1 now, so that the switch does not wait. Option 2 when a program loads plug-ins written in Swag.
+- Next: the owner chooses. Then change the names in the consumer, and what the chosen option asks.
+- Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`, or the reference states the other rule.
 - Related: std.compiler.009
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
@@ -286,11 +299,18 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.035 — Record the last golden images with `swc`
 
-- Evidence: decision of the owner: `release` fuses the multiplications, and every golden image comes from `swc`. 202
-  images were recorded again on Linux for that reason alone, and Windows passes them.
+- Evidence: decision of the owner: `release` fuses the multiplications, and every golden reference comes from `swc`.
+  210 references were recorded again on Linux: `pixel` 1, `gui` 42, `swagvault` 9,
+  `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion,
+  `swc` and `swc-cpp` gave the same pixels on every image compared that way, 5 of `prism` among them. The light image
+  `spot` and the text `graph/lod.clusters` of `prism` were not compared without it.
+- Evidence: three of the references of `prism` have a second version for Windows (`upscale-30`, `sky-noon` and
+  `graph/lod.clusters`), and `swc` on Linux now gives exactly that version.
+- Evidence: a chart axis of `swagscope` showed "-0%" with the fusion. The application now computes its ticks with
+  `chartTickValue`, and its images did not have to change.
 - Evidence: the four video images `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
-  and `viewer.video.shortcuts.ink` do not depend on the fusion. The images of `prism` were not all compared.
-- Next: compare the images of `prism` file by file, and explain the four video images.
+  and `viewer.video.shortcuts.ink` do not depend on the fusion.
+- Next: pass the goldens of `prism` on Windows, and explain the four video images.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 - Related: std.compiler.020
 
@@ -370,18 +390,16 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: the choice is in the language reference and in the compiler.
 - Related: std.compiler.022, std.compiler.046
 
-### std.compiler.045 — Follow the views that a second block or a container holds
+### std.compiler.045 — Report a view that is read after the block of its variable
 
-- Evidence: `var b: ConcatBuffer`, then `return unwrap b.toSlice()`, is accepted. So are `let v = unwrap b.toSlice()`
-  followed by `b.release()` or `b.addBytes("def")`, then a read of `v[0]`. The buffer is two pointers away from `b`. The
-  same return of `Array.toSlice` is refused.
-- Evidence: `let parts = Tokenize.split(make().toString(), ",")` is accepted when `make` returns a `String`, and
-  `parts[0]` then prints freed bytes. The array holds views of a text that has ended. A direct view, such as
-  `make().toString()[1 to]`, is refused.
-- Next: when a function returns an address that it read in a block owned by a parameter, name that parameter in its
-  summary. Then keep what an argument lends when the result stores it in a container. A block that the parameter only
-  refers to must stay independent.
-- Done when: these programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
+- Evidence: with `var v = ""`, then `let s = make()` and `v = s.toString()` in an inner block, a read of `v` after this
+  block is accepted when `make` returns a `String`. The bytes were freed. The same view put in an array that outlives
+  `s` is accepted too.
+- Evidence: a view that is returned, that a temporary value lends, or that is read after a method released its block is
+  refused, also when an array holds it or when a plain pointer leads to the block.
+- Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
+  before must stay without error.
+- Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
 - Related: std.compiler.022, std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
@@ -798,3 +816,16 @@ that `swc` has to reach, not work on `swc-cpp`.
   that changes. A remainder by the alignment and a comparison with null then stay constants.
 - Done when: both constants are errors, and the semantic pass of `std` costs no more time.
 - Related: std.compiler.036
+
+### std.compiler.088 — Keep a field apart from the elements of an array beside it
+
+- Evidence: add `keepsInks: bool` after `hasCmykColorKey` in `Decoder` of
+  `bin/std/modules/pixel/src/image/decode/jpg/jpg.swg`. `swc sema --module bin/std/modules/pixel` then reports a false
+  `sanity_err_borrow_escape` at `return try decoder.renderImage(buffer)`, which the change does not touch.
+- Evidence: the analysis of the views writes the address of `items[i].field` as a step and an offset modulo this step,
+  and forgets where the array starts and ends. With a step of 32, the pointer of the field `metadata` has the same
+  offset as a pointer of the elements, so it seems to show the decoder.
+- Next: keep the bounds of the array with the step in `BorrowPlace`, from the type that the index is applied to. An
+  address without known bounds stays as today.
+- Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
+- Related: std.compiler.022, std.compiler.045

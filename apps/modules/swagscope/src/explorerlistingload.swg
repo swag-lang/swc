@@ -14,6 +14,7 @@ struct ExplorerListingLoad
     descending:      bool
     watcher:         Directory.Watcher
     restartWatch:    bool
+    ignoredChange:   String     // The path of the last change the page did not have to reload for.
     openWrites:      Array!{String}
     catalogRoot:     String
     catalog:         FileStore.Catalog
@@ -138,6 +139,7 @@ impl ExplorerListingLoad
         {
             if explorerTemporaryPeer(change.path) and (change.oldPath.isEmpty() or explorerTemporaryPeer(change.oldPath))
             {
+                .ignoredChange = change.path
                 continue
             }
 

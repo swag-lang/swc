@@ -262,6 +262,7 @@ struct Explorer
     watchTimer:            maybe *Timer
     folderSizeRevision:    u64                   = Swag.U64.Max
     watchRefreshAt:        u64
+    watchDebounce:         u64                   = 400_000     // Microseconds a change waits for its writer to finish.
     watchReload:           bool
     refreshPending:        bool
     dragSource:            maybe *Wnd
@@ -4529,7 +4530,7 @@ impl IWnd for Explorer
         let now = Time.monotonicMicroseconds()
         if .load.pollChanges() and not .watchRefreshAt
         {
-            .watchRefreshAt = now + 400_000
+            .watchRefreshAt = now + .watchDebounce
         }
 
         if .watchRefreshAt and now >= .watchRefreshAt
@@ -4625,7 +4626,7 @@ impl IWnd for Explorer
             {
                 if .load.pollChanges() and not .watchRefreshAt
                 {
-                    .watchRefreshAt = Time.monotonicMicroseconds() + 400_000
+                    .watchRefreshAt = Time.monotonicMicroseconds() + .watchDebounce
                 }
 
                 .retainOpenWrites(ref listing)
@@ -5857,7 +5858,7 @@ impl ExplorerGrid
         let packedWidth = header.itemWidthAt(1)
         let showMethod  = header.itemWidthAt(4) > 0
         let showMode    = header.itemWidthAt(5) > 0
-        let now         = Time.DateTime.now()
+        let now         = explorerNow()
         painter.setAntialiased(true)
         for row in first until end
         {
@@ -6463,7 +6464,7 @@ impl IWnd for ExplorerGrid
 
         if entry.when.year
         {
-            result += Format.toString("\n%: %", text.explore_Modified, explorerFileTime(entry.when, Time.DateTime.now(), .explorer.window.language))
+            result += Format.toString("\n%: %", text.explore_Modified, explorerFileTime(entry.when, explorerNow(), .explorer.window.language))
         }
 
         if entry.duration

@@ -1852,6 +1852,37 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     }
 }
 
+// A high dynamic range film leaves its colors to the renderer, whole or reduced to a small viewport, and
+// shows those that the reader would give.
+#test
+{
+    let fileName = scopeTestFixturePath("mp4/hevc-pq.mp4")
+    var reader   = expect Reader.open(fileName)
+    var planes: PlanarFrame
+    expect reader.decodeFramePlanesInto(ref planes, 0)
+    Swag.require(planes.color.isHighDynamicRange())
+    var expected: Image
+    planes.view().convertToRgb(ref expected)
+    for isWhole in [true, false]
+    {
+        var host: Testing.HeadlessHost
+        host.setup(640, 360)
+        var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
+        let view   = assume cast(*Film.Panel, result.view)
+        view.autoPlayPending = false
+        view.sceneViewport   = isWhole ? {0, 0} : {40, 40}
+        waitForVideoFrame(view)
+        Swag.require(view.isDeep)
+        let texture = view.imageView.presentationTexture()
+        Swag.require(texture.isValid() and texture.pixelFormat == .RGB8)
+        Swag.require(isWhole ? texture.width == planes.width and texture.height == planes.height : texture.width == 40)
+        if isWhole
+        {
+            Swag.require(host.app.renderer.readTexturePixels(texture, .RGB8) == expected.pixels)
+        }
+    }
+}
+
 // Decoded run-ahead is sized by bytes: ordinary video keeps useful depth, while 4K pictures do
 // not multiply into a triple-digit-megabyte queue. Seeking never waits for more slots than exist.
 #test

@@ -94,6 +94,13 @@ struct ShaderYuv
     }
 }
 
+// The program that converts high dynamic range pictures to sRGB textures.
+internal struct ShaderHdr
+{
+    using base: ShaderBase
+    levels, opacityScale, halved, toCoded, toSrgb, luminance, systemGamma: GLint
+}
+
 // Extends the simple shader with separable-blur controls.
 struct ShaderBlur
 {

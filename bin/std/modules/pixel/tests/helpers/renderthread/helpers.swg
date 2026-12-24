@@ -100,6 +100,7 @@ impl IRenderer for PresentProbe
     }
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .cpu.addImageImpl(view)
+    mtd impl addImage(view: *const HdrPlanarView)->Texture => .cpu.addImageImpl(view)
 
     mtd impl releaseExternalImage(texture: Texture) fail
     {
@@ -108,6 +109,7 @@ impl IRenderer for PresentProbe
     }
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .cpu.updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .cpu.updateHdrImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .cpu.addImageImpl(ref image)
 

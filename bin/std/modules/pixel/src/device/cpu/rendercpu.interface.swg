@@ -82,6 +82,7 @@ impl IRenderer for RenderCpu
     }
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
+    mtd impl addImage(view: *const HdrPlanarView)->Texture => .addImageImpl(view)
 
     mtd impl releaseExternalImage(texture: Texture) fail
     {
@@ -90,6 +91,7 @@ impl IRenderer for RenderCpu
     }
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .updateHdrImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 

@@ -1334,6 +1334,7 @@ retains the LLVM project licence.
 | `flac/sample.flac` | `audio/flac/flac-stereo-44100.flac` | `079c942489f90df0093df3f80eae4dafdd796a536a21b1d50169d615c1c49f53` |
 | `mp4/ffmpeg-h264-baseline.mp4`, `viewer.h264.mp4` | `video/mp4/ffmpeg-h264-baseline.mp4` | `bd42f819cf870879a1e7152adb804feb0329969d094ef756a57ea9651081b6e2` |
 | `mp4/hevc.mp4` | `video/mp4/ffmpeg-hevc-main.mp4` | `4176a643fec7f415cba4a0d73129efba39f88a9e96929cccc05cfe1ae7b6fae5` |
+| `mp4/hevc-pq.mp4` | `video/mp4/ffmpeg-hevc-pq.mp4` | `5133151daa8cfd3f3c15710ce8e9b655c64a4571e9c11dc8539a3173ab5f0297` |
 | `opus/hybrid.opus` | `audio/opus/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
 | `pdf/jpeg.pdf` | `gui/pdf/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
 | `mp4/glint-aac-mjpeg.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |

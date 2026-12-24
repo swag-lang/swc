@@ -217,16 +217,6 @@ func fillsLocal()->u32
     return counter.value
 }
 
-// Right: the closure writes a variable of this function.
-func writesCapturedLocal()->u32
-    where never writes
-{
-    var total = 0_u32
-    let add   = func|ref total|() { total = 5; }
-    add()
-    return total
-}
-
 // Right: the result is not there before the call.
 func writesResult(value: u32)->Counter
     where never writes
@@ -234,15 +224,6 @@ func writesResult(value: u32)->Counter
     var result: #returntype
     result.value = value
     result.total = value
-    return result
-}
-
-// Right: nobody else has the new storage.
-func writesNewStorage(value: u32)->Own!{Counter}
-    where never writes
-{
-    var result = Own!{Counter}.create(Counter{value, 0})
-    result.getMutable().total = value
     return result
 }
 

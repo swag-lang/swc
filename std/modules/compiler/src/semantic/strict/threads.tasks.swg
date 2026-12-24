@@ -271,6 +271,25 @@ private impl TaskChecker
             }
 
             .addLoans(at, i, group, isLoop, ref sent)
+            if capture.isAddress and isView and not sent.isShared
+            {
+                // What the variable shows goes with it, and can be written when the variable is only read.
+                .found.clear()
+                if sent.value == NoValue
+                {
+                    .found.add({})
+                }
+                else
+                {
+                    .origins.findContent(program, function.signatures, sent.value, 0, program.types.sizeOf(capture.type), ref .found)
+                }
+
+                sent.isWrite  = canWrite(program, capture.type) and (not isLoop or sent.position != NoValue)
+                sent.isShared = false
+                sent.size     = Swag.U64.Max
+                sent.value    = NoValue
+                .addLoans(at, i, group, isLoop, ref sent)
+            }
         }
     }
 

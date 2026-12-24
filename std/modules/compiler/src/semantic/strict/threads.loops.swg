@@ -493,6 +493,20 @@ private impl TurnChecker
                 return .guess(address)
             }
 
+            // A slice that is only read shows the same elements in each turn.
+            if form.isKnown and
+               not form.isInside and
+               not form.isElement and
+               form.step == 0 and
+               form.first == 0 and
+               form.last == 0 and
+               inst.imm == 0 and
+               isLentView(function, form.capture)
+            {
+                form.isElement = true
+                return moved(form, place.offset)
+            }
+
             // A pointer in the storage leads where its owner says.
             form.isShown  = form.isShown or not .isOwnedAt(inst.a, inst.imm)
             form.isInside = true
@@ -627,6 +641,17 @@ private func captureAt(function: *const StrictFunction, offset: u64)->maybe *con
     }
 
     return null
+}
+
+// Returns whether a closure only reads a variable, which shows a storage.
+private func isLentView(function: *const StrictFunction, offset: u64)->bool
+{
+    let capture = captureAt(function, offset)
+    let kind    = capture == null ? TypeKind.Void : function.program.types.kindOf(capture.type)
+    return capture != null and
+           capture.isLent and
+           capture.offset == offset and
+           (kind == .Slice or TypeTable.isAddress(kind))
 }
 
 private func nameOfCapture(function: *const StrictFunction, offset: u64)->string

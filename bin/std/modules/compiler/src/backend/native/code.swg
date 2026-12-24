@@ -151,7 +151,8 @@ struct Code
 struct Import
 {
     symbol:  string
-    library: string     // Empty when the linker will find it
+    library: string            // Empty when the linker will find it
+    ordinal: u32 = NoValue     // Number of the function for Windows, in place of its name
 }
 
 // Describes a function that has a name for the other files of a program.

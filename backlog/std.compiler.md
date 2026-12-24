@@ -90,7 +90,10 @@ in [src/backlog/](../src/backlog/README.md).
 - Evidence: a Linux program holds the C and C++ objects of the archives that `link` names, with their constructors, their
   destructors and their exceptions, and `-ak static-library` writes an archive. The C++ part of
   `tools/compiler/test-native-link.py` runs, but the tool then looks for a file in the output directory while the
-  program of `swcs run` starts in the current one. A program for Windows with an archive is refused.
+  program of `swcs run` starts in the current one.
+- Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
+  the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
+  local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
 - Evidence: plain and tagged unions are laid out, built, compared and proven. A plain union can have one field
   with a `opDrop`, `opPostCopy` or `opPostMove`, which it always applies; several are refused, and so is a constant
   of a union that replaces only a part of an address (`bin/unittests/native/types/union_constant_relocations.swg`).

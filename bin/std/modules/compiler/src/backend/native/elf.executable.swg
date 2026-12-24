@@ -242,10 +242,20 @@ private impl ImageWriter
     {
         switch place.target
         {
-        case .Nothing: return cast(s64, place.offset) - cast(s64, .base)
-        case .Part:    return cast(s64, .linked[cast(u8, place.part)] + place.offset)
-        case .Slot:    return cast(s64, .slots + place.index * 8_u64)
-        case .Import:  return -cast(s64, .base)     // The loader writes it
+        case .Nothing:
+            return cast(s64, place.offset) - cast(s64, .base)
+
+        case .Part:
+            return cast(s64, .linked[cast(u8, place.part)] + place.offset)
+
+        case .Slot:
+            return cast(s64, .slots + place.index * 8_u64)
+
+        case .Import:
+            return -cast(s64, .base)     // The loader writes it
+
+        case .Image:
+            unreachable     // Only Windows has it
         }
     }
 
@@ -263,6 +273,7 @@ private impl ImageWriter
             case .Address4:  Math.writeLittleEndian(bytes + place, cast(u32, target + cast(s64, .base)))
             case .Distance:  Math.writeLittleEndian(bytes + place, cast(s32, target - cast(s64, place)))
             case .Distance8: Math.writeLittleEndian(bytes + place, target - cast(s64, place))
+            case .Image4, .SectionIndex: unreachable
             }
         }
     }

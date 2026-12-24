@@ -720,7 +720,7 @@ private impl Emitter
         .emitPrologue()
         .atBody = true
 
-        for i in .body.blocks.count where .isSkipped.isEmpty() or not .isSkipped[i]
+        for i in .body.blocks.count where not .isLeftOut(cast(u32, i))
         {
             let block = .body.blocks[i]
             .block     = cast(u32, i)
@@ -1185,6 +1185,10 @@ private impl Emitter
 
         .asm.ret()
         .noteFrame(inside)
+        if steps >= MinSharedSteps
+        {
+            .leaveFromReturns()
+        }
     }
 
     // Records where the return address is from here on: `offset` bytes above `base`. `saved` is the
@@ -3851,7 +3855,7 @@ private impl Emitter
             return
         }
 
-        // A 32-bit result is rounded from the 64-bit one, as `swc` does.
+        // A 32-bit result is rounded from the 64-bit one, as `swc-cpp` does.
         // Halve what does not fit a signed integer, keeping the lost bit for the rounding.
         asm.testSelf(3, R10)
         let isLarge = asm.skipIf(.Sign)
@@ -4037,9 +4041,10 @@ private impl Emitter
 
         var offset = 0_u32
         let count  = cast(u32, inst.imm)
-        for k in 5
+        let isWide = .isWideMove(inst)
+        for k in (isWide ? 0 : 1) until 6
         {
-            let size = 16_u32 >> k
+            let size = 32_u32 >> k
             while offset + size <= count
             {
                 .copyPiece(inst, offset, size)
@@ -4053,6 +4058,42 @@ private impl Emitter
                 offset = count
             }
         }
+
+        if isWide
+        {
+            .endWideMove()
+        }
+    }
+
+    // Tells whether an instruction works on 32 bytes at a time in place.
+    //
+    // It is the case for constants and zeros only: what the program has just written comes from narrower stores, which
+    // a wide load would wait for.
+    mtd const isWideMove(inst: *const Inst)->bool
+    {
+        return (inst.op == .MemZero or inst.op == .MemCopy and .body.addresses[inst.a].kind == .Data) and
+               inst.imm >= VectorBytes and
+               inst.imm <= MaxInlineBytes and
+               not .body.hasWide and
+               .body.vectorLoops.isEmpty()
+    }
+
+    // Clears the high half of the registers, unless the next instruction does it.
+    mtd endWideMove()
+    {
+        // The place of an instruction is not known in the copy of a block.
+        let end = .isCopying ? 0 : .body.blocks[.codeBlock].end
+        for i in .current + 1 until Math.max(end, .current + 1) where .body.insts[i].op != .Nop
+        {
+            if .isWideMove(ref .body.insts[i])
+            {
+                return
+            }
+
+            break
+        }
+
+        .asm.clearHighVectors()
     }
 
     mtd copyPiece(inst: *const Inst, offset, size: u32)
@@ -4062,6 +4103,7 @@ private impl Emitter
         from.disp += cast(s32, offset)
         switch size
         {
+        case 32: .asm.vex(true, .None, .Op0F, 0x10, scratch, NoReg, memOperand(from))
         case 16: .asm.loadVector(scratch, from)
         case 8:  .asm.movFloat(true, scratch, memOperand(from))
         case 4:  .asm.movFloat(false, scratch, memOperand(from))
@@ -4084,6 +4126,7 @@ private impl Emitter
 
         switch size
         {
+        case 32: .asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(into))
         case 16: .asm.storeVector(into, scratch)
         case 8:  .asm.storeFloat(true, into, scratch)
         case 4:  .asm.storeFloat(false, into, scratch)
@@ -4405,6 +4448,7 @@ private impl Emitter
         {
             switch size
             {
+            case 32: asm.vex(true, .None, .Op0F, 0x11, scratch, NoReg, memOperand(mem))
             case 16: asm.storeVector(mem, scratch)
             case 8:  asm.storeImm(3, mem, 0)
             case 4:  asm.storeImm(2, mem, 0)
@@ -4414,9 +4458,10 @@ private impl Emitter
         }
 
         var offset = 0_u32
-        for k in 5
+        let isWide = .isWideMove(inst)
+        for k in (isWide ? 0 : 1) until 6
         {
-            let size = 16_u32 >> k
+            let size = 32_u32 >> k
             while offset + size <= count
             {
                 mem.disp = first + cast(s32, offset)
@@ -4430,6 +4475,11 @@ private impl Emitter
                 clear(asm, mem, size, scratch)
                 offset = count
             }
+        }
+
+        if isWide
+        {
+            .endWideMove()
         }
     }
 }

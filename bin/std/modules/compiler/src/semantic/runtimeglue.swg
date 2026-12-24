@@ -6,7 +6,7 @@ using Core
 // Names the functions of [[LinkText]] that only a program with shared libraries, or such a library, has.
 const LinkNames = ["__linkVariables", "__viewElsewhere", "__textsElsewhere"]
 
-// What `swc` writes itself where a program asks for the context of its thread or for what the compiler knows,
+// What `swc-cpp` writes itself where a program asks for the context of its thread or for what the compiler knows,
 // over the functions of the runtime.
 //
 // The compiler writes the function that ends the global variables, so that the runtime has none to end.
@@ -30,7 +30,9 @@ namespace Swag
     #[Swag.Inline]
     func __threadWord(offset: u64)->u64 => offset
 
-    // Where the system tells the place of the slot, reading it needs no call.
+    // Where the system tells the place of the slot, reading it needs no call. What asks for a context mostly calls its
+    // allocator, so one shared function costs little, and the code would take 40 bytes in each place.
+    #[Swag.NoInline]
     func __contextOf()->*Context
     {
         let offset = __contextOffset

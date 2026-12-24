@@ -361,6 +361,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     let sharesNames = body.expansions[body.expansion].isMixin and code.site.expansion == body.expansions[body.expansion].caller
     let mark        = openScope(body)
     let views       = body.views.count
+    let first       = body.builder.target.code.count
     if not sharesNames
     {
         openView(body, code.site.resume, code.site.view)
@@ -402,7 +403,7 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
         else if binder != 0 and body.locals.count > count
         {
-            // The caller writes this name. As in `swc`, a loop of the macro can have no use for it.
+            // The caller writes this name. As in `swc-cpp`, a loop of the macro can have no use for it.
             body.locals.backPtr().isMixed = code.site.expansion != 0
             body.locals.backPtr().isUsed  = body.locals.backPtr().isUsed or isInLoop and not code.isLoop
         }
@@ -463,6 +464,11 @@ func evaluateInject(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         result = evaluateGiven(body, code.node, code.result)
         result = body.detach(convert(body, result, code.result, code.node))
+    }
+
+    if code.isLoop
+    {
+        markTurn(body, ref code, first)
     }
 
     if words.count != 0

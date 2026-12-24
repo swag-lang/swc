@@ -161,3 +161,67 @@ impl EmptyBlockWriter
     Swag.require(verifyModule(ref module).isValid())
     Swag.require(compileVariant(ref module, 0).call(0, 1, 0, 0, 0) == 3)
 }
+
+// Leaves a function early at many places, before and after calls, with registers to give back.
+#test
+{
+    const Count = 9_u32
+    for hasResult in [false, true]
+    {
+        var module: IrModule
+        var mix = IrWriter.start(ref module, "mix", .I64, [.I64, .I64])
+        mix.function().isKept = true
+        mix.ret(mix.op(.Add, .I64, mix.op(.Mul, .I64, 0, mix.integer(.I64, 31)), 1))
+
+        var b     = IrWriter.start(ref module, "leave", hasResult ? IrType.I64 : .Void, [.I64, .I64, .I64, .I64])
+        var total = 1_u32
+        for i in Count
+        {
+            // Return `total` when the first parameter is `i`.
+            let leave = b.addBlock()
+            let stay  = b.addBlock()
+            total = b.call(.Call, .I64, 0, [total, 2])
+            total = b.call(.Call, .I64, 0, [total, 3])
+            b.store(.I64, 2, total)
+            b.branch(b.op(.Eq, .I64, 0, b.integer(.I64, i)), leave, stay)
+            b.begin(leave)
+            if hasResult
+            {
+                b.ret(total)
+            }
+            else
+            {
+                b.retVoid()
+            }
+
+            b.begin(stay)
+        }
+
+        if hasResult
+        {
+            b.ret(3)
+        }
+        else
+        {
+            b.retVoid()
+        }
+
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref module, v)
+            for i in Count + 1
+            {
+                var place  = 0_u64
+                let target = cast(u64, ref place)
+                var wanted = 5_u64
+                for Math.min(i + 1, Count)
+                {
+                    wanted = (wanted * #wrap 31 + #wrap target) * #wrap 31 + #wrap 7
+                }
+
+                let result = variant.call(1, i, 5, target, 7)
+                Swag.require(place == wanted and (not hasResult or result == (i < Count ? wanted : 7)))
+            }
+        }
+    }
+}

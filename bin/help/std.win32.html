@@ -1892,7 +1892,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">505</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">506</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Win32_Gdi32_AbortDoc">Gdi32.AbortDoc</a></li>
@@ -2255,6 +2255,7 @@
 <li><a href="#Win32_RegCreateKeyExA">Win32.RegCreateKeyExA</a></li>
 <li><a href="#Win32_RegCreateKeyExW">Win32.RegCreateKeyExW</a></li>
 <li><a href="#Win32_RegDeleteValueW">Win32.RegDeleteValueW</a></li>
+<li><a href="#Win32_RegEnumValueW">Win32.RegEnumValueW</a></li>
 <li><a href="#Win32_RegisterClassA">Win32.RegisterClassA</a></li>
 <li><a href="#Win32_RegisterClassW">Win32.RegisterClassW</a></li>
 <li><a href="#Win32_RegisterClipboardFormatA">Win32.RegisterClipboardFormatA</a></li>
@@ -4787,6 +4788,7 @@
 <tr><td class="code-type"><a href="#Win32_RegCreateKeyExA">Win32.RegCreateKeyExA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegCreateKeyExW">Win32.RegCreateKeyExW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegDeleteValueW">Win32.RegDeleteValueW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_RegEnumValueW">Win32.RegEnumValueW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegisterClassA">Win32.RegisterClassA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegisterClassW">Win32.RegisterClassW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegisterClipboardFormatA">Win32.RegisterClipboardFormatA</a></td><td></td></tr>
@@ -7011,6 +7013,7 @@
 <tr><td class="code-type"><a href="#Win32_RegCreateKeyExA">Win32.RegCreateKeyExA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegCreateKeyExW">Win32.RegCreateKeyExW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegDeleteValueW">Win32.RegDeleteValueW</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Win32_RegEnumValueW">Win32.RegEnumValueW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegisterClassA">Win32.RegisterClassA</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegisterClassW">Win32.RegisterClassW</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Win32_RegisterClipboardFormatA">Win32.RegisterClipboardFormatA</a></td><td></td></tr>
@@ -11242,7 +11245,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_BLACK" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_BLACK</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_BLACK" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L175">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_BLACK</span>      = <span class="SCst">FW_HEAVY</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_BLACK</span>      = <span class="SCst"><a href="#Win32_Gdi32_FW_HEAVY">FW_HEAVY</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_BOLD" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_BOLD</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_BOLD" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L168">src</a></div>
@@ -11250,7 +11253,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_DEMIBOLD" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_DEMIBOLD</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_DEMIBOLD" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L173">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_DEMIBOLD</span>   = <span class="SCst">FW_SEMIBOLD</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_DEMIBOLD</span>   = <span class="SCst"><a href="#Win32_Gdi32_FW_SEMIBOLD">FW_SEMIBOLD</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_DONTCARE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_DONTCARE</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_DONTCARE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L161">src</a></div>
@@ -11282,7 +11285,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_REGULAR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_REGULAR</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_REGULAR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L172">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_REGULAR</span>    = <span class="SCst">FW_NORMAL</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_REGULAR</span>    = <span class="SCst"><a href="#Win32_Gdi32_FW_NORMAL">FW_NORMAL</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_SEMIBOLD" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_SEMIBOLD</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_SEMIBOLD" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L167">src</a></div>
@@ -11294,11 +11297,11 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_ULTRABOLD" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_ULTRABOLD</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_ULTRABOLD" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L174">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_ULTRABOLD</span>  = <span class="SCst">FW_EXTRABOLD</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_ULTRABOLD</span>  = <span class="SCst"><a href="#Win32_Gdi32_FW_EXTRABOLD">FW_EXTRABOLD</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_FW_ULTRALIGHT" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.FW_ULTRALIGHT</span> <a class="api-item-permalink" href="#Win32_Gdi32_FW_ULTRALIGHT" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L171">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_ULTRALIGHT</span> = <span class="SCst">FW_EXTRALIGHT</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FW_ULTRALIGHT</span> = <span class="SCst"><a href="#Win32_Gdi32_FW_EXTRALIGHT">FW_EXTRALIGHT</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_GB2312_CHARSET" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.GB2312_CHARSET</span> <a class="api-item-permalink" href="#Win32_Gdi32_GB2312_CHARSET" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L201">src</a></div>
@@ -11330,7 +11333,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_HOLLOW_BRUSH" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.HOLLOW_BRUSH</span> <a class="api-item-permalink" href="#Win32_Gdi32_HOLLOW_BRUSH" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L183">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HOLLOW_BRUSH</span>        = <span class="SCst">NULL_BRUSH</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">HOLLOW_BRUSH</span>        = <span class="SCst"><a href="#Win32_Gdi32_NULL_BRUSH">NULL_BRUSH</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_Gdi32_HORZRES" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Gdi32.HORZRES</span> <a class="api-item-permalink" href="#Win32_Gdi32_HORZRES" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/apis/gdi32.swg#L235">src</a></div>
@@ -12265,7 +12268,7 @@
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_CSIDL_MYDOCUMENTS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.CSIDL_MYDOCUMENTS</span> <a class="api-item-permalink" href="#Win32_CSIDL_MYDOCUMENTS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L27">src</a></div>
 <p>Personal was just a silly name for My Documents</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CSIDL_MYDOCUMENTS</span>             = <span class="SCst">CSIDL_PERSONAL</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">CSIDL_MYDOCUMENTS</span>             = <span class="SCst"><a href="#Win32_CSIDL_PERSONAL">CSIDL_PERSONAL</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_CSIDL_MYMUSIC" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.CSIDL_MYMUSIC</span> <a class="api-item-permalink" href="#Win32_CSIDL_MYMUSIC" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L28">src</a></div>
@@ -13201,7 +13204,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_GMEM_LOWER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.GMEM_LOWER</span> <a class="api-item-permalink" href="#Win32_GMEM_LOWER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/kernel32.swg#L285">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GMEM_LOWER</span>          = <span class="SCst">GMEM_NOT_BANKED</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">GMEM_LOWER</span>          = <span class="SCst"><a href="#Win32_GMEM_NOT_BANKED">GMEM_NOT_BANKED</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_GMEM_MODIFY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.GMEM_MODIFY</span> <a class="api-item-permalink" href="#Win32_GMEM_MODIFY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/kernel32.swg#L279">src</a></div>
@@ -13810,7 +13813,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_ICONERROR" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_ICONERROR</span> <a class="api-item-permalink" href="#Win32_MB_ICONERROR" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L273">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONERROR</span>            = <span class="SCst">MB_ICONHAND</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONERROR</span>            = <span class="SCst"><a href="#Win32_MB_ICONHAND">MB_ICONHAND</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_ICONEXCLAMATION" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_ICONEXCLAMATION</span> <a class="api-item-permalink" href="#Win32_MB_ICONEXCLAMATION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L269">src</a></div>
@@ -13822,7 +13825,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_ICONINFORMATION" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_ICONINFORMATION</span> <a class="api-item-permalink" href="#Win32_MB_ICONINFORMATION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L274">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONINFORMATION</span>      = <span class="SCst">MB_ICONASTERISK</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONINFORMATION</span>      = <span class="SCst"><a href="#Win32_MB_ICONASTERISK">MB_ICONASTERISK</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_ICONQUESTION" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_ICONQUESTION</span> <a class="api-item-permalink" href="#Win32_MB_ICONQUESTION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L268">src</a></div>
@@ -13830,11 +13833,11 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_ICONSTOP" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_ICONSTOP</span> <a class="api-item-permalink" href="#Win32_MB_ICONSTOP" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L275">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONSTOP</span>             = <span class="SCst">MB_ICONHAND</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONSTOP</span>             = <span class="SCst"><a href="#Win32_MB_ICONHAND">MB_ICONHAND</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_ICONWARNING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_ICONWARNING</span> <a class="api-item-permalink" href="#Win32_MB_ICONWARNING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L272">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONWARNING</span>          = <span class="SCst">MB_ICONEXCLAMATION</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MB_ICONWARNING</span>          = <span class="SCst"><a href="#Win32_MB_ICONEXCLAMATION">MB_ICONEXCLAMATION</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_MB_NOFOCUS" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.MB_NOFOCUS</span> <a class="api-item-permalink" href="#Win32_MB_NOFOCUS" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L284">src</a></div>
@@ -14469,7 +14472,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_ICON" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_ICON</span> <a class="api-item-permalink" href="#Win32_SHGSI_ICON" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L99">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_ICON</span>          = <span class="SCst">SHGFI_ICON</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_ICON</span>          = <span class="SCst"><a href="#Win32_SHGFI_ICON">SHGFI_ICON</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_ICONLOCATION" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_ICONLOCATION</span> <a class="api-item-permalink" href="#Win32_SHGSI_ICONLOCATION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L98">src</a></div>
@@ -14478,27 +14481,27 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_LARGEICON" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_LARGEICON</span> <a class="api-item-permalink" href="#Win32_SHGSI_LARGEICON" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L103">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_LARGEICON</span>     = <span class="SCst">SHGFI_LARGEICON</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_LARGEICON</span>     = <span class="SCst"><a href="#Win32_SHGFI_LARGEICON">SHGFI_LARGEICON</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_LINKOVERLAY" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_LINKOVERLAY</span> <a class="api-item-permalink" href="#Win32_SHGSI_LINKOVERLAY" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L101">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_LINKOVERLAY</span>   = <span class="SCst">SHGFI_LINKOVERLAY</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_LINKOVERLAY</span>   = <span class="SCst"><a href="#Win32_SHGFI_LINKOVERLAY">SHGFI_LINKOVERLAY</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_SELECTED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_SELECTED</span> <a class="api-item-permalink" href="#Win32_SHGSI_SELECTED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L102">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SELECTED</span>      = <span class="SCst">SHGFI_SELECTED</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SELECTED</span>      = <span class="SCst"><a href="#Win32_SHGFI_SELECTED">SHGFI_SELECTED</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_SHELLICONSIZE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_SHELLICONSIZE</span> <a class="api-item-permalink" href="#Win32_SHGSI_SHELLICONSIZE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L105">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SHELLICONSIZE</span> = <span class="SCst">SHGFI_SHELLICONSIZE</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SHELLICONSIZE</span> = <span class="SCst"><a href="#Win32_SHGFI_SHELLICONSIZE">SHGFI_SHELLICONSIZE</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_SMALLICON" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_SMALLICON</span> <a class="api-item-permalink" href="#Win32_SHGSI_SMALLICON" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L104">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SMALLICON</span>     = <span class="SCst">SHGFI_SMALLICON</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SMALLICON</span>     = <span class="SCst"><a href="#Win32_SHGFI_SMALLICON">SHGFI_SMALLICON</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SHGSI_SYSICONINDEX" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SHGSI_SYSICONINDEX</span> <a class="api-item-permalink" href="#Win32_SHGSI_SYSICONINDEX" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/shell32.swg#L100">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SYSICONINDEX</span>  = <span class="SCst">SHGFI_SYSICONINDEX</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SHGSI_SYSICONINDEX</span>  = <span class="SCst"><a href="#Win32_SHGFI_SYSICONINDEX">SHGFI_SYSICONINDEX</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_ARRANGE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_ARRANGE</span> <a class="api-item-permalink" href="#Win32_SM_ARRANGE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1065">src</a></div>
@@ -14554,7 +14557,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CXFIXEDFRAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CXFIXEDFRAME</span> <a class="api-item-permalink" href="#Win32_SM_CXFIXEDFRAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1049">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CXFIXEDFRAME</span>                = <span class="SCst">SM_CXDLGFRAME</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CXFIXEDFRAME</span>                = <span class="SCst"><a href="#Win32_SM_CXDLGFRAME">SM_CXDLGFRAME</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CXFOCUSBORDER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CXFOCUSBORDER</span> <a class="api-item-permalink" href="#Win32_SM_CXFOCUSBORDER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1089">src</a></div>
@@ -14630,7 +14633,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CXSIZEFRAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CXSIZEFRAME</span> <a class="api-item-permalink" href="#Win32_SM_CXSIZEFRAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1051">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CXSIZEFRAME</span>                 = <span class="SCst">SM_CXFRAME</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CXSIZEFRAME</span>                 = <span class="SCst"><a href="#Win32_SM_CXFRAME">SM_CXFRAME</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CXSMICON" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CXSMICON</span> <a class="api-item-permalink" href="#Win32_SM_CXSMICON" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1058">src</a></div>
@@ -14678,7 +14681,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CYFIXEDFRAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CYFIXEDFRAME</span> <a class="api-item-permalink" href="#Win32_SM_CYFIXEDFRAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1050">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CYFIXEDFRAME</span>                = <span class="SCst">SM_CYDLGFRAME</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CYFIXEDFRAME</span>                = <span class="SCst"><a href="#Win32_SM_CYDLGFRAME">SM_CYDLGFRAME</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CYFOCUSBORDER" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CYFOCUSBORDER</span> <a class="api-item-permalink" href="#Win32_SM_CYFOCUSBORDER" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1090">src</a></div>
@@ -14754,7 +14757,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CYSIZEFRAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CYSIZEFRAME</span> <a class="api-item-permalink" href="#Win32_SM_CYSIZEFRAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1052">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CYSIZEFRAME</span>                 = <span class="SCst">SM_CYFRAME</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SM_CYSIZEFRAME</span>                 = <span class="SCst"><a href="#Win32_SM_CYFRAME">SM_CYFRAME</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SM_CYSMCAPTION" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SM_CYSMCAPTION</span> <a class="api-item-permalink" href="#Win32_SM_CYSMCAPTION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1060">src</a></div>
@@ -15078,7 +15081,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SWP_DRAWFRAME" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SWP_DRAWFRAME</span> <a class="api-item-permalink" href="#Win32_SWP_DRAWFRAME" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L911">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SWP_DRAWFRAME</span>      = <span class="SCst">SWP_FRAMECHANGED</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SWP_DRAWFRAME</span>      = <span class="SCst"><a href="#Win32_SWP_FRAMECHANGED">SWP_FRAMECHANGED</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SWP_FRAMECHANGED" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SWP_FRAMECHANGED</span> <a class="api-item-permalink" href="#Win32_SWP_FRAMECHANGED" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L905">src</a></div>
@@ -15110,7 +15113,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SWP_NOREPOSITION" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SWP_NOREPOSITION</span> <a class="api-item-permalink" href="#Win32_SWP_NOREPOSITION" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L912">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SWP_NOREPOSITION</span>   = <span class="SCst">SWP_NOOWNERZORDER</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">SWP_NOREPOSITION</span>   = <span class="SCst"><a href="#Win32_SWP_NOOWNERZORDER">SWP_NOOWNERZORDER</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_SWP_NOSENDCHANGING" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.SWP_NOSENDCHANGING</span> <a class="api-item-permalink" href="#Win32_SWP_NOSENDCHANGING" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L910">src</a></div>
@@ -16939,7 +16942,7 @@
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_WM_SETTINGCHANGE" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.WM_SETTINGCHANGE</span> <a class="api-item-permalink" href="#Win32_WM_SETTINGCHANGE" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L586">src</a></div>
-<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">WM_SETTINGCHANGE</span>                  = <span class="SCst">WM_WININICHANGE</span></span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">WM_SETTINGCHANGE</span>                  = <span class="SCst"><a href="#Win32_WM_WININICHANGE">WM_WININICHANGE</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Win32_WM_SHOWWINDOW" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Win32.WM_SHOWWINDOW</span> <a class="api-item-permalink" href="#Win32_WM_SHOWWINDOW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L584">src</a></div>
@@ -18855,7 +18858,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">recvfrom</span>(handle: <span class="SCst"><a href="#Win32_SOCKET">SOCKET</a></span>, buffer: [*] <span class="STpe">u8</span>, length, flags: <span class="STpe">s32</span>, address: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_SOCKADDR">SOCKADDR</a></span>, addressLength: <span class="SKwd">maybe</span> *<span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegCloseKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegCloseKey</span> <a class="api-item-permalink" href="#Win32_RegCloseKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L64">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegCloseKey" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegCloseKey</span> <a class="api-item-permalink" href="#Win32_RegCloseKey" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L65">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegCloseKey</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18867,8 +18870,12 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegCreateKeyExW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpSubKey: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, reserved: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpClass: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPWSTR">LPWSTR</a></span>, dwOptions: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, samDesired: <span class="SCst"><a href="#Win32_REGSAM">REGSAM</a></span>, lpSecurityAttributes: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_SECURITY_ATTRIBUTES">SECURITY_ATTRIBUTES</a></span>, hkResult: *<span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpdwDisposition: <span class="SCst"><a href="#Win32_LPDWORD">LPDWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegDeleteValueW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegDeleteValueW</span> <a class="api-item-permalink" href="#Win32_RegDeleteValueW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L65">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegDeleteValueW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegDeleteValueW</span> <a class="api-item-permalink" href="#Win32_RegDeleteValueW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L66">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegDeleteValueW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpValueName: <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Win32_RegEnumValueW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegEnumValueW</span> <a class="api-item-permalink" href="#Win32_RegEnumValueW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L62">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegEnumValueW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, dwIndex: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpValueName: <span class="SCst"><a href="#Win32_LPWSTR">LPWSTR</a></span>, lpcchValueName: *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpReserved: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpType: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpData: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, lpcbData: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Win32_RegisterClassA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegisterClassA</span> <a class="api-item-permalink" href="#Win32_RegisterClassA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/user32.swg#L1415">src</a></div>
@@ -18913,11 +18920,11 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegQueryValueExW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpValueName: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, lpReserved: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpType: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpData: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, lpcbData: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegSetValueExA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegSetValueExA</span> <a class="api-item-permalink" href="#Win32_RegSetValueExA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L62">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegSetValueExA" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegSetValueExA</span> <a class="api-item-permalink" href="#Win32_RegSetValueExA" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L63">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegSetValueExA</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpValueName: <span class="SCst"><a href="#Win32_LPCSTR">LPCSTR</a></span>, reserved: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, dwType: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpData: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, cbData: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RegSetValueExW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegSetValueExW</span> <a class="api-item-permalink" href="#Win32_RegSetValueExW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L63">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RegSetValueExW" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RegSetValueExW</span> <a class="api-item-permalink" href="#Win32_RegSetValueExW" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L64">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RegSetValueExW</span>(hKey: <span class="SCst"><a href="#Win32_HKEY">HKEY</a></span>, lpValueName: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Win32_LPCWSTR">LPCWSTR</a></span>, reserved: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, dwType: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>, lpData: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Win32_BYTE">BYTE</a></span>, cbData: <span class="SCst"><a href="#Win32_DWORD">DWORD</a></span>)-&gt;<span class="SCst"><a href="#Win32_LSTATUS">LSTATUS</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -18980,7 +18987,7 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">RevokeDragDrop</span>(hwnd: <span class="SCst"><a href="#Win32_HWND">HWND</a></span>)-&gt;<span class="SCst"><a href="#Win32_HRESULT">HRESULT</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Win32_RtlGenRandom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RtlGenRandom</span> <a class="api-item-permalink" href="#Win32_RtlGenRandom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L72">src</a></div>
+<div class="api-item api-item-func"><span id="Win32_RtlGenRandom" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Win32.RtlGenRandom</span> <a class="api-item-permalink" href="#Win32_RtlGenRandom" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/win32/src/advapi32.swg#L73">src</a></div>
 <p>Imports <span class="code-inline">RtlGenRandom</span> through the <span class="code-inline">SystemFunction036</span> export in <span class="code-inline">advapi32.dll</span>.</p>
 <p><span class="code-inline">ntsecapi.h</span> declares it under that name too; there is no export named <span class="code-inline">RtlGenRandom</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_Foreign">Foreign</a>("advapi32", "SystemFunction036", callconv: </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_CallConv">CallConv</a>.C)]</span>
@@ -19482,7 +19489,7 @@
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>
@@ -22952,6 +22959,7 @@
 "f|Win32.RegCreateKeyExA|Win32_RegCreateKeyExA|",
 "f|Win32.RegCreateKeyExW|Win32_RegCreateKeyExW|",
 "f|Win32.RegDeleteValueW|Win32_RegDeleteValueW|",
+"f|Win32.RegEnumValueW|Win32_RegEnumValueW|",
 "f|Win32.RegisterClassA|Win32_RegisterClassA|",
 "f|Win32.RegisterClassW|Win32_RegisterClassW|",
 "f|Win32.RegisterClipboardFormatA|Win32_RegisterClipboardFormatA|",

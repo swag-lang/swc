@@ -27,10 +27,10 @@ result is visible.
 | `reduce` | Wrapping s32 sum with signed and unsigned min and max reductions over two 64 KB arrays |
 | `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
 
-Run from a Linux checkout, with a Release `swc` that has `runtime` beside it:
+Run from a Linux checkout, with a Release `swc`:
 
 ```sh
-python3 bench/codegen-benchmark/run.py --swc /absolute/path/to/swc --cpu 2 --runs 5
+python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 ```
 
 `--kernels` selects a comma-separated subset. Swag is built with `-bc release`. gcc and clang

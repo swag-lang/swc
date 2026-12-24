@@ -15,7 +15,7 @@ loaded PDFium and `pypdfium2` versions.
 
 ```sh
 export SWAG_PATH="$PWD/bin"
-compiler=/absolute/path/to/swc
+compiler="$PWD/tools/compiler/swc/.output/release/swc"
 bench=$(mktemp -d)
 python3 -m pip install pypdfium2
 "$compiler" build -d "$PWD/bench/pdf-benchmark/src" \

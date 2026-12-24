@@ -1,6 +1,6 @@
 //! Format: MPEG-4 audio configurations of AAC streams.
-//! Supported: `AudioSpecificConfig` records of AAC Low Complexity, alone or with the explicit signalling of HE-AAC, hierarchical or at the end, 960-sample frames, program configurations, and the HE-AAC tools that only the packets show.
-//! Not supported: Other object types, 960-sample frames of HE-AAC, explicit core sample rates, core-coder dependencies, and extension flags.
+//! Supported: `AudioSpecificConfig` records of AAC Main, AAC LTP, and AAC Low Complexity, the last one alone or with the explicit signalling of HE-AAC, hierarchical or at the end, 960-sample frames, sample rates the standard has no index for, program configurations, and the HE-AAC tools that only the packets show.
+//! Not supported: Other object types, band replication at rates without an index, core-coder dependencies, and extension flags.
 //! Role: This file reads and writes the configuration, and finds the sound that a stream really decodes to.
 //
 #global namespace Aac
@@ -8,7 +8,6 @@
 
 using Core, Core.Errors
 
-private const LowComplexity     = 2_u32
 private const SpectralBandCodec = 5_u32
 private const ParametricStereo  = 29_u32
 private const ExplicitRate      = 15_u32
@@ -28,6 +27,38 @@ func configuredChannels(channelIndex: u32)->u32
     }
 }
 
+// The object types whose access units are decoded, by their numbers in table 1.17.
+enum ObjectType: u32
+{
+    Main = 1
+    LowComplexity      = 2
+    LongTermPrediction = 4
+}
+
+// Reads the number of an object type, which takes 5 or 11 bits, table 1.16.
+private func readObjectType(reader: *BitReader)->u32
+{
+    const Escape = 31_u32
+    let value = reader.get(5)
+    return value == Escape ? 32 + reader.get(6) : value
+}
+
+// Returns the object type a number stands for, or fails for one that is not decoded.
+func checkObjectType(value: u32)->ObjectType fail
+{
+    switch value
+    {
+    case 1:  return .Main
+    case 2:  return .LowComplexity
+    case 4:  return .LongTermPrediction
+    case 3:  fail UnsupportedFormatError{"AAC Scalable Sample Rate (SSR) is not supported"}
+    case 23: fail UnsupportedFormatError{"AAC Low Delay (AAC-LD) is not supported"}
+    case 39: fail UnsupportedFormatError{"AAC Enhanced Low Delay (AAC-ELD) is not supported"}
+    case 42: fail UnsupportedFormatError{"xHE-AAC (USAC) is not supported"}
+    default: fail UnsupportedFormatError{"audio decoder reads AAC Low Complexity, Main, LTP, and HE-AAC only"}
+    }
+}
+
 // What a configuration says about an HE-AAC tool.
 enum ToolState: u8
 {
@@ -41,23 +72,32 @@ struct AudioConfig
 {
     rateIndex:        u32
     channelIndex:     u32
-    frameSamples:     u32 = FrameSamples
+    frameSamples:     u32        = FrameSamples
     outputRate:       u32     // Rate the band replication ends at, or zero when it is not stated.
     bandReplication:  ToolState
     parametricStereo: ToolState
     program:          Program     // Elements of a stream whose channel configuration is zero.
+    explicitRate:     u32         // Rate that no index names, or zero. `rateIndex` then names the tables it uses.
+    objectType:       ObjectType = .LowComplexity
 }
 
 impl AudioConfig
 {
-    mtd const coreRate()->u32 => AdtsRates[.rateIndex]
+    mtd const coreRate()->u32 => .explicitRate ? .explicitRate : AdtsRates[.rateIndex]
+
+    // Whether band replication, whose tables follow the standard rates, can apply to the coded channels.
+    mtd const canReplicate()->bool => .objectType == .LowComplexity and
+                                      not .explicitRate and
+                                      .coreRate() >= 8_000 and
+                                      .coreRate() <= 48_000
 
     mtd const coreChannels()->u32 => .channelIndex ? configuredChannels(.channelIndex) : .program.channels
 
     // Whether both code their channels the same way.
     mtd const matches(other: *const AudioConfig)->bool
     {
-        return .rateIndex == other.rateIndex and
+        return .objectType == other.objectType and
+               .coreRate() == other.coreRate() and
                .channelIndex == other.channelIndex and
                .frameSamples == other.frameSamples and
                .program.matches(ref other.program)
@@ -98,36 +138,31 @@ impl AudioConfig
     {
         var result: #returntype
         let start      = reader.left()
-        var objectType = reader.get(5)
-        let rateIndex  = reader.get(4)
+        var objectType = readObjectType(reader)
         let isStated   = objectType == SpectralBandCodec or objectType == ParametricStereo
-        if not isStated and objectType != LowComplexity
+        if not isStated
         {
-            fail UnsupportedFormatError{"audio decoder reads AAC Low Complexity and HE-AAC only"}
+            result.objectType = try checkObjectType(objectType)
         }
 
-        if rateIndex >= 12
-        {
-            fail UnsupportedFormatError{"AAC explicit and reserved sample rates are not supported"}
-        }
-
+        let coreRate     = try readRate(reader)
         let channelIndex = reader.get(4)
         if channelIndex and not configuredChannels(channelIndex)
         {
             fail UnsupportedFormatError{"audio decoder supports AAC channel configurations 0 through 7, 11, and 12"}
         }
 
-        result.rateIndex    = rateIndex
+        result.setCoreRate(coreRate)
         result.channelIndex = channelIndex
         if isStated
         {
             result.bandReplication  = .Present
             result.parametricStereo = objectType == ParametricStereo ? .Present : .Unstated
-            result.outputRate       = try readOutputRate(reader)
-            objectType              = reader.get(5)
-            if objectType != LowComplexity
+            result.outputRate       = try readRate(reader)
+            objectType              = readObjectType(reader)
+            if objectType != cast(u32, ObjectType.LowComplexity)
             {
-                fail UnsupportedFormatError{"audio decoder reads AAC Low Complexity and HE-AAC only"}
+                fail UnsupportedFormatError{"AAC band replication is supported over the Low Complexity profile only"}
             }
 
             try result.checkOutputRate()
@@ -136,7 +171,10 @@ impl AudioConfig
         if reader.get1()
         {
             result.frameSamples = ShortFrameSamples
-            try result.checkFrameSize()
+            if result.objectType != .LowComplexity
+            {
+                fail UnsupportedFormatError{"960-sample frames of AAC Main and AAC LTP are not supported"}
+            }
         }
 
         if reader.get(2)
@@ -162,7 +200,8 @@ impl AudioConfig
     {
         const BandReplicationSync  = 0x2B7_u32
         const ParametricStereoSync = 0x548_u32
-        if .bandReplication != .Unstated or
+        if .objectType != .LowComplexity or
+           .bandReplication != .Unstated or
            reader.left() < 16 or
            reader.get(11) != BandReplicationSync or
            reader.get(5) != SpectralBandCodec
@@ -177,50 +216,53 @@ impl AudioConfig
         }
 
         .bandReplication = .Present
-        .outputRate      = try readOutputRate(reader)
+        .outputRate      = try readRate(reader)
         if reader.overrun
         {
             fail InvalidFormatError{"AAC AudioSpecificConfig is truncated"}
         }
 
         try .checkOutputRate()
-        try .checkFrameSize()
         if reader.left() >= 12 and reader.get(11) == ParametricStereoSync
         {
             .parametricStereo = reader.get1() ? .Present : .Absent
         }
     }
 
-    private func readOutputRate(reader: *BitReader)->u32 fail
+    // Reads a rate that an index names or that 24 bits state, table 1.16.
+    private func readRate(reader: *BitReader)->u32 fail
     {
         let index = reader.get(4)
-        if index == ExplicitRate
+        let rate  = index == ExplicitRate ? reader.get(24) : index < AdtsRates.count ? AdtsRates[index] : 0
+        if not rate
         {
-            return reader.get(24)
+            fail InvalidFormatError{"AAC configuration states no sample rate"}
         }
 
-        if index >= 12
+        return rate
+    }
+
+    // Sets the rate of the coded channels, and the tables that go with it, table 4.82.
+    mtd setCoreRate(rate: u32)
+    {
+        const LowestRates: [11] u32 = [
+            92_017, 75_132, 55_426, 46_009, 37_566, 27_713, 23_004, 18_783, 13_856, 11_502, 9_391]
+
+        .rateIndex = 0
+        while .rateIndex < LowestRates.count and rate < LowestRates[.rateIndex]
         {
-            fail UnsupportedFormatError{"AAC explicit and reserved sample rates are not supported"}
+            .rateIndex += 1
         }
 
-        return AdtsRates[index]
+        .explicitRate = rate == AdtsRates[.rateIndex] ? 0 : rate
     }
 
     // Band replication keeps the rate of the coded channels or doubles it.
     private mtd const checkOutputRate() fail
     {
-        if .outputRate != .coreRate() and .outputRate != 2 * .coreRate()
+        if .explicitRate or .outputRate != .coreRate() and .outputRate != 2 * .coreRate()
         {
             fail UnsupportedFormatError{"AAC band replication does not support this sample rate"}
-        }
-    }
-
-    private mtd const checkFrameSize() fail
-    {
-        if .bandReplication == .Present and .frameSamples != FrameSamples
-        {
-            fail UnsupportedFormatError{"960-sample frames of HE-AAC are not supported"}
         }
     }
 
@@ -262,14 +304,23 @@ impl AudioConfig
 
         var bits: Bits
         let isStated = .bandReplication == .Present
-        append(ref bits, not isStated ? LowComplexity : .parametricStereo == .Present ? ParametricStereo : SpectralBandCodec, 5)
-        append(ref bits, .rateIndex, 4)
+        append(ref bits, not isStated ? cast(u32, .objectType) : .parametricStereo == .Present ? ParametricStereo : SpectralBandCodec, 5)
+        if .explicitRate
+        {
+            append(ref bits, ExplicitRate, 4)
+            append(ref bits, .explicitRate, 24)
+        }
+        else
+        {
+            append(ref bits, .rateIndex, 4)
+        }
+
         append(ref bits, .channelIndex, 4)
         if isStated
         {
             append(ref bits, ExplicitRate, 4)
             append(ref bits, .outputRate != .coreRate() ? 2 * .coreRate() : .coreRate(), 24)
-            append(ref bits, LowComplexity, 5)
+            append(ref bits, cast(u32, .objectType), 5)
         }
 
         append(ref bits, .frameSamples != FrameSamples ? 1 : 0, 1)
@@ -277,7 +328,7 @@ impl AudioConfig
         if not .channelIndex
         {
             append(ref bits, 0, 4)
-            append(ref bits, 1, 2)
+            append(ref bits, cast(u32, .objectType) - 1, 2)
             append(ref bits, .rateIndex, 4)
             append(ref bits, .program.groups[0], 4)
             append(ref bits, .program.groups[1], 4)
@@ -317,11 +368,8 @@ func streamFormat(record: [..] const u8, isLatm: bool, source: *ByteSource, pack
         coreFrames: config.frameSamples}
     var usesReplication = config.bandReplication == .Present
     var usesStereo      = config.parametricStereo == .Present and config.coreChannels() == 1
-    let mayReplicate    = config.bandReplication == .Unstated and
-                          config.frameSamples == FrameSamples and
-                          config.coreRate() <= 48_000 and
-                          config.coreRate() >= 8_000
-    let mayBeStereo = config.parametricStereo == .Unstated and config.coreChannels() == 1
+    let mayReplicate    = config.bandReplication == .Unstated and config.canReplicate()
+    let mayBeStereo     = config.parametricStereo == .Unstated and config.coreChannels() == 1
     if mayReplicate or usesReplication and mayBeStereo
     {
         let probe = Memory.new!{AacCodec}()
@@ -357,7 +405,7 @@ func streamFormat(record: [..] const u8, isLatm: bool, source: *ByteSource, pack
         if config.outputRate != config.coreRate()
         {
             result.sampleRate   = 2 * config.coreRate()
-            result.packetFrames = 2 * FrameSamples
+            result.packetFrames = 2 * config.frameSamples
         }
 
         if usesStereo
@@ -381,6 +429,13 @@ func programLayout(record: [..] const u8, channels: u32)->{speakerMask: u32, isU
     }
 
     return {config.program.speakerMask, not config.program.speakerMask}
+}
+
+// Returns whether each access unit is predicted from the sound of all the ones before.
+func isPredicted(record: [..] const u8)->bool
+{
+    let config = catch AudioConfig.parse(record) orelse {}
+    return config.objectType != .LowComplexity
 }
 
 // Returns whether a packet states the parameters of band replication, without which a decoder that

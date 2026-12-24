@@ -191,6 +191,14 @@ struct PathWrite
     size:   u64
 }
 
+// Holds what a function writes in the new block that it returns.
+struct HeldWord
+{
+    offset: u64             // In the block
+    path:   ReleasePath     // What leads to the value
+    after:  u64             // Bytes from there to the value
+}
+
 // Tells what a function does with the memory of its callers.
 struct ReleaseSummary
 {
@@ -204,6 +212,7 @@ struct ReleaseSummary
     isNever:  bool            // No path to its end is known yet
     result:   ReleasePath
     after:    u64     // Bytes from there to the result
+    held:     Array!{HeldWord}     // What a new block leads to, among what the caller gave
 }
 
 impl ReleasePath
@@ -229,6 +238,11 @@ impl PathWrite
     func opEquals(me, other: PathWrite)->bool => .path == other.path and .offset == other.offset and .size == other.size
 }
 
+impl HeldWord
+{
+    func opEquals(me, other: HeldWord)->bool => .path == other.path and .offset == other.offset and .after == other.after
+}
+
 impl ReleaseSummary
 {
     // Returns whether both tell the same thing.
@@ -241,6 +255,7 @@ impl ReleaseSummary
                (not .hasPath or .result == other.result and .after == other.after) and
                .releases.toSlice() == other.releases.toSlice() and
                .writes.toSlice() == other.writes.toSlice() and
+               .held.toSlice() == other.held.toSlice() and
                .exposed.toSlice() == other.exposed.toSlice()
     }
 }
@@ -1110,7 +1125,8 @@ private impl ReleaseAnalyzer
         }
 
         let all   = unwrap .summaries
-        let known = inst.op == .Call and all[inst.a].isKnown ? ref all[inst.a] : null
+        let place = inst.op == .CallHost ? (unwrap .lost).count + inst.a : cast(u64, inst.a)
+        let known = inst.op != .CallIndirect and all[place].isKnown ? ref all[place] : null
         if known != null and known.isNever
         {
             .isCut = true
@@ -1145,6 +1161,12 @@ private impl ReleaseAnalyzer
         }
 
         let result = known.hasPath ? .follow(ref known.result, known.releases.count + known.writes.count + 1) : NamedValue{}
+        var held: Array!{NamedValue}
+        for ref word, i in known.held
+        {
+            held.add(.follow(ref word.path, known.releases.count + known.writes.count + i + 2).after(word.after))
+        }
+
         for param in known.exposed where param < .given.count
         {
             .expose(.given[param])
@@ -1176,7 +1198,12 @@ private impl ReleaseAnalyzer
         }
         else
         {
-            .setValue(inst.dst, inst.dst != NoValue and inst.type == .I64 ? .make(known.isFresh ? .Fresh : .Made) : {})
+            let made = inst.dst != NoValue and inst.type == .I64 ? .make(known.isFresh ? .Fresh : .Made) : NamedValue{}
+            .setValue(inst.dst, made)
+            for value, i in held where made.name != UnknownName
+            {
+                .setWord(made.name, known.held[i].offset, value)
+            }
         }
 
         .failAfter(inst)
@@ -1281,5 +1308,17 @@ private impl ReleaseAnalyzer
         }
 
         .summary.isFresh = .result.name != UnknownName and .kindOf(.result.name) == .Fresh
+        if not .summary.isFresh or .result.offset != 0 or .result.isLoose
+        {
+            return
+        }
+
+        for ref word in .leaving.words where word.name == .result.name and not word.value.isLoose
+        {
+            if .kindOf(word.value.name) == .Parameter and .describe(word.value.name, ref path)
+            {
+                .summary.held.add(HeldWord{word.offset, path, word.value.offset})
+            }
+        }
     }
 }

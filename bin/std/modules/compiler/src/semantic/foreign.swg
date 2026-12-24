@@ -573,6 +573,89 @@ private func emitWindowsCall(body: *Body, function: u32, address: IrValue, value
     return body.isPair(result) ? body.detach(storage) : own(body, storage)
 }
 
+// Returns the argument of the machine that holds each parameter of a foreign function: the address of an array, the
+// first word of a string or a slice.
+//
+// It is `NoValue` for a structure, and for what the arguments of a variable number can move.
+func placesOfParams(program: *const Program, function: u32)->Array!{u32}
+{
+    let params    = program.paramsOf(function)
+    let result    = program.functions[function].returnType
+    let isWindows = program.system == .Windows
+    let isStored  = returnsInMemory(program, result)
+    var places:    Array!{u32}
+    var arguments: NativeArguments
+    if isStored and (isWindows ? not fitsWindowsRegister(program.types.sizeOf(result)) : classify(program, result).inMemory)
+    {
+        arguments.add(.I64, NoValue)
+    }
+
+    for ref param, i in params where not param.isVariadic
+    {
+        let number = cast(u32, i)
+        let kind   = program.types.storageKind(param.type)
+        let isPair = TypeTable.isPair(kind)
+        if isWindows
+        {
+            // The position alone chooses the register. A pair goes by the address of a copy.
+            arguments.direct.add(isPair or kind != .Array and TypeTable.isAggregate(kind) ? NoValue : number)
+        }
+        else if isPair
+        {
+            let fits = arguments.ints + 2 <= IntegerRegisters
+            for word in 2_u32
+            {
+                let value = word == 0 ? number : NoValue
+                if fits
+                {
+                    arguments.add(.I64, value)
+                }
+                else
+                {
+                    arguments.push(value)
+                }
+            }
+        }
+        else if kind == .Array
+        {
+            arguments.add(.I64, number)
+        }
+        else if TypeTable.isAggregate(kind)
+        {
+            // The place of what follows a structure on the stack depends on its alignment.
+            let parts = classify(program, param.type)
+            if not arguments.fits(parts)
+            {
+                break
+            }
+
+            for part in parts.parts where part != .Void
+            {
+                arguments.add(part, NoValue)
+            }
+        }
+        else
+        {
+            arguments.add(irTypeOf(kind), number)
+        }
+    }
+
+    let isOpen = params.count != 0 and params[params.count - 1].isVariadic
+    let list   = isOpen ? arguments.direct : arguments.list(NoValue)
+    places.resize(params.count)
+    for i in places.count
+    {
+        places[i] = NoValue
+    }
+
+    for number, i in list where number != NoValue
+    {
+        places[number] = cast(u32, i)
+    }
+
+    return places
+}
+
 // Returns the place in the hosts of the one that calls an address with these arguments and the convention of
 // Windows, in a program for another system.
 private func windowsHostFor(body: *Body, arguments: [..] const IrValue, type: IrType)->u32

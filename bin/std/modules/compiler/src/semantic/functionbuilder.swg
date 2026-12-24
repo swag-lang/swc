@@ -72,6 +72,7 @@ struct FunctionBuilder
     extent:   u32                       // Innermost block or statement, from the scopes of `marks`
     room:     u32                       // Innermost block
     shadows:  Array!{ShownRegister}     // Variables in registers that a debugger shows
+    firstHidden: u32 = NoValue          // First block of code that never runs, whose jumps to those before reach nothing
 
     private
     {
@@ -105,6 +106,7 @@ impl FunctionBuilder
         }
 
         .target.returnType = returnType
+        .firstHidden       = NoValue
         .reached.clear()
         .reached.reserve(FirstBlocks)
         .target.blocks.reserve(FirstBlocks)
@@ -155,6 +157,11 @@ impl FunctionBuilder
     // Returns whether something jumps to `block`.
     mtd const isReached(block: u32)->bool => .reached[block]
 
+    private mtd reach(block: u32)
+    {
+        .reached[block] = .reached[block] or .firstHidden == NoValue or block >= .firstHidden
+    }
+
     // Goes to `block`.
     mtd jump(block: u32)
     {
@@ -163,7 +170,7 @@ impl FunctionBuilder
             return
         }
 
-        .reached[block] = true
+        .reach(block)
         .emit({op: .Jump, dst: NoValue, a: block, b: NoValue})
         .isDead = true
     }
@@ -176,8 +183,8 @@ impl FunctionBuilder
             return
         }
 
-        .reached[yes] = true
-        .reached[no]  = true
+        .reach(yes)
+        .reach(no)
         .emit({op: .Branch, dst: condition, a: yes, b: no})
         .isDead = true
     }
@@ -403,7 +410,7 @@ impl FunctionBuilder
     // Tells the analysis of the views what an address, or a register, stands for in the source.
     mtd markPlace(kind: PlaceMarkKind, value: IrValue, position: u32, name = 0_u32, isDropped = false)
     {
-        let extent = kind == .Temporary ? .extent : kind == .Parameter ? FunctionScope : .room
+        let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
         .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
     }
 

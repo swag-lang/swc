@@ -226,7 +226,8 @@
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\n#main { let i: I = S{5}\n Swag.print(i.a()) }",
                    "4:20 sema_err_cannot_cast_const: cannot cast from 'const S' to 'I', because it would remove the 'const' qualifier")
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\n#main { let s = S{5}\n let i = cast(I, s)\n Swag.print(i.a()) }",
-                   "5:10 sema_err_cannot_cast_const: cannot cast from 'const S' to 'I', because it would remove the 'const' qualifier")
+                   """5:10 sema_err_cannot_cast_const: cannot cast from 'const S' to 'I', because it would remove the 'const' qualifier
+                      4:13 sema_note_let_variable_declared_here: 'let' variable 's' is declared here""")
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\nfunc f(p: *const S)->s32 { let i: I = p\n return i.a() }\n#main { var s: S\n Swag.print(f(ref s)) }",
                    "4:39 sema_err_cannot_cast_const: cannot cast from '*const S' to 'I', because it would remove the 'const' qualifier")
     expectMessages("interface I { mtd a()->s32 }\nstruct S { x: s32 = 4 }\nimpl I for S { mtd impl a()->s32 => .x }\nstruct T { using s: S }\nstruct U { using t: T }\n#main { var u: U\n let i: I = u\n Swag.print(i.a()) }",

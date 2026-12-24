@@ -756,8 +756,8 @@ private func rsaApplyWithContext(modulus, exponent, input: [..] const u8, privat
         fail Errors.BadParameterError{"RSA public exponent must be an odd integer greater than one"}
     }
 
-    let decoded = try rsaDecodeNumber(input, context)
-    let powered = rsaModularPower(decoded, exponent, privateOperation, context)
+    var decoded = try rsaDecodeNumber(input, context)
+    var powered = rsaModularPower(decoded, exponent, privateOperation, context)
     let result  = rsaEncodeNumber(powered, context)
     Crypto.secureClear(decoded)
     Crypto.secureClear(powered)
@@ -782,7 +782,7 @@ private func rsaMgf1Sha256(seed: [..] const u8, destination: [..] u8)
         var encodedCounter: [4] u8
         Math.writeBigEndian!{u32}(encodedCounter.buffer, counter)
         hash.update(encodedCounter)
-        let digest = sha2DigestBytes(hash.finalize())
+        var digest = sha2DigestBytes(hash.finalize())
         let count  = Math.min(destination.count - offset, RsaSha256Size)
         Swag.memcpy(destination.buffer + offset, ref digest[0], count)
         hash.reset()
@@ -870,7 +870,7 @@ public func rsaOaepSha256Encrypt(modulus, publicExponent, plaintext, label: [..]
     var encoded: [512] u8
     defer Crypto.secureClear(encoded)
     let dataLength = width - RsaSha256Size - 1
-    let labelHash  = sha256Bytes(label)
+    var labelHash  = sha256Bytes(label)
     defer Crypto.secureClear(labelHash)
     Swag.memcpy(ref encoded[33], ref labelHash[0], RsaSha256Size)
     let delimiter = dataLength - plaintext.count - 1
@@ -950,7 +950,7 @@ public func rsaOaepSha256Decrypt(modulus, privateExponent, ciphertext, label: [.
         dataBlock[index] = encoded[33 + index] ^ dataMask[index]
     }
 
-    let labelHash = sha256Bytes(label)
+    var labelHash = sha256Bytes(label)
     defer Crypto.secureClear(labelHash)
     var invalid = cast(u8, encoded[0] != 0)
     invalid |= cast(u8, not Crypto.constantTimeEqual(dataBlock[0 until RsaSha256Size], labelHash))
@@ -1001,7 +1001,7 @@ public func rsaPssSha256Sign(modulus, privateExponent, message: [..] const u8, s
     let width         = context.byteCount
     let dataLength    = width - RsaSha256Size - 1
     let paddingLength = width - (2 * RsaSha256Size) - 2
-    let messageHash   = sha256Bytes(message)
+    var messageHash   = sha256Bytes(message)
     defer Crypto.secureClear(messageHash)
     var salt: [RsaSha256Size] u8
     defer Crypto.secureClear(salt)
@@ -1011,7 +1011,7 @@ public func rsaPssSha256Sign(modulus, privateExponent, message: [..] const u8, s
     defer Crypto.secureClear(hashInput)
     Swag.memcpy(ref hashInput[8], ref messageHash[0], RsaSha256Size)
     Swag.memcpy(ref hashInput[8 + RsaSha256Size], ref salt[0], RsaSha256Size)
-    let encodedHash = sha256Bytes(hashInput)
+    var encodedHash = sha256Bytes(hashInput)
     defer Crypto.secureClear(encodedHash)
 
     var dataBlock: [512] u8
@@ -1072,11 +1072,11 @@ public func rsaPssSha256Verify(modulus, publicExponent, message, signature: [..]
 
     invalid |= cast(u8, dataBlock[paddingLength] != 1)
 
-    let messageHash = sha256Bytes(message)
+    var messageHash = sha256Bytes(message)
     var hashInput: [8 + 2 * RsaSha256Size] u8
     Swag.memcpy(ref hashInput[8], ref messageHash[0], RsaSha256Size)
     Swag.memcpy(ref hashInput[8 + RsaSha256Size], ref dataBlock[paddingLength + 1], RsaSha256Size)
-    let expectedHash = sha256Bytes(hashInput)
+    var expectedHash = sha256Bytes(hashInput)
     let valid        = invalid == 0 and Crypto.constantTimeEqual(expectedHash, encoded[dataLength until dataLength + RsaSha256Size])
     Crypto.secureClear(mask)
     Crypto.secureClear(dataBlock)

@@ -28,23 +28,12 @@
 <h1 id="Getting_started">Getting started</h1>
 <p>You will have a Swag program running soon. First you get <span class="code-inline">swc</span>, the compiler. Then you run a script, which is the fastest way to try the language, and grow it into a project when you need one.</p>
 <p><span class="code-inline">Swag</span> is the language and <span class="code-inline">swc</span> is the compiler. Both Windows and Linux on x86-64 are supported, as hosts and as targets.</p>
-<div class="blockquote blockquote-note">
-<div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
-<p>The repository publishes no binary release yet. You build <span class="code-inline">swc</span> once from source, and it then lives beside its runtime and standard library in the repository's <span class="code-inline">bin</span> folder.</p>
-</div>
 <h2 id="_1__Get_the_compiler">1. Get the compiler</h2>
-<p>Clone <a href="https://github.com/swag-lang/swc">swag-lang/swc</a>, then build the compiler for your system.</p>
-<p><b>On Windows</b>, install Visual Studio 2026 or its Build Tools with the C++ desktop workload, then build the release configuration and register the checkout:</p>
-<div class="code-block"><span class="SCde">msbuild src/swc.sln /m /p:Configuration=Release /p:Platform=x64
-python tools/tool.py setup</span></div>
-<p><span class="code-inline">python tools/tool.py setup</span> adds the repository's <span class="code-inline">bin</span> directory to your <span class="code-inline">PATH</span> and points <span class="code-inline">SWAG_PATH</span> at it. Open a new terminal afterward.</p>
-<p><b>On Linux</b>, install GCC 14 or later, build the compiler with the supplied script, and register it in your shell profile. Run these from the repository root:</p>
-<div class="code-block"><span class="SCde">python3 tools/tool.py compiler --build-dir "$HOME/swc-build/release" --configuration release
-cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"</span></div>
-<p>Open a new shell, then check the result:</p>
+<p>Download the <span class="code-inline">swag</span> archive of your system from the <a href="https://github.com/swag-lang/swc/releases/latest">latest release</a>, and extract it where you want to keep it. It holds <span class="code-inline">swc</span>, the runtime, the standard modules, the examples and these pages. <span class="code-inline">swc</span> contains its own linker, so there is nothing else to install.</p>
+<p>Add the folder to your <span class="code-inline">PATH</span>, open a new terminal, then check the result:</p>
 <div class="code-block"><span class="SCde">swc help</span></div>
-<p>GCC and MSVC are needed to build <span class="code-inline">swc</span>, not to use it. <span class="code-inline">swc</span> contains its own PE and ELF linkers, so on Linux an installed compiler needs no <span class="code-inline">cc</span>, assembler or external linker. On Windows it still reads the Windows SDK import libraries, so keep the SDK installed. The step-by-step build, including the pinned toolchain versions, is in <a href="how-to-build-swag.html">Build Swag from source</a>.</p>
+<p>Keep <span class="code-inline">swc</span> in that folder: it finds <span class="code-inline">runtime</span> and <span class="code-inline">std</span> beside itself. On Linux, a program with a window also needs X11 or XWayland, and the packages <span class="code-inline">libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0</span>. Sound needs <span class="code-inline">libfaudio0</span>.</p>
+<p>To work on the compiler itself, see <a href="how-to-build-swag.html">Build Swag from source</a>.</p>
 <h2 id="_2__Run_a_script">2. Run a script</h2>
 <p>Create a standalone script and run it directly:</p>
 <div class="code-block"><span class="SCde">swc new script hello
@@ -112,7 +101,7 @@ swc build -w hello -m hello --debug</span></div>
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

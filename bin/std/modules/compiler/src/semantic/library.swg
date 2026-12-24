@@ -168,7 +168,7 @@ func loadReflection(program: *Program)->bool
     library.infoUnit = addLibrary(program, "reflection", cast(string, ReflectionSource), RootSymbol)
     discard addLibrary(program, "types", InfoText, RootSymbol)
     library.isMerging = true
-    discard addLibrary(program, "attributes", cast(string, AttributeSource), RootSymbol)
+    discard addLibrary(program, "attributes.swg", cast(string, AttributeSource), RootSymbol)
     library.isMerging = false
     if program.isFlushing
     {
@@ -259,7 +259,7 @@ func loadReversed(program: *Program)->bool
     let outer = enterDeclaration(program, RootSymbol)
     defer leaveDeclaration(program, outer)
     let first = program.postponed.count
-    discard addLibrary(program, "iteration", cast(string, IterationSource), runtimeScope(program))
+    discard addLibrary(program, "iteration.swg", cast(string, IterationSource), runtimeScope(program))
     if program.isFlushing
     {
         // The statement that is being applied can need the methods of these types.

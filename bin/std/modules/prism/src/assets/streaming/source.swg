@@ -228,7 +228,7 @@ struct CompletionQueue
 impl CompletionQueue
 {
     // Returns completed reads to their loader.
-    mtd push(reads: [..] *Read)
+    mtd push(reads: [..] const (*Read))
     {
         if not reads.count
         {
@@ -281,7 +281,7 @@ interface ISource
     //
     // Each read is pushed to `completions` once it has completed or failed, from any thread,
     // possibly before `submit` returns.
-    mtd submit(reads: [..] *Read, completions: *CompletionQueue)
+    mtd submit(reads: [..] const (*Read), completions: *CompletionQueue)
 }
 
 // A source of resources held in memory, which completes each batch inside `submit`.
@@ -310,7 +310,7 @@ impl ISource for MemorySource
 {
     mtd impl decompresses(_: Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
+    mtd impl submit(reads: [..] const (*Read), completions: *CompletionQueue)
     {
         scope
         {

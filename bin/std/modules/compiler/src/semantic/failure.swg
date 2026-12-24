@@ -77,11 +77,14 @@ private func rejectOutside(body: *Body, id: DiagnosticId, node: NodeId)->Operand
 
 func noteFunction(body: *Body, info: FunctionInfo)
 {
-    let symbol = deref ref body.program.symbols[info.symbol]
-    if symbol.unit == body.unit
+    if info.isLambda
     {
-        body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
+        // It has no name to show.
+        return
     }
+
+    let symbol = deref ref body.program.symbols[info.symbol]
+    body.program.reportToken(symbol.unit, .SemaNoteFunctionDeclaredHere, symbol.token, {"sym", body.program.names.get(symbol.name)})
 }
 
 // Reports a call that can fail and says nothing about it.
@@ -155,19 +158,21 @@ private func leaveFailed(body: *Body, state: IrValue)
 {
     let builder = ref body.builder
     let first   = body.errors.count != 0 ? body.errors.back().defers : 0_u64
-    var cleaner: NodeId
+    var isCleaning: bool
     for i in first until body.defers.count where body.defers[i].kind == .Statement and body.defers[i].modifiers == NodeModifier.Fail
     {
-        cleaner = body.defers[i].body
+        isCleaning = true
     }
 
     // The error holds a copy of its texts: those that the cleanup makes serve nothing after it.
-    let isMaking = cleaner != 0 and not body.program.units[body.unit].isOwn and makesMessages(body.program)
-    let mark     = isMaking ? markMessages(body, cleaner) : MessageMark{}
+    //
+    // The cleanup can be in another source than the call that failed, whose position these calls take.
+    let isMaking = isCleaning and not body.program.units[body.unit].isOwn and makesMessages(body.program)
+    let mark     = isMaking ? markMessages(body, 0) : MessageMark{}
     runDefers(body, first, false, true)
     if isMaking and not builder.isDead
     {
-        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), cleaner)
+        closeMessages(body, mark, Operand.value(body.program.types.pointerTo(errorType(body.program)), state), 0)
     }
 
     if body.errors.count != 0
@@ -239,7 +244,8 @@ func markVariable(body: *Body, tokens: [..] const u32, init: NodeId)
     let kind     = body.tree().kindOf(init)
     let canStart = body.errorAddress != NoValue and body.expansion == 0 and not body.isDeferring and name != 0
     if not canStart or
-       kind != .CallExpr and kind != .ErrorManagementExpr or
+       kind != .CallExpr and
+       kind != .ErrorManagementExpr or
        program.units[body.unit].isOwn or
        not makesMessages(program)
     {
@@ -298,7 +304,9 @@ private func firstMark(body: *Body, valueNode, node: NodeId)->MessageMark
         for i in body.messageMarks.count
         {
             let mark = body.messageMarks[i]
-            if mark.errors == body.errors.count and isLastMark(body, i) and namesLocal(body, valueNode, mark)
+            if mark.errors == body.errors.count and
+               isLastMark(body, i) and
+               namesLocal(body, valueNode, mark)
             {
                 return mark
             }
@@ -349,7 +357,7 @@ func lowerFail(body: *Body, node: NodeId)
     let program   = body.program
     let valueNode = body.tree().child(node, Slot.FailExpr.Value)
     let isMaking  = body.tree().kindOf(insideParens(body.tree(), valueNode)) != .Identifier and makesMessages(program)
-    let mark     = isMaking ? firstMark(body, valueNode, node) : MessageMark{}
+    let mark      = isMaking ? firstMark(body, valueNode, node) : MessageMark{}
 
     let value = settle(body, evaluateGiven(body, valueNode), valueNode)
     if value.isError()
@@ -854,7 +862,7 @@ func lowerGuarded(body: *Body, node: NodeId)
     body.acceptsFailure = accepted
     body.isAssuming     = assumed
 
-    // As in `swc`, what the operand proves is not known after it.
+    // As in `swc-cpp`, what the operand proves is not known after it.
     forgetProofs(body, ref facts)
     if isTry
     {
@@ -978,6 +986,7 @@ private func keepCaught(body: *Body, target: ErrorTarget, isFailed: bool)->IrVal
         discard isFailed
                 ? callLibrary(body, "replaceError", [owner, Operand.value(type, target.state)], 0)
                 : callLibrary(body, "dropError", [owner], 0)
+        markChange(body, .Error, Operand.place(errorType(body.program), target.keeper), "catch")
     }
 
     return target.keeper
@@ -996,12 +1005,9 @@ private func checkNewName(body: *Body, token: TokenId)
     }
 
     program.reportToken(body.unit, .SemaErrCatchAsNamesVariable, token, {"tok", program.names.get(name)})
-    let unit = local != 0 ? body.locals[local - 1].source : program.symbols[symbol].unit
-    if local != 0 or unit == body.unit
-    {
-        let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
-        program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
-    }
+    let unit  = local != 0 ? body.locals[local - 1].source : program.symbols[symbol].unit
+    let other = local != 0 ? body.locals[local - 1].token : program.symbols[symbol].token
+    program.reportToken(unit, .SemaNoteOtherDefinition, other, {"tok", program.names.get(name)})
 }
 
 // Declares the name a handler gives to its error.
@@ -1239,7 +1245,7 @@ func lowerView(program: *Program, index: u32)
         let isReadOnly = key >= ReadOnlyKey
         var offset     = 0_u64
 
-        // As in `swc`, a strict alias hides what it stands for, except when it can be null.
+        // As in `swc-cpp`, a strict alias hides what it stands for, except when it can be null.
         let isSame   = types.withoutFlags(type, .Maybe) == types.withoutFlags(goal, .Maybe)
         let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
         if record.kind == .Interface and not isOpaque

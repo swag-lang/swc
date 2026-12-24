@@ -474,7 +474,7 @@ private impl ConstantSplitter
                 if clear == Swag.U64.Max
                 {
                     clear = parts.count
-                    parts.add({.Clear, at, 0})
+                    parts.add(ConstantPart{.Clear, at, 0})
                 }
 
                 let part = ref parts[clear]
@@ -504,14 +504,14 @@ private impl ConstantSplitter
             if at - first > MaxIsland or (clear == Swag.U64.Max and at == size)
             {
                 clear = Swag.U64.Max
-                parts.add({.Copy, first, at - first})
+                parts.add(ConstantPart{.Copy, first, at - first})
                 continue
             }
 
             if clear == Swag.U64.Max
             {
                 clear = parts.count
-                parts.add({.Clear, first, 0})
+                parts.add(ConstantPart{.Clear, first, 0})
             }
 
             parts[clear].size = at - parts[clear].offset
@@ -525,7 +525,7 @@ private impl ConstantSplitter
 
             if words > MaxWords
             {
-                parts.add({.Copy, first, at - first})
+                parts.add(ConstantPart{.Copy, first, at - first})
                 continue
             }
 
@@ -534,7 +534,7 @@ private impl ConstantSplitter
             {
                 if not .isZeroWord(variable.offset, bytes, place)
                 {
-                    parts.add({.Word, place, WordSize})
+                    parts.add(ConstantPart{.Word, place, WordSize})
                 }
 
                 place += WordSize
@@ -648,7 +648,7 @@ private impl ConstantSplitter
         func write(op: IrOp, a = NoValue, b = NoValue, imm = 0_u64)->IrValue
         {
             let result = function.addValue(.I64)
-            .code.add({op: op, type: .I64, dst: result, a: a, b: b, position: copy.position, imm: imm})
+            .code.add(IrInst{op: op, type: .I64, dst: result, a: a, b: b, position: copy.position, imm: imm})
             return result
         }
 
@@ -678,12 +678,12 @@ private impl ConstantSplitter
             let target = part.offset == 0 ? copy.a : write(.Add, a: copy.a, b: write(.Const, imm: part.offset))
             if part.kind == .Clear
             {
-                .code.add({op: .MemZero, dst: NoValue, a: target, b: NoValue, position: copy.position, imm: part.size})
+                .code.add(IrInst{op: .MemZero, dst: NoValue, a: target, b: NoValue, position: copy.position, imm: part.size})
                 continue
             }
 
             let source = write(.GlobalAddress, imm: start + part.offset)
-            .code.add({op: .MemCopy, dst: NoValue, a: target, b: source, position: copy.position, imm: part.size})
+            .code.add(IrInst{op: .MemCopy, dst: NoValue, a: target, b: source, position: copy.position, imm: part.size})
         }
     }
 

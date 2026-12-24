@@ -322,7 +322,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   one level. `graph/lod.clusters` draws 5 clusters and 935 triangles at distance 0.12, against 4 and 741.
 - Evidence: `viewer.font.glyph.paper` of Swagscope differs by one pixel too, and keeps a second image for Windows.
 - Analysis: nothing in these paths is known to depend on the system. A lead not tested yet: outside of
-  `#[Swag.StrictFloat]`, `swcs` can join a product and a sum, and a different order of the operations gives another result.
+  `#[Swag.StrictFloat]`, `swc` can join a product and a sum, and a different order of the operations gives another result.
 - Next: build the simplification of `graph.lod.swg` with strict floats on both systems and compare the numbers.
 - Done when: the Windows build passes the shared goldens and `viewer.font.glyph.paper.windows.png` is gone.
 

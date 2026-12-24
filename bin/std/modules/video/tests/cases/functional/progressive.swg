@@ -142,6 +142,120 @@ func requirePicture(reader: *Reader, hashes: *const Array!{u8}, index: u64)
     }
 }
 
+// Whether `sound` holds the tone of `expected` hertz around `seconds`.
+func hasToneAt(sound: *const SoundFile, seconds, expected: f64)->bool
+{
+    const Frames = 2400_u64
+    let channels = cast(u64, sound.numChannels())
+    var samples: Array!{s16}
+    samples.resize(Frames * channels)
+    expect sound.decodePcm16(cast(u64, seconds * cast(f64, sound.sampleRateHz())), samples.toSlice())
+    var crossings = 0_u32
+    for frame in 1_u64 until Frames where samples[(frame - 1) * channels] < 0 and samples[frame * channels] >= 0
+    {
+        crossings += 1
+    }
+
+    return Math.abs(cast(f64, crossings) - expected * cast(f64, Frames) / cast(f64, sound.sampleRateHz())) <= 1
+}
+
+// Opens the long sound `path`, which lasts `duration` seconds, and requires that its beginning plays first.
+func requireLongSound(path: string, duration: f64)
+{
+    let reader = expect Reader.open(path)
+    Swag.require(reader.width() == 0 and reader.frameCount() == 0 and reader.audioTrackCount() == 1)
+
+    // The index of the beginning stays with the reader.
+    let first = unwrap reader.audioTrack(0)
+    Swag.require(Math.abs(reader.durationInSeconds() - duration) < duration / 100)
+    Swag.require(hasToneAt(first, 1, 440))
+    while reader.isIndexing()
+    {
+        Threading.Thread.sleep(1_ms)
+    }
+
+    let whole = unwrap reader.audioTrack(0)
+    Swag.require(first != whole and first.sampleFrameCount() < whole.sampleFrameCount() / 2)
+    Swag.require(Math.abs(cast(f64, whole.durationInSeconds()) - duration) < 0.05)
+    Swag.require(Math.abs(reader.durationInSeconds() - duration) < 0.05)
+    Swag.require(hasToneAt(first, 1, 440) and hasToneAt(whole, duration - 1, 440))
+}
+
+// Returns one second of a tone of 440 hertz in stereo at 44100 hertz.
+func secondOfTone()->Array!{u8}
+{
+    const SampleRate = 44_100_u64
+    var result: #returntype
+    for frame in SampleRate
+    {
+        let level = cast(s16, Math.round(9000 * Math.sin(440 * Math.ConstF64.TwoPi * cast(f64, frame) / SampleRate)))
+        for 2
+        {
+            result.addLittleEndian(level)
+        }
+    }
+
+    return result
+}
+
+// Writes `bytes` where a test finds a long file.
+func writeLongFile(bytes: [..] const u8, extension: string)->LongFile
+{
+    let fileName = Format.toString("video-long-%%", Guid128.random(), extension)
+    let path     = Path.combine(Env.getSpecialDirectory(.Temp), fileName)
+    expect File.writeAllBytes(path, bytes)
+    return {path, 1}
+}
+
+// A long file of sound alone opens on its beginning too.
+#test
+{
+    const Seconds  = 200_u64
+    const Parts    = 25_u64
+    const PartSize = 44_100 * 4 / Parts
+    let tone = secondOfTone()
+
+    // Tags of 40 milliseconds. The header declares no picture.
+    var flash: Array!{u8}
+    flash.add(cast([..] const u8, "FLV"))
+    flash.add([1_u8, 4, 0, 0, 0, 9, 0, 0, 0, 0])
+    for part in Seconds * Parts
+    {
+        const PlainPcm = 0x3F_u8
+        let time = part * 1000 / Parts
+        let size = PartSize + 1
+        let at   = part % Parts * PartSize
+        flash.add([8_u8, 0, cast(u8, size >> 8), cast(u8, size & 255)])
+        flash.add([cast(u8, time >> 16), cast(u8, (time >> 8) & 255), cast(u8, time & 255), 0, 0, 0, 0, PlainPcm])
+        flash.add(tone.toSlice()[at until at + PartSize])
+        flash.addBigEndian(cast(u32, size + 11))
+    }
+
+    let file = writeLongFile(flash.toSlice(), ".flv")
+    requireLongSound(file.path, cast(f64, Seconds))
+}
+
+// The metadata of this file describes sound alone, and states the length of one of the pieces.
+#test
+{
+    const ContentStart = 6656_u64
+    const FooterSize   = 140_u64
+    const PieceSeconds = 0.4_f64
+    let piece   = expect File.readAllBytes(videoFixturePath("generated-mxf-sound.mxf"))
+    let content = piece.toSlice()[ContentStart until piece.count - FooterSize]
+    var bytes: Array!{u8}
+    var count: u64
+    bytes.add(piece.toSlice()[until ContentStart])
+    while bytes.count < LongFileBytes
+    {
+        bytes.add(content)
+        count += 1
+    }
+
+    let file = writeLongFile(bytes.toSlice(), ".mxf")
+    requireLongSound(file.path, cast(f64, count) * PieceSeconds)
+}
+
 // What the reader cannot index past the beginning stops playback there, with the reason.
 #test
 {

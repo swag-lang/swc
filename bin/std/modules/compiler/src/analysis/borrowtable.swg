@@ -31,6 +31,7 @@ struct BorrowRegion
     contents:   u32                    // Regions that this root leads to
     start:      PlaceSet = NoPlace     // The set of its first address, once something asked for it
     isWritten:  bool                   // The function wrote in it, on one path or another
+    isForeign:  bool                   // Unknown code gave it, and the function never lent it to a call
 }
 
 // Holds an address: `offset` bytes after the start of a region, plus any number of times `stride`.
@@ -475,6 +476,43 @@ impl BorrowTable
             offset: place.offset,
             next: next})
         return {result, .restStride(result), 0}
+    }
+
+    // Returns whether a region is what a call gave, in a register or in a variable that it was lent.
+    mtd const isCreated(region: u32)->bool
+    {
+        let known = ref .regions[region]
+        return known.kind == .Result or known.kind == .Content and .regions[known.root].kind == .Slot and not .isOwnedByRoot(region)
+    }
+
+    // Returns whether a region is one block that a value owns, and not one of several that the table does not tell apart.
+    mtd const isAlone(region: u32)->bool
+    {
+        let known = ref .regions[region]
+        var item  = known
+        while item.kind == .Content
+        {
+            if item.stride != 0
+            {
+                return false
+            }
+
+            item = ref .regions[item.parent]
+        }
+
+        return known.kind == .Parameter or
+               known.kind == .Content and
+               known.isOwned and
+               .levelOf(known.root) == .Apart
+    }
+
+    // Returns whether an address can also be one of those that its region leads to, which the table does not tell apart.
+    mtd const isBlurred(place: BorrowPlace)->bool
+    {
+        let known  = ref .regions[place.region]
+        let root   = .regions[known.root].kind
+        let isDeep = known.depth >= (root == .Slot or root == .Parameter ? MaxDepth : 1_u8)
+        return isDeep and place.stride == AnyWord and place.offset == 0
     }
 
     private mtd const levelOf(root: u32)->MergeLevel => root < .merged.count and .merged[root] > .lowest ? .merged[root] : .lowest

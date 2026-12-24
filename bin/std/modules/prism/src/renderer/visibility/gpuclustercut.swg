@@ -130,7 +130,7 @@ impl ClusterCutTables
 
     // Writes the tables of hierarchies `dags`, mesh `n` of the cut being `dags[n]`, which may be
     // empty, and their residency, every cluster in the pool where its group is resident.
-    mtd build(device: IDevice, dags: [..] *const MeshClusterDag) fail
+    mtd build(device: IDevice, dags: [..] const (*const MeshClusterDag)) fail
     {
         .meshes.clear()
         .residencyWords.clear()

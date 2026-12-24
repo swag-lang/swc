@@ -72,7 +72,7 @@
 {
     let source =
         """func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
-           #main { let a: [4] u8 = [1, 2, 3, 4]
+           #main { var a: [4] u8 = [1, 2, 3, 4]
             clear(a)
             Swag.assert(a[1] == 1) }"""
     expectOutput(source, "")
@@ -184,7 +184,7 @@
         """func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
            func make()->[4] u8 { var r: [4] u8 = [1, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a)
             Swag.assert(a[1] == 1) }"""
     expectOutput(source, "")
@@ -196,7 +196,7 @@
         """func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
            func make()->[4] u8 { var r: [4] u8 = [1, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             let s: [..] u8 = a
             s[1] = 9
             Swag.assert(a[1] == 9) }"""
@@ -210,7 +210,7 @@
            func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
            func make()->S { var r: S
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a.a)
             Swag.assert(a.a[1] == 1) }"""
     expectOutput(source, "")
@@ -259,7 +259,7 @@
         """func clear(b: [*] u8) { b[0] = 1 }
            func make()->[4] u8 { var r: [4] u8 = [7, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a)
             Swag.assert(a[0] == 1) }"""
     expectOutput(source, "")
@@ -516,7 +516,7 @@
         """func clear!{T}(b: [..] T) { for i in b.count { b[i] = 1 } }
            func make()->[4] u8 { var r: [4] u8 = [7, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a)
             Swag.assert(a[1] == 2) }"""
     expectTrap(source, .Assert, 6, 7)
@@ -527,7 +527,7 @@
     let source =
         """func make()->[4] u8 { var r: [4] u8 = [7, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             let b = cast([..] u8, a)
             b[0] = 3
             Swag.assert(a[0] == 7) }"""
@@ -638,7 +638,7 @@
         """func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
            func make()->[4] u8 { var r: [4] u8 = [1, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a)
             Swag.assert(a[1] == 1) }"""
     expectOutput(source, "")
@@ -650,7 +650,7 @@
         """func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
            func make()->[4] u8 { var r: [4] u8 = [1, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             let s: [..] u8 = a
             s[1] = 9
             Swag.assert(a[1] == 9) }"""
@@ -664,7 +664,7 @@
            func clear(b: [..] u8) { for i in b.count { b[i] = 1 } }
            func make()->S { var r: S
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a.a)
             Swag.assert(a.a[1] == 1) }"""
     expectOutput(source, "")
@@ -713,7 +713,7 @@
         """func clear(b: [*] u8) { b[0] = 1 }
            func make()->[4] u8 { var r: [4] u8 = [7, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a)
             Swag.assert(a[0] == 1) }"""
     expectOutput(source, "")
@@ -970,7 +970,7 @@
         """func clear!{T}(b: [..] T) { for i in b.count { b[i] = 1 } }
            func make()->[4] u8 { var r: [4] u8 = [7, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             clear(a)
             Swag.assert(a[1] == 2) }"""
     expectTrap(source, .Assert, 6, 7)
@@ -981,7 +981,7 @@
     let source =
         """func make()->[4] u8 { var r: [4] u8 = [7, 2, 3, 4]
             return r }
-           #main { let a = make()
+           #main { var a = make()
             let b = cast([..] u8, a)
             b[0] = 3
             Swag.assert(a[0] == 7) }"""
@@ -1087,7 +1087,11 @@
            7:16 sema_note_generic_requested_here: this specialization originates here
            2:14 sema_note_other_definition: previous definition of 'add' is here
            8:2 sema_err_ambiguous_symbol: ambiguous function name 'add'
-           16:2 sema_err_ambiguous_symbol: ambiguous function name 'add'"""
+           2:14 sema_note_could_be: could refer to a function 'add'
+           4:6 sema_note_could_be: could refer to a function 'add'
+           16:2 sema_err_ambiguous_symbol: ambiguous function name 'add'
+           2:14 sema_note_could_be: could refer to a function 'add'
+           4:6 sema_note_could_be: could refer to a function 'add'"""
     expectMessages(source, expected)
 }
 
@@ -1111,7 +1115,8 @@
     let expected =
         """5:28 sema_err_fallible_call_requires_handler: call to fallible function 'a' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
            2:6 sema_note_function_declared_here: function 'a' is declared here
-           6:2 sema_err_fallible_call_requires_handler: call to fallible function 'a' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error"""
+           6:2 sema_err_fallible_call_requires_handler: call to fallible function 'a' needs 'try', 'catch', 'expect', or 'assume'; [help] use 'try' to propagate from a 'fail' function, 'catch' to recover locally, or 'expect' to stop on error
+           2:6 sema_note_function_declared_here: function 'a' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1267,7 +1272,7 @@
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
            func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             clear(a)
             return a[1] }
            #main { Swag.print(k(5)) }"""
@@ -1281,7 +1286,7 @@
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
            func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             let s: [..] u8 = a
             clear(s)
             return a[1] }
@@ -1296,7 +1301,7 @@
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
            func clear(b: [*] u8) { b[1] = 0 }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             clear(a)
             return a[1] }
            #main { Swag.print(k(5)) }"""
@@ -1310,7 +1315,7 @@
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
            func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             a.clear()
             return a[1] }
            #main { Swag.print(k(5)) }"""
@@ -1325,7 +1330,7 @@
            func make(n: u8)->S { var r: S
             r.a[1] = n
             return r }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             clear(a.a)
             return a.a[1] }
            #main { Swag.print(k(5)) }"""
@@ -1339,7 +1344,7 @@
             r[1, 1] = n
             return r }
            func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             clear(a[1])
             return a[1, 1] }
            #main { Swag.print(k(5)) }"""
@@ -1352,7 +1357,7 @@
         """func make(n: u8)->[4] u8 { var r: [4] u8
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             let s = a[0 until 2]
             s[1] = 0
             return a[1] }
@@ -1367,7 +1372,7 @@
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
            func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             clear(a[0 until 3])
             return a[1] }
            #main { Swag.print(k(5)) }"""
@@ -1381,7 +1386,7 @@
             for i in 4 { r[i] = n + cast(u8, i) }
             return r }
            func clear!{T}(b: [..] T) { for i in b.count { b[i] = 0 } }
-           func k(n: u8)->u8 { let a = make(n)
+           func k(n: u8)->u8 { var a = make(n)
             clear(a)
             return a[1] }
            #main { Swag.print(k(5)) }"""
@@ -1392,7 +1397,7 @@
 {
     let source =
         """func clear(b: [..] u8) { for i in b.count { b[i] = 0 } }
-           func k()->u8 { let a: [4] u8 = [1, 2, 3, 4]
+           func k()->u8 { var a: [4] u8 = [1, 2, 3, 4]
             clear(a)
             return a[1] }
            #main { Swag.print(k()) }"""

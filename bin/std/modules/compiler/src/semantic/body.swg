@@ -3,7 +3,7 @@
 
 using Core
 
-// Remembers a name that the code of a function does not use.
+// Remembers a name that the code of a function declares for nothing.
 struct UnusedName
 {
     id:    DiagnosticId     // What it is
@@ -81,7 +81,7 @@ struct JumpScope
     defers:     u64               // Number of `defer` statements active outside
     merged:     Array!{u32}       // What every way out of a `switch` agrees on
     isMerged:   bool              // `merged` is set
-    node:       NodeId            // The loop, for `assumed`
+    node:       NodeId            // The loop, for `assumed`, or the `scope`
     assumed:    Array!{u32}       // Proofs that every turn of a loop must make again
 }
 
@@ -144,7 +144,7 @@ struct Body
     isFunction:     bool                         // It is the code of a function, not an expression
     hadErrors:      u32                          // Number of errors before the function
     frameSize:      u64                          // Bytes of the variables declared until now, as `#offsetof` counts them
-    unused:         Array!{UnusedName}           // Names it declares and does not use
+    unused:         Array!{UnusedName}           // Names it declares for nothing
     early:          Array!{EarlyUse}             // Uses of variables that can still have no value
     contracts:      Array!{NullContract}         // Variables it declares `maybe` with a value
     returnsAny:     bool                         // A `return` gives a value that could be null
@@ -165,7 +165,7 @@ struct Body
     bareEnum:       TypeId                       // Enum whose members can be written without a dot, or `Invalid`
     looseFloat:     TypeId                       // Type of a choice between float literals, or `Invalid` for the usual one
     reproven:       Array!{u32}                  // Paths that the code of a macro or of a mixin proved
-    doubted:        Array!{u32}                  // Proven paths that `swc` does not know in the current loop
+    doubted:        Array!{u32}                  // Proven paths that `swc-cpp` does not know in the current loop
     isRefused:      bool                         // Something that decides where the code goes was refused
     startErrors:    u32                          // Errors of the program before this code
     isArgument:     bool                         // The literal being evaluated is an argument, or a part of one
@@ -399,6 +399,7 @@ impl Body
                 if known.isParam
                 {
                     .program.reportToken(unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
+                    .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                     known.isUsed = true
                     break
                 }

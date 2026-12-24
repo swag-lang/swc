@@ -500,7 +500,8 @@
                Swag.print(a[1], "\\n")
            }"""
     let expected =
-        """9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"""
+        """9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           9:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here"""
     expectMessages(source, expected)
 }
 
@@ -519,8 +520,10 @@
                Swag.print(a[1], a[2], "\\n")
            }"""
     let expected =
-        """8:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
-           9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"""
+        """8:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           8:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here
+           9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           9:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here"""
     expectMessages(source, expected)
 }
 
@@ -537,7 +540,8 @@
                Swag.print(row()[2], "\\n")
            }"""
     let expected =
-        """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
+        """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           7:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here
            8:16 sema_err_cannot_cast_const: 'opIndexPtr' needs a receiver of type '*Row', but it is called on 'Row'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
@@ -1293,7 +1297,9 @@
                Swag.print((a + b).x, "\\n")
            }"""
     let expected =
-        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'"""
+        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'
+           3:20 sema_note_could_be: could refer to a function 'opBinary'
+           4:20 sema_note_could_be: could refer to a function 'opBinaryRight'"""
     expectMessages(source, expected)
 }
 
@@ -1750,7 +1756,7 @@
 
 #test
 {
-    // The receiver of a generic operator is only checked once an operator asks for it, as `swc` does.
+    // The receiver of a generic operator is only checked once an operator asks for it, as `swc-cpp` does.
     let source =
         """struct Point { x: s32 }
            impl Point { func opUnary!{op: Swag.Operator}(me)->Point => {-me.x} }

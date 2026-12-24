@@ -476,3 +476,12 @@ acting on an entry that proposes a boundary change.
 - Open decision: whether a packed result must have the bits of the scalar one. That needs `f64` lanes, so half as
   many values at once.
 - Done when: a measured consumer uses a packed function, or the measure shows that none is worth it.
+
+### std.core.073 — Write an `f32` with its own shortest digits
+
+- Evidence: on 2026-12-24, `Console.printf("%", 20.992_f32)` writes `20.992000579833984`, the digits of the value
+  widened to `f64`, with `swc` and with `swc-cpp`. `Commands.arguments` writes `0.1` for `0.1_f32`.
+- Evidence: `Svg.Document` therefore writes paths about twice as long. `swc run -f tools/help/brand.swgs` turns
+  `bin/help/favicon.svg` from 471 to 984 bytes, so the committed files were kept.
+- Next: find whether `%` ever used the digits of the `f32`, then give it the shortest digits that read back as the same `f32`.
+- Done when: `20.992_f32` is written `20.992`, and the brand generator reproduces its two SVG files.

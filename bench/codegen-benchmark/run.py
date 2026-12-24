@@ -4,9 +4,9 @@
 Each kernel is the same algorithm written once per language in kernels/. The script builds every
 kernel with every compiler available on PATH, runs each binary, and prints the best wall time of
 the runs in milliseconds together with the first line of output, so a wrong result is visible.
-Run from a Linux checkout with a Release `swc`:
+Run from a Linux checkout after `python3 tools/tool.py swc`:
 
-    python3 bench/codegen-benchmark/run.py --swc /absolute/path/to/swc --cpu 2 --runs 5
+    python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5
 """
 import argparse
 import os
@@ -68,7 +68,8 @@ def measure(exe, runs, cpu):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--swc', required=True, help='absolute path to a Release swc with its runtime beside it')
+    parser.add_argument('--compiler', help='absolute path to a compiler (default: the release swc of this checkout)',
+                        default=str(HERE.parents[1] / 'tools/compiler/swc/.output/release/swc'))
     parser.add_argument('--kernels', default=','.join(KERNELS))
     parser.add_argument('--runs', type=int, default=5)
     parser.add_argument('--cpu', type=int, help='pin each run to this CPU (Linux taskset)')
@@ -82,7 +83,7 @@ def main():
         for kernel in args.kernels.split(','):
             cells, outputs = [], {}
             for tag in tags:
-                exe = build(tag, kernel, work, args.swc, env)
+                exe = build(tag, kernel, work, args.compiler, env)
                 if exe is None:
                     cells.append('build-failed')
                     continue

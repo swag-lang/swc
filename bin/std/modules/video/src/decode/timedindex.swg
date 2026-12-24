@@ -27,10 +27,26 @@ struct TimedStream
 
 impl TimedStream
 {
-    mtd const endInSeconds()->f64            => .pictures.timeOf(.info.frameCount)
     mtd const syncRankAt(rank: u64)->u64     => .info.frameCount ? .pictures.video.syncRankAt(rank) : 0
     mtd const frameTimestamp(rank: u64)->f64 => .pictures.timeOf(rank)
     mtd const frameAtTime(seconds: f64)->u64 => .info.frameCount ? .pictures.rankAt(seconds) : 0
+
+    // Returns when the pictures end, or the sound of a stream without any.
+    mtd const endInSeconds()->f64
+    {
+        if .info.frameCount
+        {
+            return .pictures.timeOf(.info.frameCount)
+        }
+
+        var end = 0.0_f64
+        for ref sound in .sounds
+        {
+            end = Math.max(end, sound.timelineStartSeconds() + cast(f64, sound.durationInSeconds()))
+        }
+
+        return end
+    }
 
     // Returns the place of the picture of rank `rank`.
     mtd const placeOf(rank: u64)->PicturePlace

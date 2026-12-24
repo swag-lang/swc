@@ -748,7 +748,7 @@ func lowerAssignment(body: *Body, node: NodeId)
 
         if value.flags & .Temporary and body.kindOf(value.type) == .Struct
         {
-            body.report(.SemaErrAssignToTemporary, left)
+            discard rejectTemporary(body, left)
             discard evaluateQuietly(body, right)
             return
         }
@@ -785,6 +785,7 @@ func lowerAssignment(body: *Body, node: NodeId)
         let made = isDropped ? setLiteral(body, target, right) : Operand.nothing()
         if made.kind != .Nothing
         {
+            markCase(body, target)
             return
         }
 
@@ -931,7 +932,9 @@ private func proveTarget(body: *Body, node: NodeId, target, value: Operand, valu
 
 func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropped = true)
 {
-    if isDropped and value.isValue() and setSpecial(body, target, value, .Invalid, node, valueNode)
+    // What `#move` names replaces the target as it is.
+    let isTaken = value.flags & .Moved and value.type == target.type
+    if isDropped and value.isValue() and not isTaken and setSpecial(body, target, value, .Invalid, node, valueNode)
     {
         return
     }
@@ -942,6 +945,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
        lifetimeOf(body.program, target.type) != .Zero
     {
         assignOwned(body, target, result, node, valueNode, isDropped)
+        markCase(body, target)
         return
     }
 
@@ -953,6 +957,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
     {
         body.store(keepIdentity(body, target), result)
         leaveMoved(body, target, result, valueNode)
+        markCase(body, target)
     }
 }
 
@@ -1056,7 +1061,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     {
         if target.flags & .Temporary
         {
-            return body.reject(.SemaErrAssignToTemporary, node)
+            return rejectTemporary(body, node)
         }
 
         return target
@@ -1123,7 +1128,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 
     if target.flags & .Temporary
     {
-        return body.reject(.SemaErrAssignToTemporary, node)
+        return rejectTemporary(body, node)
     }
 
     return target.kind == .Place or isConstElement(body, node)

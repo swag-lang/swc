@@ -181,6 +181,19 @@ that `swc` has to reach, not work on `swc-cpp`.
   one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in
   `const Valid = #run Path.isValidPathName("a")`. The message says so.
+- Decision for the owner: what a Swag library that a program loads itself shares with it. This consumer is the only
+  code of `bin/` found to load a Swag library; the other uses of `NativeLibrary` load those of the system.
+  - Option 1, recommended: it shares nothing. The library has its own runtime, context and allocator, and the caller
+    passes what it needs as arguments. Nothing changes in `swc`. The consumer uses its exported names, checks
+    that the two contexts differ, and loses `verifyExpandedContextSlot`, which tests a hook that only `swc-cpp` writes.
+    Memory allocated on one side must be released there, and an error cannot cross the border.
+  - Option 2: it takes the context of the program, through a call of its `name#start` with the tables of the program.
+    It needs a check that both sides have the same layout of `Swag.Context`, and rules for the allocator of the
+    library and for the threads that still run when it closes. The consumer changes its names, and its test of
+    the thread slot on Windows. It can come after option 1 without a change to the programs written for it.
+  - Option 3: the names and the hook of `swc-cpp` come back too, so that the consumer passes as it is. It keeps an
+    interface that nothing else uses.
+- Recommendation: option 1 now, so that the switch does not wait. Option 2 when a program loads plug-ins written in Swag.
 - Next: give the loader of a library a way to call its `name#start` with the tables of the program, or state that such
   a library has a runtime of its own and change the consumer.
 - Done when: the consumer `runtime_context_dynamic_consumer` passes with `swc`, or the reference states the other rule.

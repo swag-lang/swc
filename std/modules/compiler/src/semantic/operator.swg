@@ -429,13 +429,12 @@ private func negate(body: *Body, value: Operand, node: NodeId)->Operand
 func literalOf(value: WideInteger)->Operand
 {
     return {
-        kind:   .Constant,
-        type:   Native.IntegerLiteral,
-        first:  cast(u32, value.high & Swag.U32.Max),
+        kind: .Constant,
+        type: Native.IntegerLiteral,
+        first: cast(u32, value.high & Swag.U32.Max),
         second: cast(u32, value.high >> 32),
-        bits:   value.toBits(),
-        count:  value.isNegative ? 1 : 0
-        }
+        bits: value.toBits(),
+        count: value.isNegative ? 1 : 0}
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -595,7 +594,7 @@ func evaluateBinary(body: *Body, node: NodeId, expected: TypeId)->Operand
     let kind  = body.kindOf(expected)
     let hint  = kind == .Enum ? expected : 0_u32
     let inner = TypeTable.isNumeric(kind) ? expected : hint     // What the context expects from an operator on the left
-    var links: Array!{NodeId}                                   // The operators on the left of `node`, the innermost one last
+    var links: Array!{NodeId}     // The operators on the left of `node`, the innermost one last
     var first = tree.child(node, Slot.BinaryExpr.Left)
     while tree.kindOf(first) == .BinaryExpr
     {
@@ -979,9 +978,9 @@ func plainLiteral(tree: *const SyntaxTree, node: NodeId)->string
     switch given == 0 ? AstKind.Invalid : tree.kindOf(given)
     {
     case .IntegerLiteral, .HexaLiteral, .BinaryLiteral: return "integer"
-    case .FloatLiteral:                                 return "float"
-    case .CharacterLiteral:                             return "character"
-    default:                                            return ""
+    case .FloatLiteral:     return "float"
+    case .CharacterLiteral: return "character"
+    default: return ""
     }
 }
 
@@ -1115,6 +1114,21 @@ private func computeInteger(body: *Body, operator: TokenKind, modifiers: u16, le
         return Operand.value(left.type, builder.compute(op, type, a, b))
 
     case .SymAsterisk:
+        if checks and not isSigned and (left.kind == .Constant or right.kind == .Constant)
+        {
+            // Nothing is lost up to the largest number that the constant can multiply.
+            let factor = left.kind == .Constant ? left : right
+            let number = left.kind == .Constant ? b : a
+            let count  = program.wideOf(factor).magnitude
+            if count > 1
+            {
+                let most = Swag.U64.Max >> (64 - bitWidth(kind))
+                builder.trapWhen(builder.compare(.LtU, type, builder.constant(type, most / count), number), .Overflow)
+            }
+
+            return Operand.value(left.type, multiply(body, kind, a, b, false))
+        }
+
         return Operand.value(left.type, multiply(body, kind, a, b, checks))
 
     default:
@@ -1133,11 +1147,13 @@ private func computeInteger(body: *Body, operator: TokenKind, modifiers: u16, le
     {
         failed = isAdd ? builder.compare(.LtU, type, result, a) : builder.compare(.LtU, type, a, b)
     }
-    else if right.kind == .Constant
+    else if right.kind == .Constant or isAdd and left.kind == .Constant
     {
         // The result moves the way the sign of the constant tells.
-        let grows = program.isNegative(right) != isAdd
-        failed = grows ? builder.compare(.LtS, type, result, a) : builder.compare(.LtS, type, a, result)
+        let isFirst = right.kind != .Constant
+        let other   = isFirst ? b : a
+        let grows   = program.isNegative(isFirst ? left : right) != isAdd
+        failed = grows ? builder.compare(.LtS, type, result, other) : builder.compare(.LtS, type, other, result)
     }
     else
     {

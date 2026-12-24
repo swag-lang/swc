@@ -288,15 +288,18 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `if a.count != b.count { return 0 }`. The first two are copied without their guards by `loopguardmover.swg`, and the loop that
   was written runs, with its guards, when one of them would fail.
 - Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
-  `core`: 12910 tests, 5959 of them in loops, for 17787 and 9270 before. 7172 look for an overflow (10275 before), 1191 for an
-  index (2681), 1913 for null (1894), and 428 are checks that `core` writes itself (523). The loops that were copied still count.
-- Evidence: time added to `release` by the guards of indices and integers only, without and with `guardprover.swg` and
-  `loopguardmover.swg`, on a shared machine with 10 to 20% of noise. On the 18 measures of the codecs, the video and `sema`, the
-  median goes from 17 to 13% and the worst from 48 to 36%: `h264` 37 and 14%, `h265` 35 and 19%, `mpeg4` 48 and 17%,
-  `vp9` 40 and 10%, `sema` on `core` 1 and 12%. This is still far over the limit of 3%.
-- Evidence: the kernels `matmul`, `saxpy`, `cmul` and `nbody` are within the noise of `release`, for up to 28 times their time without.
-  `spectral`, `collatz`, `fib` and `trialdiv` take two to three times their time and `imix` eight times, mostly for sums and
-  products that can overflow. `particles` takes from 20 to 100% more since `release` got faster on it.
+  `core`: 12771 tests, 5954 of them in loops, for 17787 and 9270 before. 6980 look for an overflow (10275 before), 1191 for an
+  index (2681). The loops that were copied still count.
+- Evidence: an overflow is told by the flags of the operation (`overflowflags.swg`), and a product of 64 bits looks at its high
+  half in place of a division. In the code of `swc` in `release-safe`, 29 of the 265 tests of signs stay as written.
+- Evidence: time added to `release` by the guards of indices and integers only, on a shared machine where two runs differ by 10%.
+  On the video, without and with the flags: `h264` 37 and 14%, `h265` 10 and 12%, `mpeg2` 25 and 24%, `mpeg4` 22 and 4%,
+  `vp8` 13 and -4%, `vp9` 21 and 6%. `mpeg2` runs 55 then 20% more instructions than `release`. The median of the codecs is near
+  10%. This is still over the limit of 3%.
+- Evidence: the kernels `matmul`, `saxpy`, `cmul`, `nbody`, `spectral`, `trialdiv` and `mandel` are within the noise of
+  `release`; `spectral` took three times its time and `trialdiv` twice before the flags. `collatz` and `fib` take twice their
+  time: the choice of a turn becomes a jump, and the sum of two calls no longer becomes a loop. `imix` takes seven to ten times
+  its time, because a loop whose sums can overflow is not written with vectors.
 - Evidence: `indexsimplifier.swg` alone, which folds the tests that the bounds of a counter decide, leaves 17169 tests in `core`.
   With `guardprover.swg` the total is the same as before it, so the prover already removed these. It finds them with the ranges
   that its other proofs need, so nothing was taken out of it. The other pass also folds tests that lead to no trap, and both stay.
@@ -304,7 +307,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   (`Swag.SafetyWhat.ValueBorrow`) alone, they take about the times above, so most of the rest is this guard.
 - Evidence: what stays compares mostly values read from memory, or sums without a known bound. `i < n / 4` then `a[i * 4 + 3]`
   is not proven either.
-- Next: read which guards stay in the loops of `mpeg2`, `h265` and `zstd`, and try the overflow flag of the processor for the sums.
+- Next: read which guards stay in the loops of `mpeg2`, `h265` and `zstd`. Then look at a loop on arrays whose sums can overflow:
+  the vectors can compute all the turns and tell whether one overflowed, before the loop that was written finds the place.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
   `core` for each kind of guard, and the last measures are here.
 - Related: std.compiler.074, language.design.067

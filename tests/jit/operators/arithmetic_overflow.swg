@@ -16,6 +16,15 @@ func product!{T}(a, b: T)->T => a * b
 func timesTen!{T}(a: T)->T => a * 10
 
 #[Swag.NoInline]
+func tenTimes!{T}(a: T)->T => 10 * a
+
+#[Swag.NoInline]
+func timesEight!{T}(a: T)->T => a * 8
+
+#[Swag.NoInline]
+func tenPlus!{T}(a: T)->T => 10 + a
+
+#[Swag.NoInline]
 func plusTen!{T}(a: T)->T => a + 10
 
 #[Swag.NoInline]
@@ -75,7 +84,10 @@ func check!{T}(least, most: T)
         }
 
         Swag.require(stops(func|a|() { discard timesTen!{T}(a) }) != fitsProduct!{T}(a, 10, least))
+        Swag.require(stops(func|a|() { discard tenTimes!{T}(a) }) != fitsProduct!{T}(a, 10, least))
+        Swag.require(stops(func|a|() { discard timesEight!{T}(a) }) != fitsProduct!{T}(a, 8, least))
         Swag.require(stops(func|a|() { discard plusTen!{T}(a) }) != fitsSum!{T}(a, 10, least, most))
+        Swag.require(stops(func|a|() { discard tenPlus!{T}(a) }) != fitsSum!{T}(a, 10, least, most))
         Swag.require(stops(func|a|() { discard minusTen!{T}(a) }) != fitsDifference!{T}(a, 10, least, most))
     }
 

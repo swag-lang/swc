@@ -167,15 +167,22 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(shortTrack.colorDescription.kind == .None)
 }
 
-// A fixed-size `stsz` table has no per-sample payload to bound its count, so reject an
-// unreasonable count before expanding the track's sample-size array.
+// A fixed-size `stsz` table takes no room in the file, so the size of the file bounds its count.
 #test
 {
-    var bytes: [12] u8 = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0x10, 0, 1]
+    var bytes: [12] u8 = [0, 0, 0, 0, 0, 0, 0, 3, 0, 0x10, 0, 1]
     var source         = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
     var track: Mp4.Track
-    requireError(try track.parseSampleSizes(ref source, bytes.count), UnsupportedFormatError)
+    expect track.parseSampleSizes(ref source, bytes.count)
+    requireError(try track.completeTables(3 * 0x10_0000), UnsupportedFormatError)
     Swag.require(track.sizes.count == 0)
+
+    // A file that can hold them all has no lower limit.
+    var held: Mp4.Track
+    expect source.seek(0)
+    expect held.parseSampleSizes(ref source, bytes.count)
+    expect held.completeTables(3 * 0x10_0001)
+    Swag.require(held.sizes.count == 0x10_0001 and held.sizes.back() == 3)
 }
 
 // FFmpeg puts the movie before its media payload, uses one chunk for ten samples, and identifies
@@ -690,8 +697,8 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(rms <= 0.001_f64)
 }
 
-// MPEG audio object types may describe Layer I frames; reject those through std/audio's header
-// validation instead of opening a misleading packet stream.
+// MPEG audio object types may describe Layer I frames. The header validation of std/audio leaves that
+// sound out instead of opening a misleading packet stream, and the pictures still play.
 #test
 {
     var bytes  = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-mp3.mp4"))
@@ -710,5 +717,6 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     let path = videoTempPath("mp4-mpeg-layer-one", "mp4")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, bytes.toSlice())
-    requireError(try Reader.open(path), UnsupportedFormatError)
+    let reader = expect Reader.open(path)
+    Swag.require(reader.frameCount() != 0 and reader.audioTrackCount() == 0 and not reader.track(1)!.isPlayable)
 }

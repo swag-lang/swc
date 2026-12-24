@@ -85,9 +85,10 @@ func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, f
 // Version 1 of the multiplex gives lengths, which lets extensions follow the audio configuration.
 #test
 {
-    let bytes = expect File.readAllBytes(audioGetTestFixturePath("ffmpeg-latm-stereo-32000.latm"))
-    let frame = expect elementaryFrame(.AacLatm, bytes.toSlice())
-    let unit  = expect Aac.readLatmAccessUnit(bytes[3 until frame.byteSize], 5, 2)
+    let bytes  = expect File.readAllBytes(audioGetTestFixturePath("ffmpeg-latm-stereo-32000.latm"))
+    let frame  = expect elementaryFrame(.AacLatm, bytes.toSlice())
+    let stream = Aac.AudioConfig{rateIndex: 5, channelIndex: 2}
+    let unit   = expect Aac.readLatmAccessUnit(bytes[3 until frame.byteSize], ref stream)
 
     var element: BitList
     element.add(0, 1)             // The configuration follows.
@@ -119,7 +120,7 @@ func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, f
     }
 
     element.add(0b101, 3)
-    let copy = expect Aac.readLatmAccessUnit(element.bytes.toSlice(), 5, 2)
+    let copy = expect Aac.readLatmAccessUnit(element.bytes.toSlice(), ref stream)
     Swag.require(Slice.equals(copy.toSlice(), unit.toSlice()))
 }
 
@@ -133,10 +134,11 @@ func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, f
         {at: 3, value: 0x60, message: "LATM multiplex uses a reserved version"},
         {at: 3, value: 0x00, message: "LATM reader supports one AAC access unit of one layer in each element"},
         {at: 4, value: 0x01, message: "LATM reader supports one AAC access unit of one layer in each element"},
-        {at: 5, value: 0x0A, message: "audio decoder reads AAC Low Complexity and HE-AAC only"},
-        {at: 5, value: 0x17, message: "AAC explicit and reserved sample rates are not supported"},
-        {at: 6, value: 0x80, message: "audio decoder supports AAC channel configurations 1 through 7, 11, and 12"},
-        {at: 6, value: 0x94, message: "AAC 960-sample frames, core-coder dependencies, and extension flags are not supported"}]
+        {at: 5, value: 0x32, message: "audio decoder reads AAC Low Complexity, Main, LTP, and HE-AAC only"},
+        {at: 5, value: 0xBA, message: "AAC Low Delay (AAC-LD) is not supported"},
+        {at: 5, value: 0x16, message: "AAC configuration states no sample rate"},
+        {at: 6, value: 0xC0, message: "audio decoder supports AAC channel configurations 0 through 7, 11, and 12"},
+        {at: 6, value: 0x92, message: "AAC core-coder dependencies and extension flags are not supported"}]
     for item in cases
     {
         var bytes: Array!{u8}
@@ -154,10 +156,12 @@ func requireMatchesReference(fileName, referenceName: string, sampleRate: u32, f
     }
 
     // An access unit cannot pass the end of its element.
-    let frame = expect elementaryFrame(.AacLatm, source.toSlice())
+    let frame  = expect elementaryFrame(.AacLatm, source.toSlice())
+    let stream = Aac.AudioConfig{rateIndex: 5, channelIndex: 2}
+    let other  = Aac.AudioConfig{rateIndex: 4, channelIndex: 2}
     var error: Swag.Error
-    discard catch Aac.readLatmAccessUnit(source[3 until frame.byteSize - 1], 5, 2) into error
+    discard catch Aac.readLatmAccessUnit(source[3 until frame.byteSize - 1], ref stream) into error
     Swag.require(error.value() is InvalidFormatError and Core.Errors.message(error.value()) == "LATM access unit is truncated")
-    discard catch Aac.readLatmAccessUnit(source[3 until frame.byteSize], 4, 2) into error
+    discard catch Aac.readLatmAccessUnit(source[3 until frame.byteSize], ref other) into error
     Swag.require(Core.Errors.message(error.value()) == "LATM stream changes its audio configuration")
 }

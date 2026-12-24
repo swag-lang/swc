@@ -10,7 +10,7 @@ math operations use `Core.Math`. The module design lives in
 - Evidence: texture, raster and SPIR-V outputs have only been validated on Linux.
 - Next: run the SoftGpu tests of Prism (`tests/cases/functional/softgpu/`) in Release on Windows and compare its recorded outputs.
 - Done when: every result matches or a configuration-specific difference is explained and fixed.
-- Related: compiler.optimization.166
+- Related: std.compiler.085
 
 ### std.softgpu.002 — Support the remaining SPIR-V features
 
@@ -44,15 +44,23 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.006 — Make the interpreter and raster faster
 
-- Evidence: the interpreter benchmark measures instruction throughput, while image operations
-  resolve texture and sampler bindings for each instruction. Larger raster workloads have not been
-  profiled independently. Program counter samples of `tests/cases/integration/cpuexplore.swg` (Linux,
-  Release) gave `Machine.exec` itself 31 to 35% of the processor time, `execExtInst` itself 6 to
-  11%, the conversion of half floats 1 to 4% and the math functions 1 to 3.5%. Setting
-  `PRISM_CPU_UNCHECKED` runs that file without the checks of the shaders. Shared atomic counters
-  inside the interpreter distort the result.
-- Next: profile representative image, interpreter and raster workloads; optimize a measured hot path
-  without changing its test results.
+- Evidence: the frames of `tests/cases/integration/cpuexplore.swg`, with the checks of the shaders off
+  (`PRISM_CPU_UNCHECKED`), show what real shaders cost. Program counter samples (Linux, Release) give:
+  - `Machine.exec` 45%, spread over its instructions: the largest part is the fetch and the jump, 7% of the
+    whole, then `FMul` 3%, `Copy` 3%, `Select`, `FAdd`, `BrCond` and the buffer loads 2% each;
+  - the moves of the phis 5% and the extended instructions 8%, without the math functions;
+  - the sampling of images about a quarter, in a score of functions of 1 to 3% each: the plan of a
+    cube sample, the read and the blend of texels, and the texture and the sampler, which each lane
+    resolves again for each instruction (2 to 3%);
+  - the rasterizer and the merger under 2%: only a workload of large or many triangles would show them.
+
+  Two shaders make most of it: the prefilter of environment maps (`specular.frag`) and the trace of the
+  probes (`probetrace.comp`). A checked run takes more than twice as long: `checkFlow`,
+  `checkInstruction` and `checkExtInst` are 40% of it.
+- Next: read four texels of a cube face or of an image in one decode, resolve the texture and the
+  sampler of an instruction once for the lanes that share its descriptor, and decode pairs of
+  instructions that often follow each other as one, such as `PtrMad` and `LoadB`. Profile a raster workload
+  apart.
 - Done when: each optimized workload has a repeatable before-and-after measurement and matching
   output.
 
@@ -66,10 +74,9 @@ math operations use `Core.Math`. The module design lives in
 
 ### std.softgpu.008 — Document and attribute the public API and test data
 
-- Evidence: every public declaration of `SoftGpu` has a comment, but the page of the module has two links to
-  internal names, `Texture.decodeBlocks` and `linearToSrgb` in `Prism.SoftGpu.Image`. The block-decoder
-  tables have third-party sources and licenses recorded only in fixture documentation.
-- Next: replace the two links, regenerate module help, and add missing third-party notices.
+- Evidence: every public declaration of `SoftGpu` has a comment. The block-decoder tables have
+  third-party sources and licenses recorded only in fixture documentation.
+- Next: regenerate module help, and add missing third-party notices.
 - Done when: the public API audit passes and every fixture names its source and license.
 
 ### std.softgpu.009 — Make the module error text thread-safe

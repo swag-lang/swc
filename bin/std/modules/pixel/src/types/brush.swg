@@ -51,6 +51,9 @@ struct Brush
     // Focus offset in outer radii, followed by one minus its squared length.
     internal radialFocus: Math.Vector3
 
+    // Size of one repetition of a tiled texture in path space, or zero for one unit per texel.
+    internal tileSize: Math.Vector2
+
     public
     {
         color:   Color      = Color.fromArgb(Argb.White)     // Color or multiplicative tint.
@@ -132,10 +135,14 @@ impl Brush
             }
 
             if .type == .RadialGradient and
-               (.radialFocus.x != 0 or .radialFocus.y != 0) and
-               .radialFocus.z <= 0
+               (.radialFocus.x != 0 or .radialFocus.y != 0)
             {
-                return false
+                // The circles cover the whole plane when one of them contains the other.
+                let offset = Math.sqrt(.radialFocus.x * .radialFocus.x + .radialFocus.y * .radialFocus.y)
+                if offset * .gradientRadius1 >= Math.abs(.gradientRadius1 - .gradientRadius0)
+                {
+                    return false
+                }
             }
 
             for stop in .gradientStops

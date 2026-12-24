@@ -26,6 +26,7 @@ private struct Builder
     imageIndices:   HashTable!{String, u32}     // Index in the scene of each image decoded.
     opacities:      HashTable!{u32, bool}       // Whether each image examined is opaque.
     colorMaterial:  u32 = NoMaterial            // Material that shows vertex colors alone.
+    coverMaterial:  u32 = NoMaterial            // The same, blended by the alpha of the colors.
     outputVertices: u64
     outputIndices:  u64
 }
@@ -69,6 +70,15 @@ private impl MeshParts
 
         return ref .mesh.primitives[.last]
     }
+
+    // Removes the primitives that clipping left without a triangle. No other is added afterwards.
+    mtd dropEmpty()
+    {
+        for index in reversed(.mesh.primitives.count) where .mesh.primitives[index].indices.isEmpty()
+        {
+            .mesh.primitives.removeAtOrdered(index)
+        }
+    }
 }
 
 // The property group of one triangle or beam, with the property of each corner.
@@ -76,6 +86,13 @@ private struct Surface
 {
     group:      maybe *PropertyGroup
     properties: [3] u32
+}
+
+private impl Surface
+{
+    // Returns how many times the surface is drawn: once, and once for each layer over it.
+    mtd const lookCount()->u64 => 1 + (.group ? .group.overlays.count : 0)
+    mtd const lookAt(step: u64, bottom: Look)->Look => step == 0 ? bottom : .group!.overlays[step - 1]
 }
 
 // Finds the 3D model part through the package relationships.
@@ -152,7 +169,7 @@ private impl Builder
     // Returns the index in `models` of the part `path`, read at its first use.
     mtd modelIndex(path: string)->u32 fail
     {
-        let key = nameKey(path)
+        let key = partKey(path)
         if let found = .modelIndices.tryFind(key)
         {
             return found.value
@@ -343,22 +360,26 @@ private impl Builder
                 try checkImportCancellation("3MF")
             }
 
-            try .reserveOutput({3, 3})
             let isOwn     = triangle.properties[0] != NoProperty
             let inherited = [object.property, object.property, object.property]
             let surface   = try .surfaceOf(model, object, isOwn ? triangle.group : object.group, isOwn ? triangle.properties : inherited, isOwn)
-            let look      = try .lookOf(model, object, surface)
-            let primitive = parts.partOf(look)
+            let bottom    = try .lookOf(model, object, surface)
             let a         = object.positions[triangle.vertices[0]]
             let b         = object.positions[triangle.vertices[1]]
             let c         = object.positions[triangle.vertices[2]]
             let normal    = (b - a).cross(c - a).normalizedOrZero()
-            for corner in 3
+            for step in surface.lookCount()
             {
-                primitive.indices.add(cast(u32, primitive.positions.count))
-                primitive.positions.add(object.positions[triangle.vertices[corner]])
-                primitive.normals.add(normal)
-                try .addCorners(primitive, model, surface, look, corner)
+                try .reserveOutput({3, 3})
+                let look      = surface.lookAt(step, bottom)
+                let primitive = parts.partOf(look)
+                for corner in 3
+                {
+                    primitive.indices.add(cast(u32, primitive.positions.count))
+                    primitive.positions.add(object.positions[triangle.vertices[corner]])
+                    primitive.normals.add(normal)
+                    try .addCorners(primitive, model, surface, look, corner)
+                }
             }
         }
     }
@@ -387,6 +408,13 @@ private impl Builder
         // Reserve the whole lattice first: it is worth many times the bytes that declare it.
         let balls = lattice.shownBalls(object.positions.count)
         let fit   = BeamTessellator.fit(shapes.toSlice(), balls.count)
+        if lattice.clipMode != .None
+        {
+            try .checkOutput(fit.size)
+            try .addClippedLattice(parts, model, object, shapes, shown, balls, fit.tessellator)
+            return
+        }
+
         try .reserveOutput(fit.size)
         for shape, index in shapes
         {
@@ -395,15 +423,24 @@ private impl Builder
                 try checkImportCancellation("3MF")
             }
 
-            let beam      = lattice.beams[shown[index]]
-            let ends      = [beam.properties[0], beam.properties[1], beam.properties[1]]
-            let surface   = try .surfaceOf(model, object, beam.group, ends, isOwn: false)
-            let look      = try .lookOf(model, object, surface)
-            let primitive = parts.partOf(look)
-            let first     = primitive.positions.count
-            let second    = fit.tessellator.addBeam(primitive, shape)
-            try .addCorners(primitive, model, surface, look, 0, second - first)
-            try .addCorners(primitive, model, surface, look, 1, primitive.positions.count - second)
+            let beam    = lattice.beams[shown[index]]
+            let ends    = [beam.properties[0], beam.properties[1], beam.properties[1]]
+            let surface = try .surfaceOf(model, object, beam.group, ends, isOwn: false)
+            let bottom  = try .lookOf(model, object, surface)
+            for step in surface.lookCount()
+            {
+                if step
+                {
+                    try .reserveOutput(fit.tessellator.beamSize(shape))
+                }
+
+                let look      = surface.lookAt(step, bottom)
+                let primitive = parts.partOf(look)
+                let first     = primitive.positions.count
+                let second    = fit.tessellator.addBeam(primitive, shape)
+                try .addCorners(primitive, model, surface, look, 0, second - first)
+                try .addCorners(primitive, model, surface, look, 1, primitive.positions.count - second)
+            }
         }
 
         for ball, index in balls
@@ -413,17 +450,122 @@ private impl Builder
                 try checkImportCancellation("3MF")
             }
 
-            let surface   = try .surfaceOf(model, object, ball.group, [ball.property, ball.property, ball.property], isOwn: false)
-            let look      = try .lookOf(model, object, surface)
-            let primitive = parts.partOf(look)
-            let first     = primitive.positions.count
-            fit.tessellator.addBall(primitive, object.positions[ball.vertex], ball.radius)
-            try .addCorners(primitive, model, surface, look, 0, primitive.positions.count - first)
+            let surface = try .surfaceOf(model, object, ball.group, [ball.property, ball.property, ball.property], isOwn: false)
+            let bottom  = try .lookOf(model, object, surface)
+            for step in surface.lookCount()
+            {
+                if step
+                {
+                    try .reserveOutput(fit.tessellator.ballSize())
+                }
+
+                let look      = surface.lookAt(step, bottom)
+                let primitive = parts.partOf(look)
+                let first     = primitive.positions.count
+                fit.tessellator.addBall(primitive, object.positions[ball.vertex], ball.radius)
+                try .addCorners(primitive, model, surface, look, 0, primitive.positions.count - first)
+            }
         }
+    }
+
+    // Adds the part of a lattice that its clipping mesh keeps. A shape cut open is closed by the
+    // clipping mesh.
+    mtd addClippedLattice(parts: *MeshParts, model: *Model, object: *Object, shapes: Array!{BeamShape}, shown: Array!{u32}, balls: Array!{Ball}, tessellator: BeamTessellator) fail
+    {
+        let lattice = ref object.lattice
+        let mesh    = ref model.objects[try model.objectIndex(lattice.clipMesh)]
+        try .checkVertices(model, mesh)
+        var solid = ClipSolid.create(mesh.positions.toSlice(), mesh.triangles.toSlice(), lattice.clipMode, Math.min(.options.maxVertices, Swag.U32.Max))
+        var planes: Array!{ClipPlane}
+        for shape, index in shapes
+        {
+            try checkImportCancellation("3MF")
+            let beam    = lattice.beams[shown[index]]
+            let ends    = [beam.properties[0], beam.properties[1], beam.properties[1]]
+            let surface = try .surfaceOf(model, object, beam.group, ends, isOwn: false)
+            let bottom  = try .lookOf(model, object, surface)
+            for step in surface.lookCount()
+            {
+                let look = surface.lookAt(step, bottom)
+                var whole: Primitive
+                whole.texCoordSets.resize(look.hasTexCoords ? 1 : 0)
+                let second = tessellator.addBeam(ref whole, shape)
+                try .addCorners(ref whole, model, surface, look, 0, second)
+                try .addCorners(ref whole, model, surface, look, 1, whole.positions.count - second)
+                let primitive = parts.partOf(look)
+                try .reserveOutput(try solid.clip(primitive, ref whole, look))
+
+                let along = shape.ends[1] - shape.ends[0]
+                let axis  = axisOf(ref whole, second, shape.ends[0], along / along.lengthSquared())
+                tessellator.listBeamPlanes(shape, ref planes)
+                try .reserveOutput(try solid.close(primitive, planes.toSlice(), whole.bounds(), axis, look))
+                for end in 2_u32 where shape.caps[end] != .Butt
+                {
+                    for isInner in [false, true] where not isInner or shape.hasInnerCap(end)
+                    {
+                        tessellator.listCapPlanes(shape, end, isInner, ref planes)
+                        try .reserveOutput(try solid.close(primitive, planes.toSlice(), whole.bounds(), axis, look))
+                    }
+                }
+            }
+        }
+
+        for ball in balls where ball.radius > 0
+        {
+            try checkImportCancellation("3MF")
+            let surface = try .surfaceOf(model, object, ball.group, [ball.property, ball.property, ball.property], isOwn: false)
+            let bottom  = try .lookOf(model, object, surface)
+            let center  = object.positions[ball.vertex]
+            for step in surface.lookCount()
+            {
+                let look = surface.lookAt(step, bottom)
+                var whole: Primitive
+                whole.texCoordSets.resize(look.hasTexCoords ? 1 : 0)
+                tessellator.addBall(ref whole, center, ball.radius)
+                try .addCorners(ref whole, model, surface, look, 0, whole.positions.count)
+                let primitive = parts.partOf(look)
+                try .reserveOutput(try solid.clip(primitive, ref whole, look))
+                let axis = axisOf(ref whole, 0, center, {})
+                for isForward in [false, true]
+                {
+                    tessellator.listBallPlanes(center, ball.radius, isForward, ref planes)
+                    try .reserveOutput(try solid.close(primitive, planes.toSlice(), whole.bounds(), axis, look))
+                }
+            }
+        }
+
+        parts.dropEmpty()
+    }
+
+    // Returns what a shape has along its axis. Its second end starts at the vertex `second`.
+    func axisOf(shape: *const Primitive, second: u64, origin, direction: Vector3)->ClipAxis
+    {
+        var result: #returntype = {origin: origin, direction: direction}
+        for vertex, end in [0_u64, second]
+        {
+            if not shape.colors.isEmpty()
+            {
+                result.colors[end] = shape.colors[vertex]
+            }
+
+            if not shape.texCoordSets.isEmpty()
+            {
+                result.texCoords[end] = shape.texCoordSets[0][vertex]
+            }
+        }
+
+        return result
     }
 
     // Counts geometry about to be built, and fails when it exceeds a limit.
     mtd reserveOutput(size: SurfaceSize) fail
+    {
+        try .checkOutput(size)
+        .outputVertices += size.vertices
+        .outputIndices  += size.indices
+    }
+
+    mtd const checkOutput(size: SurfaceSize) fail
     {
         let maxVertices = Math.min(.options.maxVertices, Swag.U32.Max)
         if .outputVertices + size.vertices > maxVertices
@@ -435,9 +577,6 @@ private impl Builder
         {
             fail limitError("3MF scene exceeds the limit of % triangle indices", .options.maxIndices)
         }
-
-        .outputVertices += size.vertices
-        .outputIndices  += size.indices
     }
 
     // Gives the last `count` vertices of `primitive` what corner `corner` of `surface` holds.
@@ -718,56 +857,64 @@ private impl Builder
         return result
     }
 
-    // Chooses what a multiproperties group shows.
+    // Chooses what a multiproperties group shows, and lists the surfaces that cover it in `overlays`.
     //
-    // A scene material reads one base color texture multiplied by vertex colors. The texture is
-    // the highest layer that hides those below it, or multiplies them. The layers it does not
-    // hide become vertex colors. A texture mixed through its transparency has no equivalent: it is
-    // left out and recorded.
-    mtd resolveLayers(model: *Model, group: *const PropertyGroup)->Look fail
+    // A scene material reads one base color texture multiplied by vertex colors. The first surface
+    // starts at the highest layer that hides those below it, and takes the colors over it until a
+    // texture. From there, each layer mixed through its alpha is a surface of its own, blended over
+    // the others at the same place. A layer that multiplies applies to every surface below it, which
+    // is exact for colors. A texture can only multiply a first surface that has none: any other is left
+    // out and recorded.
+    mtd resolveLayers(model: *Model, group: *PropertyGroup)->Look fail
     {
-        var result = Look{hasColors: true}
         for id in group.layers where (try model.groupOf(id)).kind == .Multi
         {
             fail invalidError("3MF model \"%\" has multiproperties that contain multiproperties", model.path)
         }
 
-        var hasLostTexture = false
-        for layer in reversed(group.layers.count)
+        var result = Look{hasColors: true, lastLayer: cast(u32, group.layers.count)}
+        for layer in reversed(group.layers.count) where layer and not group.multiplies[layer]
         {
-            let source = try model.groupOf(group.layers[layer])
-            if source.kind != .TexCoords
-            {
-                continue
-            }
-
-            if result.textureLayer != NoProperty
-            {
-                hasLostTexture = true
-                break
-            }
-
-            let material = try .textureGroupMaterial(model, source)
-            let isCover  = layer == 0 or (not group.multiplies[layer] and .isOpaque((try model.textureOf(source.texture)).image))
-            if not isCover and not group.multiplies[layer]
-            {
-                hasLostTexture = true
-                continue
-            }
-
-            result.material     = material
-            result.textureLayer = cast(u32, layer)
-            result.hasTexCoords = true
-            if isCover
+            if try .hidesAll(model, try model.groupOf(group.layers[layer]))
             {
                 result.firstLayer = cast(u32, layer)
                 break
             }
         }
 
-        if hasLostTexture
+        for layer in result.firstLayer until cast(u32, group.layers.count)
         {
-            ignoreFeature(ref .scene.ignoredExtensions, Format.toString("%/multiproperties", MaterialsNamespace))
+            let source    = try model.groupOf(group.layers[layer])
+            let isTexture = source.kind == .TexCoords
+            let isFirst   = layer == result.firstLayer
+            let isMixed   = not isFirst and not group.multiplies[layer]
+            if isTexture and not isMixed
+            {
+                if result.textureLayer != NoProperty or not group.overlays.isEmpty()
+                {
+                    ignoreFeature(ref .scene.ignoredExtensions, Format.toString("%/multiproperties", MaterialsNamespace))
+                    continue
+                }
+
+                result.material     = try .textureGroupMaterial(model, source)
+                result.textureLayer = layer
+                result.hasTexCoords = true
+            }
+            else if isMixed and (isTexture or result.textureLayer != NoProperty or not group.overlays.isEmpty())
+            {
+                if group.overlays.isEmpty()
+                {
+                    result.lastLayer = layer
+                }
+
+                group.overlays.add({material: isTexture ? try .coverTexture(model, source) : try .coverColors(),
+                                    firstLayer: layer,
+                                    lastLayer: layer,
+                                    textureLayer: isTexture ? layer : NoProperty,
+                                    hasColors: true,
+                                    hasTexCoords: isTexture,
+                                    isOverlay: true})
+            }
         }
 
         if result.textureLayer == NoProperty
@@ -775,13 +922,48 @@ private impl Builder
             result.material = try .vertexColorMaterial()
         }
 
-        result.isPainted = result.textureLayer != NoProperty
+        result.isPainted = result.textureLayer != NoProperty or not group.overlays.isEmpty()
         for id in group.layers.toSlice()[1 until group.layers.count] where (try model.groupOf(id)).kind != .TexCoords
         {
             result.isPainted = true
         }
 
         return result
+    }
+
+    // Reports whether a layer of `group` hides those below it wherever it is.
+    mtd hidesAll(model: *Model, group: *PropertyGroup)->bool fail
+    {
+        if group.kind == .TexCoords
+        {
+            discard try .textureGroupMaterial(model, group)
+            return .isOpaque((try model.textureOf(group.texture)).image)
+        }
+
+        for color in group.colors where color.w < 1
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Returns the material of a texture blended by its alpha.
+    mtd coverTexture(model: *Model, group: *PropertyGroup)->u32 fail
+    {
+        var material = .scene.materials[try .textureGroupMaterial(model, group)]
+        material.alphaMode = .Blend
+        return try .addMaterial(#move material)
+    }
+
+    mtd coverColors()->u32 fail
+    {
+        if .coverMaterial == NoMaterial
+        {
+            .coverMaterial = try .addMaterial({metallic: 0, alphaMode: .Blend})
+        }
+
+        return .coverMaterial
     }
 
     // Returns the color and texture coordinate of the member `index` of `group`.
@@ -816,20 +998,28 @@ private impl Builder
                 }
 
                 let color = source.colors[property]
-                if group.multiplies[layer]
+                let below = result.color
+                if layer == look.firstLayer
                 {
-                    result.color = {result.color.x * color.x, result.color.y * color.y, result.color.z * color.z, 1}
+                    result.color = color
                 }
-                else
+                else if group.multiplies[layer]
                 {
-                    let share = layer == 0 ? 1_f32 : color.w
-                    result.color = result.color * (1 - share) + color * share
+                    result.color = {below.x * color.x, below.y * color.y, below.z * color.z, below.w}
+                }
+                else if layer < look.lastLayer
+                {
+                    result.color = below * (1 - color.w) + color * color.w
                 }
             }
         }
 
-        // Colors are opaque. Their alpha only weighs the layers above.
-        result.color.w = 1
+        // The alpha of a color only weighs the layer it is in.
+        if not look.isOverlay
+        {
+            result.color.w = 1
+        }
+
         return result
     }
 
@@ -970,7 +1160,7 @@ private impl Builder
     // Returns the scene image of the part `path`, decoded at its first use.
     mtd imageIndex(path: string)->u32 fail
     {
-        let key = nameKey(path)
+        let key = partKey(path)
         if let found = .imageIndices.tryFind(key)
         {
             return found.value
@@ -985,7 +1175,7 @@ private impl Builder
     mtd decodeImage(path: string)->Pixel.Image fail
     {
         let bytes = try .package.read(path, ref .budget)
-        return catch Pixel.Image.decode(path, bytes.toSlice(), .decodeOptions(bytes.count)) as e
+        return catch decodeTexels(path, bytes.toSlice(), .decodeOptions(bytes.count)) as e
         {
             fail invalidError("3MF texture \"%\" cannot be decoded: %", path, Errors.message(e))
         }

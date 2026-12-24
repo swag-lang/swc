@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC access units inside an MPEG-2 transport stream.
-//! Supported: Pictures of any number of slices, random access at IDR, BLA and CRA pictures, leading pictures, end-of-sequence units, and pictures that are not output.
-//! Not supported: Streams of more than one layer, and field pictures.
+//! Supported: Pictures of any number of slices, random access at IDR, BLA and CRA pictures, leading pictures, end-of-sequence units, field pictures, and pictures that are not output.
+//! Not supported: Streams of more than one layer.
 //! Role: This file tells the picture index where H.265 pictures start and how they relate.
 //
 #global namespace MpegTs
@@ -16,6 +16,10 @@ struct HevcParser
     isStarted: bool     // A picture is in progress.
     endsPrior: bool     // The next picture starts another sequence.
     sequence:  u32
+
+    timing:     u8             // `pic_struct` of the next picture, or zero.
+    structure:  u8             // Of the picture in progress, as `structures` keeps it.
+    structures: Array!{u8}     // `pic_struct` of every indexed picture, or `Hevc.WholePicture`.
 }
 
 impl HevcParser
@@ -109,11 +113,6 @@ impl HevcParser
             fail InvalidFormatError{"H.265 slice header is truncated"}
         }
 
-        if sps.fieldSequence
-        {
-            fail UnsupportedFormatError{"H.265 stream carries field pictures"}
-        }
-
         let starts = irap and (.endsPrior or Hevc.isIdrNal(kind) or Hevc.isBlaNal(kind))
         if irap and .endsPrior
         {
@@ -133,6 +132,8 @@ impl HevcParser
             isHidden: not fields.output,
             isWhole: true}
 
+        .structure = sps.fieldSequence ? .timing : Hevc.WholePicture
+        .timing    = 0
         .sequence  = pps.spsId
         .isStarted = true
         .endsPrior = false
@@ -176,7 +177,18 @@ impl IPictureParser for HevcParser
 
         // The delimiter, the message that precedes a picture, and the types reserved or left
         // unspecified for units that precede one, clause 7.4.2.4.4.
-        case Hevc.NalAud, Hevc.NalPrefixSei, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55:
+        case Hevc.NalPrefixSei:
+            .isStarted = false
+            unescapeRbsp(ref .probe.rbsp, unit.head[2 until unit.head.count])
+            let timing = Hevc.readPictureStructure(.probe.rbsp.toSlice())
+            if timing.isFound
+            {
+                .timing = timing.structure
+            }
+
+            return .Prefix
+
+        case Hevc.NalAud, 41, 42, 43, 44, 48, 49, 50, 51, 52, 53, 54, 55:
             .isStarted = false
             return .Prefix
 
@@ -185,12 +197,33 @@ impl IPictureParser for HevcParser
         }
     }
 
-    mtd impl acceptPicture() { .sets.accept(.sequence); }
+    mtd impl readCaptions(unit: *const CodedUnit, captions: *Subtitle.CaptionData)
+    {
+        if unit.head.count <= 2
+        {
+            return
+        }
+
+        let kind = (unit.head[0] >> 1) & 63
+        if kind == Hevc.NalPrefixSei or kind == Hevc.NalSuffixSei
+        {
+            var rbsp: Array!{u8}
+            unescapeRbsp(ref rbsp, unit.head[2 until unit.head.count])
+            captions.addMessages(rbsp.toSlice())
+        }
+    }
+
+    mtd impl acceptPicture()
+    {
+        .sets.accept(.sequence)
+        .structures.add(.structure)
+    }
 
     mtd impl restart()
     {
         .isStarted = false
         .endsPrior = true
+        .timing    = 0
     }
 
     mtd const impl frameRate()->FrameRate
@@ -223,6 +256,9 @@ impl IPictureParser for HevcParser
             }
         }
 
+        // The last pictures of a part of a stream can have been left out.
+        .structures.resize(frames.count)
         try stream.openAnnexB(PictureKind.Hevc, config.toSlice(), #move frames, .sets.changes())
+        stream.hevc.setStructures(.structures.toSlice())
     }
 }

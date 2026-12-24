@@ -48,6 +48,134 @@ func requireSamePicture(reader, alone: *Reader, origin, index: u64)
     }
 }
 
+// Returns the parameter sets of `bytes` and its units from the coded picture `picture` on, which
+// starts there with the unit type `kind`.
+func startingAt(bytes: [..] const u8, picture: u64, kind: u8)->Array!{u8}
+{
+    var result:   Array!{u8}
+    var pictures: u64
+    for at in bytes.count - 4 where not bytes[at] and not bytes[at + 1] and bytes[at + 2] == 1
+    {
+        if ((bytes[at + 3] >> 1) & 63) >= 32
+        {
+            continue
+        }
+
+        if not pictures
+        {
+            result.add(bytes[until at])
+        }
+
+        if pictures == picture
+        {
+            let start = result.count
+            result.add(bytes[at until bytes.count])
+            result[start + 3] = kind << 1
+            return result
+        }
+
+        pictures += 1
+    }
+
+    Swag.require(false, "the stream has no such picture")
+    return result
+}
+
+// The dimensions, the depth and the chroma format change with the sequence too. The new sets come
+// with an IDR picture, with a broken link, or with a clean random access picture after an
+// end-of-sequence unit, whose skipped leading pictures take no rank.
+#test
+{
+    const NalBlaWLp = 16_u8
+    const NalCraNut = 21_u8
+    let openGop = expect readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-open-gop.hevc"))
+    var streams: [7] Array!{u8}
+    streams[0] = startingAt(openGop.toSlice(), 40, NalCraNut)
+    streams[1] = expect readAllBytes(videoFixturePath("ffmpeg-hevc-main422-10.hevc"))
+    streams[2] = startingAt(openGop.toSlice(), 58, NalBlaWLp)
+    streams[3] = expect readAllBytes(videoFixturePath("ffmpeg-hevc-main12.hevc"))
+    streams[4] = startingAt(openGop.toSlice(), 52, NalCraNut)
+    streams[5] = expect readAllBytes(videoFixturePath("ffmpeg-hevc-main444-8.hevc"))
+    streams[6] = expect readAllBytes(videoFixturePath("ffmpeg-hevc-annexb-radl.hevc"))
+
+    var bytes:   Array!{u8}
+    var alone:   [7] Reader
+    var origins: [8] u64
+    for ref stream, index in streams
+    {
+        if index
+        {
+            let marker = [0_u8, 0, 1, 0x48, 1]
+            bytes.add(marker)
+        }
+
+        bytes.add(stream.toSlice())
+        alone[index] = expect Reader.openMemory("alone.hevc", stream.toSlice())
+
+        // The last two pictures before such an access point still wait for their turn, and are never shown,
+        // clause C.5.2.2.
+        origins[index + 1] = origins[index] + alone[index].frameCount() - (index == 3 ? 2 : 0)
+        Swag.require(alone[index].frameCount() != 0)
+    }
+
+    var reader = expect Reader.openMemory("joined.hevc", bytes.toSlice())
+    let count  = origins[7]
+    Swag.require(reader.frameCount() == count)
+    for index in count
+    {
+        requireJoinedPicture(ref reader, alone, origins, index)
+    }
+
+    // The step crosses a change with almost every seek, forward and backward.
+    for step in count
+    {
+        requireJoinedPicture(ref reader, alone, origins, (step * 37 + count - 1) % count)
+    }
+
+    // A reader that starts there has seen none of the sets before.
+    for stream in alone.count
+    {
+        for rank in [origins[stream], origins[stream + 1] - 1]
+        {
+            var fresh = expect Reader.openMemory("joined.hevc", bytes.toSlice())
+            requireJoinedPicture(ref fresh, alone, origins, rank)
+        }
+    }
+
+    // Without the end-of-sequence units, the broken link and the IDR pictures still restart.
+    var plain: Array!{u8}
+    for index in 1_u64 to 3
+    {
+        plain.add(streams[index].toSlice())
+    }
+
+    reader = expect Reader.openMemory("plain.hevc", plain.toSlice())
+    Swag.require(reader.frameCount() == origins[4] - origins[1] + 2)
+    for step in reader.frameCount()
+    {
+        let rank   = (step * 37 + 5) % reader.frameCount() + origins[1]
+        var stream = 1_u64
+        while stream < 3 and rank >= origins[stream + 1]
+        {
+            stream += 1
+        }
+
+        requireSamePicture(ref reader, ref alone[stream], origins[stream] - origins[1], rank - origins[stream])
+    }
+}
+
+// Requires the picture `rank` of `reader` to be the one of the stream that holds that rank.
+func requireJoinedPicture(reader: *Reader, alone: [..] Reader, origins: [..] const u64, rank: u64)
+{
+    var stream = 0_u64
+    while rank >= origins[stream + 1]
+    {
+        stream += 1
+    }
+
+    requireSamePicture(reader, ref alone[stream], origins[stream], rank - origins[stream])
+}
+
 // A picture parameter set may change between any two pictures, not only at a random access point.
 #test
 {

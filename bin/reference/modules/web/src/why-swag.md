@@ -2,7 +2,7 @@
 
 Swag is built for a loop: something writes a program, the compiler answers, and the program is
 corrected until the answer is clean. This page shows what the compiler's answers look like and what it
-refuses to let through. Every output below was produced by `swc` itself.
+refuses to let through. Every output below was produced by the compiler itself.
 
 ## It answers in a form a program can read
 
@@ -30,7 +30,7 @@ func parse(text: string)->s32 fail
 ```
 
 ```text
-e2.swgs:13:17-28: error[sema_err_fallible_call_requires_handler]: call to fallible function 'parse' needs 'try', 'catch', 'expect', or 'assume'
+e2.swgs:13:17-29: error[sema_err_fallible_call_requires_handler]: call to fallible function 'parse' needs 'try', 'catch', 'expect', or 'assume'
     let value = parse("abc")
 e2.swgs:1:6-11: note: function 'parse' is declared here
     func parse(text: string)->s32 fail
@@ -57,7 +57,8 @@ A division by zero that the compiler can see is an error, not a crash at runtime
 ```text
 e3.swgs:4:23-24: error[safety_err_division_zero]: division by zero
     let ratio = total / 0
-    4:25-26: zero divisor is here
+e3.swgs:4:25-26: note: zero divisor is here
+    let ratio = total / 0
 ```
 
 These static proofs, called sanity checks, also cover overflow, null dereference, constant
@@ -80,7 +81,7 @@ func firstTwo()->[..] const u8
 ```
 
 ```text
-e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
+e1.swgs:4:5-11: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
     return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
@@ -186,7 +187,7 @@ clang, rustc and Go.
 |---|---|
 | Targets | x86-64 on Windows and Linux. No macOS and no ARM backend yet |
 | Hosts | `swc` builds and runs on both Windows and Linux |
-| Distribution | Source only. The repository publishes no binary release |
+| Distribution | [Archives](https://github.com/swag-lang/swc/releases/latest) for Windows and Linux, with the sources of the standard modules |
 | Stability | Syntax and library APIs can change between revisions |
 | Memory proofs | The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the [safety backlog](https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md) |
 | First import | The first script or module that imports `core` builds it, which took about ten seconds on four cores. The result is cached |

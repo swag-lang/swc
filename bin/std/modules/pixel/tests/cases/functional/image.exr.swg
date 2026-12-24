@@ -177,6 +177,7 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] co
         exrAddU64(ref result, chunksStart + offset)
     }
 
+    chunks.makeLinear()
     result.addBytes(unwrap chunks.toSlice())
     return result
 }
@@ -1351,7 +1352,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     }
 }
 
-// Direct byte input has the same HALF samples and scanline layout as image conversion.
+// Bytes are stored as light, and read back as the same bytes.
 #test
 {
     for format in [PixelFormat.Gray8, PixelFormat.GrayAlpha8, PixelFormat.RGB8, PixelFormat.BGR8, PixelFormat.RGBA8, PixelFormat.BGRA8]
@@ -1367,25 +1368,15 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
             }
         }
 
-        var halfFormat: PixelFormat
-        if format.isGrayscale()
-        {
-            halfFormat = format.hasAlpha() ? .GrayAlphaF16 : .GrayF16
-        }
-        else
-        {
-            halfFormat = format.hasAlpha() ? .RGBAF16 : .RGBF16
-        }
-
-        let converted = input.convertedTo(halfFormat)
-        let expected  = expect converted.encodeToBytes("half.exr")
-        let output    = expect input.encodeToBytes("byte.exr")
-        Swag.require(output.count == expected.count)
-        Swag.require(Memory.compare(output.storage(), expected.storage(), output.count) == 0)
+        let encoded = expect input.encodeToBytes("byte.exr")
+        let decoded = expect Image.decode("byte.exr", encoded.toSlice())
+        let output  = decoded.convertedTo(format)
+        Swag.require(decoded.colorEncoding == .Linear)
+        Swag.require(Memory.compare(output.pixels.storage(), input.pixels.storage(), input.byteCount) == 0)
     }
 }
 
-// Direct 16-bit integer input preserves image conversion rounding for every sample value.
+// 16-bit samples become light in single precision before they are rounded to half floats.
 #test
 {
     for format in [PixelFormat.Gray16, PixelFormat.GrayAlpha16, PixelFormat.RGB16, PixelFormat.RGBA16]
@@ -1411,17 +1402,21 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
                 }
             }
 
-            var halfFormat: PixelFormat
+            var fullFormat, halfFormat: PixelFormat
             if format.isGrayscale()
             {
+                fullFormat = format.hasAlpha() ? .GrayAlphaF32 : .GrayF32
                 halfFormat = format.hasAlpha() ? .GrayAlphaF16 : .GrayF16
             }
             else
             {
+                fullFormat = format.hasAlpha() ? .RGBAF32 : .RGBF32
                 halfFormat = format.hasAlpha() ? .RGBAF16 : .RGBF16
             }
 
-            let converted = input.convertedTo(halfFormat)
+            var light = input.convertedTo(fullFormat)
+            light.convertColorEncoding(.Linear)
+            let converted = light.convertedTo(halfFormat)
             let expected  = expect converted.encodeToBytes("half.exr")
             let output    = expect input.encodeToBytes("integer.exr")
             Swag.require(output.count == expected.count)

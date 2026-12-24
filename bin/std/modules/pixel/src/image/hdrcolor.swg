@@ -152,28 +152,38 @@ public impl HdrColor
     }
 
     // Converts one coded color, whose components are nominally from zero to one.
-    mtd const toLinear(color: Math.Vector3)->Math.Vector3
-    {
-        func decode(value: f32, transfer: HdrTransfer)->f32
-        {
-            let size  = Math.abs(value)
-            let light = transfer == .Pq ? decodePq(size) : decodeHlg(size)
-            return value < 0 ? -light : light
-        }
+    //
+    // It is [[Pixel.HdrColor.displayOf]] over the [[Pixel.HdrColor.lightOf]] each component.
+    mtd const toLinear(color: Math.Vector3)->Math.Vector3 => .displayOf({.lightOf(color.x), .lightOf(color.y), .lightOf(color.z)})
 
-        var light = Math.Vector3{decode(color.x, .transfer), decode(color.y, .transfer), decode(color.z, .transfer)}
+    // Returns the light that one coded component carries in the primaries of the source.
+    //
+    // PQ gives display light in candelas per square meter. HLG gives relative scene light, before the
+    // system gamma. A negative component gives the opposite of the light of its magnitude.
+    mtd const lightOf(value: f32)->f32
+    {
+        let size  = Math.abs(value)
+        let light = .transfer == .Pq ? decodePq(size) : decodeHlg(size)
+        return value < 0 ? -light : light
+    }
+
+    // Converts a color of [[Pixel.HdrColor.lightOf]] components to linear sRGB light.
+    mtd const displayOf(light: Math.Vector3)->Math.Vector3
+    {
+        var display = light
         if .transfer == .Hlg
         {
             let luma = light.x * .luminance[0] + light.y * .luminance[1] + light.z * .luminance[2]
-            light = luma > 0 ? light * Math.pow(luma, .system - 1) : light
+            display = luma > 0 ? light * Math.pow(luma, .system - 1) : light
         }
 
-        return .toSrgb.transformVector(light) * .scale
+        return .toSrgb.transformVector(display) * .scale
     }
 
     // Converts one row of coded samples into row `y` of `image`, counted from the top.
     //
     // Each plane holds the image width. The image is `RGBF16` or `GrayF16`, whose samples use `red` only.
+    // The caller marks the image as [[Pixel.ColorEncoding.Linear]].
     mtd const storeRow(image: *Image, y: s32, red, green, blue: [*] const f32)
     {
         Swag.assert(image.pixelFormat == .RGBF16 or image.pixelFormat == .GrayF16, "HDR rows need a binary16 image without alpha")
@@ -200,7 +210,7 @@ public impl HdrColor
 
     // Converts an image of coded unsigned normalized samples to `RGBF16`, or to `GrayF16` for one channel.
     //
-    // The image must have no alpha. Metadata is kept.
+    // The image must have no alpha. Metadata is kept. The result is [[Pixel.ColorEncoding.Linear]].
     mtd const convert(image: *Image)
     {
         Swag.assert(not image.pixelFormat.hasAlpha() and not image.pixelFormat.isFloat(), "HDR conversion needs integer samples without alpha")
@@ -228,6 +238,7 @@ public impl HdrColor
             color.storeRow(output, cast(s32, row), first, first + (gray ? 0 : width), first + (gray ? 0 : 2 * width))
         }
 
+        result.setColorEncoding(.Linear)
         result.metadata = #move image.metadata
         deref image     = #move result
     }

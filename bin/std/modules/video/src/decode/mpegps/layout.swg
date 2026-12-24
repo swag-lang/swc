@@ -77,6 +77,13 @@ impl StreamLayout
 
         return low
     }
+
+    // Returns the place in the file of the byte `offset` of the stream.
+    mtd const storedAt(offset: u64)->u64
+    {
+        let extent = .extents[.extentAt(offset)]
+        return extent.stored + (offset - extent.start)
+    }
 }
 
 impl IByteLayout for StreamLayout

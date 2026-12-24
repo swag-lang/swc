@@ -14,7 +14,7 @@
 
 > **Work in progress.** Swag is pre-1.0 and everything here is under active work: the language,
 > the compiler, the libraries, the applications and this documentation. Syntax and APIs change
-> between revisions, the repository publishes no binary release, and some results are still being
+> between revisions, and some results are still being
 > measured. Open work, with its evidence, is listed in [`backlog/`](backlog).
 
 Swag compiles to native code with its own backend and its own linker, and the compiler can run
@@ -70,8 +70,8 @@ left behind.
 
 | | |
 |---|---|
-| **A compiler that answers fast** | On a file of 4,000 functions, `swc` in release takes 2.8 s against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. Its backend, optimizer, JIT and linkers are inside `swc`. |
-| **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](backlog/compiler.optimization.md). |
+| **A compiler that answers fast** | On a file of 4,000 functions, `swc-cpp`, the compiler in C++ that `swc` replaces, takes 2.8 s in release against 4.7 s for rustc `-O`, 6.3 s for clang `-O2` and 15.8 s for gcc `-O2`. The backend, optimizer, JIT and linkers of `swc` are inside it too. |
+| **Generated code in range, with known gaps** | Level with gcc `-O2` on several kernels, and behind on others, such as small structs passed by value and matrix loops. Each gap is measured and recorded in the [optimization backlog](src/backlog/compiler.optimization.md). |
 | **One language, two times** | `#run` executes ordinary functions at build time, reflection reads any type, and `#static if` picks the code it needs. There is no second language for metaprogramming. |
 | **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. |
 | **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |
@@ -100,23 +100,17 @@ The standard library and every shipped application are written in Swag.
 
 ## Get started
 
-The repository publishes no binary release yet, so you build `swc` once from source. Windows and
-Linux on x86-64 are supported as hosts and as targets.
+Download the `swag` archive of your system from the [latest release](https://github.com/swag-lang/swc/releases/latest): Windows or Linux
+on x86-64. Extract it, and add its folder to your `PATH`. It holds the compiler, the standard modules, the examples and
+the help pages, and there is nothing else to install. The same page has Swag Scope, Swag Capture and Swag Vault.
 
-**Linux** needs GCC 14 or later. Run these from the repository root:
+To work on the compiler itself, clone this repository, then build `swc` from its last release:
 
 ```sh
-python3 tools/tool.py compiler --build-dir "$HOME/swc-build" --configuration release --cxx g++-14
-cp -a bin/runtime/. "$HOME/swc-build/release/runtime/"
-python3 tools/tool.py setup --install --compiler "$HOME/swc-build/release/swc"
+python3 tools/tool.py swc
 ```
 
-**Windows** needs Visual Studio 2026 or its Build Tools with the C++ desktop workload, and run these from the repository root:
-
-```bat
-python tools/tool.py compiler --configuration release
-python tools/tool.py setup
-```
+[tools/README.md](tools/README.md) describes that cycle.
 
 Open a new terminal, then:
 

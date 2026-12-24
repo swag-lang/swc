@@ -38,9 +38,10 @@ func canvasChecksum(picture: *const Subtitle.Picture)->u32
 
 func requireCue(track: *const Subtitle.PictureTrack, index: u64, expected: Expected)
 {
-    let cue = unwrap track.cue(index)
-    Swag.require(Math.abs(cue.startSeconds - expected.startSeconds) < 0.001)
-    Swag.require(Math.abs(cue.endSeconds - expected.endSeconds) < 0.001)
+    let cue   = unwrap track.cue(index)
+    let times = Format.toString("cue % from % to %", index, cue.startSeconds, cue.endSeconds)
+    Swag.require(Math.abs(cue.startSeconds - expected.startSeconds) < 0.001, times)
+    Swag.require(Math.abs(cue.endSeconds - expected.endSeconds) < 0.001, times)
     Swag.require(track.cueAtTime(cue.startSeconds) == index)
     let picture = expect track.decode(index)
     Swag.require(picture.canvasWidth == expected.width and picture.canvasHeight == expected.height)
@@ -118,22 +119,35 @@ func requireFile(name: string, format: Subtitle.PictureFormat, language: string,
         Expected{1.6, 2, 320, 200, 0xEE7FF4B9}])
 }
 
-// Units of a DVD, compressed by the container. The third one is cut into two packets.
+// Units of a DVD, compressed by the container. The second one is cut into two packets, the third one
+// fades, and the fourth one lasts until the next.
 #test
 {
-    requireFile("fate-vobsub-zlib.mkv", .VobSub, "en", [
-        Expected{0, 0.3570, 720, 480, 0x51682C5F},
-        Expected{0.4330, 2.7995, 720, 480, 0xC0B9C19D},
-        Expected{2.919, 5.6155, 720, 480, 0x912C2B5E},
-        Expected{5.663, 6.9259, 720, 480, 0xFB76B487},
-        Expected{7.0140, 8.6751, 720, 480, 0xFB03D361}])
+    requireFile("generated-vobsub-zlib.mkv", .VobSub, "en", [
+        Expected{0.5, 1.524, 720, 480, 0x69909FB7},
+        Expected{2, 3.3653, 720, 480, 0xCACFC491},
+        Expected{4, 5.536, 720, 480, 0x915AFBD9},
+        Expected{6, 7, 720, 480, 0xC9566B17},
+        Expected{7, 7.9102, 720, 480, 0x6D82876B}])
+}
+
+// The same units in the program stream of a disc, which keeps the palette in another file. Letters are white
+// and their outline black.
+#test
+{
+    requireFile("generated-subpictures.vob", .VobSub, "", [
+        Expected{0.5, 1.524, 720, 480, 0xB2808370},
+        Expected{2, 3.3653, 720, 480, 0x0EE67CBF},
+        Expected{4, 5.536, 720, 480, 0x94DEECDE},
+        Expected{6, 7, 720, 480, 0xF732E014},
+        Expected{7, 7.9102, 720, 480, 0x8E394CB1}])
 }
 
 // The same units in MP4, whose descriptor stores the palette in another color space.
 #test
 {
-    let reader = expect Reader.open(videoFixturePath("fate-vobsub.mp4"))
-    var other  = expect Reader.open(videoFixturePath("fate-vobsub-zlib.mkv"))
+    let reader = expect Reader.open(videoFixturePath("generated-vobsub.mp4"))
+    var other  = expect Reader.open(videoFixturePath("generated-vobsub-zlib.mkv"))
     for 10_000 where not other.pictureSubtitleTrackCount()
     {
         Threading.Thread.sleep(1_ms)
@@ -265,7 +279,7 @@ func requireFile(name: string, format: Subtitle.PictureFormat, language: string,
 // Whatever a damaged packet holds, decoding it ends with a picture or with an error.
 #test
 {
-    for name in ["generated-pgs.mkv", "fate-vobsub-zlib.mkv", "generated-dvb-subtitles.mkv"]
+    for name in ["generated-pgs.mkv", "generated-vobsub-zlib.mkv", "generated-dvb-subtitles.mkv"]
     {
         let bytes  = expect File.readAllBytes(videoFixturePath(name))
         let reader = expect Reader.openMemory(name, bytes.toSlice())

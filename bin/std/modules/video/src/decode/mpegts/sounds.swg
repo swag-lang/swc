@@ -239,7 +239,10 @@ impl SoundIndex
     {
         var stated: ProgramTime
         let isStated = .takeTime(position, ref stated)
-        let ticks    = cast(f64, frame.sampleFrames) * cast(f64, ClockRate) / cast(f64, .shape.sampleRate)
+
+        // A frame that does not describe the sound does not know its duration.
+        let frames = frame.sampleRate ? frame.sampleFrames : .shape.sampleFrames
+        let ticks  = cast(f64, frames) * cast(f64, ClockRate) / cast(f64, .shape.sampleRate)
         if isStated
         {
             let drift    = Math.abs(cast(f64, stated.ticks) - .ticks)
@@ -262,7 +265,7 @@ impl SoundIndex
         .packets.add({
             sourceOffset: position + frame.headerSize,
             byteSize: frame.byteSize - frame.headerSize,
-            sampleFrameCount: frame.sampleFrames})
+            sampleFrameCount: frames})
         clock.coverSounds({.epoch, cast(s64, .ticks)}, cast(s64, ticks))
         .ticks += ticks
     }

@@ -116,6 +116,15 @@ reaches a word outside the variables. See `softgpu/spirv/lanestart.swg`.
 A subgroup operation has nothing to declare: it reads only the lanes that wait at the same instance of
 it, and each of them has computed its operand in this invocation.
 
+## Groups of lanes
+
+Up to four lanes run each instruction together: those of a quad, or consecutive invocations of a
+workgroup. A branch that sends them to different places parts them, and they wait for each other at its
+merge block. An atomic stops a group, whose lanes go on from there one after the other, so its result
+does not depend on the grouping. An instruction whose result, or whose effect on another invocation,
+depends on the order of the invocations must be emitted after `Ins.InOrder`, as the atomics are. See
+`softgpu/spirv/lockstep.swg`.
+
 ## Undefined operations
 
 A GPU may give any result for an operation that SPIR-V leaves undefined, so a CPU picture that rests

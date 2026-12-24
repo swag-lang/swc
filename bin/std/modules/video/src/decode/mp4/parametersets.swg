@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 private const AvcRecordHeaderSize  = 6_u64
 private const HevcRecordHeaderSize = 23_u64

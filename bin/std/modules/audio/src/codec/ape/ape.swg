@@ -294,7 +294,7 @@ private impl IPacketCodec for Codec
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let total = .config.channels
-        let count = destinationSize / (total * #sizeof(s16))
+        let count = destinationSize / (total * .base.sampleBytes())
         if packet.count > LastPieceMarkerBytes
         {
             .payload.clear()
@@ -314,8 +314,20 @@ private impl IPacketCodec for Codec
             fail InvalidFormatError{"Monkey's Audio frame does not match its checksum"}
         }
 
-        let output = cast([*] s16, destination)
         let source = .samples.storage()
+        if .base.writesFloat32()
+        {
+            let precise = cast([*] f32, destination)
+            let step    = sampleStep(.config.sampleBits)
+            for index in count * total
+            {
+                precise[index] = cast(f32, source[index]) * step
+            }
+
+            return count * total * #sizeof(f32)
+        }
+
+        let output = cast([*] s16, destination)
         for index in count * total
         {
             switch .config.sampleBits
@@ -326,8 +338,8 @@ private impl IPacketCodec for Codec
             }
         }
 
-        return count * total * #sizeof(s16)
+        return count * total * .base.sampleBytes()
     }
 }
 
-func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true)
+func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, canWriteFloat32: true)

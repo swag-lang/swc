@@ -66,6 +66,8 @@ struct PartitionedMacroblock
     quant: u32
 }
 
+alias Mpeg4Stream = ReorderedStream!{Decoder}
+
 // Decodes one MPEG-4 Part 2 elementary stream, one plane at a time.
 #[Swag.NoCopy]
 struct Decoder
@@ -105,11 +107,33 @@ impl Decoder
     // Reads the setup headers a container carries beside the stream.
     mtd configure(config: [..] const u8) fail
     {
+        if not config.count
+        {
+            fail InvalidFormatError{"MPEG-4 track has no decoder configuration"}
+        }
+
         discard try .readStartCodes(config, null)
         if not .layer.configured
         {
             fail InvalidFormatError{"MPEG-4 decoder configuration holds no video object layer"}
         }
+    }
+
+    // Takes the time resolution that the planes of `known` were found to use. A decode that starts at a later
+    // plane relies on what the first ones showed.
+    mtd takeResolution(known: *const Layer)
+    {
+        if known.statedResolution == .layer.timeResolution
+        {
+            .layer.statedResolution  = known.statedResolution
+            .layer.timeResolution    = known.timeResolution
+            .layer.timeIncrementBits = known.timeIncrementBits
+        }
+    }
+
+    mtd const layout()->PictureLayout
+    {
+        return {{cast(s32, .layer.width), cast(s32, .layer.height), .layer.sampleAspectWidth, .layer.sampleAspectHeight}, .layer.lowDelay}
     }
 
     // Walks the start codes of one byte run from `from`, reading what each introduces.
@@ -393,10 +417,11 @@ impl Decoder
     mtd decodePlane(reader: *BitReader, header: *const PlaneHeader) fail
     {
         var active = deref header
-        .quant       = active.quant
-        .packetStart = 0
-        .forward     = [Vector{}, Vector{}]
-        .backward    = [Vector{}, Vector{}]
+        .current.order = not .layer.interlaced ? .Progressive : header.topFieldFirst ? .TopFirst : .BottomFirst
+        .quant         = active.quant
+        .packetStart   = 0
+        .forward       = [Vector{}, Vector{}]
+        .backward      = [Vector{}, Vector{}]
 
         let columns = cast(u64, .layer.mbWidth)
         let total   = columns * cast(u64, .layer.mbHeight)
@@ -1087,6 +1112,16 @@ impl Decoder
             return
         }
 
+        // A macroblock that moved as one still does, and needs no motion of four blocks.
+        if source.motion.shape == .One and not .layer.quarterSample
+        {
+            let mv    = source.motion.vectors[0]
+            let ahead = scaleForward(mv, trb, trd, delta)
+            .predictWhole(ref .anchorOld, header.rounding, mbX, mbY, ahead, false)
+            .predictWhole(ref .anchorNew, header.rounding, mbX, mbY, scaleBackward(mv, trb, trd, delta, ahead), true)
+            return
+        }
+
         var forward:  Motion
         var backward: Motion
         if source.motion.shape == .Fields
@@ -1165,12 +1200,18 @@ impl Decoder
             return
         }
 
-        let luma    = anchor.reference(0)
         let quarter = .layer.quarterSample
-        let x       = mbX * 16
-        let y       = mbY * 16
-        let target  = .current.sampleAt(0, x, y)
-        let stride  = .current.strideLuma
+        if motion.shape == .One and not quarter
+        {
+            .predictWhole(anchor, header.rounding, mbX, mbY, motion.vectors[0], average)
+            return
+        }
+
+        let luma   = anchor.reference(0)
+        let x      = mbX * 16
+        let y      = mbY * 16
+        let target = .current.sampleAt(0, x, y)
+        let stride = .current.strideLuma
         switch motion.shape
         {
         case .Global:
@@ -1222,19 +1263,33 @@ impl Decoder
             }
             else
             {
-                fetch!{16, 16}(target, stride, ref luma, x, y, motion.vectors[0], header.rounding, false, average)
+                .predictWhole(anchor, header.rounding, mbX, mbY, motion.vectors[0], average)
+                return
             }
 
         case .One:
-            fetch!{16, 16}(target, stride, ref luma, x, y, motion.vectors[0], header.rounding, quarter, average)
+            fetch!{16, 16}(target, stride, ref luma, x, y, motion.vectors[0], header.rounding, true, average)
         }
 
-        let vector = chromaVectorOf(motion, quarter, .habits.quarterChroma)
-        for plane in 1_u64 until 3
-        {
-            let source = anchor.reference(plane)
-            fetch!{8, 8}(.current.sampleAt(plane, mbX * 8, mbY * 8), .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, header.rounding, false, average)
-        }
+        .predictChroma(anchor, header.rounding, mbX, mbY, chromaVectorOf(motion, quarter, .habits.quarterChroma), average)
+    }
+
+    // Fills one macroblock that has a single vector, in half samples.
+    private mtd predictWhole(anchor: *const Frame, rounding: u32, mbX, mbY: s32, vector: Vector, average: bool)
+    {
+        let luma = anchor.reference(0)
+        fetch!{16, 16}(.current.sampleAt(0, mbX * 16, mbY * 16), .current.strideLuma, ref luma, mbX * 16, mbY * 16, vector, rounding, false, average)
+        .predictChroma(anchor, rounding, mbX, mbY, singleChromaVector(vector), average)
+    }
+
+    // Fills the two chrominance blocks of a macroblock. Both planes have the same layout.
+    private mtd predictChroma(anchor: *const Frame, rounding: u32, mbX, mbY: s32, vector: Vector, average: bool)
+    {
+        var source = anchor.reference(1)
+        let at     = .current.chromaOrigin() + cast(u64, mbY * 8) * .current.strideChroma + cast(u64, mbX * 8)
+        fetch!{8, 8}(.current.chromaB.storage() + at, .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
+        source.samples = anchor.chromaR.storage()
+        fetch!{8, 8}(.current.chromaR.storage() + at, .current.strideChroma, ref source, mbX * 8, mbY * 8, vector, rounding, false, average)
     }
 
     // Fills one macroblock under the motion of the whole picture.

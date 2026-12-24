@@ -55,8 +55,8 @@ private const ContentsFormats: [16] ContentsFormat = [
     {.Matroska,     ".mkv;.mka;.mk3d;.webm"},
     {.Gltf,         ".glb;.gltf;.vrm"},
     {.Fbx,          ".fbx"},
-    {.Scene,        ".obj;.stl;.usd;.usda;.usdc"},
-    {.ScenePackage, ".usdz;.3mf"},
+    {.Scene,        ".obj;.stl;.usd;.usda;.usdc;.dae;.3ds"},
+    {.ScenePackage, ".usdz;.3mf;.zae"},
     {.Package,      ".docx;.docm;.dotx;.dotm;.xlsx;.xlsm;.xltx;.xltm;.pptx;.pptm;.ppsx;.potx;.odt;.ods;.odp;.odg;.epub;.cbz;.cbr;.cb7;.vsdx;.xps;.oxps"}]
 
 // Returns what `path` can hold, from its name alone: menus ask before any byte is read.
@@ -474,6 +474,11 @@ func contentsExtension(bytes: [..] const u8, fallback = ".bin")->string
        readContentsNumber(bytes, 9, 1) == 0
     {
         return icon == 0x10000 ? ".ico" : ".cur"
+    }
+
+    if icon == 0x9AC6CDD7
+    {
+        return ".wmf"
     }
 
     if contentsMatch(bytes, 40, " EMF")

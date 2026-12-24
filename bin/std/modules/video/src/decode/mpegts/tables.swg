@@ -132,18 +132,22 @@ impl SectionReader
     }
 }
 
-private const SubtitlingDescriptor = 0x59_u8
+private const VbiTeletextDescriptor = 0x46_u8
+private const TeletextDescriptor    = 0x56_u8
+private const SubtitlingDescriptor  = 0x59_u8
 
 // What a stream of a program carries.
 enum TrackCodec
 {
-    Other     // Nothing this reader shows or plays, such as teletext or data.
+    Other     // Nothing this reader shows or plays, such as data.
     Avc
     Hevc
+    Vc1
     MpegVideo     // MPEG-1 or MPEG-2 video.
     UnsupportedVideo
     Sound        // Sound the audio module may decode, in `Track.encoding`.
     Subtitle     // Subtitle pictures, in `Track.subtitleFormat`.
+    Teletext     // Pages of teletext, some of which hold subtitles.
 }
 
 struct Track
@@ -151,16 +155,23 @@ struct Track
     pid:      u32
     codec:    TrackCodec
     encoding: SoundFileEncoding
+    isGuess:  bool     // The table does not tell whether the stream holds this sound.
+    part:     u8       // Extension of the stream identifier of its packets, when others hold something else, or zero.
     language: String
+    name:     String     // Name of the codec, or what the table states about an unknown one.
 
     subtitleFormat: Subtitle.PictureFormat
-    services:       Array!{u8}     // Content of the subtitling descriptor.
+    services:       Array!{u8}     // Content of the subtitling or teletext descriptor.
 }
 
 impl Track
 {
-    mtd const isPicture()->bool => .codec == .Avc or .codec == .Hevc or .codec == .MpegVideo or .codec == .UnsupportedVideo
-    mtd const isSupportedPicture()->bool => .codec == .Avc or .codec == .Hevc or .codec == .MpegVideo
+    mtd const isPicture()->bool => .codec == .Avc or
+                                   .codec == .Hevc or
+                                   .codec == .Vc1 or
+                                   .codec == .MpegVideo or
+                                   .codec == .UnsupportedVideo
+    mtd const isSupportedPicture()->bool => .codec == .Avc or .codec == .Hevc or .codec == .Vc1 or .codec == .MpegVideo
 }
 
 struct Program
@@ -381,6 +392,7 @@ private func readMap(section: [..] const u8, program: *Program)->bool
         let descriptors = section[offset until offset + length]
         var track       = describeTrack(kind, descriptors, isDisc)
         track.pid      = pid
+        track.name     = codecName(kind, descriptors, ref track)
         track.language = languageOf(descriptors)
         tracks.add(#move track)
         offset += length
@@ -418,6 +430,68 @@ private func sameTracks(a, b: *const Array!{Track})->bool
 
 private func soundTrack(encoding: SoundFileEncoding)->Track => {codec: .Sound, encoding: encoding}
 
+// Names what a track carries.
+private func codecName(kind: u8, descriptors: [..] const u8, track: *const Track)->String
+{
+    let registration = registrationOf(descriptors)
+    switch track.codec
+    {
+    case .Avc:
+        return String.from("H.264 / AVC")
+
+    case .Hevc:
+        return String.from("H.265 / HEVC")
+
+    case .Vc1:
+        return String.from("VC-1")
+
+    case .MpegVideo:
+        return String.from(Mpeg2.codecName(kind == 0x01))
+
+    case .Subtitle:
+        return String.from(track.subtitleFormat == .Pgs ? "PGS" : "DVB subtitles")
+
+    case .Teletext:
+        return String.from("Teletext")
+
+    case .Sound where track.isGuess:
+        return kind == 0x83 ? String.from("TrueHD") : Format.toString("stream type 0x%{X}", kind)
+
+    case .Sound:
+        return String.from(track.encoding == .Mp3 ? "MPEG audio" : soundName(track.encoding))
+
+    case .UnsupportedVideo, .Other:
+        switch kind
+        {
+        case 0x10: return String.from("MPEG-4 Part 2")
+        case 0x21: return String.from("JPEG 2000")
+        case 0x33: return String.from("H.266 / VVC")
+        case 0x42: return String.from("AVS")
+        case 0xD1: return String.from("Dirac")
+        case 0xD2: return String.from("AVS2")
+        case 0xD4: return String.from("AVS3")
+        }
+
+        return registration.count ? Text.decode(registration, .Windows1252) : Format.toString("stream type 0x%{X}", kind)
+    }
+}
+
+// Names a sound encoding of transport and program streams.
+func soundName(encoding: SoundFileEncoding)->string
+{
+    switch encoding
+    {
+    case .Mp2:     return "MPEG Layer II"
+    case .Mp3:     return "MP3"
+    case .AacLc:   return "AAC"
+    case .AacLatm: return "AAC (LATM)"
+    case .Ac3:     return "AC-3"
+    case .Eac3:    return "E-AC-3"
+    case .Dts:     return "DTS"
+    default:       return "PCM"
+    }
+}
+
 // Maps a stream type, and the descriptors that refine it, to a codec.
 private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->Track
 {
@@ -431,6 +505,9 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
 
     case 0x24:
         return {codec: .Hevc}
+
+    case 0xEA:
+        return {codec: .Vc1}
 
     case 0x03, 0x04:
         return soundTrack(.Mp3)
@@ -450,14 +527,18 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
     case 0x8A:
         return soundTrack(.Dts)
 
-    // MPEG-4 part 2, JPEG 2000, the AVS family, VVC, and the private types of Dirac and VC-1.
-    case 0x10, 0x21, 0x33, 0x42, 0xD1, 0xD2, 0xD4, 0xEA:
+    // MPEG-4 part 2, JPEG 2000, the AVS family, VVC, and the private type of Dirac.
+    case 0x10, 0x21, 0x33, 0x42, 0xD1, 0xD2, 0xD4:
         return {codec: .UnsupportedVideo}
 
     // Blu-ray gives these private types a meaning of its own; the core of DTS-HD is plain DTS.
     // Multiplexers also write the first one without the disc registration.
     case 0x82:
         return soundTrack(.Dts)
+
+    // The frames of a TrueHD stream lie between those of an AC-3 one, for the players that lack its decoder.
+    case 0x83 where isDisc:
+        return {codec: .Sound, encoding: .Ac3, isGuess: true, part: 0x76}
 
     case 0x85, 0x86 where isDisc:
         return soundTrack(.Dts)
@@ -495,12 +576,33 @@ private func describeTrack(kind: u8, descriptors: [..] const u8, isDisc: bool)->
             return result
         }
 
+        for tag in [TeletextDescriptor, VbiTeletextDescriptor]
+        {
+            if let pages = findDescriptor(descriptors, tag)
+            {
+                var result = Track{codec: .Teletext}
+                result.services.add(pages)
+                return result
+            }
+        }
+
         if registration == "HEVC"
         {
             return {codec: .Hevc}
         }
 
-        return registration == "VC-1" or registration == "AV01" ? {codec: .UnsupportedVideo} : {}
+        if registration == "VC-1"
+        {
+            return {codec: .Vc1}
+        }
+
+        if registration == "AV01"
+        {
+            return {codec: .UnsupportedVideo}
+        }
+
+        // Discs have no type for AAC, and FFmpeg writes it without a name there.
+        return isDisc and not descriptors.count ? {codec: .Sound, encoding: .AacLc, isGuess: true} : {}
 
     default:
         return {}

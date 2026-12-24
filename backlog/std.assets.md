@@ -169,8 +169,7 @@ acting on an entry that proposes a boundary change.
     results as outside the file, and pushes one batch per queue. `QueryIoRingCapabilities`
     failing (Windows 10) or `IORING_OP_READ` missing from `IsIoRingOpSupported` makes
     `FileRing.create` fail, so `Automatic` keeps the threads. It could only be type-checked here
-    (`swc sema --os windows` reaches the core sources but stops at two pre-existing JIT errors of
-    Windows math imports), so it waits for a Windows host to run the same tests on both backends.
+    (types only), so it waits for a Windows host to run the same tests on both backends.
   - Fixed buffers: the staging arenas are not registered with the ring (`IORING_REGISTER_BUFFERS`,
     `IORING_OP_READ_FIXED`). A read through the page cache pins nothing, so registration only
     saves the per-read page pinning of direct reads, which already cost 4 to 5 times less CPU than

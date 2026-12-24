@@ -73,6 +73,7 @@ private struct AnnexIndex
     leftOut:       u32                      // Leading reference pictures left out since the last one of the index.
     refreshes:     Array!{RefreshPoint}     // The gradual refreshes, the last of which can still be in progress.
     isRefreshing:  bool
+    captions:      Subtitle.CaptionData     // Closed captions of the pictures.
     refreshStart:  u32     // Frame number of the picture that started that one.
     refreshDelay:  u32
 }
@@ -160,6 +161,8 @@ impl AnnexIndex
 
         let bytes = try source.peek(size)
         unescapeRbsp(ref .probe.rbsp, bytes[until size])
+        .captions.picture = cast(u32, .frames.count)
+        .captions.addMessages(.probe.rbsp.toSlice())
         let point = RecoveryPoint.find(.probe.rbsp.toSlice())
         if point.isFound
         {
@@ -524,6 +527,7 @@ impl AnnexIndex
             .sets[index].sample = cast(u32, .frames.count)
         }
 
+        .captions.keepPictures(.frames.count)
         .start      = end
         .hasPicture = false
     }
@@ -548,7 +552,9 @@ impl AnnexIndex
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct AnnexBReader
 {
-    stream: AvcStream
+    stream:    AvcStream
+    captions:  Array!{Subtitle.Track}
+    skipsText: bool
 }
 
 impl IDecoder for AnnexBReader
@@ -571,7 +577,23 @@ impl IDecoder for AnnexBReader
 
         .stream.refreshes = #move index.refreshes
 
+        let sampleCount = index.frames.count
         try .stream.open(config.toSlice(), #move index.frames)
+        if not .skipsText
+        {
+            let shown    = .stream.IPictureTrack.frameCount()
+            let interval = 1 / rate.framesPerSecond()
+            var times: Array!{f64}
+            times.resize(sampleCount)
+            times.fill(-1)
+            for rank in shown
+            {
+                times[.stream.IPictureTrack.sampleIndexAtRank(rank)] = rank * interval
+            }
+
+            .captions = index.captions.decode(times.toSlice(), shown * interval)
+        }
+
         let display = pictureDisplaySize(.stream.width, .stream.height, .stream.sampleAspectWidth, .stream.sampleAspectHeight)
         return {
             width: .stream.width,
@@ -603,4 +625,21 @@ impl IPlanarDecoder for AnnexBReader
 {
     mtd impl hasPlanarFrames()->bool => true
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .stream.IPictureDecoder.decodeNextPlanes(source, target)
+}
+
+impl IDeepDecoder for AnnexBReader
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .stream.IPictureDecoder.decodeNextDeep(source, target)
+}
+
+impl ISubtitleDecoder for AnnexBReader
+{
+    mtd const impl subtitleTrackCount()->u32 => cast(u32, .captions.count)
+
+    mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track => index < .captions.count ? ref .captions[index] : null
+}
+
+impl IPictureOnlyDecoder for AnnexBReader
+{
+    mtd impl skipOtherTracks() { .skipsText = true; }
 }

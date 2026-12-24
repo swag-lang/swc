@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns access units, picture lifetime, slice segment data, and entropy synchronization.
 //
 #global namespace Hevc
@@ -97,7 +97,11 @@ impl Decoder
             discard try .readParameterSet(nalType, body)
             return false
 
-        case NalAud, NalEos, NalEob, NalFillerData, NalPrefixSei, NalSuffixSei:
+        case NalPrefixSei:
+            .messages.readUnit(body)
+            return false
+
+        case NalAud, NalEos, NalEob, NalFillerData, NalSuffixSei:
             return false
         }
 
@@ -331,6 +335,8 @@ impl Decoder
         frame.noRaslOutput = .noRaslOutput
         try .holdReference(frame, .ShortTerm)
         .current = frame
+        .messages.startPicture(frame.isIrap and frame.noRaslOutput)
+        .messages.current.apply(ref frame.color)
 
         .rowFiltering    = false
         .filteredRows    = 0

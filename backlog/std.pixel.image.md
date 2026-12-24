@@ -3,8 +3,7 @@
 This backlog covers image decoding, encoding, metadata, multi-image containers, and SVG input
 owned by `bin/std/modules/pixel`. Module-wide rendering, effects, image transformations, surface,
 texture-sampling, vector-output, and geometry work lives in [std.pixel.md](std.pixel.md).
-Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.
 
 PNG decoding includes the 8-bit BGR and premultiplied BGRA CgBI stills distributed with
@@ -15,48 +14,17 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.image.008 — Render nonconcentric SVG focal circles
-
-- Evidence: SVG samples offset focal points with zero `fr` and interpolates concentric radial
-  gradients with two radii. A gradient that combines an offset focus with a positive `fr` uses
-  the concentric path. [SVG 2 radial gradients](https://www.w3.org/TR/SVG2/pservers.html#RadialGradients)
-- Next: use both circle centers and both radii to select the covering root, then apply spread
-  and preserve transparency where the gradient cone has no coverage.
-- Done when: nonconcentric focal-radius fixtures match browser rendering on CPU and OpenGL,
-  including nested and intersecting circles, transparent regions, and pad, reflect, and repeat.
-- Related: std.pixel.image.010, std.pixel.001
-
-### std.pixel.image.010 — Render SVG alpha and luminance masks
-
-- Evidence: the Adwaita 51.0 `video-display.svg` applies `mask="url(#j)"` to one clipped
-  group of four white corner marks. A viewBox-sized rectangle has 50% opacity and its
-  filter converts it to white while preserving alpha. At the same viewport size, Chromium
-  composites every mark at half strength. Scope paints the marks white, matching a Chromium
-  diagnostic with only the group mask reference removed.
-  [Adwaita icon package, `scalable/devices/video-display.svg`](https://deb.debian.org/debian/pool/main/a/adwaita-icon-theme/adwaita-icon-theme_51.0-1_all.deb)
-- Evidence: the parser retains nested group paint ranges in flattened order. Named filter
-  graphs and `DstIn` provide primitives for group masking.
-- Next: retain mask definitions and group references. Start with the Adwaita luminance mask,
-  including its alpha-preserving color matrix, default units, and clip. Rasterize the group
-  and mask into bounded tiles, convert luminance and alpha to coverage, then apply `DstIn`
-  once to the completed group. Guard mask reference cycles and add explicit alpha masks,
-  authored units, bounds, and gradient masks.
-- Done when: the four monitor marks match the browser render. Alpha and luminance masks honor
-  their coordinate systems, black hides, white reveals, gradients fade continuously, and CPU
-  and GPU agree on the declared mask subset.
-- Related: std.pixel.image.008, std.pixel.018
-
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
-- Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
-  profiles. `Icc.InkProfile` converts CMYK through lut8, lut16 and lutAToB tables, for PSD only.
-  Sampled curves, general parametric curves and LUTs of RGB, CMYK profiles of the other formats, other
-  gray white points and output targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
-  curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
-  ICC data to the shared color-space contract and when conversion is requested.
-- Done when: embedded sRGB, Display P3, gray and LUT fixtures convert to a declared destination
-  within reference tolerances, and unsupported profiles are reported with original bytes intact.
+- Evidence: the conversion to sRGB reads matrix, sampled, parametric and lookup-table profiles of RGB and
+  gray pictures, and CMYK profiles of PSD, JPEG and TIFF, within one step of Little CMS. Still open:
+  black point compensation, output spaces beyond sRGB, the profiles of CMYK JPEG XR and JPEG 2000 files,
+  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Viewers show the
+  stored RGB samples and do not ask for the conversion.
+  [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
+- Next: attach the PNG profile, then decide when a viewer converts a picture that carries a profile.
+- Done when: every format that carries a profile attaches it, and a picture in Display P3 shows in Scope
+  as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
 ### std.pixel.image.027 — Encode VarDCT JPEG XL still images
@@ -166,7 +134,7 @@ ships; history lives in Git, not here.
   independently of image conversion.
 - Done when: representative decodes justify each retained conversion kernel, odd and Adam7 tails
   remain exact and bounded, and malformed rows still fail safely.
-- Related: std.core.043, std.core.044, compiler.codegen.022
+- Related: std.core.043, std.core.044, std.compiler.082
 
 ### std.pixel.image.054 — Measure remaining JPEG coefficient and temporary-buffer costs
 
@@ -176,7 +144,7 @@ ships; history lives in Git, not here.
 - Next: measure temporary storage and coefficient output on camera and desktop workloads.
 - Done when: interleaved comparisons reduce camera time at comparable PSNR and packet size,
   with unchanged uniform, saturated, and odd-sized output.
-- Related: std.core.042, compiler.codegen.022
+- Related: std.core.042, std.compiler.082
 
 ### std.pixel.image.055 — Profile residual WebP decoding and decide chroma-upsample policy
 
@@ -187,7 +155,7 @@ ships; history lives in Git, not here.
   Decide whether to expose fancy chroma upsampling separately from the fast matching mode.
 - Done when: each hot stage has a measured decision and the covered VP8 and VP8L outputs retain
   predictor, filter, and image-boundary behavior.
-- Related: std.core.043, compiler.codegen.022
+- Related: std.core.043, std.compiler.082
 
 ### std.pixel.image.056 — Remaining palette lookups need a profitable packed strategy
 
@@ -271,31 +239,15 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.068 — Preserve Photoshop spot channels and effect settings
+### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 
-- Evidence: `Psd.Decoder` exposes layers, masks and their blend state, and matches psd-tools on its test
-  documents. [[Pixel.ImageLayerState]] only tells that a layer has effects, or a mask density or
-  feather, without their settings. Saved selections and spot channels of the composite are dropped
-  without a descriptor, and multichannel documents are refused. Merged transparency of 32-bit and
-  CMYK composites keeps any white matte, because no reference document showed how it is stored.
-  [psd-tools](https://github.com/psd-tools/psd-tools)
-- Next: expose each extra composite channel as a named frame, with the color and opacity that
-  resource 1007 or 1077 gives to a spot ink.
-- Done when: an inspector can select a saved selection or a spot channel by name, and a multichannel
-  document opens as its inks.
-- Related: std.pixel.image.019
-
-### std.pixel.image.072 — Shape SVG text on a referenced path
-
-- Evidence: `Svg.Drawing` supports ordinary text and styled runs, resolves font families to
-  broad generic classes and leaves path-relative text placement open. resvg resolves
-  `textPath` and uses glyph-level positioning.
-  [resvg text parser](https://github.com/linebender/resvg/blob/main/crates/usvg/src/parser/text.rs)
-- Next: resolve authored path references and measure relative glyph positions using the Pixel
-  path and font contracts. Carry the caller's permitted font selection into run shaping.
-- Done when: a reference fixture matches glyph placement and tangents across a curved path,
-  with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
-- Related: std.pixel.009, std.pixel.028, std.truetype.025
+- Evidence: gray and RGB composites lose the white that Photoshop mixes into translucent pixels, at every
+  depth. A CMYK composite keeps it: the only reference with merged transparency,
+  `cmyk-blend-modes.psd` of [psd-tools](https://github.com/psd-tools/psd-tools), stores bare paper
+  under clear pixels and has no translucent one, so it does not show how the inks are mixed.
+- Next: get a CMYK document with a soft edge over transparency, saved by Photoshop, and compare its
+  composite with its layer.
+- Done when: that composite decodes to the colors of its layer, or the file shows that it has no matte.
 
 ### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
@@ -322,7 +274,6 @@ ships; history lives in Git, not here.
 - Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
-- Related: std.pixel.image.072
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
@@ -339,55 +290,15 @@ ships; history lives in Git, not here.
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
 
-### std.pixel.image.079 — Match descendant selectors and selector lists in SVG stylesheets
+### std.pixel.image.080 — Use WOFF2 font faces embedded in SVG
 
-- Evidence: the Tauri architecture SVG colors its groups with `#container .cluster rect`
-  and its nodes with a list of descendant selectors. Scope renders the original groups
-  black. A diagnostic that assigns the same declarations through simple classes restores
-  the yellow groups and lavender nodes. Adding an unmatched class to the node selector
-  list turns only those nodes black again in Scope. Chromium renders all three versions
-  identically, with the XHTML labels unchanged.
-  [Original Tauri architecture diagram](https://raw.githubusercontent.com/tauri-apps/tauri-docs/710afc1ba7ebe552701c6a5c37320ec0b879436c/src/assets/concept/architecture.svg)
-- Next: split selector lists into independent alternatives and match tag, class, and ID
-  conditions along the SVG ancestor chain. Preserve rule specificity, source order, and
-  inline declarations.
-- Done when: the original group and node geometry has the authored fills and strokes,
-  comma-separated alternatives apply independently, and existing simple-selector styling
-  passes its raster checks.
-- Related: std.pixel.image.078
-
-### std.pixel.image.080 — Use document-embedded font faces in SVG
-
-- Evidence: OpenTelemetry’s published context propagation diagram embeds Nunito through
-  `@font-face` and a WOFF2 data URL. Chromium chooses that face. Replacing its container
-  with the equivalent TrueType program leaves Chromium’s pixels identical. Scope paints
-  identical fallback text for both embedded formats. Providing the same Nunito program as
-  a local font alias changes the rendered glyphs, isolating the missing document face
-  selection from the WOFF2 decoder and the system font fallback.
+- Evidence: SVG text uses the TrueType, OpenType and WOFF faces of `@font-face` data URLs, and passes a
+  WOFF2 one over. OpenTelemetry's published context propagation diagram embeds Nunito in WOFF2, so it
+  keeps the fallback face.
   [Original OpenTelemetry diagram](https://raw.githubusercontent.com/open-telemetry/opentelemetry.io/17a61dcfe06c68c5028f45d2ecbd90dc9cc46e6d/content/en/docs/concepts/context-propagation/context-propagation-example.svg)
-- Next: register bounded `@font-face` data URLs in the SVG document and select a matching
-  local face before generic fallback. Reuse the font decoder for supported containers and
-  keep resource resolution local. Include WOFF2 when its decoder is available.
-- Done when: the TrueType witness selects its embedded face without a caller alias, the
-  untouched original selects the same face with WOFF2 support, and unavailable data keeps
-  the configured fallback usable.
+- Next: accept WOFF2 in `Svg.FontFaces` when std.truetype.002 reads it.
+- Done when: the original diagram selects its embedded Nunito.
 - Related: std.pixel.image.077, std.truetype.002
-
-### std.pixel.image.081 — Preserve SVG gradient opacity across compound contours
-
-- Evidence: Firefox’s published About logo has a bright wedge in Scope along its upper
-  right edge. At the matched viewport, 960 of 1,816 opaque pixels in that part of the
-  original differ from Chromium by at least 16 levels in one channel. Removing only
-  the tiny second contour of the final translucent gradient path leaves one such pixel.
-  An isolated gradient reproduces the wedge over black. A solid fill at the same opacity
-  keeps its two contours and matches the browser there.
-  [Original Firefox branding SVG](https://raw.githubusercontent.com/mozilla-firefox/firefox/83b2c00a829bad5584e0dc9ce412ce6a18215c93/browser/branding/official/content/about-logo.svg)
-- Next: trace gradient fill coverage across SVG contour partitioning and paths sent to
-  the painter. Apply the brush over the coverage defined by the complete path and its
-  authored fill rule, including small secondary contours and holes.
-- Done when: the original logo agrees with the browser in the wedge region and independent
-  transparent-gradient cases with holes and small secondary contours retain their winding,
-  visible coverage and opacity in CPU and OpenGL rendering.
 
 ### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image
 
@@ -399,7 +310,7 @@ ships; history lives in Git, not here.
   one at about 70% entropy decoding, a Paeth-filtered PNG at 65% Inflate (almost only literals,
   3.6 bits each) and 20% unfiltering, and UASTC at 55% block decoding and 14% Zstandard
   literals. These loops are already table driven and vectorized; what is left is latency of the
-  bit cursor and register allocation (compiler.codegen.022). Two trials changed no wall time
+  bit cursor and register allocation (std.compiler.012). Two trials changed no wall time
   and were dropped: storing each UASTC block row as one vector instead of `Memory.copy`, and an
   Inflate table decoding two literals per lookup, which removed 13% of the instructions of a
   normal map but stayed as slow, the dependent lookups being the cost.
@@ -430,10 +341,49 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.091 — Choose which remaining image formats to read
+### std.pixel.image.097 — SVG masks and filter graphs need an upright view
 
-- Evidence: no decoder claims these formats of the FATE and Pillow sets: IFF ILBM,
-  JPEG-LS (`.jls`, used in medical imaging and refused by name), JPEG XS, Autodesk FLI and FLC, Windows metafiles (WMF and EMF), Alias PIX, PICtor, FlashPix, X-Face,
-  and the SPIDER, MSP, IM, FTEX and WAL files Pillow reads.
-- Decision: which ones to read. Metafiles are the pictures Office documents embed.
-- Done when: every format above has its own entry, a decoder, or a recorded choice to leave it out.
+- Evidence: `Svg.Drawing.paintSvgMaskScope` and `paintSvgFilterScope` rasterize their group on the
+  device grid and give up when the transform turns or mirrors it. The group is then painted
+  without its mask or its filter. A masked or filtered element that is itself turned inside an
+  upright drawing keeps its mask, but not its filter graph. A mask or a filter in box units also
+  needs geometry, so a group that holds text gets the region of the whole drawing for a mask and
+  no filter.
+- Next: rasterize the group in its own axes, then draw the result under the transform. Measure
+  text when the drawing is parsed.
+- Done when: a masked and a filtered group match a browser under 30 and 90 degrees, and box units
+  include the text of the group.
+- Related: std.pixel.018, std.pixel.image.096
+
+### std.pixel.image.098 — Draw the metafile records that `Metafile.convert` simplifies
+
+- Evidence: `src/metafile/` reads WMF, EMF and EMF+ and names what it leaves out in
+  `Metafile.Omission`. These records have no exact drawing: raster operations that invert what is
+  below them, which use white paper; flood fills; patterned and parallel-line pens, custom line caps
+  and their EMF+ equivalents, which become plain lines; tiled brushes over more than 4,096 pixels a
+  side; EMF+ image effects; glyph numbers of a font that is not installed; and bitmaps copied from the
+  screen of the program that wrote the file. Text of another code page than Windows-1252 needs the
+  `decodeText` of the caller, which Scope supplies.
+- Next: collect published files that need one of them before adding it.
+- Done when: a published sample that needs one of these records is drawn, or the entry is closed for lack
+  of one.
+- Related: app.scope.pptx.008
+
+### std.pixel.image.099 — Match the functional pseudo-classes in SVG stylesheets
+
+- Evidence: `StyleSheet` agrees with Chromium on tags, classes, identifiers, attributes, combinators,
+  `:root`, `:first-child`, `:last-child`, `:only-child`, `!important` and `@media`. A selector with
+  `:not`, `:is`, `:where`, an `:nth-` or an `-of-type` pseudo-class, a namespace prefix or an escaped
+  character matches nothing. Rules inside `@supports` and `@layer` are skipped.
+- Next: collect published drawings that need one of them, starting with `:not` and `:nth-child`.
+- Done when: the forms that published drawings use match Chromium, or the entry is closed for lack of one.
+
+### std.pixel.image.100 — Composite the opacity of an SVG element once
+
+- Evidence: `opacity` multiplies the alpha of each fill, stroke, and child. Where they overlap, the
+  picture is darker than in Chromium, which paints the element or the group whole and then fades it:
+  a rectangle with `opacity='.4'`, a fill and a stroke shows its fill through half of the stroke.
+- Next: when an element with an opacity paints more than one overlapping ink, record its range like a
+  mask does and fade the composed picture; keep the present path for a single ink.
+- Done when: a stroked shape and a group of overlapping shapes match Chromium at partial opacity, and
+  drawings whose groups do not overlap keep their paint time.

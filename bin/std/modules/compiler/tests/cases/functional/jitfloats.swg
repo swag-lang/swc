@@ -1,0 +1,404 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+const Values: [28] f64 = [
+    0.0, -0.0, 1.0, -1.0, 0.5, -0.5, 1.5, 2.5, -2.5, 3.0, 0.1, 100.25, -100.75, 127.0, 255.0, 65535.0,
+    1e-300, 1e-40, 1e30, -1e30, 2147483647.0, 2147483648.0, -2147483648.0, 4294967295.0,
+    9223372036854775807.0, 13835058055282163712.0, Swag.F64.Inf, -Swag.F64.Inf]
+
+const Integers: [18] u64 = [
+    0, 1, 2, 127, 128, 255, 32768, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 0x20_0000_0000_0001,
+    0x40_0000_0000_0001, 0x7FFF_FFFF_FFFF_FFFF, 0x8000_0000_0000_0000, 0x8000_0000_0000_0401,
+    0x8000_0000_0000_0400, 0xFFFF_FFFF_FFFF_FBFF, 0xFFFF_FFFF_FFFF_FFFF]
+
+const ArithmeticOps: [4] IrOp = [.AddF, .SubF, .MulF, .DivF]
+const CompareOps:    [4] IrOp = [.EqF, .NeF, .LtF, .LeF]
+
+func valuesOf(type: IrType)->Array!{u64}
+{
+    var result: Array!{u64}
+    for value in Values
+    {
+        result.add(type == .F64 ? cast #bit(u64, value) : cast #bit(u32, cast(f32, value)))
+    }
+
+    result.add(type == .F64 ? 0x7FF8_0000_0000_0000 : 0x7FC0_0000)
+    return result
+}
+
+func isNaN(type: IrType, bits: u64)->bool
+{
+    return type == .F64 ? (bits << 1) > 0xFFE0_0000_0000_0000 : (bits & 0x7FFF_FFFF) > 0x7F80_0000
+}
+
+func isSame(type: IrType, a, b: u64)->bool
+{
+    return clip(type, a) == clip(type, b) or (isNaN(type, clip(type, a)) and isNaN(type, clip(type, b)))
+}
+
+func bitsOf(b: *IrBuilder, type: IrType, value: IrValue)
+{
+    let into: IrType = type == .F64 ? .I64 : .I32
+    b.ret(into, b.emit(.BitCast, into, into, value))
+}
+
+#test
+{
+    for type in [IrType.F32, IrType.F64]
+    {
+        let operands = valuesOf(type)
+        for op in ArithmeticOps
+        {
+            var b:      IrBuilder
+            let result: IrType = type == .F64 ? .I64 : .I32
+            discard b.begin("binary", result, [type, type])
+            bitsOf(ref b, type, b.binary(op, type, 0, 1))
+            for bits in operands
+            {
+                discard b.begin("right", result, [type, type])
+                bitsOf(ref b, type, b.binary(op, type, 0, b.constant(type, bits)))
+                discard b.begin("left", result, [type, type])
+                bitsOf(ref b, type, b.binary(op, type, b.constant(type, bits), 1))
+            }
+
+            for v in VariantCount
+            {
+                let variant = compileVariant(ref b.module, v)
+                for x, i in operands
+                {
+                    for y, k in operands
+                    {
+                        let wanted = compute(op, type, type, x, y)
+                        Swag.require(isSame(type, variant.callFloat(0, x, y, 0, 0), wanted))
+                        Swag.require(isSame(type, variant.callFloat(1 + cast(u32, k) * 2, x, 0, 0, 0), wanted))
+                        Swag.require(isSame(type, variant.callFloat(2 + cast(u32, i) * 2, 0, y, 0, 0), wanted))
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Compares as a value, through a branch and through a selection of integers or of floats, and the opposites.
+#test
+{
+    const FormCount = 8_u32
+
+    func build(b: *IrBuilder, op: IrOp, type: IrType, form: u32)
+    {
+        discard b.begin("compare", .I64, [type, type])
+        var test     = b.compare(op, type, 0, 1)
+        let isInvert = form >= 4
+        if isInvert
+        {
+            test = b.compare(.Eq, .I8, test, b.constant(.I8, 0))
+        }
+
+        let one  = b.constant(.I64, isInvert ? 0 : 1)
+        let zero = b.constant(.I64, isInvert ? 1 : 0)
+        switch form % 4
+        {
+        case 0:
+            b.ret(.I64, b.binary(.Xor, .I64, b.emit(.ExtendU, .I64, .I64, test), b.constant(.I64, isInvert ? 1 : 0)))
+
+        case 1:
+            let yes = b.newBlock()
+            let no  = b.newBlock()
+            b.branch(test, yes, no)
+            b.enter(no)
+            b.ret(.I64, zero)
+            b.enter(yes)
+            b.ret(.I64, one)
+
+        case 2:
+            b.ret(.I64, b.emit(.Select, .I64, .I64, one, zero, test))
+
+        case 3:
+            let x = b.float64(isInvert ? 0 : 1)
+            let y = b.float64(isInvert ? 1 : 0)
+            b.ret(.I64, b.emit(.FloatToIntS, .I64, .I64, b.emit(.Select, .F64, .F64, x, y, test)))
+        }
+    }
+
+    for type in [IrType.F32, IrType.F64]
+    {
+        let operands = valuesOf(type)
+        var b: IrBuilder
+        for op in CompareOps
+        {
+            for form in FormCount
+            {
+                build(ref b, op, type, form)
+            }
+        }
+
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref b.module, v)
+            for op, i in CompareOps
+            {
+                for x in operands
+                {
+                    for y in operands
+                    {
+                        let wanted = compute(op, type, type, x, y)
+                        for form in FormCount
+                        {
+                            Swag.require(variant.callFloat(cast(u32, i) * FormCount + form, x, y, 0, 0) == wanted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Selects each float operand, whichever register the result shares.
+#test
+{
+    var b: IrBuilder
+    for first in 2_u32
+    {
+        discard b.begin("select", .I64, [IrType.F64, IrType.F64])
+        let sum = b.binary(.AddF, .F64, first, first)
+        let x   = b.emit(.Select, .F64, .F64, 0, 1, b.compare(.LtF, .F64, 0, 1))
+        bitsOf(ref b, .F64, b.binary(.AddF, .F64, x, sum))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        let two     = cast #bit(u64, 2.0_f64)
+        let three   = cast #bit(u64, 3.0_f64)
+        Swag.require(variant.callFloat(0, two, three, 0, 0) == cast #bit(u64, 6.0_f64))
+        Swag.require(variant.callFloat(1, two, three, 0, 0) == cast #bit(u64, 8.0_f64))
+        Swag.require(variant.callFloat(0, three, two, 0, 0) == cast #bit(u64, 8.0_f64))
+        Swag.require(variant.callFloat(1, three, two, 0, 0) == cast #bit(u64, 6.0_f64))
+    }
+}
+
+// Checks the operations of one operand and every conversion.
+#test
+{
+    const IntTypes: [4] IrType = [.I8, .I16, .I32, .I64]
+
+    var b: IrBuilder
+    for type in [IrType.F32, IrType.F64]
+    {
+        for op in [IrOp.NegF, .SqrtF, .FloorF, .CeilF, .TruncF, .RoundF]
+        {
+            discard b.begin("unary", type == .F64 ? .I64 : .I32, [type])
+            bitsOf(ref b, type, b.unary(op, type, 0))
+        }
+
+        for into in [IrType.F32, IrType.F64]
+        {
+            discard b.begin("resize", into == .F64 ? .I64 : .I32, [type])
+            bitsOf(ref b, into, b.emit(.FloatToFloat, into, into, 0))
+        }
+
+        for into in IntTypes
+        {
+            for op in [IrOp.FloatToIntS, IrOp.FloatToIntU]
+            {
+                discard b.begin("toInt", into, [type])
+                b.ret(into, b.emit(op, into, into, 0))
+            }
+        }
+    }
+
+    let firstFromInt = b.module.functions.count
+    for type in [IrType.F32, IrType.F64]
+    {
+        for from in IntTypes
+        {
+            for op in [IrOp.IntToFloatS, IrOp.IntToFloatU]
+            {
+                discard b.begin("toFloat", type == .F64 ? .I64 : .I32, [from])
+                bitsOf(ref b, type, b.emit(op, type, type, 0))
+            }
+        }
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for ref function, i in b.module.functions
+        {
+            let from    = function.values[0]
+            let into    = function.returnType
+            let isFloat = i < firstFromInt
+            var operands: Array!{u64}
+            if isFloat
+            {
+                operands = valuesOf(from)
+            }
+            else
+            {
+                operands.add(Integers)
+            }
+
+            for x in operands
+            {
+                var interpreter     = IrInterpreter{module: ref b.module}
+                let index           = cast(u32, i)
+                let wanted          = interpreter.run(index, [x])
+                let result          = isFloat ? variant.callFloat(index, x, 0, 0, 0) : variant.call(index, x, 0, 0, 0)
+                let isBits          = X64.isFloat(function.values[1])
+                let asFloat: IrType = into == .I64 ? .F64 : .F32
+                Swag.require(isBits ? isSame(asFloat, result, wanted) : clip(into, result) == clip(into, wanted))
+            }
+        }
+    }
+}
+
+// Checks the fused operation with its operands in registers, constants, in memory, and in the place of its result.
+#test
+{
+    const Some: [9] f64 = [0.0, -0.0, 1.0, -1.5, 0.1, 100.25, 1e-30, 1e30, Swag.F64.Inf]
+
+    for type in [IrType.F32, IrType.F64]
+    {
+        var operands: Array!{u64}
+        for value in Some
+        {
+            operands.add(type == .F64 ? cast #bit(u64, value) : cast #bit(u32, cast(f32, value)))
+        }
+
+        var b:      IrBuilder
+        let result: IrType     = type == .F64 ? .I64 : .I32
+        let float:  [3] IrType = [type, type, type]
+        for order in [[0_u32, 1, 2], [1, 0, 2], [2, 1, 0], [0, 2, 1], [0, 0, 1], [0, 1, 0], [0, 1, 1], [0, 0, 0]]
+        {
+            discard b.begin("fused", result, float)
+            bitsOf(ref b, type, b.emit(.MulAddF, type, type, order[0], order[1], order[2]))
+
+            // The factors come from memory.
+            discard b.begin("loaded", result, float)
+            let slot = b.emit(.SlotAddress, .I64, .I64, b.slot(8, 8))
+            b.store(type, slot, order[1])
+            let loaded = b.load(type, slot)
+            bitsOf(ref b, type, b.emit(.MulAddF, type, type, order[0], loaded, order[2]))
+        }
+
+        discard b.begin("constant", result, float)
+        bitsOf(ref b, type, b.emit(.MulAddF, type, type, b.constant(type, operands[4]), 1, b.constant(type, operands[5])))
+
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref b.module, v)
+            for x in operands
+            {
+                for y in operands
+                {
+                    for z in operands
+                    {
+                        let args = [x, y, z]
+                        for order, i in [[0_u32, 1, 2], [1, 0, 2], [2, 1, 0], [0, 2, 1], [0, 0, 1], [0, 1, 0], [0, 1, 1], [0, 0, 0]]
+                        {
+                            let wanted = fused(type, args[order[0]], args[order[1]], args[order[2]])
+                            Swag.require(isSame(type, variant.callFloat(cast(u32, i) * 2, x, y, z, 0), wanted))
+                            Swag.require(isSame(type, variant.callFloat(cast(u32, i) * 2 + 1, x, y, z, 0), wanted))
+                        }
+
+                        let last = cast(u32, b.module.functions.count - 1)
+                        Swag.require(isSame(type, variant.callFloat(last, x, y, z, 0), fused(type, operands[4], y, operands[5])))
+                    }
+                }
+            }
+        }
+    }
+}
+
+func fused(type: IrType, a, b, c: u64)->u64
+{
+    if type == .F64
+    {
+        return cast #bit(u64, Swag.fusedMulAdd(cast #bit(f64, a), cast #bit(f64, b), cast #bit(f64, c)))
+    }
+
+    let result = Swag.fusedMulAdd(cast #bit(f32, cast(u32, a)), cast #bit(f32, cast(u32, b)), cast #bit(f32, cast(u32, c)))
+    return cast #bit(u32, result)
+}
+
+// Adds a product that no sum can leave exact.
+private func roundedProduct(b: *IrBuilder)->u32
+{
+    return b.emit(.MulF, .F64, .F64, 0, 1, RoundedFloat)
+}
+
+// A product and a sum keep their two roundings until `contractFloats` joins them, which leaves `a * b - c`, the marked
+// operations and the strict functions.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Ternary = func(f64, f64, f64)->f64
+
+    var b: IrBuilder
+    let params = [IrType.F64, IrType.F64, IrType.F64]
+    discard b.begin("sum", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, b.binary(.MulF, .F64, 0, 1), 2))
+    discard b.begin("right", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, 2, b.binary(.MulF, .F64, 0, 1)))
+    discard b.begin("difference", .F64, params)
+    b.ret(.F64, b.binary(.SubF, .F64, b.binary(.MulF, .F64, 0, 1), b.unary(.NegF, .F64, 2)))
+    discard b.begin("opposite", .F64, params)
+    b.ret(.F64, b.unary(.NegF, .F64, b.binary(.SubF, .F64, b.unary(.NegF, .F64, 2), b.binary(.MulF, .F64, 0, 1))))
+    discard b.begin("fused", .F64, params)
+    b.ret(.F64, b.emit(.MulAddF, .F64, .F64, 0, 1, 2))
+
+    // A mark on the product, on the sum, and the same product with and without it.
+    discard b.begin("rounded product", .F64, params)
+    b.ret(.F64, b.binary(.AddF, .F64, roundedProduct(ref b), 2))
+    discard b.begin("rounded sum", .F64, params)
+    b.ret(.F64, b.emit(.AddF, .F64, .F64, b.binary(.MulF, .F64, 0, 1), 2, RoundedFloat))
+    for isFirst in [false, true]
+    {
+        discard b.begin("both", .F64, params)
+        var sums: [2] u32
+        for i in 2_u32
+        {
+            sums[i] = b.binary(.AddF, .F64, isFirst == (i == 0) ? roundedProduct(ref b) : b.binary(.MulF, .F64, 0, 1), 2)
+        }
+
+        // Only the free one can have something left.
+        b.ret(.F64, b.binary(.SubF, .F64, sums[isFirst ? 1 : 0], b.binary(.MulF, .F64, sums[isFirst ? 0 : 1], b.float64(3.0))))
+    }
+
+    let x      = 1.0_f64 + 1.0 / 134217728.0
+    let y      = -1.0_f64 - 1.0 / 67108864.0
+    let rest   = 1.0_f64 / 18014398509481984.0
+    var joined = b.module
+    var strict = b.module
+    for i in joined.functions.count
+    {
+        contractFloats(ref joined.functions[i])
+        strict.functions[i].isStrictFloat = true
+        contractFloats(ref strict.functions[i])
+    }
+
+    for level in [OptimizationLevel.None, .Fast, .Full]
+    {
+        optimizeModule(ref b.module, level)
+        optimizeModule(ref joined, level)
+        optimizeModule(ref strict, level)
+        let exact    = expect JitProgram.compile(ref b.module)
+        let contract = expect JitProgram.compile(ref joined)
+        for i in 9_u32
+        {
+            Swag.require(cast(Ternary, exact.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
+            Swag.require(cast(Ternary, contract.address(i))(x, x, y) == (i == 2 or i == 5 or i == 6 ? 0.0 : rest))
+        }
+
+        Swag.require(cast(Ternary, contract.address(5))(x, x, y) == 0.0)
+
+        // The function that asks for one rounding is the only one with something left.
+        let program = expect JitProgram.compile(ref strict)
+        for i in 9_u32
+        {
+            Swag.require(cast(Ternary, program.address(i))(x, x, y) == (i == 4 ? rest : 0.0))
+        }
+    }
+}

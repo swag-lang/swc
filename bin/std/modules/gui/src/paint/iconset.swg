@@ -95,6 +95,18 @@ impl IconAtlas
         Memory.delete(previous)
     }
 
+    // Rasterizes the sheet that icons of a logical `size` come from at a device `scale`.
+    //
+    // [[Gui.IconSet.icon]] otherwise does it at the first icon of each size, on the interface
+    // thread. Any thread can call this ahead of time; a set asking for the sheet meanwhile waits
+    // for it. The atlas must be set up, and outlive the call.
+    mtd prepare(size, scale: f32)
+    {
+        let side    = cast(s32, Math.max(Math.round(size), 1.0))
+        let density = cast(s32, Math.max(Math.ceil(scale), 1.0))
+        discard .image(side * density)
+    }
+
     // Returns the sheet rasterized with `cell` device pixels per glyph, building it on first use.
     //
     // The image is borrowed from the atlas until the next setup, replacement of this cell, or

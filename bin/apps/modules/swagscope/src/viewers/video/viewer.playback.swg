@@ -64,6 +64,8 @@ impl Panel
             .produceFrom   = index
             .generation    += 1
             .hasFailure    = false
+            .awaitsIndex   = false
+            .provisional   = {}
             .awaitingFrame = true
             .anchorPending = true
         }
@@ -101,44 +103,178 @@ impl Panel
         .decodeWake.signal()
     }
 
+    // Decodes the planes of frame `index` into `target`.
+    //
+    // A jump past the indexed part of a long recording shows its picture at once, under a provisional
+    // position. Every other picture is reached by its rank.
+    private mtd decodePlanes!{T}(target: *T, position: *FramePosition, index: u64, isJump: bool) fail
+    {
+        if isJump and not .video.frameCount()
+        {
+            let interval = .video.frameTimestamp(index + 1) - .video.frameTimestamp(index)
+            let seconds  = .video.frameTimestamp(index) + interval * 0.25
+            #static if T == PlanarFrame
+            {
+                deref position = try .video.decodeFramePlanesNear(target, seconds)
+            }
+            else
+            {
+                deref position = try .video.decodeFrameDeepNear(target, seconds)
+            }
+
+            if position.isProvisional or position.index == index
+            {
+                return
+            }
+        }
+
+        #static if T == PlanarFrame
+        {
+            try .video.decodeFramePlanesInto(target, index)
+        }
+        else
+        {
+            try .video.decodeFrameDeepInto(target, index)
+        }
+    }
+
+    // Decodes one picture of a high dynamic range stream into a slot, at the precision of its codec.
+    //
+    // Returns false, for this picture and those that follow, when the renderer cannot convert its colors:
+    // the reader then does.
+    private mtd decodeDeepIntoSlot(slot: *Slot, index: u64, isJump: bool, fit: f32)->bool fail
+    {
+        let decoded = fit < 1 ? ref .deepScratch : ref slot.deep
+        try .decodePlanes!{DeepFrame}(decoded, ref slot.position, index, isJump)
+        var failure: Swag.Error
+        catch { discard try decoded.hdrView(); } into failure
+        if not failure.isEmpty()
+        {
+            .isDeep = false
+            return false
+        }
+
+        slot.isDeep = true
+        slot.shown  = shownPictureSize(ref .video, decoded.width, decoded.height)
+        if fit == 1
+        {
+            return true
+        }
+
+        let target = ref slot.deep
+        let width  = Math.max(1, cast(s32, Math.round(cast(f32, decoded.width) * fit)))
+        let height = Math.max(1, cast(s32, Math.round(cast(f32, decoded.height) * fit)))
+        target.resize(width, height, decoded.chromaShift, decoded.fullHeightChroma, decoded.bitDepth, decoded.chromaBitDepth, decoded.alphaBitDepth)
+        target.studioRange = decoded.studioRange
+        target.matrix      = decoded.matrix
+        target.color       = decoded.color
+
+        func scale(source, output: *Array!{u16}, stride: u32, sourceWidth, sourceHeight, width, height: s32)
+            => scaleScenePlane!{u16}(source.storage(), cast(u64, stride), sourceWidth, sourceHeight, output.toSlice(), width, height)
+
+        let chromaWidth       = cast(s32, target.strideChroma)
+        let sourceChromaWidth = cast(s32, decoded.strideChroma)
+        scale(ref decoded.luma, ref target.luma, decoded.strideLuma, decoded.width, decoded.height, width, height)
+        scale(ref decoded.chromaB, ref target.chromaB, decoded.strideChroma, sourceChromaWidth, decoded.chromaHeight(), chromaWidth, target.chromaHeight())
+        scale(ref decoded.chromaR, ref target.chromaR, decoded.strideChroma, sourceChromaWidth, decoded.chromaHeight(), chromaWidth, target.chromaHeight())
+        if not decoded.alpha.isEmpty()
+        {
+            scale(ref decoded.alpha, ref target.alpha, decoded.strideLuma, decoded.width, decoded.height, width, height)
+        }
+
+        return true
+    }
+
+    // Goes on from the provisional picture on screen as soon as the index gives it a rank. Reports
+    // whether it still has none.
+    private mtd awaitsRank()->bool
+    {
+        if not .provisional.isProvisional or .awaitingFrame
+        {
+            return false
+        }
+
+        var failure: Swag.Error
+        let position = catch .video.resolvePosition(.provisional) into failure orelse {}
+        if position.isProvisional
+        {
+            return true
+        }
+
+        if not failure.isEmpty()
+        {
+            // The film cannot be read that far. Its picture stays, and playback ends there.
+            .provisional = {}
+            .playing     = false
+            .clock.reset()
+            .refreshTransport()
+            .services.failed(me, Viewer.failureText(failure.value()))
+            return true
+        }
+
+        scope
+        {
+            Sync.scopedLock(ref .queueLock)
+            .provisional = {}
+            .awaitsIndex = false
+        }
+
+        .seekFrame(position.index)
+        .decodeWake.signal()
+        return false
+    }
+
     // Decodes one picture into a slot, propagating any failure to the producer.
     //
     // A codec that reconstructs planes hands them over as they are; one that does not produces the
     // packed picture itself. Only the queue knows which of the two a slot holds.
-    private mtd decodeIntoSlot(slot: u32, index: u64, viewport: Math.Point) fail
+    private mtd decodeIntoSlot(slot: u32, index: u64, isJump: bool, viewport: Math.Point) fail
     {
+        .slots[cast(u64, slot)].position = {}
         let sourceWidth  = .video.width()
         let sourceHeight = .video.height()
         let fit          = viewport.x > 0 and viewport.y > 0 ?
                            Math.min(viewport.x / cast(f32, sourceWidth), viewport.y / cast(f32, sourceHeight), 1) : 1
+        .slots[cast(u64, slot)].isDeep = false
+        if .isDeep and (try .decodeDeepIntoSlot(ref .slots[cast(u64, slot)], index, isJump, fit))
+        {
+            return
+        }
+
+        let position = ref .slots[cast(u64, slot)].position
         if .planar and fit < 1
         {
-            try .video.decodeFramePlanesInto(ref .sceneScratch, index)
+            try .decodePlanes!{PlanarFrame}(ref .sceneScratch, position, index, isJump)
             let source = .sceneScratch.view()
             .slots[cast(u64, slot)].shown = shownPictureSize(ref .video, source.width, source.height)
             let width  = Math.max(1, cast(s32, Math.round(cast(f32, source.width) * fit)))
             let height = Math.max(1, cast(s32, Math.round(cast(f32, source.height) * fit)))
             let target = ref .slots[cast(u64, slot)].planes
-            target.resize(width, height, source.chromaShift, fullHeightChroma: source.fullHeightChroma)
+            target.resize(width, height, source.chromaShift, fullHeightChroma: source.fullHeightChroma, hasAlpha: source.alpha != null)
             target.matrix      = source.matrix
             target.studioRange = source.studioRange
-            scaleScenePlane(source.luma, source.lumaStride, source.width, source.height, target.luma.toSlice(), width, height)
+            scaleScenePlane!{u8}(source.luma, source.lumaStride, source.width, source.height, target.luma.toSlice(), width, height)
+            if let alpha = source.alpha
+            {
+                scaleScenePlane!{u8}(alpha, source.alphaStride, source.width, source.height, target.alpha.toSlice(), width, height)
+            }
+
             let chromaWidth  = cast(s32, target.strideChroma)
             let chromaHeight = target.chromaHeight()
-            scaleScenePlane(source.chromaB,
-                            source.chromaStride,
-                            source.chromaWidth(),
-                            source.chromaHeight(),
-                            target.chromaB.toSlice(),
-                            chromaWidth,
-                            chromaHeight)
-            scaleScenePlane(source.chromaR,
-                            source.chromaStride,
-                            source.chromaWidth(),
-                            source.chromaHeight(),
-                            target.chromaR.toSlice(),
-                            chromaWidth,
-                            chromaHeight)
+            scaleScenePlane!{u8}(source.chromaB,
+                                 source.chromaStride,
+                                 source.chromaWidth(),
+                                 source.chromaHeight(),
+                                 target.chromaB.toSlice(),
+                                 chromaWidth,
+                                 chromaHeight)
+            scaleScenePlane!{u8}(source.chromaR,
+                                 source.chromaStride,
+                                 source.chromaWidth(),
+                                 source.chromaHeight(),
+                                 target.chromaR.toSlice(),
+                                 chromaWidth,
+                                 chromaHeight)
             return
         }
 
@@ -146,7 +282,7 @@ impl Panel
         {
             with ref .slots[cast(u64, slot)]
             {
-                try me.video.decodeFramePlanesInto(ref .planes, index)
+                try me.decodePlanes!{PlanarFrame}(ref .planes, position, index, isJump)
                 .shown = shownPictureSize(ref me.video, .planes.width, .planes.height)
             }
 
@@ -199,10 +335,11 @@ impl Panel
         var index      = 0_u64
         var generation = 0_u32
         var viewport: Math.Point
+        var isJump:   bool
         scope
         {
             Sync.scopedLock(ref .queueLock)
-            if .hasFailure or .freeSlots.isEmpty()
+            if .hasFailure or .awaitsIndex or .freeSlots.isEmpty()
             {
                 return false
             }
@@ -223,12 +360,13 @@ impl Panel
             index       = .nextDecode
             generation  = .generation
             viewport    = .sceneViewport
+            isJump      = index == .produceFrom
             .nextDecode += 1
             .inFlight   += 1
         }
 
         var decodeErrorOutcome: Swag.Error
-        catch .decodeIntoSlot(slot, index, viewport) into decodeErrorOutcome
+        catch .decodeIntoSlot(slot, index, isJump, viewport) into decodeErrorOutcome
         let decodeError = decodeErrorOutcome.value()
 
         Sync.scopedLock(ref .queueLock)
@@ -255,6 +393,7 @@ impl Panel
         .hasDecoded  = true
         .damagedRuns = 0
         .slots[cast(u64, slot)].index = index
+        .awaitsIndex = .slots[cast(u64, slot)].position.isProvisional
         .ready.add(slot)
         return true
     }
@@ -323,6 +462,7 @@ impl Panel
         .frameIndex    = .slots[cast(u64, chosen)].index
         .hasFrame      = true
         .awaitingFrame = false
+        .provisional   = .slots[cast(u64, chosen)].position
         catch .finishMetadata() as e
         {
             .services.failed(me, Viewer.failureText(e))
@@ -351,7 +491,7 @@ impl Panel
             if .playing
             {
                 .elapsed = .frameSeconds(.frameIndex)
-                if not .voice
+                if not .voice and not .provisional.isProvisional
                 {
                     .clock.restart()
                 }
@@ -360,7 +500,12 @@ impl Panel
 
         let shown = .slots[cast(u64, chosen)].shown
         .imageView.setDisplaySize(shown.width, shown.height)
-        if .planar
+        if .slots[cast(u64, chosen)].isDeep
+        {
+            let picture = expect .slots[cast(u64, chosen)].deep.hdrView()
+            .imageView.updateVideoFrame(ref picture)
+        }
+        else if .planar
         {
             let picture = .slots[cast(u64, chosen)].planes.view()
             .imageView.updateVideoFrame(ref picture)
@@ -399,7 +544,7 @@ impl Panel
 
         // A transport seek holds the audio clock until its target picture is on screen. This
         // avoids showing the previous picture while sound has already jumped to the new time.
-        if .resumeAudioAfterSeek
+        if .resumeAudioAfterSeek and not .provisional.isProvisional
         {
             .resumeAudio()
         }
@@ -777,6 +922,11 @@ impl Panel
             return
         }
 
+        if .awaitsRank()
+        {
+            return
+        }
+
         // Compile-time execution has no executor thread. Produce only the bounded
         // run-ahead queue here, then let the next timer tick continue after publication.
         if Swag.jit()
@@ -964,7 +1114,7 @@ impl Panel
     }
 }
 
-private func scaleScenePlane(source: [*] const u8, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] u8, width, height: s32)
+private func scaleScenePlane!{T}(source: [*] const T, stride: u64, sourceWidth, sourceHeight: s32, destination: [..] T, width, height: s32)
 {
     let sw = cast(u64, sourceWidth)
     let sh = cast(u64, sourceHeight)

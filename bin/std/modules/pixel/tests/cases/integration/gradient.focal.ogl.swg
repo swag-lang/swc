@@ -3,7 +3,8 @@
 
 using Core
 
-// Check the cone's transparency and the offset through the affine object-bounds matrix.
+// Check the cone's transparency, the offset through the affine object-bounds matrix, two radii and a
+// mask.
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
@@ -15,7 +16,7 @@ using Core
     renderer.setCurrentContext(context)
     renderer.init()
 
-    for source, index in [SvgFocalGradientProbe, SvgFocalAffineProbe]
+    for source, index in [SvgFocalGradientProbe, SvgFocalAffineProbe, SvgFocalRadiusProbe, SvgMaskProbe]
     {
         let drawing  = expect Svg.Drawing.parse(source)
         let width    = cast(s32, drawing.width)

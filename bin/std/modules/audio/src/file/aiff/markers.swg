@@ -109,7 +109,7 @@ func readMarkers(file: *File.FileStream)->SoundMarkers fail
             instrument = try readMarkerChunk(file, offset, size)
         }
 
-        offset += size + (size & 1)
+        offset = kind == "SSND" ? try soundChunkEnd(file, offset, size) : offset + size + (size & 1)
     }
 
     // The loops name markers, which can come after them.

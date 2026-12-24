@@ -18,6 +18,7 @@ public enum ImageFrameKind
     Layer         // A document layer.
     Texture       // A texture level, array layer, cube face, or depth slice.
     Mask          // The grayscale mask of the document layer with the same layer index.
+    Channel       // An extra grayscale channel of a document picture, such as a saved selection or a spot ink.
 }
 
 // How a document layer combines with the layers below it.
@@ -68,8 +69,25 @@ public struct ImageLayerState
         isMaskDisabled: bool        // The document stores a mask and does not apply it.
         isMaskInverted: bool        // The mask hides the pixels where it is white.
         isMaskJoined:   bool        // The mask includes the vector mask of the layer.
-        isMaskAdjusted: bool        // The document fades or softens the mask, which decoding does not apply.
+        isMaskAdjusted: bool        // The document fades or softens a mask, which decoding does not apply.
         maskOutside:    f32 = 1     // Value of the mask outside its rectangle, from zero to one.
+
+        maskDensity:       f32 = 1     // Strength of the painted mask, from zero to one.
+        maskFeather:       f32         // Blur of the painted mask, in pixels.
+        vectorMaskDensity: f32 = 1     // Strength of the vector mask, from zero to one.
+        vectorMaskFeather: f32         // Blur of the vector mask, in pixels.
+    }
+}
+
+// Describes what a document uses an extra channel of its picture for. Decoded channels keep their stored samples.
+public struct ImageChannelState
+{
+    public
+    {
+        isInk:    bool                 // The channel prints a spot ink. White samples are bare paper. Other channels are selections.
+        isMasked: bool                 // The document paints the color over the areas that the selection leaves out.
+        color:    Color = {a: 255}     // Color that shows the ink or the selection, black when the document does not tell.
+        opacity:  f32   = 1            // Opacity of that color, from zero to one. A clear ink lets the inks below it through.
     }
 }
 
@@ -120,11 +138,12 @@ public struct ImageFrameInfo
         disposal:        ImageDisposal            // Operation after displaying an animation frame.
         blend:           ImageBlend               // Operation when displaying an animation frame.
         level:           u32                      // Zero-based texture mip level.
-        layer:           u32                      // Zero-based texture array layer or document layer.
+        layer:           u32                      // Zero-based texture array layer, document layer or document channel.
         face:            u32                      // Cube face in +X, -X, +Y, -Y, +Z, -Z order.
         depthSlice:      u32                      // Zero-based slice at this mip level.
         name:            String                   // Optional owned page, layer, or part name.
         layerState:      ImageLayerState          // Opacity, blending and mask rules of a Layer or Mask frame.
+        channelState:    ImageChannelState        // Role and color of a Channel frame.
     }
 }
 
@@ -399,7 +418,7 @@ impl ImageReader
             return
         }
 
-        let value = colorPixelValue(color)
+        let value = .canvas.sampleValue(color)
         for y in frame.height
         {
             let row = target + cast(u64, y) * cast(u64, stride)
@@ -607,6 +626,13 @@ impl ImageReader
     mtd composite(frame: ImageFrameInfo, image: Image, transparentBackground = false) fail
     {
         try .validateDecodedFrame(frame, image)
+        let linear  = image.colorEncoding == .Linear
+        let encodes = linear and not .canvas.pixelFormat.isFloat()
+        if linear and not encodes
+        {
+            .canvas.setColorEncoding(.Linear)
+        }
+
         let bottom       = .canvas.height - frame.y - frame.height
         let stride       = .canvas.rowStride
         let start        = .canvas.pixels.storage() + cast(u64, bottom) * cast(u64, stride) + cast(u64, frame.x) * .canvas.bytesPerPixel
@@ -645,6 +671,11 @@ impl ImageReader
                 let input  = source + cast(u64, x) * image.bytesPerPixel
                 let output = target + cast(u64, x) * .canvas.bytesPerPixel
                 var value  = readLogicalPixelValue(input, image.pixelFormat, image.alphaMode)
+                if encodes
+                {
+                    value = encodeLight(value, .canvas.pixelFormat)
+                }
+
                 if frame.blend == .Over and value.a < 1
                 {
                     value = blendOver(value, readPixelValue(output, .canvas.pixelFormat))

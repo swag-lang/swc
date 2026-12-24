@@ -135,3 +135,27 @@ private func nearest(mode: AddressMode)->Sampler
     Swag.require(sampleLod(ref texture, ref sampler, 0.5, 0.5, 0) == 22)
     Swag.require(sampleLod(ref texture, ref sampler, 0.5, 0.5, 0.0001) == 16.5)
 }
+
+// Blending four components together gives the bits of `Math.lerp` on each. The values blend without
+// rounding, since a build may round the product of the formula or not.
+#test
+{
+    const Values:  [8] f32 = [0, -0.0, 1, -1, 0.125, -3.75, 65504, -1024]
+    const Factors: [6] f32 = [0, 1, 0.5, 0.25, -0.5, 1.5]
+    for from in Values
+    {
+        for target in Values
+        {
+            for t in Factors
+            {
+                let a: Math.Vector4 = {from, 0.375, from, 0.75}
+                let b: Math.Vector4 = {target, 0.875, from, target}
+                let blend = mix4(a, b, t)
+                Swag.require(cast #bit (u32, blend.x) == cast #bit (u32, Math.lerp(from, target, t)))
+                Swag.require(cast #bit (u32, blend.y) == cast #bit (u32, Math.lerp(0.375, 0.875, t)))
+                Swag.require(cast #bit (u32, blend.z) == cast #bit (u32, Math.lerp(from, from, t)))
+                Swag.require(cast #bit (u32, blend.w) == cast #bit (u32, Math.lerp(0.75, target, t)))
+            }
+        }
+    }
+}

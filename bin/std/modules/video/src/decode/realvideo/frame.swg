@@ -74,6 +74,9 @@ impl Frame
     mtd write(target: *PlanarFrame)
     {
         target.resize(.planes[0].width, .planes[0].height)
+        target.studioRange = true
+        target.matrix      = .Bt601
+        target.color       = {}
         for channel in 3_u32
         {
             let plane  = ref .planes[channel]

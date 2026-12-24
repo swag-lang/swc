@@ -757,7 +757,7 @@ namespace PostRaPeephole
                 return floatBinary(accumulate, *ctx.storage->ptr(accumulateRef), *ctx.operands) &&
                        floatBinary(multiply, *ctx.storage->ptr(multiplyRef), *ctx.operands) &&
                        (accumulate.op == MicroOp::FloatAdd || accumulate.op == MicroOp::FloatSubtract) &&
-                       accumulate.bits != MicroOpBits::B128 && multiply.op == MicroOp::FloatMultiply && multiply.bits == accumulate.bits;
+                       accumulate.bits == accumulate.elementBits && multiply.op == MicroOp::FloatMultiply && multiply.bits == accumulate.bits;
             }
         };
 

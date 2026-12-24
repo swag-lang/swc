@@ -1,9 +1,10 @@
 //! Format: Adobe Photoshop document decoder.
-//! Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK and CIE L*a*b* color,
+//! Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK, CIE L*a*b* and multichannel color,
 //!            at 1, 8, 16 or 32 bits, with raw, PackBits, ZIP or predicted ZIP channels.
 //!            The merged composite and every raster layer decode independently, with optional alpha.
-//!            Layer masks decode as images of their own. CMYK follows an embedded lookup profile.
-//! Not supported: Multichannel color, and the application of masks, layer effects and blend modes.
+//!            Layer masks, saved selections and spot inks decode as images of their own.
+//!            CMYK follows an embedded lookup profile.
+//! Not supported: The application of masks, layer effects and blend modes.
 //! Role: This file indexes and decodes raster layers.
 //
 #global namespace Psd
@@ -24,9 +25,17 @@ struct LayerChannel
     bytes: [..] const u8 = []
 }
 
+// Settings of a layer effect, as the document stores them.
+struct LayerEffect
+{
+    key:   string        = ""     // Key of the block that holds the settings.
+    bytes: [..] const u8 = []
+}
+
 struct Layer
 {
     info:     ImageFrameInfo
+    effects:  Array!{LayerEffect}
     channels: Array!{LayerChannel}
     masks:    [2] ImageFrameInfo     // The mask that applies, then the user mask alone when a vector mask joins it.
 }
@@ -168,9 +177,59 @@ private func readMask(bounds: [*] const u8, outside, flags: u8, format: PixelFor
     return result
 }
 
+// Reads the density and the feather that soften the masks of a layer.
+private func readMaskParameters(state: *ImageLayerState, bytes: [..] const u8)
+{
+    if not bytes.count
+    {
+        return
+    }
+
+    let stored = bytes[0]
+    var rest   = bytes[1 to]
+    for field in 4_u32 where (stored >> field) & 1
+    {
+        // Densities take one byte and feathers are doubles.
+        let size = field & 1 ? 8_u64 : 1_u64
+        if rest.count < size
+        {
+            return
+        }
+
+        let feather = field & 1 ? cast(f32, cast #bit(f64, Math.readBigEndian!{u64}(rest.buffer))) : 0
+        let density = cast(f32, rest[0]) / 255
+        rest = rest[size to]
+        switch field
+        {
+        case 0:                   state.maskDensity = density
+        case 1 where feather > 0: state.maskFeather = feather
+        case 2:                   state.vectorMaskDensity = density
+        case 3 where feather > 0: state.vectorMaskFeather = feather
+        }
+    }
+}
+
+// Reads big-endian UTF-16 text until its end or its first zero.
+func readUnicode(bytes: [..] const u8)->String
+{
+    var text: Array!{u16}
+    for i in bytes.count / 2
+    {
+        let unit = Math.readBigEndian!{u16}(bytes.buffer + i * 2)
+        if not unit
+        {
+            break
+        }
+
+        text.add(unit)
+    }
+
+    return Utf8.fromUtf16(text.toSlice())
+}
+
 // Reads the name, fill opacity and effects at the end of a layer record. The Unicode name
 // replaces the short one.
-private func readLayerBlocks(info: *ImageFrameInfo, extra: [..] const u8, offset: u64, big: bool) fail
+private func readLayerBlocks(layer: *Layer, extra: [..] const u8, offset: u64, big: bool) fail
 {
     if offset >= extra.count
     {
@@ -183,6 +242,7 @@ private func readLayerBlocks(info: *ImageFrameInfo, extra: [..] const u8, offset
         fail InvalidFormatError{"PSD layer name exceeds its record"}
     }
 
+    let info     = ref layer.info
     let blocksAt = offset + ((nameLength + 4) & ~3_u64)
     info.name = String.from(cast(string, extra[offset + 1 until offset + 1 + nameLength]))
     if blocksAt < extra.count
@@ -192,8 +252,12 @@ private func readLayerBlocks(info: *ImageFrameInfo, extra: [..] const u8, offset
         {
             switch walker.key
             {
-            case "lrFX", "lfx2", "lmfx", "lfxs": info.layerState.hasEffects = true
-            case "iOpa" where walker.data.count: info.layerState.fillOpacity = cast(f32, walker.data[0]) / 255
+            case "lrFX", "lfx2", "lmfx", "lfxs":
+                info.layerState.hasEffects = true
+                layer.effects.add({walker.key, walker.data})
+
+            case "iOpa" where walker.data.count:
+                info.layerState.fillOpacity = cast(f32, walker.data[0]) / 255
             }
 
             if walker.key != "luni" or walker.data.count < 4
@@ -202,19 +266,7 @@ private func readLayerBlocks(info: *ImageFrameInfo, extra: [..] const u8, offset
             }
 
             let units = Math.min(cast(u64, Math.readBigEndian!{u32}(walker.data.buffer)), (walker.data.count - 4) / 2)
-            var text: Array!{u16}
-            for i in units
-            {
-                let unit = Math.readBigEndian!{u16}(walker.data.buffer + 4 + i * 2)
-                if not unit
-                {
-                    break
-                }
-
-                text.add(unit)
-            }
-
-            info.name = Utf8.fromUtf16(text.toSlice())
+            info.name = readUnicode(walker.data[4 until 4 + units * 2])
         }
     }
 }
@@ -225,8 +277,9 @@ impl Header
     mtd const findBlock(section: [..] const u8, offset: u64, key: string)->maybe [..] const u8 fail
     {
         var tail = offset
-        if tail >= section.count
+        if tail >= section.count or section.count - tail < 4
         {
+            // Some writers pad the layers without a global mask.
             return null
         }
 
@@ -345,7 +398,7 @@ impl Decoder
             var extraOffset = 0_u64
             let mask        = try readSection(extra, ref extraOffset)
             try skipSection(extra, ref extraOffset)     // Blending ranges.
-            try readLayerBlocks(ref layer.info, extra, extraOffset, .header.big)
+            try readLayerBlocks(ref layer, extra, extraOffset, .header.big)
             if mask.count >= 18
             {
                 layer.masks[0] = try readMask(mask.buffer, mask[16], mask[17], maskFormat)
@@ -353,9 +406,15 @@ impl Decoder
 
             // With a vector mask, the first mask joins both and the second is the user mask alone.
             // Adjustments can fill the same bytes, so the channel tells whether it is stored.
-            if mask.count >= 36 and layer.findChannel(MaskIds[1])
+            let hasUserMask = mask.count >= 36 and layer.findChannel(MaskIds[1]) != null
+            if hasUserMask
             {
                 layer.masks[1] = try readMask(mask.buffer + 20, mask[19], mask[18], maskFormat)
+            }
+
+            if layer.masks[0].layerState.isMaskAdjusted
+            {
+                readMaskParameters(ref layer.masks[0].layerState, mask[hasUserMask ? 36 : 18 to])
             }
 
             try layer.finishMasks(options)
@@ -405,15 +464,21 @@ impl Layer
                 continue
             }
 
-            let rules = mask.layerState
-            mask.layerState                = .info.layerState
-            mask.layerState.isMaskDisabled = rules.isMaskDisabled
-            mask.layerState.isMaskInverted = rules.isMaskInverted
-            mask.layerState.isMaskJoined   = rules.isMaskJoined
-            mask.layerState.isMaskAdjusted = rules.isMaskAdjusted
-            mask.layerState.maskOutside    = rules.maskOutside
-            mask.layer                     = .info.layer
-            mask.name                      = .info.name
+            // The adjustments of both masks follow the first one.
+            let rules  = mask.layerState
+            let common = .masks[0].layerState
+            mask.layerState                   = .info.layerState
+            mask.layerState.isMaskDisabled    = rules.isMaskDisabled
+            mask.layerState.isMaskInverted    = rules.isMaskInverted
+            mask.layerState.isMaskJoined      = rules.isMaskJoined
+            mask.layerState.isMaskAdjusted    = rules.isMaskAdjusted
+            mask.layerState.maskOutside       = rules.maskOutside
+            mask.layerState.maskDensity       = common.maskDensity
+            mask.layerState.maskFeather       = common.maskFeather
+            mask.layerState.vectorMaskDensity = common.vectorMaskDensity
+            mask.layerState.vectorMaskFeather = common.vectorMaskFeather
+            mask.layer                        = .info.layer
+            mask.name                         = .info.name
 
             // A mask without samples of its own still decides what the layer shows.
             if index == 0
@@ -507,6 +572,19 @@ impl Layer
     {
         var result: #returntype
         result.init(.info.width, .info.height, .info.pixelFormat)
+        if .info.pixelFormat.isFloat()
+        {
+            result.setColorEncoding(.Linear)
+        }
+
+        if options.decodeMetadata
+        {
+            for effect in .effects
+            {
+                result.metadata.add({SignatureBlock, effect.key, effect.bytes})
+            }
+        }
+
         if not options.decodePixels
         {
             return result

@@ -1,0 +1,404 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+const TreeBytes = 64_u32
+
+// Writes small trees of operations that one machine instruction can replace, or almost.
+struct TreeWriter
+{
+    dice:   IrDice
+    b:      IrBuilder
+    memory: u32
+    hash:   u32
+    values: [3] u32     // Variables of 64 bits
+}
+
+impl TreeWriter
+{
+    mtd write(seed: u64)
+    {
+        .dice = IrDice{seed}
+        discard .b.begin("trees", .I64, [.I64, .I64, .I64, .I64])
+        .memory = .b.emit(.SlotAddress, .I64, .I64, .b.slot(TreeBytes), NoValue)
+        for i in TreeBytes / 8
+        {
+            let mixed = .b.binary(.Mul, .I64, .b.binary(.Add, .I64, i & 3, .b.constant(.I64, i + 1)), .b.constant(.I64, 0x9E37_79B9_7F4A_7C15))
+            .b.store(.I64, .memory, mixed, i * 8)
+        }
+
+        .hash = .b.value(.I64)
+        .b.copy(.hash, 3)
+        for i in 3_u32
+        {
+            .values[i] = .b.value(.I64)
+            .b.copy(.values[i], i)
+        }
+
+        for 4
+        {
+            let type: IrType = .dice.chance(50) ? .I32 : .I64
+            var result: u32
+            switch .dice.below(7)
+            {
+            case 0:  result = .turn(type)
+            case 1:  result = .turnBy(type)
+            case 2:  result = .bytes(type)
+            case 3:  result = .halves(type)
+            case 4:  result = .choices(type)
+            case 5:  result = .carries(type)
+            default: result = .masks(type)
+            }
+
+            let wide = type == .I64 ? result : .b.emit(.ExtendU, .I64, .I64, result)
+            .b.copy(.hash, .b.binary(.Mul, .I64, .b.binary(.Xor, .I64, .hash, wide), .b.constant(.I64, 0x100_0000_01B3)))
+            .disturb(20)
+        }
+
+        for i in 3
+        {
+            .b.copy(.hash, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .hash, .b.constant(.I64, 31)), .values[i]))
+        }
+
+        .b.ret(.I64, .hash)
+    }
+
+    // Changes a variable or a part of the memory, sometimes.
+    mtd disturb(percent: u32)
+    {
+        if .dice.chance(percent)
+        {
+            .b.copy(.values[.dice.below(3)], .b.binary(.Add, .I64, .hash, .b.constant(.I64, 17)))
+        }
+
+        if .dice.chance(percent)
+        {
+            .b.store(.I8, .memory, .b.emit(.Truncate, .I8, .I8, .hash), .dice.below(TreeBytes))
+        }
+    }
+
+    mtd operand(type: IrType)->u32
+    {
+        let value = .values[.dice.below(3)]
+        return type == .I64 ? value : .b.emit(.Truncate, type, type, value)
+    }
+
+    mtd join(type: IrType, a, b: u32)->u32
+    {
+        let isFirst = .dice.chance(50)
+        return .b.binary(.dice.chance(70) ? .Or : .Xor, type, isFirst ? a : b, isFirst ? b : a)
+    }
+
+    // Uses `value` once more, sometimes.
+    mtd reuse(type: IrType, value: u32)
+    {
+        if .dice.chance(10)
+        {
+            .b.copy(.hash, .b.binary(.Add, .I64, .hash, type == .I64 ? value : .b.emit(.ExtendU, .I64, .I64, value)))
+        }
+    }
+
+    mtd turn(type: IrType)->u32
+    {
+        let width  = cast(u64, widthOf(type)) * 8
+        let amount = 1 + .dice.below(width - 1)
+        let other  = .dice.chance(85) ? width - amount : 1 + .dice.below(width - 1)
+        let source = .operand(type)
+        let left   = .b.binary(.Shl, type, source, .b.constant(type, amount))
+        .disturb(5)
+        let right  = .b.binary(.dice.chance(90) ? .ShrU : .ShrS, type, .dice.chance(90) ? source : .operand(type), .b.constant(type, other))
+        .reuse(type, left)
+        .disturb(5)
+        return .dice.chance(20) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
+    }
+
+    mtd turnBy(type: IrType)->u32
+    {
+        let width  = cast(u64, widthOf(type)) * 8
+        let source = .operand(type)
+        let mask   = .b.constant(type, width - 1)
+        let amount = .b.binary(.And, type, .operand(type), mask)
+        .disturb(5)
+        let isNeg  = .dice.chance(50)
+        let total  = .dice.chance(85) ? width : width - 1
+        let rest   = isNeg ? .b.unary(.Neg, type, amount) : .b.binary(.Sub, type, .b.constant(type, total), amount)
+        let back   = .b.binary(.And, type, rest, mask)
+        let isLeft = .dice.chance(50)
+        let left   = .b.binary(.Shl, type, source, isLeft ? amount : back)
+        .reuse(type, back)
+        .disturb(5)
+        let right  = .b.binary(.ShrU, type, source, isLeft == .dice.chance(90) ? back : amount)
+        .reuse(type, right)
+        return .dice.chance(15) ? .b.binary(.Add, type, left, right) : .join(type, left, right)
+    }
+
+    // Adds or subtracts wide numbers, whose carry a comparison tells, or almost.
+    mtd carries(type: IrType)->u32
+    {
+        let factor = .b.constant(.I64, 0x9E37_79B9_7F4A_7C15)
+        let first  = .b.binary(.Mul, .I64, .operand(.I64), factor)
+        let second = .b.binary(.Mul, .I64, .operand(.I64), factor)
+        var a      = type == .I64 ? first : .b.emit(.Truncate, type, type, first)
+        var b      = type == .I64 ? second : .b.emit(.Truncate, type, type, second)
+        var high   = .operand(type)
+        if type == .I64 and .dice.chance(60)
+        {
+            let isTurned = .dice.chance(30)
+            let isHigh   = .dice.chance(50)
+            let top      = .b.binary(isHigh ? .MulHigh : .Mul, .I64, a, b)
+            .disturb(5)
+            let low      = .b.binary(isHigh ? .Mul : .MulHigh, .I64, isTurned ? b : a, isTurned ? a : b)
+            high = top
+            a    = low
+        }
+
+        if .dice.chance(20)
+        {
+            b = .b.constant(type, .dice.pick([1_u64, 0x7FFF_FFF0, 0x8000_0001]))
+        }
+
+        for 1 + .dice.below(3)
+        {
+            let isSum  = .dice.chance(75)
+            let source = .dice.chance(50) ? a : .b.value(type)
+            if source != a
+            {
+                .b.copy(source, a)
+            }
+
+            let total = .b.binary(isSum ? .Add : .Sub, type, source, b)
+            .reuse(type, total)
+            .disturb(5)
+            let less  = isSum ? total : source
+            let more  = isSum and .dice.chance(50) ? source : b
+            let isUp  = .dice.chance(80)
+            let test  = .b.compare(.dice.chance(85) ? .LtU : .LeU, type, isUp ? less : more, isUp ? more : less)
+            let carry = .b.emit(.ExtendU, type, type, test)
+            .disturb(5)
+            high = .dice.chance(85) ? .b.binary(.Add, type, high, carry) : .b.binary(.Sub, type, high, carry)
+            a    = total
+        }
+
+        return .b.binary(.Xor, type, high, a)
+    }
+
+    // Puts bytes next to each other in an integer, in one order or the other.
+    mtd bytes(type: IrType)->u32
+    {
+        const Sizes: [3] u32 = [2, 4, 8]
+        let size  = Math.min(.dice.pick(Sizes), widthOf(type))
+        let isUp  = .dice.chance(50)
+        let start = .dice.below(TreeBytes - 9)
+        let part  = isUp and size > 2 and .dice.chance(30) ? 2_u32 : 1
+        let base  = .dice.chance(50) ? .memory : .b.binary(.Add, .I64, .memory, .b.binary(.And, .I64, .operand(.I64), .b.constant(.I64, 7)))
+        var sum   = NoValue
+        for i in size / part
+        {
+            let from: IrType = part == 2 ? .I16 : .I8
+            let offset       = (isUp ? i : size / part - 1 - i) * part + (.dice.chance(3) ? 1_u32 : 0)
+            let loaded       = .b.load(from, base, base == .memory ? start + offset : offset % (TreeBytes - 9))
+            let wide         = .b.emit(.dice.chance(97) ? .ExtendU : .ExtendS, type, type, loaded)
+            let shift        = i * part * 8 + (.dice.chance(2) ? 1_u32 : 0)
+            let placed       = shift ? .b.binary(.Shl, type, wide, .b.constant(type, shift % (widthOf(type) * 8))) : wide
+            .disturb(2)
+            if .dice.chance(2)
+            {
+                .reuse(from == .I8 ? type : type, wide)
+            }
+
+            sum = sum == NoValue ? placed : .join(type, sum, placed)
+        }
+
+        return sum
+    }
+
+    // Compares two integers, or one with a constant.
+    mtd test()->u32
+    {
+        const Ops:   [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
+        const Types: [3] IrType = [.I8, .I32, .I64]
+        const Limits: [6] u64 = [0, 1, 0x7E, 0x7F, 0x7FFF_FFFF, 0xFFFF_FFFF_FFFF_FFFF]
+        let type = .dice.pick(Types)
+        let one  = .operand(type)
+        if .dice.chance(50)
+        {
+            return .b.compare(.dice.pick(Ops), type, one, .operand(type))
+        }
+
+        let limit = .b.constant(type, .dice.pick(Limits) & maskOf(type))
+        return .dice.chance(70) ? .b.compare(.dice.pick(Ops), type, one, limit) : .b.compare(.dice.pick(Ops), type, limit, one)
+    }
+
+    // Counts what one or several conditions tell.
+    mtd choices(type: IrType)->u32
+    {
+        let base = .operand(type)
+        var best = .dice.chance(80) ? .b.binary(.Add, type, base, .b.constant(type, .dice.chance(90) ? 1 : 2)) : .operand(type)
+        let last = .test()
+        for 1 + .dice.below(3)
+        {
+            var truth = .dice.chance(80) ? .test() : last
+            if .dice.chance(20)
+            {
+                truth = .b.binary(.dice.chance(50) ? .And : .Or, .I8, truth, .test())
+            }
+
+            if .dice.chance(20)
+            {
+                truth = .b.binary(.Eq, .I8, truth, .b.constant(.I8, 0))
+            }
+
+            if .dice.chance(10)
+            {
+                .b.copy(.hash, .b.binary(.Add, .I64, .hash, .b.emit(.ExtendU, .I64, .I64, truth)))
+            }
+
+            let other   = .dice.chance(95) ? base : .operand(type)
+            let isFirst = .dice.chance(60)
+            best = .b.emit(.Select, type, type, isFirst ? best : other, isFirst ? other : best, truth)
+            .reuse(type, best)
+            .disturb(5)
+        }
+
+        return best
+    }
+
+    // Keeps half of an integer, or one bit of a truth value.
+    mtd halves(type: IrType)->u32
+    {
+        const Masks: [4] u64 = [0xFFFF_FFFF, 0xFFFF_FFFF, 0x7FFF_FFFF, 0xFFFF_FFFE]
+        if type == .I64
+        {
+            let half = .b.binary(.And, .I64, .operand(.I64), .b.constant(.I64, .dice.pick(Masks)))
+            .reuse(.I64, half)
+            return .b.binary(.dice.chance(50) ? .Add : .Mul, .I64, half, .operand(.I64))
+        }
+
+        let one   = .b.compare(.LtU, .I32, .operand(.I32), .operand(.I32))
+        let other = .b.compare(.LtS, .I64, .operand(.I64), .operand(.I64))
+        let both  = .b.binary(.dice.chance(50) ? .And : .Or, .I8, one, other)
+        let bit   = .b.binary(.And, .I32, .b.emit(.ExtendU, .I32, .I32, both), .b.constant(.I32, .dice.chance(80) ? 1 : 3))
+        let isOne = .dice.chance(50)
+        let pick  = .b.emit(.Select, .I32, .I32, .b.constant(.I32, isOne ? 1 : 0), .b.constant(.I32, isOne ? 0 : 1), .dice.chance(50) ? both : other)
+        return .b.binary(.Add, .I32, .b.binary(.Mul, .I32, bit, .b.constant(.I32, 5)), pick)
+    }
+
+    mtd masks(type: IrType)->u32
+    {
+        let x      = .operand(type)
+        let y      = .operand(type)
+        let z      = .operand(type)
+        let first  = .b.binary(.And, type, .dice.chance(50) ? .b.unary(.Not, type, x) : x, y)
+        .disturb(5)
+        let second = .dice.chance(50) ? .b.binary(.And, type, x, z) : .b.binary(.And, type, z, .b.unary(.Not, type, x))
+        .reuse(type, first)
+        .disturb(5)
+        return .join(type, first, second)
+    }
+}
+
+// Returns how many instructions of the last function of `module` have form `form`.
+func countForm(module: *const IrModule, form: X64.InstForm)->u32
+{
+    var body: X64.Body
+    var copy  = deref module
+    var count = 0_u32
+    optimizeModule(ref copy, .Full)
+    body.build(ref copy, cast(u32, copy.functions.count - 1))
+    for ref inst in body.insts
+    {
+        count += inst.form == form ? 1 : 0
+    }
+
+    return count
+}
+
+#test
+{
+    let seeds = seedCount(500)
+    var turns, swaps, inverted, counts: u32
+    for seed in seeds
+    {
+        var writer: TreeWriter
+        writer.write(seed)
+        let source = ref writer.b.module
+        Swag.require(verifyModule(source).isValid())
+        var module = deref source
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(source) and checkModule(ref module, source), Format.toString("seed %", seed).toString())
+        turns    += countForm(source, .Rotate)
+        swaps    += countForm(source, .SwapBytes)
+        inverted += countForm(source, .AndNot)
+        counts   += countForm(source, .Count)
+    }
+
+    Swag.require(turns > seeds / 2 and swaps > seeds / 7 and inverted > seeds / 7 and counts > seeds / 20, Format.toString("% % % %", turns, swaps, inverted, counts).toString())
+}
+
+// Returns whether four bytes read at `offsets`, each one shifted by eight more than the one before, become one
+// load, with a store after the first byte when `isWritten`.
+func isJoined(offsets: [4] u64, isWritten: bool, isSwap: bool)->bool
+{
+    var b: IrBuilder
+    discard b.begin("bytes", .I64, [.I64, .I64, .I64, .I64])
+    var sum = NoValue
+    for i in 4_u64
+    {
+        let wide   = b.emit(.ExtendU, .I32, .I32, b.load(.I8, 0, offsets[i]))
+        let placed = i ? b.binary(.Shl, .I32, wide, b.constant(.I32, i * 8)) : wide
+        if isWritten and i == 0
+        {
+            b.store(.I64, 1, 2)
+        }
+
+        sum = i ? b.binary(.Or, .I32, sum, placed) : placed
+    }
+
+    b.ret(.I64, b.emit(.ExtendU, .I64, .I64, sum))
+    var body:  X64.Body
+    var loads: u32
+    body.build(ref b.module, 0)
+    for ref inst in body.insts where inst.op == .Load
+    {
+        loads += 1
+    }
+
+    return loads == 1 and countForm(ref b.module, .SwapBytes) == (isSwap ? 1_u32 : 0)
+}
+
+#test
+{
+    Swag.require(isJoined([4, 5, 6, 7], false, false))
+    Swag.require(isJoined([7, 6, 5, 4], false, true))
+
+    // Something writes between the bytes, one is missing, twice there, or at the wrong place.
+    Swag.require(not isJoined([4, 5, 6, 7], true, false))
+    Swag.require(not isJoined([4, 5, 6, 8], false, false))
+    Swag.require(not isJoined([4, 5, 5, 6], false, false))
+    Swag.require(not isJoined([5, 4, 6, 7], false, false))
+    Swag.require(not isJoined([7, 6, 4, 5], false, true))
+}
+
+// A sum of products takes one multiplication for the two halves, and no comparison.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("wide", .I64, [.I64, .I64, .I64])
+    let high  = b.binary(.MulHigh, .I64, 0, 1)
+    let low   = b.binary(.Mul, .I64, 0, 1)
+    let total = b.binary(.Add, .I64, low, 2)
+    let carry = b.emit(.ExtendU, .I64, .I64, b.compare(.LtU, .I64, total, 2))
+    b.ret(.I64, b.binary(.Xor, .I64, total, b.binary(.Add, .I64, high, carry)))
+    optimizeModule(ref b.module, .Full)
+    let compiled = compileVariant(ref b.module, 0)
+    for a in [0_u64, 1, 0xFFFF_FFFF, 1 << 63, Swag.U64.Max]
+    {
+        for c in [0_u64, 1, 1 << 63, Swag.U64.Max]
+        {
+            var top: u64
+            let expected = Swag.mulWide(a, a, c, 0, ref top)
+            Swag.require(compiled.call(0, a, a, c, 0) == (expected ^ top))
+        }
+    }
+}

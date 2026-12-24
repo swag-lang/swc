@@ -129,3 +129,78 @@ private func requireSameLayout(view, reference: *HtmlView)
     requireSameLayout(view, reference)
     Swag.require(view.readingProgress() == 1)
 }
+
+// A beginning produced ahead of the document stays on screen and readable until the whole document replaces it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(500, 400)
+    let source    = longDocument(2500)
+    let opening   = String.from(source[until Utf8.indexOf(source, "<p id='p60'>")])
+    let reference = HtmlView.createText(ref host.root, source.toString())
+    let view      = HtmlView.createText(ref host.root, "", progressive: true)
+    for page in [reference, view]
+    {
+        page.resize(500, 400)
+        page.applyLayout()
+    }
+
+    view.setOpeningText(opening)
+    Swag.require(view.isLoading() and view.headings().count == 1 and view.layout.documentHeight > 800)
+
+    // The reader is already further down, and the end is not there yet.
+    view.scroll.setScrollPos(0, 500)
+    let passage = view.readingPosition()
+    let height  = view.layout.documentHeight
+    var changes = 0_u32
+    view.sigDocumentChanged += func|ref changes|(_) { changes += 1 }
+    view.completeText(source)
+    Swag.require(view.isLoading() and
+                 view.layout.documentHeight == height and
+                 view.scroll.scrollPosition().y == 500)
+    completeHtmlDocument(ref host, view)
+    Swag.require(not view.isLoading() and view.headings().count == 2)
+
+    // It was laid out in the width it is shown in, so one pass was enough.
+    Swag.require(changes == 1)
+    Swag.require(view.scroll.scrollPosition().y == 500 and view.readingPosition().sourceByteOffset() == passage.sourceByteOffset())
+    requireSameLayout(view, reference)
+
+    // A destination past the beginning waits for the whole document.
+    view.setOpeningText(opening)
+    Swag.require(view.isLoading() and view.scroll.scrollPosition().y == 0)
+    Swag.require(view.navigateToFragment("#end"))
+    view.completeText(source)
+    completeHtmlDocument(ref host, view)
+    Swag.require(view.readingProgress() == 1)
+
+    // The view can go away while the whole document is laid out.
+    view.setOpeningText(opening)
+    view.completeText(source)
+    view.destroy()
+    host.pump()
+}
+
+// A document short enough to lay out at once replaces its beginning in the same call.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(500, 400)
+    let source  = longDocument(200)
+    let opening = String.from(source[until Utf8.indexOf(source, "<p id='p60'>")])
+    let view    = HtmlView.createText(ref host.root, "", progressive: true)
+    view.resize(500, 400)
+    view.applyLayout()
+    view.setOpeningText(opening)
+    view.scroll.setScrollPos(0, 500)
+    let passage = view.readingPosition()
+    view.completeText(source)
+    Swag.require(not view.isLoading() and view.headings().count == 2)
+    Swag.require(view.scroll.scrollPosition().y == 500 and view.readingPosition().sourceByteOffset() == passage.sourceByteOffset())
+
+    // Without a beginning on screen, the document is a new one.
+    view.completeText("<p>short</p>")
+    Swag.require(not view.isLoading() and
+                 view.document.textContent(0) == "short" and
+                 view.scroll.scrollPosition().y == 0)
+}

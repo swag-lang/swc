@@ -33,8 +33,8 @@ the source files' licences.
 | Images | `png/sample.png`, `jpg/progressive.jpg`, `gif/imageset-animation.gif`, `webp/imageset-animation.webp`, `qoi/sample.qoi`, `svg/watershed-map.svg` |
 | Videos | `mp4/synthetic-field.mp4`, `mp4/ffmpeg-h264-baseline.mp4` |
 | Videos/Containers | `mkv/ffmpeg-h264-two-aac.mkv`, `avi/sample.avi` |
-| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka` |
-| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz` |
+| Audio containers | `m4a/sine-aac.m4a`, `mka/sine-aac.mka`, `mka/sine-flac.mka`, `m4b/chapters.m4b`, `mka/chapters.mka` |
+| 3D meshes | `stl/tetrahedron.stl`, `ply/tetrahedron.ply`, `usda/tetrahedron.usda`, `usdz/tetrahedron.usdz`, `dae/tetrahedron.dae`, `zae/tetrahedron.zae`, `3ds/tetrahedron.3ds` |
 | Documents | `txt/field-notes.txt`, `csv/sample.csv`, `json/document.json`, `srt/sample.srt`, `txt/comprehensive.txt` |
 | Store root | `md/sample.md` |
 
@@ -267,11 +267,18 @@ audio-only MP4, produced by FFmpeg with bit-exact flags and no metadata. It is c
 repository's licence. `mka/sine-aac.mka` and `mka/sine-flac.mka` are the same sine in Matroska files
 without a picture track, encoded as AAC-LC at 64 kb/s and as FLAC.
 
+`m4b/chapters.m4b` and `mka/chapters.mka` are four generated seconds of a 440 Hz sine, 8 kHz mono AAC-LC at 8 kb/s,
+with three chapters, produced by FFmpeg with bit-exact flags. They are covered by this repository's licence.
+
 `webm/unsupported-opus-late-tracks.webm` is a byte-identical copy of the synthetic fixture in
 [`bin/std/modules/video/tests/README.md`](../../../../std/modules/video/tests/README.md).
 Its playable Opus tracks and picture track of an unregistered codec test the sound fallback when
 the Tracks element starts beyond the initial probe. SHA-256:
 `0cc735a0ae6b89ab584dd57c41021431c89808ac4569e21d41ba322491fca883`.
+
+`mov/ffmpeg-animation-aac.mov` is a byte-identical copy of the synthetic fixture in the same file. Its
+pictures have no decoder and its two AAC tracks have one. SHA-256:
+`0c420c8fdfbeaed3fe7252c12ac4bb47719b6770435e7633be47493b5a0636a0`.
 
 `stl/tetrahedron.stl` and `ply/tetrahedron.ply` are the same generated four-triangle tetrahedron as
 binary STL and ASCII PLY with vertex colors, written by a short Python script and covered by this
@@ -281,6 +288,13 @@ repository's licence. SHA-256: `7e5d8d5f74a722f1da434e3f7d5af75b01297e00cad2bac7
 26.11 from a short Python script: a `Mesh` prim with vertex colors, and its package. SHA-256:
 `6d0f80217458fb800f0c595cefdf1929fe5c336bf4b630c70bd5ca8510e862ce` (USDA) and
 `5c0c6130cf43b3f537dcb3f657cb8a846f4d29c5876c19b4f0c7a226e41db6e7` (USDZ).
+`dae/tetrahedron.dae` is the same tetrahedron as a COLLADA 1.4.1 document with vertex colors, written by
+a short Python script and covered by this repository's licence. SHA-256:
+`48364ae279fbcd1b7873a7208c7f8f09420c8735f84196b52c45573c63aa371e`. `zae/tetrahedron.zae` is the package of
+that document and a manifest, written by Python's `zipfile`. SHA-256:
+`d2ae93b3f92dfcda14650f38c0f2017cf7e9e67884711e8b3854ad50acf86870`.
+`3ds/tetrahedron.3ds` is the same tetrahedron with one copper material, written the same way. SHA-256:
+`e5d6a471633426e4d18037871b9baed5636660505dba4b5085a7815c727e9b6b`.
 
 `mp4/synthetic-field.mp4` is a generated six-second 320×180 H.264 clip at 25 fps. FFmpeg's
 `lavfi` color source and animated drawboxes create three moving field markers, with synthetic
@@ -1320,6 +1334,7 @@ retains the LLVM project licence.
 | `flac/sample.flac` | `audio/flac/flac-stereo-44100.flac` | `079c942489f90df0093df3f80eae4dafdd796a536a21b1d50169d615c1c49f53` |
 | `mp4/ffmpeg-h264-baseline.mp4`, `viewer.h264.mp4` | `video/mp4/ffmpeg-h264-baseline.mp4` | `bd42f819cf870879a1e7152adb804feb0329969d094ef756a57ea9651081b6e2` |
 | `mp4/hevc.mp4` | `video/mp4/ffmpeg-hevc-main.mp4` | `4176a643fec7f415cba4a0d73129efba39f88a9e96929cccc05cfe1ae7b6fae5` |
+| `mp4/hevc-pq.mp4` | `video/mp4/ffmpeg-hevc-pq.mp4` | `5133151daa8cfd3f3c15710ce8e9b655c64a4571e9c11dc8539a3173ab5f0297` |
 | `opus/hybrid.opus` | `audio/opus/opus-stereo-hybrid.opus` | `46a38b2e33b943ad20f313d2cdc331c6026da67f49da537d90495c9a1c183cf1` |
 | `pdf/jpeg.pdf` | `gui/pdf/pdfbox-jpeg-rgb.pdf` | `e4777c29ec90646d4e3c98f260926050badba2d19dc26f9cff565e47927f2565` |
 | `mp4/glint-aac-mjpeg.mp4`, `viewer.m4v`, `viewer.mov` | `video/mp4/glint-aac-mjpeg.mp4` | `3414695932df3598a24212796c46183a3cce46d7c81dba7b60eef6886047ab63` |
@@ -1814,7 +1829,7 @@ compared with it.
 
 ## metafile/
 
-Original drawings written record by record by a script, and three packages that embed them.
+Original drawings written record by record by a script, and five packages that embed them.
 
 - `metafile/shapes.wmf` covers a placeable header, pens, hatch and bitmap brushes, polygons, text, a mask
   and paint pair, clipping and an inverting raster operation.
@@ -1827,6 +1842,9 @@ Original drawings written record by record by a script, and three packages that 
   SHA-256: `345d7be8495f13bd070b96966559f8baebda393108edf4f49ecae94de2be16e2`
 - `metafile/metafiles.xlsx` embeds the same pictures as the presentation.
   SHA-256: `a57d5e64fe89ccf601af81c444d20e11ddf6a5b6976f029e9e6c3e4d8c8bbd93`
+- `metafile/metafiles.odt` and `metafile/metafiles.odp` hold both drawings, without a replacement picture.
+  SHA-256: `7cc333e230c60075dd8ad25609b2dee216037880c17aaa010743ab5adb6182db` and
+  `9a3e281ef75e7e4f91639653f0cd22f782d073f99150afee160ba6bec6a3db5c`
 - License: same as this repository.
 
 ## odt/lists.odt

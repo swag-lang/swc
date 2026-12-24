@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns normative in-loop edge filtering.
 //
 #global namespace Hevc

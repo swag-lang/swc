@@ -45,6 +45,29 @@ The `.pcm` file is the matching FFmpeg 9.1 decode to interleaved little-endian P
 - `aac-lc-stereo-44100-intensity.pcm` SHA-256: `9b0f40f4edc4db74b2f07fba3fb2ae2ebe6ae621e1170590a9ab9e1c215a9227`
 - License: same as this repository.
 
+`aac-lc-stereo-48000-noise.aac` has bands that hold noise in place of coded lines. FFmpeg 6.1.1 encoded it
+(`-c:a aac -aac_coder twoloop -b:a 64k -aac_pns 1 -bitexact`) from half a second of seeded white noise with a tone of 400 Hz
+on the left and 600 Hz on the right.
+
+- `aac-lc-stereo-48000-noise.aac` (4,224 bytes) SHA-256: `a0eb07e992222040a65a97322a0f9ece078eba158780e84255916f45eee438cb`; same license as this repository.
+
+`aac-program-7.1-48000.aac` and `aac-960-stereo-44100.latm` hold random but valid access units that a script written for
+this repository generated, without any recording. The first one has 8 frames of channel configuration 0, whose program names a
+center, three pairs and a low-frequency channel. Its elements change their order, and carry pulses, noise shaping, and two
+coupling channels: a dependent one and an independent one. FFmpeg 6.1.1 copied it into the `.m4a` and `.mka` files. The
+second one has 10 frames of 960 samples with the four window sequences, and the script wrote the same access units into the
+`.caf` file. The `.pcm` files are FFmpeg's decode, interleaved: sample frames 1,024 to 3,071 of the first one, and
+all of the second one.
+
+- `aac-program-7.1-48000.aac` (9,370 bytes) SHA-256: `07f840bfbd43ec2630d1d70c7b27def7680964b36fa2fdf6731a5f6e532316e0`
+- `aac-program-7.1-48000.m4a` (10,125 bytes) SHA-256: `d362e73494528304b36b317831990c8c09397f2b59095dc95d7dbeae06328df6`
+- `aac-program-7.1-48000.mka` (10,139 bytes) SHA-256: `c714546a951cd6dd6b23a1759691ba2d9bfa7e61ab8fb23ef9474640457d0e6a`
+- `aac-program-7.1-48000.pcm` (32,768 bytes) SHA-256: `91441214eb31c2ae179aed3d4a23f252a0c78c0fc42346ebfd420777f7ab43c0`
+- `aac-960-stereo-44100.latm` (2,581 bytes) SHA-256: `80ae65cfa9537d8120ef5616593c86c2fddde37a46101044cb3373b6a98f3b2f`
+- `aac-960-stereo-44100.caf` (2,648 bytes) SHA-256: `04fbf2c5c06e8e150e32fa231dae5c9e8b9b7cfef8c500c79d9006e6e66f1fe7`
+- `aac-960-stereo-44100.pcm` (38,400 bytes) SHA-256: `40b03e3c1aa659827c7eb5638985f14bd7e96f58ecab8ca429841b67ec1b7192`
+- License: same as this repository.
+
 `ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
 configuration comes once every eight. FFmpeg 6.1.1 generated it with
 `-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"
@@ -73,6 +96,44 @@ the packets of the second one, remuxed by FFmpeg. The `.pcm` files hold sample f
 - `he-aac-v2-20-32000.pcm` (32,768 bytes) SHA-256: `01daac0b87c4a7512b2745acd588995fbba7b7d8d695507c7e56319283228fc3`
 - `he-aac-v2-34-48000.aac` (6,233 bytes) SHA-256: `7671ff767250b5dfff32a79ce075cc9c1d7d989ca2d151ea598c71b5d7e0e0c3`
 - `he-aac-v2-34-48000.pcm` (32,768 bytes) SHA-256: `8e268ac7d9c6fe88136ffacb436e0aa151ab1e7785a94d49e8261b5c2d290b33`
+- License: same as this repository.
+
+`he-aac-960-v1-48000.latm` and `he-aac-960-v2-48000.latm` hold 14 HE-AAC access units of 960 coded samples each, as
+DAB+ sends them, the second one with parametric stereo. A script written for this repository made them with random but
+valid contents. FFmpeg does not decode this form: the `.pcm` files hold sample frames 9,600 to 17,279 of the decode of
+FAAD2 2.11.1, interleaved. The script wrote the `.caf` file from the same units, and FFmpeg 6.1.1 the `.m4a` and
+`.mka` files from it.
+
+- `he-aac-960-v1-48000.latm` (3,213 bytes) SHA-256: `df7b805bc50cbbcd856cd5fe0be9730764beda3937db1949a13d5a665f98c226`
+- `he-aac-960-v1-48000.pcm` (30,720 bytes) SHA-256: `5d72f2ff0e52052bc78d9356dc1f439916c89510e6eea72f585fda981e1f78c1`
+- `he-aac-960-v2-48000.latm` (2,524 bytes) SHA-256: `7ed92350a8970ad0d52ca67b287e6d8e126dc6ff2a7144f019629851dd9ff84c`
+- `he-aac-960-v2-48000.caf` (2,547 bytes) SHA-256: `47f29c9538797ceaafa54212e2c245cbca280eaf03116f71a5129707cedcb6a2`
+- `he-aac-960-v2-48000.m4a` (3,192 bytes) SHA-256: `db9e840248fa4e5ecdff55f03a02049548e312fe47301d98002e7ff61089fac7`
+- `he-aac-960-v2-48000.mka` (2,921 bytes) SHA-256: `3f32403d80a0d84011d4a6a3556b53e8e9824c62e4a4e9a7b587e658234d8762`
+- `he-aac-960-v2-48000.pcm` (30,720 bytes) SHA-256: `32df32194356c104b48072e541ea467f4c49948ac2a3a5acbb10e18385f03e2d`
+- License: same as this repository.
+
+`aac-main-stereo-48000`, `aac-ltp-stereo-44100`, `aac-lc-stereo-37800` and `aac-lc-stereo-7350` hold 12 access units
+each, which the same script made with random but valid contents: the predictions of AAC Main, those of AAC LTP, a sample
+rate that is stated in full because no index names it, and the lowest index. FFmpeg 6.1.1 copied the `.m4a` and `.mka`
+files, and the script set the last duration in the second `.m4a` one, which FFmpeg left at zero. The `.pcm` files hold sample frames 4,096 to 8,191 of its decode, interleaved. It refuses a rate stated in full,
+so it decoded those units under the index whose tables they use.
+
+- `aac-main-stereo-48000.aac` (2,066 bytes) SHA-256: `5959d876f084efa1e59166efcff54d626c14f0aa1a11831f7309d7aa6c2afd30`
+- `aac-main-stereo-48000.latm` (2,104 bytes) SHA-256: `3cf4173cecc161f8c0c155a9acab7122817673361eb289aac18f7a337cd8be45`
+- `aac-main-stereo-48000.m4a` (2,789 bytes) SHA-256: `39a1ec80ac4852e886dc74d1ba45afc5589b066ef5cbd6a306d559b5ea55ba26`
+- `aac-main-stereo-48000.pcm` (16,384 bytes) SHA-256: `4c88ff9788617d9eaa64ccd54a7f47e0c02050440d5780bcf482a9c7b6ad6eb5`
+- `aac-ltp-stereo-44100.aac` (4,233 bytes) SHA-256: `191676d3b51a69f2d0381f9b8d11ec1b717308aeef7aa50fa3f64b79edd839f8`
+- `aac-ltp-stereo-44100.caf` (4,326 bytes) SHA-256: `821f2df5650b9dfc4f087a13b6da1d8c5607edb7547f68a21a4ee3a4d16d645f`
+- `aac-ltp-stereo-44100.mka` (4,679 bytes) SHA-256: `7e77a62aa0defb4e21afffa9cf7a79c5432a2c25cbf625d8237764a7b147385c`
+- `aac-ltp-stereo-44100.pcm` (16,384 bytes) SHA-256: `cb81b06fa590508babe2cabf37de26e6f71401804d29ebb6be68c610465c1531`
+- `aac-lc-stereo-37800.latm` (3,408 bytes) SHA-256: `3bbad23a40ce7020d7dc22f3f123803053089fd2bf2e23709faae99f95a716ef`
+- `aac-lc-stereo-37800.caf` (3,422 bytes) SHA-256: `fac383683d0bb316cf8c3b26677547083f9a8fcdf4961a93c2a399256dffd367`
+- `aac-lc-stereo-37800.m4a` (4,063 bytes) SHA-256: `2e9d51b4c30cb2bcb782d53fa5ab61f6abf413526ce46c310c2dabc025cfc080`
+- `aac-lc-stereo-37800.mka` (3,775 bytes) SHA-256: `9bf21df263c1c8c367e34d4415c80891814113a0ed39c219bbdb7d0c2ae8036a`
+- `aac-lc-stereo-37800.pcm` (16,384 bytes) SHA-256: `6b8668626c5b162026eb2df852cf22b0823e5c28232b000f9b796494c205e8ee`
+- `aac-lc-stereo-7350.aac` (2,969 bytes) SHA-256: `7e33882ddd059b44f49dd5d59238453df51f0c97698b0faafa3d6354c28c60b8`
+- `aac-lc-stereo-7350.pcm` (16,384 bytes) SHA-256: `83fb91f1185679febdfaa92b0b77569f6ee09eb5f5780299b7b81b3db69c16fe`
 - License: same as this repository.
 
 `dts-5.1-48000.dts` is a half-second 1,509 kbit/s DTS Core stream generated for this repository
@@ -114,6 +175,60 @@ decodes from both.
 - `dts-6.1-48000.pcm` SHA-256: `aa482ee951e2b61e14283fb367b43fdb2f344d470d597638c258c46d0a12aa47`
 - `dts-joint-48000.dts` SHA-256: `2296a477a87ef412028af016c828de4b47a4494ad2fb79ed1666d8cd1e3708c4`
 - `dts-joint-48000.pcm` SHA-256: `69e2ad3ae8c47ba55598936a5cd9cc76a0bc07914d2e1fbb6511f79c2697c4f0`
+- License: same as this repository.
+
+The `dts-hd-*.dts` files hold three or four access units of DTS-HD Master Audio each. A script written for this
+repository from ETSI TS 102 114 made them from sines and pseudo-random numbers, with the linear, Rice and mixed
+sample codes, both predictors, channel pairs, low bits, checksums and downmixes that random choices gave:
+
+- `dts-hd-5.1-48000.dts` has no core. The channels of its second set are mixed into the front pair.
+- `dts-hd-7.1-48000.dts` completes a 5.1 core. The low frequency channel is lossless alone, and the side pair is
+  mixed into the surround one.
+- `dts-hd-stereo-96000.dts` completes a 48 kHz core with samples of 16 bits.
+- `dts-hd-stereo-192000.dts` has no core and two frequency bands.
+- `dts-hd-smooth-48000.dts` spreads each lossless frame over two access units, which start one unit early.
+
+The `.pcm` files hold the upper 16 bits of the samples that FFmpeg 6.1.1 decodes. For the file at 192 kHz, they come
+from the same script without the upper band. FFmpeg plays the core alone where its decoding starts: the tests skip the
+first access unit of the 7.1 file, and the second one of `dts-hd-smooth-48000.pcm` is the sum of the core and of the numbers that
+the script coded.
+
+The `.mka` and `.m4a` files of the same names were written with `ffmpeg -f dts -i NAME.dts -c copy -bitexact`.
+
+- `dts-hd-5.1-48000.dts` SHA-256: `e1bfc2a6c36f6c3ab85a1de08d3778a26e2d1a20cac70ffa76c9bdb84532e8a5`
+- `dts-hd-5.1-48000.pcm` SHA-256: `550476bed59452eb370db444aa60000d5114354ac49489befda55aeacf7f69f3`
+- `dts-hd-7.1-48000.dts` SHA-256: `0495cd1be8795d372e05f3a1b057a7bc0535d12aa70edaaa30124ed1e187ff93`
+- `dts-hd-7.1-48000.pcm` SHA-256: `76d3683e125d46e72b56867281dc95b345862848d86cec60cd4559d0517704a0`
+- `dts-hd-stereo-96000.dts` SHA-256: `7b5c5670ffc163ea22cd38424a8d838abf080b3123de904486a5eb55365bc722`
+- `dts-hd-stereo-96000.pcm` SHA-256: `c40e9dab8cee82df3e4f55fcba6d0c0655d3cc3504015ef980f5393279eba108`
+- `dts-hd-stereo-192000.dts` SHA-256: `acbfba905639d611929889a2632d9be16f607d9c506c13d3f3aa7a260468278b`
+- `dts-hd-stereo-192000.pcm` SHA-256: `7882cdf9ef7301457a5bcd797d02b4d1fe99ee78f4ce3b42add1e2bc3e62b4bc`
+- `dts-hd-smooth-48000.dts` SHA-256: `9f0b3849b55042f1d7627132bf4a12698e20dae611ab9526f3d01617986d731f`
+- `dts-hd-smooth-48000.pcm` SHA-256: `07b84c31dcc7450bcd8b732f9c9be43a34d20ce3f9fb1890395ced156177ba47`
+- `dts-hd-7.1-48000.mka` SHA-256: `49c6c00ffb2ba468ffbbab309bb164c76dbe1b85c0e5c628ff32b74ba2ca3cc2`
+- `dts-hd-7.1-48000.m4a` SHA-256: `0c387d4a733e236e06775367804ac9e26fabed36c0bd9ce9e9f723bc48b4f2bf`
+- `dts-hd-stereo-96000.mka` SHA-256: `b064161a3e701661fc825f125337dca1681f53604644a89f16cb083fc89c8c7b`
+- `dts-hd-stereo-96000.m4a` SHA-256: `5e61c68b5b1d06b86077cd76ec5bc70a3f5c990b92e0f4faca0ab0a20a79cb94`
+- `dts-hd-stereo-192000.mka` SHA-256: `d91be612001e0eb60ca70ac2164a36bb54121f26011fbcac92652a5d7a505b0f`
+- License: same as this repository.
+
+The lossy extensions of DTS-HD have three files of the same kind, of three access units each:
+
+- `dts-hd-hra-7.1-48000.dts` has finer samples for a 5.1 core (XBR), and the back pair (XXCh), which is mixed into
+  the core and has joint bands.
+- `dts-hd-hra-stereo-96000.dts` has the bands above 24 kHz (X96) in the extension substream, with prediction and joint
+  bands.
+- `dts-96-24-stereo-96000.dts` has them in the core frame.
+
+Their `.pcm` files hold what FFmpeg 6.1.1 decodes, in 16 bits. The tests permit two steps of difference, because
+the format does not define the last bits.
+
+- `dts-hd-hra-7.1-48000.dts` SHA-256: `11877c7b1d0a02743de98c8af693de586da6b8f73ca9f220839286e0bce9f91f`
+- `dts-hd-hra-7.1-48000.pcm` SHA-256: `7f67d9e15b009ba8b6acb2050324b960ad7c61f4a04838d9c7b40e344364f0c9`
+- `dts-hd-hra-stereo-96000.dts` SHA-256: `4e0cd118ab2d8a022293b338392a5ada6ccc07528aee21b9f18c677fa08d5e24`
+- `dts-hd-hra-stereo-96000.pcm` SHA-256: `75c8c7eef2a7a9333bd169e7b6bc4304c2113810bc1069eb5f75e17e8f62037e`
+- `dts-96-24-stereo-96000.dts` SHA-256: `4ddbc93661833e76779699290b205593e25ec58b68f11369a21aaf864e06e3f0`
+- `dts-96-24-stereo-96000.pcm` SHA-256: `4bc14029b87473f89046e73f114c7067ef97fdc96fb93cced6f128c7e3946dae`
 - License: same as this repository.
 
 `dts-5.0-24000.dts` is a half-second 24 kHz five-channel DTS Core stream generated for this
@@ -205,6 +320,17 @@ decoder generated the interleaved PCM16 references and verified the frame CRCs.
 - `ac3-stereo-22050.ac3` SHA-256: `8b01ceb286166510420acda07e20dfc0741a7740927ff2564af78738ffeae7c9`
 - `ac3-stereo-22050.pcm` SHA-256: `caa63a6ca91c8e8c1410302adf51a84d52c049e0cfedd7d9ea678b53e0d2c5a9`
 - License: same as this repository.
+
+Swag's decode of AC-3 and E-AC-3 differs from FFmpeg 6.1.1 in these ways, and in no other when the levels are
+compared band by band:
+
+- FFmpeg applies the dynamic range control words of the stream. Compare with `-drc_scale 0`.
+- The noise in place of coefficients that have no bits comes from another generator. It has the same level, except
+  under the hybrid transform of E-AC-3, where FFmpeg's is 3 dB louder than the scale of 0.707 that the standard
+  gives, and it changes the coefficients that spectral extension copies.
+- FFmpeg does not have the first vector of quantizer 4 of the hybrid transform (ETSI TS 102 366 V1.4.1, table E.3.4)
+  and shifts the others by one. The values here match the standard.
+- FFmpeg conceals a last frame that the file cuts short. Swag leaves it out.
 
 `eac3-stereo-48000.eac3` is a half-second 128 kbit/s E-AC-3 stream made by the same FFmpeg
 build from synthetic 440 Hz left and 660 Hz right sine waves. Its encoder output uses standard
@@ -609,7 +735,28 @@ Matroska files without a picture track.
 | `flac-stereo-44100.mka` | `flac-stereo-44100.flac` | `2cde454d1f8d79ba8d747b9f2561ff6be6e93efe3b8d60a15b1daac1b266f8e7` |
 | `opus-stereo-48000.mka` | `opus-stereo-48000.opus` | `bec80d8c6fbb1e11cf59e75000ed7a4047d697a341cf1d57148df02240f90eaa` |
 | `mp3-and-default-dts.mka` | `mp3-stereo-44100.mp3`, then `dts-stereo-44100.dts` as the default track | `55b7bc740fc29960769d65cbb4aa08e0f4ea64d882a678178200b0d0955ac268` |
+| `eac3-7.1-short-frames-48000.mka` | `eac3-7.1-48000.eac3`, with three frames of two blocks in each Matroska block | `fba273f0e6b575caa9714099c0385bc0af4b1162d9087ffaae0129d34c5f706d` |
+| `eac3-7.1-zlib-48000.mka` | the same, compressed with zlib by a script | `beb39ce9fec4a033c93a4c101279fb5e983e24cc79334474e7df2dfa0f60d5a9` |
 | `wavpack-quad.mka` | `fate-hybrid-4.0-32bit.wv` | `5c900babf5566e607c26c493e4339c2b432d1eb24c8ee0c73594e818cf7d612b` |
+
+- License: that of the copied fixtures.
+
+## MP4 sound
+
+Packets of other fixtures, copied by FFmpeg 6.1.1 (`-c copy -bitexact -f mp4`, with `-bsf:a aac_adtstoasc`
+for AAC) into MP4 files without a picture track.
+
+| Fixture | Packets of | SHA-256 |
+| --- | --- | --- |
+| `flac-stereo-44100.m4a` | `flac-stereo-44100.flac` | `e65751326b7462be9bf7b0b4f1281751efef7a0711975d7926a115ab3c126f96` |
+| `opus-stereo-48000.m4a` | `opus-stereo-48000.opus` | `f5f2500bcd3f46f7b743a9753d66eff4dc0cb2b2a1d92cc91984a1953e96da7b` |
+| `vorbis-stereo-44100.m4a` | `vorbis-stereo-44100.ogg` | `0d947d1ac709f8d21ac411997914e9c5247f65e1f0250dd50f7b7b0080c42d44` |
+| `dts-stereo-44100.m4a` | `dts-stereo-44100.dts` | `71eee085fb0c98207a3f228b02f5fa86562b06bda105cbf4ac5a174da4abc849` |
+| `eac3-mixed-blocks-48000.m4a` | `eac3-mixed-blocks-48000.eac3` | `b35552e64907a75ca53be299d38f18fbff21d437762efe93d7d3226a28bd3fd1` |
+| `eac3-7.1-fragments-48000.m4a` | `eac3-7.1-48000.eac3`, in movie fragments (`-movflags +delay_moov+frag_keyframe+default_base_moof -frag_duration 30000`) | `db66e142a3ad6e3382de98bb17c55bc02f0ef312b024a600414caeef51dbcdd0` |
+| `he-aac-v1-stereo-44100.m4a` | `he-aac-v1-stereo-44100.aac` | `da0ead02ce0064a9a87d81544b78425b37e20648c305ec2e6aa647e74fdab49d` |
+| `disabled-eac3-and-he-aac.m4a` | `eac3-mixed-blocks-48000.eac3` in a disabled track, then `he-aac-v1-stereo-44100.aac` | `b5cba759c965faccf4dd8242722f44cf06297d7dcf59e976402d9afd9d111fc3` |
+| `alac-stereo-44100.m4a` | the first 9,000 sample frames of `flac-stereo-44100.flac`, coded again by FFmpeg as ALAC (`-f ipod`, which writes the brand of sound files) | `eb4532f7be773fcc6ceca03938921519a1e7a1aed3ba439b5349d0ca97a69e49` |
 
 - License: that of the copied fixtures.
 
@@ -678,3 +825,47 @@ place: the size of each in two bytes, then the packet.
 - `aac-7.1-48000.aac` SHA-256: `e3447e706acc6e0c79d161af92784f0ebb9dc7a3578d684e910fcdaa1b231227`
 - `opus-4.0-48000.caf` SHA-256: `1cfcf27c6037ecc08dd6589ce0240b88ccff4642c04c70178b8644701478ee6c`
 - License: same as this repository.
+
+## Sound indexed by chunk
+
+FFmpeg 6.1.1 wrote these files (`-bitexact`) from computed samples at 8,000 Hz; same license as this repository. Those of
+six channels hold `(channel + 1) * 4000 + 5 * frame` in 600 sample frames, and the test changes the layout that they state.
+The stereo PCM ones hold a rising and a falling line in 300 sample frames, and the ADPCM ones a tone of 300 Hz and one of
+500 Hz in 5,000. The `faststart` one is mono, with 10,000 bytes that count from 0 to 250. Names that start with `quicktime` are of the `mov` muxer, and the fragments have 20 ms
+(`-movflags frag_keyframe+empty_moov+default_base_moof -frag_duration 20000`).
+
+| File | SHA-256 |
+| --- | --- |
+| `pcm-f32le-5.1-fragments.m4a` | `ef5e76dea803632fabb1b8e882e81fcd2c64068eeaafc1cd293bc2992c7a7ee1` |
+| `pcm-s16le-5.1.m4a` | `d91498eb5d384b7382e9bd98052f8702fd7b12e9c8632491576328bec6791277` |
+| `quicktime-adpcm-ima-qt.m4a` | `a0713978d98616a7cf2702273936b75339bdcd9173059be656b508727989cc32` |
+| `quicktime-adpcm-ima-wav.m4a` | `ed72d8e672d2dbf5d119d0e53370298679c7077aac5b7f57028e77a6731152b7` |
+| `quicktime-adpcm-ms.m4a` | `85eef9218cd26a8a6c8973dfe628238cac86249804ad8a972291173e0c94a8d1` |
+| `quicktime-pcm-alaw.m4a` | `e02fcfe472f5f39feadfbea5d6e127af610a4555e9c26ea27072d6d69bc70521` |
+| `quicktime-pcm-f32be.m4a` | `61e7e155a18ebcffe36caf2fe960c951b635b0d3382e74e7d241329f430f0415` |
+| `quicktime-pcm-f64le.m4a` | `8b7b89b774837a599b43c1f70014a45443ca4e0c5bee0c8b5332083a0d2d7da3` |
+| `quicktime-pcm-mulaw.m4a` | `7c73c80cc056ab642c3b5473f02e754943b2c4011584bb85683acbf8ab0e402b` |
+| `quicktime-pcm-s16be.m4a` | `bb6b89901e4491341439515501ee5402420c3f8d1d8e95048d734b9208d6234c` |
+| `quicktime-pcm-s16le.m4a` | `bd696921073f2f991a803225270d2a6fc39bf6bb6d5adf6961170424ec5be0a7` |
+| `quicktime-pcm-s24be-5.1.m4a` | `df065b09612d66f833a8bed1a693e42b20d20ecdb38a5929211548f2bed206f4` |
+| `quicktime-pcm-s24be.m4a` | `cbfc65402135b5ee7489b56a41a0db84b33f3c1b640e19957f98146695820575` |
+| `quicktime-pcm-s24le.m4a` | `b70683781c0cd886af0532764e8c0ca476c08a4d67ab3cdecd762382c1ad3756` |
+| `quicktime-pcm-s32be.m4a` | `6fcaff6ba765f915d8c262d43b2fc4d49417f74d74f8ac77e5e64d88da659018` |
+| `quicktime-pcm-s8.m4a` | `495bf385831b2a635fd1077162c516b60dca0ebdc1c30b37cc05644758b6d1e2` |
+| `quicktime-pcm-u8-faststart.m4a` | `3bb019f81d573414b860426e1c4037c2f68c5fd9a2bbba3f41347b6d0aa02948` |
+| `quicktime-pcm-u8.m4a` | `37c03ae1c85b5e365b09c9be007d2a411effbbb6d44ded6274c818bde922789c` |
+| `caf/pcm-s16be-5.1.caf` | `24ed6e334cf52abc79c7ddfe682626ba83a3fbeaf3be8bc7d2582d0cfa06ba6b` |
+
+## Sound of more than 16 bits
+
+These files hold 4,096 synthetic stereo frames: a sine at 440 Hz and one at 660 Hz, both at 80 percent of full scale,
+with a noise of 40 steps that reaches the lowest bits. FFmpeg 6.1.1 coded them, and decodes them to the samples that
+were coded. The checksums in `precise.swg` are CRC-32 values of the Float32 samples that FFmpeg gives, except for the
+24-bit mono files of Monkey's Audio, which that version does not decode right, and the DTS-HD files, whose references
+are described above. License: same as this repository.
+
+| Fixture | Content | SHA-256 |
+| --- | --- | --- |
+| `alac-stereo24-96000.m4a` | 24 bits, ALAC | `3881ffde9034797a514d394477992f5cb3d8f9b4bb6c24372310d67d2991565b` |
+| `flac-stereo24-96000.oga` | the same samples, FLAC | `ac850e1c9d86ea6a05fadf6569874e95631cd51ec5930b9f17751c233a20a1dd` |
+| `wavpack-stereo32-48000.wv` | 32 bits, WavPack | `161b37068cb872478b79c91ec80d2e30073627201080b0134f56799700e816f6` |

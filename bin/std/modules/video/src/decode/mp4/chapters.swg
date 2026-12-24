@@ -6,9 +6,18 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 private const ChapterListId = fourCc('c'_u32, 'h'_u32, 'p'_u32, 'l'_u32)
+
+// The sample entries of encrypted tracks, which hide the one of the codec.
+private const ProtectedIds = [
+    fourCc('e'_u32, 'n'_u32, 'c'_u32, 'v'_u32),
+    fourCc('e'_u32, 'n'_u32, 'c'_u32, 'a'_u32),
+    fourCc('e'_u32, 'n'_u32, 'c'_u32, 't'_u32),
+    fourCc('e'_u32, 'n'_u32, 'c'_u32, 's'_u32),
+    fourCc('d'_u32, 'r'_u32, 'm'_u32, 'i'_u32),
+    fourCc('d'_u32, 'r'_u32, 'm'_u32, 's'_u32)]
 
 // One entry of the chapter list in the movie header.
 struct ChapterStart
@@ -91,11 +100,15 @@ impl Layout
             .language  = String.from(track.properties.language)
             .isDefault = track.properties.isEnabled
             .isForced  = track.properties.isForced
+            .obstacle  = Slice.contains(ProtectedIds, track.codec) ? .Protection : not track.hasDescription ? .Setup : .Codec
             switch track.handler
             {
             case VideoHandlerId, PictureHandlerId: .kind = .Picture
             case AudioHandlerId: .kind = .Sound
-            case SubtitleHandlerId, TextHandlerId, SubpictureHandlerId: .kind = .Subtitle
+
+            case SubtitleHandlerId, MarkupHandlerId, TextHandlerId,
+                 SubpictureHandlerId, CaptionHandlerId:
+                .kind = .Subtitle
             }
         }
     }
@@ -105,7 +118,9 @@ impl Layout
     {
         if track.infoIndex < .trackInfos.count
         {
-            .trackInfos[track.infoIndex].isPlayable = isPlayable
+            let info = ref .trackInfos[track.infoIndex]
+            info.isPlayable = isPlayable
+            info.obstacle   = isPlayable ? .None : info.obstacle == .None ? .Data : info.obstacle
         }
     }
 
@@ -115,8 +130,8 @@ impl Layout
     {
         for ref info in .trackInfos where .holdsChapters(cast(u32, info.id))
         {
-            info.kind       = .Other
-            info.isPlayable = false
+            info.kind = .Other
+            info.setObstacle(.Codec)
         }
     }
 }

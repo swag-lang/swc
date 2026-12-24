@@ -301,12 +301,7 @@ impl ImageStore
         }
 
         // The content selects the codec, and the extension helps with formats that have no signature.
-        if path.count
-        {
-            return catch Pixel.Image.decode(path, bytes, .decodeOptions()) { return {} }
-        }
-
-        return catch Pixel.Image.decode(bytes, .decodeOptions()) { return {} }
+        return catch decodeTexels(path, bytes, .decodeOptions()) { return {} }
     }
 
     // Adds the image of `source` to the scene, and returns its index or `NoImage`.

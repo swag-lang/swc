@@ -172,7 +172,7 @@ impl ShortcutEditor
     mtd fill()
     {
         let selected = .selected()
-        let filter   = assume Text.NameFilter.create(.filter.text(), {comparisonType: .UnicodeNoCase})
+        var filter   = assume Text.NameFilter.create(.filter.text(), {comparisonType: .UnicodeNoCase})
         let text     = strings()
         var index: u32
         var restore  = Swag.U32.Max

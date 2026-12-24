@@ -1,0 +1,294 @@
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Compares random loops over arrays with their interpretation, in every register and calling variant.
+#test
+{
+    for seed in seedCount(100)
+    {
+        Swag.require(checkLoops(seed), Format.toString("seed %", seed).toString())
+    }
+
+    // Two neighboring bytes in one iteration, one of them with its sign.
+    Swag.require(checkLoops(322))
+}
+
+#[Swag.CallingConvention(.C)]
+private alias Loop = func(*void, *void, *void, u64)
+
+// Writes a loop over the arrays that the first three parameters point to, as many times as the last says.
+//
+// `body` receives the bytes from their start to the elements of the iteration, `stride` bytes long.
+private func buildLoop(module: *IrModule, stride: s64, body: func(b: *IrWriter, offset: u32))
+{
+    var b       = IrWriter.start(module, "loop", .Void, [.I64, .I64, .I64, .I64])
+    let counter = b.value(.I64)
+    b.copy(counter, b.integer(.I64, 0))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    body(ref b, b.op(.Mul, .I64, counter, b.integer(.I64, stride)))
+    b.copy(counter, b.op(.Add, .I64, counter, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, counter, 3), loop, done)
+    b.begin(done)
+    b.emit({op: .Return, dst: NoValue})
+    Swag.require(verifyModule(module).isValid())
+}
+
+// Returns whether the machine code of the loop works on vectors.
+private func isVectorized(module: *const IrModule)->bool
+{
+    var body: X64.Body
+    body.build(module, 0)
+    return body.vectorLoops.count != 0
+}
+
+// The scalar loop after the vectors is aligned as the other ones: a short loop spends its time there.
+#test
+{
+    var module: IrModule
+    buildLoop(ref module, 4, func(b, offset)
+    {
+        let address = b.op(.Add, .I64, 0, offset)
+        b.store(.I32, address, b.op(.Add, .I32, b.op(.Load, .I32, address), b.integer(.I32, 3)))
+    })
+
+    var body: X64.Body
+    body.build(ref module, 0)
+    Swag.require(body.vectorLoops.count == 1)
+    var loops: u32
+    for block, i in body.blocks
+    {
+        let last = body.insts[block.end - 1]
+        if last.op == .Branch and (last.a == i or last.b == i)
+        {
+            loops += 1
+            Swag.require(block.isLoop)
+        }
+    }
+
+    Swag.require(loops == 2)
+}
+
+// Fused operations, in one direction and the other, with a rounding less only after `contractFloats`, which
+// leaves `a * b - c` and the marked operations.
+#test
+{
+    func write(b: *IrWriter, offset: u32, op: IrOp, isFirst: bool, marks = 0_u64)
+    {
+        let x       = b.op(.Load, .F32, b.op(.Add, .I64, 1, offset))
+        let y       = b.op(.Load, .F32, b.op(.Add, .I64, 2, offset))
+        let address = b.op(.Add, .I64, 0, offset)
+        let z       = b.op(.Load, .F32, address)
+        if op == .MulAddF
+        {
+            b.store(.F32, address, b.op(op, .F32, x, y, z))
+            return
+        }
+
+        let product = b.op(.MulF, .F32, x, y, marks & 1 ? RoundedFloat : 0)
+        b.store(.F32, address, b.op(op, .F32, isFirst ? product : z, isFirst ? z : product, marks & 2 ? RoundedFloat : 0))
+    }
+
+    // `x * x` is `1 + 2^-11 + 2^-24`, whose last bit a rounding loses.
+    const Count = 37
+    let x    = 1.0_f32 + 1.0 / 4096.0
+    let y    = 1.0_f32 + 1.0 / 2048.0
+    let rest = 1.0_f32 / 16777216.0
+    for k in 6_u32
+    {
+        var module: IrModule
+        switch k
+        {
+        case 0:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .MulAddF, true) })
+        case 1:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, false) })
+        case 2:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SubF, true) })
+        case 3:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SubF, false) })
+        case 4:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, true, 1) })
+        default: buildLoop(ref module, 4, func(b, offset) { write(b, offset, .AddF, false, 2) })
+        }
+
+        for isJoined in [false, true]
+        {
+            if isJoined
+            {
+                contractFloats(ref module.functions[0])
+            }
+
+            Swag.require(isVectorized(ref module))
+            let program = expect JitProgram.compile(ref module)
+            var out, a, b: [Count] f32
+            for i in Count
+            {
+                out[i] = k < 2 or k > 3 ? -y : y
+                a[i]   = x
+                b[i]   = x
+            }
+
+            cast(Loop, program.address(0))(ref out, ref a, ref b, Count)
+            let isFused = k == 0 or (isJoined and (k == 1 or k == 3))
+            for value in out
+            {
+                Swag.require(value == (not isFused ? 0.0 : k == 3 ? -rest : rest))
+            }
+        }
+    }
+}
+
+// Structures of two to four fields, handled from the first one or from the last one.
+#test
+{
+    const Count = 41
+
+    func write(b: *IrWriter, offset: u32, fields: u32, isReversed: bool)
+    {
+        for i in fields
+        {
+            let field = (isReversed ? fields - 1 - i : i) * 4
+            let from  = b.op(.Load, .I32, b.op(.Add, .I64, 1, offset), imm: field)
+            b.store(.I32, b.op(.Add, .I64, 0, offset), b.op(.Add, .I32, from, b.integer(.I32, 1)), field)
+        }
+    }
+
+    for k in 6_u32
+    {
+        let fields     = k / 2 + 2
+        let isReversed = (k & 1) != 0
+        var module: IrModule
+        switch k
+        {
+        case 0:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, 2, false) })
+        case 1:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, 2, true) })
+        case 2:  buildLoop(ref module, 12, func(b, offset) { write(b, offset, 3, false) })
+        case 3:  buildLoop(ref module, 12, func(b, offset) { write(b, offset, 3, true) })
+        case 4:  buildLoop(ref module, 16, func(b, offset) { write(b, offset, 4, false) })
+        default: buildLoop(ref module, 16, func(b, offset) { write(b, offset, 4, true) })
+        }
+
+        // The arrays are one field apart. From the last field, each one reads what the one before wrote.
+        Swag.require(isVectorized(ref module) == not isReversed)
+        let program = expect JitProgram.compile(ref module)
+        for count in 1_u32 until Count
+        {
+            var found, wanted: [Count * 4 + 1] u32
+            for i in wanted.count
+            {
+                found[i]  = cast(u32, i * i)
+                wanted[i] = cast(u32, i * i)
+            }
+
+            for i in count
+            {
+                for f in fields
+                {
+                    let at = i * fields + (isReversed ? fields - 1 - f : f)
+                    wanted[at] = wanted[at + 1] + 1
+                }
+            }
+
+            cast(Loop, program.address(0))(ref found, ref found[1], ref found, count)
+            for i in wanted.count
+            {
+                Swag.require(found[i] == wanted[i])
+            }
+        }
+    }
+}
+
+// Two neighboring bytes, extended with their sign, chosen and stored again: packing must cut the
+// lanes, since a negative number does not fit a byte without a sign.
+#test
+{
+    const Count = 40
+
+    var module: IrModule
+    buildLoop(ref module, 2, func(b, offset)
+    {
+        for field in 2_u64
+        {
+            let from  = b.op(.Load, .I8, b.op(.Add, .I64, 1, offset), imm: field)
+            let value = b.op(.ExtendS, .I16, from)
+            let test  = b.op(.LeS, .I16, b.integer(.I16, 8), value)
+            let next  = b.op(.Select, .I16, value, value, test)
+            b.store(.I8, b.op(.Add, .I64, 0, offset), b.op(.Truncate, .I8, next), field)
+        }
+    })
+
+    Swag.require(isVectorized(ref module))
+    let program = expect JitProgram.compile(ref module)
+    var from, into: [Count * 2] u8
+    for i in from.count
+    {
+        from[i] = cast(u8, (i * 37) & 255)
+    }
+
+    cast(Loop, program.address(0))(ref into, ref from, ref from, Count)
+    for i in from.count
+    {
+        Swag.require(into[i] == from[i])
+    }
+}
+
+// Counts of bits and exchanges of bytes, which work on the lanes with simpler operations.
+#test
+{
+    const Count = 45
+
+    func write(b: *IrWriter, offset: u32, op: IrOp, type: IrType)
+    {
+        b.store(type, b.op(.Add, .I64, 0, offset), b.op(op, type, b.op(.Load, type, b.op(.Add, .I64, 1, offset))))
+    }
+
+    for k in 8_u32
+    {
+        var module: IrModule
+        switch k
+        {
+        case 0:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .CountOnes, .I32) })
+        case 1:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .LeadingZeros, .I32) })
+        case 2:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .TrailingZeros, .I32) })
+        case 3:  buildLoop(ref module, 4, func(b, offset) { write(b, offset, .SwapBytes, .I32) })
+        case 4:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, .CountOnes, .I64) })
+        case 5:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, .LeadingZeros, .I64) })
+        case 6:  buildLoop(ref module, 8, func(b, offset) { write(b, offset, .TrailingZeros, .I64) })
+        default: buildLoop(ref module, 8, func(b, offset) { write(b, offset, .SwapBytes, .I64) })
+        }
+
+        Swag.require(isVectorized(ref module))
+        let program = expect JitProgram.compile(ref module)
+        if k < 4
+        {
+            var from, into: [Count] u32
+            for i in Count
+            {
+                from[i] = i < 33 ? cast(u32, 0x8000_0000_u64 >> i) : 0x0102_0304_u32 * #wrap cast(u32, i)
+            }
+
+            cast(Loop, program.address(0))(ref into, ref from, ref from, Count)
+            for i in Count
+            {
+                let value  = from[i]
+                let wanted = k == 0 ? Swag.countOnes(value) : k == 1 ? Swag.leadingZeros(value) : k == 2 ? Swag.trailingZeros(value) : Swag.byteSwap(value)
+                Swag.require(into[i] == wanted)
+            }
+        }
+        else
+        {
+            var from, into: [Count] u64
+            for i in Count
+            {
+                from[i] = i == 0 ? 0 : i < 33 ? 0x8000_0000_0000_0000_u64 >> (i * 2 - 1) : 0x0102_0304_0506_0708_u64 * #wrap cast(u64, i)
+            }
+
+            cast(Loop, program.address(0))(ref into, ref from, ref from, Count)
+            for i in Count
+            {
+                let value  = from[i]
+                let wanted = k == 4 ? Swag.countOnes(value) : k == 5 ? Swag.leadingZeros(value) : k == 6 ? Swag.trailingZeros(value) : Swag.byteSwap(value)
+                Swag.require(into[i] == wanted)
+            }
+        }
+    }
+}

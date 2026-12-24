@@ -85,6 +85,22 @@ private struct HalfCase
     }
 }
 
+// Four half floats read together are those read one by one, whatever the kinds of their neighbours.
+#test
+{
+    const Others: [6] u32 = [0x0000, 0x8000, 0x3C00, 0x0001, 0x7C00, 0xFBFF]
+    for half in 0x10000_u32
+    {
+        let other = Others[half % Others.count]
+        let halves: [4] u16 = [cast(u16, half), cast(u16, other), 0x3C00, cast(u16, half)]
+        let value = halvesToFloats(cast([*] const u8, ref halves[0]))
+        Swag.require(cast #bit (u32, value.x) == cast #bit (u32, halfToFloat(half)))
+        Swag.require(cast #bit (u32, value.y) == cast #bit (u32, halfToFloat(other)))
+        Swag.require(value.z == 1)
+        Swag.require(cast #bit (u32, value.w) == cast #bit (u32, halfToFloat(half)))
+    }
+}
+
 #test
 {
     let halves = packHalf2x16({1, -2})

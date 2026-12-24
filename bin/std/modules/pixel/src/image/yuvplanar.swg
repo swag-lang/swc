@@ -45,6 +45,12 @@ struct YuvPlanarView
         matrix:           YuvMatrix = .Bt601     // Matrix used when the planes are converted to RGB.
         studioRange:      bool      = true       // Whether luma uses 16..235 rather than the full 0..255 range.
         fullHeightChroma: bool     // Keeps chroma at full height when it has half width.
+
+        // Opacity of every luma sample over the full range of 0 to 255, or null for an opaque picture.
+        //
+        // The colors are not multiplied by it.
+        alpha:       maybe [*] const u8
+        alphaStride: u64     // Bytes between opacity rows; unused without them.
     }
 }
 
@@ -75,6 +81,11 @@ impl YuvPlanarView
             return false
         }
 
+        if .alpha and .alphaStride < cast(u64, .width)
+        {
+            return false
+        }
+
         let divisor     = 1_s32 << .chromaShift
         let chromaWidth = .width / divisor + (.width % divisor != 0 ? 1 : 0)
         return .lumaStride >= cast(u64, .width) and .chromaStride >= cast(u64, chromaWidth)
@@ -97,7 +108,8 @@ impl YuvPlanarView
         return .chromaShift == 0 or .fullHeightChroma ? .height : .height / 2 + .height % 2
     }
 
-    // Converts the picture into `target`, which is created or reused as RGB8.
+    // Converts the picture into `target`, which is created or reused as RGB8. The opacity is left out;
+    // [[Pixel.YuvPlanarView.convertToImage]] keeps it.
     //
     // Subsampled chroma is linearly upsampled at luma pixel centers, matching texture sampling
     // used by hardware video renderers.
@@ -121,6 +133,50 @@ impl YuvPlanarView
         {
             let first = cast(s32, (group * cast(u64, band)))
             view.convertRowsToRgb(target, first, first + Math.min(band, view.height - first))
+        }
+    }
+
+    // Converts the picture into `target`, with its opacity. The target is created or reused as straight
+    // RGBA8 for a picture that has one, and as RGB8 for an opaque picture.
+    mtd const convertToImage(target: *Image)
+    {
+        let alpha = .alpha
+        if not alpha
+        {
+            .convertToRgb(target)
+            return
+        }
+
+        Swag.assert(.isValidLayout(), "YUV planar view has an invalid layout")
+        if target.width != .width or
+           target.height != .height or
+           target.pixelFormat != .RGBA8 or
+           target.alphaMode != .Straight
+        {
+            deref target = Image.create(.width, .height, .RGBA8)
+        }
+
+        let view    = me
+        let factors = .conversionFactors()
+        parallel for |view, target, alpha, factors| row in cast(u64, .height)
+        {
+            // The colors are written at the end of the row, then spread from its start: a pixel is
+            // read before anything is written over it.
+            let width   = cast(u64, view.width)
+            let output  = target.pixels.storage() + (cast(u64, view.height) - 1 - row) * cast(u64, target.rowStride)
+            let colors  = output + width
+            let opacity = (unwrap alpha) + row * view.alphaStride
+            view.convertRowToRgb(colors, cast(s32, row), ref factors)
+            for column in width
+            {
+                let red   = colors[column * 3]
+                let green = colors[column * 3 + 1]
+                let blue  = colors[column * 3 + 2]
+                output[column * 4]     = red
+                output[column * 4 + 1] = green
+                output[column * 4 + 2] = blue
+                output[column * 4 + 3] = opacity[column]
+            }
         }
     }
 
@@ -161,28 +217,33 @@ impl YuvPlanarView
         let factors = .conversionFactors()
         for y in firstY until endY
         {
-            var destination = target.pixels.storage() + cast(u64, (.height - y - 1)) * cast(u64, target.rowStride)
-            let luma        = .luma + cast(u64, y) * .lumaStride
-            if .matrix == .Identity
-            {
-                let chromaRow = cast(u64, y) * .chromaStride
-                convertRowRgb(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, .studioRange)
-            }
-            else if .chromaShift == 0
-            {
-                let chromaRow = cast(u64, y) * .chromaStride
-                convertRowFullChroma(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, ref factors)
-            }
-            else if .fullHeightChroma
-            {
-                convertRowHalfChroma!{false}(destination, luma, .chromaB, .chromaR, .width,
-                                             .chromaWidth(), .height, .chromaStride, y, ref factors)
-            }
-            else
-            {
-                convertRowHalfChroma!{true}(destination, luma, .chromaB, .chromaR, .width,
-                                            .chromaWidth(), .chromaHeight(), .chromaStride, y, ref factors)
-            }
+            let destination = target.pixels.storage() + cast(u64, (.height - y - 1)) * cast(u64, target.rowStride)
+            .convertRowToRgb(destination, y, ref factors)
+        }
+    }
+
+    // Writes the packed colors of row `y`, three bytes for each pixel.
+    private mtd const convertRowToRgb(destination: [*] u8, y: s32, factors: *const YuvConversionFactors)
+    {
+        let luma      = .luma + cast(u64, y) * .lumaStride
+        let chromaRow = cast(u64, y) * .chromaStride
+        if .matrix == .Identity
+        {
+            convertRowRgb(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, .studioRange)
+        }
+        else if .chromaShift == 0
+        {
+            convertRowFullChroma(destination, luma, .chromaB + chromaRow, .chromaR + chromaRow, .width, factors)
+        }
+        else if .fullHeightChroma
+        {
+            convertRowHalfChroma!{false}(destination, luma, .chromaB, .chromaR, .width,
+                                         .chromaWidth(), .height, .chromaStride, y, factors)
+        }
+        else
+        {
+            convertRowHalfChroma!{true}(destination, luma, .chromaB, .chromaR, .width,
+                                        .chromaWidth(), .chromaHeight(), .chromaStride, y, factors)
         }
     }
 

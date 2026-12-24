@@ -100,6 +100,9 @@ internal func decodedFormat(layout: Layout)->PixelFormat
     }
 }
 
+// Unsigned small floats hold linear light. The signed layouts hold vectors and data.
+internal func colorEncoding(layout: Layout)->ColorEncoding => layout == .R11G11B10Float or layout == .R9G9B9E5 ? .Linear : .Unspecified
+
 func unpackFields!{T}(source: [*] const u8, target: [*] T, width, channels: u64, layout: Layout)
 {
     const Largest = T == u8 ? 255_u32 : 65535_u32

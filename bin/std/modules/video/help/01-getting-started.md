@@ -43,6 +43,19 @@ while index < reader.frameCount()
 
 ```
 
+A long transport stream has no index of its own: the reader opens its beginning and indexes the
+rest in the background. [[Video.Reader.decodeFrameInto]] waits for the frames before the one it
+returns, which can mean reading gigabytes. [[Video.Reader.decodeFrameNear]] takes a time instead and
+reads a few megabytes around it. The rank it returns is provisional until the index gets there:
+
+```swag
+var position = try reader.decodeFrameNear(ref frame, seconds)
+// Later, for example each time a frame is drawn.
+if position.isProvisional {
+    position = try reader.resolvePosition(position)}
+
+```
+
 The file stays open until the reader is closed, so it must remain available and unchanged.
 [[Video.Reader.openMemory]] reads an encoded stream already held in memory, borrowing it
 rather than copying it.
@@ -65,7 +78,7 @@ The extension of the file selects the codec, so choosing one is choosing a name.
 | --- | --- | --- | --- |
 | `.y4m` | 8-bit monochrome, 4:1:1, 4:2:0, 4:2:2 and 4:4:4 planar YCbCr | 4:1:1, 4:2:0, 4:2:2 and 4:4:4 planar YCbCr | Frames are uncompressed; storage scales with resolution, plane layout, and frame rate. RGB-to-YCbCr conversion can change channel values. |
 | `.avi` | Motion JPEG, MPEG-4 Part 2, and uncompressed RGB555 16-bit, RGB 24-bit, or RGB 32-bit frames; integer PCM audio | Motion JPEG | BI_RGB 16-bit frames use the default RGB555 layout. The writer stores independent JPEG frames. Motion JPEG seeks directly; MPEG-4 Part 2 reconstructs prediction dependencies from a sync picture. |
-| `.mp4`, `.m4v`, `.mov` | Motion JPEG, MPEG-1, MPEG-2, H.264 or H.265 in ISO-BMFF sample tables; AAC-LC, AC-3, or Layer II or III audio; `tx3g` and `wvtt` text | Motion JPEG | Motion JPEG seeks directly. A coded stream seeks to a sync sample and decodes forward while returning pictures in presentation order. |
+| `.mp4`, `.m4v`, `.mov` | Motion JPEG, MPEG-1, MPEG-2, H.264 or H.265 in ISO-BMFF sample tables; AAC-LC, AC-3, or Layer II or III audio; `tx3g`, `wvtt` and `stpp` text | Motion JPEG | Motion JPEG seeks directly. A coded stream seeks to a sync sample and decodes forward while returning pictures in presentation order. |
 | `.mkv` | H.264, H.265, MPEG-1, MPEG-2, or MPEG-4 Part 2 in Matroska EBML blocks, including Xiph, fixed, and EBML video lacing; multiple AAC-LC, AC-3, E-AC-3, DTS Core, FLAC, Layer II or III, Vorbis, or Opus audio tracks | — | Opening reads seek, track, and cue metadata. Playback indexes cluster windows as needed; coded seeks restart at a suitable cue and reconstruct prediction dependencies. |
 | `.mpg`, `.mpeg`, `.vob`, `.m2v` | MPEG-1 or MPEG-2 pictures in a program stream or bare video stream; DVD linear PCM, AC-3, DTS Core, Layer II or III, or AAC-LC audio | — | Opening reads the whole file once to index it. A seek decodes forward from the preceding intra picture. |
 | `.mjpeg`, `.mjpg` | Consecutive JPEG pictures of constant dimensions, with an assumed rate of 25 frames per second | — | Opening indexes picture boundaries. Each picture is a seek point. |
@@ -132,7 +145,10 @@ ISO-BMFF and Matroska readers expose text tracks through [[Video.Reader.subtitle
 zero. Cue times are on the timeline of [[Video.Reader.frameTimestamp]]:
 [[Video.Subtitle.Track.presentationAt]] returns the text to draw over a picture. An ISO-BMFF
 reader reads its text at open. A file-backed Matroska reader publishes its tracks from the
-background, so their count can grow after the open. A reader opened with `pictureOnly` exposes no
+background, so their count can grow after the open. The closed captions that H.264, H.265 and MPEG-2 pictures
+carry, CEA-608 and CEA-708, are text tracks too in these files and in bare video, program and transport
+streams, and so are the `c608` tracks of QuickTime files. Transport streams also expose the subtitle pages of
+teletext. The tracks of streams come once the whole file is indexed. A reader opened with `pictureOnly` exposes no
 subtitle track and does not read any.
 
 ## Reading chapters, track descriptions and attachments
@@ -144,7 +160,11 @@ playable track to its description.
 
 [[Video.Reader.chapter]] lists chapters in container order, each one followed by the chapters
 nested in it. A file can hold several lists, told apart by [[Video.ChapterInfo.edition]]. A list marked
-by [[Video.ChapterInfo.isOrdered]] states an order of play, which the caller follows if it wants to.
+by [[Video.ChapterInfo.isOrdered]] states an order of play: its chapters can repeat, skip or reorder
+parts of the file. When it is the default list, the reader presents the result as one continuous
+timeline, on which frames, sound, subtitles and chapters are placed. Pass `storedOrder: true` to
+[[Video.Reader.open]] to read the file as it is stored. A chapter with
+[[Video.ChapterInfo.isElsewhere]] plays another file, which the reader does not open.
 
 [[Video.Reader.attachment]] gives the name, type and size of a file attached to a Matroska
 container. [[Video.Reader.readAttachment]] then reads as much of it as the caller's buffer holds,

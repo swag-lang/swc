@@ -1638,6 +1638,11 @@ impl IWnd for Panel
         .read.wait()
         .windowLineCount.wait()
         .statisticsTask.wait()
+        .logNavigation.load.task.wait()
+        if let events = .logNavigation.events
+        {
+            events.load.task.wait()
+        }
     }
 
     // Publishes the statistics count that just ended.

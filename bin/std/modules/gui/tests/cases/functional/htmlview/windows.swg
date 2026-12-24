@@ -85,3 +85,25 @@ private func unevenDocument()->String
     view.scroll.setScrollPos(0, 0)
     Swag.require(view.virtualWindowStart == view.virtualContentStart and view.virtualOrigin == 0)
 }
+
+// A page read by windows gives the scroll range the extent of the file at once. The extent of the
+// first window alone would lay that window out again for nothing.
+#test
+{
+    let fileName = Testing.tempFilePath("gui_html_extent_", ".html")
+    defer discard catch File.delete(fileName)
+    let source = unevenDocument()
+    discard expect File.writeAllText(fileName, source)
+
+    var host: Testing.HeadlessHost
+    host.setup(500, 400)
+    let view = HtmlView.createText(ref host.root, "")
+    view.resize(500, 400)
+    view.applyLayout()
+
+    var smallest = Swag.F32.Inf
+    view.scroll.sigScrollSizeChanged += func|seen = ref smallest|(_, _, size) { deref seen = Math.min(deref seen, size.y) }
+    view.openFile(fileName)
+    Swag.require(view.isWindowed() and view.layout.documentHeight > 400)
+    Swag.require(smallest > view.layout.documentHeight * 2, Format.toString("%", smallest))
+}

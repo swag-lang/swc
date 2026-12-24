@@ -43,13 +43,18 @@ private struct Control
     hasFields:   bool
 }
 
+// What each pixel value looks like without a palette: discs keep the letters in the second value, their
+// outline in the third, and what smooths them in the last.
+private const PlainColors: [4] u32 = [0x000000, 0xFFFFFF, 0x000000, 0x808080]
+
 struct VobSubDecoder
 {
     width  = DefaultWidth
     height = DefaultHeight
-    palette: [16] u32     // Red, green, and blue, from the highest byte.
-    control: Control
-    unit:    Array!{u8}
+    palette:    [16] u32     // Red, green, and blue, from the highest byte.
+    hasPalette: bool
+    control:    Control
+    unit:       Array!{u8}
 }
 
 private func word(bytes: [..] const u8, offset: u64)->u64 => Math.make16(bytes[offset], bytes[offset + 1])
@@ -173,12 +178,6 @@ impl VobSubDecoder
     // Takes the dimensions and the palette from the text of a VobSub index.
     mtd configure(setup: [..] const u8)
     {
-        // Without a palette, the entries are levels of gray.
-        for ref color, index in .palette
-        {
-            deref color = cast(u32, index) * 0x11_11_11
-        }
-
         let text = Text.decode(setup, .Utf8)
         for line in Tokenize.split(text.toString(), '\n'_u8)
         {
@@ -222,6 +221,7 @@ impl VobSubDecoder
 
             let color = catch StrConv.parseX64(Latin1.trim(part)) { continue }
             .palette[index] = cast(u32, color.value & 0xFF_FFFF)
+            .hasPalette     = true
         }
     }
 
@@ -305,7 +305,7 @@ impl IPictureDecoder for VobSubDecoder
         var colors: [4] u32
         for ref color, value in colors
         {
-            let entry = .palette[control.colors[value]]
+            let entry = .hasPalette ? .palette[control.colors[value]] : PlainColors[value]
             deref color = packColor((entry >> 16) & 255, (entry >> 8) & 255, entry & 255, control.contrast[value] * 17_u32)
         }
 

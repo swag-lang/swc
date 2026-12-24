@@ -62,14 +62,13 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.008 — Draw the remaining metafile records of slides
 
-- Evidence: WMF and EMF pictures and object previews are drawn by a bounded reader in
-  `src/viewers/package/metafile/`; "Graph Data" and "Euclidean Distance" in `pptx/chap2-data.pptx` show
-  theirs. Flood fills, MaskBlt, PlgBlt, glyph-number text, text inside a path and pattern pens are left out
-  with a notice. EMF+ records are not read: a file that holds nothing else stays omitted, and so does
-  `image38.emf` of that deck, whose GDI records fall outside its frame.
-- Next: find published documents that need these records before adding them.
-- Done when: a published sample that needs one of them is drawn, or the entry is closed for lack of one.
-- Related: app.scope.pptx.002, app.scope.pptx.006
+- Evidence: `Metafile.convert` of Pixel draws the WMF, EMF and EMF+ pictures and object previews of
+  slides. A picture that needs one of the records of
+  [std.pixel.image.098](std.pixel.image.md) shows the notice of a simplified slide. `image38.emf` of
+  `pptx/chap2-data.pptx` stays omitted, because its records fall outside its frame.
+- Next: follow std.pixel.image.098.
+- Done when: that entry is closed.
+- Related: app.scope.pptx.002, app.scope.pptx.006, std.pixel.image.098
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 
@@ -133,17 +132,14 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   slides and sections on request, and links, page addresses and the reading position stay stable.
 - Related: app.scope.pptx.006
 
-### app.scope.pptx.012 — Search slide text and speaker notes across a deck
+### app.scope.pptx.012 — Search picture descriptions and drawn ODP chart labels
 
-- Evidence: slides and notes share a panel and authored speaker text is available through the
-  lens. The outline only filters slide titles and the shared presentation adapter does not
-  register content search for either deck format.
-  `HtmlView` highlights a match only inside one text node, so a word split across two runs first
-  needs a small addition to the HTML engine.
-- Next: add a bounded index of visible slide text, stored alternative descriptions and notes,
-  with targets that identify slide ID and text region.
-- Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens
-  the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
+- Evidence: shared search reads the text a slide shows, or its speaker notes in the notes mode. The
+  alternative descriptions stored with pictures are not shown, so they are not found. An ODP chart
+  is one picture on the fitted slide; its series and values are found only in the text mode.
+- Next: keep the description of a picture with its place on the slide, as the target of a match, and
+  write ODP chart labels as positioned text, as PPTX charts do.
+- Done when: PPTX and ODP find those words, and a match opens its slide and marks or outlines them.
 
 ### app.scope.pptx.013 — Render remaining background fills and master decorations
 

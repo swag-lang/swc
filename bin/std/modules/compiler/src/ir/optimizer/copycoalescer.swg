@@ -1,0 +1,170 @@
+#global internal
+
+using Core
+
+// Computes results directly in the variable they are copied to.
+//
+// `t = i + 1` then `i = t` becomes `i = i + 1`, and what read `t` afterwards reads `i`. It applies
+// when `t` lives in one block, and `i` is neither read nor written while both would be needed.
+struct CopyCoalescer
+{
+    private
+    {
+        definitions: Definitions
+        reads:       Array!{u32}     // Number of reads of each value
+        seen:        Array!{u32}     // Reads of each temporary found in its block
+        lastRead:    Array!{u32}     // One plus the index of the last instruction that read or
+        lastWrite:   Array!{u32}     // wrote each value, or zero
+        targetOf:    Array!{u32}     // Variable each temporary could be replaced by
+        candidateOf: Array!{u32}     // Temporary each variable could replace
+        renamed:     Array!{u32}     // Variable each temporary is replaced by
+        open:        Array!{u32}     // Variables with a candidate in this block
+    }
+}
+
+impl CopyCoalescer
+{
+    // Rewrites `function`. `graph` must be built.
+    mtd run(function: *IrFunction, graph: *FlowGraph)
+    {
+        if not hasCopy(function)
+        {
+            return
+        }
+
+        let count = function.values.count
+        graph.describeValues(function, ref .definitions)
+        reset(ref .reads, count, 0)
+        reset(ref .seen, count, 0)
+        reset(ref .lastRead, count, 0)
+        reset(ref .lastWrite, count, 0)
+        reset(ref .targetOf, count, NoValue)
+        reset(ref .candidateOf, count, NoValue)
+        reset(ref .renamed, count, NoValue)
+        for ref inst in function.code
+        {
+            visitReads(function, inst)
+            {
+                .reads[deref operand] += 1
+            }
+        }
+
+        var found = false
+        for ref block in function.blocks
+        {
+            .open.clear()
+            for at in block.first until block.first + block.count
+            {
+                found = .visit(function, ref function.code[at], block.first, at) or found
+            }
+
+            for variable in .open
+            {
+                found = .close(variable) or found
+            }
+        }
+
+        if found
+        {
+            .rename(function)
+        }
+    }
+
+    private func hasCopy(function: *const IrFunction)->bool
+    {
+        for ref inst in function.code where inst.op == .Copy
+        {
+            return true
+        }
+
+        return false
+    }
+}
+
+private impl CopyCoalescer
+{
+    mtd visit(function: *IrFunction, inst: *IrInst, first, at: u32)->bool
+    {
+        visitReads(function, inst)
+        {
+            let value = deref operand
+            .seen[value]     += 1
+            .lastRead[value] = at + 1
+            if .targetOf[value] != NoValue
+            {
+                .lastRead[.targetOf[value]] = at + 1
+            }
+        }
+
+        if not writesValue(inst)
+        {
+            return false
+        }
+
+        // A new value ends the time when the variable could replace a temporary.
+        let target        = inst.dst
+        let found         = .close(target)
+        let previousRead  = .lastRead[target]
+        let previousWrite = .lastWrite[target]
+        .lastWrite[target] = at + 1
+        .seen[target]      = 0
+        if inst.op != .Copy or not .definitions.isVariable[target] or .definitions.isVariable[inst.a]
+        {
+            return found
+        }
+
+        let source  = inst.a
+        let written = .definitions.at[source]
+        if written == NoValue or written < first or written > at or .targetOf[source] != NoValue
+        {
+            return found
+        }
+
+        if previousRead <= written + 1 and previousWrite <= written + 1
+        {
+            .targetOf[source]    = target
+            .candidateOf[target] = source
+            .open.add(target)
+        }
+
+        return found
+    }
+
+    // Decides whether the temporary of `variable` can be replaced, now that it saw all it could.
+    mtd close(variable: u32)->bool
+    {
+        let source = .candidateOf[variable]
+        if source == NoValue
+        {
+            return false
+        }
+
+        .candidateOf[variable] = NoValue
+        if .seen[source] != .reads[source]
+        {
+            return false
+        }
+
+        .renamed[source] = variable
+        return true
+    }
+
+    mtd rename(function: *IrFunction)
+    {
+        for ref inst in function.code
+        {
+            visitReads(function, inst)
+            {
+                if .renamed[deref operand] != NoValue
+                {
+                    deref operand = .renamed[deref operand]
+                }
+            }
+
+            if writesValue(inst) and .renamed[inst.dst] != NoValue
+            {
+                inst.dst = .renamed[inst.dst]
+            }
+        }
+    }
+}

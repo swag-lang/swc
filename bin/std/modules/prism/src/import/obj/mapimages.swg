@@ -148,14 +148,16 @@ func normalImage(height: *const Pixel.Image, map: *const MaterialMap)->Pixel.Ima
     return normal
 }
 
+// Returns the sRGB value that decodes to `linear`.
+private func encodedByte(linear: f32)->u8 => unitByte(linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055)
+
 // Encodes a linear scalar as the gray sRGB color that decodes to it.
 private func encodeScalar(image: *Pixel.Image)
 {
     var encoded: [256] u8
     for ref value, index in encoded
     {
-        let linear = cast(f32, index) / 255
-        deref value = unitByte(linear <= 0.0031308 ? linear * 12.92 : 1.055 * Math.pow(linear, 1 / 2.4) - 0.055)
+        deref value = encodedByte(cast(f32, index) / 255)
     }
 
     for ref pixel in image.pixels
@@ -189,12 +191,67 @@ private func reorderPacked(image: *const Pixel.Image)->Pixel.Image
     return packed
 }
 
+// Returns the layers of a color as one image. A layer whose image is empty is left out.
+private func layeredImage(width, height: s32, color: Vector3, bottom: *const Pixel.Image, bottomAmount: f32, top: *const Pixel.Image, topAmount: f32)->Pixel.Image
+{
+    // Layers mix as they are stored, and the color of a material is linear.
+    let ground: [3] f32 = [cast(f32, encodedByte(color.x)), cast(f32, encodedByte(color.y)), cast(f32, encodedByte(color.z))]
+
+    let layers  = [bottom, top]
+    let amounts = [bottomAmount, topAmount]
+    var result  = Pixel.Image.create(width, height, .RGB8)
+    for row in height
+    {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        let target = result.pixels.storage() + cast(u64, row) * cast(u64, result.rowStride)
+        for column in width
+        {
+            var mixed = ground
+            for layer, index in layers where layer.isValid()
+            {
+                let x     = cast(s64, column) * layer.width / width
+                let y     = cast(s64, height - 1 - row) * layer.height / height
+                let texel = layer.pixelColor(cast(s32, x), cast(s32, y))
+                let cover = amounts[index] * (index == 0 ? 1 : cast(f32, texel.a) / 255)
+                mixed[0] = Math.lerp(mixed[0], cast(f32, texel.r), cover)
+                mixed[1] = Math.lerp(mixed[1], cast(f32, texel.g), cover)
+                mixed[2] = Math.lerp(mixed[2], cast(f32, texel.b), cover)
+            }
+
+            for channel in 3
+            {
+                target[cast(u64, column) * 3 + channel] = cast(u8, Math.round(mixed[channel]))
+            }
+        }
+    }
+
+    return result
+}
+
 // The scalar images that share one metallic-roughness texture.
 private struct SurfaceSources
 {
     roughness: Pixel.Image     // Empty for a constant 1.
     metallic:  Pixel.Image     // Empty for a constant 1.
-    shininess: f32             // Exponent of a white roughness texel, or zero when `roughness` holds roughness.
+    curve:     [256] u8        // Roughness that each value of `roughness` stands for.
+}
+
+// Returns the roughness of each value of an image that holds shares of the Phong exponent
+// `shininess`, or the values themselves when it is zero.
+private func roughnessCurve(shininess: f32)->[256] u8
+{
+    var result: #returntype
+    for ref value, index in result
+    {
+        let share = cast(f32, index) / 255
+        deref value = shininess > 0 ? unitByte(roughnessFromShininess(share * shininess)) : cast(u8, index)
+    }
+
+    return result
 }
 
 private impl SurfaceSources
@@ -202,13 +259,6 @@ private impl SurfaceSources
     // Reads both images at the size of the largest.
     mtd const pack(width, height: s32)->Pixel.Image
     {
-        var roughnessOf: [256] u8
-        for ref value, index in roughnessOf
-        {
-            let share = cast(f32, index) / 255
-            deref value = .shininess > 0 ? unitByte(roughnessFromShininess(share * .shininess)) : cast(u8, index)
-        }
-
         var packed = Pixel.Image.create(width, height, .RGB8)
         for row in height
         {
@@ -222,7 +272,7 @@ private impl SurfaceSources
             {
                 let pixel = target + column * 3
                 pixel[0] = 255
-                pixel[1] = .roughness.isValid() ? roughnessOf[texelAt(.roughness, column, row, width, height)] : 255
+                pixel[1] = .roughness.isValid() ? .curve[texelAt(.roughness, column, row, width, height)] : 255
                 pixel[2] = .metallic.isValid() ? texelAt(.metallic, column, row, width, height) : 255
             }
         }
@@ -288,8 +338,7 @@ impl MapImages
         }
         else
         {
-            let fullPath = files.fullPath(path)
-            image = derived ? .deriveImage(scene, fullPath, map) : .loadImage(scene, fullPath)
+            image = derived ? .deriveImage(scene, files, path, map) : .loadImage(scene, files, path)
             .indices.add(key, image)
         }
 
@@ -328,11 +377,77 @@ impl MapImages
         }
         else
         {
-            image = .packSurface(scene, files, roughness, metallic, exponent)
+            image = .packSurface(scene, files, roughness, metallic, roughnessCurve(exponent))
             .indices.add(key, image)
         }
 
         return .textureOf(scene, image, unwrap (roughness orelse metallic))
+    }
+
+    // Returns the metallic-roughness texture of a map that holds glossiness, whose Phong exponent is
+    // `2^(10 * glossiness)`, or an absent one when the image cannot be read. The map takes the share
+    // `amount` of the result, and `glossiness` the rest.
+    mtd loadGlossiness(scene: *Scene, files: *FileLocator, map: *const MaterialMap, glossiness, amount: f32)->TextureRef
+    {
+        let key   = Format.toString("glossiness % % %\n%", glossiness, amount, cast(u32, map.channel), files.locate(map.directory, map.name))
+        let found = .indices.tryFind(key)
+        var image: u32
+        if found
+        {
+            image = found.value
+        }
+        else
+        {
+            var curve: [256] u8
+            for ref value, index in curve
+            {
+                let mixed = Math.lerp(glossiness, cast(f32, index) / 255, amount)
+                deref value = unitByte(roughnessFromShininess(Math.pow(2_f32, mixed * 10)))
+            }
+
+            image = .packSurface(scene, files, map, null, curve)
+            .indices.add(key, image)
+        }
+
+        return .textureOf(scene, image, map)
+    }
+
+    // Returns the texture of the layers of a color, or an absent one when no image can be read.
+    //
+    // Each layer covers those before it by its amount, the second one by its alpha too, and `color`
+    // shows where they do not. The result has the coordinates and the wrapping of `top`.
+    mtd loadLayers(scene: *Scene, files: *FileLocator, color: Vector3, bottom: maybe *const MaterialMap, bottomAmount: f32, top: *const MaterialMap, topAmount: f32)->TextureRef
+    {
+        let bottomPath = bottom ? files.locate(bottom.directory, bottom.name) : String{}
+        let topPath    = files.locate(top.directory, top.name)
+        let key        = Format.toString("layers % % % % %\n%\n%", color.x, color.y, color.z, bottomAmount, topAmount, bottomPath, topPath)
+        let found      = .indices.tryFind(key)
+        var image: u32
+        if found
+        {
+            image = found.value
+        }
+        else
+        {
+            let below = bottomPath.isEmpty() ? Pixel.Image{} : .decodeFile(files, bottomPath)
+            let above = topPath.isEmpty() ? Pixel.Image{} : .decodeFile(files, topPath)
+            image = NoImage
+            if below.isValid() or above.isValid()
+            {
+                let width     = Math.max(below.width, above.width)
+                let height    = Math.max(below.height, above.height)
+                var isAllowed = true
+                catch .decodeLimits().checkImage(width, height, .RGB8) { isAllowed = false }
+                if isAllowed
+                {
+                    image = .addDerived(scene, layeredImage(width, height, color, ref below, bottomAmount, ref above, topAmount))
+                }
+            }
+
+            .indices.add(key, image)
+        }
+
+        return .textureOf(scene, image, top)
     }
 
     // Returns the texture that reads `image` with the coordinates and the wrapping of `map`.
@@ -360,39 +475,92 @@ impl MapImages
         return {texture: index, transform: map.transform}
     }
 
-    // Records an image that is read as it is stored, left in its file when the options defer it.
-    private mtd loadImage(scene: *Scene, path: string)->u32
+    // Records an image that the document itself holds, or returns `NoImage` when it cannot be read.
+    mtd addEmbedded(scene: *Scene, bytes: [..] const u8)->u32
     {
+        return .addImage(scene, "", bytes, .decodeLimits())
+    }
+
+    private mtd addImage(scene: *Scene, name: string, bytes: [..] const u8, limits: Pixel.DecodeOptions)->u32
+    {
+        var image = catch decodeTexels(name, bytes, limits) { return NoImage }
         let index = cast(u32, scene.images.count)
+        scene.images.add(#move image)
         if .options.deferImageFiles
         {
-            let info = catch File.info(path) { return NoImage }
+            scene.imageFiles.add({})
+        }
+        else if .options.textureCompression != .None
+        {
+            scene.compressedImages.add(Gltf.blockImage(bytes, .options.textureCompression, limits))
+        }
+
+        return index
+    }
+
+    // Returns `reference` read with the given wrap modes.
+    mtd wrapped(scene: *Scene, reference: TextureRef, wrapS, wrapT: TextureWrap)->TextureRef
+    {
+        if not reference.isPresent()
+        {
+            return reference
+        }
+
+        var sampler = NoSampler
+        if wrapS != .Repeat or wrapT != .Repeat
+        {
+            for known, index in scene.samplers where known.wrapS == wrapS and known.wrapT == wrapT
+            {
+                sampler = cast(u32, index)
+                break
+            }
+
+            if sampler == NoSampler
+            {
+                sampler = cast(u32, scene.samplers.count)
+                scene.samplers.add(Sampler{wrapS: wrapS, wrapT: wrapT})
+            }
+        }
+
+        var result = reference
+        let image  = scene.textures[reference.texture].image
+        for texture, index in scene.textures where texture.image == image and texture.sampler == sampler
+        {
+            result.texture = cast(u32, index)
+            return result
+        }
+
+        result.texture = cast(u32, scene.textures.count)
+        scene.textures.add({image: image, sampler: sampler})
+        return result
+    }
+
+    // Records an image that is read as it is stored, left in its file when the options defer it.
+    private mtd loadImage(scene: *Scene, files: *const FileLocator, path: string)->u32
+    {
+        if .options.deferImageFiles and not files.package
+        {
+            let fullPath = files.fullPath(path)
+            let info     = catch File.info(fullPath) { return NoImage }
             if not info.size or info.isDirectory()
             {
                 return NoImage
             }
 
             scene.images.add({})
-            scene.imageFiles.add({path: String.from(path), size: info.size, modified: info.lastWriteTime})
-            return index
+            scene.imageFiles.add({path: fullPath, size: info.size, modified: info.lastWriteTime})
+            return cast(u32, scene.images.count - 1)
         }
 
         let limits = .decodeLimits()
-        let bytes  = .readFile(path)
-        var image  = catch Pixel.Image.decode(path, bytes.toSlice(), limits) { return NoImage }
-        scene.images.add(#move image)
-        if .options.textureCompression != .None
-        {
-            scene.compressedImages.add(Gltf.blockImage(bytes.toSlice(), .options.textureCompression, limits))
-        }
-
-        return index
+        let bytes  = .readFile(files, path)
+        return .addImage(scene, path, bytes.toSlice(), limits)
     }
 
     // Records the image a map needs in another form than the one its file has.
-    private mtd deriveImage(scene: *Scene, path: string, map: *const MaterialMap)->u32
+    private mtd deriveImage(scene: *Scene, files: *const FileLocator, path: string, map: *const MaterialMap)->u32
     {
-        var image = .decodeFile(path)
+        var image = .decodeFile(files, path)
         if not image.isValid()
         {
             return NoImage
@@ -434,9 +602,9 @@ impl MapImages
                             files: *FileLocator,
                             roughness,
                             metallic: maybe *const MaterialMap,
-                            shininess: f32)->u32
+                            curve: [256] u8)->u32
     {
-        var sources = SurfaceSources{shininess: shininess}
+        var sources = SurfaceSources{curve: curve}
         if roughness
         {
             sources.roughness = .loadScalar(files, roughness)
@@ -487,7 +655,7 @@ impl MapImages
             return {}
         }
 
-        let image = .decodeFile(files.fullPath(path))
+        let image = .decodeFile(files, path)
         if not image.isValid()
         {
             return {}
@@ -496,15 +664,15 @@ impl MapImages
         return scalarImage(ref image, map.channel)
     }
 
-    private mtd decodeFile(path: string)->Pixel.Image
+    private mtd decodeFile(files: *const FileLocator, path: string)->Pixel.Image
     {
         let limits = .decodeLimits()
-        let bytes  = .readFile(path)
-        return catch Pixel.Image.decode(path, bytes.toSlice(), limits) orelse {}
+        let bytes  = .readFile(files, path)
+        return catch decodeTexels(path, bytes.toSlice(), limits) orelse {}
     }
 
     // Returns the bytes of a file, or none when it cannot be read within the input budget.
-    private mtd readFile(path: string)->Array!{u8}
+    private mtd readFile(files: *const FileLocator, path: string)->Array!{u8}
     {
         let remaining = .options.maxInputBytes - .loadedBytes
         if not remaining
@@ -512,7 +680,7 @@ impl MapImages
             return {}
         }
 
-        let bytes = catch File.readAllBytes(path, remaining) orelse {}
+        let bytes = catch files.read(path, remaining) orelse {}
         .loadedBytes += bytes.count
         return bytes
     }

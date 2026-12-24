@@ -382,6 +382,16 @@ impl Decoder
         var result: #returntype
         result.init(decodedWidth, decodedHeight, format, alphaMode)
 
+        // A descriptor can label float texels as encoded, which leaves their encoding open.
+        const TransferLinear = 1_u8
+        let transfer = buffer[cast(u64, dfdOffset) + 14]
+        if transfer == TransferLinear
+        {
+            result.setColorEncoding(blocks != .None ? TextureBlocks.colorEncoding(blocks) :
+                                    packed != .None ? PackedTexels.colorEncoding(packed) :
+                                    format.isFloat() ? .Linear : .Unspecified)
+        }
+
         let levelEntry  = HeaderSize + cast(u64, levelIndex) * 24
         let levelOffset = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry)
         let levelLength = Math.readLittleEndian!{u64}(buffer.buffer + levelEntry + 8)

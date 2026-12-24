@@ -88,6 +88,22 @@ internal impl Layout
         return .packed != .None ? PackedTexels.decodedFormat(.packed) : .format
     }
 
+    // Floating-point texels hold linear light, unless they widen signed integers.
+    mtd const colorEncoding()->ColorEncoding
+    {
+        if .blocks != .None
+        {
+            return TextureBlocks.colorEncoding(.blocks)
+        }
+
+        if .packed != .None
+        {
+            return PackedTexels.colorEncoding(.packed)
+        }
+
+        return .format.isFloat() ? .Linear : .Unspecified
+    }
+
     mtd const texelBytes()->u64 => .packed != .None ? PackedTexels.texelBytes(.packed) : .format.bitsPerPixel() / 8
 
     // Returns the bytes of one row whose size is a multiple of `alignment`, or zero for blocks.
@@ -113,6 +129,7 @@ internal impl Layout
 
         var result: #returntype
         result.init(surface.frame.width, surface.frame.height, format, format.hasAlpha() ? .alphaMode : .Straight)
+        result.setColorEncoding(.colorEncoding())
         if not options.decodePixels
         {
             return result

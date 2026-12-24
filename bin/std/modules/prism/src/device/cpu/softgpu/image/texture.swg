@@ -71,9 +71,10 @@ struct Texture
         samples:   u32           // Samples per texel.
     }
 
-    slots:   Array!{ImageSlot}        // One per level and layer, level by level.
-    data:    Array!{u8}               // Texel or block bytes of every image.
-    decoded: Array!{Math.Vector4}     // Decoded texels of the compressed images.
+    slots:      Array!{ImageSlot}        // One per level and layer, level by level.
+    data:       Array!{u8}               // Texel or block bytes of every image.
+    decoded:    Array!{Math.Vector4}     // Decoded texels of the compressed images.
+    texelBytes: u32                      // Bytes of a texel, or zero for a compressed format.
 }
 
 impl Texture
@@ -150,14 +151,15 @@ impl Texture
 
         with var result: #returntype
         {
-            .format    = format
-            .dimension = desc.dimension
-            .width     = desc.width
-            .height    = desc.height
-            .depth     = desc.depth
-            .layers    = cube ? desc.layers * 6 : desc.layers
-            .levels    = levels
-            .samples   = samples
+            .format     = format
+            .dimension  = desc.dimension
+            .width      = desc.width
+            .height     = desc.height
+            .depth      = desc.depth
+            .layers     = cube ? desc.layers * 6 : desc.layers
+            .levels     = levels
+            .samples    = samples
+            .texelBytes = format.bytesPerTexel()
         }
 
         // Lay out the images level by level, layer by layer.
@@ -217,7 +219,7 @@ impl Texture
     internal mtd const texelAddress(slot: *const ImageSlot, x, y, z, sample: u32)->[*] u8
     {
         let index = ((cast(u64, z) * slot.height + y) * slot.width + x) * .samples + sample
-        return unwrap .data.buffer + slot.offset + index * .format.bytesPerTexel()
+        return unwrap .data.buffer + slot.offset + index * .texelBytes
     }
 
     // Reports whether a texel coordinate, level, layer and sample are inside the texture.
@@ -257,7 +259,7 @@ impl Texture
     // Reads a texel of an image as four floats, for coordinates already known to be inside it.
     internal mtd const texelOf(image: *const ImageSlot, x, y, z, sample: u32)->Math.Vector4
     {
-        if .format.isCompressed()
+        if .texelBytes == 0
         {
             return .decoded[image.decodedOffset + cast(u64, y) * image.width + x]
         }
@@ -649,5 +651,5 @@ impl Texture
 
 const EmptyBytes: [1] u8 = [0]
 
-// Block index meaning "up to the last block" for [[Prism.SoftGpu.Image.Texture.decodeBlocks]].
+// Block index meaning "up to the last block" for `Texture.decodeBlocks`.
 const UpperBound = Swag.U32.Max

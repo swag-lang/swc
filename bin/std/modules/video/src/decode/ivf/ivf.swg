@@ -163,6 +163,11 @@ impl IPlanarDecoder for Decoder
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .video.decodeNextPlanes(source, target)
 }
 
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .video.decodeNextDeep(source, target)
+}
+
 impl ITimedDecoder for Decoder
 {
     mtd impl frameTimestamp(index: u64)->f64

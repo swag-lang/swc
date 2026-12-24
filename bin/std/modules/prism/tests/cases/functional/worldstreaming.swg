@@ -12,7 +12,7 @@ impl Streaming.ISource for CatalogReadSource
 {
     mtd impl decompresses(_: Streaming.Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Streaming.Read, completions: *Streaming.CompletionQueue)
+    mtd impl submit(reads: [..] const (*Streaming.Read), completions: *Streaming.CompletionQueue)
     {
         for read in reads
         {
@@ -126,7 +126,7 @@ impl Streaming.ISource for CatalogReadSource
     defer gpu.destroyTarget(target)
     var camera: OrbitCamera
     camera.fit(squareBounds(0))
-    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 2 and renderer.meshStreamingStats().resident == 2)
+    drawViewUntil(ref renderer, ref world, camera, target, Swag.U64.Max, func(renderer: *Renderer)->bool => renderer.imageStreamingStats().drawable == 2 and renderer.meshStreamingStats().resident == 2 and renderer.meshStreamingStats().proxies == 2)
     Swag.require(cells.isReady(1) and cells.isReady(2))
     Swag.require(renderer.imageStreamingStats().resident == 4 * 4 * 4 + 8 * 8 * 4)
     Swag.require(renderer.meshStreamingStats().proxies == 2)

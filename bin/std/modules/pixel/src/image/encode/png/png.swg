@@ -211,7 +211,7 @@ impl Encoder
 
     mtd writeHeader(chunkType: [4] const u8, chunkLength: u64)->[*] u8 fail
     {
-        try .validateChunkLength(chunkLength)
+        try validateChunkLength(chunkLength)
 
         let total  = chunkLength + 12
         let stream = unwrap .stream

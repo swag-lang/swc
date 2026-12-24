@@ -28,8 +28,6 @@ func requireHash(picture: *const PlanarFrame, hashes: *const Array!{u8}, index: 
     }
 }
 
-func pidOf(bytes: [..] const u8, at: u64)->u32 => cast(u32, Math.make16(bytes[at + 1], bytes[at + 2])) & 0x1FFF
-
 // Returns the offset of packet `index` of the stream `pid`.
 func packetOf(bytes: [..] const u8, pid: u32, index: u64)->u64
 {
@@ -37,7 +35,7 @@ func packetOf(bytes: [..] const u8, pid: u32, index: u64)->u64
     var count = 0_u64
     while at < bytes.count
     {
-        if pidOf(bytes, at) == pid
+        if videoPacketPid(bytes, at) == pid
         {
             if count == index
             {
@@ -60,38 +58,6 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
     discard catch Reader.openMemory("stream.ts", bytes.toSlice()) into rejected
     Swag.require(rejected.value() != null)
     Swag.require(Core.Errors.message(rejected.value()) == message)
-}
-
-// Rewrites the stream type of a track in every program map, with its checksum.
-func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
-{
-    var at = 0_u64
-    while at < bytes.count
-    {
-        if pidOf(bytes.toSlice(), at) == ProgramMapPid
-        {
-            let section = at + 5
-            let size    = 3 + (((cast(u64, bytes[section + 1]) & 15) << 8) | bytes[section + 2])
-            var entry   = section + 12 + (((cast(u64, bytes[section + 10]) & 15) << 8) | bytes[section + 11])
-            while entry < section + size - 4
-            {
-                if pidOf(bytes.toSlice(), entry) == pid
-                {
-                    bytes[entry] = kind
-                }
-
-                entry += 5 + (((cast(u64, bytes[entry + 3]) & 15) << 8) | bytes[entry + 4])
-            }
-
-            let checksum = MpegTs.sectionChecksum(bytes.toSlice()[section until section + size - 4])
-            for index in 4_u64
-            {
-                bytes[section + size - 4 + index] = cast(u8, ((checksum >> (24 - 8 * cast(u32, index))) & 255))
-            }
-        }
-
-        at += Packet
-    }
 }
 
 // Open groups, whose leading pictures refer to the group before, across a wrap of the 33-bit clock.
@@ -356,7 +322,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     var at    = 0_u64
     while at < bytes.count
     {
-        if at < first or at >= last or pidOf(bytes.toSlice(), at) != SoundPid
+        if at < first or at >= last or videoPacketPid(bytes.toSlice(), at) != SoundPid
         {
             damaged.add(bytes.toSlice()[at until at + Packet])
         }
@@ -416,7 +382,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
         {
             let hasField = (bytes[at + 3] & 0x20) != 0
             let pes      = at + 4 + (hasField ? 1 + cast(u64, bytes[at + 4]) : 0)
-            if pidOf(bytes.toSlice(), at) == PicturePid and bytes[at + 1] & 0x40
+            if videoPacketPid(bytes.toSlice(), at) == PicturePid and bytes[at + 1] & 0x40
             {
                 if count
                 {
@@ -446,13 +412,15 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 #test
 {
     var bytes = fixtureBytes(AvcName)
-    retypeTrack(ref bytes, PicturePid, 0x02)
+    videoRetypeTrack(ref bytes, PicturePid, 0x02)
     requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
-    retypeTrack(ref bytes, PicturePid, 0xEA)
+    videoRetypeTrack(ref bytes, PicturePid, 0xEA)
+    requireOpenError(ref bytes, "MPEG transport stream program has no coded picture")
+    videoRetypeTrack(ref bytes, PicturePid, 0x33)
     requireOpenError(ref bytes, "MPEG transport stream carries pictures in an unsupported video codec")
 
     // A track of private data leaves the sound, which memory streams do not expose but accept.
-    retypeTrack(ref bytes, PicturePid, 0x06)
+    videoRetypeTrack(ref bytes, PicturePid, 0x06)
     let sound = expect Reader.openMemory("stream.ts", bytes.toSlice())
     Swag.require(sound.frameCount() == 0)
     requireError(try Reader.openMemory("stream.ts", bytes.toSlice(), pictureOnly: true), UnsupportedFormatError)
@@ -462,7 +430,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     var at = 0_u64
     while at < bytes.count
     {
-        if pidOf(bytes.toSlice(), at) == ProgramMapPid
+        if videoPacketPid(bytes.toSlice(), at) == ProgramMapPid
         {
             bytes[at + 20] ^= 1
         }
@@ -477,7 +445,7 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
     at    = 0
     while at < bytes.count
     {
-        if pidOf(bytes.toSlice(), at) == PicturePid
+        if videoPacketPid(bytes.toSlice(), at) == PicturePid
         {
             bytes[at + 3] |= 0x80
         }
@@ -487,11 +455,17 @@ func retypeTrack(bytes: *Array!{u8}, pid: u32, kind: u8)
 
     requireOpenError(ref bytes, "MPEG transport stream program is scrambled")
 
-    // Another program after the splice.
+    // Another program after the splice, whose pictures have no decoder.
     bytes = fixtureBytes(TwoName)
-    let other = fixtureBytes(AvcName)
+    var other = fixtureBytes(HevcName)
+    videoRetypeTrack(ref other, PicturePid, 0x33)
     bytes.add(other.toSlice())
     requireOpenError(ref bytes, "MPEG transport stream replaces its program")
+
+    // The same in the program that plays.
+    bytes = fixtureBytes(AvcName)
+    bytes.add(other.toSlice())
+    requireOpenError(ref bytes, "MPEG transport stream changes the codec of its pictures")
 
     var nothing: Array!{u8}
     requireOpenError(ref nothing, "MPEG transport stream has no synchronized packets")
@@ -508,43 +482,116 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
     var at = 0_u64
     while at < bytes.count
     {
-        if pidOf(bytes.toSlice(), at) == source
+        if videoPacketPid(bytes.toSlice(), at) == source
         {
             bytes[at + 1] = cast(u8, (bytes[at + 1] & 0xE0) | (target >> 8))
             bytes[at + 2] = cast(u8, target & 255)
         }
-        else if pidOf(bytes.toSlice(), at) == ProgramMapPid
+        else if videoPacketPid(bytes.toSlice(), at) == ProgramMapPid
         {
-            // The clock, then the first track, whose identifiers follow the section header.
+            // The clock, then the first two tracks, whose identifiers follow the section header.
             let section = at + 5
             let size    = 3 + (((cast(u64, bytes[section + 1]) & 15) << 8) | bytes[section + 2])
             let info    = ((cast(u64, bytes[section + 10]) & 15) << 8) | bytes[section + 11]
-            for field in [section + 8, section + 13 + info] where pidOf(bytes.toSlice(), field - 1) == source
+            let entry   = section + 12 + info
+            let content = ((cast(u64, bytes[entry + 3]) & 15) << 8) | bytes[entry + 4]
+            for field in [section + 8, entry + 1, entry + 6 + content] where videoPacketPid(bytes.toSlice(), field - 1) == source
             {
                 bytes[field]     = cast(u8, 0xE0 | (target >> 8))
                 bytes[field + 1] = cast(u8, target & 255)
             }
 
-            let checksum = MpegTs.sectionChecksum(bytes.toSlice()[section until section + size - 4])
-            for index in 4_u64
-            {
-                bytes[section + size - 4 + index] = cast(u8, ((checksum >> (24 - 8 * cast(u32, index))) & 255))
-            }
+            signSection(ref bytes[section], size)
         }
 
         at += Packet
     }
 }
 
+// Writes the checksum of a changed section.
+func signSection(section: [*] u8, size: u64)
+{
+    let checksum = MpegTs.sectionChecksum(section[until size - 4])
+    for index in 4_u64
+    {
+        section[size - 4 + index] = cast(u8, ((checksum >> (24 - 8 * cast(u32, index))) & 255))
+    }
+}
+
+// Gives another number to the only program of a stream.
+func renumberProgram(bytes: *Array!{u8}, number: u8)
+{
+    var at = 0_u64
+    while at < bytes.count
+    {
+        let pid = videoPacketPid(bytes.toSlice(), at)
+        if pid == 0 or pid == ProgramMapPid
+        {
+            let section = at + 5
+            let size    = 3 + (((cast(u64, bytes[section + 1]) & 15) << 8) | bytes[section + 2])
+            bytes[section + (pid ? 4 : 9)] = number
+            signSection(ref bytes[section], size)
+        }
+
+        at += Packet
+    }
+}
+
+// A recording goes on with another program number and other packet identifiers, and so do its sounds.
+#test
+{
+    let first  = fixtureBytes(AvcName)
+    var second = fixtureBytes(AvcName)
+    moveTrack(ref second, PicturePid, 0x105)
+    moveTrack(ref second, SoundPid, 0x106)
+    renumberProgram(ref second, 7)
+    var bytes = first
+    bytes.add(second.toSlice())
+    let path = videoTempPath("program", "ts")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    let reader = expect Reader.open(path)
+    Swag.require(reader.frameCount() == 80 and reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleFrameCount() >= 2 * 77_824 - 4096)
+
+    // The tone is as loud in the second part.
+    for start in [20_000_u64, 77_824 + 20_000]
+    {
+        var samples: [4096] s16
+        expect sound.decodePcm16(start, samples)
+        var peak: s32
+        for value in samples
+        {
+            peak = Math.max(peak, Math.abs(cast(s32, value)))
+        }
+
+        Swag.require(peak > 2000)
+    }
+}
+
 // Two recordings joined end to end play one after the other, each at its own size, also when the
-// second one has its pictures in another track.
+// second one has its pictures in another track or another codec.
 #test
 {
     const CodedName = "ffmpeg-ts-h264-gradual-refresh"
     for entry in [{first: AvcName, second: CodedName, moves: false}, {first: CodedName, second: AvcName, moves: false},
+                  {first: TwoName, second: AvcName, moves: false},
                   {first: AvcName, second: CodedName, moves: true}, {first: AvcName, second: AvcName, moves: true},
                   {first: HevcName, second: "ffmpeg-ts-hevc-main10", moves: false},
-                  {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true}]
+                  {first: "ffmpeg-ts-hevc-main10", second: HevcName, moves: true},
+                  {first: "ffmpeg-ts-mpeg2-ac3", second: "generated-ts-mpeg2-fields", moves: false},
+                  {first: "generated-ts-mpeg2-fields", second: "ffmpeg-ts-mpeg2-ac3", moves: false},
+                  {first: "generated-vc1-groups", second: "generated-vc1-fields-1", moves: false},
+                  {first: "generated-vc1-fields-1", second: "generated-vc1-groups", moves: true},
+                  {first: AvcName, second: HevcName, moves: false},
+                  {first: HevcName, second: AvcName, moves: true},
+                  {first: TwoName, second: HevcName, moves: false},
+                  {first: "ffmpeg-ts-mpeg2-ac3", second: AvcName, moves: true},
+                  {first: CodedName, second: "ffmpeg-ts-mpeg2-ac3", moves: false},
+                  {first: "generated-vc1-groups", second: HevcName, moves: false},
+                  {first: "generated-ts-mpeg2-fields", second: "generated-vc1-fields-1", moves: false}]
     {
         let first  = fixtureBytes(entry.first)
         var second = fixtureBytes(entry.second)
@@ -567,7 +614,8 @@ func moveTrack(bytes: *Array!{u8}, source, target: u32)
         for index in count + 6
         {
             // Every picture in order, then some across the join.
-            let rank = index < count ? index : (index & 1 ? cut - 1 - (index - count) : cut + (index - count))
+            let away = index < count ? 0 : (index - count) % Math.min(cut, count - cut)
+            let rank = index < count ? index : (index & 1 ? cut - 1 - away : cut + away)
             expect reader.decodeFramePlanesInto(ref picture, rank)
             expect (rank < cut ? ref before : ref after).decodeFramePlanesInto(ref expected, rank < cut ? rank : rank - cut)
             Swag.require(picture.width == expected.width and picture.height == expected.height)

@@ -2,8 +2,7 @@
 
 using Core, Gui, Audio, Viewers
 
-// MPEG-4 audio opens in the sound viewer, which reads it through the video demuxer and plays
-// the first audio track.
+// MPEG-4 and Matroska sound opens in the sound viewer.
 #test
 {
     let registry = createViewerPluginRegistry()
@@ -80,4 +79,32 @@ using Core, Gui, Audio, Viewers
     Swag.require(view.sound.language() == "eng")
     Swag.require(view.playing and view.voice != null and view.voice.isPlaying())
     Swag.require(Math.abs(view.playbackPosition() - 0.1) < 0.001)
+}
+
+// A film whose pictures have no decoder plays its sound, and names the codec of the pictures.
+#test
+{
+    let path     = scopeTestFixturePath("mov/ffmpeg-animation-aac.mov")
+    let registry = createViewerPluginRegistry()
+    Swag.require(registry.choices(path)[0].key == "video")
+    Swag.require(registry.choices(path, readLateTracks: true)[0].key == "sound")
+    Swag.require(registry.previewReader(path, path, "") == "sound")
+    Swag.require(registry.choices(scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"), readLateTracks: true)[0].key == "video")
+
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    var index = Swag.U64.Max
+    for choice in registry.choices(path, readLateTracks: true) where choice.key == "sound"
+    {
+        index = choice.pluginIndex
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    let commands = Wnd.create!{Wnd}(ref host.root, {0, 0, 80, 36})
+    let result   = openTestViewer(registry.plugins[index], ref host.root, path, commandParent: commands)
+    let view     = assume cast(*Sound.Panel, result.view)
+    waitForSoundOpen(ref host, view)
+    Swag.require(view.playButton.isEnabled() and view.sound.sampleRateHz() == 16_000)
+    Swag.require(view.movie.unavailablePictureCodec == "rle " and view.movie.tracks.count == 2)
 }

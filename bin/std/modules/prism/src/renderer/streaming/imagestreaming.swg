@@ -971,7 +971,7 @@ internal func appendLevel(output: *Array!{u8}, levels: Pixel.Ktx2Levels, metadat
     }
 
     let image  = try levels.decodeLevel(metadata, level, bytes)
-    var pixels = image.convertedTo(.RGBA8)
+    var pixels = image.convertedSamplesTo(.RGBA8)
     pixels.flip()
     output.add(pixels.pixels.toSlice())
     return .Rgba8
@@ -982,7 +982,7 @@ internal func appendLevel(output: *Array!{u8}, levels: Pixel.Ktx2Levels, metadat
 internal func decodeWhole(context: *Streaming.DecodeContext) fail
 {
     let image  = try Pixel.Image.decode(context.input)
-    var pixels = image.convertedTo(.RGBA8)
+    var pixels = image.convertedSamplesTo(.RGBA8)
     pixels.flip()
     let head = StreamedLevels{TextureFormat.Rgba8, cast(u32, pixels.width), cast(u32, pixels.height), 0}
     context.output.resize(#sizeof(StreamedLevels))

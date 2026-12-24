@@ -34,15 +34,15 @@ private func convertLabSamples!{T}(samples: [*] T, count: u64, channels: u32, la
                                         cast(f32, pixel[2]) * scales[2] - origins[2])
         #static if T == u16
         {
-            pixel[0] = Icc.linearToSrgbWord(light.x)
-            pixel[1] = Icc.linearToSrgbWord(light.y)
-            pixel[2] = Icc.linearToSrgbWord(light.z)
+            pixel[0] = linearToSrgbWord(light.x)
+            pixel[1] = linearToSrgbWord(light.y)
+            pixel[2] = linearToSrgbWord(light.z)
         }
         else
         {
-            pixel[0] = Icc.linearToSrgbByte(light.x)
-            pixel[1] = Icc.linearToSrgbByte(light.y)
-            pixel[2] = Icc.linearToSrgbByte(light.z)
+            pixel[0] = linearToSrgbByte(light.x)
+            pixel[1] = linearToSrgbByte(light.y)
+            pixel[2] = linearToSrgbByte(light.z)
         }
     }
 }

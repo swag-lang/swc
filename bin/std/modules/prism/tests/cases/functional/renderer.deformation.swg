@@ -211,7 +211,7 @@ using Core, Core.Math
     var camera: OrbitCamera
     camera.fit(scene.bounds())
     let gpuDevice: IDevice = ref device
-    let target = expect gpuDevice.createTarget({width: 16, height: 16})
+    let target             = expect gpuDevice.createTarget({width: 16, height: 16})
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 
     var named = 0_u32

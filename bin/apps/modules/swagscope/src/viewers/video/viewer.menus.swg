@@ -423,6 +423,15 @@ impl Panel
             return
         }
 
+        if .voice and
+           index == .audioTrackIndex and
+           not .audioRangePending and
+           not .resumeAudioAfterSeek and
+           .continueAudio(sound)
+        {
+            return
+        }
+
         let position      = .currentSeconds()
         let wasPlaying    = .playing
         let coversRange   = soundCovers(sound, position)
@@ -464,7 +473,10 @@ impl Panel
         restoreNeeded = false
         if oldVoice
         {
-            catch oldVoice.stop()
+            // A voice that could not stop may read its track until the audio engine destroys it.
+            var failure: Swag.Error
+            catch oldVoice.stop() into failure
+            .keepsReplacedTracks = .keepsReplacedTracks or failure.value() != null
             oldVoice.destroy()
         }
 
@@ -485,6 +497,23 @@ impl Panel
 
         .refreshDetails()
         .refreshControls()
+    }
+
+    // Goes on with `sound`, a later index of the track that plays, without interrupting the voice. Returns
+    // false when it does not hold what the voice plays next.
+    private mtd continueAudio(sound: *const SoundFile)->bool
+    {
+        var failure: Swag.Error
+        catch .voice!.continueWith(sound) into failure
+        if failure.value() != null
+        {
+            return false
+        }
+
+        .audio = sound
+        .refreshDetails()
+        .refreshControls()
+        return true
     }
 
     mtd const subtitleTrack()->maybe *const Subtitle.Track
@@ -533,16 +562,38 @@ impl Panel
     {
         .subtitleSource      = source
         .subtitleTrackIndex  = index
+        .subtitleTextCount   = .video.subtitleTrackCount()
         .subtitleLastSeconds = -1
         .subtitleNextChange  = 0
         .refreshSubtitle()
         .refreshControls()
     }
 
+    // Keeps the selected track of pictures when the film turns out to have more tracks of text, which come
+    // first: a long recording is still being read while it plays.
+    private mtd followSubtitleTrack()
+    {
+        let count = .video.subtitleTrackCount()
+        if count == .subtitleTextCount
+        {
+            return
+        }
+
+        if .subtitleSource == .Embedded and
+           .subtitleTrackIndex != NoSubtitle and
+           .subtitleTrackIndex >= .subtitleTextCount
+        {
+            .subtitleTrackIndex = count + (.subtitleTrackIndex - .subtitleTextCount)
+        }
+
+        .subtitleTextCount = count
+    }
+
     // Shows the subtitle for the current position shifted by the user's delay, recomputing it only
     // when the position leaves the span over which the text stays the same.
     mtd refreshSubtitle()
     {
+        .followSubtitleTrack()
         .refreshPictureSubtitle()
         let track = .subtitleTrack()
         if not track

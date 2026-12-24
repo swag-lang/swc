@@ -140,14 +140,25 @@ private func pcmLanes(samples: Simd.F32x4)->Simd.S32x4
 }
 
 #[Swag.Inline]
-private func writePcmLanes(output: [*] s16, stride, index: u32, first, second: Simd.F32x4)
+private func writePcmLanes!{T}(output: [*] T, stride, index: u32, first, second: Simd.F32x4)
 {
-    let front = pcmLanes(first)
-    let rear  = pcmLanes(second)
-    for lane in 4
+    #static if #typeof(T) == f32
     {
-        output[(index + lane) * stride]      = cast(s16, front[lane])
-        output[(31 - index - lane) * stride] = cast(s16, rear[lane])
+        for lane in 4
+        {
+            output[(index + lane) * stride]      = first[lane] * cast(f32, Pcm16Scale / 32_768)
+            output[(31 - index - lane) * stride] = second[lane] * cast(f32, Pcm16Scale / 32_768)
+        }
+    }
+    else
+    {
+        let front = pcmLanes(first)
+        let rear  = pcmLanes(second)
+        for lane in 4
+        {
+            output[(index + lane) * stride]      = cast(s16, front[lane])
+            output[(31 - index - lane) * stride] = cast(s16, rear[lane])
+        }
     }
 }
 
@@ -160,7 +171,7 @@ func synthesisFilter(perfect: bool)->[*] const f32
 // Accumulate eight independent lane groups over the difference history and then the
 // sum history. This keeps the coefficient walks contiguous and hides add latency.
 #[Swag.Inline]
-func synthesisFir(history, filter: [*] const f32, output: [*] s16, stride: u32)
+func synthesisFir!{T}(history, filter: [*] const f32, output: [*] T, stride: u32)
 {
     var first0, first1, first2, first3:     Simd.F32x4
     var second0, second1, second2, second3: Simd.F32x4
@@ -216,7 +227,7 @@ private func buildLfeCoefficients!{Factor: u32, Taps: u32}(coefficients: [256] c
     return result
 }
 
-func synthesisLfe!{Factor: u32, Taps: u32}(destination: [*] s16, stride: u32, history: [*] const f64, sampleCount: u32)
+func synthesisLfe!{Factor: u32, Taps: u32, T}(destination: [*] T, stride: u32, history: [*] const f64, sampleCount: u32)
 {
     #static if Factor == 64
     {
@@ -261,8 +272,21 @@ func synthesisLfe!{Factor: u32, Taps: u32}(destination: [*] s16, stride: u32, hi
                 sum += input7 * Simd.load(row + 7 * Factor)
             }
 
-            output[pair * 2 * stride]       = pcm16(sum[0])
-            output[(pair * 2 + 1) * stride] = pcm16(sum[1])
+            #static if #typeof(T) == s32
+            {
+                output[pair * 2 * stride]       = cast(s32, Math.round(sum[0]))
+                output[(pair * 2 + 1) * stride] = cast(s32, Math.round(sum[1]))
+            }
+            else if #typeof(T) == f32
+            {
+                output[pair * 2 * stride]       = cast(f32, sum[0] * (Pcm16Scale / 32_768))
+                output[(pair * 2 + 1) * stride] = cast(f32, sum[1] * (Pcm16Scale / 32_768))
+            }
+            else
+            {
+                output[pair * 2 * stride]       = pcm16(sum[0])
+                output[(pair * 2 + 1) * stride] = pcm16(sum[1])
+            }
         }
     }
 }

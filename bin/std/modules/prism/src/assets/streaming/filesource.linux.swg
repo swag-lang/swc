@@ -225,7 +225,7 @@ impl FileRing
     }
 
     // Queues reads for the thread, which pushes each to `completions` once it has completed.
-    mtd post(reads: [..] *Read, completions: *CompletionQueue)
+    mtd post(reads: [..] const (*Read), completions: *CompletionQueue)
     {
         scope
         {

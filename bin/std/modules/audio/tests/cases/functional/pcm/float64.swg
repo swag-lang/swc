@@ -23,7 +23,7 @@ using Swag, Core
             expect sound.decodePcm16(0, decoded)
             audioAssertBufferBytes(ref decoded[0], #sizeof(decoded), wanted.toSlice())
 
-            let voice = expect Voice.create(ref sound)
+            let voice = expect audioCreatePcm16Voice(ref sound)
             defer voice.destroy()
             discard expect voice.seekSampleFrame(3)
             let block = expect voice.readBuffer()

@@ -97,8 +97,11 @@ internal func expandRgb32Alpha(source: [*] const u8, target: [*] u8, count: u64)
 
 impl Image
 {
-    mtd const doChangePf(dstImage: *Image)
+    // Without `keepSamples`, integer samples made from linear light are encoded as sRGB.
+    mtd const doChangePf(dstImage: *Image, keepSamples = false)
     {
+        let encodes = .colorEncoding == .Linear and not dstImage.pixelFormat.isFloat()
+        dstImage.colorEncoding = not encodes ? .colorEncoding : keepSamples ? .Unspecified : .Srgb
         let format = .pixelFormat
         if (format == .RGB16 and dstImage.pixelFormat == .RGBA16) or
            (format == .RGBF16 and dstImage.pixelFormat == .RGBAF16) or
@@ -133,7 +136,7 @@ impl Image
                         dstImage.pixelFormat == .RGBA8
         if not srcLegacy or not dstLegacy or .alphaMode != dstImage.alphaMode
         {
-            var genericContext = {src: me, dst: dstImage}
+            var genericContext = {src: me, dst: dstImage, encodes: encodes and not keepSamples}
             parallel for |ref genericContext| parIndex in cast(u64, .height)
             {
                 let row    = cast(u32, parIndex)
@@ -146,7 +149,13 @@ impl Image
                 {
                     let source = srcRow + cast(u64, x) * src.bytesPerPixel
                     let target = dstRow + cast(u64, x) * dst.bytesPerPixel
-                    writeLogicalPixelValue(target, dst.pixelFormat, dst.alphaMode, readLogicalPixelValue(source, src.pixelFormat, src.alphaMode))
+                    var value  = readLogicalPixelValue(source, src.pixelFormat, src.alphaMode)
+                    if params.encodes
+                    {
+                        value = encodeLight(value, dst.pixelFormat)
+                    }
+
+                    writeLogicalPixelValue(target, dst.pixelFormat, dst.alphaMode, value)
                 }
             }
 
@@ -231,6 +240,7 @@ impl Image
         if .pixelFormat == target.pixelFormat and .alphaMode == target.alphaMode
         {
             Memory.copy(target.pixels.storage(), .pixels.storage(), .byteCount)
+            target.colorEncoding = .colorEncoding
         }
         else
         {
@@ -243,6 +253,10 @@ impl Image
     // Integer destinations clamp and quantize, grayscale destinations use luminance,
     // adding alpha creates opaque samples, and removing alpha discards it. Alpha
     // association is retained whenever both formats store alpha.
+    //
+    // An image of [[Pixel.ColorEncoding.Linear]] samples keeps them in a floating-point destination.
+    // An integer destination holds display values: light is clipped at one, without tone mapping, and
+    // encoded as [[Pixel.ColorEncoding.Srgb]].
     public mtd convertTo(newPf: PixelFormat)
     {
         Swag.assert(.pixels.buffer != null)
@@ -273,6 +287,25 @@ impl Image
         let targetAlphaMode     = newPf.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
         var result: #returntype = create(.width, .height, newPf, alphaMode: targetAlphaMode)
         .doChangePf(ref result)
+        result.metadata = .metadata
+        return result
+    }
+
+    // Returns a copy in another packed pixel representation that holds the same sample values.
+    //
+    // Unlike [[Pixel.Image.convertedTo]], linear light stays linear in an integer destination, whose
+    // encoding is then unspecified. Use it for textures that a shader reads as numbers.
+    public mtd const convertedSamplesTo(newPf: PixelFormat)->Image
+    {
+        Swag.assert(.pixels.buffer != null)
+        if newPf == .pixelFormat
+        {
+            return me
+        }
+
+        let targetAlphaMode     = newPf.hasAlpha() and .pixelFormat.hasAlpha() ? .alphaMode : AlphaMode.Straight
+        var result: #returntype = create(.width, .height, newPf, alphaMode: targetAlphaMode)
+        .doChangePf(ref result, keepSamples: true)
         result.metadata = .metadata
         return result
     }

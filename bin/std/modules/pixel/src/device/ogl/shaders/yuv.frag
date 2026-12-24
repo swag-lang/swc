@@ -6,6 +6,7 @@
 // exactly the two-by-two spread the format defines.
 uniform sampler2D inChromaB;
 uniform sampler2D inChromaR;
+uniform sampler2D inOpacity; // White for an opaque picture.
 uniform vec4 yuvLumaRed; // Luma offset, luma scale, red-from-Cr, blue-from-Cb.
 uniform vec4 yuvGreen;   // Green-from-Cb, green-from-Cr, then the luma share and the bias of red and blue.
 
@@ -41,6 +42,6 @@ void main()
                     c + yuvGreen.x * d + yuvGreen.y * e + 128.0,
                     side + yuvLumaRed.w * d);
 
-    color = vcolor * vec4(clamp(rgb / 256.0, 0.0, 255.0) / 255.0, 1.0);
+    color = vcolor * vec4(clamp(rgb / 256.0, 0.0, 255.0) / 255.0, texture(inOpacity, uv).r);
     applyBlendingMode(color);
 }

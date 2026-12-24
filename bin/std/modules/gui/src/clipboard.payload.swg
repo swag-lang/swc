@@ -11,7 +11,7 @@ struct TypedPayload
 
 impl TypedPayload
 {
-    mtd encode()->Array!{u8}
+    mtd const encode()->Array!{u8}
     {
         var result: #returntype
         var stream = ByteStream.openWrite(ref result)

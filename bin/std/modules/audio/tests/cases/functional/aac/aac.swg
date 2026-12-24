@@ -94,7 +94,7 @@ private func aacTestSound51()->SoundFile fail
     // A streaming voice plays the same samples, including after a seek into the gap.
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sparse)
+    let voice = expect audioCreatePcm16Voice(ref sparse)
     defer voice.destroy()
     var streamed: Array!{s16}
     for
@@ -156,7 +156,7 @@ private func aacTestSound51()->SoundFile fail
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref trimmed)
+    let voice = expect audioCreatePcm16Voice(ref trimmed)
     defer voice.destroy()
     var played: Array!{s16}
     for
@@ -192,7 +192,7 @@ private func aacTestSound51()->SoundFile fail
     var sound = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, packets.count * 1_024, packets.toSlice(), Config, {trailingTrimFrames: 37})
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     discard expect voice.seekSampleFrame(sound.sampleFrameCount() - 23)
     let finalPart = expect voice.readBuffer()
@@ -226,7 +226,7 @@ private func aacTestSound51()->SoundFile fail
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice   = expect Voice.create(ref sound)
+    let voice   = expect audioCreatePcm16Voice(ref sound)
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 4 * 1024 * 2 * #sizeof(s16))
     let samples = cast([*] const s16, unwrap decoded.buffer)
@@ -255,7 +255,7 @@ private func aacTestSound51()->SoundFile fail
     Swag.require(sound.numChannels() == 6 and sound.speakerChannelMask() == 0x3F)
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
 
     let decoded = expect voice.readBuffer()
@@ -306,9 +306,9 @@ private func aacTestSound51()->SoundFile fail
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let fullVoice = expect Voice.create(ref full)
+    let fullVoice = expect audioCreatePcm16Voice(ref full)
     defer fullVoice.destroy()
-    let trimmedVoice = expect Voice.create(ref trimmed)
+    let trimmedVoice = expect audioCreatePcm16Voice(ref trimmed)
     defer trimmedVoice.destroy()
     discard expect fullVoice.seekSampleFrame(Trim)
     let expected = expect fullVoice.readBuffer()
@@ -441,7 +441,7 @@ private func aacTestSound51()->SoundFile fail
     requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
 }
 
-// The reader rejects frames that leave their channels to the packets.
+// The reader rejects frames that leave their channels to a program that no packet has.
 #test
 {
     var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
@@ -451,19 +451,7 @@ private func aacTestSound51()->SoundFile fail
     defer discard catch File.delete(temporary)
     discard expect File.writeAllBytes(temporary, bytes.toSlice())
 
-    requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
-}
-
-// The ADTS reader rejects the valid 7350 Hz index that the packet decoder does not implement.
-#test
-{
-    var bytes = expect File.readAllBytes(audioGetTestFixturePath("aac-lc-stereo-44100.aac"))
-    bytes[2] = (bytes[2] & 0xC3) | 0x30
-    let temporary = audioTempPath("aac-rate-index", "aac")
-    defer discard catch File.delete(temporary)
-    discard expect File.writeAllBytes(temporary, bytes.toSlice())
-
-    requireError(try SoundFile.load(temporary), Errors.UnsupportedFormatError)
+    requireError(try SoundFile.load(temporary), Errors.InvalidFormatError)
 }
 
 // Long offline ranges deliver the serial PCM in order, including after a failed speculative batch.
@@ -483,7 +471,7 @@ private func aacTestSound51()->SoundFile fail
     var sound = expect SoundFile.openPacketStream(path, .AacLc, 44_100, 2, PacketCount * 1024, packets.toSlice(), Config)
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     var serial: Array!{s16}
     for

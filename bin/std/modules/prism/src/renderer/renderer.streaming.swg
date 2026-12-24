@@ -514,11 +514,7 @@ internal impl Renderer
                               executor: executor)
             publishing.wait()
             let failure = #move .streamFailure
-            if not failure.isEmpty()
-            {
-                fail failure
-            }
-
+            try failure.raise()
             return .streamPending
         }
 

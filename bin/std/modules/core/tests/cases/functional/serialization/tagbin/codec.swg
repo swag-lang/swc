@@ -453,7 +453,7 @@ func tagBinSingleFieldDocument(node: [..] const u8)->Array!{u8}
 
     let rewritten = expect Serialization.TagBin.encode(ref decoded)
     Swag.require(Slice.equals(rewritten.toSlice()[51 until 57], legacyArray.toSlice()))
-    let reopened = expect Serialization.TagBin.decode(rewritten.toSlice())
+    var reopened = expect Serialization.TagBin.decode(rewritten.toSlice())
     Swag.require(expect (unwrap reopened.findField(2)).asS64() == 7)
 
     let arrayField   = expect reopened.field(0)

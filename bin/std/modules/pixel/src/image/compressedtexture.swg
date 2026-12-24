@@ -250,7 +250,8 @@ impl CompressedTextureSource
     // (mode 5) and two lines of RGBA colors (mode 7) otherwise, and keeps the mode of least
     // error. An opaque block decodes to alpha 255 and a transparent one to alpha 0 exactly. The
     // image is read as RGBA8, converted first when it has another format; texels past an edge
-    // that is not a multiple of four repeat the last column or row. Runs of blocks are encoded
+    // that is not a multiple of four repeat the last column or row. Linear light keeps its sample
+    // values. Runs of blocks are encoded
     // in parallel on the runtime pool. Another format fails with
     // [[Core.Errors.UnsupportedFormatError]], an empty image with
     // [[Core.Errors.InvalidFormatError]].
@@ -298,7 +299,7 @@ impl CompressedTextureSource
         }
         else
         {
-            let converted = image.convertedTo(.RGBA8)
+            let converted = image.convertedSamplesTo(.RGBA8)
             encodeBlocks(ref converted, format, result.blocks.toSlice(), error)
         }
 
@@ -321,7 +322,7 @@ impl CompressedTextureSource
         }
         else
         {
-            let converted = image.convertedTo(.RGBA8)
+            let converted = image.convertedSamplesTo(.RGBA8)
             TextureBlocks.encodeBlocks!{CompressedTextureFormat.BC5, true}(ref converted, result.toSlice())
         }
 
@@ -350,7 +351,7 @@ impl CompressedTextureSource
     //
     // BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255.
     // BC5 preserves unsigned red and green samples, sets blue to 0, and sets alpha to 255.
-    // BC6H decodes its HDR color samples to RGB half floats; unsigned blocks have no negative values.
+    // BC6H decodes its HDR color samples to linear RGB half floats; unsigned blocks have no negative values.
     // BC7 decodes its mode-coded color and alpha samples to RGBA.
     // ASTC4x4 decodes LDR blocks as the LDR profile defines for UNORM8 output, ignoring an sRGB
     // label. Illegal blocks, HDR endpoint modes, and HDR void-extent blocks decode to opaque magenta.
@@ -376,6 +377,7 @@ impl CompressedTextureSource
 
         var image: #returntype
         image.init(.width, .height, TextureBlocks.decodedFormat(format), .alphaMode)
+        image.setColorEncoding(TextureBlocks.colorEncoding(format))
         image.allocPixels()
         try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
         if .format == .BC1 and not .hasAlpha
@@ -395,11 +397,11 @@ impl CompressedTextureSource
     // their format.
     //
     // Backends without the optional compressed-texture capability decode the blocks to an image
-    // and use [[Pixel.IRenderer.addImage]]. The OpenGL renderer uploads BC1 to BC7 blocks directly,
-    // top-down or bottom-up, where the driver supports them; a BC6H texture reads as RGB half
-    // floats. ASTC, ETC2, sRGB-labelled, premultiplied, and opaque RGB BC1 sources use the
-    // fallback to preserve the current [[Pixel.Texture]] sampling and alpha contract. The returned
-    // texture belongs to `renderer`; this source remains owned by the caller.
+    // and use [[Pixel.IRenderer.addImage]]. The OpenGL renderer uploads BC1 to BC5 and BC7 blocks
+    // directly, top-down or bottom-up, where the driver supports them. BC6H, ASTC, ETC2,
+    // sRGB-labelled, premultiplied, and opaque RGB BC1 sources use the fallback to preserve the
+    // current [[Pixel.Texture]] sampling and alpha contract. The returned texture belongs to
+    // `renderer`; this source remains owned by the caller.
     mtd upload(renderer: IRenderer)->Texture fail
     {
         if renderer is ICompressedTextureRenderer as compressedRenderer

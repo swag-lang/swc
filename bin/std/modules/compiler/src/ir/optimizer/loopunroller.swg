@@ -1,0 +1,564 @@
+#global internal
+
+using Core
+
+// Writes one after the other the turns of the loops that make few of them.
+//
+// A loop whose counter starts with a constant, grows by a constant and is compared with a constant makes a
+// number of turns that running these three instructions gives. Its copies need neither the counter nor its
+// tests, and the addresses they use become constants. The number of turns of a loop inside can depend on
+// the counter of the loop around: both disappear when all these turns are few enough.
+//
+// The copies write the same values as the loop did. [[Compiler.WebRenamer]] separates them.
+struct LoopUnroller
+{
+    private
+    {
+        definitions: Definitions
+        counters:    Array!{Counter}     // One for each loop
+        vanishes:    Array!{bool}        // The value is a constant in the copies
+        sizes:       Array!{u32}         // Instructions each loop leaves in a copy, without the loops inside
+        isBranched:  Array!{bool}        // The loop has more branches than the one that ends it
+        firstInner:  Array!{u32}         // Loops directly inside each one, as linked lists
+        nextInner:   Array!{u32}
+        known:       Array!{Known}     // Counters of the loops being run, the innermost one last
+        turns:       Array!{u32}       // Copies to write of each loop, zero, or `NoValue` inside an unrolled one
+        loopOf:      Array!{u32}       // Unrolled loop each block belongs to, or `NoValue`
+        firstBlock:  Array!{u32}       // First new block of each unrolled loop
+        length:      Array!{u32}       // Number of blocks of each one
+        rank:        Array!{u32}       // Position of each block in its unrolled loop, or its new index
+        code:        Array!{IrInst}
+        blocks:      Array!{IrBlock}
+    }
+}
+
+private const MaxTurns        = 16_u32
+private const MaxSize         = 384_u32      // Instructions that replace a loop
+private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
+private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
+private const MaxGrowth       = 4096_u32     // Instructions added to a function
+private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
+private const TooLarge        = Swag.U32.Max
+
+// Describes the instructions that count the turns of a loop.
+private struct Counter
+{
+    value:      u32 = NoValue     // Counter, or `NoValue` when the turns cannot be counted
+    start:      u32               // Instruction that gives its first value
+    startBlock: u32
+    sum:        u32               // The one that adds
+    test:       u32               // The one that compares
+    latch:      u32               // Block that ends each turn
+    stays:      bool              // The loop goes on when the test holds
+    isSwapped:  bool              // The test compares the limit with the counter
+}
+
+private struct Known
+{
+    value: u32
+    loop:  u32
+    bits:  u64
+}
+
+impl LoopUnroller
+{
+    // Unrolls loops, and tells whether there was one. `graph` must know the loops.
+    //
+    // A loop inside of an unrolled one stays in each copy. Its turns are constant there, for another run.
+    mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+    {
+        if graph.loops.count == 0
+        {
+            return false
+        }
+
+        .prepare(function, graph)
+        reset(ref .turns, graph.loops.count, 0)
+        .known.clear()
+        var growth: u32
+        var found:  bool
+        for i in graph.loops.count
+        {
+            // The loops around come first.
+            let loop   = cast(u32, graph.loops.count - 1 - i)
+            let parent = graph.loops[loop].parent
+            if parent != NoValue and .turns[parent] != 0
+            {
+                .turns[loop] = NoValue
+                continue
+            }
+
+            var turns: u32
+            let size  = .measure(function, graph, loop, ref turns)
+            let limit = .firstInner[loop] != NoValue ? MaxNestSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            if size > limit or growth + size > MaxGrowth or .suitsVectors(graph, loop, turns)
+            {
+                continue
+            }
+
+            .turns[loop] = turns
+            growth       += size
+            found        = true
+        }
+
+        if found
+        {
+            .rebuild(function, graph)
+        }
+
+        return found
+    }
+}
+
+// Turns.
+private impl LoopUnroller
+{
+    mtd prepare(function: *IrFunction, graph: *FlowGraph)
+    {
+        let count = graph.loops.count
+        graph.describeValues(function, ref .definitions)
+        reset(ref .counters, count, Counter{})
+        reset(ref .sizes, count, 0)
+        reset(ref .isBranched, count, false)
+        reset(ref .firstInner, count, NoValue)
+        reset(ref .nextInner, count, NoValue)
+        for ref loop, i in graph.loops
+        {
+            if loop.parent != NoValue
+            {
+                .nextInner[i]            = .firstInner[loop.parent]
+                .firstInner[loop.parent] = cast(u32, i)
+            }
+
+            .counters[i] = .findCounter(function, graph, cast(u32, i))
+        }
+
+        reset(ref .vanishes, function.values.count, false)
+        for counter in .counters where counter.value != NoValue
+        {
+            .vanishes[counter.value] = true
+        }
+
+        for i in graph.order
+        {
+            let block = function.blocks[i]
+            let loop  = graph.loopOf[i]
+            for at in block.first until block.first + block.count
+            {
+                let inst    = ref function.code[at]
+                let remains = .remains(inst)
+                if loop == NoValue or not remains
+                {
+                    continue
+                }
+
+                // A call costs more than the test of a turn, and two of them cannot share their arguments.
+                .sizes[loop] += 1
+                if traitsOf(inst.op) & .ReadsList
+                {
+                    .counters[loop].value = NoValue
+                }
+
+                if inst.op == .Branch and .counters[loop].latch != i
+                {
+                    .isBranched[loop] = true
+                }
+            }
+        }
+    }
+
+    // Returns whether `inst` is still there once the counters are constants, and records what it computes.
+    mtd remains(inst: *const IrInst)->bool
+    {
+        switch inst.op
+        {
+        case .Nop, .Jump:
+            return false
+
+        case .Branch:
+            return not .vanishes[inst.dst]
+
+        case .Const, .SlotAddress, .GlobalAddress:
+            .vanishes[inst.dst] = not .definitions.isVariable[inst.dst]
+            return false
+
+        case .Copy, .ExtendU, .ExtendS, .Truncate:
+            .vanishes[inst.dst] = .vanishes[inst.dst] or .vanishes[inst.a] and not .definitions.isVariable[inst.dst]
+            return not .vanishes[inst.dst] and inst.op != .Copy
+
+        case .Add, .Sub, .Mul, .Shl, .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
+            let isKnown = .vanishes[inst.a] and .vanishes[inst.b]
+            .vanishes[inst.dst] = .vanishes[inst.dst] or isKnown and not .definitions.isVariable[inst.dst]
+
+            // An access adds a constant to its address by itself.
+            let isOffset = inst.op == .Add and inst.type == .I64 and (.vanishes[inst.a] or .vanishes[inst.b])
+            return not .vanishes[inst.dst] and not isOffset
+
+        default:
+            return true
+        }
+    }
+
+    // Finds what counts the turns of `loop`, which only one block must end.
+    mtd findCounter(function: *IrFunction, graph: *const FlowGraph, loop: u32)->Counter
+    {
+        let header = graph.loops[loop].header
+        var latch  = NoValue
+        for block in graph.predecessorsOf(header) where graph.isInLoop(block, loop)
+        {
+            if latch != NoValue
+            {
+                return Counter{}
+            }
+
+            latch = block
+        }
+
+        let last = function.terminatorOf(latch)
+        if last.op != .Branch or graph.loopOf[latch] != loop or graph.isInLoop(last.a, loop) == graph.isInLoop(last.b, loop)
+        {
+            return Counter{}
+        }
+
+        // The test can be in another block that each turn goes through once.
+        let test = .definitions.at[last.dst]
+        if .definitions.isVariable[last.dst] or
+           test == NoValue or
+           graph.loopOf[.definitions.block[last.dst]] != loop or
+           not (traitsOf(function.code[test].op) & .Compares)
+        {
+            return Counter{}
+        }
+
+        // The limit can be on either side, and also be a sum. Only one side is a counter.
+        var result = .findSum(function, graph, loop, latch, test, false)
+        if result.value == NoValue
+        {
+            result = .findSum(function, graph, loop, latch, test, true)
+        }
+
+        return result
+    }
+
+    // Finds the counter whose next value is one side of the comparison at `test`: its second one if `isSwapped`.
+    mtd findSum(function: *IrFunction, graph: *const FlowGraph, loop, latch, test: u32, isSwapped: bool)->Counter
+    {
+        let last     = function.terminatorOf(latch)
+        let compared = isSwapped ? function.code[test].b : function.code[test].a
+        let range    = function.blocks[latch]
+        for at in range.first until range.first + range.count
+        {
+            // Another name can hold the sum, before the counter gets it.
+            let inst = ref function.code[at]
+            var sum  = at
+            if inst.op == .Copy and not .definitions.isVariable[inst.a] and .definitions.at[inst.a] != NoValue
+            {
+                sum = .definitions.at[inst.a]
+            }
+
+            let add = ref function.code[sum]
+            if not writesValue(inst) or
+               add.op != .Add or
+               add.a != inst.dst or
+               not .isConstant(function, add.b) or
+               sum != at and graph.loopOf[.definitions.block[inst.a]] != loop
+            {
+                continue
+            }
+
+            // The test reads the sum, or the counter once it has grown.
+            let isSum = sum != at and inst.a == compared
+            if isSum or inst.dst == compared and at < test and .definitions.block[last.dst] == latch
+            {
+                var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: last.a == graph.loops[loop].header, isSwapped: isSwapped}
+                return .findStart(function, graph, ref result, loop) ? result : Counter{}
+            }
+        }
+
+        return Counter{}
+    }
+
+    mtd isConstant(function: *IrFunction, value: u32)->bool
+    {
+        let at = .definitions.at[value]
+        return not .definitions.isVariable[value] and at != NoValue and function.code[at].op == .Const
+    }
+
+    // Finds the only other instruction that writes the counter. It must run each time the loop is reached.
+    mtd findStart(function: *IrFunction, graph: *const FlowGraph, counter: *Counter, loop: u32)->bool
+    {
+        const MaxDistance = 8
+
+        if .definitions.writes[counter.value] != 2 or counter.value < function.paramCount
+        {
+            return false
+        }
+
+        var block = graph.loops[loop].header
+        for MaxDistance
+        {
+            if block == 0
+            {
+                return false
+            }
+
+            block = graph.dominator[block]
+            let range = function.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                let inst = ref function.code[at]
+                if writesValue(inst) and inst.dst == counter.value
+                {
+                    // In a loop further out, it would not run again.
+                    counter.start      = at
+                    counter.startBlock = block
+                    return graph.loopOf[block] == graph.loops[loop].parent
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Runs the counters of `loop` and of the loops inside. Returns how many instructions all their turns have,
+    // or `TooLarge`, and gives the number of turns of `loop`.
+    mtd measure(function: *IrFunction, graph: *const FlowGraph, loop: u32, turns: *u32)->u32
+    {
+        let counter = .counters[loop]
+        if counter.value == NoValue
+        {
+            return TooLarge
+        }
+
+        // The limit is the same at each turn: it cannot depend on the counter.
+        let sum    = function.code[counter.sum]
+        let test   = function.code[counter.test]
+        let growth = function.code[.definitions.at[sum.b]].imm
+        let start  = .evaluate(function, graph, counter.start, counter.startBlock, 0)
+        let end    = .valueOf(function, graph, counter.isSwapped ? test.a : test.b, counter.latch, 0)
+        if not start.isKnown or not end.isKnown
+        {
+            return TooLarge
+        }
+
+        let index = .known.count
+        var size  = 0_u32
+        .known.add(Known{counter.value, loop, start.bits})
+        for turn in MaxTurns
+        {
+            size += .sizes[loop]
+            var inner = .firstInner[loop]
+            while inner != NoValue and size <= MaxNestSize
+            {
+                var ignored: u32
+                let more = .measure(function, graph, inner, ref ignored)
+                size  = more == TooLarge ? TooLarge : size + more
+                inner = .nextInner[inner]
+            }
+
+            if size > MaxNestSize
+            {
+                break
+            }
+
+            let next   = foldBinary(.Add, sum.type, .known[index].bits, growth)
+            let left   = counter.isSwapped ? end.bits : next.bits
+            let right  = counter.isSwapped ? next.bits : end.bits
+            let result = foldBinary(test.op, test.type, left, right)
+            if not next.isKnown or not result.isKnown
+            {
+                break
+            }
+
+            if (result.bits != 0) != counter.stays
+            {
+                .known.resize(index)
+                deref turns = turn + 1
+                return size
+            }
+
+            .known[index].bits = next.bits
+        }
+
+        .known.resize(index)
+        return TooLarge
+    }
+
+    // Returns what `value` holds where `block` reads it, given the counters of the loops being run.
+    //
+    // A counter only changes at the end of a turn, after everything that this looks at.
+    mtd valueOf(function: *IrFunction, graph: *const FlowGraph, value, block, depth: u32)->Folded
+    {
+        const MaxDepth = 4
+
+        for it in .known where it.value == value
+        {
+            // Before the loop, the counter has another value.
+            return graph.isInLoop(block, it.loop) ? Folded{true, it.bits} : Folded{}
+        }
+
+        let at = .definitions.at[value]
+        if .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
+        {
+            return Folded{}
+        }
+
+        return .evaluate(function, graph, at, .definitions.block[value], depth)
+    }
+
+    // Returns the result of the instruction `at` of `block`, given the counters of the loops being run.
+    mtd evaluate(function: *IrFunction, graph: *const FlowGraph, at, block, depth: u32)->Folded
+    {
+        let inst = function.code[at]
+        switch inst.op
+        {
+        case .Const:
+            return Folded{true, inst.imm & maskOf(inst.type)}
+
+        case .Copy:
+            return .valueOf(function, graph, inst.a, block, depth + 1)
+
+        case .Add, .Sub, .Mul, .Shl:
+
+            // The latch of a loop around reads its counter after changing it.
+            for it in .known where .counters[it.loop].latch == block
+            {
+                return Folded{}
+            }
+
+            let a = .valueOf(function, graph, inst.a, block, depth + 1)
+            let b = .valueOf(function, graph, inst.b, block, depth + 1)
+            return a.isKnown and b.isKnown ? foldBinary(inst.op, inst.type, a.bits, b.bits) : Folded{}
+
+        default:
+            return Folded{}
+        }
+    }
+
+    // Returns whether the backend may run several turns of `loop` at once, which copies would prevent.
+    mtd suitsVectors(graph: *const FlowGraph, loop, turns: u32)->bool
+    {
+        return turns >= MinVectorTurns and .counters[loop].latch == graph.loops[loop].header
+    }
+}
+
+// Copies.
+private impl LoopUnroller
+{
+    // Finds the unrolled loop around each block, and gives the new blocks their index.
+    mtd placeBlocks(graph: *const FlowGraph)
+    {
+        reset(ref .loopOf, graph.loopOf.count, NoValue)
+        reset(ref .rank, graph.loopOf.count, 0)
+        reset(ref .length, graph.loops.count, 0)
+        reset(ref .firstBlock, graph.loops.count, NoValue)
+        for i in graph.loopOf.count
+        {
+            var loop = graph.loopOf[i]
+            while loop != NoValue and .turns[loop] == NoValue
+            {
+                loop = graph.loops[loop].parent
+            }
+
+            if loop != NoValue and .turns[loop] != 0
+            {
+                .loopOf[i]    = loop
+                .rank[i]      = .length[loop]
+                .length[loop] += 1
+            }
+        }
+
+        var next = 0_u32
+        for loop, i in .loopOf
+        {
+            if loop == NoValue
+            {
+                .rank[i] = next
+                next     += 1
+            }
+            else if .firstBlock[loop] == NoValue
+            {
+                .firstBlock[loop] = next
+                next              += .length[loop] * .turns[loop]
+            }
+        }
+    }
+
+    // Writes the function again. The copies of a loop go where its first block was.
+    mtd rebuild(function: *IrFunction, graph: *const FlowGraph)
+    {
+        .placeBlocks(graph)
+        .code.clear()
+        .blocks.clear()
+        let count = cast(u32, function.blocks.count)
+        for i in count
+        {
+            let loop = .loopOf[i]
+            if loop == NoValue
+            {
+                .copyBlock(function, graph, i, NoValue, 0)
+            }
+            else if .rank[i] == 0
+            {
+                for turn in .turns[loop]
+                {
+                    var left = .length[loop]
+                    var from = i
+                    while left != 0
+                    {
+                        if .loopOf[from] == loop
+                        {
+                            .copyBlock(function, graph, from, loop, turn)
+                            left -= 1
+                        }
+
+                        from += 1
+                    }
+                }
+            }
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+    }
+
+    mtd copyBlock(function: *IrFunction, graph: *const FlowGraph, block, loop, turn: u32)
+    {
+        let range = function.blocks[block]
+        let first = cast(u32, .code.count)
+        .code.add(function.code[range.first until range.first + range.count])
+        .blocks.add(IrBlock{first, range.count})
+        let last = .code.backPtr()
+        if loop != NoValue and .counters[loop].latch == block
+        {
+            // The number of turns tells where the last instruction goes.
+            let header = graph.loops[loop].header
+            let isLast = turn + 1 == .turns[loop]
+            let target = isLast ? .targetOf(last.a == header ? last.b : last.a, loop, turn) : .targetOf(header, loop, turn + 1)
+            deref last = IrInst{op: .Jump, dst: NoValue, a: target, position: last.position}
+            return
+        }
+
+        if last.op == .Jump or last.op == .Branch
+        {
+            last.a = .targetOf(last.a, loop, turn)
+        }
+
+        if last.op == .Branch
+        {
+            last.b = .targetOf(last.b, loop, turn)
+        }
+    }
+
+    // Returns the new index of the block `target`, which turn `turn` of `loop` goes to.
+    mtd targetOf(target, loop, turn: u32)->u32
+    {
+        let other = .loopOf[target]
+        if other == NoValue
+        {
+            return .rank[target]
+        }
+
+        return .firstBlock[other] + .rank[target] + (other == loop ? turn * .length[loop] : 0)
+    }
+}

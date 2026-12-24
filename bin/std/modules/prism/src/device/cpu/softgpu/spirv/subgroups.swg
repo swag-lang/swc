@@ -397,13 +397,9 @@ impl Machine
         while first < .laneCount
         {
             var reached = 0_u32
-            for id in Math.min(SubgroupSize, .laneCount - first)
+            for id in Math.min(SubgroupSize, .laneCount - first) where .lanes[first + id].waitsAt(pc)
             {
-                let lane = ref .lanes[first + id]
-                if lane.blocked and lane.pc == pc
-                {
-                    reached |= 1_u32 << id
-                }
+                reached |= 1_u32 << id
             }
 
             for id in SubgroupSize where (reached & (1_u32 << id)) != 0

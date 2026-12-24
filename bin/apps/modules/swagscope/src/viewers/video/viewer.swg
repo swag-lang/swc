@@ -146,10 +146,13 @@ func soundSample(sound: *const SoundFile, seconds: f64)->u64
 // are half the bytes of the packed picture they would have become.
 struct Slot
 {
-    planes: PlanarFrame
-    image:  Image     // Used only by a stream whose codec does not reconstruct planes.
-    index:  u64
-    shown:  {width, height: s32}     // Size the picture is shown at.
+    planes:   PlanarFrame
+    deep:     DeepFrame     // Used by a high dynamic range stream, whose colors the renderer converts.
+    isDeep:   bool
+    image:    Image     // Used only by a stream whose codec does not reconstruct planes.
+    index:    u64
+    shown:    {width, height: s32}     // Size the picture is shown at.
+    position: FramePosition            // Where a picture past the indexed part stands, provisional then.
 }
 
 // Plays a movie with its sound and subtitle tracks, decoding pictures ahead of the clock on a worker thread.
@@ -238,6 +241,7 @@ struct Panel
     // Opening retains bounded metadata while progressive indexes and payloads stay in the file.
     video:               Reader
     planar:              bool     // The codec hands its pictures over without converting them.
+    isDeep:              bool     // The pictures are PQ or HLG and leave the conversion to the renderer.
     audio:               maybe *const SoundFile
     voice:               maybe *Voice
     audioTrackIndex:     u32
@@ -246,6 +250,7 @@ struct Panel
     transportInset:      f32
     subtitleInsetMotion: AnimationHandle
     subtitleTrackIndex:  u32 = NoSubtitle
+    subtitleTextCount:   u32     // Text tracks the film had when that index was right.
     subtitleReady:       bool
     subtitleLastSeconds: f64 = -1
     subtitleNextChange:  f64
@@ -292,6 +297,11 @@ struct Panel
     damaged:     FrameRange     // Frames the producer last went past because the film has no picture for them.
     damagedRuns: u32            // Damaged ranges met since the last picture that decoded.
     hasDecoded:  bool           // A picture of this film decoded.
+    awaitsIndex: bool           // A provisional picture was decoded: nothing follows before it has its rank.
+
+    // The provisional picture on screen, while the index of the film does not reach it. The clock and
+    // the sound wait there.
+    provisional: FramePosition
 
     // Last position read from the sound. Playback re-anchors on it only when it moves, so a
     // stalled output device cannot stop the picture.
@@ -301,6 +311,7 @@ struct Panel
     anchorPending:        bool     // The next published picture re-anchors the playback clock on itself.
     hasFrame:             bool
     resumeAudioAfterSeek: bool
+    keepsReplacedTracks:  bool     // A voice that failed to stop may still read a replaced track.
     audioRangePending:    bool     // The progressive sound index does not reach the picture yet.
 
     timer:              maybe *Timer
@@ -315,6 +326,7 @@ struct Panel
     startupSteadySince: u64
     sceneViewport:      Math.Point
     sceneScratch:       PlanarFrame
+    deepScratch:        DeepFrame
     sceneSeconds:       f64  = -1
     sceneSilent:        bool
     keepPlayingHidden:  bool
@@ -1338,9 +1350,10 @@ private impl Panel
         }
 
         // One row per track: its name, then what it is in mono. An undetermined language says nothing.
-        if audio
+        let silent = .unheardTracks()
+        if audio or not silent.isEmpty()
         {
-            data.add(.Audio, Format.toString("%", audio), group: true)
+            data.add(.Audio, Format.toString("%", audio + silent.count), group: true)
         }
 
         for index in audio
@@ -1367,6 +1380,21 @@ private impl Panel
             measures.add(Format.toString("% Hz", track.sampleRateHz()))
             measures.add(channelsText(cast(u32, track.numChannels())))
             data.addTrack(index + 1, name, joinMeasures(measures.toSlice()))
+        }
+
+        // A track that cannot be heard says why.
+        for index, at in silent
+        {
+            let track    = unwrap .video.track(index)
+            let number   = audio + at + 1
+            let language = knownLanguage(track.language)
+            var name     = String.from(track.title)
+            if name.isEmpty()
+            {
+                name = language.isEmpty() ? trackText(number) : language
+            }
+
+            data.addTrack(number, name, joinMeasures([String.from(track.codecId), String.from(obstacleText(track.obstacle))]))
         }
 
         // The tracks the film carries come first, then the files attached beside it, numbered on
@@ -1415,6 +1443,22 @@ private impl Panel
 
         .information = #move data
         .services.informationChanged(me)
+    }
+
+    // Returns the places, in the list of the container, of the sound tracks that cannot be heard.
+    mtd unheardTracks()->Array!{u32}
+    {
+        var result: #returntype
+        for index in .video.trackCount()
+        {
+            let track = unwrap .video.track(index)
+            if track.kind == .Sound and not track.isPlayable
+            {
+                result.add(index)
+            }
+        }
+
+        return result
     }
 
     // Rebuilds the footer in the active language and reports it: the facts of the film, then what
@@ -1483,6 +1527,7 @@ private impl Panel
 
         .video  = #move .pendingVideo
         .planar = .video.hasPlanarFrames()
+        .isDeep = .planar and .video.streamInfo().color.isHighDynamicRange()
         loadSidecars(.openFileName, ref .subtitleOverlay.sidecars)
         .prepareSlots()
 
@@ -1562,6 +1607,12 @@ private impl Panel
                 try .selectAudioTrack(.audioTrackIndex)
             }
         }
+
+        // A long film replaces its tracks as it plays. The worker that reads a subtitle picture still uses one.
+        if not .pictureLoad.started and not .keepsReplacedTracks
+        {
+            .video.releaseReplacedTracks(.audio)
+        }
     }
 
     internal mtd finishSubtitles()
@@ -1580,6 +1631,7 @@ private impl Panel
         .subtitleReady       = true
         .subtitleSource      = .subtitleOverlay.sidecars.isEmpty() ? .Embedded : .Sidecar
         .subtitleTrackIndex  = 0
+        .subtitleTextCount   = .video.subtitleTrackCount()
         .subtitleLastSeconds = -1
         .refreshControls()
         .refreshInformation()

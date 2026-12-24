@@ -22,7 +22,7 @@ using Core, Gui, Viewers
         }
 
         window.findNext()
-        var bounds: Pixel.Math.Rectangle
+        var bounds: Math.Rectangle
         let session = ref window.instances[window.activeChoiceIndex]
         Swag.require(session.searchBounds!(window.searchMatches[0], ref bounds) and bounds.width > 20, name)
         Swag.require(bounds.y >= 0 and bounds.bottom() <= 600, name)

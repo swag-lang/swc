@@ -1,0 +1,114 @@
+#global private
+
+using Core
+
+// Operations that count bits or exchange bytes.
+const BitOps: [4] IrOp = [.CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes]
+
+// Computes `op` one bit at a time.
+func slowBits(op: IrOp, type: IrType, value: u64)->u64
+{
+    let bits   = type == .I64 ? 64_u32 : 32
+    var result = 0_u64
+    switch op
+    {
+    case .CountOnes:
+        for i in bits
+        {
+            result += value >> i & 1
+        }
+
+    case .LeadingZeros:
+        while result < bits and not (value >> (bits - 1 - cast(u32, result)) & 1)
+        {
+            result += 1
+        }
+
+    case .TrailingZeros:
+        while result < bits and not (value >> cast(u32, result) & 1)
+        {
+            result += 1
+        }
+
+    default:
+        for i in bits / 8
+        {
+            result = result << 8 | (value >> (i * 8) & 0xFF)
+        }
+    }
+
+    return result
+}
+
+// Writes a function that applies `op` to its first argument, or to what is `offset` bytes after the second one.
+func buildBits(op: IrOp, type: IrType, isMemory: bool)->IrModule
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "f", .I64, [.I64, .I64, .I64, .I64])
+    let value = isMemory ? b.op(.Load, type, 1, imm: 8) : type == .I64 ? 0_u32 : b.op(.Truncate, type, 0)
+    let found = b.op(op, type, value)
+    b.ret(type == .I64 ? found : b.op(.ExtendU, .I64, found))
+    return module
+}
+
+// Writes a function without argument that applies `op` to a constant.
+func buildConstant(op: IrOp, type: IrType, value: u64)->IrModule
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "f", .I64, [])
+    let found = b.op(op, type, b.op(.Const, type, imm: type == .I64 ? value : value & Swag.U32.Max))
+    b.ret(type == .I64 ? found : b.op(.ExtendU, .I64, found))
+    return module
+}
+
+#test
+{
+    const Values: [..] const u64 = [0, 1, 2, 0x80, 0x8000, 0x1_0000, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 0x1_0000_0000,
+                                    0x8000_0000_0000_0000, 0xFFFF_FFFF_FFFF_FFFF, 0x0102_0304_0506_0708, 0xF0E1_D2C3_0000_1200]
+    for op in BitOps
+    {
+        for type in [IrType.I32, .I64]
+        {
+            for isMemory in [false, true]
+            {
+                let module = buildBits(op, type, isMemory)
+                Swag.require(verifyModule(ref module).isValid())
+                var plain: Interpreter
+                requireLoaded(ref plain, ref module)
+                let compiled = compileVariant(ref module, 0)
+                for value in Values
+                {
+                    let wanted = slowBits(op, type, value)
+                    var memory = [~value, value]
+                    let place  = cast(u64, cast(*void, ref memory[0]))
+                    Swag.require(compiled.call(0, value, place, 0, 0) == wanted)
+                    Swag.require(isMemory or plain.call(0, [value, 0, 0, 0]).value == wanted)
+                }
+            }
+
+            // What a constant gives is computed at once.
+            for value in Values
+            {
+                var module = buildConstant(op, type, value)
+                optimizeModule(ref module, .Full)
+                for ref inst in module.functions[0].code
+                {
+                    Swag.require(inst.op != op)
+                }
+
+                var folded: Interpreter
+                requireLoaded(ref folded, ref module)
+                Swag.require(folded.call(0, []).value == slowBits(op, type, value))
+            }
+        }
+    }
+}
+
+// No instruction counts the bits of a narrow integer.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "f", .I64, [.I64])
+    b.ret(b.op(.ExtendU, .I64, b.op(.CountOnes, .I16, b.op(.Truncate, .I16, 0))))
+    Swag.require(not verifyModule(ref module).isValid())
+}

@@ -1,0 +1,192 @@
+// States what an IR operation reads, writes and may do besides computing its result.
+//
+// Every pass asks this table instead of listing operations, so an operation is described once.
+#[Swag.EnumFlags]
+enum IrTraits: u16
+{
+    Zero = 0
+    ReadsA          // `a` is a value
+    ReadsB          // `b` is a value
+    ReadsImm        // `imm` is a value
+    ReadsDst        // `dst` is a value the operation reads
+    ReadsList       // Reads `imm` call arguments at `b`
+    Writes          // `dst` is the value it writes
+    Commutes        // `a` and `b` can be swapped
+    Compares        // Its result is an `I8`, 0 or 1
+    Ends            // Ends a block
+    LoadsMemory     // Its result depends on memory
+    Effect          // Must run even when its result is not used
+    Divides         // Traps on some operands
+}
+
+private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
+{
+    const Unary  = IrTraits.Writes | IrTraits.ReadsA
+    const Binary = Unary | IrTraits.ReadsB
+
+    var table: #returntype
+    for op in IrOp
+    {
+        var traits = IrTraits.Zero
+        switch op
+        {
+        case .Nop:                                                             break
+        case .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress: traits = .Writes
+        case .Copy, .Neg, .Not, .NegF, .SqrtF:                                 traits = Unary
+        case .FloorF, .CeilF, .TruncF, .RoundF:                               traits = Unary
+        case .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:            traits = Unary
+        case .ExtendS, .ExtendU, .Truncate, .IntToFloatS, .IntToFloatU:        traits = Unary
+        case .FloatToIntS, .FloatToIntU, .FloatToFloat, .BitCast:              traits = Unary
+        case .Sub, .Shl, .ShrS, .ShrU:                                         traits = Binary
+        case .AddF, .SubF, .MulF, .DivF:                                       traits = Binary
+        case .Add, .Mul, .MulHigh, .And, .Or, .Xor:                            traits = Binary | IrTraits.Commutes
+        case .DivS, .DivU, .RemS, .RemU:                                       traits = Binary | IrTraits.Divides
+        case .Eq, .Ne, .EqF, .NeF:                                             traits = Binary | IrTraits.Compares | IrTraits.Commutes
+        case .LtS, .LeS, .LtU, .LeU, .LtF, .LeF:                               traits = Binary | IrTraits.Compares
+        case .MulAddF:                                                         traits = Binary | IrTraits.ReadsImm
+        case .Select:                                                          traits = Binary | IrTraits.ReadsImm
+        case .Load, .LoadThread:                                               traits = Unary | IrTraits.LoadsMemory
+        case .MemEqual:                                                        traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory
+        case .Store, .MemCopy:                                                 traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
+        case .MemZero, .Prefetch:                                              traits = IrTraits.ReadsA | IrTraits.Effect
+        case .Breakpoint:                                                      traits = IrTraits.Effect
+        case .AtomicLoad:                                                      traits = Unary | IrTraits.LoadsMemory | IrTraits.Effect
+        case .AtomicStore:                                                     traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.Effect
+        case .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange:   traits = Binary | IrTraits.LoadsMemory | IrTraits.Effect
+        case .AtomicCompare:                                                   traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory | IrTraits.Effect
+        case .Packed:                                                          traits = Binary | IrTraits.ReadsImm
+        case .Vector:                                                          traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.ReadsImm | IrTraits.Effect
+        case .Call, .CallHost:                                                 traits = IrTraits.Writes | IrTraits.ReadsList | IrTraits.Effect
+        case .CallIndirect:                                                    traits = Unary | IrTraits.ReadsList | IrTraits.Effect
+        case .Jump, .Trap:                                                     traits = IrTraits.Ends | IrTraits.Effect
+        case .Branch:                                                          traits = IrTraits.Ends | IrTraits.Effect | IrTraits.ReadsDst
+        case .Return:                                                          traits = IrTraits.Ends | IrTraits.Effect | IrTraits.ReadsA
+        }
+
+        table[cast(u8, op)] = traits
+    }
+
+    return table
+}
+
+// Tells whether `inst` is an operation on floats that [[Compiler.RoundedFloat]] marks.
+#[Swag.Inline]
+func isRounded(inst: *const IrInst)->bool => inst.op >= .AddF and inst.op <= .DivF and inst.imm == RoundedFloat
+
+private const Traits: [#typeof(IrOp).values.count] IrTraits = #run buildTraits()
+
+private const TypeSizes: [9] u8  = [0, 1, 2, 4, 8, 4, 8, 16, 32]
+private const TypeMasks: [9] u64 = [0,
+                                    0xFF,
+                                    0xFFFF,
+                                    0xFFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
+                                    0xFFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF,
+                                    0xFFFF_FFFF_FFFF_FFFF]
+
+#[Swag.Inline]
+{
+    // Returns the traits of `op`. A `Return` reads nothing when its type is `Void`.
+    func traitsOf(op: IrOp)->IrTraits => Traits[cast(u8, op)]
+
+    // Returns the traits of `inst`, with the operands it really has.
+    func traitsOf(inst: *const IrInst)->IrTraits
+    {
+        if inst.op == .Return and inst.type == .Void
+        {
+            return IrTraits.Ends | IrTraits.Effect
+        }
+
+        return Traits[cast(u8, inst.op)]
+    }
+
+    // Returns the size of a value of type `type`, in bytes.
+    func sizeOf(type: IrType)->u32 => TypeSizes[cast(u8, type)]
+
+    // Returns the bits a value of type `type` can use.
+    func maskOf(type: IrType)->u64 => TypeMasks[cast(u8, type)]
+
+    func isInteger(type: IrType)->bool => type >= .I8 and type <= .I64
+    func isFloat(type: IrType)->bool   => type == .F32 or type == .F64
+    func isVector(type: IrType)->bool  => type >= .V128
+}
+
+// Reads `bits`, the value of an integer of type `type`, as a signed number.
+#[Swag.Inline]
+func signedOf(bits: u64, type: IrType)->s64
+{
+    let unused = 64 - sizeOf(type) * 8
+    return cast #bit (s64, bits << unused) >> unused
+}
+
+// Tells whether `op` runs another function.
+#[Swag.Inline]
+func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect
+
+// Tells whether `op` accesses memory at once, for the other threads.
+#[Swag.Inline]
+func isAtomic(op: IrOp)->bool => op >= .AtomicLoad and op <= .AtomicCompare
+
+// Returns the name of an operation, of a type or of a trap, as the sources spell it.
+func nameOf(op: IrOp)->string     => unwrap #typeof(IrOp).values[cast(u8, op)].name
+func nameOf(type: IrType)->string => unwrap #typeof(IrType).values[cast(u8, type)].name
+func nameOf(trap: IrTrap)->string => unwrap #typeof(IrTrap).values[cast(u8, trap)].name
+
+// Visits the values that `inst` reads. `operand` points to each one, and a new value can be written there.
+#[Swag.Macro]
+func visitReads(function: *IrFunction, inst: *IrInst, stmt: #code(operand: *u32))
+{
+    let traits = traitsOf(inst)
+    if traits & .ReadsA
+    {
+        #inject(stmt, operand = ref inst.a)
+    }
+
+    if traits & .ReadsB
+    {
+        #inject(stmt, operand = ref inst.b)
+    }
+
+    // Few operations read anything else.
+    if traits & (.ReadsImm | .ReadsDst | .ReadsList)
+    {
+        if traits & .ReadsImm
+        {
+            var condition = cast(u32, inst.imm)
+            #inject(stmt, operand = ref condition)
+            inst.imm = condition
+        }
+
+        if traits & .ReadsDst
+        {
+            #inject(stmt, operand = ref inst.dst)
+        }
+
+        if traits & .ReadsList
+        {
+            for i in inst.imm
+            {
+                #inject(stmt, operand = ref function.arguments[inst.b + i])
+            }
+        }
+    }
+}
+
+#[Swag.Inline]
+{
+    // Tells whether `inst` writes a value.
+    func writesValue(inst: *const IrInst)->bool => traitsOf(inst.op) & .Writes and inst.dst != NoValue
+}
+
+// Returns `count` elements of `array` from `first` on. Unlike a slice of the array, it can be empty.
+func rangeOf!{T}(array: *const Array!{T}, first, count: u64)->[..] const T
+{
+    if count == 0
+    {
+        return []
+    }
+
+    return array[first until first + count]
+}

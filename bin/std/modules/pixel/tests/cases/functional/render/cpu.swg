@@ -1811,7 +1811,7 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 // mapOver keeps one gradient continuous across separately painted shapes.
 #test
 {
-    let brush = Brush.createLinearGradient(0, 0, 16, 0, Color.fromArgb(Argb.Red), Color.fromArgb(Argb.Blue))
+    var brush = Brush.createLinearGradient(0, 0, 16, 0, Color.fromArgb(Argb.Red), Color.fromArgb(Argb.Blue))
     brush.mapOver({0, 0, 16, 8})
 
     var joinedPainter: Painter
@@ -2109,6 +2109,9 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
     let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     let font = cache.createFont(face, 40, .Msdf)
     var run  = Painter.shapeRun("e", font)
+
+    // Shaping only measures the glyph. The descriptor below stands in an atlas that must exist.
+    discard font.getGlyphDesc('e')
     run.glyphs[0].desc = ref g_MsdfRoundingGlyph
 
     // Only these nine RGBA texels feed the four taps at the checked pixel.

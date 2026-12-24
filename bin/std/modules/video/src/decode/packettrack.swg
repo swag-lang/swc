@@ -85,6 +85,19 @@ impl PacketIndex
         .hasKey  = false
     }
 
+    // Leaves out the last group of a stream that goes on, once finished. Fails when nothing is left.
+    mtd keepWholeGroups() fail
+    {
+        try keepWholeGroups(ref .frames)
+        var count = 0_u64
+        for ref frame in .frames
+        {
+            count += frame.undisplayedBefore
+        }
+
+        .undisplayed.resize(count)
+    }
+
     // Leaves out the packets after the last displayed picture, whose content nothing shows.
     mtd finish()
     {

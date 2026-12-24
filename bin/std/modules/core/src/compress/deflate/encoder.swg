@@ -1088,6 +1088,10 @@ impl Deflate
         d.totalLzBytes     = 0
 
         let written = cast(u64, (d.outputBufAddr - start))
+
+        // The destination belongs to the caller, and can end before the next block.
+        d.outputBufAddr    = d.outputBuf
+        d.outputBufEndAddr = d.outputBuf
         if staged
         {
             result.add(Swag.makeSlice(start, written))

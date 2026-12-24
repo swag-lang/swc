@@ -64,6 +64,7 @@ ui_EditionNumber  Édition %
 ui_ChapterCount   Nombre
 ui_ChaptersSkipped Chapitres hors du film écartés.
 ui_ChaptersOverlap Des chapitres se chevauchent.
+ui_ChapterElsewhere Dans un autre fichier : %
 cmd_PlaybackHelp  Afficher les raccourcis de lecture
 ui_Go            Aller
 ui_TimeHelp      Saisissez mm:ss ou hh:mm:ss, ou +30 / -10 secondes.
@@ -114,6 +115,13 @@ ui_SubtitleColorWhite      Blanc
 ui_SubtitleColorYellow     Jaune
 ui_SubtitleDelay           Plus tôt (+)
 ui_SubtitleDelayReset      Réinitialiser le décalage
+
+ui_ObstacleCodec        aucun décodeur
+ui_ObstacleSetup        réglages du décodeur absents du fichier
+ui_ObstaclePacking      empaquetage non pris en charge
+ui_ObstacleProtection   chiffrée
+ui_ObstacleDisabled     désactivée dans le fichier
+ui_ObstacleData         rien de lisible
 
 err_AudioTrack  l'index de piste audio dépasse le nombre de pistes de la vidéo
 err_AudioEngine impossible de créer le moteur audio de la lecture vidéo

@@ -2,11 +2,11 @@
 
 using Core, Gui, Viewers
 
-// STL, PLY and USD meshes route to the model viewer by default and import with their geometry.
+// STL, PLY, USD, COLLADA and 3D Studio meshes route to the model viewer by default and import with their geometry.
 #test
 {
     let registry = createViewerPluginRegistry()
-    for name in ["stl/tetrahedron.stl", "ply/tetrahedron.ply", "usda/tetrahedron.usda", "usdz/tetrahedron.usdz"]
+    for name in ["stl/tetrahedron.stl", "ply/tetrahedron.ply", "usda/tetrahedron.usda", "usdz/tetrahedron.usdz", "dae/tetrahedron.dae", "zae/tetrahedron.zae", "3ds/tetrahedron.3ds"]
     {
         let path    = scopeTestFixturePath(name)
         let choices = registry.choices(path)

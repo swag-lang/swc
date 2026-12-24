@@ -143,7 +143,7 @@ struct ShapedGlyph
 {
     public
     {
-        late desc:  *const GlyphDesc     // Borrowed glyph metrics and atlas descriptor.
+        late desc:  *const GlyphDesc     // Borrowed glyph metrics; drawing the run adds its place in the atlas.
         glyphIndex: u32                  // Typeface-specific glyph index.
         cluster:    u64                  // Byte offset of the originating UTF-8 cluster.
         advanceX:   f32                  // Horizontal advance in reference-font units.
@@ -253,7 +253,7 @@ struct RichStringFormat
 private func appendShapedGlyph(run: *ShapedRun, font: *Font, glyphIndex: u32, cluster: u64, previousGlyphIndex: u32, customAdvanceX = 0.0_f32, isTab = false, letterSpacing = 0.0_f32, extraAdvanceX = 0.0_f32)
 {
     var glyph: ShapedGlyph
-    glyph.desc       = font.getGlyphDescByIndex(glyphIndex)
+    glyph.desc       = font.getGlyphMetrics(glyphIndex)
     glyph.font       = font
     glyph.glyphIndex = glyphIndex
     glyph.cluster    = cluster
@@ -304,7 +304,7 @@ private func appendShapedTab(run: *ShapedRun, font: *Font, cluster: u64, tabSize
 {
     let spaceFont        = font.resolveRune(' ', searchSystemFallback)
     let spaceGlyphIndex  = spaceFont.glyphIndex(' ')
-    let spaceDesc        = spaceFont.getGlyphDescByIndex(spaceGlyphIndex)
+    let spaceDesc        = spaceFont.getGlyphMetrics(spaceGlyphIndex)
     var effectiveTabSize = tabSize
     if not effectiveTabSize
     {
@@ -342,6 +342,16 @@ private func finishShapedRun(run: *ShapedRun, font: *Font)
         run.inkBounds.width  *= sc
         run.inkBounds.height *= sc
     }
+}
+
+// Tells whether a transform turns or slants a horizontal line by anything but a quarter turn.
+private func isOblique(transform: Math.Transform2)->bool
+{
+    const Tolerance = 0.001_f32
+    let across  = Math.abs(transform.m12) + Math.abs(transform.m21)
+    let along   = Math.abs(transform.m11) + Math.abs(transform.m22)
+    let largest = Math.max(across, along)
+    return across > largest * Tolerance and along > largest * Tolerance
 }
 
 private func snapTextPosition(value: f32, snapPixels: bool, deviceScale: f32, snapOffset = 0.0_f32)->f32
@@ -528,27 +538,29 @@ impl Painter
         return result
     }
 
-    // Resolves the glyph descriptors for a UTF-8 string and font.
+    // Resolves the glyph descriptors for a UTF-8 string and font, as [[Pixel.Font.getGlyphMetrics]] does.
     func glyphs(text: string, font: *Font)->Array!{*const GlyphDesc}
     {
         var result: #returntype
         result.reserve(text.count)
         Utf8.visitRunes(text)
         {
-            result.add(font.getGlyphDesc(c))
+            let glyphFont = font.resolveRune(c)
+            result.add(glyphFont.getGlyphMetrics(glyphFont.glyphIndex(c)))
         }
 
         return result
     }
 
-    // Resolves the glyph descriptors for a rune array and font.
+    // Resolves the glyph descriptors for a rune array and font, as [[Pixel.Font.getGlyphMetrics]] does.
     func glyphs(text: Array!{rune}, font: *Font)->Array!{*const GlyphDesc}
     {
         var result: #returntype
         result.reserve(text.count)
         for c in text
         {
-            result.add(font.getGlyphDesc(c))
+            let glyphFont = font.resolveRune(c)
+            result.add(glyphFont.getGlyphMetrics(glyphFont.glyphIndex(c)))
         }
 
         return result
@@ -566,7 +578,8 @@ impl Painter
         }
 
         let localFont = font
-        let desc      = localFont.getGlyphDesc(c)
+        let glyphFont = localFont.resolveRune(c)
+        let desc      = glyphFont.getGlyphMetrics(glyphFont.glyphIndex(c))
         let sc        = localFont.scale()
         result.x = desc.advanceX * sc
         result.y = (desc.shiftY + desc.height) * sc
@@ -805,14 +818,28 @@ impl Painter
         {
             let step = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
             x = step.rightX
-            .scratchPlaced.add(placeShapedGlyph(glyph, drawFont, info, step.glyphX))
+            let placed = placeShapedGlyph(glyph, drawFont, info, step.glyphX)
+            if placed.desc.cache
+            {
+                placed.desc.cache.requireInk(placed.desc)
+            }
+
+            .scratchPlaced.add(placed)
         }
     }
 
     private mtd shapedDrawInfo(font: *Font, zoom: f32, transform: Math.Transform2)->TextDrawInfo
     {
-        let axes = transform.axisScale()
-        var info = Painter.computeTextDrawInfo(font, zoom, Math.max(axes.x, axes.y) * .curContentScale)
+        let axes  = transform.axisScale()
+        let scale = Math.max(axes.x, axes.y) * .curContentScale
+
+        // The texels of a bitmap do not fit the pixels of an oblique text, whose edges would look jagged.
+        if font.mode == .Auto and isOblique(transform)
+        {
+            return {drawFont: font, scale: font.scale() * zoom, deviceScale: scale}
+        }
+
+        var info = Painter.computeTextDrawInfo(font, zoom, scale)
 
         // Positive uniform scaling keeps the bitmap's texels square and axis-aligned.
         // Include the translation in snapping so the sampler reads their centers.
@@ -898,7 +925,7 @@ impl Painter
         {
             let placed = .scratchPlaced[idx]
             let refr   = placed.desc
-            if refr.width == 0 or refr.height == 0
+            if refr.width == 0 or refr.height == 0 or refr.atlasIndex < 0
             {
                 continue
             }

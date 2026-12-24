@@ -1,0 +1,718 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Writes the body of small loops several times, to count and to test only once for all of them.
+//
+// The optimizer already wrote out the loops of a few turns, with [[Compiler.LoopUnroller]]. This is for the
+// ones that stay loops and that the vectorizer left as they are, when their number of turns is a constant
+// that the number of copies divides: the only exit is then the test of the last copy. The counter keeps the
+// value it has at the start of the first copy. The other ones add their distance to the addresses that use
+// it, and to a value of their own when something else reads it.
+struct Unroller
+{
+    private
+    {
+        target:    maybe *Body
+        insts:     Array!{Inst}
+        blocks:    Array!{Block}
+        places:    Array!{u32}     // New index of each block of the body
+        moved:     Array!{u32}     // New position of each instruction
+        names:     Array!{u32}     // Value that replaces each value, in the current copy
+        renamed:   Array!{u32}     // Values of `names` that are not themselves
+        head:      u32      // First block of the loop
+        latch:     u32      // Last block, that jumps back
+        counter:   u32
+        growth:    u32      // Position of the instruction that changes the counter
+        compare:   u32
+        step:      u64
+        copies:    u32
+        isRead:    bool     // Something else than an address reads the counter
+        isStarted: bool
+    }
+}
+
+private const NoCopy = Swag.U32.Max
+
+impl Unroller
+{
+    mtd run(body: *Body)
+    {
+        .target    = body
+        .isStarted = false
+        var from = 0_u32
+        var next = 0_u32
+        while next < body.blocks.count
+        {
+            let last = next
+            next += 1
+            if not .findLoop(last) or .head < from
+            {
+                continue
+            }
+
+            if not .isStarted
+            {
+                .start()
+            }
+
+            for i in from until .head
+            {
+                .copyBlock(i)
+            }
+
+            .writeLoop()
+            from = next
+        }
+
+        if .isStarted
+        {
+            for i in from until cast(u32, body.blocks.count)
+            {
+                .copyBlock(i)
+            }
+
+            .finish()
+        }
+    }
+}
+
+// Analysis.
+private impl Unroller
+{
+    #[Swag.Inline]
+    mtd body()->*Body => unwrap .target
+
+    // Tells whether `block` ends a loop to unroll.
+    mtd findLoop(block: u32)->bool
+    {
+        const MaxBlocks = 6_u32
+
+        let last = ref .body().insts[.body().blocks[block].end - 1]
+        if last.op != .Branch or not (last.flags & .Fused) or last.a > block or last.b != block + 1 or block - last.a >= MaxBlocks
+        {
+            return false
+        }
+
+        .head    = last.a
+        .latch   = block
+        .compare = last.c
+        return .findCounter() and .checkBody() and .checkEntry()
+    }
+
+    // Finds what counts the turns, from the test at the end.
+    mtd findCounter()->bool
+    {
+        let test = ref .body().insts[.compare]
+        if (test.type != .I32 and test.type != .I64) or
+           test.flags & (.MemA | .MemB | .Swapped) or
+           not (test.flags & .ImmB)
+        {
+            return false
+        }
+
+        switch test.op
+        {
+        case .LtU, .LtS, .Ne: break
+        default:              return false
+        }
+
+        .counter = test.a
+        let info = ref .body().values[.counter]
+        if info.isParam or info.defs != 2 or info.type != test.type
+        {
+            return false
+        }
+
+        let first = .body().blocks[.latch].first
+        for i in first until .compare
+        {
+            let inst = ref .body().insts[i]
+            if inst.dst == .counter
+            {
+                .growth = i
+                .step   = inst.imm
+                return inst.op == .Add and
+                       inst.form == .None and
+                       inst.a == .counter and
+                       inst.type == test.type and
+                       (inst.flags & .ImmB) and
+                       .step - #wrap 1 < 4096
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether the blocks of the loop only leave it at its end, and are small enough.
+    mtd checkBody()->bool
+    {
+        const MaxSize = 40_u32
+
+        .isRead = false
+        var count  = 0_u32
+        let body   = .body()
+        for i in body.blocks[.head].first until body.blocks[.latch].end
+        {
+            let inst = ref body.insts[i]
+            if inst.op == .Nop or inst.op == .Vector
+            {
+                if inst.op == .Vector or (inst.flags & .Vector)
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            if (inst.op == .Jump or inst.op == .Branch) and i != body.blocks[.latch].end - 1
+            {
+                if not .isForward(inst.a, i) or (inst.op == .Branch and not .isForward(inst.b, i))
+                {
+                    return false
+                }
+            }
+            else if inst.op != .Load and inst.op != .Store and inst.op != .Branch and not (traits(inst.op) & .Pure)
+            {
+                return false
+            }
+
+            if not (inst.flags & .Fused) or inst.op == .Select or inst.op == .Branch
+            {
+                count += 1
+            }
+
+            if i != .compare and i != .growth and not .checkCounter(inst, i)
+            {
+                return false
+            }
+        }
+
+        // Moving through a long loop costs more than its test.
+        .copies = count <= MaxSize / 4 ? 4 : 2
+        return count <= MaxSize / 2
+    }
+
+    // Tells whether `block` is in the loop, after the instruction at `at`.
+    mtd isForward(block, at: u32)->bool
+    {
+        return block <= .latch and .body().blocks[block].first > at and block > .head
+    }
+
+    // Tells whether `inst` reads the counter in a way that can be written again at a distance.
+    mtd checkCounter(inst: *const Inst, at: u32)->bool
+    {
+        const MaxOffset = 1_s64 << 30
+
+        if inst.dst == .counter
+        {
+            return false
+        }
+
+        // The branch at the end reads what its comparison does.
+        if at == .body().blocks[.latch].end - 1
+        {
+            return true
+        }
+
+        var uses: UseList
+        .body().collectUses(inst, ref uses)
+        var count = 0_u32
+        for i in uses.count
+        {
+            count += uses.items[i] == .counter ? 1 : 0
+        }
+
+        if not count
+        {
+            return true
+        }
+
+        if at > .growth
+        {
+            return false
+        }
+
+        // A test or a selection holds its comparison, seen on its own.
+        let index = .addressIn(inst)
+        if index != NoValue
+        {
+            let address = .body().addresses[index]
+            if address.disp > MaxOffset or address.disp < -MaxOffset
+            {
+                return false
+            }
+
+            count -= address.index == .counter ? 1 : 0
+            count -= address.kind == .Value and address.base == .counter ? 1 : 0
+        }
+
+        .isRead = .isRead or count != 0
+        return true
+    }
+
+    // Returns the address `inst` reads or writes, if any.
+    mtd addressIn(inst: *const Inst)->u32
+    {
+        switch inst.op
+        {
+        case .Load, .Store, .SlotAddress: return inst.c
+        case .Branch, .Select:            return NoValue
+        default:                          return inst.flags & (.MemA | .MemB) ? inst.c : NoValue
+        }
+    }
+
+    // Tells whether the counter starts from a constant each time, and how many times the loop turns.
+    mtd checkEntry()->bool
+    {
+        const MinTurns = 4_u64     // Of the new loop
+
+        let body  = .body()
+        var entry = NoCopy
+        for i in cast(u32, body.blocks.count) where i < .head or i > .latch
+        {
+            let last  = ref body.insts[body.blocks[i].end - 1]
+            let toOne = (last.op == .Jump or last.op == .Branch) and last.a >= .head and last.a <= .latch
+            let toTwo = last.op == .Branch and last.b >= .head and last.b <= .latch
+            if not toOne and not toTwo
+            {
+                continue
+            }
+
+            // Nothing else than one block enters, by the start.
+            if entry != NoCopy or (toOne and last.a != .head) or (toTwo and last.b != .head)
+            {
+                return false
+            }
+
+            entry = i
+        }
+
+        if entry == NoCopy
+        {
+            return false
+        }
+
+        for i in body.blocks[entry].first until body.blocks[entry].end
+        {
+            let inst = ref body.insts[i]
+            if inst.dst != .counter
+            {
+                continue
+            }
+
+            if inst.op != .Const
+            {
+                return false
+            }
+
+            let test  = ref body.insts[.compare]
+            let first = zeroExtend(inst.type, inst.imm)
+            let end   = zeroExtend(test.type, test.imm)
+            if end > cast(u64, Swag.S32.Max / 2) or first >= end or (test.op == .Ne and (end - first) % .step)
+            {
+                return false
+            }
+
+            let turns = (end - first + .step - 1) / .step
+            if turns % .copies
+            {
+                .copies = 2
+            }
+
+            return turns % .copies == 0 and turns >= MinTurns * .copies
+        }
+
+        return false
+    }
+}
+
+// The new code.
+private impl Unroller
+{
+    mtd start()
+    {
+        let body = .body()
+        .isStarted = true
+        .insts.clear()
+        .blocks.clear()
+        .places.clear()
+        .places.resize(body.blocks.count)
+        .moved.clear()
+        .moved.resize(body.insts.count)
+        .names.clear()
+        .names.resize(body.values.count)
+        .renamed.clear()
+        for i in cast(u32, body.values.count)
+        {
+            .names[i] = i
+        }
+    }
+
+    // Copies a block outside of the loops to unroll.
+    mtd copyBlock(index: u32)
+    {
+        .places[index] = cast(u32, .blocks.count)
+        let source = .body().blocks[index]
+        let base   = cast(u32, .insts.count)
+        for i in source.first until source.end
+        {
+            .moved[i] = base + (i - source.first)
+            .insts.add(.body().insts[i])
+            .moveFused(source.first, base)
+        }
+
+        .addBlock(source, base)
+    }
+
+    mtd addBlock(source: Block, first: u32)
+    {
+        var block = source
+        block.first = first
+        block.end   = cast(u32, .insts.count)
+        .blocks.add(block)
+    }
+
+    // Makes the last instruction, copied from one after `first` to one after `base`, find its comparison.
+    mtd moveFused(first, base: u32)
+    {
+        let inst = ref .insts[.insts.count - 1]
+        if (inst.op == .Branch or inst.op == .Select) and (inst.flags & .Fused)
+        {
+            inst.c = base + (inst.c - first)
+        }
+    }
+
+    mtd writeLoop()
+    {
+        let body = .body()
+        for i in body.blocks[.head].first until body.blocks[.latch].end
+        {
+            .count(ref body.insts[i], isAdded: false)
+        }
+
+        let start = cast(u32, .blocks.count)
+        for copy in .copies
+        {
+            let place = cast(u32, .blocks.count)
+            let name  = .nameCounter(copy)
+            for index in .head to .latch
+            {
+                let source = body.blocks[index]
+                let isHead = index == .head
+                var first  = cast(u32, .insts.count)
+                let begin  = first
+                if isHead and name != .counter
+                {
+                    let type = body.values[.counter].type
+                    .insts.add(Inst{op: .Add, type: type, flags: .ImmB, dst: name, a: .counter, b: NoValue, c: NoValue, imm: .step * copy})
+                    .countLast()
+                    first += 1
+                }
+
+                .copyBody(source, first, copy, place)
+                .addBlock(source, begin)
+            }
+
+            .names[.counter] = .counter
+            if copy == 0
+            {
+                for index in .head to .latch
+                {
+                    .places[index] = place + (index - .head)
+                }
+            }
+        }
+
+        // The last copy goes back to the first one, or to what follows as its block says.
+        .insts[.insts.count - 1].a = start | InLoop
+    }
+
+    // Chooses the value that is the counter in `copy`.
+    mtd nameCounter(copy: u32)->u32
+    {
+        if not copy or not .isRead
+        {
+            return .counter
+        }
+
+        let name = .body().addTemporary(.body().values[.counter].type)
+        .names.add(name)
+        .names[.counter] = name
+        return name
+    }
+
+    // Copies the instructions of block `source`, as a part of copy `copy` that starts at block `place`.
+    mtd copyBody(source: Block, base, copy, place: u32)
+    {
+        let body   = .body()
+        let isLast = copy == .copies - 1
+        if not isLast
+        {
+            .renameLocals(source)
+        }
+
+        for i in source.first until source.end
+        {
+            var inst = body.insts[i]
+            .moved[i] = base + (i - source.first)
+            let isEnd = i == body.blocks[.latch].end - 1
+            if i == .growth or i == .compare or isEnd
+            {
+                if not isLast
+                {
+                    inst = isEnd ? Inst{op: .Jump, dst: NoValue, a: (place + .latch - .head + 1) | InLoop} : Inst{op: .Nop, dst: NoValue}
+                }
+                else if i == .growth
+                {
+                    inst.imm = .step * .copies
+                }
+            }
+            else
+            {
+                .rename(ref inst, copy)
+                if inst.op == .Jump or inst.op == .Branch
+                {
+                    inst.a = (place + inst.a - .head) | InLoop
+                }
+
+                if inst.op == .Branch
+                {
+                    inst.b = (place + inst.b - .head) | InLoop
+                }
+            }
+
+            .insts.add(inst)
+            .moveFused(source.first, base)
+            .countLast()
+        }
+
+        for value in .renamed
+        {
+            .names[value] = value
+        }
+
+        .renamed.clear()
+    }
+
+    // Gives a name of its own to each value that only the instructions of `source` after it read.
+    mtd renameLocals(source: Block)
+    {
+        let body = .body()
+        for i in source.first until source.end
+        {
+            let inst = ref body.insts[i]
+            if inst.dst == NoValue or inst.dst == .counter or inst.op == .Nop
+            {
+                continue
+            }
+
+            // The counts no longer hold the uses of the loop, so that the ones left are outside.
+            let info = body.values[inst.dst]
+            if info.defs or info.uses or info.isParam or .isReadOutside(inst.dst, source, i)
+            {
+                continue
+            }
+
+            let name = body.addTemporary(info.type)
+            .names.add(name)
+            .names[inst.dst] = name
+            .renamed.add(inst.dst)
+        }
+    }
+
+    // Tells whether the loop reads or writes `value`, that the instruction at `at` writes, elsewhere than
+    // after it in block `source`.
+    mtd isReadOutside(value: u32, source: Block, at: u32)->bool
+    {
+        let body = .body()
+        for i in body.blocks[.head].first until body.blocks[.latch].end
+        {
+            let inst = ref body.insts[i]
+            if i != at and inst.dst == value and inst.op != .Nop
+            {
+                return true
+            }
+
+            if i > at and i < source.end
+            {
+                continue
+            }
+
+            var uses: UseList
+            body.collectUses(inst, ref uses)
+            for k in uses.count
+            {
+                if uses.items[k] == value
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Makes `inst` read and write the values of `copy`.
+    mtd rename(inst: *Inst, copy: u32)
+    {
+        if inst.op == .Nop or inst.op == .Jump
+        {
+            return
+        }
+
+        inst.dst = .nameOf(inst.dst)
+        if traits(inst.op) & .Address and inst.op != .SlotAddress
+        {
+            return
+        }
+
+        let index = .addressIn(inst)
+        if index != NoValue
+        {
+            var address  = .body().addresses[index]
+            let distance = cast(s64, .step * copy)
+            if address.index == .counter
+            {
+                address.disp += distance << address.scale
+            }
+            else
+            {
+                address.index = .nameOf(address.index)
+            }
+
+            if address.kind == .Value
+            {
+                if address.base == .counter
+                {
+                    address.disp += distance
+                }
+                else
+                {
+                    address.base = .nameOf(address.base)
+                }
+            }
+
+            inst.c = .body().addAddress(address)
+        }
+        else if not (inst.flags & .Fused) or (traits(inst.op) & .Compare)
+        {
+            inst.c = .nameOf(inst.c)
+        }
+
+        switch inst.op
+        {
+        case .Branch, .SlotAddress, .Load: break
+        case .Store:                       inst.b = .nameOf(inst.b)
+        default:
+            inst.a = .nameOf(inst.a)
+            inst.b = .nameOf(inst.b)
+        }
+    }
+
+    mtd nameOf(value: u32)->u32 => value == NoValue ? value : .names[value]
+
+    // Counts the last instruction, and notes where it is.
+    mtd countLast()
+    {
+        let inst = ref .insts[.insts.count - 1]
+        .count(inst, isAdded: true)
+        if inst.dst != NoValue
+        {
+            // The positions of the other ones are the old ones until the end.
+            .body().values[inst.dst].lastDef = cast(u32, .insts.count) | InLoop
+        }
+    }
+
+    // Adds what `inst` reads and writes to the counts of the values, or takes it away.
+    mtd count(inst: *const Inst, isAdded: bool)
+    {
+        let body = .body()
+        let one  = isAdded ? 1_u32 : Swag.U32.Max
+        if inst.dst != NoValue
+        {
+            body.values[inst.dst].defs += #wrap one
+        }
+
+        // A comparison in a test counts with it.
+        if (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
+        {
+            return
+        }
+
+        if inst.op == .Branch or inst.op == .Select
+        {
+            var part = deref inst
+            part.flags &= ~.Fused
+            if inst.flags & .Fused
+            {
+                part.c = NoValue
+                var uses: UseList
+                body.collectUses(isAdded ? ref .insts[inst.c] : ref body.insts[inst.c], ref uses)
+                .addUses(uses, one)
+            }
+
+            var uses: UseList
+            body.collectUses(ref part, ref uses)
+            .addUses(uses, one)
+            return
+        }
+
+        var uses: UseList
+        body.collectUses(inst, ref uses)
+        .addUses(uses, one)
+    }
+
+    mtd addUses(uses: UseList, one: u32)
+    {
+        for i in uses.count
+        {
+            .body().values[uses.items[i]].uses += #wrap one
+        }
+    }
+
+    // Gives the new code to the body.
+    mtd finish()
+    {
+        let body = .body()
+        for block in .blocks
+        {
+            let last = ref .insts[block.end - 1]
+            if last.op == .Jump or last.op == .Branch
+            {
+                last.a = .finalTarget(last.a)
+            }
+
+            if last.op == .Branch
+            {
+                last.b = .finalTarget(last.b)
+            }
+        }
+
+        for ref info in body.values where info.lastDef != 0
+        {
+            if info.lastDef & InLoop
+            {
+                info.lastDef &= ~InLoop
+            }
+            else
+            {
+                // A value that nothing computes any more can still name an instruction that is gone.
+                info.lastDef = info.lastDef <= .moved.count ? .moved[info.lastDef - 1] + 1 : 0
+            }
+        }
+
+        let oldInsts  = #move body.insts
+        let oldBlocks = #move body.blocks
+        body.insts  = #move .insts
+        body.blocks = #move .blocks
+        .insts      = #move oldInsts
+        .blocks     = #move oldBlocks
+    }
+
+    mtd finalTarget(target: u32)->u32 => (target & InLoop) ? target & ~InLoop : .places[target]
+}
+
+// Marks an index of the new code.
+private const InLoop = 0x8000_0000_u32

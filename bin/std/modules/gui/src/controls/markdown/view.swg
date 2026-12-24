@@ -158,6 +158,22 @@ internal impl VisualBlock
                Utf8.indexOf(.searchText.toString(), text, 0, .Latin1NoCase) != Swag.U64.Max ? 1 : 0
     }
 
+    // Reports the highlighted range in surface coordinates.
+    mtd searchMatchRect(result: *Math.Rectangle)->bool
+    {
+        if .inline
+        {
+            return .inline.searchMatchRect(result)
+        }
+
+        if .table
+        {
+            return .table.searchMatchRect(result)
+        }
+
+        return .html != null and .html.searchMatchRect(result)
+    }
+
     // Highlights a rendered occurrence; text-only blocks can only be scrolled into view.
     mtd highlightText(text: string, occurrence: u64)->bool
     {
@@ -177,6 +193,22 @@ internal impl VisualBlock
         }
 
         return occurrence == 0 and .searchMatchCount(text) != 0
+    }
+
+    // Highlights a range of the block's text, which [[Gui.Markdown.readText]] measures. A formula has none.
+    mtd highlightRange(start, end: u64)->bool
+    {
+        if .inline
+        {
+            return .inline.highlightRange(start, end)
+        }
+
+        if .table
+        {
+            return .table.highlightRange(start, end)
+        }
+
+        return .html != null and .html.revealText(start, end - start)
     }
 
     // Retires text rasters owned by this block, including table-cell views.
@@ -230,6 +262,14 @@ internal struct SelectionSourceSpan
     limited: bool
     start:   u64
     end:     u64
+}
+
+// The passage a search shows, which outlives the blocks that streaming retires and rebuilds.
+private struct SearchPassage
+{
+    blockOffset = Swag.U64.Max     // Source offset of its block; the greatest value names no passage.
+    start: u64     // Where it begins and ends in the text of that block.
+    end:   u64
 }
 
 // A Markdown document held in memory, prepared once and laid out as it is read.
@@ -355,6 +395,7 @@ struct View
     pendingSearch:                String
     pendingSearchOccurrence:      u64
     searchQuery:                  String
+    searchPassage:                SearchPassage
     searchMatchOccurrenceInBlock: u64
     pendingSeek:                  bool
     pendingSeekOffset:            u64
@@ -442,7 +483,7 @@ private func htmlStyle(documentStyle: Style)->HtmlStyle
     return result
 }
 
-private func streamBoundary(source: string)->u64
+internal func streamBoundary(source: string)->u64
 {
     var result       = 0_u64
     var lineStart    = 0_u64
@@ -1179,9 +1220,10 @@ private impl View
             }
 
             .appendBlock(#move .pendingBlocks[.pendingIndex])
+            .markPassage(.blocks.count - 1)
             if .pendingHeadingOffset != Swag.U64.Max and .blocks.back().sourceOffset == .pendingHeadingOffset
             {
-                .pendingTarget        = .blocks.back().wnd.position.y - .documentStyle.topInset
+                .pendingTarget        = .revealTop(.blocks.count - 1)
                 .pendingTargetOffset  = Swag.U64.Max
                 .pendingHeadingOffset = Swag.U64.Max
             }
@@ -1312,6 +1354,43 @@ private impl View
             .scroll.setScrollPos(position.x, .contentHeight)
             .repositioning = false
         }
+    }
+
+    // Highlights the passage of the current search in a block that has just been laid out.
+    mtd markPassage(index: u64)
+    {
+        let block = ref .blocks[index]
+        if block.sourceOffset == .searchPassage.blockOffset
+        {
+            discard block.highlightRange(.searchPassage.start, .searchPassage.end)
+            .searchBlockIndex = index
+        }
+    }
+
+    // Returns the scroll position that shows a block from its top, or from its highlighted passage when
+    // the viewport cannot hold both.
+    mtd revealTop(index: u64)->f32
+    {
+        let block = ref .blocks[index]
+        let top   = block.wnd.position.y - .documentStyle.topInset
+        let match = .passageRect(index)
+        let room  = .scroll.paddedClientRect().height
+        return match.bottom() <= top + room * 0.75 ? top : match.y - room * 0.25
+    }
+
+    // Returns where a block shows its highlighted passage, in the coordinates of the scrolled document.
+    mtd passageRect(index: u64)->Math.Rectangle
+    {
+        let block = ref .blocks[index]
+        var match: Math.Rectangle
+        if .searchPassage.blockOffset != block.sourceOffset or not block.searchMatchRect(ref match)
+        {
+            return {}
+        }
+
+        let origin = block.wnd.surfaceRect()
+        match.offset(block.wnd.position.x - origin.x, block.wnd.position.y - origin.y)
+        return match
     }
 
     mtd publishReplacement(force = false)
@@ -1905,7 +1984,7 @@ impl View
         let result = View.create(contentParent, documentStyle)
         result.fenceHighlighter = fenceHighlighter
         result.sourceDone       = true
-        let parsed = parseBlocks(source)
+        var parsed = parseBlocks(source)
         for ref block in parsed
         {
             result.appendBlock(#move deref block)
@@ -2487,26 +2566,52 @@ impl View
     // shown or queued; in-memory views return false if no laid-out block starts at the offset.
     mtd revealBlock(offset: u64)->bool => .revealExact(offset, headingOnly: false)
 
-    private mtd revealExact(offset: u64, headingOnly: bool)->bool
+    // Highlights a passage of [[Gui.Markdown.readText]] and scrolls to it.
+    //
+    // `blockOffset` is the source offset of the block that holds it. `start` and `length` count bytes
+    // from the start of that block's text. A distant passage of a streamed document is shown once its
+    // block is laid out, and a formula is shown without a highlight. Returns false when the offset is
+    // outside the document. [[Gui.Markdown.View.clearSearchHighlight]] removes the mark.
+    mtd revealText(blockOffset, start, length: u64)->bool => .revealExact(blockOffset, headingOnly: false, passage: {blockOffset, start, start + length})
+
+    // Returns the source of a document held in memory, or an empty string.
+    //
+    // The text belongs to the view and does not change while the view lives, so a worker may read it
+    // with [[Gui.Markdown.readText]] until then.
+    mtd const sourceText()->string => .source.text.toString()
+
+    private mtd revealExact(offset: u64, headingOnly: bool, passage: SearchPassage = {})->bool
     {
         .clearSearchHighlight()
+        .searchPassage = passage
         .waitingScroll = false
         .jumpToEnd     = false
 
         // A click supersedes the wheel's animation as well as its deferred loading request.
         .scroll.setScrollPos(.scroll.scrollPosition())
-        for block in .blocks where .retainedBlocks.isEmpty() and
-                                   block.sourceOffset == offset and
-                                   (not headingOnly or (block.kind >= .Heading1 and block.kind <= .Heading6))
+        for block, index in .blocks where .retainedBlocks.isEmpty() and
+                                          block.sourceOffset == offset and
+                                          (not headingOnly or (block.kind >= .Heading1 and block.kind <= .Heading6))
         {
-            if .hasUnloadedSource() and block.wnd.position.y - .documentStyle.topInset + .scroll.paddedClientRect().height > .contentHeight
+            .markPassage(index)
+            let match    = .passageRect(index)
+            let position = .scroll.scrollPosition()
+            let room     = .scroll.paddedClientRect().height
+            if not match.isEmpty() and match.y >= position.y and match.bottom() <= position.y + room
+            {
+                // Stepping through the matches on screen leaves the page still.
+                return true
+            }
+
+            let top = .revealTop(index)
+            if .hasUnloadedSource() and top + room > .contentHeight
             {
                 break
             }
 
             // This is a known document coordinate, not a scrollbar gesture to estimate again.
             .repositioning = true
-            .scroll.setScrollPos(.scroll.scrollPosition().x, block.wnd.position.y - .documentStyle.topInset)
+            .scroll.setScrollPos(position.x, top)
             .repositioning = false
             .scheduleMore()
             return true
@@ -2740,6 +2845,7 @@ impl View
     mtd clearSearchHighlight()
     {
         .pendingHeadingOffset = Swag.U64.Max
+        .searchPassage        = {}
         .pendingSearch.clear()
         .pendingSearchOccurrence = 0
         .hasPendingTarget        = false
@@ -2762,28 +2868,11 @@ impl View
     // owns presentation and may poll after [[Gui.Markdown.View.revealFileOffset]].
     mtd searchMatchRect(result: *Math.Rectangle)->bool
     {
-        if .searchBlockIndex >= .blocks.count
-        {
-            return false
-        }
-
-        let block = ref .blocks[.searchBlockIndex]
-        if block.inline
-        {
-            return block.inline.searchMatchRect(result)
-        }
-
-        if block.table
-        {
-            return block.table.searchMatchRect(result)
-        }
-
-        if block.html
-        {
-            return block.html.searchMatchRect(result)
-        }
-
-        return false
+        // The blocks of a passage still being prepared are not on screen yet.
+        let preparing = .searchPassage.blockOffset != Swag.U64.Max and not .retainedBlocks.isEmpty()
+        return .searchBlockIndex < .blocks.count and
+               not preparing and
+               .blocks[.searchBlockIndex].searchMatchRect(result)
     }
 }
 

@@ -298,7 +298,7 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     frames.add({offset: 0, size: 1, isSync: true})
     var pictures: PictureStream
     expect Mp4.openPictures(ref pictures, ref track, frames.toSlice())
-    Swag.require(pictures.vp9.matrixCoefficients == 1)
+    Swag.require(pictures.vp9.output.declared.matrix == 1)
 }
 
 // Every malformed or unsupported configuration is reported when the file opens.

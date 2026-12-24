@@ -27,6 +27,22 @@ impl ViewerWindow
             return null
         }
 
+        // A long document can show its opening before the text to print is there.
+        if view is Viewers.Docx.Panel as word where word.load.isPending()
+        {
+            return null
+        }
+
+        if view is Viewers.Odt.Panel as text where text.load.isPending()
+        {
+            return null
+        }
+
+        if view is Viewers.Rtf.Panel as richText where richText.load.isPending()
+        {
+            return null
+        }
+
         return view
     }
 

@@ -218,3 +218,29 @@ func packetFrameCount(strippedVersion: u32, packet: [..] const u8)->u32 fail
     var rest = packet
     return (try takeBlock(ref rest, strippedVersion, true)).header.frames
 }
+
+// Returns the width of the samples of a stream, which the header of each block states.
+func sampleBits(config: [..] const u8, source: *ByteSource, packets: [..] const SoundPacket)->u32 fail
+{
+    for packet in packets where packet.byteSize
+    {
+        var bytes: [BlockHeaderBytes] u8
+        let start = bytes[until Math.min(cast(u64, packet.byteSize), BlockHeaderBytes)]
+        try source.seek(packet.sourceOffset)
+        try source.readExact(start)
+
+        // A Matroska block starts with the count of its sample frames, and the flags follow.
+        let isStripped = configVersion(config) != 0
+        if start.count < (isStripped ? 8_u64 : BlockHeaderBytes)
+        {
+            break
+        }
+
+        let flags  = readWord(start, isStripped ? 1 : 6)
+        let stored = 8 * ((flags & FlagBytesStored) + 1)
+        let unused = (flags >> ShiftPosition) & 31
+        return unused < stored ? stored - unused : stored
+    }
+
+    return 16
+}

@@ -251,6 +251,8 @@ func commandHelp(id: string)->string
     case "scope.sound.copyTime":                    return appStrings().help_SoundCopyTime
     case "scope.sound.loopStart":                   return appStrings().help_SoundLoopStart
     case "scope.sound.loopEnd":                     return appStrings().help_SoundLoopEnd
+    case "scope.sound.loopClear":                   return appStrings().help_SoundLoopClear
+    case "scope.sound.playLoop":                    return appStrings().help_SoundPlayLoop
     case "scope.subtitle.goToTime":                 return appStrings().help_SubtitleGoToTime
     case "scope.subtitle.goToCue":                  return appStrings().help_SubtitleGoToCue
     case "scope.subtitle.copyCue":                  return appStrings().help_SubtitleCopyCue

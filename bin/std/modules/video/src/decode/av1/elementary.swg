@@ -333,3 +333,8 @@ impl IPlanarDecoder for ElementaryReader
     mtd impl hasPlanarFrames()->bool => true
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .video.IPictureDecoder.decodeNextPlanes(source, target)
 }
+
+impl IDeepDecoder for ElementaryReader
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .video.IPictureDecoder.decodeNextDeep(source, target)
+}

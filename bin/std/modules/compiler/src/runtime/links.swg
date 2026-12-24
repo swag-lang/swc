@@ -1,0 +1,376 @@
+#global internal
+
+using Core
+
+// Describes how a program shares its state with the others of the same process that this compiler made.
+//
+// Each file has its own copy of the runtime, and of the modules that it takes from their sources. Their variables must
+// still be the same ones everywhere: the first file that has one owns it, and the others reach it through a slot, which
+// their start fills. The variables of a library belong to it. The program comes before its libraries, then each library
+// before those that need it, so the program owns the state of the runtime and pays nothing to reach it.
+struct ProgramLinks
+{
+    libraries: [..] const string = []       // Libraries of other programs that this one starts, each one after those it needs
+    modules:   [..] const u32    = []       // Modules of the program that these libraries hold
+    own:       u32               = NoValue  // Module that this library gives to other programs, or `NoValue` for a program
+    name:      string            = ""       // Name of this library
+}
+
+// Names the functions of a library that a program calls when it starts and when it ends.
+const StartSuffix = "#start"
+const StopSuffix  = "#stop"
+
+// Names the runtime function that finds the shared variables.
+const LinkerName = "Swag.__linkVariables"
+
+private struct LinkedSlot
+{
+    key:    u64
+    place:  u64     // Where to write the address
+    offset: u64     // What to add to the address of the variable
+}
+
+private struct ProgramLinker
+{
+    program:   *LoweredProgram
+    links:     ProgramLinks
+    variables: Array!{LinkedVariable}      // In the order of their places
+    known:     HashTable!{u64, u64}        // Slot of each variable that another program owns, by the place of the variable
+    slots:     Array!{LinkedSlot}
+}
+
+// Makes a program share its variables with its libraries, or a library with the programs that use it.
+//
+// `exports` receives what the programs call in a library.
+func linkProgram(program: *LoweredProgram, links: ProgramLinks, runtime: *NativeRuntime, exports: *Array!{NativeExport}, names: *Array!{String})
+{
+    var linker = ProgramLinker{program: program, links: links, variables: program.variables}
+    linker.variables.sort(func(a, b) => a.offset <=> b.offset)
+    let functions = ref program.module.functions
+    for i in functions.count
+    {
+        linker.redirect(ref functions[i])
+    }
+
+    linker.redirectData()
+
+    let table  = linker.writeTables()
+    let finder = findNamed(ref program.module, LinkerName)
+    if links.own == NoValue
+    {
+        linker.startLibraries(table, finder, runtime)
+        return
+    }
+
+    // The program that uses the library starts the runtime.
+    dropEntry(program, "Swag.__startProgram")
+    names.reserve(2)
+    for suffix in [StartSuffix, StopSuffix]
+    {
+        names.add(String.join(links.name, suffix))
+    }
+
+    exports.add(NativeExport{addStart(program, table, finder), names[0].toString()})
+    exports.add(NativeExport{addStop(program), names[1].toString()})
+}
+
+private impl ProgramLinker
+{
+    // Returns the variable that holds a place of the data when another program owns it, or null.
+    mtd const foreignAt(offset: u64)->maybe *const LinkedVariable
+    {
+        var first = 0_u64
+        var last  = .variables.count
+        while first < last
+        {
+            let middle = (first + last) / 2
+            if .variables[middle].offset <= offset
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        if first == 0
+        {
+            return null
+        }
+
+        let found = ref .variables[first - 1]
+        return offset <= found.offset + found.size and .isForeign(found.module) ? found : null
+    }
+
+    mtd const isForeign(module: u32)->bool
+    {
+        return .links.own != NoValue ? module != .links.own : Slice.findLinear(.links.modules, module) != Swag.U64.Max
+    }
+
+    // Returns the place of the slot that holds the address of a variable, which starts with that of the copy here.
+    mtd slotOf(variable: *const LinkedVariable)->u64
+    {
+        let known = .known.tryFind(variable.offset)
+        if known != null
+        {
+            return known.value
+        }
+
+        let module = ref .program.module
+        let place  = addVariable(module, 8, 8)
+        module.relocations.add(IrRelocation{offset: place, target: variable.offset})
+        .known.add(variable.offset, place)
+        .slots.add(LinkedSlot{variable.key, place, 0})
+        return place
+    }
+
+    // Reads the address of the variables of other programs in their slots.
+    mtd redirect(function: *IrFunction)
+    {
+        var isFound: bool
+        for ref inst in function.code where inst.op == .GlobalAddress and .foreignAt(inst.imm) != null
+        {
+            isFound = true
+            break
+        }
+
+        if not isFound
+        {
+            return
+        }
+
+        let code = #move function.code
+        for ref block in function.blocks
+        {
+            let first = block.first
+            let count = block.count
+            block.first = cast(u32, function.code.count)
+            for ref inst in code.toSlice()[first until first + count]
+            {
+                let variable = inst.op == .GlobalAddress ? .foreignAt(inst.imm) : null
+                if variable == null
+                {
+                    function.code.add(inst)
+                    continue
+                }
+
+                let offset  = inst.imm - variable.offset
+                let slot    = function.addValue(.I64)
+                let address = offset != 0 ? function.addValue(.I64) : inst.dst
+                function.code.add(IrInst{op: .GlobalAddress, type: .I64, dst: slot, a: NoValue, b: NoValue, position: inst.position, imm: .slotOf(variable)})
+                function.code.add(IrInst{op: .Load, type: .I64, dst: address, a: slot, b: NoValue, position: inst.position})
+                if offset != 0
+                {
+                    let distance = function.addValue(.I64)
+                    function.code.add(IrInst{op: .Const, type: .I64, dst: distance, a: NoValue, b: NoValue, position: inst.position, imm: offset})
+                    function.code.add(IrInst{op: .Add, type: .I64, dst: inst.dst, a: address, b: distance, position: inst.position})
+                }
+            }
+
+            block.count = cast(u32, function.code.count) - block.first
+        }
+    }
+
+    // The data can hold the address of such a variable too, which the start then changes.
+    mtd redirectData()
+    {
+        let module = ref .program.module
+        for i in module.relocations.count where not module.relocations[i].isFunction and module.relocations[i].parts == 0xFF
+        {
+            let it       = module.relocations[i]
+            let variable = .foreignAt(it.target)
+            if variable == null
+            {
+                continue
+            }
+
+            .slots.add(LinkedSlot{variable.key, it.offset, it.target - variable.offset})
+            for ref place in module.variables where it.offset >= place.offset and it.offset < place.offset + place.size
+            {
+                place.isConstant = false
+                break
+            }
+        }
+    }
+
+    // Writes what the start reads: `Swag.__ProgramLinks`, the variables of this program and the slots of the others.
+    mtd writeTables()->u64
+    {
+        let module = ref .program.module
+        var owned: Array!{LinkedVariable}
+        for ref it in .variables where Slice.findLinear(.links.modules, it.module) == Swag.U64.Max
+        {
+            // The copy here serves when no program before this one has the variable.
+            owned.add(it)
+        }
+
+        owned.sort(func(a, b) => a.key <=> b.key)
+        let variables = addVariable(module, Math.max(owned.count, 1) * 16, 8)
+        for ref it, i in owned
+        {
+            Math.writeLittleEndian(module.data.storage() + variables + i * 16, it.key)
+            module.relocations.add(IrRelocation{offset: variables + i * 16 + 8, target: it.offset})
+        }
+
+        let slots = addVariable(module, Math.max(.slots.count, 1) * #sizeof(LinkedSlot), 8)
+        for ref it, i in .slots
+        {
+            let place = slots + i * #sizeof(LinkedSlot)
+            Math.writeLittleEndian(module.data.storage() + place, it.key)
+            Math.writeLittleEndian(module.data.storage() + place + 16, it.offset)
+            module.relocations.add(IrRelocation{offset: place + 8, target: it.place})
+        }
+
+        let table = addVariable(module, 40, 8)
+        Math.writeLittleEndian(module.data.storage() + table + 16, owned.count)
+        Math.writeLittleEndian(module.data.storage() + table + 32, .slots.count)
+        module.relocations.add(IrRelocation{offset: table + 8, target: variables})
+        module.relocations.add(IrRelocation{offset: table + 24, target: slots})
+        return table
+    }
+
+    // Adds the function that starts the libraries once the runtime is ready, and the one that stops them.
+    mtd startLibraries(table: u64, finder: u32, runtime: *NativeRuntime)
+    {
+        let module = ref .program.module
+        var starts, stops: Array!{u32}
+        for library in .links.libraries
+        {
+            for suffix, i in [StartSuffix, StopSuffix]
+            {
+                var host = IrHostFunction{name: String.join(library, suffix), library: library}
+                if i == 0
+                {
+                    host.params.add(.I64)
+                }
+
+                (i ? ref stops : ref starts).add(cast(u32, module.hosts.count))
+                module.hosts.add(#move host)
+                runtime.imports.add(NativeImport{})
+            }
+        }
+
+        var start: IrFunction
+        start.name = "startLibraries"
+        let block = start.addBlock()
+        start.beginBlock(block)
+        let chain = start.addValue(.I64)
+        start.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: chain, a: NoValue, b: NoValue, position: NoValue, imm: table})
+        for host in starts
+        {
+            addCall(ref start, block, .CallHost, host, [chain])
+        }
+
+        addCall(ref start, block, .Call, finder, [chain, chain])
+        endFunction(ref start, block)
+        module.functions.add(#move start)
+
+        // The runtime must be ready first, and nothing of the program can run before.
+        let entries = #move .program.entries
+        let first   = cast(u32, module.functions.count - 1)
+        for ref entry in entries
+        {
+            .program.entries.add(entry)
+            if entry.kind == .Need and module.functions[entry.function].name == "Swag.__startProgram"
+            {
+                .program.entries.add(LoweredEntry{.Need, first})
+            }
+        }
+
+        var stop: IrFunction
+        stop.name = "stopLibraries"
+        discard stop.addBlock()
+        stop.beginBlock(0)
+        for i in reversed(stops.count)
+        {
+            addCall(ref stop, 0, .CallHost, stops[i], [])
+        }
+
+        endFunction(ref stop, 0)
+        module.functions.add(#move stop)
+        .program.entries.add(LoweredEntry{.Drop, cast(u32, module.functions.count - 1)})
+    }
+}
+
+// Adds the function that a program calls to start this library, before the `#init` of the library.
+private func addStart(program: *LoweredProgram, table: u64, finder: u32)->u32
+{
+    var function: IrFunction
+    function.name       = "startLibrary"
+    let chain           = function.addValue(.I64)
+    function.paramCount = 1
+    let block = function.addBlock()
+    function.beginBlock(block)
+    let own = function.addValue(.I64)
+    function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: own, a: NoValue, b: NoValue, position: NoValue, imm: table})
+    addCall(ref function, block, .Call, finder, [own, chain])
+    for kind in [EntryKind.Need, .Run, .Init]
+    {
+        for entry in program.entries where entry.kind == kind
+        {
+            addCall(ref function, block, .Call, entry.function, [])
+        }
+    }
+
+    endFunction(ref function, block)
+    program.module.functions.add(#move function)
+    return cast(u32, program.module.functions.count - 1)
+}
+
+// Adds the function that a program calls to end this library.
+private func addStop(program: *LoweredProgram)->u32
+{
+    var function: IrFunction
+    function.name = "stopLibrary"
+    let block = function.addBlock()
+    function.beginBlock(block)
+    for entry in program.entries where entry.kind == .Drop
+    {
+        addCall(ref function, block, .Call, entry.function, [])
+    }
+
+    endFunction(ref function, block)
+    program.module.functions.add(#move function)
+    return cast(u32, program.module.functions.count - 1)
+}
+
+private func addCall(function: *IrFunction, block: u32, op: IrOp, callee: u32, arguments: [..] const IrValue)
+{
+    let first = cast(u32, function.arguments.count)
+    function.arguments.add(arguments)
+    function.emit(block, IrInst{op: op, type: .Void, dst: NoValue, a: callee, b: first, position: NoValue, imm: arguments.count})
+}
+
+private func endFunction(function: *IrFunction, block: u32)
+{
+    function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
+}
+
+private func dropEntry(program: *LoweredProgram, name: string)
+{
+    let entries = #move program.entries
+    for ref entry in entries where program.module.functions[entry.function].name != name
+    {
+        program.entries.add(entry)
+    }
+}
+
+// Reserves zeroed bytes that the program can write.
+private func addVariable(module: *IrModule, size: u64, align: u32)->u64
+{
+    let place = Memory.align(module.data.count, align)
+    module.data.resize(place + size + 1)
+    module.variables.add(IrVariable{place, size + 1, align, false})
+    return place
+}
+
+private func findNamed(module: *const IrModule, name: string)->u32
+{
+    for ref function, i in module.functions where function.name == name
+    {
+        return cast(u32, i)
+    }
+
+    unreachable
+}

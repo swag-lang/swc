@@ -1,0 +1,169 @@
+#global private
+
+using Core
+
+// Adds a loop on two floats, that both are used at each turn. One turn out of four also makes `calls` calls,
+// or every turn does when `isHot`.
+func addCallingLoop(module: *IrModule, calls: u32, isHot: bool)
+{
+    var b    = IrWriter.start(module, "loops", .I64, [.I64, .I64])
+    let head = b.addBlock()
+    let rare = b.addBlock()
+    let next = b.addBlock()
+    let end  = b.addBlock()
+    let i    = b.value(.I64)
+    let sum  = b.value(.F64)
+    let step = b.op(.IntToFloatS, .F64, b.op(.And, .I64, 1, b.integer(.I64, 7)))
+    let last = b.op(.And, .I64, 0, b.integer(.I64, 15))
+    b.copy(sum, step)
+    b.copy(i, b.integer(.I64, 0))
+    b.jump(head)
+    b.begin(head)
+    for isHot ? 0_u32 : 4
+    {
+        b.copy(sum, b.op(.AddF, .F64, b.op(.MulF, .F64, sum, step), step))
+    }
+
+    let turn = b.op(.And, .I64, i, b.integer(.I64, isHot ? 0 : 3))
+    b.branch(b.op(.Eq, .I64, turn, b.integer(.I64, 0)), rare, next)
+    b.begin(rare)
+    for calls
+    {
+        discard b.call(.Call, .I64, 0, [i])
+    }
+
+    b.jump(next)
+    b.begin(next)
+    b.copy(sum, b.op(.SubF, .F64, sum, step))
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, i, last), head, end)
+    b.begin(end)
+    b.ret(b.op(.BitCast, .I64, sum))
+}
+
+// A float has a register in a loop that seldom calls something. It goes to the stack before the first of
+// several calls and comes back after the last one.
+#test
+{
+    for calls in 1_u32 until 4
+    {
+        // One call for a few accesses costs about as much as the accesses.
+        for isHot in [false, true] where not isHot or calls > 1
+        {
+            var module: IrModule
+            var b = IrWriter.start(ref module, "work", .I64, [.I64])
+            b.ret(b.op(.Mul, .I64, 0, 0))
+            module.functions[0].isKept = true
+            addCallingLoop(ref module, calls, isHot)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+
+            var body:      X64.Body
+            var allocator: X64.Allocator
+            let abi = X64.abiOf(.SystemV)
+            body.build(ref module, 1)
+            allocator.run(ref body, ref abi, ref abi)
+            var stores, loads: u32
+            for ref move in allocator.moves
+            {
+                stores += move.isStore ? 1 : 0
+                loads  += move.isLoad ? 1 : 0
+            }
+
+            let saved = cast(u32, allocator.saved.count)
+            Swag.require(isHot ? saved == 0 : saved == 2, Format.toString("% % %", calls, isHot, saved).toString())
+            Swag.require(stores == saved and loads == saved)
+            Swag.require(checkModule(ref module))
+        }
+    }
+}
+
+// The sum of what a call returns at each turn stays on the stack: writing it before each of the two calls of
+// the loop, and reading it back, costs more than adding to it there.
+#test
+{
+    var module: IrModule
+    var b = IrWriter.start(ref module, "work", .F64, [.I64])
+    b.ret(b.op(.BitCast, .F64, b.op(.Add, .I64, 0, b.integer(.I64, 0x3FF0_0000_0000_0000))))
+    module.functions[0].isKept = true
+
+    b = IrWriter.start(ref module, "total", .I64, [.I64])
+    let head = b.addBlock()
+    let rare = b.addBlock()
+    let next = b.addBlock()
+    let end  = b.addBlock()
+    let i    = b.value(.I64)
+    let sum  = b.value(.F64)
+    b.copy(sum, b.float(0))
+    b.copy(i, b.integer(.I64, 0))
+    b.jump(head)
+    b.begin(head)
+    let more = b.op(.AddF, .F64, sum, b.call(.Call, .F64, 0, [i]))
+    b.copy(sum, more)
+    b.branch(b.op(.Eq, .I64, b.op(.And, .I64, i, b.integer(.I64, 7)), b.integer(.I64, 0)), rare, next)
+    b.begin(rare)
+    discard b.call(.Call, .F64, 0, [i])
+    b.jump(next)
+    b.begin(next)
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, i, b.integer(.I64, 100)), head, end)
+    b.begin(end)
+    b.ret(b.op(.BitCast, .I64, more))
+    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+
+    var body:      X64.Body
+    var allocator: X64.Allocator
+    let abi = X64.abiOf(.SystemV)
+    body.build(ref module, 1)
+    allocator.run(ref body, ref abi, ref abi)
+    Swag.require(allocator.saved.isEmpty() and allocator.moves.isEmpty())
+    Swag.require(checkModule(ref module))
+}
+
+// A function that keeps many values over its calls restores their registers in one place, whatever its number of
+// returns.
+#test
+{
+    const Kept = 6_u32
+    var rows: Array!{u64}
+    for exits in [2_u32, 3, 6]
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "work", .I64, [.I64])
+        b.ret(b.op(.Mul, .I64, 0, 0))
+        module.functions[0].isKept = true
+
+        b = IrWriter.start(ref module, "exits", .I64, [.I64, .I64])
+        var values: [Kept] u32
+        for i in Kept
+        {
+            values[i] = b.call(.Call, .I64, 0, [b.op(.Add, .I64, 0, b.integer(.I64, i))])
+        }
+
+        for exit in exits
+        {
+            let leave = b.addBlock()
+            let next  = b.addBlock()
+            b.branch(b.op(.Eq, .I64, b.op(.And, .I64, 1, b.integer(.I64, 7)), b.integer(.I64, exit)), leave, next)
+            b.begin(leave)
+            var result = b.call(.Call, .I64, 0, [b.integer(.I64, exit)])
+            for value in values
+            {
+                result = b.op(.Add, .I64, b.op(.Mul, .I64, result, b.integer(.I64, 31)), value)
+            }
+
+            b.ret(result)
+            b.begin(next)
+        }
+
+        b.trap(.Unreachable)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module), Format.toString("% returns", exits).toString())
+
+        var emitter = X64.Emitter{module: ref module, abi: X64.abiOf(.SystemV), isNative: true}
+        emitter.begin()
+        emitter.emit(1)
+        rows.add(emitter.map.frames.count)
+    }
+
+    Swag.require(rows[0] >= Kept and rows[1] == rows[0] and rows[2] == rows[0], Format.toString("% % %", rows[0], rows[1], rows[2]).toString())
+}

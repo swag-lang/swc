@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns sample adaptive offset parameters and their application.
 //
 #global namespace Hevc
@@ -351,7 +351,6 @@ impl Decoder
 
         var parameters: SaoParameters
         let pps = unwrap .activePps
-        let maximumOffset = (1_u32 << (Math.min(sps.bitDepthLuma, 10_u32) - 5)) - 1
 
         for component in 3_u32
         {
@@ -380,7 +379,9 @@ impl Decoder
                 continue
             }
 
-            let scale = component == 0 ? pps.log2SaoOffsetScaleLuma : pps.log2SaoOffsetScaleChroma
+            let depth         = component == 0 ? sps.bitDepthLuma : sps.bitDepthChroma
+            let maximumOffset = (1_u32 << (Math.min(depth, 10_u32) - 5)) - 1
+            let scale         = component == 0 ? pps.log2SaoOffsetScaleLuma : pps.log2SaoOffsetScaleChroma
             var magnitude: [4] u32
             for entry in 4_u32
             {

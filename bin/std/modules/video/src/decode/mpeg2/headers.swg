@@ -55,6 +55,8 @@ struct Sequence
     rateDivisor:   u32  = 1
     displayWidth:  u32     // What the display extension states, zero when it is absent.
     displayHeight: u32
+    primaryCode:   u32  = 2     // Codes of H.273, two for unspecified.
+    transferCode:  u32  = 2
     matrixCode:    u32
 }
 
@@ -165,7 +167,8 @@ impl Sequence
         reader.bitPos += 3
         if reader.flag()
         {
-            reader.bitPos += 16
+            .primaryCode  = reader.read(8)
+            .transferCode = reader.read(8)
             .matrixCode   = reader.read(8)
         }
 
@@ -214,8 +217,9 @@ impl Sequence
     }
 
     // The shape of one sample. MPEG-1 states it outright; MPEG-2 states the shape of the display,
-    // clause 6.3.3, which covers the display size when that lies within the coded picture.
-    mtd const sampleAspect()->{ width, height: u32 }
+    // clause 6.3.3, which covers the display size when that lies within the coded picture. A container can state
+    // the part of the picture that is shown, `shownWidth` by `shownHeight`.
+    mtd const sampleAspect(shownWidth = 0_u32, shownHeight = 0_u32)->{ width, height: u32 }
     {
         if .isMpeg1
         {
@@ -237,8 +241,8 @@ impl Sequence
         }
 
         let isInside = .displayWidth and .displayHeight and .displayWidth <= .width and .displayHeight <= .height
-        let across   = isInside ? .displayWidth : .width
-        let down     = isInside ? .displayHeight : .height
+        let across   = shownWidth ? shownWidth : isInside ? .displayWidth : .width
+        let down     = shownHeight ? shownHeight : isInside ? .displayHeight : .height
         return {shown.width * down, shown.height * across}
     }
 

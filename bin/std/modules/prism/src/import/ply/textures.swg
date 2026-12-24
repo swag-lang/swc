@@ -59,7 +59,7 @@ impl TextureLoader
         let decoding = Pixel.DecodeOptions{maxInputBytes: remaining,
                                            maxPixels: .options.maxImagePixels,
                                            maxDecodedBytes: .options.maxImageBytes}
-        var image = catch Pixel.Image.decode(path, bytes.toSlice(), decoding) { return NoImage }
+        var image = catch decodeTexels(path, bytes.toSlice(), decoding) { return NoImage }
         scene.images.add(#move image)
         if .options.textureCompression != .None
         {

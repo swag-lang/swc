@@ -11,13 +11,12 @@ using Core, Core.Errors, Pixel
 // What a container declares about an AV1 track before its first packet is read.
 struct Configuration
 {
-    profile:            u8
-    bitDepth:           u32
-    monochrome:         bool
-    shiftX:             u32     // How the chroma planes divide the luma sides.
-    shiftY:             u32
-    matrixCoefficients: u16 = UnspecifiedMatrix     // The code of H.273.
-    setup:              Array!{u8}     // The units to decode before the first packet.
+    profile:    u8
+    bitDepth:   u32
+    monochrome: bool
+    shiftX:     u32     // How the chroma planes divide the luma sides.
+    shiftY:     u32
+    setup:      Array!{u8}     // The units to decode before the first packet.
 }
 
 impl Configuration
@@ -165,6 +164,7 @@ struct Stream
     isAnnexB:  bool            // Packets are temporal units of Annex B.
     unpacked:  Array!{u8}      // The units of such a packet, with their sizes inside.
     converted: PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
+    output:    DisplayOutput
 }
 
 impl Stream
@@ -192,6 +192,7 @@ impl Stream
             // The references still held belong to another part of the track.
             .decoder.reset()
             discard try .decoder.decodePacket(.config.setup.toSlice())
+            .decoder.endSetup()
         }
 
         return try .decoder.decodePacket(data)
@@ -222,7 +223,7 @@ impl Stream
     // usual one for its size.
     private mtd const matrix(surface: *const Surface)->YuvMatrix
     {
-        let code       = surface.matrix != UnspecifiedMatrix ? cast(u16, surface.matrix) : .config.matrixCoefficients
+        let code       = surface.matrix != UnspecifiedMatrix ? cast(u16, surface.matrix) : .output.declared.matrix
         let fullPlanes = surface.planeCount == 3 and not surface.shiftX
         return declaredMatrix(code, .width, .height, fullPlanes)
     }
@@ -235,15 +236,39 @@ internal impl IPictureDecoder for Stream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let surface = try .decodePicture(source)
+        if .output.begin(ref surface.color)
+        {
+            surface.copyDeep(ref .output.deep)
+            try .output.show(target)
+            return
+        }
+
         surface.copyTo(target)
         target.matrix = .matrix(surface)
+        target.color  = .output.color
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let surface = try .decodePicture(source)
-        var view    = surface.view(ref .converted)
+        if .output.begin(ref surface.color)
+        {
+            surface.copyDeep(ref .output.deep)
+            try .output.showImage(target)
+            return
+        }
+
+        var view = surface.view(ref .converted)
         view.matrix = .matrix(surface)
         view.convertToRgb(target)
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let surface = try .decodePicture(source)
+        discard .output.begin(ref surface.color)
+        surface.copyDeep(target)
+        target.matrix = .matrix(surface)
+        .output.describe(target)
     }
 }

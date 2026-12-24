@@ -118,7 +118,7 @@ private const ViewportSource = #raw """
 """
 
 // Renders `width` by `height` pixels of a drawing, optionally under a clipping rectangle.
-private func renderViewport(drawing: *const Svg.Drawing, width, height: s32, x, y, scale: f32, clip: Math.Rectangle, useClip: bool, transform = Math.Transform2.Identity)->Image
+private func renderViewport(drawing: *Svg.Drawing, width, height: s32, x, y, scale: f32, clip: Math.Rectangle, useClip: bool, transform = Math.Transform2.Identity)->Image
 {
     var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu
@@ -218,7 +218,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
         <rect x='8' y='1984' width='56' height='40' fill='red' clip-path='url(#window)'/>\
         <rect x='22' y='1988' width='6' height='18' fill='blue'/>\
         <rect x='40' y='1990' width='16' height='10' fill='lime'/></svg>"""
-    let drawing = expect Svg.Drawing.parse(source.toString())
+    var drawing = expect Svg.Drawing.parse(source.toString())
     let image   = renderViewport(ref drawing, 96, 64, 0, -1980, 1, {0, 0, 96, 64}, true)
     Swag.require(image.pixelColor(14, 14).a == 0)
     Swag.require(image.pixelColor(18, 14) == Color.fromRgb(255, 0, 0))
@@ -332,7 +332,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 
     source += "</svg>"
 
-    let drawing = expect Svg.Drawing.parse(source.toString(), options)
+    var drawing = expect Svg.Drawing.parse(source.toString(), options)
     let clip    = Math.Rectangle{8, 4, 104, 48}
     discard renderViewport(ref drawing, 120, 56, 0, 0, 1, clip, true)
 
@@ -367,7 +367,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 
         source += "M2 12200h20v20h-20z'/></svg>"
 
-        let drawing = expect Svg.Drawing.parse(source.toString())
+        var drawing = expect Svg.Drawing.parse(source.toString())
         let clip    = Math.Rectangle{0, 0, 40, 64}
         let mirror  = Math.Transform2{m11: 1, m22: -1, ty: 12240}
         let image   = renderViewport(ref drawing, 40, 64, 0, 0, 1, clip, true, mirror)
@@ -380,7 +380,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 // A deferred marker outside the intersection of two clips remains invisible.
 #test
 {
-    let drawing = expect Svg.Drawing.parse(#raw """
+    var drawing = expect Svg.Drawing.parse(#raw """
         <svg width="200" height="100">
           <defs>
             <clipPath id="round"><ellipse cx="105" cy="63" rx="90" ry="38"/></clipPath>
@@ -420,7 +420,7 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
     }
 
     source += "M3 2H517V91H3Z M200 24H263V62H200Z'/></svg>"
-    let drawing = expect Svg.Drawing.parse(source.toString())
+    var drawing = expect Svg.Drawing.parse(source.toString())
     let wide    = renderViewport(ref drawing, 520, 96, 0, 0, 1, {0, 0, 520, 96}, true)
     let narrow  = renderViewport(ref drawing, 96, 96, -192, 0, 1, {0, 0, 96, 96}, true)
     Swag.require(narrow.pixelColor(40, 15).r > 0)

@@ -24,9 +24,8 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Evidence: `[` and `]`, or the lens, mark where a looped passage starts and ends while listening
   (an end alone loops from the beginning); playback past its end goes back to its start, the
   wave shows the passage as a band and the summary names it, and Stop Looping in the lens clears
-  it. The points are taken from the playback position in whole timer steps, the summary writes
-  them in seconds, and there is no pointer range selection, play-once, editable boundary, or
-  sample-accurate region readout.
+  it. The voice repeats the passage on its exact frames, without a gap. The summary writes them in
+  seconds, and there is no pointer range selection, play-once or editable boundary.
 - Next: add a source-frame-backed selection model to the waveform and transport.
 - Done when: pointer and keyboard set a range, loop and play-once honor exact supported frame
   boundaries, start/end/duration are editable in time or frames, and selection survives zoom but
@@ -68,19 +67,18 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.
 
-### app.scope.audio.004 — Show embedded audio landmarks and export session markers
+### app.scope.audio.004 — Export the session markers of a recording
 
 - Evidence: an adjacent `.cue` sidecar is read without changing the media; matching `FILE` records
   contribute validated `INDEX 01` landmarks, and malformed, out-of-order, or out-of-duration times
   are omitted with a warning. The lens lists and filters labeled landmarks, previous/next marker
   actions seek through them, and a listener can add temporary session markers plus bounded
-  back/forward seek history. Sidecar and session origins remain distinct. Markers and history last
-  only for this viewer session. Embedded chapters and cues are unavailable. On the published
-  StudioRack harmonica recording, the Technical sheet and lens omit the authored WAVE loop.
-  libsndfile reports the half-open range [12,707, 47,222) for that recording.
-- Next: display the chapters `Video.Reader` already reads from `.m4b` and `.mka` files, and the
-  embedded markers and authored loop boundaries delivered by std.audio.026, then add a temporary
-  marker export that preserves timebase and labels.
+  back/forward seek history. Embedded, sidecar and session origins remain distinct. Markers and
+  history last only for this viewer session. The wave shows the markers and the loops that WAVE, AIFF
+  and CAF files hold, and plays each loop forward, whatever direction the file asks for. The length of a
+  region that a marker opens is only in the report of `scope.sound.readMarkers`. The chapters of MP4
+  and Matroska sound are such markers.
+- Next: add a temporary marker export that preserves timebase and labels.
 - Done when: embedded and sidecar landmarks show labels and times, previous/next and filtered list
   navigation work, temporary bookmarks can be exported without modifying media, back/forward
   history remains bounded to the session, and invalid cue timing warns.
@@ -173,7 +171,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
   original ID3v2 frames, the FLAC vendor string, MP4 and Ogg FLAC tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
-  Sound plays AAC in `.m4a` and `.m4b`, and the default track of `.mka`. It also
+  Sound plays `.m4a`, `.m4b`, and the default track of `.mka`. It also
   opens `.mkv` and `.webm` when their picture codec is unavailable, reports that codec,
   and keeps the playback position when switching sound tracks.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
@@ -186,7 +184,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.
-- Related: app.scope.viewers.006, app.scope.viewers.009, std.audio.025
+- Related: app.scope.viewers.006, app.scope.viewers.009
 
 ### app.scope.audio.009 — Explain audible trim and play compatible tracks gaplessly
 

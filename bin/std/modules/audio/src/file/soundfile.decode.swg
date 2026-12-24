@@ -7,7 +7,7 @@
 
 using Core, Core.Errors
 
-private const SoundDecodeReadSize = 256 * 1024_u64
+internal const SoundDecodeReadSize = 256 * 1024_u64
 private const SoundDecodePcm24DirectReadSize = 2 * 1024 * 1024_u64
 
 private func pcm16SampleBytes(encoding: SoundFileEncoding)->u64 fail
@@ -58,7 +58,7 @@ impl SoundFile
     // ```
     mtd const decodePcm16(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
     {
-        try .checkPcm16Range(firstFrame, frameCount)
+        try .checkDecodeRange(firstFrame, frameCount)
         if not frameCount
         {
             return
@@ -66,7 +66,7 @@ impl SoundFile
 
         if .usesPacketCodec()
         {
-            try .decodePacketPcm16(firstFrame, frameCount, consumer)
+            try .decodePackets!{s16}(firstFrame, frameCount, consumer)
             return
         }
 
@@ -208,7 +208,7 @@ impl SoundFile
             return
         }
 
-        try .checkPcm16Range(firstFrame, frameCount)
+        try .checkDecodeRange(firstFrame, frameCount)
         if not frameCount
         {
             return
@@ -238,7 +238,7 @@ impl SoundFile
     private mtd const decodeFixedPcm16To(firstFrame: u64, destination: [..] s16) fail
     {
         let frameCount = destination.count / .channelCount
-        try .checkPcm16Range(firstFrame, frameCount)
+        try .checkDecodeRange(firstFrame, frameCount)
         if not frameCount
         {
             return
@@ -311,7 +311,7 @@ impl SoundFile
         }
     }
 
-    private mtd const checkPcm16Range(firstFrame, frameCount: u64) fail
+    internal mtd const checkDecodeRange(firstFrame, frameCount: u64) fail
     {
         if not .availableFields.has(.Data) or not .channelCount
         {
@@ -360,34 +360,41 @@ impl SoundFile
 
 private const SoundDecodeBatchBytes = 2 * 1024 * 1024_u64
 
-private struct Pcm16Range
+internal struct SampleRange
 {
     skipFrames: u64
     framesLeft: u64
 }
 
-private impl Pcm16Range
+internal impl SampleRange
 {
+    // Returns the frames of the next packet to leave out, and the ones to deliver after them.
     #[Swag.Inline]
-    mtd publish(samples: [..] const s16, channels: u32, consumer: SoundPcm16Consumer)->bool
+    mtd take(packetFrames: u64)->{skipped: u64, delivered: u64}
     {
-        let packetFrames = samples.count / channels
-        let skipped      = Math.min(.skipFrames, packetFrames)
-        .skipFrames -= skipped
+        let skipped   = Math.min(.skipFrames, packetFrames)
         let delivered = Math.min(.framesLeft, packetFrames - skipped)
+        .skipFrames -= skipped
+        .framesLeft -= delivered
+        return {skipped, delivered}
+    }
+
+    #[Swag.Inline]
+    mtd publish!{T}(samples: [..] const T, channels: u32, consumer: func||([..] const T)->bool)->bool
+    {
+        let {skipped, delivered} = .take(samples.count / channels)
         if not delivered
         {
             return true
         }
 
-        .framesLeft -= delivered
         let accepted = consumer(samples[skipped * channels until (skipped + delivered) * channels])
         return accepted and .framesLeft != 0
     }
 }
 
 private alias AacPacketBytes = [..] const u8
-private const AacPcm16PacketFrames    = 1024_u64
+private const AacBatchPacketFrames    = 1024_u64
 private const SoundAacMinBatchPackets = 32_u64
 
 private struct FlacDecodeJob
@@ -397,13 +404,14 @@ private struct FlacDecodeJob
     error:      Swag.Error
 }
 
-private func readPcm16Packet(codec: IPacketCodec,
-                             source: *ByteSource,
-                             scratch: *Array!{u8},
-                             packet: SoundPacket,
-                             channels: u32,
-                             destination: [*] u8,
-                             destinationBytes: u64) fail
+// Reads and decodes `packet`, whose output takes `bytesPerFrame` for each sample frame.
+internal func readPacketSamples(codec: IPacketCodec,
+                                source: *ByteSource,
+                                scratch: *Array!{u8},
+                                packet: SoundPacket,
+                                bytesPerFrame: u64,
+                                destination: [*] u8,
+                                destinationBytes: u64) fail
 {
     // A packet without payload is a gap in the stream, delivered as silence.
     if not packet.byteSize
@@ -431,15 +439,14 @@ private func readPcm16Packet(codec: IPacketCodec,
     }
 
     var whole: Array!{u8}
-    let bytesPerFrame = cast(u64, channels) * #sizeof(s16)
-    let produced      = try packet.decode(codec, payload, bytesPerFrame, ref whole, destination)
+    let produced = try packet.decode(codec, payload, bytesPerFrame, ref whole, destination)
     if produced != destinationBytes
     {
         fail InvalidFormatError{"compressed sound packet decoded to an unexpected size"}
     }
 }
 
-private func publishAc3Batch(batch: *Dolby.Ac3DecodeBatch, range: *Pcm16Range, channels: u32, consumer: SoundPcm16Consumer)->bool
+private func publishAc3Batch!{T}(batch: *Dolby.Ac3DecodeBatch!{T}, range: *SampleRange, channels: u32, consumer: func||([..] const T)->bool)->bool
 {
     let samples = channels * Dolby.Ac3PipelineFrames
     let pcm     = batch.pcm.storage()
@@ -456,49 +463,70 @@ private func publishAc3Batch(batch: *Dolby.Ac3DecodeBatch, range: *Pcm16Range, c
     return true
 }
 
-// FLAC frames can be decoded out of order once the container has indexed them.
-internal func tryDecodeFlacRange(file: *const SoundFile, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer)->bool fail
+// Packets that one decoder decodes, and the audible frames wanted of them.
+internal struct PacketRun
 {
-    if frameCount < SoundDecodeReadSize / (file.channelCount * #sizeof(s16)) or Swag.jit()
-    {
-        return false
-    }
-
-    let workers = Swag.workerCount()
-    if workers <= 1
-    {
-        return false
-    }
-
-    try file.decodeFlacPcm16(firstFrame, frameCount, workers, consumer)
-    return true
+    beginPacket: u64
+    endPacket:   u64
+    firstFrame:  u64
+    frameCount:  u64
 }
 
-private impl SoundFile
+internal impl SoundFile
 {
-    mtd const decodePacketPcm16(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
+    // Splits a range of a chained file, whose recordings each start from a new decoder.
+    mtd const linkRuns(firstFrame, frameCount: u64)->Array!{PacketRun}
     {
-        if .linkTable.isEmpty()
-        {
-            try .decodePacketRun(0, .packets.count, firstFrame, frameCount, consumer)
-            return
-        }
-
-        // Every recording of a chained file starts from a new decoder.
+        var result: #returntype
         let endFrame = firstFrame + frameCount
         for link, index in .linkTable
         {
             let begin = Math.max(firstFrame, link.firstFrame)
             let end   = Math.min(endFrame, link.firstFrame + link.frameCount)
-            if begin >= end
+            if begin < end
             {
-                continue
+                let last = index + 1 == .linkTable.count
+                result.add({link.firstPacket, last ? .packets.count : .linkTable[index + 1].firstPacket, begin, end - begin})
             }
+        }
 
-            let last      = index + 1 == .linkTable.count
-            let endPacket = last ? .packets.count : .linkTable[index + 1].firstPacket
-            var accepted  = true
-            try .decodePacketRun(link.firstPacket, endPacket, begin, end - begin, func|ref consumer, ref accepted|(part)
+        return result
+    }
+
+    // Returns the packet to start from so that the frame `firstFrame` is right.
+    mtd const firstDecodedPacket(descriptor: *const PacketCodecDesc, beginPacket, firstFrame: u64)->u64
+    {
+        let target = .leadingTrim + firstFrame
+        if .encoding == .AacLc or .encoding == .AacLatm or .encoding == .Mp2
+        {
+            return .prerollPacket(.packetAtDecodedFrame(target))
+        }
+
+        if not firstFrame or not descriptor.independentFrames
+        {
+            return beginPacket
+        }
+
+        let packet = .packetAtDecodedFrame(target)
+        return .encoding == .Ape ? .prerollPacket(packet) : packet
+    }
+}
+
+private impl SoundFile
+{
+    // Decodes a range of a sound whose codec writes samples of type `T`.
+    mtd const decodePackets!{T}(firstFrame, frameCount: u64, consumer: func||([..] const T)->bool) fail
+    {
+        if .linkTable.isEmpty()
+        {
+            try .decodePacketRun!{T}({0, .packets.count, firstFrame, frameCount}, consumer)
+            return
+        }
+
+        for run in .linkRuns(firstFrame, frameCount)
+        {
+            var accepted = true
+            try .decodePacketRun!{T}(run, func|ref consumer, ref accepted|(part)
             {
                 accepted = consumer(part)
                 return accepted
@@ -511,14 +539,15 @@ private impl SoundFile
         }
     }
 
-    // Decodes a range that the packets from `beginPacket` until `endPacket` hold with one decoder.
-    mtd const decodePacketRun(beginPacket, endPacket, firstFrame, frameCount: u64, consumer: SoundPcm16Consumer) fail
+    // Decodes a run of packets with one decoder, or with several for the codecs that can share the work.
+    mtd const decodePacketRun!{T}(run: PacketRun, consumer: func||([..] const T)->bool) fail
     {
+        let {beginPacket, endPacket, firstFrame, frameCount} = run
         let descriptor = try .resolvePacketCodec()
 
         if descriptor.type == #typeof(Mp3.Codec) and
            not Swag.jit() and
-           (try Mp3.decodeParallel(me, firstFrame, frameCount, consumer))
+           (try Mp3.decodeParallel!{T}(me, firstFrame, frameCount, consumer))
         {
             return
         }
@@ -529,31 +558,27 @@ private impl SoundFile
            Swag.workerCount() > 1 and
            Dolby.isNativeAc3Codec(unwrap descriptor.type)
         {
-            let decoded = .channelCount == 2 ? try .decodeAc3Pipeline!{2}(firstFrame, frameCount, consumer) :
-                          try .decodeAc3Pipeline!{0}(firstFrame, frameCount, consumer)
+            let decoded = .channelCount == 2 ? try .decodeAc3Pipeline!{T, 2}(firstFrame, frameCount, consumer) :
+                          try .decodeAc3Pipeline!{T, 0}(firstFrame, frameCount, consumer)
             if decoded
             {
                 return
             }
         }
 
-        if descriptor.decodeRange and (try descriptor.decodeRange(me, firstFrame, frameCount, consumer))
+        // FLAC frames can be decoded out of order once the container has indexed them.
+        if descriptor.type == #typeof(Flac.Codec) and
+           frameCount >= SoundDecodeReadSize / (.channelCount * #sizeof(s16)) and
+           not Swag.jit() and
+           Swag.workerCount() > 1
         {
+            try .decodeFlac!{T}(firstFrame, frameCount, Swag.workerCount(), consumer)
             return
         }
 
         let allocator   = unwrap Swag.getContext().allocator
-        let packetCodec = descriptor.create(.encoding, allocator)
-        let decoder     = cast(*Codec, packetCodec.buffer)
-        defer
-        {
-            if decoder.type.opDrop
-            {
-                decoder.type.opDrop(decoder)
-            }
-
-            Memory.free(decoder, cast(u64, decoder.type.sizeof), allocator)
-        }
+        let packetCodec = descriptor.create(.encoding, allocator, #typeof(T) == f32 ? .Float32 : .Pcm16)
+        defer cast(*Codec, packetCodec.buffer).destroy()
 
         let config = .packetConfig(beginPacket)
         try packetCodec.initialize(config, .sampleRate, .channelCount)
@@ -568,28 +593,15 @@ private impl SoundFile
         var source        = try .openSource(.ReadWrite)
         var packetBytes:  Array!{u8}
         var decodedBytes: Array!{u8}
-        var firstPacket   = beginPacket
+        let firstPacket   = .firstDecodedPacket(ref descriptor, beginPacket, firstFrame)
         let decodedTarget = .leadingTrim + firstFrame
-        if .encoding == .AacLc or .encoding == .AacLatm or .encoding == .Mp2
-        {
-            firstPacket = .prerollPacket(.packetAtDecodedFrame(decodedTarget))
-        }
-        else if firstFrame and descriptor.independentFrames
-        {
-            firstPacket = .packetAtDecodedFrame(decodedTarget)
-            if .encoding == .Ape
-            {
-                firstPacket = .prerollPacket(firstPacket)
-            }
-        }
-
-        var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}
+        var range         = SampleRange{decodedTarget - .packetStarts[firstPacket], frameCount}
         let packetDecoder = packetCodec
         var aacLanes      = 0_u64
         var aacEnd        = 0_u64
-        var batchSamples: Array!{s16}
+        var batchSamples: Array!{T}
         if .encoding == .AacLc and
-           frameCount >= SoundAacMinBatchPackets * AacPcm16PacketFrames and
+           frameCount >= SoundAacMinBatchPackets * AacBatchPacketFrames and
            not Swag.jit() and
            Aac.canDecodePacketBatch(packetDecoder)
         {
@@ -607,7 +619,7 @@ private impl SoundFile
             if aacLanes and index != firstPacket and index < aacEnd
             {
                 var deferred: Swag.Error
-                let count = catch .prepareAacPcm16Batch(packetDecoder, ref source, index, aacEnd, aacLanes, ref batchSamples) into deferred orelse 0
+                let count = catch .prepareAacBatch!{T}(packetDecoder, ref source, index, aacEnd, aacLanes, ref batchSamples) into deferred orelse 0
                 if not deferred.isEmpty()
                 {
                     // Preparation and synthesis leave the decoder unchanged on failure.
@@ -616,7 +628,7 @@ private impl SoundFile
                 }
                 else if count
                 {
-                    let samplesPerPacket = AacPcm16PacketFrames * .channelCount
+                    let samplesPerPacket = AacBatchPacketFrames * .channelCount
                     let samples = batchSamples.storage()
                     for packetIndex in count
                     {
@@ -634,14 +646,14 @@ private impl SoundFile
 
             let packet            = .packets[index]
             let sampleCount       = cast(u64, packet.sampleFrameCount) * .channelCount
-            let decodedBytesCount = sampleCount * #sizeof(s16)
+            let decodedBytesCount = sampleCount * #sizeof(T)
             if decodedBytes.count != decodedBytesCount
             {
                 decodedBytes.resize(decodedBytesCount)
             }
 
-            try readPcm16Packet(packetDecoder, ref source, ref packetBytes, packet, .channelCount, decodedBytes.storage(), decodedBytesCount)
-            let samples = cast([*] const s16, decodedBytes.storage())
+            try readPacketSamples(packetDecoder, ref source, ref packetBytes, packet, .channelCount * #sizeof(T), decodedBytes.storage(), decodedBytesCount)
+            let samples = cast([*] const T, decodedBytes.storage())
             if not range.publish(samples[until sampleCount], .channelCount, consumer)
             {
                 return
@@ -652,7 +664,7 @@ private impl SoundFile
     }
 
     #[Swag.NoInline]
-    mtd const decodeAc3Pipeline!{FixedChannels: u32}(firstFrame, frameCount: u64, consumer: SoundPcm16Consumer)->bool fail
+    mtd const decodeAc3Pipeline!{T, FixedChannels: u32}(firstFrame, frameCount: u64, consumer: func||([..] const T)->bool)->bool fail
     {
         const PacketFrames        = Dolby.Ac3PipelineFrames
         const FirstPacketChannels = FixedChannels ? FixedChannels : 6
@@ -675,8 +687,8 @@ private impl SoundFile
         var pipeline: Dolby.Ac3DecodePipeline
         pipeline.initialize(.sampleRate, channels)
         var source  = try .openSource(.ReadWrite)
-        var range   = Pcm16Range{target, frameCount}
-        var first: [FirstPacketChannels * PacketFrames] s16
+        var range   = SampleRange{target, frameCount}
+        var first: [FirstPacketChannels * PacketFrames] T
         let packet0 = .packets[0]
         try source.seek(packet0.sourceOffset)
         let window = try source.peek(packet0.byteSize)
@@ -686,7 +698,7 @@ private impl SoundFile
             return true
         }
 
-        var batches: [2] Dolby.Ac3DecodeBatch
+        var batches: [2] Dolby.Ac3DecodeBatch!{T}
         batches[0].initialize(channels)
         batches[1].initialize(channels)
         var next:  u64
@@ -705,7 +717,7 @@ private impl SoundFile
                     let packet = .packets[index]
                     try source.seek(packet.sourceOffset)
                     let compressed = try source.peek(packet.byteSize)
-                    try pipeline.prepare(loading, compressed[until packet.byteSize])
+                    try pipeline.prepare!{T}(loading, compressed[until packet.byteSize])
                     index += 1
                 }
             } as e
@@ -721,7 +733,7 @@ private impl SoundFile
 
             if not error.isEmpty()
             {
-                decoder.synthesize(loading)
+                decoder.synthesize!{T}(loading)
                 if not publishAc3Batch(loading, ref range, channels, consumer)
                 {
                     return true
@@ -732,7 +744,7 @@ private impl SoundFile
 
             if loading.count
             {
-                tasks.spawn(func|decoder, loading|() { decoder.synthesize(loading) })
+                tasks.spawn(func|decoder, loading|() { decoder.synthesize!{T}(loading) })
             }
 
             next ^= 1
@@ -744,16 +756,16 @@ private impl SoundFile
     }
 
     #[Swag.NoInline]
-    mtd const prepareAacPcm16Batch(decoder: IPacketCodec,
-                                   source: *ByteSource,
-                                   begin,
-                                   end,
-                                   lanes: u64,
-                                   samples: *Array!{s16})->u64 fail
+    mtd const prepareAacBatch!{T}(decoder: IPacketCodec,
+                                  source: *ByteSource,
+                                  begin,
+                                  end,
+                                  lanes: u64,
+                                  samples: *Array!{T})->u64 fail
     {
         let start            = .packets[begin].sourceOffset
-        let samplesPerPacket = AacPcm16PacketFrames * .channelCount
-        let pcmLimit         = SoundDecodeBatchBytes / (samplesPerPacket * #sizeof(s16))
+        let samplesPerPacket = AacBatchPacketFrames * .channelCount
+        let pcmLimit         = SoundDecodeBatchBytes / (samplesPerPacket * #sizeof(T))
         let maxCount         = Math.min(end - begin, Aac.MaxPacketBatchSize, pcmLimit)
         var count            = 0_u64
         var length           = 0_u64
@@ -761,7 +773,7 @@ private impl SoundFile
         {
             let entry = .packets[begin + count]
             if not entry.byteSize or
-               entry.sampleFrameCount != AacPcm16PacketFrames or
+               entry.sampleFrameCount != AacBatchPacketFrames or
                entry.isTrimmed() or
                entry.sourceOffset < start
             {
@@ -800,22 +812,22 @@ private impl SoundFile
         let sampleCount = count * samplesPerPacket
         samples.reserve(sampleCount)
         let output = samples.storage()
-        try Aac.decodePacketBatch(decoder, packets[until count], output[until sampleCount], lanes)
+        try Aac.decodePacketBatch!{T}(decoder, packets[until count], output[until sampleCount], lanes)
         return count
     }
 
     // The range lies inside one recording of a chained file.
-    mtd const decodeFlacPcm16(firstFrame, frameCount: u64, workers: u32, consumer: SoundPcm16Consumer) fail
+    mtd const decodeFlac!{T}(firstFrame, frameCount: u64, workers: u32, consumer: func||([..] const T)->bool) fail
     {
         let decodedTarget = .leadingTrim + firstFrame
         let firstPacket   = firstFrame ? .packetAtDecodedFrame(decodedTarget) : 0
         let packetEnd     = .packetAtDecodedFrame(decodedTarget + frameCount - 1) + 1
-        let bytesPerFrame = .channelCount * #sizeof(s16)
+        let bytesPerFrame = .channelCount * #sizeof(T)
         let config        = .packetConfig(firstPacket)
         let nativeFrames  = config.count >= 4 and config[until 4] == cast([..] const u8, "fLaC")
         let lanes         = cast(u64, workers) + (nativeFrames ? 1_u64 : 0)
-        var range         = Pcm16Range{decodedTarget - .packetStarts[firstPacket], frameCount}
-        var pcm:  Array!{s16}
+        var range         = SampleRange{decodedTarget - .packetStarts[firstPacket], frameCount}
+        var pcm:  Array!{T}
         var jobs: Array!{FlacDecodeJob}
 
         var batchFirst = firstPacket
@@ -869,14 +881,14 @@ private impl SoundFile
             let work = jobs.storage()
             if jobCount == 1
             {
-                catch .decodeFlacJob(work, dst, batchFrame) as e
+                catch .decodeFlacJob!{T}(work, dst, batchFrame) as e
                 {
                     work.error.capture(e)
                 }
             }
             else if nativeFrames
             {
-                .decodeNativeFlacBatch(work, jobCount, dst, batchFrame)
+                .decodeNativeFlacBatch!{T}(work, jobCount, dst, batchFrame)
             }
             else
             {
@@ -884,7 +896,7 @@ private impl SoundFile
                 parallel for |sound, work, dst, batchFrame| index in jobCount
                 {
                     let job = work + index
-                    catch sound.decodeFlacJob(job, dst, batchFrame) as e
+                    catch sound.decodeFlacJob!{T}(job, dst, batchFrame) as e
                     {
                         job.error.capture(e)
                     }
@@ -917,7 +929,7 @@ private impl SoundFile
     }
 
     #[Swag.NoInline]
-    mtd const decodeNativeFlacBatch(work: [*] FlacDecodeJob, jobCount: u64, dst: [*] s16, batchFrame: u64)
+    mtd const decodeNativeFlacBatch!{T}(work: [*] FlacDecodeJob, jobCount: u64, dst: [*] T, batchFrame: u64)
     {
         // Keep one job on the caller and give the remaining jobs to the workers.
         var group: Swag.TaskGroup
@@ -927,14 +939,14 @@ private impl SoundFile
             let job = work + index
             group.spawn(func|sound, job, dst, batchFrame|()
             {
-                catch sound.decodeFlacJob(job, dst, batchFrame) as e
+                catch sound.decodeFlacJob!{T}(job, dst, batchFrame) as e
                 {
                     job.error.capture(e)
                 }
             })
         }
 
-        catch .decodeFlacJob(work, dst, batchFrame) as e
+        catch .decodeFlacJob!{T}(work, dst, batchFrame) as e
         {
             work.error.capture(e)
         }
@@ -942,9 +954,10 @@ private impl SoundFile
         group.wait()
     }
 
-    mtd const decodeFlacJob(job: *FlacDecodeJob, destination: [*] s16, batchFrame: u64) fail
+    mtd const decodeFlacJob!{T}(job: *FlacDecodeJob, destination: [*] T, batchFrame: u64) fail
     {
-        var codec:       Flac.Codec
+        var codec: Flac.Codec
+        codec.configure(.Flac, #typeof(T) == f32 ? .Float32 : .Pcm16, #typeof(Flac.Codec), unwrap Swag.getContext().allocator)
         let packetCodec: IPacketCodec = ref codec
         try packetCodec.initialize(.packetConfig(job.nextPacket), .sampleRate, .channelCount)
 
@@ -955,7 +968,7 @@ private impl SoundFile
             let packet = .packets[job.nextPacket]
             let offset = (.packetStarts[job.nextPacket] - batchFrame) * .channelCount
             let count  = cast(u64, packet.sampleFrameCount) * .channelCount
-            try readPcm16Packet(packetCodec, ref source, ref scratch, packet, .channelCount, cast([*] u8, destination + offset), count * #sizeof(s16))
+            try readPacketSamples(packetCodec, ref source, ref scratch, packet, .channelCount * #sizeof(T), cast([*] u8, destination + offset), count * #sizeof(T))
             job.nextPacket += 1
         }
     }

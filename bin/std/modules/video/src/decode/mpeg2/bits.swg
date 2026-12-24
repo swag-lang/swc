@@ -14,6 +14,7 @@ const CodeFirstSlice     = 0x01_u8
 const CodeLastSlice      = 0xAF_u8
 const CodeSequenceHeader = 0xB3_u8
 const CodeExtension      = 0xB5_u8
+const CodeUserData       = 0xB2_u8
 const CodeGroup          = 0xB8_u8
 
 const StartCodeSize = 4_u64

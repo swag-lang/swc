@@ -16,6 +16,19 @@ enum TrackKind
     Subtitle     // Text or pictures of subtitles.
 }
 
+// Tells why this module does not play a track.
+enum TrackObstacle
+{
+    None           // The track plays.
+    Codec          // No decoder of this module reads its codec, or the variant of it that the container names.
+    Setup          // The container leaves out the setup data that the decoder needs.
+    Packing        // The container compresses or encrypts the packets in a way this module does not undo.
+    Protection     // The packets are encrypted.
+    Disabled       // The container turns the track off.
+    Unselected     // The reader plays another picture track of the file.
+    Data           // The packets hold nothing to play, or cannot be read from this source.
+}
+
 // Describes one track the way its container declares it, whether this module can decode it or not.
 struct TrackInfo
 {
@@ -32,6 +45,19 @@ struct TrackInfo
         // This module decodes the codec the track declares. No packet was read to tell, so a damaged
         // stream or a rarer coding tool can still fail.
         isPlayable: bool
+
+        // Why the track is not playable. A caller tells it to its user next to `codecId`.
+        obstacle: TrackObstacle
+    }
+}
+
+internal impl TrackInfo
+{
+    // States what keeps the track from playing, if anything does.
+    mtd setObstacle(obstacle: TrackObstacle)
+    {
+        .obstacle   = obstacle
+        .isPlayable = obstacle == .None
     }
 }
 
@@ -52,7 +78,15 @@ struct ChapterInfo
         language:     String     // Language of `title`, or empty when unspecified.
         isHidden:     bool       // The chapter is not meant to be listed.
         isEnabled:    bool       // The chapter is meant to be played.
-        isOrdered:    bool       // Its list states an order of play: a player follows the chapters of the first level as listed and skips the rest.
+
+        // Its list states an order of play: the enabled chapters of the first level play as listed, and the
+        // rest of the file does not. The reader presents the default list that way unless
+        // [[Video.Reader.open]] was asked for the stored order.
+        isOrdered: bool
+
+        // The chapter plays another file, which this reader does not open. It is listed where it would
+        // play, and lasts no time.
+        isElsewhere: bool
     }
 }
 
@@ -127,6 +161,12 @@ internal impl ContainerInfo
                 following[depth] = Swag.F64.Inf
             }
 
+            // Its times would be those of another file.
+            if chapter.isElsewhere
+            {
+                continue
+            }
+
             if chapter.endSeconds < 0
             {
                 chapter.endSeconds = following[chapter.depth]
@@ -135,17 +175,32 @@ internal impl ContainerInfo
             following[chapter.depth] = chapter.startSeconds
         }
 
-        var enclosing: [MaxChapterDepth + 1] f64
+        var enclosing, reached: [MaxChapterDepth + 1] f64
+        var edition: u32
         enclosing[0] = mediaEnd
         for ref chapter in .chapters
         {
+            if chapter.edition != edition
+            {
+                edition    = chapter.edition
+                reached[0] = 0
+            }
+
+            if chapter.isElsewhere
+            {
+                chapter.startSeconds = reached[chapter.depth]
+                chapter.endSeconds   = reached[chapter.depth]
+            }
+
             if chapter.endSeconds == Swag.F64.Inf
             {
                 chapter.endSeconds = enclosing[chapter.depth]
             }
 
-            chapter.endSeconds = Math.max(chapter.endSeconds, chapter.startSeconds)
+            chapter.endSeconds           = Math.max(chapter.endSeconds, chapter.startSeconds)
             enclosing[chapter.depth + 1] = chapter.endSeconds
+            reached[chapter.depth]       = chapter.endSeconds
+            reached[chapter.depth + 1]   = chapter.startSeconds
         }
     }
 }

@@ -2927,7 +2927,7 @@ impl Transform
         }
     }
 
-    mtd popLocalMinima(y: CInt, locMin: **const LocalMinimum)->bool
+    mtd popLocalMinima(y: CInt, locMin: *maybe *const LocalMinimum)->bool
     {
         if .currentLM == .minimaList.count or .minimaList[.currentLM].y != y
         {

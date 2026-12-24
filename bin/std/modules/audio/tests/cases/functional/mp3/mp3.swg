@@ -157,6 +157,31 @@ private func mp3AssertUsesReservoir(name: string, sampleRate: u32)
     Swag.require(voice.playbackSampleFrame() > 0 and voice.playbackSampleFrame() < sound.sampleFrameCount())
 }
 
+// Playback after a seek has the samples of uninterrupted decoding, although packets borrow main data
+// from the ones before them. A frame holds two granules in MPEG-1, and one in the lower versions.
+#test
+{
+    discard expect createNoSoundEngine()
+    defer destroyEngine()
+    for name in ["mp3-stereo-44100.mp3", "mp3-transient-44100.mp3", "mp3-mpeg2-stereo-22050.mp3", "mp3-mono-8000.mp3"]
+    {
+        let sound    = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
+        let expected = expect audioDecodeSoundPcm16(ref sound)
+        let channels = cast(u64, sound.numChannels())
+        let voice    = expect audioCreatePcm16Voice(ref sound)
+        defer voice.destroy()
+        for step in 40_u64
+        {
+            let target = step * 7919 % sound.sampleFrameCount()
+            expect voice.seekSampleFrame(target)
+            let buffer = expect voice.readBuffer()
+            let played = Swag.makeSlice(cast([*] const s16, unwrap buffer.buffer), buffer.size / #sizeof(s16))
+            Swag.require(played.count != 0)
+            Swag.require(Slice.equals(played, expected.toSlice()[target * channels until target * channels + played.count]))
+        }
+    }
+}
+
 // Compares a decode against FFmpeg's, the way the standard's own compliance criterion does.
 //
 // Layer III is lossy, so two correct decoders differ in the last bits; what a defect produces is
@@ -557,7 +582,7 @@ private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64
         {
             var actual: Array!{s16}
             var sizes:  Array!{u64}
-            expect Mp3.decodeChunks(ref sound, first, count, lanes, func|ref actual, ref sizes, caller|(part)
+            expect Mp3.decodeChunks!{s16}(ref sound, first, count, lanes, func|ref actual, ref sizes, caller|(part)
             {
                 Swag.require(Env.Process.currentThreadId() == caller)
                 actual.add(part)
@@ -584,7 +609,7 @@ private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64
     var sound = mp3ChunkTestSound("mp3-stereo-44100.mp3")
     sound.packets[65].sourceOffset = 0
     var calls = 0_u64
-    expect Mp3.decodeChunks(ref sound, 0, sound.sampleFrameCount(), 4, func|ref calls|(_)
+    expect Mp3.decodeChunks!{s16}(ref sound, 0, sound.sampleFrameCount(), 4, func|ref calls|(_)
     {
         calls += 1
         return false
@@ -593,7 +618,7 @@ private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64
 
     var error: Swag.Error
     calls = 0
-    catch Mp3.decodeChunks(ref sound, 0, sound.sampleFrameCount(), 4, func|ref calls|(_)
+    catch Mp3.decodeChunks!{s16}(ref sound, 0, sound.sampleFrameCount(), 4, func|ref calls|(_)
     {
         calls += 1
         return true
@@ -602,7 +627,7 @@ private func mp3SerialRange(sound: *const SoundFile, firstFrame, frameCount: u64
     let latePacket = expect sound.packet(80)
     let afterError = sound.packetStarts[80] - sound.leadingTrim + latePacket.sampleFrameCount / 2
     calls = 0
-    catch Mp3.decodeChunks(ref sound, afterError, sound.sampleFrameCount() - afterError, 4, func|ref calls|(_)
+    catch Mp3.decodeChunks!{s16}(ref sound, afterError, sound.sampleFrameCount() - afterError, 4, func|ref calls|(_)
     {
         calls += 1
         return true

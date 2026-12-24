@@ -127,6 +127,11 @@ impl DeepPlanes
             fail InvalidFormatError{"HEIF grid tiles use different sample layouts"}
         }
 
+        if .chromaWidth and frame.chromaDepth != .bitDepth
+        {
+            fail UnsupportedFormatError{"HEIF image stores luma and chroma at different depths"}
+        }
+
         let width  = Math.min(sourceWidth, .width - x)
         let height = Math.min(sourceHeight, .height - y)
         let left   = cast(s32, frame.cropLeft * frame.subWidthC) + sourceLeft
@@ -175,6 +180,7 @@ impl DeepPlanes
     mtd const convert(image: *Image, format: PixelFormat, color: *const HdrColor, matrix: YuvMatrix, identity, studioRange: bool)
     {
         deref image = Image.create(.width, .height, format)
+        image.setColorEncoding(.Linear)
         let planes = me
         parallel for |planes, image, color, matrix, identity, studioRange| row in .height
         {

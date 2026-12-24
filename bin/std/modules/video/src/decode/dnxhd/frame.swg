@@ -1,6 +1,5 @@
 //! Format: Avid DNxHD and DNxHR (VC-3, SMPTE ST 2019-1) decoder component.
-//! Supported: 4:2:0, 4:2:2 and 4:4:4 planes and RGB at the depth they are decoded with, and eight-bit planar export.
-//! Not supported: Planar export of the full depth, which [[Video.PlanarFrame]] cannot carry.
+//! Supported: 4:2:0, 4:2:2 and 4:4:4 planes and RGB at the depth they are decoded with, and planar export at that depth or in eight bits.
 //! Role: This file owns picture storage, the inverse transform, and the conversion to what a reader returns.
 //
 #global namespace Dnxhd
@@ -22,6 +21,7 @@ struct Frame
     isRgb:    bool
     isStudio: bool     // Samples use the levels of studio pictures.
     matrix:   YuvMatrix
+    order:    FieldOrder
 }
 
 impl Frame
@@ -35,6 +35,7 @@ impl Frame
         .shiftY = header.shiftY
         .depth  = header.depth
         .isRgb  = header.isRgb
+        .order  = not header.profile.isField ? .Progressive : header.isSecond ? .BottomFirst : .TopFirst
 
         // The conversion of formula 9.2 keeps the levels of the luma it starts from.
         .isStudio = not header.isRgb or usesLuma
@@ -62,12 +63,40 @@ impl Frame
         target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), fullHeightChroma: .shiftX and not .shiftY)
         target.studioRange = .isStudio
         target.matrix      = .matrix
+        target.fieldOrder  = .order
 
         // Planes of RGB hold green, blue and red.
         let green = .isRgb ? 1_u64 : 0_u64
         .writePlane(green, target.luma.storage(), target.strideLuma, .height)
         .writePlane(green + 1, target.chromaB.storage(), target.strideChroma, (.height + .shiftY) >> .shiftY)
         .writePlane(.isRgb ? 0 : 2, target.chromaR.storage(), target.strideChroma, (.height + .shiftY) >> .shiftY)
+    }
+
+    // Copies the visible picture with every bit of its samples.
+    mtd const copyDeep(target: *DeepFrame)
+    {
+        target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), .shiftX and not .shiftY, .depth, .depth)
+        target.studioRange = .isStudio
+        target.matrix      = .matrix
+        target.fieldOrder  = .order
+
+        // Planes of RGB hold green, blue and red.
+        let green = .isRgb ? 1_u64 : 0_u64
+        let blue  = green + 1
+        let red   = .isRgb ? 0_u64 : 2_u64
+        let rows  = cast(u64, target.chromaHeight())
+        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, .planes[green].storage(), .strides[green], target.strideLuma, .height)
+        copyDeepPlane!{u16}(target.chromaB.storage(), target.strideChroma, .planes[blue].storage(), .strides[blue], target.strideChroma, rows)
+        copyDeepPlane!{u16}(target.chromaR.storage(), target.strideChroma, .planes[red].storage(), .strides[red], target.strideChroma, rows)
+    }
+
+    // Returns the colours the frame declares. `header` is the one it was decoded with.
+    mtd const color(header: *const FrameHeader)->FrameColor
+    {
+        let matrix = .isRgb ? 0_u8 : not header.statesMatrix ? 2_u8 : .matrix == .Bt2020 ? 9_u8 : 1_u8
+        return {range: .isStudio ? .Limited : .Full,
+                primaries: not header.statesMatrix ? 2 : header.isWideGamut ? 9 : 1,
+                matrix: matrix}
     }
 
     private mtd const writePlane(index: u64, target: [*] u8, width: u64, height: u32)

@@ -61,7 +61,7 @@ impl Image
     public mtd const expanded(l, t, r, b: s32, color: Color = Color.fromArgb(Argb.White))->Image
     {
         let {w: cw, h: ch}      = .expandedSize(l, t, r, b)
-        var result: #returntype = create(cw, ch, .pixelFormat, alphaMode: me.alphaMode)
+        var result: #returntype = .createSimilar(cw, ch)
         .doExpand(ref result, l, t, r, b, color)
         result.metadata = .metadata
         return result

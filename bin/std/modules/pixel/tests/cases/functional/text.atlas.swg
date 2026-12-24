@@ -108,6 +108,43 @@ private func testAtlasUpload(mode: FontRenderMode)
     }
 }
 
+// Measuring a text renders no distance field: a glyph enters the atlas when something draws it, and
+// its metrics are those of its rendering. An automatic font drawn small never renders one.
+#test
+{
+    let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
+    let text = "Measured, then drawn: {[(fi) 0%"
+    for bold in [false, true]
+    {
+        var cache, drawn: FontCache
+        let font  = cache.createFont(face, 48, .Auto, bold)
+        let other = drawn.createFont(face, 48, .Msdf, bold)
+        discard Painter.measureString(text, font)
+        Swag.require(font.cache.glyphRef.count > 0 and font.cache.atlases.isEmpty())
+        for c in text
+        {
+            let measured = font.getGlyphMetrics(font.glyphIndex(c))
+            let rendered = other.getGlyphDesc(c)
+            Swag.require(measured.atlasIndex == -1)
+            Swag.require(measured.advanceX == rendered.advanceX and measured.advanceY == rendered.advanceY)
+            Swag.require(measured.width == rendered.width and measured.height == rendered.height)
+            Swag.require(measured.shiftX == rendered.shiftX and measured.shiftY == rendered.shiftY)
+        }
+
+        var cpu:      RenderCpu
+        let renderer: IRenderer = ref cpu
+        var painter = Painter.create(renderer)
+        painter.begin()
+        painter.drawString(0, 0, text, cache.createFont(face, 16, .Auto, bold), Argb.Black)
+        Swag.require(font.cache.atlases.isEmpty())
+
+        painter.drawString(0, 24, "drawn", font, Argb.Black)
+        painter.end()
+        Swag.require(font.getGlyphMetrics(font.glyphIndex('w')).atlasIndex >= 0)
+        Swag.require(font.getGlyphMetrics(font.glyphIndex('%')).atlasIndex == -1)
+    }
+}
+
 // Returns where `desc` stands in its atlas of `font`, in texels, and the bytes of its first texel.
 private func glyphCell(font: *Font, desc: *const GlyphDesc)->{x: u64, y: u64, atlas: *GlyphAtlas}
 {

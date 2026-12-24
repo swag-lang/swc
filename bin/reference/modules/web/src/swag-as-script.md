@@ -66,12 +66,10 @@ library are one thing, so a second checkout on the same machine keeps its own
 rather than the one the environment happens to name. A module that library has
 but has not been built for this configuration is built there and then, rather
 than reported missing, so a script runs from a checkout that has never been
-registered or built. The compiler builds imported dependencies as native modules
-and reuses compatible output on later runs.
+registered or built. The compiler takes the imported modules in from their sources.
 
-Script dependencies are cached by content under the system temporary directory
-in `swag/dep`, so compatible scripts can share the same dependency output. Run
-`swc clean --cache` to remove these copies (and the legacy `swag/scripts` cache).
+It keeps the code of a script that ran, and the next run starts from it while neither the script, nor a
+module that it imports, nor the compiler has changed. Run `swc clean --cache` to remove this code.
 Use `--show-config` to inspect resolved paths and tools.
 
 ## Split a script across files

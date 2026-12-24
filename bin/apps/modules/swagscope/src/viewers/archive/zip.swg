@@ -520,6 +520,81 @@ impl Zip
         return text(bytes.toSlice(), utf8: true)
     }
 
+    // Returns the first `limit` bytes of a regular ZIP member, or all of a shorter one, and expands no more than that.
+    //
+    // A checksum covers a whole member, so nothing vouches for the bytes of a longer one. Callers show them for the time
+    // it takes to load the member, and trust only the latter.
+    func loadEntryStart(archiveFileName: string, entry: *const ZipEntry, limit: u64)->Array!{u8} fail
+    {
+        if entry.uncompressedSize <= limit
+        {
+            return try loadEntry(archiveFileName, entry)
+        }
+
+        if entry.isDirectory or
+           entry.isLink() or
+           entry.isTar or
+           entry.isGzip or
+           entry.isZstdTar or
+           entry.isDebian or
+           entry.container != .None
+        {
+            fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
+        }
+
+        try validateZipEntry(entry)
+        var stream    = try File.openReadLive(archiveFileName)
+        var offset    = try zipPayloadOffset(ref stream, entry)
+        var remaining = entry.compressedSize
+        let read      = func|stream = ref stream, offset = ref offset, remaining = ref remaining|(bytes: [..] u8)->u64 fail
+        {
+            try Zip.checkArchiveCancellation()
+            let count = Math.min(bytes.count, deref remaining)
+            if count and not (try stream.readExactAt(deref offset, bytes[until count]))
+            {
+                fail Errors.InvalidFormatError{texts().err_PayloadTruncated}
+            }
+
+            deref offset    += count
+            deref remaining -= count
+            return count
+        }
+
+        var result: #returntype
+        result.reserve(limit)
+        if entry.method == 0
+        {
+            result.resize(limit)
+            result.resize(try read(result.toSlice()))
+        }
+        else
+        {
+            // Failing the callback is the way to stop the decoder once the start is complete.
+            let write = func|result = ref result, limit|(bytes: [..] const u8) fail
+            {
+                result.add(bytes[until Math.min(bytes.count, limit - result.count)])
+                if result.count == limit
+                {
+                    fail File.SnapshotCopyCancelledError{}
+                }
+            }
+
+            var stopped: Swag.Error
+            discard catch Compress.Inflate.decompressStream(read, write) into stopped
+            if result.count < limit
+            {
+                try stopped.raise()
+            }
+        }
+
+        if result.count != limit
+        {
+            fail Errors.InvalidFormatError{texts().err_SizeMismatch}
+        }
+
+        return result
+    }
+
     private func loadEntryBytes(archiveFileName: string,
                                 entry: *const ZipEntry,
                                 sourceRange: maybe *MemberRange,
@@ -1003,10 +1078,10 @@ private impl Zip
 
     // Bounds that keep a hostile directory or entry from exhausting memory: the directory is read
     // whole, and an entry is inflated whole to be previewed.
-    const EntryLimit      = 250_000_u64
-    const DirectoryLimit  = 512 * 1024 * 1024_u64
-    const PreviewLimit    = 256 * 1024 * 1024_u64
-    const LinkTargetLimit = 32 * 1024_u64
+    const EntryLimit            = 250_000_u64
+    const DirectoryLimit        = 512 * 1024 * 1024_u64
+    internal const PreviewLimit = 256 * 1024 * 1024_u64
+    const LinkTargetLimit       = 32 * 1024_u64
 
     // Creator systems with POSIX mode bits in the high word of external attributes.
     const CreatorUnix      = 3_u8

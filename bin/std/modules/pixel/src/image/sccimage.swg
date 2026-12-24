@@ -22,6 +22,8 @@ private struct Descriptor
     metadata: Array!{ImageMetadata}
     #[TagBinFieldId(6)]
     blocks: Array!{[16] u8}
+    #[TagBinFieldId(7)]
+    encoding: ColorEncoding     // Absent from files written before images stated it.
 }
 
 // Returns the chunk type for a TagBin image descriptor backed by SCC pixel blocks.
@@ -55,6 +57,7 @@ public func add(writer: *Scc.Writer, image: *const Image, options: Scc.ChunkOpti
     descriptor.format   = image.pixelFormat
     descriptor.alpha    = image.alphaMode
     descriptor.metadata = image.metadata
+    descriptor.encoding = image.colorEncoding
 
     let type   = pixelType()
     let bytes  = image.pixels.toSlice()
@@ -98,7 +101,8 @@ private func readDescriptor(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->{d
     if descriptor.width <= 0 or
        descriptor.height <= 0 or
        not descriptor.format.isPacked() or
-       (not descriptor.format.hasAlpha() and descriptor.alpha != .Straight)
+       (not descriptor.format.hasAlpha() and descriptor.alpha != .Straight) or
+       (descriptor.encoding == .Linear and not descriptor.format.isFloat())
     {
         fail Errors.InvalidFormatError{"SCC image descriptor has invalid geometry or pixel format"}
     }
@@ -138,6 +142,7 @@ private func readDescriptor(reader: *Scc.Reader, id: Guid128, maxBytes: u64)->{d
     }
 
     var image = Image.describe(descriptor.width, descriptor.height, descriptor.format, descriptor.alpha)
+    image.setColorEncoding(descriptor.encoding)
     return {#move descriptor, #move image}
 }
 

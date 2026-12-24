@@ -122,3 +122,41 @@ private func renderSquares(face: *Face, squares: [..] const ([4] s32), x, y: f64
     Swag.require(texel.median > 128)
     Swag.require(texel.alpha >= 198)
 }
+
+// A measured field has the extent of the rendered one without rendering it, including when the
+// outline has an extent but encloses nothing.
+#test
+{
+    var faceScope: FaceScope
+    faceScope.init()
+    let face = unwrap faceScope.face
+
+    discard expect face.setPixelSize(0, 40)
+    for c in "Mgi. "
+    {
+        discard expect face.loadChar(cast(rune, c))
+        let measured = expect face.measureGlyphMsdf(8)
+        Swag.require(face.glyph.bitmap.buffer == null)
+        discard expect face.renderGlyphMsdf(8)
+
+        let bitmap = ref face.glyph.bitmap
+        Swag.require(measured.width == bitmap.width and measured.rows == bitmap.rows)
+        Swag.require(measured.left == face.glyph.bitmapLeft and measured.top == face.glyph.bitmapTop)
+    }
+
+    // A square wound one way, then back over itself.
+    var points: [8] Vector = [{0, 0}, {0, 640}, {640, 640}, {640, 0}, {0, 0}, {640, 0}, {640, 640}, {0, 640}]
+    var tags:   [8] u8
+    for ref tag in tags
+    {
+        deref tag = CURVE_TAG_ON
+    }
+
+    var contours: [2] s16 = [3, 7]
+    discard expect face.loadChar('A')
+    face.glyph.outline.setView(ref points[0], ref tags[0], ref contours[0], 8, 2)
+    let measured = expect face.measureGlyphMsdf(8)
+    Swag.require(measured.width == 0 and measured.rows == 0)
+    discard expect face.renderGlyphMsdf(8)
+    Swag.require(face.glyph.bitmap.width == 0 and face.glyph.bitmap.rows == 0)
+}

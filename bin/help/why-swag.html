@@ -26,7 +26,7 @@
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="What_the_compiler_does">What the compiler does</h1>
-<p>Swag is built for a loop: something writes a program, the compiler answers, and the program is corrected until the answer is clean. This page shows what the compiler's answers look like and what it refuses to let through. Every output below was produced by <span class="code-inline">swc</span> itself.</p>
+<p>Swag is built for a loop: something writes a program, the compiler answers, and the program is corrected until the answer is clean. This page shows what the compiler's answers look like and what it refuses to let through. Every output below was produced by the compiler itself.</p>
 <h2 id="It_answers_in_a_form_a_program_can_read">It answers in a form a program can read</h2>
 <p>Each record is a plain ASCII line that starts in column one. The source line and the notes that belong to it are indented beneath it, and every error carries a stable identifier in brackets. There is no color, no animation and no layout, and no option changes that.</p>
 <p>A call to a function that can fail, with nothing to handle the failure:</p>
@@ -44,7 +44,7 @@
 {
     <span class="SKwd">let</span> value = <span class="SFct">parse</span>(<span class="SStr">"abc"</span>)
 }</span></div>
-<div class="code-block"><span class="SCde">e2.swgs:13:17-28: error[sema_err_fallible_call_requires_handler]: call to fallible function 'parse' needs 'try', 'catch', 'expect', or 'assume'
+<div class="code-block"><span class="SCde">e2.swgs:13:17-29: error[sema_err_fallible_call_requires_handler]: call to fallible function 'parse' needs 'try', 'catch', 'expect', or 'assume'
     let value = parse("abc")
 e2.swgs:1:6-11: note: function 'parse' is declared here
     func parse(text: string)-&gt;s32 fail
@@ -59,7 +59,8 @@ help: use 'try' to propagate from a 'fail' function, 'catch' to recover locally,
 }</span></div>
 <div class="code-block"><span class="SCde">e3.swgs:4:23-24: error[safety_err_division_zero]: division by zero
     let ratio = total / 0
-    4:25-26: zero divisor is here</span></div>
+e3.swgs:4:25-26: note: zero divisor is here
+    let ratio = total / 0</span></div>
 <p>These static proofs, called sanity checks, also cover overflow, null dereference, constant out-of-bounds access, reads of uninitialized storage, use after free and use after move. They cost the program nothing, and they stay on in <span class="code-inline">release</span>.</p>
 <h2 id="It_rejects_views_that_outlive_their_storage">It rejects views that outlive their storage</h2>
 <p>Swag has one rule about memory: a view must not outlive the storage it views. A view is a pointer, a slice, a <span class="code-inline">string</span>, an <span class="code-inline">any</span>, an interface, or a closure that captures by address. You write nothing to get the rule. There are no lifetime parameters, no borrow sigils and no ownership annotations, and the compiler infers what it needs from the code as written.</p>
@@ -68,7 +69,7 @@ help: use 'try' to propagate from a 'fail' function, 'catch' to recover locally,
     <span class="SKwd">var</span> buf: [<span class="SNum">4</span>] <span class="STpe">u8</span>
     <span class="SLgc">return</span> <span class="SKwd">cast</span>([..] <span class="SKwd">const</span> <span class="STpe">u8</span>, buf)
 }</span></div>
-<div class="code-block"><span class="SCde">e1.swgs:4:5-35: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
+<div class="code-block"><span class="SCde">e1.swgs:4:5-11: error[sanity_err_borrow_escape]: borrowed data from local variable 'buf' escapes through a return value
     return cast([..] const u8, buf)
 e1.swgs:3:9-12: note: borrow source 'buf' is declared here
     var buf: [4] u8
@@ -140,7 +141,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <tbody>
 <tr><td>Targets</td><td>x86-64 on Windows and Linux. No macOS and no ARM backend yet</td></tr>
 <tr><td>Hosts</td><td><span class="code-inline">swc</span> builds and runs on both Windows and Linux</td></tr>
-<tr><td>Distribution</td><td>Source only. The repository publishes no binary release</td></tr>
+<tr><td>Distribution</td><td><a href="https://github.com/swag-lang/swc/releases/latest">Archives</a> for Windows and Linux, with the sources of the standard modules</td></tr>
 <tr><td>Stability</td><td>Syntax and library APIs can change between revisions</td></tr>
 <tr><td>Memory proofs</td><td>The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/compiler.safety.md">safety backlog</a></td></tr>
 <tr><td>First import</td><td>The first script or module that imports <span class="code-inline">core</span> builds it, which took about ten seconds on four cores. The result is cached</td></tr>
@@ -149,7 +150,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <p>The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the repository's <a href="https://github.com/swag-lang/swc/tree/master/backlog">`backlog`</a> folder. If this fits what you want from a language, <a href="getting-started.html">run a first program</a> and then read the <a href="language.html#_001_002_language_tour_swg">language tour</a>.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

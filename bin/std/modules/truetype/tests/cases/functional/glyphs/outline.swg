@@ -237,6 +237,17 @@ using Swag, Core
     Swag.require(points[4].x == 51 and points[4].y == 1)
 }
 
+// The second point moves down by half a unit, which the computation gives as 0.49999999999999994. It is still a half.
+#test
+{
+    var points:   [3] Vector = [Vector{876, 0}, Vector{782, 0}, Vector{765, 202}]
+    var tags:     [3] u8     = [1, 1, 1]
+    var contours: [1] s16    = [2]
+    var outline = Outline.borrowed(ref points[0], ref tags[0], ref contours[0], 3, 1)
+    discard expect outline.embolden(1)
+    Swag.require(points[1].y == -1)
+}
+
 // Edge differences must be widened before subtraction, even when both endpoints fit s32.
 #test
 {

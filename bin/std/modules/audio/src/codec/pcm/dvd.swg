@@ -1,5 +1,5 @@
 //! Format: Linear PCM of DVD video.
-//! Supported: One to eight channels of 16, 20, or 24-bit samples, converted to interleaved PCM16.
+//! Supported: One to eight channels of 16, 20, or 24-bit samples, converted to interleaved PCM16 or Float32.
 //! Not supported: The dynamic range control and the emphasis a disc can ask for.
 //! Role: This file owns the sample layout of DVD video, which separates the low bits of deep samples from their high ones.
 //
@@ -52,6 +52,33 @@ struct DvdPcmCodec
     format:     DvdPcmFormat
 }
 
+private impl DvdPcmCodec
+{
+    mtd const writeFloat32(output: [*] f32, samples: u64, packet: [..] const u8)
+    {
+        let bits    = cast(u64, .format.bitsPerSample)
+        let quarter = bits / 2
+        for index in samples
+        {
+            let group  = index / 4 * quarter
+            let sample = index % 4
+            var low    = 0_u8
+            if bits == 24
+            {
+                low = packet[group + 8 + sample]
+            }
+            else if bits == 20
+            {
+                let pair = packet[group + 8 + sample / 2]
+                low = sample & 1 ? (pair & 15) << 4 : pair & 0xF0
+            }
+
+            let value = Math.make32(packet[group + sample * 2], packet[group + sample * 2 + 1], low, 0)
+            output[index] = cast(f32, cast #bit(s32, value)) * sampleStep(32)
+        }
+    }
+}
+
 impl IPacketCodec for DvdPcmCodec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .PcmDvd
@@ -82,10 +109,16 @@ impl IPacketCodec for DvdPcmCodec
         }
 
         let samples = packet.count / groupBytes * DvdPcmGroupFrames * .format.channels
-        let size    = samples * #sizeof(s16)
+        let size    = samples * .base.sampleBytes()
         if destinationSize < size
         {
             fail BadParameterError{"DVD linear PCM destination is too small"}
+        }
+
+        if .base.writesFloat32()
+        {
+            .writeFloat32(cast([*] f32, destination), samples, packet)
+            return size
         }
 
         // The low bits do not fit the output, and are left behind the high halves they follow.
@@ -101,4 +134,4 @@ impl IPacketCodec for DvdPcmCodec
     }
 }
 
-internal func dvdPcmPacketCodec()->PacketCodecDesc => describePacketCodec!{DvdPcmCodec}(independentFrames: true)
+internal func dvdPcmPacketCodec()->PacketCodecDesc => describePacketCodec!{DvdPcmCodec}(independentFrames: true, canWriteFloat32: true)

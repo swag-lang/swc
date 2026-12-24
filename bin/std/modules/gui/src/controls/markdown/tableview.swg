@@ -119,6 +119,25 @@ impl TableView
         return false
     }
 
+    // Highlights a range of the table's text, whose cells follow each other with a line feed after each.
+    mtd highlightRange(start, end: u64)->bool
+    {
+        .clearSearchHighlight()
+        var cellStart: u64
+        for ref cell in .cells
+        {
+            let cellEnd = cellStart + cell.view.textLength
+            if start < cellEnd
+            {
+                return start >= cellStart and cell.view.highlightRange(start - cellStart, Math.min(end, cellEnd) - cellStart)
+            }
+
+            cellStart = cellEnd + 1
+        }
+
+        return false
+    }
+
     mtd searchMatchRect(result: *Math.Rectangle)->bool
     {
         for ref cell in .cells where cell.view.searchMatchRect(result)

@@ -37,7 +37,16 @@ impl Array
     mtd opData()->maybe *const T => .buffer
 
     // Drops every element and releases the buffer.
-    mtd opDrop() { .free() }
+    //
+    // Many arrays end without one, and only the others are worth a call.
+    #[Inline]
+    mtd opDrop()
+    {
+        if .buffer
+        {
+            .free()
+        }
+    }
 
     // Returns whether both arrays hold equal elements in the same order.
     //
@@ -354,10 +363,10 @@ impl Array
 
     // Ensures the capacity can hold at least `newCount` elements, at least doubling it when it grows.
     //
-    // The element count is unchanged. See also [[reserve]]. Internal: the codecs of this module
-    // fill an array they grow themselves.
+    // The element count is unchanged. A caller that adds a known number of elements several times over
+    // keeps the amortized cost of [[Array.add]] this way. See also [[reserve]].
     #[Swag.Inline]
-    internal mtd grow(newCount: u64)
+    mtd grow(newCount: u64)
     {
         if newCount <= .capacity
         {

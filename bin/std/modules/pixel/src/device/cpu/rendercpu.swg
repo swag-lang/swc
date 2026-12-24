@@ -25,6 +25,7 @@ struct RenderCpu
         generation: TextureGeneration
         textures:   Array!{CpuTexture}
 
+        hdrDisplay:  HdrDisplay
         surface:     Image
         scanScratch: ScanScratch
         areaScratch: AreaScratch
@@ -173,6 +174,7 @@ internal impl CpuTexture
 private struct CpuPlanarTexture
 {
     luma, chromaB, chromaR: Array!{u8}
+    alpha:       Array!{u8}     // Empty for an opaque picture.
     width, height, chromaWidth, chromaHeight: s32 = 0
     matrix:      YuvMatrix = .Bt601
     studioRange: bool      = false
@@ -253,6 +255,11 @@ private
     var g_FontGammaLutReady: bool
     var g_FontGammaLutMutex: Swag.Mutex
 }
+
+// Returns the nearest pixel of a row or a column, for a coordinate that can exceed any integer.
+#[Swag.Inline]
+private func pixelIndex(coordinate: f32, last: s32)->s32 =>
+    coordinate > 0 ? cast(s32, Math.min(coordinate, cast(f32, last))) : 0
 
 private func ensureFontGammaLut()
 {
@@ -591,10 +598,10 @@ private impl RenderCpu
         }
 
         var result: #returntype
-        result.minX = Math.clamp(cast(s32, Math.floor(lowest.x)), 0, image.width - 1)
-        result.minY = Math.clamp(cast(s32, Math.floor(lowest.y)), 0, image.height - 1)
-        result.maxX = Math.clamp(cast(s32, Math.ceil(highest.x)) - 1, 0, image.width - 1)
-        result.maxY = Math.clamp(cast(s32, Math.ceil(highest.y)) - 1, 0, image.height - 1)
+        result.minX = pixelIndex(Math.floor(lowest.x), image.width - 1)
+        result.minY = pixelIndex(Math.floor(lowest.y), image.height - 1)
+        result.maxX = pixelIndex(Math.ceil(highest.x) - 1, image.width - 1)
+        result.maxY = pixelIndex(Math.ceil(highest.y) - 1, image.height - 1)
 
         if .scissorOn
         {
@@ -1764,6 +1771,13 @@ private impl RenderCpu
         return top + (bot - top) * ty
     }
 
+    // Reads a plane with a sample per pixel as the sampling mode of the brush asks.
+    func readPlanarPlane(plane: *const Array!{u8}, width, height: s32, u, v: f32, mode: InterpolationMode, repeat: bool)->f32
+    {
+        return mode == .Pixel ? RenderCpu.fetchPlanarPlane(plane, width, height, u, v, repeat) :
+               RenderCpu.samplePlanarPlane(plane, width, height, u, v, repeat)
+    }
+
     // Samples all source planes at the draw coordinate and applies the color matrix afterward.
     //
     // Pixel mode reads the nearest luma sample and still filters the two chroma planes: the
@@ -1771,15 +1785,9 @@ private impl RenderCpu
     // planes are half-size companions that are always interpolated up to it.
     func samplePlanar(texture: *const CpuPlanarTexture, u, v: f32, mode: InterpolationMode, repeat: bool)->Color
     {
-        var y = 0.0_f32
-        if mode == .Pixel
-        {
-            y = RenderCpu.fetchPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
-        }
-        else
-        {
-            y = RenderCpu.samplePlanarPlane(ref texture.luma, texture.width, texture.height, u, v, repeat)
-        }
+        let y = RenderCpu.readPlanarPlane(ref texture.luma, texture.width, texture.height, u, v, mode, repeat)
+        let a = texture.alpha.isEmpty() ? 255.0_f32 :
+                RenderCpu.readPlanarPlane(ref texture.alpha, texture.width, texture.height, u, v, mode, repeat)
 
         // A subsampled chroma texel covers two luma texels, and the last one of an odd size goes
         // past the picture.
@@ -1795,7 +1803,7 @@ private impl RenderCpu
         let r             = (side + cast(f32, factors.redCr) * e) / 256.0
         let g             = (c + cast(f32, factors.greenCb) * d + cast(f32, factors.greenCr) * e + 128.0) / 256.0
         let b             = (side + cast(f32, factors.blueCb) * d) / 256.0
-        return Color{a: 255,
+        return Color{a: cast(u8, Math.round(a)),
                      r: cast(u8, Math.round(Math.clamp(r, 0.0, 255.0))),
                      g: cast(u8, Math.round(Math.clamp(g, 0.0, 255.0))),
                      b: cast(u8, Math.round(Math.clamp(b, 0.0, 255.0)))}
@@ -2047,6 +2055,51 @@ private impl RenderCpu
         return b < 0 ? c / (root - b) : (b + root) / a
     }
 
+    // Radius over which the stops of concentric circles spread, negative towards a smaller outer one.
+    #[Swag.Inline]
+    func radialSpan(inner, outer: f32)->f32
+    {
+        let span = outer - inner
+        return Math.abs(span) < 0.000001 ? 0.000001 : span
+    }
+
+    // Finds the last circle painted over a sample when both circles have a radius. `inner` and
+    // `focus` are in outer radii. Reports false where the cone of circles leaves no coverage.
+    func radialConePosition(point: Vector2, inner: f32, focus: Vector3)->{position: f32, isCovered: bool}
+    {
+        let x      = point.x - focus.x
+        let y      = point.y - focus.y
+        let growth = 1 - inner
+        let a      = focus.x * focus.x + focus.y * focus.y - growth * growth
+        let b      = inner * growth - x * focus.x - y * focus.y
+        let c      = x * x + y * y - inner * inner
+
+        // The circles touch the same line: only one of them passes through the sample.
+        if Math.abs(a) < 0.000001
+        {
+            let position = b != 0 ? 0.5 * c / b : 0.0_f32
+            return {position, b != 0 and inner + position * growth >= 0}
+        }
+
+        let discriminant = b * b - a * c
+        if discriminant < 0
+        {
+            return {0, false}
+        }
+
+        let root   = Math.sqrt(discriminant)
+        let first  = (b + root) / a
+        let second = (b - root) / a
+        let last   = Math.max(first, second)
+        if inner + last * growth >= 0
+        {
+            return {last, true}
+        }
+
+        let previous = Math.min(first, second)
+        return {previous, inner + previous * growth >= 0}
+    }
+
     mtd sampleGradient(batch: *const RasterBatch, paintPos: Vector2)->Color
     {
         let p = unwrap batch.paint
@@ -2072,11 +2125,23 @@ private impl RenderCpu
             }
 
         case .RadialGradient:
-            let offset = paintPos - p.gradientStart
-            let map    = p.radialTransform
-            let dx     = offset.x * map.x + offset.y * map.y
-            let dy     = offset.x * map.z + offset.y * map.w
-            if p.radialFocus.x != 0 or p.radialFocus.y != 0
+            let offset   = paintPos - p.gradientStart
+            let map      = p.radialTransform
+            let dx       = offset.x * map.x + offset.y * map.y
+            let dy       = offset.x * map.z + offset.y * map.w
+            let isOffset = p.radialFocus.x != 0 or p.radialFocus.y != 0
+            if isOffset and p.gradientRadius0 > 0
+            {
+                let radius = p.gradientRadius1
+                let cone   = radialConePosition({dx / radius, dy / radius}, p.gradientRadius0 / radius, p.radialFocus)
+                if not cone.isCovered
+                {
+                    return Color.fromArgb(Argb.Zero)
+                }
+
+                t = cone.position
+            }
+            else if isOffset
             {
                 t = radialFocalPosition({dx, dy}, p.gradientRadius1, p.radialFocus)
                 if t < 0
@@ -2086,7 +2151,7 @@ private impl RenderCpu
             }
             else
             {
-                let radius = Math.max(p.gradientRadius1 - p.gradientRadius0, 0.000001)
+                let radius = radialSpan(p.gradientRadius0, p.gradientRadius1)
                 t = (Math.sqrt(dx * dx + dy * dy) - p.gradientRadius0) / radius
             }
 
@@ -2686,10 +2751,10 @@ private impl RenderCpu
             area = -area
         }
 
-        let minX = Math.max(Math.clamp(cast(s32, Math.floor(Math.min(p0.x, p1.x, p2.x))), 0, batch.width - 1), batch.clipMinX)
-        let minY = Math.max(Math.clamp(cast(s32, Math.floor(Math.min(p0.y, p1.y, p2.y))), 0, batch.height - 1), bandMinY, batch.clipMinY)
-        let maxX = Math.min(Math.clamp(cast(s32, Math.ceil(Math.max(p0.x, p1.x, p2.x))) - 1, 0, batch.width - 1), batch.clipMaxX)
-        let maxY = Math.min(Math.clamp(cast(s32, Math.ceil(Math.max(p0.y, p1.y, p2.y))) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
+        let minX = Math.max(pixelIndex(Math.floor(Math.min(p0.x, p1.x, p2.x)), batch.width - 1), batch.clipMinX)
+        let minY = Math.max(pixelIndex(Math.floor(Math.min(p0.y, p1.y, p2.y)), batch.height - 1), bandMinY, batch.clipMinY)
+        let maxX = Math.min(pixelIndex(Math.ceil(Math.max(p0.x, p1.x, p2.x)) - 1, batch.width - 1), batch.clipMaxX)
+        let maxY = Math.min(pixelIndex(Math.ceil(Math.max(p0.y, p1.y, p2.y)) - 1, batch.height - 1), bandMaxY, batch.clipMaxY)
         if minX > maxX or minY > maxY
         {
             return
@@ -3494,7 +3559,7 @@ private impl RenderCpu
         let vecDy    = Math.Simd.splat(paint.gradientEnd.y - start.y)
         let dx2      = vecDx * vecDx
         let len2     = (vecDy * vecDy + dx2)[0]
-        let radius   = Math.max(paint.gradientRadius1 - paint.gradientRadius0, 0.000001)
+        let radius   = radialSpan(paint.gradientRadius0, paint.gradientRadius1)
         let radial   = paint.radialTransform
         let affine   = radial != Vector4{1, 0, 0, 1}
         const ExpandAlpha = cast(Math.Simd.U8x16, [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15])
@@ -5124,10 +5189,10 @@ private impl RenderCpu
             return false
         }
 
-        let bboxMinX = Math.max(Math.clamp(cast(s32, Math.floor(left)), 0, batch.width - 1), batch.clipMinX)
-        let bboxMaxX = Math.min(Math.clamp(cast(s32, Math.ceil(right)) - 1, 0, batch.width - 1), batch.clipMaxX)
-        let bboxMinY = Math.max(Math.clamp(cast(s32, Math.floor(top)), 0, batch.height - 1), bandMinY, batch.clipMinY)
-        let bboxMaxY = Math.min(Math.clamp(cast(s32, Math.ceil(bottom)) - 1, 0, batch.height - 1), bandMaxY, batch.clipMaxY)
+        let bboxMinX = Math.max(pixelIndex(Math.floor(left), batch.width - 1), batch.clipMinX)
+        let bboxMaxX = Math.min(pixelIndex(Math.ceil(right) - 1, batch.width - 1), batch.clipMaxX)
+        let bboxMinY = Math.max(pixelIndex(Math.floor(top), batch.height - 1), bandMinY, batch.clipMinY)
+        let bboxMaxY = Math.min(pixelIndex(Math.ceil(bottom) - 1, batch.height - 1), bandMaxY, batch.clipMaxY)
         let width    = bboxMaxX - bboxMinX + 1
         let height   = bboxMaxY - bboxMinY + 1
 
@@ -5289,8 +5354,8 @@ private impl RenderCpu
                 }
 
                 // Use the same rounded, target-clamped range as drawTriangleBatch.
-                let firstY = Math.max(bounds.minY, Math.clamp(cast(s32, Math.floor(low)), 0, batch.height - 1))
-                let lastY  = Math.min(bounds.maxY, Math.clamp(cast(s32, Math.ceil(high)) - 1, 0, batch.height - 1))
+                let firstY = Math.max(bounds.minY, pixelIndex(Math.floor(low), batch.height - 1))
+                let lastY  = Math.min(bounds.maxY, pixelIndex(Math.ceil(high) - 1, batch.height - 1))
                 if firstY > lastY
                 {
                     continue
@@ -8709,8 +8774,8 @@ impl RenderCpu
             return {}
         }
 
-        var image = Image.create(view.width, view.height, .RGB8)
-        view.convertToRgb(ref image)
+        var image: Image
+        view.convertToImage(ref image)
 
         var result: #returntype
         result.attach(cast(TextureHandle, .nextHandle), view.planarFormat(), view.width, view.height, .generation)
@@ -8742,7 +8807,7 @@ impl RenderCpu
 
         let storage = .findTexture(texture.handle)
         Swag.assert(storage != null, "texture is not owned by this renderer")
-        view.convertToRgb(ref storage.image)
+        view.convertToImage(ref storage.image)
         .copyPlanar(view, ref storage.planar)
         return true
     }
@@ -8766,6 +8831,15 @@ impl RenderCpu
                         cast(u64, target.width))
         }
 
+        target.alpha.resize(view.alpha ? target.luma.count : 0)
+        if let alpha = view.alpha
+        {
+            for y in cast(u64, target.height)
+            {
+                Memory.copy(target.alpha.storage() + y * cast(u64, target.width), alpha + y * view.alphaStride, cast(u64, target.width))
+            }
+        }
+
         for y in target.chromaHeight
         {
             Memory.copy(target.chromaB.storage() + cast(u64, (y * target.chromaWidth)),
@@ -8777,12 +8851,54 @@ impl RenderCpu
         }
     }
 
+    // Converts a high dynamic range picture into a renderer-owned sRGB texture.
+    internal mtd addImageImpl(view: *const HdrPlanarView)->Texture
+    {
+        var image: Image
+        if not view.isValidLayout() or not .convertHdr(view, ref image)
+        {
+            return {}
+        }
+
+        return .addImageImpl(ref image)
+    }
+
+    // Replaces the picture of a texture created from a high dynamic range view.
+    internal mtd updateHdrImpl(texture: Texture, view: *const HdrPlanarView)->bool
+    {
+        if not view.isValidLayout() or
+           not texture.isValid() or
+           view.width != texture.width or
+           view.height != texture.height or
+           texture.pixelFormat != (view.alpha ? PixelFormat.RGBA8 : PixelFormat.RGB8)
+        {
+            return false
+        }
+
+        let storage = .findTexture(texture.handle)
+        Swag.assert(storage != null, "texture is not owned by this renderer")
+        return not storage.borrowed and .convertHdr(view, ref storage.image)
+    }
+
+    private mtd convertHdr(view: *const HdrPlanarView, image: *Image)->bool
+    {
+        var failure: Swag.Error
+        catch .hdrDisplay.convertToImage(view, image) into failure
+        return failure.isEmpty()
+    }
+
     // Copies an image into a renderer-owned CPU texture.
     internal mtd addImageImpl(image: *const Image)->Texture
     {
         if not image.isValid() or not .ensureGeneration()
         {
             return {}
+        }
+
+        if image.colorEncoding == .Linear
+        {
+            let shown = image.encodedForDisplay()
+            return .addImageImpl(ref shown)
         }
 
         var result: #returntype
@@ -8842,7 +8958,7 @@ impl RenderCpu
                 fullHeightChroma: texture.pixelFormat == .Yuv422,
                 matrix: planar.matrix,
                 studioRange: planar.studioRange}
-            view.convertToRgb(ref target.image)
+            view.convertToImage(ref target.image)
             .copyPlanar(ref view, ref target.planar)
             return true
         }

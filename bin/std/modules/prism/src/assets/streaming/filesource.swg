@@ -171,7 +171,7 @@ impl ISource for FileSource
 {
     mtd impl decompresses(_: Codec)->bool => false
 
-    mtd impl submit(reads: [..] *Read, completions: *CompletionQueue)
+    mtd impl submit(reads: [..] const (*Read), completions: *CompletionQueue)
     {
         if let ring = .ring
         {
@@ -233,7 +233,7 @@ private impl FileLane
     }
 
     // Queues reads on the lane and wakes its thread when it sleeps.
-    mtd post(reads: [..] *Read, completions: *CompletionQueue)
+    mtd post(reads: [..] const (*Read), completions: *CompletionQueue)
     {
         scope
         {

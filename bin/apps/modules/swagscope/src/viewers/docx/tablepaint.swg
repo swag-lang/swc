@@ -196,6 +196,7 @@ func scanTableShapes(source: string)->Array!{TableShape}
     var inCellMargins = false
     var scan = Package.Scanner.create(source)
     var token:  Package.Token
+    scan.skipToTag("tbl")
     while scan.next(ref token)
     {
         if token.kind == .Start and token.isElement("tbl")
@@ -277,6 +278,10 @@ func scanTableShapes(source: string)->Array!{TableShape}
         {
             result[open.back()].planSharedEdges()
             open.removeBack()
+            if open.isEmpty()
+            {
+                scan.skipToTag("tbl")
+            }
         }
     }
 

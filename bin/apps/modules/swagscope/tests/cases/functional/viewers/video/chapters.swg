@@ -31,6 +31,15 @@ func chapterMarks(starts: [..] const f64, end: f64)->Film.ChapterMarks
                  marks.title(1) == "Late")
     Swag.require(Film.ChapterMarks.create(chapters[until 3], 10).warning() == Film.texts().ui_ChaptersOverlap)
     Swag.require(chapterMarks([0.0, 4], 9).warning().count == 0)
+
+    // A chapter of another file is named apart, since nothing here plays it.
+    let linked = Film.ChapterMarks.create([ChapterInfo{title: "Prologue", startSeconds: 1, endSeconds: 1, isEnabled: true, isElsewhere: true},
+                                           ChapterInfo{title: "Here", startSeconds: 1, endSeconds: 6, isEnabled: true}],
+                                          10)
+    Swag.require(linked.list().count == 1 and
+                 linked.elsewhere.count == 1 and
+                 linked.elsewhere[0] == "Prologue" and
+                 not linked.warning().count)
 }
 
 // Steps between chapters: a step back restarts a chapter that has played, and the ends hold.

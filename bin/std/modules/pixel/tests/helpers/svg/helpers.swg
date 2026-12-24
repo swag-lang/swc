@@ -27,3 +27,28 @@ func svgInkBounds(source: string, side = 100_s32)->{ minX, minY, maxX, maxY: s32
 
     return result
 }
+
+struct ExpectedPixel
+{
+    x, y: s32
+    argb: u32
+}
+
+// Compares pixels, multiplied by their opacity, with the values Chromium paints.
+func requirePixels(source: string, width, height: s32, pixels: [..] const ExpectedPixel)
+{
+    func isNear(value, alpha, expected, expectedAlpha: u8)->bool => Math.abs(cast(s32, value) * alpha - cast(s32, expected) * expectedAlpha) <= 3 * 255
+
+    let drawing = expect Svg.Drawing.parse(source)
+    let image   = drawing.rasterize(width, height, 1)
+    for expected in pixels
+    {
+        let actual = image.pixelColor(expected.x, expected.y)
+        let wanted = Color.fromArgb(expected.argb)
+        Swag.require(Math.abs(cast(s32, actual.a) - wanted.a) <= 2 and
+                     isNear(actual.r, actual.a, wanted.r, wanted.a) and
+                     isNear(actual.g, actual.a, wanted.g, wanted.a) and
+                     isNear(actual.b, actual.a, wanted.b, wanted.a),
+                     Format.toString("pixel %, % is % instead of %", expected.x, expected.y, actual, wanted).toString())
+    }
+}

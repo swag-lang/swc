@@ -454,6 +454,8 @@ impl IPacketCodec for Codec
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let output  = cast([*] s16, destination)
+        let precise = cast([*] f32, destination)
+        let step    = sampleStep(.config.sampleBits)
         let total   = .config.channels
         let toPcm16 = .config.sampleBits - 16
         var reader  = Aac.BitReader.create(packet.buffer, packet.count)
@@ -488,7 +490,7 @@ impl IPacketCodec for Codec
                 }
 
                 frames = count
-                if destinationSize < cast(u64, frames) * total * #sizeof(s16)
+                if destinationSize < cast(u64, frames) * total * .base.sampleBytes()
                 {
                     fail BadParameterError{"ALAC destination buffer is too small"}
                 }
@@ -496,7 +498,19 @@ impl IPacketCodec for Codec
                 for channel in channels
                 {
                     let samples = .samples[channel].storage()
-                    let target  = output + ChannelSlots[total, decoded + channel]
+                    let slot    = ChannelSlots[total, decoded + channel]
+                    if .base.writesFloat32()
+                    {
+                        let target = precise + slot
+                        for frame in count
+                        {
+                            target[frame * total] = cast(f32, samples[frame]) * step
+                        }
+
+                        continue
+                    }
+
+                    let target = output + slot
                     for frame in count
                     {
                         target[frame * total] = cast #wrap(s16, samples[frame] >> toPcm16)
@@ -542,7 +556,7 @@ impl IPacketCodec for Codec
                     fail InvalidFormatError{"ALAC packet holds fewer channels than its configuration"}
                 }
 
-                return cast(u64, frames) * total * #sizeof(s16)
+                return cast(u64, frames) * total * .base.sampleBytes()
 
             default:
                 fail UnsupportedFormatError{"ALAC coupling and program elements are not supported"}
@@ -551,4 +565,4 @@ impl IPacketCodec for Codec
     }
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true)
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, canWriteFloat32: true)

@@ -1,72 +1,35 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, or DNxHD video, AAC-LC, HE-AAC, AC-3, ALAC, or MPEG Layer II or III audio, and `tx3g` or `wvtt` timed text, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
-//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes/DNxHD, and audio codecs other than AAC-LC, HE-AAC, AC-3, ALAC, or MPEG Layers II and III.
-//! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
+//! Supported: Classic sample-table files containing Motion JPEG, MPEG-1, MPEG-2, MPEG-4 Part 2, H.264, H.265, VP9, AV1, ProRes, DNxHD, or VC-1 video, AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, ALAC, FLAC, Opus, Vorbis, or MPEG Layer II or III audio, and `tx3g`, `wvtt`, `stpp` or `c608` timed text, closed captions of the pictures, and audio-only files. Sound opens alone when no picture codec is supported. The same tracks are read from movie fragments, whose samples may follow classic tables.
+//! Not supported: Classic tracks with more than 1,048,576 samples, picture edits at another rate than the movie, movie fragments that go back in time, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/MPEG-1/MPEG-2/MPEG-4 Part 2/H.264/H.265/VP9/AV1/ProRes/DNxHD/VC-1, and audio codecs other than AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, ALAC, FLAC, Opus, Vorbis, or MPEG Layers II and III.
+//! Role: This file reads the pictures and the text of the tracks, whose boxes and sound std/audio reads, and owns track selection, timestamps, and top-level decoding.
 //
 #global namespace Mp4
 
-using Core, Core.Errors, Pixel, Audio
+using Core, Core.Errors, Pixel, Audio, Audio.Mp4
 
-// Builds the big-endian value an ISO-BMFF box stores for a four-character identifier.
-#[Swag.ConstExpr]
-func fourCc(a, b, c, d: u32)->u32 => (a << 24) | (b << 16) | (c << 8) | d
+const PictureHandlerId   = fourCc('p'_u32, 'i'_u32, 'c'_u32, 't'_u32)
+const VideoHandlerId     = fourCc('v'_u32, 'i'_u32, 'd'_u32, 'e'_u32)
+const PixelAspectRatioId = fourCc('p'_u32, 'a'_u32, 's'_u32, 'p'_u32)
+const ColorInformationId = fourCc('c'_u32, 'o'_u32, 'l'_u32, 'r'_u32)
+const NclxColorId        = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'x'_u32)
+const NclcColorId        = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'c'_u32)
+const Mpeg4VisualId      = fourCc('m'_u32, 'p'_u32, '4'_u32, 'v'_u32)
 
-const FileTypeId            = fourCc('f'_u32, 't'_u32, 'y'_u32, 'p'_u32)
-const MovieId               = fourCc('m'_u32, 'o'_u32, 'o'_u32, 'v'_u32)
-const TrackId               = fourCc('t'_u32, 'r'_u32, 'a'_u32, 'k'_u32)
-const TrackHeaderId         = fourCc('t'_u32, 'k'_u32, 'h'_u32, 'd'_u32)
-const ParsedEditContainerId = fourCc('e'_u32, 'd'_u32, 't'_u32, 's'_u32)
-const ParsedEditListId      = fourCc('e'_u32, 'l'_u32, 's'_u32, 't'_u32)
-const ParsedFreeBoxId       = fourCc('f'_u32, 'r'_u32, 'e'_u32, 'e'_u32)
-const QuickTimeBrandId      = fourCc('q'_u32, 't'_u32, ' '_u32, ' '_u32)
-const WideBoxId             = fourCc('w'_u32, 'i'_u32, 'd'_u32, 'e'_u32)
-const MediaDataId           = fourCc('m'_u32, 'd'_u32, 'a'_u32, 't'_u32)
-const MediaId               = fourCc('m'_u32, 'd'_u32, 'i'_u32, 'a'_u32)
-const MediaHeaderId         = fourCc('m'_u32, 'd'_u32, 'h'_u32, 'd'_u32)
-const HandlerId             = fourCc('h'_u32, 'd'_u32, 'l'_u32, 'r'_u32)
-const MediaInfoId           = fourCc('m'_u32, 'i'_u32, 'n'_u32, 'f'_u32)
-const SampleTableId         = fourCc('s'_u32, 't'_u32, 'b'_u32, 'l'_u32)
-const SampleDescriptionId   = fourCc('s'_u32, 't'_u32, 's'_u32, 'd'_u32)
-const TimeToSampleId        = fourCc('s'_u32, 't'_u32, 't'_u32, 's'_u32)
-const SampleToChunkId       = fourCc('s'_u32, 't'_u32, 's'_u32, 'c'_u32)
-const SampleSizeId          = fourCc('s'_u32, 't'_u32, 's'_u32, 'z'_u32)
-const ChunkOffsetId         = fourCc('s'_u32, 't'_u32, 'c'_u32, 'o'_u32)
-const ChunkOffset64Id       = fourCc('c'_u32, 'o'_u32, '6'_u32, '4'_u32)
-const PictureHandlerId      = fourCc('p'_u32, 'i'_u32, 'c'_u32, 't'_u32)
-const VideoHandlerId        = fourCc('v'_u32, 'i'_u32, 'd'_u32, 'e'_u32)
-const AudioHandlerId        = fourCc('s'_u32, 'o'_u32, 'u'_u32, 'n'_u32)
-const ElementaryStreamId    = fourCc('e'_u32, 's'_u32, 'd'_u32, 's'_u32)
-const PixelAspectRatioId    = fourCc('p'_u32, 'a'_u32, 's'_u32, 'p'_u32)
-const ColorInformationId    = fourCc('c'_u32, 'o'_u32, 'l'_u32, 'r'_u32)
-const NclxColorId           = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'x'_u32)
-const NclcColorId           = fourCc('n'_u32, 'c'_u32, 'l'_u32, 'c'_u32)
-const Mpeg4VisualId         = fourCc('m'_u32, 'p'_u32, '4'_u32, 'v'_u32)
-const Mpeg4AudioId          = fourCc('m'_u32, 'p'_u32, '4'_u32, 'a'_u32)
-const AlacAudioId           = fourCc('a'_u32, 'l'_u32, 'a'_u32, 'c'_u32)
-const Ac3AudioId            = fourCc('a'_u32, 'c'_u32, '-'_u32, '3'_u32)
-const Ac3ConfigId           = fourCc('d'_u32, 'a'_u32, 'c'_u32, '3'_u32)
+const AvcConfigId  = fourCc('a'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
+const HevcConfigId = fourCc('h'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
+const Vp9CodecId   = fourCc('v'_u32, 'p'_u32, '0'_u32, '9'_u32)
+const Av1CodecId   = fourCc('a'_u32, 'v'_u32, '0'_u32, '1'_u32)
+const Vc1CodecId   = fourCc('v'_u32, 'c'_u32, '-'_u32, '1'_u32)
+const Vc1ConfigId  = fourCc('d'_u32, 'v'_u32, 'c'_u32, '1'_u32)
+const VpConfigId   = fourCc('v'_u32, 'p'_u32, 'c'_u32, 'C'_u32)
+const Av1ConfigId  = fourCc('a'_u32, 'v'_u32, '1'_u32, 'C'_u32)
 
-// Descriptors of a sound that are read. A real one takes less than a hundred bytes.
-const MaxSoundDescriptorBytes = 64 * 1024_u64
-
-const WaveId = fourCc('w'_u32, 'a'_u32, 'v'_u32, 'e'_u32)
-
-const SyncSampleId           = fourCc('s'_u32, 't'_u32, 's'_u32, 's'_u32)
-const CompositionId          = fourCc('c'_u32, 't'_u32, 't'_u32, 's'_u32)
-const AvcConfigId            = fourCc('a'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
-const HevcConfigId           = fourCc('h'_u32, 'v'_u32, 'c'_u32, 'C'_u32)
-const Vp9CodecId             = fourCc('v'_u32, 'p'_u32, '0'_u32, '9'_u32)
-const Av1CodecId             = fourCc('a'_u32, 'v'_u32, '0'_u32, '1'_u32)
-const VpConfigId             = fourCc('v'_u32, 'p'_u32, 'c'_u32, 'C'_u32)
-const Av1ConfigId            = fourCc('a'_u32, 'v'_u32, '1'_u32, 'C'_u32)
-const FragmentId             = fourCc('m'_u32, 'o'_u32, 'o'_u32, 'f'_u32)
-const FragmentRandomAccessId = fourCc('m'_u32, 'f'_u32, 'r'_u32, 'a'_u32)
-const FragmentTrackId        = fourCc('t'_u32, 'r'_u32, 'a'_u32, 'f'_u32)
-const FragmentTrackHeaderId  = fourCc('t'_u32, 'f'_u32, 'h'_u32, 'd'_u32)
-const FragmentDecodeTimeId   = fourCc('t'_u32, 'f'_u32, 'd'_u32, 't'_u32)
-const FragmentRunId          = fourCc('t'_u32, 'r'_u32, 'u'_u32, 'n'_u32)
-const FragmentDefaultsId     = fourCc('m'_u32, 'v'_u32, 'e'_u32, 'x'_u32)
-const TrackDefaultsId        = fourCc('t'_u32, 'r'_u32, 'e'_u32, 'x'_u32)
+// What a sample entry states about the light of its pictures.
+const MasteringDisplayId     = fourCc('m'_u32, 'd'_u32, 'c'_u32, 'v'_u32)
+const ContentLightId         = fourCc('c'_u32, 'l'_u32, 'l'_u32, 'i'_u32)
+const WebmMasteringDisplayId = fourCc('S'_u32, 'm'_u32, 'D'_u32, 'm'_u32)
+const WebmContentLightId     = fourCc('C'_u32, 'o'_u32, 'L'_u32, 'L'_u32)
+const LightBoxIds            = [MasteringDisplayId, ContentLightId, WebmMasteringDisplayId, WebmContentLightId]
 
 const JpegCodecIds: [3] u32 = [
     fourCc('j'_u32, 'p'_u32, 'e'_u32, 'g'_u32),
@@ -106,13 +69,7 @@ const Mpeg4VisualObjectType = 0x20_u8
 const FirstMpeg2ObjectType = 0x60_u8
 const LastMpeg2ObjectType  = 0x65_u8
 const Mpeg1ObjectType      = 0x6A_u8
-const BoxHeaderSize        = 8_u64
-const FullBoxSize          = 4_u64
 const NoFrameIndex         = Swag.U64.Max
-const AacFrameSamples      = 1024_u32
-
-// Bound classic sample-table expansion before allocating per-sample metadata.
-const MaxClassicSampleCount = 1_048_576_u32
 
 // Reads a numeric `colr` payload. Unsupported encodings and malformed declarations are omitted.
 private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDescription fail
@@ -150,19 +107,6 @@ private func readColorDescription(source: *ByteSource, end: u64)->IsoBmffColorDe
     return result
 }
 
-// One bounded box in the stream.
-struct Box
-{
-    kind: u32
-    data: u64
-    end:  u64
-}
-
-internal impl Box
-{
-    mtd const holds(position: u64)->bool => position >= .data and position < .end
-}
-
 // One ISO descriptor nested in an `esds` box.
 private struct Descriptor
 {
@@ -170,101 +114,20 @@ private struct Descriptor
     end: u64
 }
 
-// One compressed frame in the media-data boxes.
-struct FrameEntry
-{
-    offset:      u64
-    size:        u64
-    fieldOffset: u64     // Where the second field lives when the track stores it as its own sample.
-    fieldSize:   u64     // Its size in bytes, or zero.
-    description: u32     // Sample entry of the track that describes the frame, from zero.
-}
-
-// One complete sample described by a movie fragment.
-internal struct FragmentSample
-{
-    offset:           u64
-    size:             u32
-    decodeTime:       u64
-    presentationTime: s64
-    duration:         u32
-    isKeyFrame:       bool
-}
-
-internal impl FragmentSample
-{
-    mtd const endTime()->u64 => .decodeTime + .duration
-}
-
-// The samples a movie fragment adds to one track.
-internal struct FragmentTrackSamples
-{
-    trackId: u32
-    samples: Array!{FragmentSample}
-}
-
-private impl FragmentTrackSamples
-{
-    // Fails on a sample without bytes or duration, which only text may have.
-    mtd const checkMediaSamples() fail
-    {
-        for sample in .samples where not sample.size or not sample.duration
-        {
-            fail InvalidFormatError{"MP4 fragment sample size or duration is invalid"}
-        }
-    }
-}
-
-// What the samples of a fragmented track share unless their fragment or run says otherwise.
-private struct FragmentDefaults
-{
-    trackId:  u32
-    duration: u32
-    size:     u32
-    flags:    u32
-}
-
-// One run of samples sharing a duration.
-private struct TimeEntry
-{
-    sampleCount: u32
-    sampleDelta: u32
-}
-
-// One change in the mapping from samples to chunks.
-private struct ChunkEntry
-{
-    firstChunk:       u32
-    samplesPerChunk:  u32
-    descriptionIndex: u32
-}
-
-// Tables describing one media track.
+// One track, with what the pictures and the text of a movie need beside what every track has.
 struct Track
 {
-    id:                u32
-    codec:             u32
+    using base: Audio.Mp4.Track     // What the container states of any track, and its sound.
+
     width:             s32
     height:            s32
-    timescale:         u32
-    handler:           u32
-    times:             Array!{TimeEntry}
-    chunks:            Array!{ChunkEntry}
-    sizes:             Array!{u32}
-    offsets:           Array!{u64}
-    syncSamples:       Array!{u32}          // Zero-based sync sample indices; empty means every sample.
-    ctsEntries:        Array!{CtsEntry}     // Composition offset runs, empty for decode-order streams.
-    videoConfig:       Array!{u8}           // The decoder configuration of a coded track: `avcC`, `hvcC`, `vpcC`, or the headers of its pictures.
+    videoConfig:       Array!{u8}     // The decoder configuration of a coded track: `avcC`, `hvcC`, `vpcC`, or the headers of its pictures.
     pixelAspectWidth:  u32
     pixelAspectHeight: u32
     displayRotationQuarterTurns: u32
     colorDescription:  IsoBmffColorDescription
-    aacConfig:         Array!{u8}     // MPEG-4 AudioSpecificConfig of an AAC track, or the configuration of an ALAC one.
-    channelCount:      u32
-    sampleRate:        u32
-    sampleBits:        u32
-    hasDescription:    bool
-    isCut:             bool     // The source ends before the samples the chunk table describes.
+    mastering:         MasteringDisplay
+    contentLight:      ContentLight
     isJpeg:            bool
     isAvc:             bool
     isHevc:            bool
@@ -272,43 +135,27 @@ struct Track
     isMpeg4:           bool     // MPEG-4 Part 2 video.
     isVp9:             bool
     isAv1:             bool
+    isVc1:             bool
     isProRes:          bool
     isDnxhd:           bool
-    isAac:             bool
-    isHeAac:           bool     // AAC that rebuilds its upper bands.
-    isMpegAudio:       bool     // MPEG audio, whose frames state the layer.
-    mpegLayer:         SoundFileEncoding
-    isAc3:             bool
-    isAlac:            bool
-    editMediaTime:     s64
-    editDuration:      u64
-    hasSingleEdit:     bool
     editBoxOffset:     u64
-    editList:          Box
 
-    fragments: Array!{FragmentSample}     // Samples read from movie fragments, in decoding order.
-
-    hasSignedOffsets:   bool     // Composition offsets are signed in every version of their table.
-    hasSyncSampleTable: bool     // Whether the classic sample table explicitly records sync samples.
-
-    properties:           TrackProperties
-    infoIndex:            u32     // Entry of the track in the container description.
-    textKind:             TimedTextKind
-    headerWidth:          u32     // Dimensions the track header states, in whole pixels.
-    headerHeight:         u32
-    subpictureSetup:      Array!{u8}     // Palette of a DVD subtitle track, as its descriptor stores it.
-    textDescriptionCount: u32            // Sample entries of a text track, all of the same kind.
+    properties:      TrackProperties
+    infoIndex:       u32     // Entry of the track in the container description.
+    textKind:        TimedTextKind
+    headerWidth:     u32     // Dimensions the track header states, in whole pixels.
+    headerHeight:    u32
+    subpictureSetup: Array!{u8}     // Palette of a DVD subtitle track, as its descriptor stores it.
 
     laterDescriptions: Array!{SampleDescription}     // The sample entries of a picture track after the first one.
     sampleSets:        Array!{Array!{u8}}            // Parameter sets of each entry when the samples use several.
-    hasTooManySamples: bool     // The sample tables exceed the limit and were left out.
 }
 
 private impl Track
 {
     // Whether the track carries a coded picture stream this module decodes across access units,
     // as opposed to the still images a Motion JPEG track stores.
-    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isMpeg4 or .isProRes or .isDnxhd
+    mtd const isCodedVideo()->bool => .isAvc or .isHevc or .isVp9 or .isAv1 or .isMpeg2 or .isMpeg4 or .isProRes or .isDnxhd or .isVc1
 
     // Which coded picture format the track names, once it is known to carry one.
     internal mtd const pictureKind()->PictureKind
@@ -317,6 +164,7 @@ private impl Track
         {
         case .isVp9:    return PictureKind.Vp9
         case .isAv1:    return PictureKind.Av1
+        case .isVc1:    return PictureKind.Vc1
         case .isHevc:   return PictureKind.Hevc
         case .isMpeg2:  return PictureKind.Mpeg2
         case .isMpeg4:  return PictureKind.Mpeg4
@@ -327,42 +175,11 @@ private impl Track
     }
 }
 
-// One run of samples sharing a composition-time offset.
-private struct CtsEntry
-{
-    sampleCount: u32
-    offset:      s64
-}
-
-// Shortens a table of runs to its first `count` samples.
-private func trimRuns!{T}(runs: *Array!{T}, count: u64)
-{
-    var left = count
-    for index in runs.count
-    {
-        let samples = cast(u64, runs[index].sampleCount)
-        if samples >= left
-        {
-            runs[index].sampleCount = cast(u32, left)
-            runs.resize(left ? index + 1 : index)
-            return
-        }
-
-        left -= samples
-    }
-}
-
-// The packets of a sound track in decoding order.
-private struct SoundPackets
-{
-    packets:         Array!{SoundPacket}
-    frameCount:      u64     // Sample frames that all of them decode to.
-    maxPacketFrames: u32
-}
-
 // What walking the movie metadata found.
 internal struct Layout
 {
+    using base: Movie     // What the movie says for all of its tracks.
+
     track:            Track
     audioTracks:      Array!{Track}
     textTracks:       Array!{Track}
@@ -370,23 +187,10 @@ internal struct Layout
     chapterStarts:    Array!{ChapterStart}     // The chapter list of the movie header.
     trackInfos:       Array!{TrackInfo}
     chapterTrackIds:  Array!{u32}     // Text tracks that other tracks name as their chapters.
-    trackIds:         Array!{u32}     // Every declared track, kept or not.
-    fragmentDefaults: Array!{FragmentDefaults}
-    hasMovie:         bool
     hasVideo:         bool
-    hasFragments:     bool
-    movieTimescale:   u32
     unsupportedCodec: u32
     lacksDecoder:     bool     // The movie has pictures in `unsupportedCodec` alone, and sound to play.
     fileType:         IsoBmffFileType
-}
-
-// Skips the version and flags shared by every full box and returns the version.
-internal func readFullBox(source: *ByteSource)->u8 fail
-{
-    let version = try source.readByte()
-    try source.skip(3)
-    return version
 }
 
 // Takes the setup headers of an MPEG-2 track from its first sample when its sample entry holds
@@ -457,76 +261,6 @@ private func readDescriptor(source: *ByteSource, parentEnd: u64)->Descriptor fai
     return Descriptor{tag, source.position() + size}
 }
 
-// Reads a box header within `parentEnd`.
-func readBox(source: *ByteSource, parentEnd: u64)->Box fail
-{
-    let start = source.position()
-    if start > parentEnd or BoxHeaderSize > parentEnd - start
-    {
-        fail InvalidFormatError{"MP4 box header runs past its parent box"}
-    }
-
-    let compactSize = try source.readBigEndian!{u32}()
-    let kind        = try source.readBigEndian!{u32}()
-    var size        = cast(u64, compactSize)
-    if compactSize == 1
-    {
-        if 8 > parentEnd - source.position()
-        {
-            fail InvalidFormatError{"MP4 extended box size runs past its parent box"}
-        }
-
-        size = try source.readBigEndian!{u64}()
-        if size < 16
-        {
-            fail InvalidFormatError{"MP4 extended box size is smaller than its header"}
-        }
-    }
-    else if not compactSize
-    {
-        size = parentEnd - start
-    }
-    else if compactSize < BoxHeaderSize
-    {
-        fail InvalidFormatError{"MP4 box size is smaller than its header"}
-    }
-
-    if size > parentEnd - start
-    {
-        fail InvalidFormatError{"MP4 box runs past its parent box"}
-    }
-
-    return Box{kind, source.position(), start + size}
-}
-
-// Whether the box at the current position is media data that runs past the end of the source.
-private func isCutMediaData(source: *ByteSource)->bool fail
-{
-    let start = source.position()
-    defer catch source.seek(start) {}
-    let compactSize = try source.readBigEndian!{u32}()
-    if (try source.readBigEndian!{u32}()) != MediaDataId
-    {
-        return false
-    }
-
-    let size = compactSize == 1 and source.remaining() >= 8 ? try source.readBigEndian!{u64}() : cast(u64, compactSize)
-    return size > source.size() - start
-}
-
-// Returns a four-character identifier as printable text.
-internal func describeId(id: u32)->String
-{
-    var result: #returntype
-    for shift in 4
-    {
-        let value = cast(u8, ((id >> cast(u32, ((3 - shift) * 8))) & 0xFF))
-        result.append(value >= 0x20 and value < 0x7F ? cast(rune, value) : '?'_rune)
-    }
-
-    return result
-}
-
 // Reads the file-type payload without allowing a diagnostic to change track selection.
 internal func readFileType(source: *ByteSource, end: u64)->IsoBmffFileType fail
 {
@@ -553,27 +287,6 @@ internal func readFileType(source: *ByteSource, end: u64)->IsoBmffFileType fail
 
 impl Layout
 {
-    // Finds the track that keeps the samples of `trackId`, or null when the movie leaves it out.
-    mtd findTrack(trackId: u32)->maybe *Track
-    {
-        if .track.id == trackId and .track.hasDescription
-        {
-            return ref .track
-        }
-
-        for ref track in .audioTracks where track.id == trackId
-        {
-            return track
-        }
-
-        for ref track in .textTracks where track.id == trackId
-        {
-            return track
-        }
-
-        return null
-    }
-
     mtd const findAudioTrack(trackId: u32)->u64
     {
         for index in .audioTracks.count where .audioTracks[index].id == trackId
@@ -584,191 +297,11 @@ impl Layout
         return Swag.U64.Max
     }
 
-    // Whether complete fragments already hold something to play.
-    mtd const hasFragmentSamples()->bool
-    {
-        if .hasVideo
-        {
-            return .track.fragments.count != 0
-        }
-
-        for ref track in .audioTracks where track.fragments.count
-        {
-            return true
-        }
-
-        return false
-    }
-
-    // Moves the samples the movie box describes itself in front of those of its fragments.
-    //
-    // A writer may keep the first samples in classic tables and fragment only what follows.
-    mtd startFragments(source: *ByteSource) fail
-    {
-        try .track.moveSamplesToFragments(source)
-        for ref track in .audioTracks
-        {
-            try track.moveSamplesToFragments(source)
-        }
-
-        for ref track in .textTracks
-        {
-            catch track.moveSamplesToFragments(source)
-            {
-                track.textKind = .None
-            }
-        }
-    }
-
-    mtd validateFragmentSample(sample: FragmentSample, box: Box) fail
-    {
-        if sample.offset < box.data or
-           sample.offset > box.end or
-           sample.size > box.end - sample.offset
-        {
-            fail InvalidFormatError{"MP4 fragment sample runs outside its media-data box"}
-        }
-    }
-
     // Walks the top-level boxes and keeps the first supported video track plus playable audio.
     mtd parse(source: *ByteSource) fail
     {
-        var pending:   Array!{FragmentTrackSamples}
-        var hasPending  = false
-        var mediaData: Box
-        var interrupted = false
-        while source.position() < source.size()
-        {
-            let start     = source.position()
-            let remaining = source.size() - start
-            if remaining < BoxHeaderSize
-            {
-                if not .hasFragmentSamples()
-                {
-                    fail InvalidFormatError{"MP4 stream has a partial box header"}
-                }
-
-                interrupted = true
-                break
-            }
-
-            // The writer patches `moof` when complete and declares `mdat` before its payload.
-            // Its optional final `mfra` may also be cut. A partial final box cannot invalidate
-            // fragments already indexed.
-            if .hasFragmentSamples()
-            {
-                let declared = try source.readBigEndian!{u32}()
-                let kind     = try source.readBigEndian!{u32}()
-                try source.seek(start)
-                var incomplete = false
-                if declared == 1 and
-                   (kind == FragmentId or kind == MediaDataId or kind == FragmentRandomAccessId)
-                {
-                    incomplete = remaining < 16
-                    if not incomplete
-                    {
-                        try source.seek(start + BoxHeaderSize)
-                        incomplete = (try source.readBigEndian!{u64}()) > remaining
-                    }
-
-                    try source.seek(start)
-                }
-                else if declared >= BoxHeaderSize and
-                        declared > remaining and
-                        (kind == FragmentId or kind == MediaDataId or kind == FragmentRandomAccessId)
-                {
-                    incomplete = true
-                }
-
-                if (kind == FragmentId or kind == MediaDataId or kind == FragmentRandomAccessId) and
-                   ((kind == FragmentId and not declared) or
-                    incomplete)
-                {
-                    interrupted = true
-                    break
-                }
-            }
-
-            // A download that stopped, or a copy, can end inside the media data its tables describe.
-            if .hasMovie and not .hasFragments and (try isCutMediaData(source))
-            {
-                try .trimToSource(source.size())
-                interrupted = true
-                break
-            }
-
-            let box = try readBox(source, source.size())
-            if hasPending and
-               box.kind != MediaDataId and
-               box.kind != ParsedFreeBoxId and
-               box.kind != WideBoxId
-            {
-                fail InvalidFormatError{"MP4 movie fragment is not followed by media data"}
-            }
-
-            switch box.kind
-            {
-            case FileTypeId:
-                if not .fileType.present
-                {
-                    .fileType = catch readFileType(source, box.end) orelse {}
-                }
-
-            case MovieId:
-                .hasMovie = true
-                try .parseMovie(source, box.end)
-
-            case FragmentId:
-                if not .hasMovie or hasPending
-                {
-                    fail InvalidFormatError{"MP4 movie fragment is out of order"}
-                }
-
-                try .checkPictureTrack()
-                if not .hasFragments
-                {
-                    try .startFragments(source)
-                    .hasFragments = true
-                }
-
-                pending    = try .parseFragments(source, start, box.end)
-                hasPending = pending.count != 0
-
-                // QuickTime recordings describe the media data they have just written.
-                if hasPending and mediaData.holds(pending[0].samples[0].offset)
-                {
-                    try .addFragments(ref pending, mediaData)
-                    hasPending = false
-                }
-
-            case MediaDataId:
-                if hasPending
-                {
-                    try .addFragments(ref pending, box)
-                    hasPending = false
-                }
-
-                mediaData = box
-            }
-
-            try source.seek(box.end)
-        }
-
-        if hasPending and not .hasFragmentSamples()
-        {
-            fail InvalidFormatError{"MP4 movie fragment has no complete media-data box"}
-        }
-
-        if not interrupted and not hasPending and source.position() != source.size()
-        {
-            fail InvalidFormatError{"MP4 stream has trailing bytes outside a box"}
-        }
-
-        if not .hasMovie
-        {
-            fail InvalidFormatError{"MP4 stream has no movie box"}
-        }
-
+        try .parseBoxes(source, me)
+        try .describeFileType(source)
         if not .hasVideo and .audioTracks.isEmpty()
         {
             fail UnsupportedFormatError{"MP4 file has no playable video or audio track"}
@@ -777,19 +310,30 @@ impl Layout
         try .checkPictureTrack()
     }
 
+    // Describes the file type for diagnostics, which a malformed one leaves empty.
+    private mtd describeFileType(source: *ByteSource) fail
+    {
+        if .fileTypeBox.kind
+        {
+            try source.seek(.fileTypeBox.data)
+            .fileType = catch readFileType(source, .fileTypeBox.end) orelse {}
+        }
+    }
+
     // Reads what the movie box declares, without its fragments or anything after it.
     mtd parseTrackList(source: *ByteSource) fail
     {
         while source.position() < source.size()
         {
             let box = try readBox(source, source.size())
-            if box.kind == FileTypeId and not .fileType.present
+            if box.kind == FileTypeId
             {
-                .fileType = catch readFileType(source, box.end) orelse {}
+                try .parseFileType(source, box)
             }
             else if box.kind == MovieId
             {
-                try .parseMovie(source, box.end)
+                let tracks: IMovieTracks = me
+                try tracks.parseMovie(source, box.end)
                 return
             }
 
@@ -828,101 +372,11 @@ impl Layout
 
         fail InvalidFormatError{"MP4 video track has no sample description"}
     }
+}
 
-    // Leaves out the samples that a source cut short does not hold any more.
-    private mtd trimToSource(sourceSize: u64) fail
-    {
-        try .track.trimToSource(sourceSize)
-        for ref track in .audioTracks
-        {
-            try track.trimToSource(sourceSize)
-        }
-
-        for ref track in .textTracks
-        {
-            try track.trimToSource(sourceSize)
-        }
-
-        for index in reversed(.audioTracks.count) where .audioTracks[index].sizes.isEmpty()
-        {
-            .audioTracks.removeAtOrdered(index)
-        }
-
-        for index in reversed(.textTracks.count) where .textTracks[index].sizes.isEmpty()
-        {
-            .textTracks.removeAtOrdered(index)
-        }
-    }
-
-    // Takes the samples of one movie fragment, all stored in `mediaData`.
-    mtd addFragments(fragments: *Array!{FragmentTrackSamples}, mediaData: Box) fail
-    {
-        for ref fragment in deref fragments
-        {
-            try .addFragment(fragment, mediaData)
-        }
-
-        fragments.clear()
-    }
-
-    private mtd addFragment(fragment: *const FragmentTrackSamples, mediaData: Box) fail
-    {
-        for sample in fragment.samples
-        {
-            try .validateFragmentSample(sample, mediaData)
-        }
-
-        let track = .findTrack(fragment.trackId)
-        if not track
-        {
-            if not Slice.contains(.trackIds.toSlice(), fragment.trackId)
-            {
-                fail UnsupportedFormatError{"MP4 fragment refers to an unsupported track"}
-            }
-
-            return
-        }
-
-        if track.textKind == .None
-        {
-            try fragment.checkMediaSamples()
-        }
-
-        let isPicture = track == ref .track
-        if isPicture and track.fragments.isEmpty() and not fragment.samples[0].isKeyFrame
-        {
-            fail InvalidFormatError{"MP4 fragmented video must start with a key frame"}
-        }
-
-        // A recorder can cut a fragment short and write its end again in the next one, which then
-        // replaces the pictures from its own start.
-        if isPicture and fragment.samples[0].isKeyFrame
-        {
-            track.dropFragmentSamplesFrom(fragment.samples[0].decodeTime)
-        }
-
-        for sample in fragment.samples
-        {
-            if track.fragments.count and sample.decodeTime < track.fragments.back().endTime()
-            {
-                // Sound and text that go back repeat what the track already holds.
-                if sample.decodeTime <= track.fragments.back().decodeTime
-                {
-                    if isPicture
-                    {
-                        fail InvalidFormatError{"MP4 fragment decode times overlap"}
-                    }
-
-                    continue
-                }
-            }
-
-            try track.addFragmentSample(sample)
-        }
-    }
-
-    // Walks every track in a movie box.
-    mtd parseMovie(source: *ByteSource, end: u64) fail
+impl IMovieTracks for Layout
+{
+    mtd impl parseMovie(source: *ByteSource, end: u64) fail
     {
         while source.position() + BoxHeaderSize <= end
         {
@@ -930,9 +384,9 @@ impl Layout
             if box.kind == TrackId
             {
                 var candidate: Track
-                candidate.hasSignedOffsets = .fileType.majorBrand == QuickTimeBrandId
+                candidate.hasSignedOffsets = .isQuickTime
                 try candidate.parse(source, box.end)
-                candidate.foldNegativeOffsets()
+                try candidate.completeTables(source.size())
                 if candidate.hasTooManySamples and
                    candidate.isDecodedSound()
                 {
@@ -949,6 +403,7 @@ impl Layout
                     if isDecoded and not .track.hasDescription
                     {
                         .track = #move candidate
+                        .track.hasPictures = true
                     }
                     else if not .unsupportedCodec
                     {
@@ -973,466 +428,165 @@ impl Layout
             {
                 .chapterStarts = catch readChapterStarts(source, box.end) orelse {}
             }
-            else if box.kind == FragmentDefaultsId
+            else
             {
-                try .parseFragmentDefaults(source, box.end)
-            }
-            else if box.kind == MovieHeaderId
-            {
-                let version = try readFullBox(source)
-                if version > 1
-                {
-                    fail UnsupportedFormatError{"MP4 movie-header version is unsupported"}
-                }
-
-                let prefix = version == 1 ? 16_u64 : 8_u64
-                if box.end - source.position() < prefix + 4
-                {
-                    fail InvalidFormatError{"MP4 movie header has no timescale"}
-                }
-
-                try source.skip(prefix)
-                .movieTimescale = try source.readBigEndian!{u32}()
+                try .parseMovieBox(source, box)
             }
 
             try source.seek(box.end)
         }
     }
 
-    // Reads the sample defaults the movie declares for each of its fragmented tracks.
-    mtd parseFragmentDefaults(source: *ByteSource, end: u64) fail
+    mtd impl findTrack(trackId: u32)->maybe *Audio.Mp4.Track
     {
-        while source.position() + BoxHeaderSize <= end
+        if .track.id == trackId and .track.hasDescription
         {
-            let box = try readBox(source, end)
-            if box.kind == TrackDefaultsId
+            return ref .track.base
+        }
+
+        for ref track in .audioTracks where track.id == trackId
+        {
+            return ref track.base
+        }
+
+        for ref track in .textTracks where track.id == trackId
+        {
+            return ref track.base
+        }
+
+        return null
+    }
+
+    mtd impl startFragments(source: *ByteSource) fail
+    {
+        try .checkPictureTrack()
+        try .track.moveSamplesToFragments(source)
+        for ref track in .audioTracks
+        {
+            try track.moveSamplesToFragments(source)
+        }
+
+        for ref track in .textTracks
+        {
+            catch track.moveSamplesToFragments(source)
             {
-                const DefaultsSize = 24_u64
-                if box.end - source.position() < DefaultsSize
-                {
-                    fail InvalidFormatError{"MP4 fragment track defaults are truncated"}
-                }
-
-                discard try readFullBox(source)
-                let trackId = try source.readBigEndian!{u32}()
-                try checkFragmentDescription(try source.readBigEndian!{u32}())
-                .fragmentDefaults.add({trackId, try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()})
+                track.textKind = .None
             }
-
-            try source.seek(box.end)
         }
     }
 
-    // Reads the samples of the only track of a movie fragment.
-    mtd parseFragment(source: *ByteSource, start, end: u64)->FragmentTrackSamples fail
+    mtd impl hasFragmentSamples()->bool
     {
-        var tracks = try .parseFragments(source, start, end)
-        if tracks.count > 1
+        if .hasVideo
         {
-            fail UnsupportedFormatError{"MP4 packet reading supports one track per movie fragment"}
+            return .track.fragments.count != 0
         }
 
-        if tracks.isEmpty()
+        for ref track in .audioTracks where track.fragments.count
         {
-            fail InvalidFormatError{"MP4 movie fragment lacks a complete video run"}
+            return true
         }
 
-        try tracks[0].checkMediaSamples()
-        return #move tracks[0]
+        return false
     }
 
-    // Reads the samples a movie fragment adds to its tracks. A track it leaves empty is left out.
-    mtd parseFragments(source: *ByteSource, start, end: u64)->Array!{FragmentTrackSamples} fail
+    mtd impl trimToSource(sourceSize: u64) fail
     {
-        var result: #returntype
-        var found = false
-
-        // A track that names no data origin is counted from the end of the track before it.
-        var origin = start
-        while source.position() + BoxHeaderSize <= end
+        try .track.trimToSource(sourceSize)
+        for ref track in .audioTracks
         {
-            let box = try readBox(source, end)
-            if box.kind == FragmentTrackId
-            {
-                var fragment = try .parseFragmentTrack(source, start, box.end, ref origin)
-                found = true
-                if fragment.samples.count
-                {
-                    result.add(#move fragment)
-                }
-            }
-
-            try source.seek(box.end)
+            try track.trimToSource(sourceSize)
         }
 
-        if source.position() != end
+        for ref track in .textTracks
         {
-            fail InvalidFormatError{"MP4 movie fragment ends with a partial box"}
+            try track.trimToSource(sourceSize)
         }
 
-        if not found
+        for index in reversed(.audioTracks.count) where .audioTracks[index].sizes.isEmpty()
         {
-            fail InvalidFormatError{"MP4 movie fragment has no track run"}
+            .audioTracks.removeAtOrdered(index)
         }
 
-        return result
-    }
-
-    // Reads the runs of one track, and moves `origin` past the last of them.
-    mtd parseFragmentTrack(source: *ByteSource, start, end: u64, origin: *u64)->FragmentTrackSamples fail
-    {
-        var hasHeader = false
-        var hasTime   = false
-        var result:     #returntype
-        var shared:     FragmentDefaults
-        var decodeTime: u64
-
-        // Data offsets count from here. A run without one follows the run before it.
-        var base   = deref origin
-        var offset = base
-        while source.position() + BoxHeaderSize <= end
+        for index in reversed(.textTracks.count) where .textTracks[index].sizes.isEmpty()
         {
-            let box = try readBox(source, end)
-            switch box.kind
-            {
-            case FragmentTrackHeaderId:
-                if hasHeader
-                {
-                    fail InvalidFormatError{"MP4 fragment track header is incomplete or repeated"}
-                }
-
-                shared    = try .readFragmentHeader(source, start, box.end, ref base)
-                offset    = base
-                hasHeader = true
-
-            case FragmentDecodeTimeId:
-                if hasTime or box.end - source.position() < 8
-                {
-                    fail InvalidFormatError{"MP4 fragment decode time is incomplete or repeated"}
-                }
-
-                let version = try readFullBox(source)
-                if version > 1
-                {
-                    fail UnsupportedFormatError{"MP4 fragment decode-time version is unsupported"}
-                }
-
-                if version == 1 and box.end - source.position() < 8
-                {
-                    fail InvalidFormatError{"MP4 fragment decode time is incomplete or repeated"}
-                }
-
-                decodeTime = version == 1 ? try source.readBigEndian!{u64}() : cast(u64, try source.readBigEndian!{u32}())
-                hasTime    = true
-
-            case FragmentRunId:
-                if not hasHeader
-                {
-                    fail InvalidFormatError{"MP4 movie fragment lacks a complete video run"}
-                }
-
-                // Without a time of its own, a fragment follows the samples its track already has.
-                if not hasTime
-                {
-                    let track = .findTrack(shared.trackId)
-                    decodeTime = track and track.fragments.count ? track.fragments.back().endTime() : 0
-                    hasTime    = true
-                }
-
-                try readFragmentRun(source, box.end, ref shared, base, ref offset, ref decodeTime, ref result.samples, .fileType.majorBrand == QuickTimeBrandId)
-            }
-
-            try source.seek(box.end)
+            .textTracks.removeAtOrdered(index)
         }
-
-        if source.position() != end
-        {
-            fail InvalidFormatError{"MP4 track fragment ends with a partial box"}
-        }
-
-        if not hasHeader
-        {
-            fail InvalidFormatError{"MP4 movie fragment lacks a complete video run"}
-        }
-
-        deref origin   = offset
-        result.trackId = shared.trackId
-        return result
-    }
-
-    // Reads which track a fragment extends and what its samples share. An explicit data origin replaces `base`.
-    mtd readFragmentHeader(source: *ByteSource, start, end: u64, base: *u64)->FragmentDefaults fail
-    {
-        const HasDataOrigin         = 0x01_u32
-        const HasDescription        = 0x02_u32
-        const HasDuration           = 0x08_u32
-        const HasSize               = 0x10_u32
-        const HasFlags              = 0x20_u32
-        const IsEmpty               = 0x0001_0000_u32
-        const StartsAtMovieFragment = 0x0002_0000_u32
-        if end - source.position() < 8
-        {
-            fail InvalidFormatError{"MP4 fragment track header is incomplete or repeated"}
-        }
-
-        let header = try source.readBigEndian!{u32}()
-        let track  = try source.readBigEndian!{u32}()
-        if not track or
-           header & ~(HasDataOrigin |
-                      HasDescription |
-                      HasDuration |
-                      HasSize |
-                      HasFlags |
-                      IsEmpty |
-                      StartsAtMovieFragment) != 0
-        {
-            fail UnsupportedFormatError{"MP4 fragment track header is unsupported"}
-        }
-
-        let fields = Swag.countOnes(header & (HasDescription | HasDuration | HasSize | HasFlags)) + (header & HasDataOrigin ? 2_u32 : 0)
-        if end - source.position() < cast(u64, fields) * 4
-        {
-            fail InvalidFormatError{"MP4 fragment track header is incomplete or repeated"}
-        }
-
-        var result = FragmentDefaults{trackId: track}
-        for defaults in .fragmentDefaults where defaults.trackId == track
-        {
-            result = defaults
-        }
-
-        if header & StartsAtMovieFragment
-        {
-            deref base = start
-        }
-
-        if header & HasDataOrigin
-        {
-            deref base = try source.readBigEndian!{u64}()
-        }
-
-        if header & HasDescription
-        {
-            try checkFragmentDescription(try source.readBigEndian!{u32}())
-        }
-
-        if header & HasDuration
-        {
-            result.duration = try source.readBigEndian!{u32}()
-        }
-
-        if header & HasSize
-        {
-            result.size = try source.readBigEndian!{u32}()
-        }
-
-        if header & HasFlags
-        {
-            result.flags = try source.readBigEndian!{u32}()
-        }
-
-        return result
     }
 }
 
-// Tracks keep the first of their sample descriptions, which fragments number from one.
-private func checkFragmentDescription(index: u32) fail
+impl ITrackReader for Track
 {
-    if index != 1
+    mtd impl readChild(source: *ByteSource, parent: u32, box: Box) fail
     {
-        fail UnsupportedFormatError{"MP4 fragment uses another sample description than the first one"}
-    }
-}
-
-// Appends the samples of one track run, and leaves `offset` and `decodeTime` at its end.
-private func readFragmentRun(source: *ByteSource, end: u64, shared: *const FragmentDefaults, base: u64, offset, decodeTime: *u64, samples: *Array!{FragmentSample}, hasSignedOffsets: bool) fail
-{
-    const HasDataOffset  = 0x0001_u32
-    const HasFirstFlags  = 0x0004_u32
-    const HasDuration    = 0x0100_u32
-    const HasSize        = 0x0200_u32
-    const HasFlags       = 0x0400_u32
-    const HasComposition = 0x0800_u32
-    const NonSyncSample  = 0x0001_0000_u32
-    const MaxSamples     = 65_536_u64
-    if end - source.position() < 8
-    {
-        fail InvalidFormatError{"MP4 fragment run is incomplete"}
-    }
-
-    let header  = try source.readBigEndian!{u32}()
-    let version = header >> 24
-    let fields  = header & 0x00FF_FFFF
-    if version > 1 or fields & ~(HasDataOffset | HasFirstFlags | HasDuration | HasSize | HasFlags | HasComposition) != 0
-    {
-        fail UnsupportedFormatError{"MP4 fragment sample fields are unsupported"}
-    }
-
-    let count = try source.readBigEndian!{u32}()
-    if not count or samples.count + count > MaxSamples
-    {
-        fail UnsupportedFormatError{"MP4 fragment sample count is outside the supported range"}
-    }
-
-    let leading   = Swag.countOnes(fields & (HasDataOffset | HasFirstFlags))
-    let perSample = Swag.countOnes(fields & (HasDuration | HasSize | HasFlags | HasComposition))
-    if (cast(u64, count) * perSample + leading) * 4 > end - source.position()
-    {
-        fail InvalidFormatError{"MP4 fragment run has incomplete samples"}
-    }
-
-    if fields & HasDataOffset
-    {
-        let displacement = cast #bit(s32, try source.readBigEndian!{u32}())
-        if displacement < 0 or cast(u64, displacement) > Swag.U64.Max - base
+        const SingleEditSize = 44_u64
+        let boxStart = box.data - BoxHeaderSize
+        let boxSize  = box.end - boxStart
+        if parent == TrackId or parent == MediaId
         {
-            fail InvalidFormatError{"MP4 fragment sample offset is invalid"}
+            try .properties.observe(source, box)
         }
 
-        deref offset = base + cast(u64, displacement)
-    }
-
-    let firstFlags = fields & HasFirstFlags ? try source.readBigEndian!{u32}() : shared.flags
-    samples.reserve(samples.count + count)
-    for index in count
-    {
-        let duration = fields & HasDuration ? try source.readBigEndian!{u32}() : shared.duration
-        let size     = fields & HasSize ? try source.readBigEndian!{u32}() : shared.size
-        let flags    = fields & HasFlags ? try source.readBigEndian!{u32}() : (index ? shared.flags : firstFlags)
-        let stored   = fields & HasComposition ? try source.readBigEndian!{u32}() : 0_u32
-        if size > Swag.U64.Max - deref offset
+        switch box.kind
         {
-            fail InvalidFormatError{"MP4 fragment sample size or duration is invalid"}
+        case TrackHeaderId where parent == TrackId:
+            try .parseTrackHeader(source, box.end)
+            return
+
+        case ParsedFreeBoxId where parent == TrackId and boxSize == SingleEditSize:
+            let childSize = try source.readBigEndian!{u32}()
+            let childKind = try source.readBigEndian!{u32}()
+            if childSize == SingleEditSize - BoxHeaderSize and childKind == ParsedEditListId
+            {
+                .editBoxOffset = boxStart
+            }
+
+        case SampleDescriptionId where parent == SampleTableId:
+            try .parseSampleDescription(source, box.end)
+            return
+
+        case MediaInfoId where parent == MediaId:
+            if .isTextHandler()
+            {
+                // Text accompanies the pictures: one that cannot be indexed is not offered.
+                catch .readBox(source, parent, box, me)
+                {
+                    .textKind = .None
+                }
+
+                return
+            }
+
+            if .handler != VideoHandlerId and
+               .handler != PictureHandlerId and
+               .handler != AudioHandlerId
+            {
+                return
+            }
         }
 
-        if deref decodeTime > cast(u64, Swag.S64.Max)
+        try .readBox(source, parent, box, me)
+        if parent == TrackId and
+           box.kind == ParsedEditContainerId and
+           .hasSingleEdit and
+           boxSize == SingleEditSize
         {
-            fail UnsupportedFormatError{"MP4 fragment decode time exceeds the supported range"}
+            .editBoxOffset = boxStart
         }
-
-        // Version 0 makes composition offsets unsigned, except in QuickTime files.
-        let composition = version or hasSignedOffsets ? cast(s64, cast #bit(s32, stored)) : cast(s64, stored)
-        let decode      = cast(s64, deref decodeTime)
-        if (composition < 0 and -composition > decode) or
-           (composition > 0 and decode > Swag.S64.Max - composition)
-        {
-            fail InvalidFormatError{"MP4 fragment presentation time is outside the supported range"}
-        }
-
-        samples.add({deref offset, size, deref decodeTime, decode + composition, duration, (flags & NonSyncSample) == 0})
-        deref offset     += size
-        deref decodeTime += duration
     }
 }
 
 impl Track
 {
     // Reads the media hierarchy of one track.
-    #[Swag.Propagate]
     mtd parse(source: *ByteSource, end: u64) fail
     {
-        while source.position() + BoxHeaderSize <= end
-        {
-            let boxStart = source.position()
-            let box      = readBox(source, end)
-            .properties.observe(source, box)
-            switch box.kind
-            {
-            case TrackHeaderId:
-                .parseTrackHeader(source, box.end)
-
-            case ParsedEditContainerId:
-                .parseEdits(source, box.end)
-                if .hasSingleEdit and box.end - boxStart == 44
-                {
-                    .editBoxOffset = boxStart
-                }
-
-            case ParsedFreeBoxId:
-                if box.end - boxStart == 44
-                {
-                    let childSize = source.readBigEndian!{u32}()
-                    let childKind = source.readBigEndian!{u32}()
-                    if childSize == 36 and childKind == ParsedEditListId
-                    {
-                        .editBoxOffset = boxStart
-                    }
-                }
-
-            case MediaId:
-                .parseMedia(source, box.end)
-            }
-
-            source.seek(box.end)
-        }
-    }
-
-    mtd parseEdits(source: *ByteSource, end: u64) fail
-    {
-        while source.position() + BoxHeaderSize <= end
-        {
-            let box = try readBox(source, end)
-            if box.kind == ParsedEditListId
-            {
-                .editList = box
-                if box.end - source.position() < 8
-                {
-                    fail InvalidFormatError{"MP4 edit list is truncated"}
-                }
-
-                let version = try readFullBox(source)
-                let count   = try source.readBigEndian!{u32}()
-                if version == 0 and count == 1 and box.end - source.position() >= 12
-                {
-                    let duration  = try source.readBigEndian!{u32}()
-                    let mediaTime = cast #bit(s32, (try source.readBigEndian!{u32}()))
-                    let rate      = try source.readBigEndian!{u32}()
-                    if mediaTime >= 0 and rate == 0x0001_0000 and duration
-                    {
-                        .editDuration  = duration
-                        .editMediaTime = mediaTime
-                        .hasSingleEdit = true
-                    }
-                }
-                else if version == 1 and count == 1 and box.end - source.position() >= 20
-                {
-                    let duration  = try source.readBigEndian!{u64}()
-                    let mediaTime = try source.readBigEndian!{u64}()
-                    let rate      = try source.readBigEndian!{u32}()
-                    if mediaTime <= cast(u64, Swag.S64.Max) and rate == 0x0001_0000 and duration
-                    {
-                        .editDuration  = duration
-                        .editMediaTime = cast(s64, mediaTime)
-                        .hasSingleEdit = true
-                    }
-                }
-            }
-
-            try source.seek(box.end)
-        }
+        try readTrackBoxes(source, TrackId, end, me)
     }
 
     mtd parseTrackHeader(source: *ByteSource, end: u64) fail
     {
-        if end - source.position() < 4
-        {
-            fail InvalidFormatError{"MP4 track header is truncated"}
-        }
-
-        let version = try readFullBox(source)
-        if version > 1
-        {
-            fail UnsupportedFormatError{"MP4 track-header version is unsupported"}
-        }
-
-        let prefix = version == 1 ? 16_u64 : 8_u64
-        if end - source.position() < prefix + 4
-        {
-            fail InvalidFormatError{"MP4 track header has no track identifier"}
-        }
-
-        try source.skip(prefix)
-        .id = try source.readBigEndian!{u32}()
+        let version = try .parseTrackId(source, end)
         .displayRotationQuarterTurns = 0
 
         // Skip the reserved word, duration, reserved pair, layer, alternate group, volume and
@@ -1475,133 +629,14 @@ impl Track
         }
     }
 
-    mtd parseMedia(source: *ByteSource, end: u64) fail
-    {
-        while source.position() + BoxHeaderSize <= end
-        {
-            let box = try readBox(source, end)
-            try .properties.observe(source, box)
-            switch box.kind
-            {
-            case MediaHeaderId:
-                try .parseMediaHeader(source, box.end)
-
-            case HandlerId:
-                try .parseHandler(source, box.end)
-
-            case MediaInfoId:
-                if .handler == VideoHandlerId or
-                   .handler == PictureHandlerId or
-                   .handler == AudioHandlerId
-                {
-                    try .parseMediaInfo(source, box.end)
-                }
-                else if .isTextHandler()
-                {
-                    // Text accompanies the pictures: one that cannot be indexed is not offered.
-                    catch .parseMediaInfo(source, box.end)
-                    {
-                        .textKind = .None
-                    }
-                }
-            }
-
-            try source.seek(box.end)
-        }
-    }
-
-    mtd parseMediaHeader(source: *ByteSource, end: u64) fail
-    {
-        if FullBoxSize > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 media header is truncated"}
-        }
-
-        let version = try readFullBox(source)
-        switch version
-        {
-        case 0:
-            if 16 > end - source.position()
-            {
-                fail InvalidFormatError{"MP4 media header is truncated"}
-            }
-
-            try source.skip(8)
-            .timescale = try source.readBigEndian!{u32}()
-            try source.skip(4)
-
-        case 1:
-            if 28 > end - source.position()
-            {
-                fail InvalidFormatError{"MP4 media header is truncated"}
-            }
-
-            try source.skip(16)
-            .timescale = try source.readBigEndian!{u32}()
-            try source.skip(8)
-
-        default:
-            fail UnsupportedFormatError{"video decoder does not support this MP4 media-header version"}
-        }
-
-        if not .timescale
-        {
-            fail InvalidFormatError{"MP4 video track has a zero timescale"}
-        }
-    }
-
-    #[Swag.Propagate]
-    mtd parseHandler(source: *ByteSource, end: u64) fail
-    {
-        if 12 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 handler box is truncated"}
-        }
-
-        discard readFullBox(source)
-        source.skip(4)
-        .handler = source.readBigEndian!{u32}()
-    }
-
-    #[Swag.Propagate]
-    mtd parseMediaInfo(source: *ByteSource, end: u64) fail
-    {
-        while source.position() + BoxHeaderSize <= end
-        {
-            let box = readBox(source, end)
-            if box.kind == SampleTableId
-            {
-                .parseSampleTable(source, box.end)
-            }
-
-            source.seek(box.end)
-        }
-    }
-
-    #[Swag.Propagate]
-    mtd parseSampleTable(source: *ByteSource, end: u64) fail
-    {
-        while source.position() + BoxHeaderSize <= end
-        {
-            let box = readBox(source, end)
-            switch box.kind
-            {
-            case SampleDescriptionId: .parseSampleDescription(source, box.end)
-            case TimeToSampleId:      .parseTimeToSample(source, box.end)
-            case SampleToChunkId:     .parseSampleToChunk(source, box.end)
-            case SampleSizeId:        .parseTrackSizes(source, box.end)
-            case ChunkOffsetId:       .parseChunkOffsets(source, box.end, false)
-            case ChunkOffset64Id:     .parseChunkOffsets(source, box.end, true)
-            case SyncSampleId:        .parseSyncSamples(source, box.end)
-            case CompositionId:       .parseCompositionOffsets(source, box.end)
-            }
-
-            source.seek(box.end)
-        }
-    }
-
     mtd parseSampleDescription(source: *ByteSource, end: u64) fail
     {
+        if .handler == AudioHandlerId
+        {
+            try .parseSoundDescription(source, end)
+            return
+        }
+
         if 8 > end - source.position()
         {
             fail InvalidFormatError{"MP4 sample-description box is truncated"}
@@ -1621,12 +656,7 @@ impl Track
         }
 
         let entry = try readBox(source, end)
-        if .handler == AudioHandlerId
-        {
-            try .parseAudioDescription(source, entry)
-            return
-        }
-
+        .descriptionCount = count
         try .parsePictureEntry(source, entry)
         try source.seek(entry.end)
         try .parseLaterDescriptions(source, count - 1, end)
@@ -1675,7 +705,8 @@ impl Track
 
         if Slice.contains(HevcCodecIds, .codec)
         {
-            .isHevc = try .parseCodecConfiguration(source, entry, HevcConfigId)
+            .isHevc       = try .parseCodecConfiguration(source, entry, HevcConfigId)
+            .hidesUntimed = .isHevc and .handler == PictureHandlerId
         }
 
         if .codec == Vp9CodecId
@@ -1684,6 +715,16 @@ impl Track
             if not .isVp9
             {
                 fail InvalidFormatError{"MP4 VP9 sample entry has no decoder configuration"}
+            }
+        }
+
+        if .codec == Vc1CodecId
+        {
+            // The headers follow seven bytes that repeat what they say, SMPTE RP 2025.
+            .isVc1 = try .parseCodecConfiguration(source, entry, Vc1ConfigId)
+            if not .isVc1
+            {
+                fail InvalidFormatError{"MP4 VC-1 sample entry has no decoder configuration"}
             }
         }
 
@@ -1733,202 +774,25 @@ impl Track
         {
             .colorDescription = try readColorDescription(source, child.end)
         }
-    }
-
-    // Returns whether the description names a sound that std/audio decodes.
-    mtd const isDecodedSound()->bool => .isAac or .isMpegAudio or .isAc3 or .isAlac
-
-    // Reads an audio sample entry and locates the configuration of its decoder.
-    mtd parseAudioDescription(source: *ByteSource, entry: Box) fail
-    {
-        const AudioSampleEntrySize = 28_u64
-        if AudioSampleEntrySize > entry.end - entry.data
+        else if Slice.contains(LightBoxIds, child.kind)
         {
-            fail InvalidFormatError{"MP4 audio sample entry is truncated"}
-        }
-
-        .codec = entry.kind
-        try source.seek(entry.data + 8)
-        let version = try source.readBigEndian!{u16}()
-        try source.skip(6)
-        .channelCount = try source.readBigEndian!{u16}()
-        .sampleBits   = try source.readBigEndian!{u16}()
-        try source.skip(4)
-        .sampleRate     = try source.readBigEndian!{u32}() >> 16
-        .hasDescription = true
-        if .codec != AlacAudioId and (not .channelCount or not .sampleRate)
-        {
-            fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
-        }
-
-        // A track whose sound is not decoded in any case leaves the pictures readable.
-        if .codec != Mpeg4AudioId and .codec != Ac3AudioId and .codec != AlacAudioId
-        {
-            return
-        }
-
-        var childStart = entry.data + AudioSampleEntrySize
-        switch version
-        {
-        case 0:
-            break
-
-        case 1:
-            childStart += 16
-
-        case 2:
-
-            // QuickTime puts fixed values in the fields above, and the real ones after them.
-            const LongEntrySize = 64_u64
-            if LongEntrySize > entry.end - entry.data
+            // The boxes of WebM writers start with a version and flags.
+            const MaximumSize = 28_u64
+            let size = child.end - child.data
+            if size > MaximumSize
             {
-                fail InvalidFormatError{"MP4 audio sample entry is truncated"}
-            }
-
-            let size     = try source.readBigEndian!{u32}()
-            let rate     = cast #bit(f64, try source.readBigEndian!{u64}())
-            let channels = try source.readBigEndian!{u32}()
-            if size < BoxHeaderSize + LongEntrySize or
-               not (rate >= 1 and rate <= cast(f64, Swag.S32.Max)) or
-               not channels
-            {
-                fail InvalidFormatError{"MP4 audio track needs channels and a sample rate"}
-            }
-
-            .sampleRate   = cast(u32, Math.round(rate))
-            .channelCount = channels
-            childStart    = entry.data + size - BoxHeaderSize
-
-        default:
-            fail UnsupportedFormatError{"video decoder does not support this MP4 audio sample-entry version"}
-        }
-
-        if childStart > entry.end
-        {
-            fail InvalidFormatError{"MP4 audio sample entry is truncated"}
-        }
-
-        if .codec == Mpeg4AudioId
-        {
-            try .parseAudioChildren(source, childStart, entry.end)
-        }
-        else if .codec == Ac3AudioId
-        {
-            try .parseAc3AudioDescription(source, childStart, entry.end)
-        }
-        else if .codec == AlacAudioId
-        {
-            try .parseAlacDescription(source, childStart, entry.end)
-        }
-    }
-
-    // Reads the configuration of an ALAC track, which QuickTime keeps in a `wave` box, alone or in boxes.
-    //
-    // The entry cannot state a rate above 65,535 Hz, and names 16 bits for any width, so the
-    // configuration replaces what it says.
-    mtd parseAlacDescription(source: *ByteSource, start, end: u64) fail
-    {
-        var position = start
-        while position + BoxHeaderSize <= end
-        {
-            try source.seek(position)
-            let child = try readBox(source, end)
-            position = child.end
-            if child.kind != WaveId and child.kind != AlacAudioId
-            {
-                continue
-            }
-
-            if child.kind == AlacAudioId
-            {
-                if FullBoxSize > child.end - child.data
-                {
-                    fail InvalidFormatError{"MP4 ALAC configuration is truncated"}
-                }
-
-                discard try readFullBox(source)
-            }
-
-            var record: Array!{u8}
-            record.resize(Math.min(child.end - source.position(), MaxSoundDescriptorBytes))
-            try source.readExact(record.toSlice())
-            var format = try Audio.alacFormat(record.toSlice())
-            .sampleRate   = format.sampleRate
-            .channelCount = format.channels
-            .sampleBits   = format.sampleBits
-            .aacConfig    = #move format.decoderConfig
-            .isAlac       = true
-            return
-        }
-    }
-
-    // AC-3 sync frames carry their own decoder state; `dac3` establishes the MP4 sample entry.
-    mtd parseAc3AudioDescription(source: *ByteSource, start, end: u64) fail
-    {
-        var position = start
-        while position + BoxHeaderSize <= end
-        {
-            try source.seek(position)
-            let child = try readBox(source, end)
-            if child.kind == Ac3ConfigId
-            {
-                if child.end - child.data != 3
-                {
-                    fail InvalidFormatError{"MP4 AC-3 decoder configuration must contain three bytes"}
-                }
-
-                .isAc3 = true
                 return
             }
 
-            position = child.end
-        }
-
-        fail InvalidFormatError{"MP4 AC-3 sample entry has no decoder configuration"}
-    }
-
-    // Recursively searches the sample entry and its QuickTime `wave` wrapper for `esds`.
-    mtd parseAudioChildren(source: *ByteSource, start, end: u64) fail
-    {
-        var position = start
-        while position + BoxHeaderSize <= end
-        {
-            try source.seek(position)
-            let child = try readBox(source, end)
-            if child.kind == ElementaryStreamId
+            var bytes: [MaximumSize] u8
+            try source.readExact(bytes[until size])
+            switch child.kind
             {
-                try .parseAudioElementaryStreamDescriptor(source, child.end)
-                return
+            case MasteringDisplayId:                    .mastering = readMasteringDisplay(bytes[until size])
+            case ContentLightId:                        .contentLight = readContentLight(bytes[until size])
+            case WebmMasteringDisplayId where size > 4: .mastering = readFixedMasteringDisplay(bytes[4 until size])
+            case WebmContentLightId where size > 4:     .contentLight = readContentLight(bytes[4 until size])
             }
-
-            // The children of a `wave` box come next, and then the boxes after it.
-            position = child.kind == WaveId ? child.data : child.end
-        }
-    }
-
-    // Reads an MPEG-4 systems descriptor and retains an AAC AudioSpecificConfig.
-    #[Swag.Propagate]
-    mtd parseAudioElementaryStreamDescriptor(source: *ByteSource, end: u64) fail
-    {
-        if FullBoxSize > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 elementary-stream box is truncated"}
-        }
-
-        discard readFullBox(source)
-        var bytes: Array!{u8}
-        bytes.resize(Math.min(end - source.position(), MaxSoundDescriptorBytes))
-        source.readExact(bytes.toSlice())
-        var descriptor = Audio.readElementaryStreamDescriptor(bytes.toSlice())
-        switch descriptor.objectType
-        {
-        case Audio.Mpeg4AudioObjectType:
-            .aacConfig = #move descriptor.decoderConfig
-            .isAac     = true
-
-        // std/audio checks the frame headers while building the packet index.
-        case Audio.Mpeg2AudioObjectType, Audio.Mpeg1AudioObjectType:
-            .isMpegAudio = true
         }
     }
 
@@ -1958,97 +822,6 @@ impl Track
         }
 
         return found
-    }
-
-    // Reads the sync sample table, converting indices to zero-based sample numbers.
-    mtd parseSyncSamples(source: *ByteSource, end: u64) fail
-    {
-        if 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sync-sample box is truncated"}
-        }
-
-        discard try readFullBox(source)
-        let count = try source.readBigEndian!{u32}()
-        if cast(u64, count) * 4 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sync-sample table is truncated"}
-        }
-
-        if count > MaxClassicSampleCount
-        {
-            fail InvalidFormatError{"MP4 sync-sample table exceeds the supported sample count"}
-        }
-
-        .hasSyncSampleTable = true
-        .syncSamples.reserve(count)
-        var previous = 0_u32
-        for count
-        {
-            let number = try source.readBigEndian!{u32}()
-            if number <= previous
-            {
-                fail InvalidFormatError{"MP4 sync-sample numbers are not strictly increasing"}
-            }
-
-            .syncSamples.add(number - 1)
-            previous = number
-        }
-    }
-
-    // Reads the composition offset table.
-    // Reads the offsets of an unsigned table as signed when they reach far past the whole track.
-    //
-    // Some writers store negative offsets in such a table. Taken as stated, one of them would move
-    // its picture two billion ticks ahead.
-    mtd foldNegativeOffsets()
-    {
-        const Limit = 0x8000_0000_s64
-        var duration = 0_u64
-        for entry in .times
-        {
-            duration += #wrap cast(u64, entry.sampleCount) * entry.sampleDelta
-        }
-
-        if duration >= Limit
-        {
-            return
-        }
-
-        for ref entry in .ctsEntries where entry.offset >= Limit
-        {
-            entry.offset -= 2 * Limit
-        }
-    }
-
-    mtd parseCompositionOffsets(source: *ByteSource, end: u64) fail
-    {
-        if 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 composition-offset box is truncated"}
-        }
-
-        let version = try readFullBox(source)
-        let count   = try source.readBigEndian!{u32}()
-        if cast(u64, count) * 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 composition-offset table is truncated"}
-        }
-
-        if version > 1
-        {
-            fail UnsupportedFormatError{"video decoder does not support this MP4 composition-offset version"}
-        }
-
-        .ctsEntries.reserve(count)
-        for count
-        {
-            let sampleCount = try source.readBigEndian!{u32}()
-
-            let rawOffset = try source.readBigEndian!{u32}()
-            let offset    = version or .hasSignedOffsets ? cast(s64, cast #bit(s32, rawOffset)) : cast(s64, rawOffset)
-            .ctsEntries.add({sampleCount, offset})
-        }
     }
 
     // Returns the object type an `mp4v` sample entry states, or zero when it states none.
@@ -2148,121 +921,6 @@ impl Track
         try source.skip(count)
     }
 
-    mtd parseTimeToSample(source: *ByteSource, end: u64) fail
-    {
-        if 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 time-to-sample box is truncated"}
-        }
-
-        discard try readFullBox(source)
-        let count = try source.readBigEndian!{u32}()
-        if cast(u64, count) * 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 time-to-sample table is truncated"}
-        }
-
-        .times.reserve(count)
-        for count
-        {
-            .times.add(TimeEntry{try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()})
-        }
-    }
-
-    mtd parseSampleToChunk(source: *ByteSource, end: u64) fail
-    {
-        if 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sample-to-chunk box is truncated"}
-        }
-
-        discard try readFullBox(source)
-        let count = try source.readBigEndian!{u32}()
-        if cast(u64, count) * 12 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sample-to-chunk table is truncated"}
-        }
-
-        .chunks.reserve(count)
-        var previous = 0_u32
-        for count
-        {
-            let entry = ChunkEntry{try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}(), try source.readBigEndian!{u32}()}
-            if entry.firstChunk <= previous
-            {
-                fail InvalidFormatError{"MP4 sample-to-chunk entries are not in ascending chunk order"}
-            }
-
-            previous = entry.firstChunk
-            .chunks.add(entry)
-        }
-    }
-
-    // Reads the sizes, and leaves out a sound table with too many of them. Uncompressed sound has one
-    // sample for each instant, which only matters when the track is played.
-    #[Swag.Propagate]
-    private mtd parseTrackSizes(source: *ByteSource, end: u64) fail
-    {
-        var error: Swag.Error
-        catch .parseSampleSizes(source, end) into error
-        if not .hasTooManySamples or .handler != AudioHandlerId
-        {
-            error.raise()
-        }
-    }
-
-    #[Swag.Propagate]
-    mtd parseSampleSizes(source: *ByteSource, end: u64) fail
-    {
-        if 12 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sample-size box is truncated"}
-        }
-
-        discard readFullBox(source)
-        let fixedSize = source.readBigEndian!{u32}()
-        let count     = source.readBigEndian!{u32}()
-
-        if count > MaxClassicSampleCount
-        {
-            .hasTooManySamples = true
-            fail UnsupportedFormatError{"MP4 sample count exceeds the supported range"}
-        }
-
-        if not fixedSize and cast(u64, count) * 4 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 sample-size table is truncated"}
-        }
-
-        .sizes.resize(count)
-        for ref size in .sizes
-        {
-            deref size = fixedSize ? fixedSize : source.readBigEndian!{u32}()
-        }
-    }
-
-    mtd parseChunkOffsets(source: *ByteSource, end: u64, wide: bool) fail
-    {
-        if 8 > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 chunk-offset box is truncated"}
-        }
-
-        discard try readFullBox(source)
-        let count     = try source.readBigEndian!{u32}()
-        let entrySize = wide ? 8_u64 : 4_u64
-        if cast(u64, count) * entrySize > end - source.position()
-        {
-            fail InvalidFormatError{"MP4 chunk-offset table is truncated"}
-        }
-
-        .offsets.reserve(count)
-        for count
-        {
-            .offsets.add(wide ? try source.readBigEndian!{u64}() : cast(u64, (try source.readBigEndian!{u32}())))
-        }
-    }
-
     // Returns the exact frame rate of a constant-duration track, and the exact average rate
     // of a variable one, which is what a caller pacing playback can best use.
     mtd const frameRate()->FrameRate fail
@@ -2334,161 +992,6 @@ impl Track
         return try FrameRate.create(.timescale, cast(u32, Math.max(ticks / samples, 1)))
     }
 
-    // Adds one sample of a movie fragment, in decoding order, to the tables of the track.
-    mtd addFragmentSample(sample: FragmentSample) fail
-    {
-        if .fragments.count >= Swag.U32.Max
-        {
-            fail UnsupportedFormatError{"MP4 fragments describe too many samples"}
-        }
-
-        // The time to the next sample replaces the stated duration, which leaves gaps out.
-        if .fragments.count
-        {
-            let delta = sample.decodeTime - .fragments.back().decodeTime
-            if delta > Swag.U32.Max
-            {
-                fail UnsupportedFormatError{"MP4 fragment decode-time gap exceeds 32 bits"}
-            }
-
-            .times[.times.count - 1].sampleDelta = cast(u32, delta)
-        }
-
-        if sample.isKeyFrame
-        {
-            .syncSamples.add(cast(u32, .fragments.count))
-        }
-
-        .times.add({1, sample.duration})
-        .sizes.add(sample.size)
-        .fragments.add(sample)
-    }
-
-    // Removes the fragment samples decoded at or after `decodeTime`, unless all of them are.
-    mtd dropFragmentSamplesFrom(decodeTime: u64)
-    {
-        if .fragments.isEmpty() or decodeTime <= .fragments[0].decodeTime
-        {
-            return
-        }
-
-        while .fragments.back().decodeTime >= decodeTime
-        {
-            .fragments.removeBack()
-            .times.removeBack()
-            .sizes.removeBack()
-        }
-
-        while .syncSamples.count and .syncSamples.back() >= .fragments.count
-        {
-            .syncSamples.removeBack()
-        }
-    }
-
-    // Turns the classic sample tables of the track into the samples of a first fragment.
-    mtd moveSamplesToFragments(source: *ByteSource) fail
-    {
-        if .sizes.isEmpty()
-        {
-            return
-        }
-
-        let frames    = try .buildFrames(source.size())
-        let times     = try .sampleTimes()
-        let durations = #move .times
-        let sync      = #move .syncSamples
-        .sizes.clear()
-        .times.clear()
-        .syncSamples.clear()
-
-        var index      = 0_u64
-        var decodeTime = 0_u64
-        for run in durations
-        {
-            for run.sampleCount
-            {
-                if index >= frames.count
-                {
-                    fail InvalidFormatError{"MP4 timing and sample-size tables describe different frame counts"}
-                }
-
-                let frame = frames[index]
-                let isKey = not .hasSyncSampleTable or Slice.containsSorted(sync.toSlice(), cast(u32, index))
-                try .addFragmentSample({frame.offset, cast(u32, frame.size), decodeTime, times[index], run.sampleDelta, isKey})
-                decodeTime += run.sampleDelta
-                index      += 1
-            }
-        }
-
-        if index != frames.count
-        {
-            fail InvalidFormatError{"MP4 timing and sample-size tables describe different frame counts"}
-        }
-    }
-
-    // Expands the composition offsets into the display time of every sample.
-    mtd const sampleTimes()->Array!{s64} fail
-    {
-        var result: #returntype
-        result.reserve(.sizes.count)
-        if .fragments.count
-        {
-            for sample in .fragments
-            {
-                result.add(sample.presentationTime)
-            }
-
-            return result
-        }
-
-        // Decode times first.
-        var time = 0_s64
-        for entry in .times
-        {
-            for entry.sampleCount
-            {
-                if result.count >= .sizes.count
-                {
-                    break
-                }
-
-                result.add(time)
-                time += cast(s64, entry.sampleDelta)
-            }
-        }
-
-        while result.count < .sizes.count
-        {
-            result.add(time)
-            time += cast(s64, (.times.count ? .times.back().sampleDelta : 1))
-        }
-
-        var index = 0_u64
-        for entry in .ctsEntries
-        {
-            if not entry.sampleCount or entry.sampleCount > result.count - index
-            {
-                fail InvalidFormatError{"MP4 composition-offset and sample-size tables describe different frame counts"}
-            }
-
-            // The minimum signed composition offset marks a non-display sample in an HEVC
-            // image track. Keep that access unit in decode order as a reference.
-            let hidden = .handler == PictureHandlerId and .isHevc and entry.offset == Swag.S32.Min
-            for entry.sampleCount
-            {
-                result[index] = hidden ? NoDisplaySampleTime : result[index] + entry.offset
-                index         += 1
-            }
-        }
-
-        if index and index != result.count
-        {
-            fail InvalidFormatError{"MP4 composition-offset and sample-size tables describe different frame counts"}
-        }
-
-        return result
-    }
-
     // Returns the end of the presentation timeline, in the same raw ticks as sampleTimes.
     mtd const samplePresentationEnd(times: [..] const s64)->s64 fail
     {
@@ -2541,355 +1044,9 @@ impl Track
 
         return result
     }
-
-    // Shortens the sample tables to what comes before the first sample `sourceSize` cuts.
-    mtd trimToSource(sourceSize: u64) fail
-    {
-        var kept       = 0_u64
-        var tableIndex = 0_u64
-        for start, chunkIndex in .offsets
-        {
-            while tableIndex + 1 < .chunks.count and cast(u64, .chunks[tableIndex + 1].firstChunk) <= chunkIndex + 1
-            {
-                tableIndex += 1
-            }
-
-            var offset = start
-            let count  = tableIndex < .chunks.count ? cast(u64, .chunks[tableIndex].samplesPerChunk) : 0
-            for Math.min(count, .sizes.count - kept)
-            {
-                let size = cast(u64, .sizes[kept])
-                if offset > sourceSize or size > sourceSize - offset
-                {
-                    .isCut = true
-                    break
-                }
-
-                offset += size
-                kept   += 1
-            }
-
-            if .isCut
-            {
-                break
-            }
-        }
-
-        if not .isCut
-        {
-            return
-        }
-
-        .sizes.resize(kept)
-        while .syncSamples.count and .syncSamples.back() >= kept
-        {
-            .syncSamples.removeBack()
-        }
-
-        trimRuns(ref .times, kept)
-        trimRuns(ref .ctsEntries, kept)
-    }
-
-    // Expands the chunk tables into one direct frame table.
-    mtd buildFrames(sourceSize: u64)->Array!{FrameEntry} fail
-    {
-        if .fragments.count
-        {
-            var stored: #returntype
-            stored.reserve(.fragments.count)
-            for sample in .fragments
-            {
-                stored.add({sample.offset, sample.size})
-            }
-
-            return stored
-        }
-
-        if .sizes.isEmpty()
-        {
-            fail InvalidFormatError{"MP4 video track has no samples"}
-        }
-
-        for sample in .syncSamples where cast(u64, sample) >= .sizes.count
-        {
-            fail InvalidFormatError{"MP4 sync-sample table references a sample outside the track"}
-        }
-
-        if .offsets.isEmpty()
-        {
-            fail InvalidFormatError{"MP4 video track has no chunk offsets"}
-        }
-
-        if .chunks.isEmpty() or .chunks[0].firstChunk != 1
-        {
-            fail InvalidFormatError{"MP4 sample-to-chunk table does not start at the first chunk"}
-        }
-
-        var result: #returntype
-        result.reserve(.sizes.count)
-        var tableIndex  = 0_u64
-        var sampleIndex = 0_u64
-        for chunkIndex in .offsets.count
-        {
-            let chunkNumber = cast(u64, chunkIndex) + 1
-            while tableIndex + 1 < .chunks.count and cast(u64, .chunks[tableIndex + 1].firstChunk) <= chunkNumber
-            {
-                tableIndex += 1
-            }
-
-            let mapping = .chunks[tableIndex]
-            let descriptionCount = Math.max(.textDescriptionCount, cast(u32, .laterDescriptions.count) + 1)
-            if not mapping.samplesPerChunk or
-               not mapping.descriptionIndex or
-               mapping.descriptionIndex > descriptionCount
-            {
-                fail UnsupportedFormatError{"video decoder does not support this MP4 sample-to-chunk mapping"}
-            }
-
-            var offset = .offsets[chunkIndex]
-            for mapping.samplesPerChunk
-            {
-                if sampleIndex >= .sizes.count
-                {
-                    if .isCut
-                    {
-                        return result
-                    }
-
-                    fail InvalidFormatError{"MP4 chunk table describes more samples than the sample-size table"}
-                }
-
-                let size = cast(u64, .sizes[sampleIndex])
-                if not size and .textKind == .None
-                {
-                    fail InvalidFormatError{"MP4 video sample has no payload"}
-                }
-
-                if offset > sourceSize or size > sourceSize - offset
-                {
-                    fail InvalidFormatError{"MP4 sample runs past the end of the stream"}
-                }
-
-                result.add(FrameEntry{offset: offset, size: size, description: mapping.descriptionIndex - 1})
-                offset      += size
-                sampleIndex += 1
-            }
-        }
-
-        if sampleIndex != .sizes.count
-        {
-            fail InvalidFormatError{"MP4 chunk table does not describe every video sample"}
-        }
-
-        return result
-    }
-
-    // Selects the decoder of the layer the first packet states.
-    mtd const mpegDecoder()->PacketDecoder => .mpegLayer == .Mp2 ? PacketDecoder.mp2() : PacketDecoder.mp3()
-
-    // Expands this track like [[buildSoundPackets]], and states the rate and the channels it decodes to.
-    //
-    // The sample entry of an HE-AAC track describes the coded channels in some files and the decoded
-    // sound in others.
-    mtd describeSound(source: *ByteSource)->SoundPackets fail
-    {
-        let coded = catch Audio.aacFormat(.aacConfig.toSlice(), source, []) orelse {}
-        if not .isAac or not coded.coreSampleRate
-        {
-            return try .buildSoundPackets(source)
-        }
-
-        // The packet durations are those of the coded channels at first.
-        .sampleRate   = coded.coreSampleRate
-        .channelCount = coded.coreChannels
-        var result  = try .buildSoundPackets(source)
-        let decoded = try Audio.aacFormat(.aacConfig.toSlice(), source, result.packets.toSlice())
-        let scale   = decoded.packetFrames / AacFrameSamples
-        .sampleRate   = decoded.sampleRate
-        .channelCount = decoded.channels
-        .isHeAac      = decoded.usesBandReplication
-        for ref packet in result.packets
-        {
-            if packet.sampleFrameCount > Swag.U32.Max / scale
-            {
-                fail UnsupportedFormatError{"MP4 fragments leave a gap in the sound longer than 32 bits of samples"}
-            }
-
-            packet.sampleFrameCount *= scale
-        }
-
-        result.frameCount      *= scale
-        result.maxPacketFrames *= scale
-        return result
-    }
-
-    // Expands this AAC, AC-3, or MPEG audio track into the packet index consumed by std/audio.
-    //
-    // The duration a sample table states is a presentation time, and a writer is free to spread it
-    // across packets so that a track's total lands on a clock it cares about. What a packet decodes
-    // to is the codec's business, not the container's: AAC access units have a fixed duration,
-    // while MPEG audio packets state theirs in the frame header. The table is still required to
-    // describe every packet, because a table that does not is a broken one.
-    mtd buildSoundPackets(source: *ByteSource)->SoundPackets fail
-    {
-        let frames = try .buildFrames(source.size())
-        var result: #returntype
-        result.packets.reserve(frames.count)
-
-        var timed = 0_u64
-        for timing in .times
-        {
-            timed += timing.sampleCount
-        }
-
-        if timed != frames.count
-        {
-            fail InvalidFormatError{"MP4 audio timing does not describe every packet"}
-        }
-
-        var alacDurations: Audio.PacketDurationProbe
-        if .isAlac
-        {
-            try alacDurations.initialize(.Alac, .aacConfig.toSlice())
-        }
-
-        for frame, index in frames
-        {
-            var frameSamples = AacFrameSamples
-            if .isMpegAudio
-            {
-                if frame.size < 4
-                {
-                    fail InvalidFormatError{"MP4 MPEG audio packet is shorter than its frame header"}
-                }
-
-                var header: [4] u8
-                try source.seek(frame.offset)
-                let headerSlice = Swag.makeSlice(ref header[0], header.count)
-                try source.readExact(headerSlice)
-                if result.packets.isEmpty()
-                {
-                    .mpegLayer = Audio.mpegAudioEncoding(headerSlice)
-                }
-
-                frameSamples = (try Audio.elementaryFrame(.mpegLayer, headerSlice)).sampleFrames
-            }
-            else if .isAc3
-            {
-                if frame.size < 7
-                {
-                    fail InvalidFormatError{"MP4 AC-3 packet is shorter than its frame header"}
-                }
-
-                var header: [7] u8
-                try source.seek(frame.offset)
-                let headerSlice = Swag.makeSlice(ref header[0], header.count)
-                try source.readExact(headerSlice)
-                frameSamples = try Audio.Dolby.ac3PacketFrameCount(headerSlice)
-            }
-            else if .isAlac
-            {
-                // A packet states its duration when it is shorter than the others.
-                const HeaderSize = 8_u64
-                try source.seek(frame.offset)
-                let size = Math.min(frame.size, HeaderSize)
-                frameSamples = try alacDurations.frames((try source.peek(size))[until size])
-            }
-
-            if .fragments.count
-            {
-                // Fragments state the time of every packet: silence fills what a gap leaves out.
-                let elapsed = cast(f64, .fragments[index].decodeTime - .fragments[0].decodeTime) * .sampleRate / .timescale
-                let missing = elapsed - cast(f64, result.frameCount)
-                if missing >= frameSamples
-                {
-                    if missing > Swag.U32.Max
-                    {
-                        fail UnsupportedFormatError{"MP4 fragments leave a gap in the sound longer than 32 bits of samples"}
-                    }
-
-                    let silence = cast(u32, missing)
-                    result.packets.add({0, 0, silence})
-                    result.frameCount += silence
-                }
-            }
-
-            result.packets.add(SoundPacket{frame.offset, cast(u32, frame.size), frameSamples})
-            result.frameCount      += frameSamples
-            result.maxPacketFrames = Math.max(result.maxPacketFrames, frameSamples)
-        }
-
-        return result
-    }
 }
 
-impl Track
-{
-    // Places the decoded sound of the track on the timeline of the reader.
-    //
-    // `movieOrigin` is the reader's time at the start of the movie timeline, in seconds. Returns
-    // false when all of the sound comes before that timeline starts. Packets after the end of the
-    // edit list leave `packets`.
-    mtd placeSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, packets: *SoundPackets, options: *PacketStreamOptions)->bool fail
-    {
-        const FrameTolerance = 0.001_f64
-        if not .timescale
-        {
-            fail InvalidFormatError{"MP4 audio track has no media timescale"}
-        }
-
-        let times      = try .sampleTimes()
-        let mediaStart = cast(f64, times[0]) / .timescale
-        var start      = movieOrigin + mediaStart
-        let edits      = catch readEditSegments(source, .editList, movieTimescale, .timescale) orelse {}
-        for edit in edits where not edit.isEmpty
-        {
-            start += edit.movieStart - edit.mediaStart
-
-            // Packets that start after the edit are left out. The header of a fragmented movie does
-            // not tell where its sound ends.
-            if edits.count == 1 and edit.duration > 0 and .fragments.isEmpty()
-            {
-                let mediaEnd = (edit.mediaStart + edit.duration) * .timescale
-                while packets.packets.count > 1 and cast(f64, times[packets.packets.count - 1]) >= mediaEnd
-                {
-                    packets.frameCount -= packets.packets.back().sampleFrameCount
-                    packets.packets.removeBack()
-                }
-            }
-
-            // The padding of the last packet is left out too.
-            let audible   = edit.duration * .sampleRate
-            let remaining = cast(f64, packets.frameCount) - (edit.mediaStart - mediaStart) * .sampleRate
-            if edits.count == 1 and
-               audible > 0 and
-               audible <= remaining and
-               remaining - audible < packets.maxPacketFrames
-            {
-                options.trailingTrimFrames = cast(u64, remaining - Math.ceil(audible - FrameTolerance) + FrameTolerance)
-            }
-
-            break
-        }
-
-        // What comes before the timeline is decoded and left out. Times are fractions of a clock,
-        // so a frame boundary computed from them can miss by less than the tolerance.
-        if start < 0
-        {
-            let leading = Math.ceil(-start * .sampleRate - FrameTolerance)
-            if leading >= packets.frameCount - options.trailingTrimFrames
-            {
-                return false
-            }
-
-            options.leadingTrimFrames = cast(u64, leading)
-            start += leading / .sampleRate
-        }
-
-        options.timelineStartSeconds = Math.max(start, 0.0)
-        return true
-    }
-}
+impl Track {}
 
 // Reads ISO-BMFF files carrying Motion JPEG, H.264, H.265, VP9, or AV1 video samples.
 //
@@ -2900,7 +1057,7 @@ impl Track
 // stream seeks by decoding forward from the nearest sync sample, and its frames are returned
 // in display order whatever order the file stores them in.
 //
-// AAC, AC-3 and MPEG audio tracks are exposed as packetized std/audio streams. Their payload remains
+// Sound tracks are exposed as packetized std/audio streams. Their payload remains
 // in the MP4 file and each voice opens its own cursor, so sound and picture can stream in parallel.
 #[Swag.ReflectPublic]
 struct Decoder
@@ -2915,6 +1072,7 @@ struct Decoder
         video:                 PictureStream
         soundTracks:           Array!{SoundFile}
         subtitleTracks:        Array!{Subtitle.Track}
+        pictureCaptions:       Array!{Subtitle.Track}     // Captions of the pictures, until the other text is read.
         pictureSubtitles:      Array!{Subtitle.PictureTrack}
         container:             ContainerInfo
         skipsText:             bool     // The reader exposes no subtitle track, so none is read.
@@ -2963,6 +1121,23 @@ public func openReader(fileName: string, pictureOnly = false)->Reader fail
     return result
 }
 
+// Names the sound of a file without pictures.
+private func soundCodecName(encoding: SoundFileEncoding, isHeAac: bool)->string
+{
+    switch encoding
+    {
+    case .AacLc:  return isHeAac ? "HE-AAC audio" : "AAC-LC audio"
+    case .Ac3:    return "AC-3 audio"
+    case .Eac3:   return "E-AC-3 audio"
+    case .Alac:   return "ALAC audio"
+    case .Flac:   return "FLAC audio"
+    case .Opus:   return "Opus audio"
+    case .Vorbis: return "Vorbis audio"
+    case .Dts:    return "DTS audio"
+    default:      return "MPEG audio"
+    }
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"MP4 - ISO Base Media File Format", ".mp4;.m4v;.mov;.3gp;.f4v;.heics;.heifs;.m4a;.m4b"}
@@ -2982,20 +1157,26 @@ impl IDecoder for Decoder
         }
 
         .info.isoBmffFileType = layout.fileType
-        var frames: Array!{FrameEntry}
-        var times:  Array!{s64}
+        var frames:     Array!{FrameEntry}
+        var times:      Array!{s64}
         var presentationEndTime = Swag.S64.Min
         var videoOrigin         = 0_s64
+        var structures: Array!{u8}     // Which field each sample of an H.265 track holds.
         if layout.hasVideo
         {
             .info.isoBmffColor = layout.track.colorDescription
-            frames = try layout.track.buildFrames(source.size())
+            .info.color        = try declaredColor(ref layout.track)
+            frames             = try layout.track.buildFrames(source.size())
             try layout.track.selectDescriptions(frames.toSlice())
             times = try layout.track.sampleTimes()
             presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
             if layout.track.isAvc
             {
                 try layout.track.joinFields(source, ref frames, ref times)
+            }
+            else if layout.track.isHevc
+            {
+                structures = try layout.track.readFieldStructures(source, frames.toSlice())
             }
 
             .presentationTimescale = layout.track.timescale
@@ -3015,7 +1196,13 @@ impl IDecoder for Decoder
                     order.insertAt(position, cast(u32, index))
                 }
 
-                for sample in order
+                let pairs = Hevc.pairFields(order.toSlice(), structures.toSlice())
+                for pair in pairs
+                {
+                    .presentationTimes.add(times[order[pair.rank]])
+                }
+
+                for sample in order where pairs.isEmpty()
                 {
                     .presentationTimes.add(times[sample])
                 }
@@ -3062,35 +1249,25 @@ impl IDecoder for Decoder
                     continue
                 }
 
-                var packetLayout = try audioTrack.describeSound(source)
-                var options: PacketStreamOptions
-                if audioTrack.isAc3
+                var sound:   SoundFile
+                var refusal: Swag.Error
+                let isOpen = catch audioTrack.tryOpenSound(source, layout.movieTimescale, movieOrigin, ref sound) into refusal orelse false
+                if not refusal.isEmpty()
                 {
-                    let firstPacket = packetLayout.packets[0]
-                    var header: [7] u8
-                    try source.seek(firstPacket.sourceOffset)
-                    let headerSlice = Swag.makeSlice(ref header[0], header.count)
-                    try source.readExact(headerSlice)
-                    options.speakerMask = packetSpeakerMask(.Ac3, headerSlice)
-                    if Swag.countOnes(options.speakerMask) != audioTrack.channelCount
+                    // Pictures play without a sound that cannot be indexed. Alone, that sound is all there is.
+                    if not layout.hasVideo
                     {
-                        fail InvalidFormatError{"MP4 AC-3 packet layout does not match its channel count"}
+                        fail refusal.value()
                     }
+
+                    layout.markPlayable(audioTrack, false)
                 }
 
-                if not try audioTrack.placeSound(source, layout.movieTimescale, movieOrigin, ref packetLayout, ref options)
+                if not isOpen
                 {
                     continue
                 }
 
-                if audioTrack.isMpegAudio and audioTrack.timescale != audioTrack.sampleRate
-                {
-                    fail UnsupportedFormatError{"MP4 MPEG audio tracks with a non-sample-rate clock are unsupported"}
-                }
-
-                let decoder = audioTrack.isAc3 ? PacketDecoder.ac3() : audioTrack.isAlac ? PacketDecoder.alac() :
-                              (audioTrack.isMpegAudio ? audioTrack.mpegDecoder() : PacketDecoder.aacLc())
-                let sound = try SoundFile.openPacketStream(path, decoder, audioTrack.sampleRate, audioTrack.channelCount, packetLayout.frameCount, packetLayout.packets.toSlice(), audioTrack.aacConfig.toSlice(), options)
                 .soundTracks.add(#move sound)
                 .container.soundTracks.add(audioTrack.infoIndex)
             }
@@ -3113,6 +1290,7 @@ impl IDecoder for Decoder
             {
             case layout.track.isVp9:    .info.codecName = "VP9"
             case layout.track.isAv1:    .info.codecName = "AV1"
+            case layout.track.isVc1:    .info.codecName = "VC-1"
             case layout.track.isHevc:   .info.codecName = "H.265 / HEVC"
             case layout.track.isAvc:    .info.codecName = "H.264 / AVC"
             case layout.track.isJpeg:   .info.codecName = "Motion JPEG"
@@ -3181,6 +1359,12 @@ impl IDecoder for Decoder
 
                 .isCoded = true
                 try openPictures(ref .video, ref layout.track, samples.toSlice())
+                if not structures.isEmpty()
+                {
+                    .video.hevc.setStructures(structures.toSlice())
+                    .info.frameRate = try Hevc.frameRateOfFields(.info.frameRate)
+                }
+
                 .info.width  = .video.width()
                 .info.height = .video.height()
                 if layout.track.isMpeg2
@@ -3190,6 +1374,12 @@ impl IDecoder for Decoder
                 else if layout.track.isDnxhd
                 {
                     .info.codecName = .video.dnxhd.codecName()
+                }
+
+                if not .skipsText
+                {
+                    // A damaged sample is reported when its picture is decoded.
+                    catch .readPictureCaptions(source, ref layout.track, samples.toSlice()) {}
                 }
 
                 if layout.track.isAvc
@@ -3231,21 +1421,7 @@ impl IDecoder for Decoder
                 fail UnsupportedFormatError{"MP4 file has no playable audio samples"}
             }
 
-            switch .soundTracks[0].sampleEncoding()
-            {
-            case .AacLc:
-                .info.codecName = "AAC-LC audio"
-                if layout.audioTracks[0].isHeAac
-                {
-                    .info.codecName = "HE-AAC audio"
-                }
-
-            case .Ac3:
-                .info.codecName = "AC-3 audio"
-
-            default:
-                .info.codecName = "MPEG audio"
-            }
+            .info.codecName = soundCodecName(.soundTracks[0].sampleEncoding(), layout.audioTracks[0].isHeAac)
         }
 
         if not .skipsText
@@ -3332,6 +1508,19 @@ impl IPlanarDecoder for Decoder
         }
 
         try .video.decodeNextPlanes(source, target)
+    }
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        if not .isCoded
+        {
+            fail UnsupportedFormatError{"MP4 track does not decode to planar pictures"}
+        }
+
+        try .video.decodeNextDeep(source, target)
     }
 }
 

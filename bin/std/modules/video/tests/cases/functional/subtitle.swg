@@ -59,6 +59,38 @@ private func subtitleFixturePath()->String => videoFixturePath("subtitle-sample.
     Swag.require(rejected.value() is UnsupportedFormatError)
 }
 
+// Timestamps accept both decimal separators, any number of decimals and an empty hour.
+#test
+{
+    let times = [
+        {text: "00:01:02,345",               seconds: 62.345_f64},
+        {text: "01:02.5",                    seconds: 62.5_f64},
+        {text: "1:00:00",                    seconds: 3600_f64},
+        {text: ":01:02,25",                  seconds: 62.25_f64},
+        {text: "00:00:07.",                  seconds: 7_f64},
+        {text: "00:00:01,12345678901234567", seconds: 1.12345678901234567_f64}]
+    for time in times
+    {
+        let track = expect Subtitle.Track.decode("cues.srt", Format.toString("% --> 09:00:00,000\nWords", time.text).toString())
+        Swag.require(track.cueCount() == 1 and track.cueStartTime(0) == time.seconds, time.text)
+    }
+
+    for text in ["1", "0:1:2:3", "1::", "00:60:00,000", "00:00:1.2.3", "00:00:-1", "00:00:0x1"]
+    {
+        let source = Format.toString("% --> 09:00:00,000\nLost\n\n00:00:01,000 --> 00:00:02,000\nKept", text)
+        let track  = expect Subtitle.Track.decode("cues.srt", source.toString())
+        Swag.require(track.cueCount() == 1 and track.discardedCueCount() == 1 and track.cueContent(0) == "Kept", text)
+    }
+}
+
+// Markup, escapes and references are read alike among plain words and accented ones.
+#test
+{
+    let source = "00:00:01,000 --> 00:00:02,000\n <i>\u00C9t\u00E9</i> {\\an8}a\\Nb\\hc \\d 5 > 4 &amp; &lt;5&gt; "
+    let track  = expect Subtitle.Track.decode("cues.srt", source)
+    Swag.require(track.cueContent(0) == "\u00C9t\u00E9 a\nb c \\d 5 > 4 & <5>", track.cueContent(0))
+}
+
 // Container-provided cues reject times that cannot be ordered on the media timeline.
 #test
 {

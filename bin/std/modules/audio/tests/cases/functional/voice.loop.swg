@@ -35,7 +35,7 @@ private func loopedFrame(first, played, start, end: u64)->u64
 }
 
 // Checks that the next `count` frames of the voice are those of `whole`, which repeats its range.
-private func requireLoopedSamples(voice: *Voice, whole: [..] const s16, first, count: u64)
+private func requireLoopedSamples(voice: *Voice, whole: [..] const f32, first, count: u64)
 {
     let channels = cast(u64, voice.file!.numChannels())
     let range    = voice.loopRange()
@@ -43,8 +43,8 @@ private func requireLoopedSamples(voice: *Voice, whole: [..] const s16, first, c
     while played < count
     {
         let {buffer, size} = expect voice.readBuffer()
-        Swag.require(size != 0 and size % (channels * 2) == 0)
-        let samples = Swag.makeSlice(cast([*] const s16, unwrap buffer), size / 2)
+        let samples        = audioVoiceSamples(voice, buffer, size)
+        Swag.require(samples.count != 0 and samples.count % channels == 0)
         for sample, index in samples
         {
             let frame = loopedFrame(first, played + index / channels, range.start, range.end)
@@ -67,7 +67,7 @@ private func requireLoopedSamples(voice: *Voice, whole: [..] const s16, first, c
     for preload in [false, true]
     {
         var sound = expect SoundFile.load(path, preloadData: preload)
-        let whole = expect audioDecodeSoundPcm16(ref sound)
+        let whole = expect audioDecodeSoundFloat32(ref sound)
         for range in [{first: 0_u64, start: 700_u64, end: 3_100_u64}, {first: 120, start: 100, end: 900},
                       {first: 37, start: 37, end: 38}, {first: 0, start: 4_990, end: Frames},
                       {first: 0, start: 0, end: Frames}, {first: 10, start: 200, end: 207}]
@@ -88,10 +88,10 @@ private func requireLoopedSamples(voice: *Voice, whole: [..] const s16, first, c
     discard expect createNoSoundEngine()
     defer destroyEngine()
     for name in ["flac-stereo-44100.flac", "vorbis-stereo-44100.ogg", "opus-stereo-48000.opus", "aac-lc-stereo-44100.aac",
-                 "mp2-stereo-44100.mp2", "adpcm-ms-stereo-22050.wav", "wav-g711-alaw.wav"]
+                 "mp2-stereo-44100.mp2", "mp3-stereo-44100.mp3", "adpcm-ms-stereo-22050.wav", "wav-g711-alaw.wav"]
     {
         var sound  = expect SoundFile.load(audioGetTestFixturePath(name), preloadData: false)
-        let whole  = expect audioDecodeSoundPcm16(ref sound)
+        let whole  = expect audioDecodeSoundFloat32(ref sound)
         let frames = sound.sampleFrameCount()
         let voice  = expect Voice.create(ref sound)
         defer voice.destroy()

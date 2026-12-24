@@ -349,6 +349,17 @@ public impl TypeFace
         return ref .face.glyph.bitmap
     }
 
+    // Loads what [[Pixel.TypeFace.renderGlyphMsdfByIndexLocked]] renders and measures its field.
+    //
+    // The caller holds glyphMutex until it has read the glyph metrics.
+    internal mtd measureGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->{left, top: s32, width, rows: u32} fail
+    {
+        try .face.setPixelSize(0, size)
+        try .face.loadGlyph(glyphIndex)
+        try .transform(size, 0, forceBold, forceItalic)
+        return try .face.measureGlyphMsdf(spread)
+    }
+
     // Builds the outline and advance of one rune at the requested size.
     //
     // Coordinates are in pixels with the baseline at zero and `y` growing downward. `embolden`

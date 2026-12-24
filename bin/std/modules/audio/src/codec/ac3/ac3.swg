@@ -750,7 +750,7 @@ private impl Ac3Codec
     }
 
     #[Swag.Inline]
-    mtd synthesizeBlock(bsi: *const Ac3Bsi, blockSwitch: *const ([MaxFullBandwidthChannels] bool), coefficients: [*] const f64, destination: [*] s16, channels: u32)
+    mtd synthesizeBlock!{T}(bsi: *const Ac3Bsi, blockSwitch: *const ([MaxFullBandwidthChannels] bool), coefficients: [*] const f64, destination: [*] T, channels: u32)
     {
         if channels == 2 and
            not (deref blockSwitch)[0] and
@@ -776,13 +776,13 @@ private impl Ac3Codec
 
         switch channels
         {
-        case 3: .surroundImdct.processMapped!{3}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
+        case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
             return
 
-        case 4: .surroundImdct.processMapped!{4}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
+        case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
             return
 
-        case 5: .surroundImdct.processMapped!{5}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
+        case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, coefficients, blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, destination)
             return
         }
 
@@ -819,7 +819,7 @@ private impl Ac3Codec
         return bsi
     }
 
-    mtd decodeFrame(packet: [..] const u8, destination: [*] s16) fail
+    mtd decodeFrame!{T}(packet: [..] const u8, destination: [*] T) fail
     {
         var reader = .preparePacketBits(packet)
         let bsi    = try .readFrameHeader(ref reader, packet.count)
@@ -851,13 +851,21 @@ impl IPacketCodec for Ac3Codec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let required = cast(u64, BlocksPerAc3Frame) * SamplesPerBlock * .channels * #sizeof(s16)
+        let required = cast(u64, BlocksPerAc3Frame) * SamplesPerBlock * .channels * .base.sampleBytes()
         if destinationSize < required
         {
             fail BadParameterError{"AC-3 destination buffer is too small"}
         }
 
-        try .decodeFrame(packet, cast([*] s16, destination))
+        if .base.writesFloat32()
+        {
+            try .decodeFrame(packet, cast([*] f32, destination))
+        }
+        else
+        {
+            try .decodeFrame(packet, cast([*] s16, destination))
+        }
+
         return required
     }
 }
@@ -873,12 +881,12 @@ private struct Ac3PreparedFrame
 internal const Ac3PipelineFrames  = BlocksPerAc3Frame * SamplesPerBlock
 private const Ac3PipelineCapacity = 16_u64
 
-internal struct Ac3DecodeBatch
+internal struct Ac3DecodeBatch!{T}
 {
     private headers:     [Ac3PipelineCapacity] Ac3PreparedFrame
     private spectra:     Array!{f64}
     private packetLimit: u64
-    pcm:                 Array!{s16}
+    pcm:                 Array!{T}
     count:               u64
 }
 
@@ -912,12 +920,12 @@ internal impl Ac3DecodePipeline
         .codec.resetState()
     }
 
-    mtd decode(packet: [..] const u8, output: [*] s16) fail
+    mtd decode!{T}(packet: [..] const u8, output: [*] T) fail
     {
         try .codec.decodeFrame(packet, output)
     }
 
-    mtd prepareFrame!{FixedChannels: u32}(batch: *Ac3DecodeBatch, packet: [..] const u8) fail
+    mtd prepareFrame!{T, FixedChannels: u32}(batch: *Ac3DecodeBatch!{T}, packet: [..] const u8) fail
     {
         var reader = .codec.preparePacketBits(packet)
         let header = ref batch.headers[batch.count]
@@ -937,19 +945,19 @@ internal impl Ac3DecodePipeline
         batch.count += 1
     }
 
-    mtd prepare(batch: *Ac3DecodeBatch, packet: [..] const u8) fail
+    mtd prepare!{T}(batch: *Ac3DecodeBatch!{T}, packet: [..] const u8) fail
     {
         if .codec.channels == 2
         {
-            try .prepareFrame!{2}(batch, packet)
+            try .prepareFrame!{T, 2}(batch, packet)
         }
         else
         {
-            try .prepareFrame!{0}(batch, packet)
+            try .prepareFrame!{T, 0}(batch, packet)
         }
     }
 
-    mtd synthesizeFrames!{FixedChannels: u32}(batch: *Ac3DecodeBatch)
+    mtd synthesizeFrames!{T, FixedChannels: u32}(batch: *Ac3DecodeBatch!{T})
     {
         let channels = FixedChannels ? FixedChannels : .codec.channels
         let spectra  = batch.spectra.storage()
@@ -967,15 +975,15 @@ internal impl Ac3DecodePipeline
         }
     }
 
-    mtd synthesize(batch: *Ac3DecodeBatch)
+    mtd synthesize!{T}(batch: *Ac3DecodeBatch!{T})
     {
         if .codec.channels == 2
         {
-            .synthesizeFrames!{2}(batch)
+            .synthesizeFrames!{T, 2}(batch)
         }
         else
         {
-            .synthesizeFrames!{0}(batch)
+            .synthesizeFrames!{T, 0}(batch)
         }
     }
 }
@@ -1084,4 +1092,4 @@ public func ac3PacketFrameCount(packet: [..] const u8)->u32 fail
     initializeDolbyCore()
 }
 
-internal func ac3PacketCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Ac3Codec}()
+internal func ac3PacketCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Ac3Codec}(canWriteFloat32: true)

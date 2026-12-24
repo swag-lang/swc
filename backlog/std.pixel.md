@@ -5,8 +5,7 @@ texture-sampling, vector-output, and geometry contracts of `std/pixel`. Image de
 metadata, multi-image input, and SVG decoding live in [std.pixel.image.md](std.pixel.image.md).
 
 Evidence, investigations, and intended outcomes owned by `bin/std/modules/pixel` stay together in
-these two scopes. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+these two scopes. Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). Font parsing and shaping belongs in
 [std.truetype.md](std.truetype.md). Platform renderer selection belongs in
 [platform.portability.md](platform.portability.md). [README.md](README.md) has the whole layout.
@@ -16,14 +15,16 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.001 — Images and rendering have no color-space contract
+### std.pixel.001 — Images and rendering have no complete color-space contract
 
-- Evidence: `PixelFormat` describes channels and precision but not primaries or transfer function.
-  Brushes, gradients, blending, interpolation, filters, textures, render targets, and surfaces
-  therefore cannot distinguish sRGB-encoded values from linear-light values.
-- Next: define immutable color-space identity, default assumptions, conversion points, and the
-  working space for each operation. Connect the existing limited ICC parser after defining
-  how profiles accompany images and renderer resources.
+- Evidence: `Image.colorEncoding` tells linear light from sRGB values, and linear images are encoded
+  when they become integer samples or textures. Primaries are still unstated: every decoder converts
+  to sRGB or leaves its samples as they are. Float TIFF, PFM, FITS, RLA and most integer files stay
+  `Unspecified`. Brushes, gradients, blending, texture interpolation, render targets, and surfaces
+  still work on encoded values, and Prism samples linear color textures as if they were encoded.
+- Next: add the primaries, the default assumptions, and the working space for each operation.
+  Connect the existing limited ICC parser after defining how profiles accompany images and
+  renderer resources.
 - Done when: an image and a surface each declare their color space, conversion is explicit,
   linear-light and encoded-space operations are intentionally distinguished, and CPU/GPU fixtures
   catch dark-edge and gradient errors.
@@ -41,15 +42,15 @@ ships; history lives in Git, not here.
 
 ### std.pixel.003 — No HDR presentation and tone-mapping path
 
-- Evidence: half/full-float CPU images retain extended values, but render targets are RGBA8 and no
-  API carries transfer function, reference white, mastering/content-light metadata, display
-  capability, or tone-map policy. Direct2D's advanced-color sample uses an FP16 pipeline and
-  explicit display adaptation.
+- Evidence: half/full-float CPU images retain extended values, and linear light has its reference
+  white at one, but render targets are RGBA8 and renderers clip light at one, without tone mapping.
+  No API carries mastering/content-light metadata, display capability, or tone-map policy.
+  Direct2D's advanced-color sample uses an FP16 pipeline and explicit display adaptation.
 - Next: define scRGB/PQ/HLG representation boundaries, scene/display luminance units, FP16 surface
   capabilities, metadata ownership, and HDR-to-SDR fallback before choosing a tone mapper.
 - Done when: an HDR fixture reaches a capable display without clipping, produces a stable SDR
   rendering through an explicit tone mapper, and never silently treats encoded PQ as linear RGB.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.video.046, std.screen.005
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.screen.005
 
 ### std.pixel.004 — Painter texture sampling stops at nearest and bilinear
 
@@ -225,7 +226,7 @@ ships; history lives in Git, not here.
   bound the input and intermediate targets for cropped SVG rasters.
 - Done when: the v1 node matrix records support, fallback, bounds, and color behavior for CPU
   and GPU, and SVG no longer maintains a separate effect execution model.
-- Related: std.pixel.012, std.pixel.image.010, std.pixel.001
+- Related: std.pixel.012, std.pixel.001
 
 ### std.pixel.019 — Image pipelines always materialize full intermediates
 
@@ -452,7 +453,7 @@ ships; history lives in Git, not here.
   remaining gradients, and compare packed source-over with the row-wise scalar path.
 - Done when: each retained kernel beats callback dispatch and existing behavior holds for supported
   formats, alpha, odd widths, stride, overlap and tails.
-- Related: std.core.042, std.core.043, compiler.codegen.022
+- Related: std.core.042, std.core.043, std.compiler.082
 
 ### std.pixel.041 — Vectorize the remaining convolution, resize, smart-crop and Haar kernels
 
@@ -463,7 +464,7 @@ ships; history lives in Git, not here.
   gathers where they perform better.
 - Done when: representative large images show per-stage gains. Preserve the existing resize
   bounds of one integer unit or 1e-6 for RGBAF32, exact 8-bit alpha and odd-width fusion parity.
-- Related: std.core.044, compiler.codegen.022
+- Related: std.core.044, std.compiler.082
 
 ### std.pixel.042 — Add profitable packed paths to the remaining image filters
 
@@ -551,7 +552,7 @@ ships; history lives in Git, not here.
   captured when a clip is pushed and behavior when a layer is entered or left.
 - Done when: nested curved intersection and difference render consistently on CPU and GPU,
   and restoring a clip restores its original coverage across layers and transforms.
-- Related: std.pixel.011, std.pixel.044, std.pixel.image.010
+- Related: std.pixel.011, std.pixel.044
 
 ### std.pixel.050 — Update changed texture regions without reuploading the full image
 

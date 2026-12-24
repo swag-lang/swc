@@ -2472,7 +2472,7 @@ func buildPng16(width, height: s32, colorType: u8, interlace: bool, samples: [..
     src.fill(Color.fromRgb(24, 48, 96))
 
     let sourceChecksum = Hash.Crc64.compute(src.pixels.toSlice())
-    let compressed     = expect src.encode("memory.png")
+    var compressed     = expect src.encode("memory.png")
     Swag.require(Hash.Crc64.compute(src.pixels.toSlice()) == sourceChecksum)
     var options: Png.EncodeOptions
     options.filtering        = false

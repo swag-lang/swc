@@ -20,13 +20,24 @@ class ToolTests(unittest.TestCase):
         self.root = Path(self.temporary.name)
         (self.root / 'tools').mkdir()
         (self.root / 'bin').mkdir()
-        for name in ('swc', 'swc.dm', 'swc.exe', 'swc.dm.exe'):
+        for name in ('swc-cpp', 'swc-cpp.dm', 'swc-cpp.exe', 'swc-cpp.dm.exe'):
             (self.root / 'bin' / name).touch()
+        for configuration in ('release', 'devmode'):
+            directory = self.swc(configuration).parent
+            directory.mkdir(parents=True)
+            for name in ('swc', 'swc.exe'):
+                (directory / name).touch()
         for module in ('sandbox_consumer', 'runtime_context_dynamic_consumer', 'runtime_context_dynamic_dll'):
             (self.root / 'bin/unittests/workspace/modules' / module).mkdir(parents=True)
         self.stages = []
         self.environment = {}
         self.keep_going = False
+
+    def swc(self, configuration, name='swc'):
+        return self.root / 'tools/compiler/swc/.output' / configuration / name
+
+    def cpp_environment(self):
+        return {'SWC_DEVMODE_COMPILER': str(self.root / 'bin/swc-cpp.dm')}
 
     def invoke(self, arguments, windows=False, environment=None, result=0):
         def execute(stages, env, *, keep_going=False):
@@ -42,7 +53,7 @@ class ToolTests(unittest.TestCase):
     def test_checkout_compiler_is_the_default_on_both_hosts(self):
         for windows, name in ((True, 'swc.exe'), (False, 'swc')):
             with self.subTest(name=name):
-                local = self.root / 'bin' / name
+                local = self.swc('release', name)
                 other = self.root / 'other' / name
                 other.parent.mkdir(exist_ok=True)
                 other.touch()
@@ -55,13 +66,13 @@ class ToolTests(unittest.TestCase):
                 self.assertIn(str(self.root / 'bin/std'), self.stages[0].command)
 
                 local.unlink()
-                with self.assertRaisesRegex(ValueError, 'compiler not found'):
+                with self.assertRaisesRegex(ValueError, 'compiler not found.*tool.py swc'):
                     self.invoke(['std', 'build', 'core'], windows=windows)
 
     def test_golden_accept_needs_no_compiler_and_preserves_unrelated_files(self):
         folder = self.root / 'bin/std/modules/fixture/tests/goldens'
         folder.mkdir(parents=True)
-        for path in (self.root / 'bin').glob('swc*'):
+        for path in (self.root / 'bin').glob('swc-cpp*'):
             path.unlink()
         (folder / 'image.png').write_bytes(b'old image')
         (folder / 'image.actual.png').write_bytes(b'reviewed image')
@@ -106,7 +117,7 @@ class ToolTests(unittest.TestCase):
         self.invoke(['coverage', 'dm', '--suite', 'goldens', '--workspace', 'apps',
                      '--test-file', test.name, '--workers', '2'], windows=True)
         stage, = self.stages
-        self.assertTrue(stage.command[0].endswith('swc.dm.exe'))
+        self.assertEqual(stage.command[0], str(self.swc('devmode', 'swc.exe')))
         self.assertEqual(stage.name, 'apps-scope')
         self.assertEqual(tool.option_value(stage.command, ('--test-file',), None), test.name)
         self.assertEqual(tool.option_value(stage.command, ('-bc',), None), 'release')
@@ -131,7 +142,7 @@ class ToolTests(unittest.TestCase):
         self.assertTrue(tool.option_value(reference.command, ('--workspace',), '').endswith('reference'))
         for stage in self.stages:
             self.assertIn('doc', stage.command)
-            self.assertTrue(stage.command[0].endswith('swc.dm.exe'))
+            self.assertEqual(stage.command[0], str(self.swc('devmode', 'swc.exe')))
 
         source = self.root / 'bin/examples/scripts/drawing.swgs'
         source.parent.mkdir(parents=True)
@@ -145,7 +156,7 @@ class ToolTests(unittest.TestCase):
         self.assertEqual(stage.command[1], 'smoke')
 
     def test_vault_builds_the_integration_sources_in_temporary_storage(self):
-        compiler = self.root / 'bin/swc.exe'
+        compiler = self.root / 'bin/swc-cpp.exe'
         with patch.object(tool, 'execute', return_value=0) as execute, \
              patch.object(tool, 'package_vault') as package, \
              patch.object(tool.subprocess, 'call', return_value=7) as run:
@@ -168,11 +179,11 @@ class ToolTests(unittest.TestCase):
         for windows in (False, True):
             self.assertEqual(self.invoke(['tests', 'dm', 'functional', '-bc', 'release'], windows=windows), 0)
             names = [stage.name for stage in self.stages]
-            self.assertEqual(names[:13], ['cpp', 'lexer', 'errors-lexer', 'parser', 'errors-parser',
+            self.assertEqual(names[:12], ['lexer', 'errors-lexer', 'parser', 'errors-parser',
                                          'sema', 'errors-sema', 'jit', 'safety', 'sanity', 'native',
                                          'errors-native-owning', 'errors-native-pointer'])
             self.assertEqual(names[-4:], list(tool.WORKSPACES))
-            self.assertTrue(self.stages[0].command[0].endswith('swc.dm.exe' if windows else 'swc.dm'))
+            self.assertEqual(self.stages[0].command[0], str(self.swc('devmode', 'swc.exe' if windows else 'swc')))
             for stage in self.stages[:-4]:
                 self.assertNotIn('--test-tag', stage.command)
             for stage in self.stages[-4:]:
@@ -203,7 +214,7 @@ class ToolTests(unittest.TestCase):
         self.assertTrue(self.keep_going)
         self.assertEqual(self.invoke(['goldens', 'dm', 'test'], windows=True, result=7), 1)
         self.assertEqual([stage.name for stage in self.stages], ['std-fixture', 'examples-fixture'])
-        self.assertTrue(self.stages[0].command[0].endswith('swc.dm.exe'))
+        self.assertEqual(self.stages[0].command[0], str(self.swc('devmode', 'swc.exe')))
         self.assertTrue(self.keep_going)
 
         self.invoke(['tests', 'goldens', '--test-file', 'example.swg'])
@@ -252,7 +263,7 @@ class ToolTests(unittest.TestCase):
             self.invoke(['tests', 'integrations', '--test-tag', 'stress'])
 
         output = io.StringIO()
-        for compiler in (self.root / 'bin').glob('swc*'):
+        for compiler in (self.root / 'bin').glob('swc-cpp*'):
             compiler.unlink()
         with redirect_stdout(output):
             self.assertEqual(self.invoke(['tests', 'integrations', '--list']), 0)
@@ -275,7 +286,7 @@ class ToolTests(unittest.TestCase):
 
     def test_cpp_does_not_receive_program_configuration(self):
         for cfg in (['-bc', 'release'], ['--build-cfg', 'devmode'], ['--build-cfg=release']):
-            self.invoke(['unittests', 'dm', 'cpp', *cfg, '--num-cores', '1'])
+            self.invoke(['unittests', 'dm', 'cpp', *cfg, '--num-cores', '1'], environment=self.cpp_environment())
             command = self.stages[0].command
             self.assertEqual(command[1:3], ['unittest', '--dev-full'])
             self.assertFalse(any(arg.startswith('--build-cfg') or arg == '-bc' for arg in command))
@@ -284,13 +295,14 @@ class ToolTests(unittest.TestCase):
     def test_cpp_rebuild_options_apply_only_to_swag_stages(self):
         for windows in (False, True):
             for flag in ('--rebuild', '--rebuild-module', '--rebuild=true', '--rebuild-module=false'):
-                self.invoke(['tests', 'dm', '-bc', 'release', flag, '--num-cores', '1'], windows=windows)
+                self.invoke(['tests', 'dm', '-bc', 'release', flag, '--num-cores', '1'], windows=windows,
+                            environment=self.cpp_environment())
                 cpp = self.stages[0].command
                 source = next(stage.command for stage in self.stages if stage.name == 'lexer')
                 self.assertNotIn(flag, cpp)
                 self.assertIn(flag, source)
                 self.assertEqual(cpp[-2:], ['--num-cores', '1'])
-                self.invoke(['unittests', 'dm', 'cpp', flag], windows=windows)
+                self.invoke(['unittests', 'dm', 'cpp', flag], windows=windows, environment=self.cpp_environment())
                 self.assertNotIn(flag, self.stages[0].command)
 
     def test_native_diagnostic_fixtures_require_native_execution(self):
@@ -316,7 +328,7 @@ class ToolTests(unittest.TestCase):
             self.assertEqual(tool.option_value(stage.command, ('--out-dir',), ''), 'custom output')
             self.assertEqual(tool.option_value(stage.command, ('--work-dir',), ''), 'custom work')
         isolated = self.root / 'isolated'
-        stages = tool.source_stages(self.root / 'bin/swc', self.root / 'bin', 'native', [], output_root=isolated)
+        stages = tool.source_stages(self.root / 'bin/swc-cpp', self.root / 'bin', 'native', [], output_root=isolated)
         for stage in stages:
             for option, folder in (('--out-dir', 'out'), ('--work-dir', 'work')):
                 path = Path(tool.option_value(stage.command, (option,), ''))
@@ -392,8 +404,17 @@ class ToolTests(unittest.TestCase):
         self.assertNotIn('SWAG_RUNTIME_THREADS', self.environment)
 
     def test_external_compiler_and_exit_status_are_preserved(self):
-        self.assertEqual(self.invoke(['reference'], environment={'SWC_COMPILER': str(self.root / 'bin/swc.dm')}, result=7), 7)
-        self.assertTrue(self.stages[0].command[0].endswith('swc.dm'))
+        self.assertEqual(self.invoke(['reference'], environment={'SWC_COMPILER': str(self.root / 'bin/swc-cpp.dm')}, result=7), 7)
+        self.assertTrue(self.stages[0].command[0].endswith('swc-cpp.dm'))
+
+    def test_cpp_suite_needs_the_cpp_compiler(self):
+        with self.assertRaisesRegex(ValueError, 'the cpp suite needs'):
+            self.invoke(['unittests', 'dm', 'cpp'])
+        environment = self.cpp_environment()
+        self.invoke(['unittests', 'dm', 'cpp'], environment=environment)
+        self.assertEqual([stage.name for stage in self.stages], ['cpp'])
+        self.invoke(['unittests', 'dm'], environment=environment)
+        self.assertEqual(self.stages[0].name, 'cpp')
 
     def test_application_run_needs_a_name(self):
         with self.assertRaisesRegex(ValueError, 'needs its name'):

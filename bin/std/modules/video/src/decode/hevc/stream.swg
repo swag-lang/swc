@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns an indexed track: display order, seeking, and decoding on demand.
 //
 #global namespace Hevc
@@ -58,6 +58,7 @@ func readConfigurationArrays(decoder: *Decoder, config: [..] const u8, parameter
         }
     }
 
+    decoder.messages.endSetup()
     return cast(u32, (config[21] & 3)) + 1
 }
 
@@ -88,7 +89,13 @@ struct HevcStream
     rankOfSample: Array!{u32}             // Display rank of each decode-order sample.
     sampleAtRank: Array!{u32}             // Decode-order sample of each display rank.
     syncFlags:    Array!{u8}
+    lostStarts:   Array!{u32}           // Samples that follow a lost random access point, whose references are not here.
     pending:      Array!{RankedPicture!{Frame}}     // Reconstructed pictures waiting for their display turn.
+    pairs:        Array!{FieldPair}     // Every frame shown, when some pictures are fields.
+    nextPair:     u64                   // The one the next decode call returns.
+    field:        PlanarFrame
+    deepField:    DeepFrame
+    output:       DisplayOutput
 
     nextDecode:          u64     // Next sample to decode.
     nextRank:            u64     // Display rank the next decode call returns.
@@ -106,7 +113,8 @@ struct HevcStream
     annexSets:           Array!{AnnexPictureSet}     // Every definition of a stream that has several, in stream order.
     laneSetEpoch:        [HevcMaxFrameThreads] u64
     width:               s32
-    height:              s32
+    height:              s32     // Of a whole frame when the pictures are fields.
+    showsFields:         bool
     sampleAspectWidth:   u32 = 1
     sampleAspectHeight:  u32 = 1
 }
@@ -114,7 +122,7 @@ struct HevcStream
 impl HevcStream
 {
     // Configures the decoder from the stream parameter sets and installs the samples.
-    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = []) fail
+    mtd open(config: [..] const u8, frames: #move Array!{SampleEntry}, readsAnnexB = false, craRestarts: [..] const u32 = [], lostStarts: [..] const u32 = []) fail
     {
         if not config.count
         {
@@ -155,6 +163,9 @@ impl HevcStream
         {
             .syncFlags[sample] = HevcCraRestart
         }
+
+        .lostStarts.clear()
+        .lostStarts.add(lostStarts)
     }
 
     // Replaces the container window while keeping the configured decoder.
@@ -230,6 +241,7 @@ impl HevcStream
 
         .width              = cast(s32, sequence.visibleWidth())
         .height             = cast(s32, sequence.visibleHeight())
+        .showsFields        = false
         .sampleAspectWidth  = sequence.sampleAspectWidth
         .sampleAspectHeight = sequence.sampleAspectHeight
     }
@@ -258,8 +270,25 @@ impl HevcStream
                 position -= 1
                 if .readsAnnexB and order.count - position > MaxReorderDepth
                 {
-                    fail InvalidFormatError{"H.265 Annex B stream exceeds the picture reorder limit"}
+                    // No buffer keeps so many pictures: one order count is damaged, either of
+                    // this picture or of the one that waits since. It has no place in the
+                    // display order, and can still be a reference.
+                    let last  = cast(u64, order.back())
+                    let isOld = index - last > MaxReorderDepth
+                    .frames[isOld ? last : index].presentationTime = AnnexBNoDisplayPoc
+                    if not isOld
+                    {
+                        break
+                    }
+
+                    order.removeBack()
+                    position = order.count
                 }
+            }
+
+            if .frames[index].presentationTime == AnnexBNoDisplayPoc
+            {
+                continue
             }
 
             if .readsAnnexB and
@@ -302,6 +331,56 @@ impl HevcStream
             .syncFlags[0] = 1
         }
     }
+
+    // Shows the two fields of a frame together. `structures` holds the `pic_struct` of every sample, table D.2.
+    mtd setStructures(structures: [..] const u8)
+    {
+        .pairs = pairFields(.sampleAtRank.toSlice(), structures)
+        if not .pairs.isEmpty() and .pairs[0].isField and not .showsFields
+        {
+            .height      *= 2
+            .showsFields = true
+        }
+    }
+
+    // Returns the sample of the second field of a shown frame, or null for a picture of its own.
+    mtd const secondFieldAt(rank: u64)->maybe *const u32
+    {
+        if .pairs.isEmpty() or not .pairs[rank].isField or .pairs[rank].isAlone
+        {
+            return null
+        }
+
+        return ref .sampleAtRank[.pairs[rank].rank + 1]
+    }
+
+    // Returns whether the last frame still waits for the field that a container has yet to index.
+    mtd const endsWithField()->bool => not .pairs.isEmpty() and .pairs.back().isField and .pairs.back().isAlone
+
+    // Returns how many frames are shown.
+    mtd const shownCount()->u64 => .pairs.isEmpty() ? .sampleAtRank.count : .pairs.count
+
+    // Returns when each sample is shown, `interval` seconds apart, or a negative time for one that is not.
+    mtd const displaySeconds(interval: f64)->Array!{f64}
+    {
+        var result: #returntype
+        result.resize(.rankOfSample.count)
+        result.fill(-1)
+        for rank in .shownCount()
+        {
+            let first = .pictureRank(rank)
+            result[.sampleAtRank[first]] = rank * interval
+            if not .pairs.isEmpty() and .pairs[rank].isField and not .pairs[rank].isAlone
+            {
+                result[.sampleAtRank[first + 1]] = (rank + 0.5) * interval
+            }
+        }
+
+        return result
+    }
+
+    // Returns the display rank of the first picture of a shown frame.
+    private mtd const pictureRank(rank: u64)->u64 => .pairs.isEmpty() ? rank : .pairs[rank].rank
 
     // Extends a running stream with samples the container has since indexed.
     mtd appendFrames(frames: [..] const SampleEntry) fail
@@ -435,6 +514,119 @@ impl HevcStream
         }
     }
 
+    // Positions the stream so the next decoded picture has display rank `rank`.
+    private mtd seekToPicture(rank: u64)
+    {
+        if rank == .nextRank and not .needsRestart
+        {
+            return
+        }
+
+        .lanes.wait()
+        let sample = cast(u64, .sampleAtRank[rank])
+        var sync   = sample
+
+        // A leading picture sorts before its own access point. Start at an
+        // earlier point so a seek preserves every intervening display rank.
+        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > rank)
+        {
+            sync -= 1
+        }
+
+        var alreadyPending = false
+        for entry in .pending where entry.rank == rank
+        {
+            alreadyPending = true
+            break
+        }
+
+        // Advancing within the current decode window keeps every reference picture already
+        // reconstructed. Restart only for a backward seek, or when the requested picture needs
+        // a clean decode point beyond the samples currently queued.
+        if .needsRestart or rank < .nextRank or (not alreadyPending and sync > .nextDecode)
+        {
+            .emptyRanks.clear()
+            .forgetFailure()
+            me.IPictureTrack.releasePending()
+            .clearLanes()
+            for lane in HevcMaxFrameThreads
+            {
+                .decoders[lane].reset()
+                discard catch .configure(ref .decoders[lane])
+                .laneSetEpoch[lane] = 0
+            }
+
+            // Leading pictures left out after one access point are shown when decoding starts earlier.
+            .dropped.clear()
+            .nextDecode = sync
+        }
+        else
+        {
+            .releasePendingBelow(rank)
+        }
+
+        .skipBefore  = rank
+        .decodeLimit = sample + 1
+        .nextRank    = rank
+    }
+
+    // Decodes the picture to show next, or its first field. `writeFrame` takes it.
+    private mtd nextFrame(source: *ByteSource)->*Frame fail
+    {
+        if not .pairs.isEmpty()
+        {
+            .seekToPicture(.pairs[.nextPair].rank)
+        }
+
+        return try .nextDisplayFrame(source)
+    }
+
+    // Writes the frame that starts with `first` into `target`, with its other field if it has one.
+    private mtd writeFrame!{T}(source: *ByteSource, first: *Frame, target, field: *T) fail
+    {
+        if .pairs.isEmpty() or not .pairs[.nextPair].isField
+        {
+            first.write(target)
+            .release(first)
+            .nextPair += .pairs.isEmpty() ? 0 : 1
+            return
+        }
+
+        let pair = .pairs[.nextPair]
+        for index in pair.isAlone ? 1_u64 : 2
+        {
+            let picture = index ? try .nextDisplayFrame(source) : first
+            picture.write(field)
+            .release(picture)
+            if .nextRank != pair.rank + index + 1
+            {
+                fail LostPictureError{"H.265 frame lacks one of its fields"}
+            }
+
+            if not index
+            {
+                target.prepareWeave(field)
+            }
+            else if target.width != field.width or
+                    target.height != field.height * 2 or
+                    target.chromaB.count != field.chromaB.count * 2
+            {
+                fail InvalidFormatError{"H.265 frame has two fields of different dimensions"}
+            }
+
+            let row = pair.isBottomFirst == (index == 0) ? 1_u64 : 0
+            field.weaveInto(target, row)
+            if pair.isAlone
+            {
+                field.weaveInto(target, 1 - row)
+            }
+        }
+
+        target.fieldOrder = pair.isBottomFirst ? .BottomFirst : .TopFirst
+
+        .nextPair += 1
+    }
+
     // Releases the queued pictures and frees their lanes.
     private mtd clearLanes()
     {
@@ -508,6 +700,11 @@ impl HevcStream
         if .syncFlags[sample] == HevcCraRestart
         {
             decoder.firstPicture = true
+        }
+
+        if Slice.contains(.lostStarts.toSlice(), cast(u32, sample))
+        {
+            decoder.forgetReferences()
         }
 
         let payload = ref .payloads[lane]
@@ -842,24 +1039,24 @@ internal impl IPictureTrack for HevcStream
 
     mtd impl append(frames, _: [..] const SampleEntry) fail => try .appendFrames(frames)
 
-    mtd const impl frameCount()->u64 => .frames.count
+    mtd const impl frameCount()->u64 => .pairs.isEmpty() ? .frames.count : .pairs.count
 
-    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[rank]
+    mtd const impl sampleIndexAtRank(rank: u64)->u32 => .sampleAtRank[.pictureRank(rank)]
 
     // Returns the container presentation timestamp of one display-order picture.
     mtd const impl presentationTimeAtRank(rank: u64)->s64
     {
-        Swag.assert(rank < .sampleAtRank.count)
-        return .frames[cast(u64, .sampleAtRank[rank])].presentationTime
+        Swag.assert(rank < .shownCount())
+        return .frames[cast(u64, .sampleAtRank[.pictureRank(rank)])].presentationTime
     }
 
     // Returns the first display rank at or after `rank` whose sample starts a clean decode.
     mtd const impl syncRankAt(rank: u64)->u64
     {
         var scan = rank
-        while scan < .sampleAtRank.count
+        while scan < .shownCount()
         {
-            if .isSyncRank(scan)
+            if .isSyncRank(.pictureRank(scan))
             {
                 return scan
             }
@@ -867,63 +1064,19 @@ internal impl IPictureTrack for HevcStream
             scan += 1
         }
 
-        return .sampleAtRank.count
+        return .shownCount()
     }
 
     // Positions the stream so the next decoded frame has display rank `rank`.
     mtd impl seekTo(rank: u64)
     {
-        if rank == .nextRank and not .needsRestart
+        if .pairs.isEmpty()
         {
+            .seekToPicture(rank)
             return
         }
 
-        .lanes.wait()
-        let sample = cast(u64, .sampleAtRank[rank])
-        var sync   = sample
-
-        // A leading picture sorts before its own access point. Start at an
-        // earlier point so a seek preserves every intervening display rank.
-        while sync > 0 and (.syncFlags[sync] == 0 or .rankOfSample[sync] > rank)
-        {
-            sync -= 1
-        }
-
-        var alreadyPending = false
-        for entry in .pending where entry.rank == rank
-        {
-            alreadyPending = true
-            break
-        }
-
-        // Advancing within the current decode window keeps every reference picture already
-        // reconstructed. Restart only for a backward seek, or when the requested picture needs
-        // a clean decode point beyond the samples currently queued.
-        if .needsRestart or rank < .nextRank or (not alreadyPending and sync > .nextDecode)
-        {
-            .emptyRanks.clear()
-            .forgetFailure()
-            .releasePending()
-            .clearLanes()
-            for lane in HevcMaxFrameThreads
-            {
-                .decoders[lane].reset()
-                discard catch .configure(ref .decoders[lane])
-                .laneSetEpoch[lane] = 0
-            }
-
-            // Leading pictures left out after one access point are shown when decoding starts earlier.
-            .dropped.clear()
-            .nextDecode = sync
-        }
-        else
-        {
-            .releasePendingBelow(rank)
-        }
-
-        .skipBefore  = rank
-        .decodeLimit = sample + 1
-        .nextRank    = rank
+        .nextPair = rank
     }
 
     // Releases every picture waiting for display.
@@ -945,9 +1098,24 @@ internal impl IPictureDecoder for HevcStream
     // Decodes the picture with the current display rank and hands over its planes unconverted.
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
-        let frame = try .nextDisplayFrame(source)
-        frame.writePlanar(target)
-        .release(frame)
+        let frame = try .nextFrame(source)
+        if .output.begin(ref frame.color)
+        {
+            try .writeFrame(source, frame, ref .output.deep, ref .deepField)
+            try .output.show(target)
+            return
+        }
+
+        try .writeFrame(source, frame, target, ref .field)
+        target.color = .output.color
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let frame = try .nextFrame(source)
+        discard .output.begin(ref frame.color)
+        try .writeFrame(source, frame, target, ref .deepField)
+        .output.describe(target)
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail { try decodeThroughPlanes(me, source, target) }

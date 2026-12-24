@@ -80,47 +80,28 @@ impl SceneWriter
         }
     }
 
-    // Writes the instances of node `index`, whose mesh `skin` deforms, as prims under the one of
-    // the node that share a `SkelRoot`.
+    // Writes the instances of node `index`, whose mesh `skin` deforms, as one `PointInstancer` whose
+    // prototype is a `SkelRoot`.
     //
     // The joints give the pose in the space of the scene and each instance places it in the space
-    // of the node, so the shared root has the inverse of the transform of the node.
+    // of the node, so the prototype has the inverse of the transform of the node.
     private mtd writeSkinnedInstances(index, skin: u32, joints: [..] const SkeletonJoint) fail
     {
         let node      = ref .scene.nodes[index]
-        let mesh      = ref .scene.meshes[node.mesh]
-        let prototype = .addPrototype(mesh.name)
-        let skelRoot  = .addPrim(prototype, .scene.skins[skin].name, "Skin", "SkelRoot")
+        let instancer = .addInstancer(.nodePrims[index], index)
+        let skelRoot  = .addPrim(instancer, .scene.skins[skin].name, "Skin", "SkelRoot")
         try .writeInverseTransform(skelRoot, index)
 
         let skeleton = .addSkeleton(skelRoot, joints)
         var morphs: Array!{MorphPlacement}
-        if mesh.targetCount()
+        if .scene.meshes[node.mesh].targetCount()
         {
             morphs.add(MorphPlacement{node: index})
         }
 
         discard .placeGeometry(skelRoot, node.mesh, skin, "")
         .writeSkelAnimation(skelRoot, skeleton, joints, morphs.toSlice())
-
-        let path = .layer.pathOf(prototype)
-        for ref instance, position in node.instances
-        {
-            if position % 4096 == 0
-            {
-                try checkExportCancellation()
-            }
-
-            let result = .addPrim(.nodePrims[index], mesh.name, "Mesh", "Xform")
-            let prim   = ref .layer.prims[result]
-            prim.references.prepended.add(Reference{primPath: path})
-            prim.metadata.add(Field{"instanceable", scalarValue!{bool}(.Bool, true)})
-            prim.author("xformOp:translate", "double3", vector3dValue(instance.position))
-            prim.author("xformOp:orient", "quatf", scalarValue!{Quaternion}(.Quatf, instance.rotation.normalized()))
-            prim.author("xformOp:scale", "float3", scalarValue!{Vector3}(.Vec3f, instance.scale))
-            let operations: [?] String = [String.from("xformOp:translate"), "xformOp:orient", "xformOp:scale"]
-            prim.author("xformOpOrder", "token[]", tokensValue(operations)).uniform = true
-        }
+        .writeInstancer(instancer, skelRoot, index)
     }
 
     // Gives `prim` the transform from the space of the scene to the one of node `index`, at every

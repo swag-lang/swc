@@ -536,7 +536,7 @@ private func dolbyRequireCutTail(path: String, whole, tail: [..] const u8)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
 
@@ -569,7 +569,7 @@ private func dolbyRequireCutTail(path: String, whole, tail: [..] const u8)
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 2 * #sizeof(s16))
@@ -652,8 +652,8 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
     let three    = decodeDolbyFixture("ac3-3.0-48000.ac3", .Ac3, 48_000, 3)
     let quad     = decodeDolbyFixture("ac3-quad-48000.ac3", .Ac3, 48_000, 4)
     let threeOne = decodeDolbyFixture("ac3-3.1-48000.ac3", .Ac3, 48_000, 4)
-    requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.005)
-    requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.01)
+    requireDolbyPcmRms(three.toSlice(), "ac3-3.0-48000.pcm", 0.002)
+    requireDolbyPcmRms(quad.toSlice(), "ac3-quad-48000.pcm", 0.005)
     requireDolbyPcmRms(threeOne.toSlice(), "ac3-3.1-48000.pcm", 0.0001)
 
     const ThreeFrequencies: [3] f64 = [167, 199, 241]     // FL, FR, FC.
@@ -792,7 +792,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     let decoded = expect voice.readBuffer()
     Swag.require(decoded.size == 3 * 1536 * 6 * #sizeof(s16))
@@ -1131,5 +1131,65 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
                 }
             }
         }
+    }
+}
+
+// A mantissa that has bits can have the value zero, which is no place for dither. Only the last bin of
+// this coupling subband has no bits.
+#test
+{
+    var bytes: [32] u8 = [0x6B, 0x5A, 0xD0]     // Four groups of three zeros on three levels.
+    var reader = Dolby.BitReader.create(ref bytes[0], bytes.count)
+    var block: Dolby.Ac3Block
+    var gains: Dolby.PreparedMantissaGains
+    block.coupling            = true
+    block.channelCoupled[0]   = true
+    block.dither[0]           = true
+    block.couplingStart       = 37
+    block.couplingSubbands    = 1
+    block.couplingCoord[0, 0] = 1
+    for bin in 12
+    {
+        block.couplingBap[bin] = bin < 11 ? 1 : 0
+        gains.coupling[bin]    = 1
+    }
+
+    var noise = Dolby.DitherGenerator{1}
+    var coefficients: [Dolby.SamplesPerBlock] f64
+    Dolby.readPreparedMantissas!{true, true}(ref reader, ref block, 1, false, ref coefficients, ref gains, ref noise)
+    for bin in 37 until 48
+    {
+        Swag.require(coefficients[bin] == 0)
+    }
+
+    Swag.require(coefficients[48] != 0)
+}
+
+// The hybrid transform makes the dither of its coefficients louder: at exponent zero, a uniform value
+// between -0.707 and 0.707 has an energy of 1/6, and each block gets the energy of six of them.
+#test
+{
+    var bytes: [16] u8
+    var reader = Dolby.BitReader.create(ref bytes[0], bytes.count)
+    var allocation: [Dolby.SamplesPerBlock] s32
+    var gains:      [Dolby.SamplesPerBlock] f64
+    for bin in gains.count
+    {
+        gains[bin] = Dolby.PreparedMantissaGain[0]
+    }
+
+    var noise = Dolby.DitherGenerator{1}
+    var spectra: Dolby.HybridSpectra
+    Dolby.readHybridSpectra(ref reader, ref allocation, ref gains, gains.count, ref noise, ref spectra)
+    for block in 6
+    {
+        var energy = 0.0_f64
+        for bin in gains.count
+        {
+            energy += spectra[block, bin] * spectra[block, bin]
+        }
+
+        energy /= cast(f64, gains.count)
+        Swag.require(energy > 0.8 and energy < 1.2)
     }
 }

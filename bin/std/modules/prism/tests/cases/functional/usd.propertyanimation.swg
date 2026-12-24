@@ -891,6 +891,47 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
     Swag.require((expect Usd.encode(painted, .Package, {animation: NoAnimation})).count > 0)
 }
 
+// The opacity texture of an unlit material is baked into the alpha of its base color when both are read at
+// the same place, and is refused by name otherwise.
+#test
+{
+    var scene: Scene
+    scene.images.add(Pixel.Image.create(2, 1, .RGBA8, [10_u8, 20, 30, 255, 40, 50, 60, 128]))
+    scene.images.add(Pixel.Image.create(1, 2, .Gray8, [255_u8, 51]))
+    scene.textures.add({image: 0})
+    scene.textures.add({image: 1})
+    var material = Material{name: "Leaf", unlit: true, alphaMode: .Blend}
+    material.setTexture(.BaseColor, {texture: 0})
+    material.setTexture(.Opacity, {texture: 1})
+    scene.materials.add(material)
+    scene.materials.add(material)
+    scene.meshes.add(square(0))
+    scene.meshes.add(square(1))
+    scene.meshes[0].primitives[0].colors.clear()
+    scene.meshes[1].primitives[0].colors.clear()
+    place(ref scene, Node{mesh: 0})
+    place(ref scene, Node{mesh: 1})
+
+    // The file shows an unlit surface as one that only emits light. Both materials share the product.
+    let read   = roundTripUsd(scene, .Package)
+    let source = read.imageOf(read.materials[0].texture(.Emissive))
+    Swag.require(source != NoImage and source == read.imageOf(read.materials[1].texture(.Emissive)))
+    Swag.require(read.materials[0].alphaMode == .Blend and read.materials[0].texture(.Opacity).isPresent())
+    let image = ref read.images[source]
+    Swag.require(image.width == 2 and image.height == 2)
+    Swag.require(image.pixelColor(0, 1) == Pixel.Color.fromArgb(255, 10, 20, 30))
+    Swag.require(image.pixelColor(1, 1) == Pixel.Color.fromArgb(128, 40, 50, 60))
+    Swag.require(image.pixelColor(0, 0) == Pixel.Color.fromArgb(51, 10, 20, 30))
+    Swag.require(image.pixelColor(1, 0) == Pixel.Color.fromArgb(26, 40, 50, 60))
+
+    scene.materials[1].setTexture(.Opacity, {texture: 1, texCoord: 1})
+    var error: Swag.Error
+    discard catch Usd.encode(scene, .Package) into error
+    Swag.require(not error.isEmpty())
+    Swag.require(Utf8.contains(Errors.message(error.value()), "\"Leaf\""))
+    Swag.require(Utf8.contains(Errors.message(error.value()), "different coordinates"))
+}
+
 // No damage to animated attributes makes a scene that a clip cannot play.
 #test
 {

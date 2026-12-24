@@ -1,5 +1,5 @@
-//! Format: RIFF/WAVE and RF64 PCM16 streaming writer.
-//! Supported: Mono and stereo interleaved signed 16-bit PCM of any length with a playable flushed prefix.
+//! Format: RIFF/WAVE and RF64 PCM streaming writer.
+//! Supported: Mono and stereo interleaved signed 16-bit and 24-bit PCM of any length with a playable flushed prefix.
 //! Not supported: More than two channels, and compressed samples.
 //! Role: This file writes a sound-only recording without retaining its samples in memory.
 //
@@ -8,7 +8,7 @@
 
 using Core, Core.Errors
 
-// Writes a mono or stereo PCM16 WAVE file one group of sample frames at a time.
+// Writes a mono or stereo WAVE file of 16-bit or 24-bit PCM one group of sample frames at a time.
 //
 // A new file contains a valid empty WAVE header. Each `flush` updates both length fields and
 // makes the complete prefix playable if recording stops unexpectedly. The writer buffers at most
@@ -23,13 +23,14 @@ struct Writer
 {
     private
     {
-        sink:       ByteSink
-        frameCount: u64
-        sampleRate: u32
-        channels:   u16
-        headerSize: u32      // Bytes before the first sample.
-        isLong:     bool     // The file is RF64 already.
-        isEnded:    bool
+        sink:        ByteSink
+        frameCount:  u64
+        sampleRate:  u32
+        channels:    u16
+        sampleBytes: u16      // Two or three bytes for each stored sample.
+        headerSize:  u32      // Bytes before the first sample.
+        isLong:      bool     // The file is RF64 already.
+        isEnded:     bool
     }
 
     // Largest value written in a 32-bit size. Tests lower it to reach the 64-bit ones in a small file.
@@ -51,15 +52,16 @@ private const LongSizesOffset = 20_u64
 // What the header of a stopped recording commits.
 private struct WriterHeader
 {
-    size:       u32
-    channels:   u16
-    sampleRate: u32
-    riffSize:   u64
-    dataSize:   u64
-    isLong:     bool
+    size:        u32
+    channels:    u16
+    sampleBytes: u16
+    sampleRate:  u32
+    riffSize:    u64
+    dataSize:    u64
+    isLong:      bool
 }
 
-// Reads the header of a file made by this writer, or a plain PCM16 one.
+// Reads the header of a file made by this writer, or a plain one of 16-bit or 24-bit PCM.
 private func readWriterHeader(source: *ByteSource)->WriterHeader fail
 {
     var bytes: [LongHeaderSize] u8
@@ -83,12 +85,14 @@ private func readWriterHeader(source: *ByteSource)->WriterHeader fail
        cast(string, format[until 4]) != "fmt " or
        cast(string, format[24 until 28]) != "data"
     {
-        fail InvalidFormatError{"WAV resume needs the PCM16 header of this writer"}
+        fail InvalidFormatError{"WAV resume needs the PCM header of this writer"}
     }
 
-    result.channels   = Math.readLittleEndian!{u16}(format, 10)
-    result.sampleRate = Math.readLittleEndian!{u32}(format, 12)
-    result.dataSize   = Math.readLittleEndian!{u32}(format, 28)
+    let sampleBits = Math.readLittleEndian!{u16}(format, 22)
+    result.sampleBytes = sampleBits / 8
+    result.channels    = Math.readLittleEndian!{u16}(format, 10)
+    result.sampleRate  = Math.readLittleEndian!{u32}(format, 12)
+    result.dataSize    = Math.readLittleEndian!{u32}(format, 28)
     if result.isLong
     {
         result.riffSize = Math.readLittleEndian!{u64}(bytes, LongSizesOffset)
@@ -98,11 +102,11 @@ private func readWriterHeader(source: *ByteSource)->WriterHeader fail
     if Math.readLittleEndian!{u32}(format, 4) != 16 or
        Math.readLittleEndian!{u16}(format, 8) != 1 or
        (result.channels != 1 and result.channels != 2) or
+       (sampleBits != 16 and sampleBits != 24) or
        not result.sampleRate or
-       cast(u64, result.channels) * result.sampleRate * 2 != Math.readLittleEndian!{u32}(format, 16) or
-       Math.readLittleEndian!{u16}(format, 20) != result.channels * 2 or
-       Math.readLittleEndian!{u16}(format, 22) != 16 or
-       result.dataSize % (result.channels * 2)
+       cast(u64, result.channels) * result.sampleRate * result.sampleBytes != Math.readLittleEndian!{u32}(format, 16) or
+       Math.readLittleEndian!{u16}(format, 20) != result.channels * result.sampleBytes or
+       result.dataSize % (result.channels * result.sampleBytes)
     {
         fail InvalidFormatError{"WAV resume header or committed samples are invalid"}
     }
@@ -112,25 +116,33 @@ private func readWriterHeader(source: *ByteSource)->WriterHeader fail
 
 impl Writer
 {
-    // Creates a PCM16 WAVE file, replacing any file at `fileName`.
+    // Creates a PCM WAVE file, replacing any file at `fileName`.
     //
-    // `channels` must be one or two and `sampleRate` positive. The header is flushed before
+    // `channels` must be one or two and `sampleRate` positive. `encoding` is how the file stores its
+    // samples: [[Audio.SoundFileEncoding.Pcm16]] or [[Audio.SoundFileEncoding.Pcm24]]. The header is flushed before
     // returning, so an interrupted recording with no samples remains a valid empty file.
-    func create(fileName: string, channels: u16, sampleRate: u32)->Writer fail
+    func create(fileName: string, channels: u16, sampleRate: u32, encoding: SoundFileEncoding = .Pcm16)->Writer fail
     {
+        if encoding != .Pcm16 and encoding != .Pcm24
+        {
+            fail BadParameterError{"WAV writer stores 16-bit or 24-bit PCM samples"}
+        }
+
+        let sampleBytes = encoding == .Pcm24 ? 3_u16 : 2_u16
         if (channels != 1 and channels != 2) or
            not sampleRate or
-           cast(u64, channels) * sampleRate * 2 > Swag.U32.Max
+           cast(u64, channels) * sampleRate * sampleBytes > Swag.U32.Max
         {
-            fail BadParameterError{"WAV writer needs mono or stereo PCM16 at a representable sample rate"}
+            fail BadParameterError{"WAV writer needs mono or stereo sound at a representable sample rate"}
         }
 
         with var result: #returntype
         {
-            .sink       = try ByteSink.createFile(fileName)
-            .channels   = channels
-            .sampleRate = sampleRate
-            .headerSize = LongHeaderSize
+            .sink        = try ByteSink.createFile(fileName)
+            .channels    = channels
+            .sampleBytes = sampleBytes
+            .sampleRate  = sampleRate
+            .headerSize  = LongHeaderSize
         }
 
         try result.writeHeader()
@@ -138,7 +150,7 @@ impl Writer
         return result
     }
 
-    // Continues a stopped PCM16 WAVE file made by this writer.
+    // Continues a stopped WAVE file made by this writer, with the sample encoding it has.
     //
     // The last flushed header determines the complete sample prefix. Bytes beyond that prefix
     // are discarded before new samples are written. A malformed or truncated committed prefix
@@ -183,12 +195,13 @@ impl Writer
         }
 
         var result: #returntype
-        result.sink       = try ByteSink.openAppendFile(fileName)
-        result.channels   = header.channels
-        result.sampleRate = header.sampleRate
-        result.headerSize = header.size
-        result.isLong     = header.isLong
-        result.frameCount = header.dataSize / (header.channels * 2)
+        result.sink        = try ByteSink.openAppendFile(fileName)
+        result.channels    = header.channels
+        result.sampleBytes = header.sampleBytes
+        result.sampleRate  = header.sampleRate
+        result.headerSize  = header.size
+        result.isLong      = header.isLong
+        result.frameCount  = header.dataSize / (header.channels * header.sampleBytes)
         return result
     }
 
@@ -200,26 +213,19 @@ impl Writer
 
     // Appends interleaved signed 16-bit samples as complete sample frames.
     //
+    // A 24-bit file stores the same values with eight zero bits below them.
     // The input count must be divisible by the channel count. Its bytes are copied or written
     // before this call returns and may then be reused. A file that [[Audio.Wav.Writer.resume]]
     // continues can lack the room for 64-bit sizes, when another writer made it. Samples past the
     // 4 GiB of its 32-bit sizes are then refused before any is appended.
     mtd addFrames(samples: [..] const s16) fail
     {
-        if .isEnded
+        try .validateSamples(samples.count)
+        if .sampleBytes == 3
         {
-            fail BadParameterError{"cannot append to an ended WAV writer"}
+            try .writeConverted(samples)
         }
-
-        if samples.count % .channels
-        {
-            fail BadParameterError{"WAV samples must contain complete interleaved frames"}
-        }
-
-        try .validateAdditionalFrames(samples.count / .channels)
-        let bytes = samples.count * #sizeof(s16)
-
-        if Core.BIG_ENDIAN
+        else if Core.BIG_ENDIAN
         {
             for sample in samples
             {
@@ -228,9 +234,22 @@ impl Writer
         }
         else
         {
-            try .sink.write(Swag.makeSlice(cast([*] const u8, samples.buffer), bytes))
+            try .sink.write(Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * #sizeof(s16)))
         }
 
+        .frameCount += samples.count / .channels
+    }
+
+    // Appends interleaved Float32 samples as complete sample frames, where full scale is one.
+    //
+    // A 24-bit file holds every sample that [[Audio.SoundFile.decodeFloat32]] gives for a source of
+    // up to 24 bits exactly. Samples beyond full scale saturate, and one that is infinite or not
+    // a number is silence. A 16-bit file has the nearest value that it can store.
+    // The other rules are those of [[Audio.Wav.Writer.addFrames]].
+    mtd addFloat32Frames(samples: [..] const f32) fail
+    {
+        try .validateSamples(samples.count)
+        try .writeConverted(samples)
         .frameCount += samples.count / .channels
     }
 
@@ -246,7 +265,7 @@ impl Writer
         }
 
         try .validateAdditionalFrames(count)
-        let bytesPerFrame = cast(u64, .channels) * #sizeof(s16)
+        let bytesPerFrame = .frameBytes()
         let windowFrames  = Math.min(count, ByteSink.WindowSize / bytesPerFrame)
         let windowBytes   = windowFrames * bytesPerFrame
         var zeros: Array!{u8}
@@ -274,9 +293,91 @@ impl Writer
             fail BadParameterError{"cannot flush an ended WAV writer"}
         }
 
+        try .commit(0)
+    }
+
+    // Finalizes the lengths and closes the file; repeated calls do nothing.
+    mtd end() fail
+    {
+        if .isEnded
+        {
+            return
+        }
+
+        // RIFF chunks have an even size; the byte that fills an odd one is outside of its samples.
+        let padding = .dataBytes() & 1
+        if padding
+        {
+            try .sink.writeByte(0)
+        }
+
+        try .commit(padding)
+        try .sink.close()
+        .isEnded = true
+    }
+}
+
+private impl Writer
+{
+    mtd const frameBytes()->u64 => cast(u64, .channels) * .sampleBytes
+
+    mtd const dataBytes()->u64 => .frameCount * .frameBytes()
+
+    // Fails unless `count` samples can follow the ones of the file.
+    mtd validateSamples(count: u64) fail
+    {
+        if .isEnded
+        {
+            fail BadParameterError{"cannot append to an ended WAV writer"}
+        }
+
+        if count % .channels
+        {
+            fail BadParameterError{"WAV samples must contain complete interleaved frames"}
+        }
+
+        try .validateAdditionalFrames(count / .channels)
+    }
+
+    // Writes samples that differ from the ones the file stores.
+    mtd writeConverted!{T}(samples: [..] const T) fail
+    {
+        var bytes: [3 * 1024] u8
+        var used = 0_u64
+        for sample in samples
+        {
+            var value: s32
+            #static if #typeof(T) == s16
+            {
+                value = cast(s32, sample) << 8
+            }
+            else
+            {
+                value = quantizeSample(sample, .sampleBytes == 3 ? 8_388_608.0 : 32_768.0)
+            }
+
+            for index in .sampleBytes
+            {
+                bytes[used + index] = cast(u8, (value >> cast(u32, 8 * index)) & 0xFF)
+            }
+
+            used += .sampleBytes
+            if used == bytes.count
+            {
+                try .sink.write(bytes)
+                used = 0
+            }
+        }
+
+        try .sink.write(bytes[until used])
+    }
+
+    // Writes the lengths of the samples so far, after the samples themselves.
+    mtd commit(padding: u64) fail
+    {
         try .sink.flush()
         let dataSize = .dataBytes()
-        let riffSize = dataSize + .headerSize - 8
+        let riffSize = dataSize + padding + .headerSize - 8
         if riffSize <= .shortSizeLimit
         {
             try .patchSize(4, cast(u32, riffSize))
@@ -299,24 +400,6 @@ impl Writer
         }
     }
 
-    // Finalizes the lengths and closes the file; repeated calls do nothing.
-    mtd end() fail
-    {
-        if .isEnded
-        {
-            return
-        }
-
-        try .flush()
-        try .sink.close()
-        .isEnded = true
-    }
-}
-
-private impl Writer
-{
-    mtd const dataBytes()->u64 => .frameCount * .channels * #sizeof(s16)
-
     // Overwrites one little-endian size of the header.
     mtd patchSize!{T}(offset: u64, value: T) fail
     {
@@ -326,10 +409,9 @@ private impl Writer
 
     mtd validateAdditionalFrames(count: u64) fail
     {
-        let hasRoom       = .headerSize == LongHeaderSize
-        let limit         = (hasRoom ? cast(u64, Swag.S64.Max) : .shortSizeLimit) - .headerSize
-        let bytesPerFrame = cast(u64, .channels) * #sizeof(s16)
-        if count > (limit - .dataBytes()) / bytesPerFrame
+        let hasRoom = .headerSize == LongHeaderSize
+        let limit   = (hasRoom ? cast(u64, Swag.S64.Max) : .shortSizeLimit) - .headerSize - 1
+        if count > (limit - .dataBytes()) / .frameBytes()
         {
             fail OverflowError{hasRoom ? "WAV recording is too long" : "WAV data exceeds the classic RIFF size limit"}
         }
@@ -351,9 +433,9 @@ private impl Writer
         try .sink.writeLittleEndian(1_u16)
         try .sink.writeLittleEndian(.channels)
         try .sink.writeLittleEndian(.sampleRate)
-        try .sink.writeLittleEndian(cast(u32, .sampleRate * .channels * 2))
-        try .sink.writeLittleEndian(cast(u16, .channels * 2))
-        try .sink.writeLittleEndian(16_u16)
+        try .sink.writeLittleEndian(cast(u32, .sampleRate * .channels * .sampleBytes))
+        try .sink.writeLittleEndian(cast(u16, .channels * .sampleBytes))
+        try .sink.writeLittleEndian(cast(u16, .sampleBytes * 8))
         try .sink.writeText("data")
         try .sink.writeLittleEndian(0_u32)
     }

@@ -237,9 +237,9 @@ private func convertLabRow(source: [*] const u8, target: [*] u8, pixels: u64, sa
         let a     = signedChroma ? cast(s32, cast #bit(s8, lab[1])) : cast(s32, lab[1]) - 128
         let b     = signedChroma ? cast(s32, cast #bit(s8, lab[2])) : cast(s32, lab[2]) - 128
         let light = Icc.labToLinearSrgb(cast(f32, lab[0]) * (100.0 / 255.0), cast(f32, a), cast(f32, b))
-        target[x * 3]     = Icc.linearToSrgbByte(light.x)
-        target[x * 3 + 1] = Icc.linearToSrgbByte(light.y)
-        target[x * 3 + 2] = Icc.linearToSrgbByte(light.z)
+        target[x * 3]     = linearToSrgbByte(light.x)
+        target[x * 3 + 1] = linearToSrgbByte(light.y)
+        target[x * 3 + 2] = linearToSrgbByte(light.z)
     }
 }
 
@@ -255,6 +255,7 @@ struct SampleLayout
     littleEndian: bool
     integers:     bool     // `F32` storage holds converted integers.
     signed:       bool
+    inks:         maybe *const Icc.Transform     // Colors of the inks of a page that names them.
 }
 
 impl SampleLayout
@@ -343,7 +344,18 @@ impl SampleLayout
         switch .photometric
         {
         case PHOTO_CMYK:
-            if .storage == .U8
+            if let inks = .inks
+            {
+                if .storage == .U8
+                {
+                    Icc.convertInkRow!{u8, true}(source, target, pixels, .samples, inks, isLight: false)
+                }
+                else
+                {
+                    Icc.convertInkRow!{u16, true}(cast([*] const u16, source), cast([*] u16, target), pixels, .samples, inks, isLight: false)
+                }
+            }
+            else if .storage == .U8
             {
                 convertCmykRow!{u8}(source, target, pixels, .samples, 255)
             }

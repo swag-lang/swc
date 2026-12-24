@@ -1,0 +1,684 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Holds what the operations on a `#simd` type need to know about it.
+//
+// Such a type is an array of 16 or 32 bytes with [[TypeFlags.Simd]]. A vector is a value: it lives in
+// memory of its own, that the operations read and never change.
+struct VectorShape
+{
+    type:     TypeId     // The vector
+    lane:     TypeId     // Type of a lane
+    machine:  IrType     // Machine type of a lane
+    count:    u64        // Number of lanes
+    bits:     u32        // Width of a lane
+    isWide:   bool       // It has 32 bytes
+    isFloat:  bool       // Its lanes are floats
+    isSigned: bool       // Its lanes are signed integers
+}
+
+// Returns whether a type is a `#simd` one.
+func isVector(program: *const Program, type: TypeId)->bool
+{
+    let record = program.types.get(type)
+    return record.kind == .Array and cast(bool, record.flags & .Simd)
+}
+
+func shapeOf(body: *Body, type: TypeId)->VectorShape
+{
+    let record = body.typeOf(type)
+    let kind   = body.kindOf(record.element)
+    return {
+        type: type,
+        lane: record.element,
+        machine: irTypeOf(kind),
+        count: record.count,
+        bits: bitWidth(kind),
+        isWide: record.size == 32,
+        isFloat: TypeTable.isFloat(kind),
+        isSigned: TypeTable.isSigned(kind) and not TypeTable.isFloat(kind)}
+}
+
+func vectorOf(body: *Body, lane: TypeId, count: u64)->VectorShape
+{
+    return shapeOf(body, body.program.types.arrayOf(lane, count, .Simd))
+}
+
+// Returns the integer type of `bits` bits.
+func laneOf(bits: u32, isSigned: bool)->TypeId
+{
+    switch bits
+    {
+    case 8:  return isSigned ? Native.S8 : Native.U8
+    case 16: return isSigned ? Native.S16 : Native.U16
+    case 32: return isSigned ? Native.S32 : Native.U32
+    default: return isSigned ? Native.S64 : Native.U64
+    }
+}
+
+// Returns the shape of the masks that select the lanes of `shape`, which is also the one of its patterns.
+func maskShape(body: *Body, shape: VectorShape)->VectorShape
+{
+    return vectorOf(body, laneOf(shape.bits, false), shape.count)
+}
+
+// Resolves `#simd [count] lane`.
+func resolveVector(body: *Body, node: NodeId)->TypeId
+{
+    let tree  = body.tree()
+    let types = ref body.program.types
+    let array = tree.child(node, Slot.SimdType.Array)
+    if tree.kindOf(array) != .ArrayType or tree.childList(array, Slot.ArrayType.Dimensions).count != 1
+    {
+        let type = resolveType(body, array)
+        if type != Native.Invalid
+        {
+            body.report(.SemaErrSimdShape, node, {"type", body.program.typeName(type)})
+        }
+
+        return Native.Invalid
+    }
+
+    let type = resolveType(body, array)
+    if type == Native.Invalid
+    {
+        return type
+    }
+
+    let record = deref types.get(type)
+    let lane   = types.plainOf(record.element)
+    let kind   = types.kindOf(lane)
+    if not TypeTable.isInteger(kind) and not TypeTable.isFloat(kind)
+    {
+        body.report(.SemaErrSimdElementType, node, {"type", body.program.typeName(record.element)})
+        return Native.Invalid
+    }
+
+    if record.size != 16 and record.size != 32
+    {
+        body.report(.SemaErrSimdShape, node, {"type", body.program.typeName(type)})
+        return Native.Invalid
+    }
+
+    return types.arrayOf(lane, record.count, .Simd)
+}
+
+// Tells how a value becomes a vector, or a vector something else.
+func planVector(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+{
+    let types  = ref program.types
+    let source = types.get(value.type)
+    let result = types.get(target)
+    let isBoth = source.kind == .Array and result.kind == .Array
+    let isSame = isBoth and source.element == result.element and source.count == result.count
+    if context.bits
+    {
+        // The array can hold vectors.
+        var leaf = isVector(program, target) ? value.type : target
+        while types.kindOf(leaf) == .Array
+        {
+            leaf = types.get(leaf).element
+        }
+
+        return isBoth and source.size == result.size and TypeTable.isNumeric(types.kindOf(leaf)) ? plan(.Retype) : refuse(.SemaErrBitCastInvalidType)
+    }
+
+    if isSame
+    {
+        let isSimd = isVector(program, value.type) and isVector(program, target)
+        return isSimd or context.role == .Explicit ? plan(.Retype) : refuse()
+    }
+
+    let isScalar = TypeTable.isNumeric(source.kind) or source.kind == .Bool
+    return refuse(isScalar and context.role == .Explicit ? .SemaErrSimdScalarCast : .SemaErrCannotCast)
+}
+
+// ------------------------------------------------------------------------------------------------
+// Code
+
+// Writes the operations on vectors of one size.
+//
+// A vector is the value that holds its address. Each operation has a new place for its result.
+struct VectorCode
+{
+    body:   *Body
+    isWide: bool
+}
+
+func codeOf(body: *Body, shape: VectorShape)->VectorCode => {body, shape.isWide}
+
+impl VectorCode
+{
+    mtd const size()->u64 => .isWide ? 32_u64 : 16
+
+    // Reserves the place of a result.
+    mtd place()->IrValue => .body.builder.addSlot(.size(), 16)
+
+    // Writes an operation whose result goes to `target`, which some operations also read.
+    mtd into(target: IrValue, op: IrVector, type: IrType, a, b: IrValue, selector = 0_u8)
+    {
+        .body.builder.emit({
+            op: .Vector,
+            type: type,
+            dst: NoValue,
+            a: target,
+            b: a,
+            imm: b,
+            detail: vectorDetail(op, .isWide, selector)})
+    }
+
+    mtd run(op: IrVector, type: IrType, a, b: IrValue, selector = 0_u8)->IrValue
+    {
+        let result = .place()
+        .into(result, op, type, a, b, selector)
+        return result
+    }
+
+    mtd run(op: IrVector, type: IrType, a: IrValue)->IrValue => .run(op, type, a, a)
+
+    // Returns a new copy of a vector.
+    mtd copy(a: IrValue)->IrValue
+    {
+        let result = .place()
+        .body.builder.copyVector(result, 0, a, 0, .size())
+        return result
+    }
+
+    // Returns the vector of constants whose lanes of `size` bytes `lanes` gives.
+    mtd known(size: u64, lanes: [..] const u64)->IrValue
+    {
+        let program = .body.program
+        let offset  = program.addData(.size(), 16)
+        for i in .size() / size
+        {
+            program.writeData(offset + i * size, size, lanes[i % lanes.count])
+        }
+
+        return .body.builder.constantAddress(offset)
+    }
+
+    // Returns the vector whose lanes of type `type` all have the value `bits`.
+    mtd fill(type: IrType, bits: u64)->IrValue => .known(sizeOf(type), [bits])
+
+    mtd zero()->IrValue => .fill(.I64, 0)
+    mtd both(a, b: IrValue)->IrValue   => .run(.And, .I64, a, b)
+    mtd either(a, b: IrValue)->IrValue => .run(.Or, .I64, a, b)
+    mtd differ(a, b: IrValue)->IrValue => .run(.Xor, .I64, a, b)
+    mtd invert(a: IrValue)->IrValue    => .differ(a, .fill(.I64, Swag.U64.Max))
+
+    // Returns the lanes of `a` where the lanes of `mask` have all their bits, and those of `b` elsewhere.
+    mtd choose(mask, a, b: IrValue)->IrValue
+    {
+        let result = .copy(mask)
+        .into(result, .Select, .I8, a, b)
+        return result
+    }
+
+    // Shifts by a constant number of bits, below the width.
+    mtd shift(op: IrVector, type: IrType, a: IrValue, count: u64)->IrValue => .shiftBy(op, type, a, .fill(.I64, count))
+
+    // Shifts by the number that begins the vector at `count`. One that is too large leaves only the sign.
+    mtd shiftBy(op: IrVector, type: IrType, a, count: IrValue)->IrValue
+    {
+        if type == .I8
+        {
+            // The two bytes of each word move apart.
+            let high = .fill(.I16, 0xFF00)
+            let low  = .fill(.I16, 0x00FF)
+            if op == .ShrS
+            {
+                let first  = .shift(.ShrU, .I16, .shiftBy(.ShrS, .I16, .shift(.Shl, .I16, a, 8), count), 8)
+                let second = .both(.shiftBy(.ShrS, .I16, a, count), high)
+                return .either(first, second)
+            }
+
+            let first  = .both(.shiftBy(op, .I16, .both(a, low), count), low)
+            let second = .both(.shiftBy(op, .I16, .both(a, high), count), high)
+            return .either(first, second)
+        }
+
+        if type == .I64 and op == .ShrS
+        {
+            let sign = .run(.Gt, .I64, .zero(), a)
+            return .differ(.shiftBy(.ShrU, .I64, .differ(a, sign), count), sign)
+        }
+
+        return .run(op, type, a, count)
+    }
+
+    // Returns the mask of the lanes where `a` is above `b`.
+    mtd above(type: IrType, a, b: IrValue, isUnsigned: bool)->IrValue
+    {
+        if not isUnsigned
+        {
+            return .run(.Gt, type, a, b)
+        }
+
+        // Without their highest bit, the order of the numbers is the signed one.
+        let bias = .fill(type, 1_u64 << (sizeOf(type) * 8 - 1))
+        return .run(.Gt, type, .differ(a, bias), .differ(b, bias))
+    }
+
+    mtd multiply(type: IrType, a, b: IrValue)->IrValue
+    {
+        if type == .I8
+        {
+            let low    = .both(.run(.Mul, .I16, a, b), .fill(.I16, 0x00FF))
+            let second = .both(b, .fill(.I16, 0xFF00))
+            return .either(low, .run(.Mul, .I16, .shift(.ShrU, .I16, a, 8), second))
+        }
+
+        if type == .I64
+        {
+            let low    = .run(.MulWideU, .I64, a, b)
+            let first  = .run(.MulWideU, .I64, .shift(.ShrU, .I64, a, 32), b)
+            let second = .run(.MulWideU, .I64, a, .shift(.ShrU, .I64, b, 32))
+            return .run(.Add, .I64, low, .shift(.Shl, .I64, .run(.Add, .I64, first, second), 32))
+        }
+
+        return .run(.Mul, type, a, b)
+    }
+
+    // Returns the high half of each product.
+    mtd multiplyHigh(type: IrType, a, b: IrValue, isSigned: bool)->IrValue
+    {
+        switch type
+        {
+        case .I16:
+            return .run(isSigned ? .MulHighS : .MulHighU, .I16, a, b)
+
+        case .I8:
+            let low  = .run(.Mul, .I16, .widen(type, a, isSigned, false), .widen(type, b, isSigned, false))
+            let high = .run(.Mul, .I16, .widen(type, a, isSigned, true), .widen(type, b, isSigned, true))
+            return .run(.PackU, .I16, .shift(.ShrU, .I16, low, 8), .shift(.ShrU, .I16, high, 8))
+
+        case .I32:
+            let op    = isSigned ? IrVector.MulWideS : .MulWideU
+            let even  = .run(op, .I64, a, b)
+            let odd   = .run(op, .I64, .shift(.ShrU, .I64, a, 32), .shift(.ShrU, .I64, b, 32))
+            let upper = .both(odd, .fill(.I64, 0xFFFF_FFFF_0000_0000))
+            return .either(.shift(.ShrU, .I64, even, 32), upper)
+
+        default:
+            break
+        }
+
+        // The four products of the 32-bit halves, and what they carry.
+        let mask     = .fill(.I64, 0xFFFF_FFFF)
+        let aboveA   = .shift(.ShrU, .I64, a, 32)
+        let aboveB   = .shift(.ShrU, .I64, b, 32)
+        let lowest   = .shift(.ShrU, .I64, .run(.MulWideU, .I64, a, b), 32)
+        let first    = .run(.Add, .I64, .run(.MulWideU, .I64, aboveA, b), lowest)
+        let second   = .run(.Add, .I64, .run(.MulWideU, .I64, a, aboveB), .both(first, mask))
+        let highest  = .run(.Add, .I64, .run(.MulWideU, .I64, aboveA, aboveB), .shift(.ShrU, .I64, first, 32))
+        let unsigned = .run(.Add, .I64, highest, .shift(.ShrU, .I64, second, 32))
+        if not isSigned
+        {
+            return unsigned
+        }
+
+        // A negative number was read as itself plus 2^64.
+        let zero   = .zero()
+        let extraA = .both(.run(.Gt, .I64, zero, a), b)
+        let extraB = .both(.run(.Gt, .I64, zero, b), a)
+        return .run(.Sub, .I64, .run(.Sub, .I64, unsigned, extraA), extraB)
+    }
+
+    // Gives lanes of twice their width to one half of the lanes.
+    mtd widen(type: IrType, a: IrValue, isSigned, isHigh: bool)->IrValue
+    {
+        let zero = .zero()
+        let top  = isSigned ? .run(.Gt, type, zero, a) : zero
+        return .run(isHigh ? .UnpackHigh : .UnpackLow, type, a, top)
+    }
+
+    mtd extreme(shape: VectorShape, a, b: IrValue, isMax: bool)->IrValue
+    {
+        let isUnsigned = not shape.isSigned and not shape.isFloat
+        if shape.machine == .I64
+        {
+            return .choose(.above(.I64, a, b, isUnsigned), isMax ? a : b, isMax ? b : a)
+        }
+
+        let op = isMax ? (isUnsigned ? IrVector.MaxU : .MaxS) : isUnsigned ? .MinU : .MinS
+        return .run(op, shape.machine, a, b)
+    }
+
+    // Counts the bits of each lane that are set.
+    mtd countOnes(type: IrType, a: IrValue)->IrValue
+    {
+        const Counts: [16] u64 = [0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4]
+        let table  = .known(1, Counts)
+        let nibble = .fill(.I8, 15)
+        let low    = .run(.Permute, .I8, table, .both(a, nibble))
+        let high   = .run(.Permute, .I8, table, .both(.shift(.ShrU, .I16, a, 4), nibble))
+        let bytes  = .run(.Add, .I8, low, high)
+        if type == .I8
+        {
+            return bytes
+        }
+
+        if type == .I64
+        {
+            return .run(.SumAbsDiff, .I8, bytes, .zero())
+        }
+
+        let words = .run(.MulAddPairsSat, .I8, bytes, .fill(.I8, 1))
+        return type == .I16 ? words : .run(.MulAddPairs, .I16, words, .fill(.I16, 1))
+    }
+
+    // Reads one lane.
+    mtd lane(type: IrType, a: IrValue, index: u64)->IrValue => .body.builder.load(type, a, index * sizeOf(type))
+
+    // Combines two vectors as a reduction does two lanes.
+    mtd combine(shape: VectorShape, kind: IntrinsicKind, a, b: IrValue)->IrValue
+    {
+        switch kind
+        {
+        case .VecReduceAdd: return .run(.Add, shape.machine, a, b)
+        case .VecReduceAnd: return .both(a, b)
+        case .VecReduceOr:  return .either(a, b)
+        case .VecReduceXor: return .differ(a, b)
+        default: return .extreme(shape, a, b, kind == .VecReduceMax)
+        }
+    }
+
+    // Combines the lanes of integers half after half, and reads the result.
+    mtd fold(shape: VectorShape, kind: IntrinsicKind, a: IrValue)->IrValue
+    {
+        var code   = VectorCode{.body, false}
+        var result = shape.isWide ? code.combine(shape, kind, a, .body.builder.addressAt(a, 16)) : a
+        var step   = 8_u32
+        while step * 8 >= shape.bits
+        {
+            result = code.combine(shape, kind, result, code.run(.ByteAlign, .I8, result, result, cast(u8, step)))
+            step   >>= 1
+        }
+
+        return .lane(shape.machine, result, 0)
+    }
+
+    // Returns one bit for each byte of `a`, its highest one.
+    mtd signs(type: IrType, a: IrValue)->IrValue
+    {
+        let result = .body.builder.addSlot(4, 4)
+        .into(result, .SignMask, type, a, a)
+        return .body.builder.load(.I32, result)
+    }
+}
+
+// Makes the operand that a computed vector is.
+func vectorAt(type: TypeId, address: IrValue)->Operand => Operand.place(type, address, flags: .Temporary)
+
+// Writes a scalar, already of the type of the lanes, in every lane.
+func splat(body: *Body, shape: VectorShape, value: Operand)->IrValue
+{
+    var code = codeOf(body, shape)
+    if value.kind == .Constant
+    {
+        return code.fill(shape.machine, body.machineBits(value))
+    }
+
+    let cell = body.builder.addSlot(8, 8)
+    body.builder.store(shape.machine, cell, 0, body.scalar(value))
+    return code.run(.Splat, integerOf(shape.machine), cell)
+}
+
+func integerOf(type: IrType)->IrType => type == .F32 ? .I32 : type == .F64 ? .I64 : type
+
+// ------------------------------------------------------------------------------------------------
+// Operators
+
+private func rejectOperator(body: *Body, type: TypeId, node: NodeId)->Operand
+{
+    let word = body.program.tokenText(body.unit, body.tree().node(node).token)
+    return body.rejectToken(.SemaErrSimdOperator, node, {"type", body.program.typeName(type)}, {"tok", word})
+}
+
+// Applies an arithmetic or bitwise operator lane by lane, where a scalar stands for a vector filled with it.
+func applyVector(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    let program = body.program
+    let isLeft  = isVector(program, left.type)
+    let isRight = isVector(program, right.type)
+    let type    = isLeft ? left.type : right.type
+    let shape   = shapeOf(body, type)
+    let other   = isLeft ? right : left
+    let isShift = operator == .SymLowerLower or operator == .SymGreaterGreater
+    if isLeft and isRight ? isShift or left.type != right.type : not TypeTable.isNumeric(body.kindOf(other.type)) or isShift and not isLeft
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode)
+    }
+
+    let isDivision = operator == .SymSlash or operator == .SymPercent
+    let isBitwise  = isShift or operator == .SymAmpersand or operator == .SymPipe or operator == .SymCircumflex
+    if shape.isFloat and (isBitwise or operator == .SymPercent) or not shape.isFloat and isDivision and (shape.bits == 8 or not isLeft)
+    {
+        return rejectOperator(body, type, node)
+    }
+
+    if isShift
+    {
+        return shiftVector(body, operator == .SymLowerLower, shape, left, right, node, rightNode)
+    }
+
+    var a = left
+    var b = right
+    if not isLeft
+    {
+        a = body.detach(convert(body, left, shape.lane, leftNode))
+    }
+
+    if not isRight
+    {
+        b = body.detach(convert(body, right, shape.lane, rightNode))
+    }
+
+    if a.isError() or b.isError()
+    {
+        return Operand.error()
+    }
+
+    body.locate(node)
+    if isDivision and not shape.isFloat
+    {
+        return divideVector(body, operator == .SymSlash, shape, a, b, node, rightNode)
+    }
+
+    var code    = codeOf(body, shape)
+    let first   = isLeft ? body.addressOf(a) : splat(body, shape, a)
+    let second  = isRight ? body.addressOf(b) : splat(body, shape, b)
+    let machine = shape.machine
+    var result: IrValue
+    switch operator
+    {
+    case .SymPlus:      result = code.run(.Add, machine, first, second)
+    case .SymMinus:     result = code.run(.Sub, machine, first, second)
+    case .SymAsterisk:  result = code.multiply(machine, first, second)
+    case .SymSlash:     result = code.run(.Div, machine, first, second)
+    case .SymAmpersand: result = code.both(first, second)
+    case .SymPipe:      result = code.either(first, second)
+    default:            result = code.differ(first, second)
+    }
+
+    return vectorAt(type, result)
+}
+
+private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, count: Operand, node, countNode: NodeId)->Operand
+{
+    let kind = body.kindOf(count.type)
+    if not TypeTable.isInteger(kind) and kind != .IntegerLiteral
+    {
+        return rejectOperands(body, value, count, node, node, countNode)
+    }
+
+    let amount = body.detach(settle(body, count, countNode))
+    if amount.isError()
+    {
+        return amount
+    }
+
+    body.locate(node)
+    var code = codeOf(body, shape)
+    var by: IrValue
+    if amount.kind == .Constant
+    {
+        by = code.fill(.I64, amount.bits)
+    }
+    else
+    {
+        // The operation reads 16 bytes, of which only the first ones matter.
+        let family = body.kindOf(amount.type)
+        by = body.builder.addSlot(16, 16)
+        body.builder.store(.I64, by, 0, resize(body, body.scalar(amount), family, .I64))
+        body.builder.store(.I64, by, 8, body.builder.constant(.I64, 0))
+    }
+
+    let op = isLeft ? IrVector.Shl : shape.isSigned ? .ShrS : .ShrU
+    return vectorAt(shape.type, code.shiftBy(op, shape.machine, body.addressOf(value), by))
+}
+
+// Divides each lane on its own. The divisors of a vector must be known, and those of 64 bits a power of two.
+private func divideVector(body: *Body, isQuotient: bool, shape: VectorShape, left, right: Operand, node, rightNode: NodeId)->Operand
+{
+    let isKnownList = isVector(body.program, right.type)
+    if isKnownList and right.kind != .Data or shape.bits == 64 and not right.isKnown()
+    {
+        return rejectOperator(body, shape.type, node)
+    }
+
+    var divisors: Array!{Operand}
+    if right.isKnown()
+    {
+        var isPower = true
+        for i in shape.count
+        {
+            let item = isKnownList ? body.loadData(shape.lane, right.bits + i * shape.bits / 8) : right
+            if item.bits == 0
+            {
+                return rejectDivision(body, node, rightNode)
+            }
+
+            let size = body.program.wideOf(item).magnitude
+            isPower = isPower and size & (size - 1) == 0
+            divisors.add(item)
+        }
+
+        if shape.bits == 64 and not isPower
+        {
+            return rejectOperator(body, shape.type, node)
+        }
+    }
+
+    let builder = ref body.builder
+    let type    = shape.machine
+    let divisor = right.isKnown() ? NoValue : body.scalar(right)
+    if divisor != NoValue and body.has(.Math)
+    {
+        builder.trapWhen(builder.compare(.Eq, type, divisor, builder.constant(type, 0)), .DivideByZero)
+    }
+
+    let source = body.addressOf(left)
+    let result = body.addStorage(shape.type)
+    let op     = shape.isSigned ? (isQuotient ? IrOp.DivS : .RemS) : isQuotient ? .DivU : .RemU
+    for i in shape.count
+    {
+        let offset = i * shape.bits / 8
+        let by     = divisor != NoValue ? divisor : body.scalar(divisors[i])
+        builder.store(type, result.first, result.bits + offset, builder.compute(op, type, builder.load(type, source, offset), by))
+    }
+
+    return result
+}
+
+// Applies `+`, `-` or `~` to each lane.
+func applyUnaryVector(body: *Body, operator: TokenKind, value: Operand, node: NodeId)->Operand
+{
+    let shape = shapeOf(body, value.type)
+    var code  = codeOf(body, shape)
+    body.locate(node)
+    if operator == .SymPlus
+    {
+        return value
+    }
+
+    if operator == .SymTilde
+    {
+        return shape.isFloat ? rejectOperator(body, value.type, node) : vectorAt(value.type, code.invert(body.addressOf(value)))
+    }
+
+    if operator != .SymMinus
+    {
+        return rejectOperator(body, value.type, node)
+    }
+
+    if shape.isFloat
+    {
+        let sign = code.fill(integerOf(shape.machine), 1_u64 << (shape.bits - 1))
+        return vectorAt(value.type, code.differ(body.addressOf(value), sign))
+    }
+
+    if not shape.isSigned
+    {
+        return body.reject(.SemaErrNegateUnsigned, node, {"type", body.program.typeName(value.type)})
+    }
+
+    return vectorAt(value.type, code.run(.Sub, shape.machine, code.zero(), body.addressOf(value)))
+}
+
+// Compares two vectors lane by lane. The lanes of the result have all their bits where it holds.
+func compareVectors(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
+{
+    if left.type != right.type
+    {
+        return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
+    }
+
+    let shape      = shapeOf(body, left.type)
+    let type       = shape.machine
+    let isUnsigned = not shape.isSigned and not shape.isFloat
+    var code       = codeOf(body, shape)
+    body.locate(node)
+    let a = body.addressOf(left)
+    let b = body.addressOf(right)
+    var result: IrValue
+    switch operator
+    {
+    case .SymEqualEqual:   result = code.run(.Eq, type, a, b)
+    case .SymBangEqual:    result = shape.isFloat ? code.run(.Ne, type, a, b) : code.invert(code.run(.Eq, type, a, b))
+    case .SymLess:         result = code.above(type, b, a, isUnsigned)
+    case .SymGreater:      result = code.above(type, a, b, isUnsigned)
+    case .SymLessEqual:    result = shape.isFloat ? code.run(.Ge, type, b, a) : code.invert(code.above(type, a, b, isUnsigned))
+    case .SymGreaterEqual: result = shape.isFloat ? code.run(.Ge, type, a, b) : code.invert(code.above(type, b, a, isUnsigned))
+    default:               return rejectOperator(body, left.type, node)
+    }
+
+    return vectorAt(maskShape(body, shape).type, result)
+}
+
+// Keeps the left operand of an operator, when it is a vector that the right operand can change.
+//
+// This is a function of its own because operators nest, and its operands would use the stack of each of them.
+#[Swag.NoInline]
+func keepLeftVector(body: *Body, left: *Operand, leftNode, rightNode: NodeId)
+{
+    if left.isValue() and isVector(body.program, left.type) and actsBetween(body, leftNode, rightNode)
+    {
+        deref left = heldVector(body, deref left)
+    }
+}
+
+// Returns a vector that later code cannot change, since what it was read from can.
+func heldVector(body: *Body, value: Operand)->Operand
+{
+    if value.kind != .Place or value.flags & .Temporary or value.flags & (.Let | .Parameter) and not (value.flags & .Mutable)
+    {
+        return value
+    }
+
+    let copy = body.addStorage(value.type)
+    body.store(copy, value)
+    return copy
+}

@@ -134,7 +134,10 @@ func requireLight(image: *const Image, x, y: s32, expected: Math.Vector3)
         bytes[Primaries + 1] = reference.primaries
         bytes[Transfer + 1]  = reference.transfer
         var image = expect Image.decode(path, bytes.toSlice())
-        Swag.require(image.width == 96 and image.height == 64 and image.pixelFormat == .RGBF16)
+        Swag.require(image.width == 96 and
+                     image.height == 64 and
+                     image.pixelFormat == .RGBF16 and
+                     image.colorEncoding == .Linear)
         for position, index in positions
         {
             requireLight(ref image, cast(s32, position.x), cast(s32, position.y), reference.light[index])
@@ -155,7 +158,7 @@ func requireLight(image: *const Image, x, y: s32, expected: Math.Vector3)
     let image = expect Image.load(path)
     let probe = expect Image.load(path, {decodePixels: false})
     Swag.require(image.width == 32 and image.height == 32 and image.pixelFormat == .RGBF16)
-    Swag.require(probe.pixelFormat == .RGBF16 and not probe.pixels.count)
+    Swag.require(probe.pixelFormat == .RGBF16 and probe.colorEncoding == .Linear and not probe.pixels.count)
 }
 
 #test
@@ -179,7 +182,7 @@ func requireLight(image: *const Image, x, y: s32, expected: Math.Vector3)
         Swag.require(patched)
         let image = expect Image.decode(path, bytes.toSlice())
         Swag.require(image.width == still.width and image.height == still.height)
-        Swag.require(image.pixelFormat == (name == Main12Alpha ? .RGBAF16 : .RGBF16))
+        Swag.require(image.pixelFormat == (name == Main12Alpha ? .RGBAF16 : .RGBF16) and image.colorEncoding == .Linear)
         requireLight(ref image, 17, 5, HighRangeReferences[0].light[1])
         requireLight(ref image, 50, 33, HighRangeReferences[0].light[2])
         if name == Main12Alpha

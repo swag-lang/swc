@@ -15,9 +15,25 @@ const CubeSSign:     [6] s32 = [-1, 1, 1, 1, 1, -1]
 const CubeTAxis:     [6] u32 = [1, 1, 2, 2, 1, 1]
 const CubeTSign:     [6] s32 = [-1, -1, 1, -1, -1, -1]
 
-// Returns `a * (1 - t) + b * t` per component.
+// Returns `a * (1 - t) + b * t` per component, the same values as `Math.lerp`.
 func mix4(a, b: Math.Vector4, t: f32)->Math.Vector4
 {
+    if t == 0
+    {
+        return a
+    }
+
+    // Between two components of the same sign, `Math.lerp` has a single formula.
+    let first  = Math.Simd.load(ref a.x)
+    let second = Math.Simd.load(ref b.x)
+    let signs  = cast #bit(Math.Simd.U32x4, first) ^ cast #bit(Math.Simd.U32x4, second)
+    if t > 0 and t < 1 and Swag.vecMask(signs) == 0
+    {
+        var result: Math.Vector4
+        Math.Simd.store(ref result.x, first + Math.Simd.splat(t) * (second - first))
+        return result
+    }
+
     return {Math.lerp(a.x, b.x, t), Math.lerp(a.y, b.y, t), Math.lerp(a.z, b.z, t), Math.lerp(a.w, b.w, t)}
 }
 
@@ -257,7 +273,6 @@ impl Probe
     {
         if not .volume
         {
-            // All four texels inside the image: read them without the address modes.
             let slot = .texture.slotOf(level, .layer)
             if slot
             {
@@ -267,18 +282,22 @@ impl Probe
                    cast(u32, i0) + 1 < image.width and
                    cast(u32, j0) + 1 < image.height
                 {
-                    let x      = cast(u32, i0)
-                    let y      = cast(u32, j0)
-                    let t      = .texture
-                    let top    = mix4(.compared(t.texelOf(image, x, y, 0, 0)), .compared(t.texelOf(image, x + 1, y, 0, 0)), ax)
-                    let bottom = mix4(.compared(t.texelOf(image, x, y + 1, 0, 0)), .compared(t.texelOf(image, x + 1, y + 1, 0, 0)), ax)
-                    return mix4(top, bottom, ay)
+                    return .bilinearInside(image, cast(u32, i0), cast(u32, j0), ax, ay)
                 }
             }
         }
 
         let top    = mix4(.tap(level, i0, j0, k), .tap(level, i0 + 1, j0, k), ax)
         let bottom = mix4(.tap(level, i0, j0 + 1, k), .tap(level, i0 + 1, j0 + 1, k), ax)
+        return mix4(top, bottom, ay)
+    }
+
+    // Blends the texel at `(x, y)` with the next ones in x and y, all inside the image.
+    private mtd const bilinearInside(image: *const ImageSlot, x, y: u32, ax, ay: f32)->Math.Vector4
+    {
+        let t      = .texture
+        let top    = mix4(.compared(t.texelOf(image, x, y, 0, 0)), .compared(t.texelOf(image, x + 1, y, 0, 0)), ax)
+        let bottom = mix4(.compared(t.texelOf(image, x, y + 1, 0, 0)), .compared(t.texelOf(image, x + 1, y + 1, 0, 0)), ax)
         return mix4(top, bottom, ay)
     }
 
@@ -291,12 +310,26 @@ impl Probe
             return .cubeTap(level, Math.clamp(floorIndex(s * size), 0, last), Math.clamp(floorIndex(t * size), 0, last))
         }
 
-        let fx     = Math.mulAdd(s, size, -0.5)
-        let fy     = Math.mulAdd(t, size, -0.5)
-        let i0     = floorIndex(fx)
-        let j0     = floorIndex(fy)
-        let ax     = fx - cast(f32, i0)
-        let ay     = fy - cast(f32, j0)
+        let fx = Math.mulAdd(s, size, -0.5)
+        let fy = Math.mulAdd(t, size, -0.5)
+        let i0 = floorIndex(fx)
+        let j0 = floorIndex(fy)
+        let ax = fx - cast(f32, i0)
+        let ay = fy - cast(f32, j0)
+
+        let slot = .texture.slotOf(level, .first + .layer)
+        if slot
+        {
+            let image = slot
+            if i0 >= 0 and
+               j0 >= 0 and
+               cast(u32, i0) + 1 < image.width and
+               cast(u32, j0) + 1 < image.height
+            {
+                return .bilinearInside(image, cast(u32, i0), cast(u32, j0), ax, ay)
+            }
+        }
+
         let top    = mix4(.cubeTap(level, i0, j0), .cubeTap(level, i0 + 1, j0), ax)
         let bottom = mix4(.cubeTap(level, i0, j0 + 1), .cubeTap(level, i0 + 1, j0 + 1), ax)
         return mix4(top, bottom, ay)

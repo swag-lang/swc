@@ -3,6 +3,7 @@
 using Core, Core.Errors, Audio
 
 const AvcName   = "ffmpeg-flv-h264-aac"
+const HevcName  = "ffmpeg-flv-hevc-mp3"
 const FirstTag  = 13_u64
 const TagHeader = 11_u64
 const SoundTag  = 8_u8
@@ -68,15 +69,72 @@ func requireOpenError(bytes: *const Array!{u8}, message: string)
 // The codecs that Enhanced RTMP names with four characters, and MP3 sound.
 #test
 {
-    let path  = videoFixturePath("ffmpeg-flv-hevc-mp3.flv")
+    let path  = videoFixturePath(Format.toString("%.flv", HevcName))
     var hevc  = expect Reader.open(path)
     let sound = unwrap hevc.audioTrack(0)
     Swag.require(hevc.streamInfo().codecName == "H.265 / HEVC" and sound.sampleRateHz() == 44100)
-    videoRequirePictures(ref hevc, "ffmpeg-flv-hevc-mp3")
+    videoRequirePictures(ref hevc, HevcName)
 
     var av1 = expect Reader.open(videoFixturePath("ffmpeg-flv-av1.flv"))
     Swag.require(av1.streamInfo().codecName == "AV1" and av1.audioTrackCount() == 0)
     videoRequirePictures(ref av1, "ffmpeg-flv-av1")
+}
+
+// Pictures whose tags all state no offset are shown in the order their slices give, at the times of the
+// tags, and a seek finds them there.
+#test
+{
+    const PacketType   = TagHeader + 1
+    const OffsetSize   = 3_u64
+    const JoinedFrames = 100_u64
+    let bytes = fixtureBytes(AvcName)
+    var flat: Array!{u8}
+    flat.add(bytes.toSlice())
+    for tag in tagsOf(bytes.toSlice(), VideoTag) where flat[tag + PacketType] == 1
+    {
+        for index in OffsetSize
+        {
+            flat[tag + PacketType + 1 + index] = 0
+        }
+    }
+
+    var reader = expect Reader.openMemory("clip.flv", flat.toSlice())
+    videoRequirePictures(ref reader, AvcName)
+    for index in reader.frameCount()
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0011)
+    }
+
+    // The second recording has a group of its own.
+    flat.add(flat.toSlice()[FirstTag until bytes.count])
+    var joined = expect Reader.openMemory("clip.flv", flat.toSlice())
+    Swag.require(joined.frameCount() == JoinedFrames)
+    var first, second: PlanarFrame
+    expect joined.decodeFramePlanesInto(ref second, 67)
+    expect joined.decodeFramePlanesInto(ref first, 17)
+    Swag.require(Slice.equals(first.luma.toSlice(), second.luma.toSlice()))
+}
+
+// H.265 pictures without an offset are ordered as well. Some of these tags have no field for one.
+#test
+{
+    const OffsetAt   = TagHeader + 5
+    const OffsetSize = 3_u64
+    var bytes = fixtureBytes(HevcName)
+    for tag in tagsOf(bytes.toSlice(), VideoTag) where bytes[tag + TagHeader] & 0x0F == 1
+    {
+        for index in OffsetSize
+        {
+            bytes[tag + OffsetAt + index] = 0
+        }
+    }
+
+    var reader = expect Reader.openMemory("clip.flv", bytes.toSlice())
+    videoRequirePictures(ref reader, HevcName)
+    for index in reader.frameCount()
+    {
+        Swag.require(Math.abs(reader.frameTimestamp(index) - cast(f64, index) / 25) < 0.0011)
+    }
 }
 
 // A recording appended to another one starts its times again, and the timeline goes on.

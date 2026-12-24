@@ -315,9 +315,10 @@ impl SceneBuilder
 
         func evaluate(light: Light, values: *Array!{f32})
         {
+            var copy = light
             for path in LightPaths
             {
-                values.add(lightNumbers(ref light, path)[0 until path.components()])
+                values.add(lightNumbers(ref copy, path)[0 until path.components()])
             }
         }
 
@@ -371,9 +372,10 @@ impl SceneBuilder
 
         func evaluate(camera: Camera, values: *Array!{f32})
         {
+            var copy = camera
             for path in CameraPaths
             {
-                values.add(cameraNumbers(ref camera, path)[0 until path.components()])
+                values.add(cameraNumbers(ref copy, path)[0 until path.components()])
             }
         }
 

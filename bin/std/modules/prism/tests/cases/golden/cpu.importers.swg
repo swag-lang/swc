@@ -76,6 +76,92 @@ using Core, Core.Math
     }
 }
 
+// The texture of a 3MF package stands upright on the face it colors, repeats as its file says, and
+// turns with a mirrored part, which keeps its faces outside.
+#[Swag.TestTag("golden")]
+#test
+{
+    const Corners: [4] Pixel.Color = [Pixel.Color.fromRgb(255, 0, 0), Pixel.Color.fromRgb(0, 255, 0), Pixel.Color.fromRgb(0, 0, 255), Pixel.Color.fromRgb(255, 255, 0)]
+
+    // Renders a wall seen from the front, whose texture has the colors `Corners` from its top left
+    // to its bottom right, and returns the index of the color at each of `Side` by `Side` places.
+    func looksOf(tile, item: string, side: u32)->String
+    {
+        // The first row of an image is its bottom one.
+        var texels: Array!{u8}
+        for y in 8
+        {
+            for x in 8
+            {
+                let color = Corners[(y < 4 ? 2_u32 : 0) + (x < 4 ? 0_u32 : 1)]
+                texels.add([color.r, color.g, color.b])
+            }
+        }
+
+        var picture = Pixel.Image.create(8, 8, .RGB8, texels.toSlice())
+
+        let resources = Format.toString("""<m:texture2d id="7" path="/3D/a.png" contenttype="image/png"/>
+                                           <m:texture2dgroup id="9" texid="7">
+                                             <m:tex2coord u="0" v="0"/><m:tex2coord u="%" v="0"/><m:tex2coord u="%" v="%"/><m:tex2coord u="0" v="%"/>
+                                           </m:texture2dgroup>
+                                           <object id="1"><mesh><vertices>
+                                             <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="10" y="0" z="10"/><vertex x="0" y="0" z="10"/>
+                                           </vertices><triangles>
+                                             <triangle v1="0" v2="1" v3="2" pid="9" p1="0" p2="1" p3="2"/><triangle v1="0" v2="2" v3="3" pid="9" p1="0" p2="2" p3="3"/>
+                                           </triangles></mesh></object>""", tile, tile, tile, tile)
+        var package: TestPackage
+        var encoded   = expect picture.encode("texture.png")
+        package.addPart("_rels/.rels", TestRelationships3mf)
+        package.addPart("3D/main.model", modelPart3mf("requiredextensions=\"m\"", resources, item))
+        package.addPart("3D/a.png", encoded.toArray().toSlice())
+        var scene = expect Prism.Scene.decode(package.finish().toSlice(), "part.3mf")
+        for ref material in scene.materials
+        {
+            material.unlit = true
+        }
+
+        var rig = expect GoldenRig.open()
+        defer rig.close()
+        let image = expect rig.shoot(ref scene, 96, 0, 0)
+
+        // Find the wall, then the color at the middle of each cell.
+        var minimum = 96
+        var maximum = -1
+        for x in 96
+        {
+            let color = image.pixelColor(x, 48)
+            if color.r or color.g or color.b
+            {
+                minimum = Math.min(minimum, x)
+                maximum = Math.max(maximum, x)
+            }
+        }
+
+        Swag.require(maximum - minimum > 40, "the wall does not show")
+        var result: String
+        let width = maximum - minimum + 1
+        for row in side
+        {
+            for column in side
+            {
+                let x     = minimum + cast(s32, column * 2 + 1) * width / cast(s32, side * 2)
+                let y     = 48 - width / 2 + cast(s32, row * 2 + 1) * width / cast(s32, side * 2)
+                let color = image.pixelColor(x, y)
+                result += color.r > 128 ? (color.g > 128 ? 'y' : 'r') : color.g > 128 ? 'g' : color.b > 128 ? 'b' : '-'
+            }
+        }
+
+        return result
+    }
+
+    let plain    = looksOf("1", "<item objectid=\"1\"/>", 2)
+    let tiled    = looksOf("2", "<item objectid=\"1\"/>", 4)
+    let mirrored = looksOf("1", "<item objectid=\"1\" transform=\"-1 0 0 0 1 0 0 0 1 0 0 0\"/>", 2)
+    Swag.require(plain == "rgby", plain)
+    Swag.require(tiled == "rgrgbybyrgrgbyby", tiled)
+    Swag.require(mirrored == "gryb", mirrored)
+}
+
 // A scene written as a USDZ package and read back renders the same image: geometry, node
 // transforms, texture maps and a skin keep what the renderer reads.
 #[Swag.TestTag("golden")]

@@ -120,8 +120,7 @@ func callerKeepsParentView(tree: *OwnsTree, other: *OwnsTree)->bool
     return parent.root == null
 }
 
-// The same shape with nothing marked: the compiler cannot tell an owner from a
-// back-reference, and reports nothing.
+// The same shape with nothing marked: what 'release' does shows that the block ends there.
 struct OwnsUnmarkedTree
 {
     root: maybe *OwnsNode
@@ -153,7 +152,7 @@ impl OwnsUnmarkedTree
     mtd receiverReleasesUnmarkedView()->s32
     {
         let view = unwrap .root
-        .release()
+        .release()            // swc-expected-error {{sanity_err_borrow_invalidated}}
         return view.value
     }
 }

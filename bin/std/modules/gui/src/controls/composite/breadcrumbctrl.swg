@@ -128,7 +128,7 @@ impl BreadcrumbCtrl
     }
 
     // Returns the level at `index`.
-    mtd const itemAt(index: u64)->*BreadcrumbItem
+    mtd itemAt(index: u64)->*BreadcrumbItem
     {
         Swag.assert(index < .items.count, "breadcrumb item index is out of range")
         return ref .items[index]

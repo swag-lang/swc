@@ -1,0 +1,280 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
+
+// Reads and writes each type through every form of address: `base`, `base + offset`,
+// `base + index * scale + offset`, module data and stack slots.
+#test
+{
+    for type in LoadTypes
+    {
+        var b: IrBuilder
+        b.module.data.resize(256)
+        for scale in 5_u32
+        {
+            // copy(from, into, index): moves the element `index` and returns it.
+            discard b.begin("copy", type == .F64 ? .I64 : type == .F32 ? .I32 : type, [IrType.I64, IrType.I64, IrType.I64])
+            let index  = scale == 4 ? b.constant(.I64, 0) : b.binary(.Mul, .I64, 2, b.constant(.I64, 1_u64 << scale))
+            let from   = b.binary(.Add, .I64, 0, index)
+            let into   = b.binary(.Add, .I64, index, 1)
+            let value  = b.load(type, from, 16)
+            let slot   = b.slot(32, 16)
+            let inside = b.binary(.Add, .I64, b.emit(.SlotAddress, .I64, .I64, slot), b.binary(.And, .I64, 2, b.constant(.I64, 7)))
+            b.store(type, inside, value, 8)
+            let again  = b.load(type, inside, 8)
+            let shared = b.binary(.Add, .I64, b.emit(.GlobalAddress, .I64, .I64, imm: 32), index)
+            b.store(type, shared, again)
+            let last = b.load(type, shared)
+            b.store(type, into, last, 0xFFFF_FFFF_FFFF_FFF0)
+            if X64.isFloat(type)
+            {
+                let bits: IrType = type == .F64 ? .I64 : .I32
+                b.ret(bits, b.emit(.BitCast, bits, bits, last))
+            }
+            else
+            {
+                b.ret(type, last)
+            }
+        }
+
+        for v in VariantCount
+        {
+            let variant = compileVariant(ref b.module, v)
+            for scale in 5_u32
+            {
+                for index in 4_u64
+                {
+                    var source, target: [128] u8
+                    for i in 128
+                    {
+                        source[i] = cast(u8, i + 100)
+                    }
+
+                    let offset = scale == 4 ? 0 : index << scale
+                    var wanted: u64
+                    Memory.copy(ref wanted, ref source[offset + 16], widthOf(type))
+                    let result = variant.call(scale, cast(u64, ref source[0]), cast(u64, ref target[16]), index, 0)
+                    Swag.require(clip(type, result) == wanted)
+                    var stored: u64
+                    Memory.copy(ref stored, ref target[offset], 8)
+                    Swag.require(stored == wanted)
+                }
+            }
+        }
+    }
+}
+
+// Copies and clears blocks of every size, without touching the bytes around them.
+#test
+{
+    const MaxSize = 2200_u64
+    var sizes: Array!{u64}
+    for i in 530_u64
+    {
+        sizes.add(i)
+    }
+
+    for i in 2040_u64 until 2060
+    {
+        sizes.add(i)
+    }
+
+    sizes.add([1023, 1024, 1025, 1500, 1920, 1921, 1951, 1952, 2176, MaxSize])
+    var b: IrBuilder
+    for size in sizes
+    {
+        discard b.begin("copy", .I64, [IrType.I64, IrType.I64])
+        b.raw(.MemCopy, .Void, NoValue, 0, 1, size)
+        b.ret(.I64, b.binary(.Add, .I64, 0, 1))
+        discard b.begin("clear", .I64, [IrType.I64, IrType.I64])
+        b.raw(.MemZero, .Void, NoValue, 0, NoValue, size)
+        b.ret(.I64, b.binary(.Add, .I64, 0, 1))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for size, k in sizes
+        {
+            var source, target: [MaxSize + 16] u8
+            for i in source.count
+            {
+                source[i] = cast(u8, ((i * 0x9E37) >> 8) & 0xFF) | 1
+                target[i] = 0xEE
+            }
+
+            let from  = cast(u64, ref source[8])
+            let into  = cast(u64, ref target[8])
+            let index = cast(u32, k) * 2
+            Swag.require(variant.call(index, into, from, 0, 0) == into + from)
+            for i in target.count
+            {
+                let isInside = i >= 8 and i < 8 + size
+                Swag.require(target[i] == (isInside ? source[i] : 0xEE))
+            }
+
+            Swag.require(variant.call(index + 1, into, from, 0, 0) == into + from)
+            for i in target.count
+            {
+                let isInside = i >= 8 and i < 8 + size
+                Swag.require(target[i] == (isInside ? 0 : 0xEE))
+            }
+        }
+    }
+}
+
+// Compares ranges of every size, with a size known or not, and a difference at each place in turn.
+#test
+{
+    const MaxSize = 300_u64
+
+    // What stands for the first range, the second one and the size: the registers of the parameters are
+    // the ones that the comparison uses.
+    const Orders: [3] [3] u32 = [[0, 1, 2], [1, 2, 0], [2, 0, 1]]
+
+    var b: IrBuilder
+    for order in Orders
+    {
+        discard b.begin("equal", .I64, [IrType.I64, IrType.I64, IrType.I64])
+        let same = b.emit(.MemEqual, .I8, .I8, order[0], order[1], order[2])
+        let sum  = b.binary(.Add, .I64, b.binary(.Add, .I64, 0, 1), 2)
+        b.ret(.I64, b.binary(.Add, .I64, sum, b.emit(.ExtendU, .I64, .I64, same)))
+    }
+
+    for size in MaxSize + 1
+    {
+        discard b.begin("equal", .I64, [IrType.I64, IrType.I64])
+        let same = b.emit(.MemEqual, .I8, .I8, 0, 1, b.constant(.I64, size))
+        b.ret(.I64, b.binary(.Add, .I64, b.binary(.Add, .I64, 0, 1), b.emit(.ExtendU, .I64, .I64, same)))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for size in MaxSize + 1
+        {
+            var left, right: [MaxSize + 16] u8
+            for i in left.count
+            {
+                left[i]  = cast(u8, ((i * 0x9E37) >> 8) & 0xFF)
+                right[i] = i >= 7 and i < 7 + size ? left[i] : ~left[i]
+            }
+
+            // The first and the last one are out of the range.
+            let first  = cast(u64, ref left[7])
+            let second = cast(u64, ref right[7])
+            for at in size + 2
+            {
+                let isInside = at != 0 and at <= size
+                right[6 + at] ^= 0x10
+                for order, k in Orders
+                {
+                    var given: [3] u64
+                    given[order[0]] = first
+                    given[order[1]] = second
+                    given[order[2]] = size
+                    let result = variant.call(cast(u32, k), given[0], given[1], given[2], 0)
+                    Swag.require(result == first + second + size + (isInside ? 0_u64 : 1))
+                }
+
+                Swag.require(variant.call(3 + cast(u32, size), first, second, 0, 0) == first + second + (isInside ? 0_u64 : 1))
+                right[6 + at] ^= 0x10
+            }
+        }
+    }
+}
+
+// Aligns the stack slots, in a function that calls nothing and in one that calls.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("leaf", .I64, [IrType.I64])
+    b.ret(.I64, 0)
+    for hasCall in 2
+    {
+        for align in [1_u32, 2, 4, 8, 16]
+        {
+            discard b.begin("slots", .I64, [IrType.I64])
+            discard b.slot(1, 1)
+            let first = b.emit(.SlotAddress, .I64, .I64, b.slot(100, align))
+            discard b.slot(3, 1)
+            let second = b.emit(.SlotAddress, .I64, .I64, b.slot(8, align))
+            let either = b.binary(.Or, .I64, first, second)
+            let extra  = hasCall ? b.call(.Call, .I64, 0, [b.constant(.I64, 0)]) : b.constant(.I64, 0)
+            b.ret(.I64, b.binary(.Or, .I64, b.binary(.And, .I64, either, b.constant(.I64, align - 1)), extra))
+        }
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for i in b.module.functions.count
+        {
+            Swag.require(variant.call(cast(u32, i), 0, 0, 0, 0) == 0)
+        }
+    }
+}
+
+// Uses an offset too large for the machine.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("far", .I64, [IrType.I64])
+    b.ret(.I64, b.load(.I64, 0, 0x1234_5678_9ABC))
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        let value   = 0x55AA_u64
+        Swag.require(variant.call(0, cast(u64, ref value) - #wrap 0x1234_5678_9ABC, 0, 0, 0) == value)
+    }
+}
+
+// Copies constants of every size, one or two at once, with vector registers in use around them.
+#test
+{
+    const MaxSize = 200_u64
+    var b: IrBuilder
+    b.module.data.resize(2 * MaxSize)
+    for i in b.module.data.count
+    {
+        b.module.data[i] = cast(u8, ((i * 0x9E37) >> 8) & 0xFF) | 1
+    }
+
+    for size in 1 to MaxSize
+    {
+        discard b.begin("copy", .I64, [IrType.I64, IrType.I64, IrType.I64])
+        let kept = b.emit(.BitCast, .F64, .F64, 2)
+        b.raw(.MemCopy, .Void, NoValue, 0, b.emit(.GlobalAddress, .I64, .I64, imm: 3), size)
+        b.raw(.MemCopy, .Void, NoValue, 1, b.emit(.GlobalAddress, .I64, .I64, imm: MaxSize), size)
+        b.raw(.MemZero, .Void, NoValue, b.binary(.Add, .I64, 1, b.constant(.I64, size)), NoValue, size)
+        b.ret(.I64, b.emit(.BitCast, .I64, .I64, b.binary(.AddF, .F64, kept, kept)))
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref b.module, v)
+        for size in 1 to MaxSize
+        {
+            var first, second: [2 * MaxSize + 16] u8
+            for i in first.count
+            {
+                first[i]  = 0xEE
+                second[i] = 0xEE
+            }
+
+            let index = cast(u32, size - 1)
+            let value = cast #bit(u64, 1.25_f64 + cast(f64, size))
+            let twice = cast #bit(u64, 2.5_f64 + 2 * cast(f64, size))
+            Swag.require(variant.call(index, cast(u64, ref first[8]), cast(u64, ref second[8]), value, 0) == twice)
+            for i in first.count
+            {
+                let at = i - #wrap 8
+                Swag.require(first[i] == (at < size ? b.module.data[at + 3] : 0xEE))
+                Swag.require(second[i] == (at < size ? b.module.data[at + MaxSize] : at < 2 * size ? 0 : 0xEE))
+            }
+        }
+    }
+}

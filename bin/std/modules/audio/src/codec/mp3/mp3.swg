@@ -468,6 +468,31 @@ func prepareFrame(packet: [..] const u8, destinationSize: u64, sampleRate, chann
     return result
 }
 
+// What a seek needs to know about the main data of a packet.
+struct PacketMainData
+{
+    borrowed: u64     // Bytes of earlier packets it starts with.
+    size:     u64     // Bytes the packet itself brings.
+    granules: u32
+}
+
+func readPacketMainData(source: *ByteSource, packet: SoundPacket)->PacketMainData fail
+{
+    var bytes: [8] u8
+    if packet.byteSize < bytes.count
+    {
+        fail InvalidFormatError{"MP3 frame header is truncated"}
+    }
+
+    try source.seek(packet.sourceOffset)
+    try source.readExact(bytes)
+    let header   = try readHeader(bytes)
+    let sideInfo = 4 + (header.hasCrc ? 2_u64 : 0)
+    let start    = Math.readBigEndian!{u16}(bytes, sideInfo)
+    let used     = sideInfo + header.sideInfoBytes
+    return {header.isMpeg1 ? start >> 7 : start >> 8, header.frameBytes - Math.min(used, header.frameBytes), header.granules}
+}
+
 // The samples one frame decodes to, one plane a channel.
 alias FrameSamples = [2, 1152] f32
 
@@ -1410,6 +1435,32 @@ func writePcm16(output: *const FrameSamples, channels: u32, samples: [*] s16, fr
     }
 }
 
+// Interleaves decoded planes of one or two channels as Float32.
+func writeFloat32(output: *const FrameSamples, channels: u32, samples: [*] f32, frames: u32)
+{
+    for channel in cast(u64, channels)
+    {
+        for index in cast(u64, frames)
+        {
+            samples[index * channels + channel] = (deref output)[channel, index]
+        }
+    }
+}
+
+// Interleaves decoded planes of one or two channels in the output that `T` stands for.
+#[Swag.Inline]
+func writeSamples!{T}(output: *const FrameSamples, channels: u32, samples: [*] T, frames: u32)
+{
+    #static if #typeof(T) == f32
+    {
+        writeFloat32(output, channels, samples, frames)
+    }
+    else
+    {
+        writePcm16(output, channels, samples, frames)
+    }
+}
+
 impl IPacketCodec for Codec
 {
     mtd impl canDecode(encoding: SoundFileEncoding)->bool => encoding == .Mp3
@@ -1433,10 +1484,19 @@ impl IPacketCodec for Codec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let frame = try prepareFrame(packet, destinationSize, .sampleRate, .channels)
+        let sampleBytes = .base.sampleBytes()
+        let frame       = try prepareFrame(packet, destinationSize / sampleBytes * #sizeof(s16), .sampleRate, .channels)
         .decodeFrame(ref frame, packet[frame.payloadOffset until frame.header.frameBytes])
-        writePcm16(ref .output, .channels, cast([*] s16, destination), frame.header.frameSamples)
-        return cast(u64, frame.header.frameSamples) * .channels * #sizeof(s16)
+        if .base.writesFloat32()
+        {
+            writeFloat32(ref .output, .channels, cast([*] f32, destination), frame.header.frameSamples)
+        }
+        else
+        {
+            writePcm16(ref .output, .channels, cast([*] s16, destination), frame.header.frameSamples)
+        }
+
+        return cast(u64, frame.header.frameSamples) * .channels * sampleBytes
     }
 }
 
@@ -1450,4 +1510,4 @@ internal func packetFrameCount(packet: [..] const u8)->u32 fail
     return header.frameSamples
 }
 
-internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Codec}()
+internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePacketCodec!{Codec}(canWriteFloat32: true)

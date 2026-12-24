@@ -5,7 +5,7 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 const TrackReferenceId   = fourCc('t'_u32, 'r'_u32, 'e'_u32, 'f'_u32)
 const ChapterReferenceId = fourCc('c'_u32, 'h'_u32, 'a'_u32, 'p'_u32)

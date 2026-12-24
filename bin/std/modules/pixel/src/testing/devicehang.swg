@@ -38,9 +38,9 @@ func submitDeviceHang()
 
     func compile(kind: GLenum, source: string)->GLuint
     {
-        let shader  = glCreateShader(kind)
-        var pointer = source.buffer
-        var length  = cast(GLint, source.count)
+        let shader = glCreateShader(kind)
+        var pointer: maybe *const u8 = source.buffer
+        var length = cast(GLint, source.count)
         glShaderSource(shader, 1, ref pointer, ref length)
         glCompileShader(shader)
         var compiled: GLint

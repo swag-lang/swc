@@ -1593,6 +1593,14 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     let sampleDrift    = switchedSample > currentSample ? switchedSample - currentSample : currentSample - switchedSample
     Swag.require(switchedSample >= seekSample and sampleDrift < 4_410)
 
+    // Another index of the track that plays takes over without another voice.
+    var earlier = deref view.audio
+    expect pausedVoice.continueWith(ref earlier)
+    view.audio = ref earlier
+    view.updatePlayback()
+    Swag.require(view.voice == pausedVoice and view.audio == view.video.audioTrack(1))
+    Swag.require(pausedVoice.playbackSampleFrame() == switchedSample)
+
     view.setMuted(false)
     Swag.require(view.volumeControl.slider.isEnabled() and Math.isEqualEpsilon(expect view.voice.volume(), 0.4, 0.001))
     view.togglePlayback()
@@ -1848,6 +1856,37 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
         {
             expected += 1
             Swag.require(view.slots[cast(u64, slot)].index == expected)
+        }
+    }
+}
+
+// A high dynamic range film leaves its colors to the renderer, whole or reduced to a small viewport, and
+// shows those that the reader would give.
+#test
+{
+    let fileName = scopeTestFixturePath("mp4/hevc-pq.mp4")
+    var reader   = expect Reader.open(fileName)
+    var planes: PlanarFrame
+    expect reader.decodeFramePlanesInto(ref planes, 0)
+    Swag.require(planes.color.isHighDynamicRange())
+    var expected: Image
+    planes.view().convertToRgb(ref expected)
+    for isWhole in [true, false]
+    {
+        var host: Testing.HeadlessHost
+        host.setup(640, 360)
+        var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
+        let view   = assume cast(*Film.Panel, result.view)
+        view.autoPlayPending = false
+        view.sceneViewport   = isWhole ? {0, 0} : {40, 40}
+        waitForVideoFrame(view)
+        Swag.require(view.isDeep)
+        let texture = view.imageView.presentationTexture()
+        Swag.require(texture.isValid() and texture.pixelFormat == .RGB8)
+        Swag.require(isWhole ? texture.width == planes.width and texture.height == planes.height : texture.width == 40)
+        if isWhole
+        {
+            Swag.require(host.app.renderer.readTexturePixels(texture, .RGB8) == expected.pixels)
         }
     }
 }
@@ -2221,6 +2260,12 @@ func refreshPictureSubtitle(view: *Film.Panel)
         }
     }
 
+    // The selected track keeps its place among the pictures when the number of text tracks before it changes.
+    view.subtitleTrackIndex = 3
+    view.subtitleTextCount  = 3
+    refreshPictureSubtitle(view)
+    Swag.require(view.subtitleTrackIndex == 0 and view.pictureSubtitleTrack() == track)
+
     // What the subtitle changes on screen lies in its place on the film.
     view.dockStyle = .Center
     host.root.applyLayout()
@@ -2305,4 +2350,30 @@ func refreshPictureSubtitle(view: *Film.Panel)
     // A codec that scales its pictures rounds their sides, and they still fill the frame.
     let scaled = Film.shownPictureSize(ref view.video, 58, 38)
     Swag.require(scaled.width == 96 and scaled.height == 64)
+}
+
+// The technical sheet lists the sound that no decoder reads, with the reason.
+#test
+{
+    var bytes = expect File.readAllBytes(scopeTestFixturePath("mp4/glint-aac-mjpeg.mp4"))
+    let entry = Slice.findSubslice(bytes.toSlice(), "mp4a")
+    Swag.require(entry != Swag.U64.Max)
+    bytes[entry + 3] = 'x'
+    let path = Testing.tempFilePath("scope-unheard-", ".mp4")
+    expect File.writeAllBytes(path, bytes.toSlice())
+    defer discard catch File.delete(path)
+
+    var host: Testing.HeadlessHost
+    host.setup(320, 240)
+    let result = openTestViewer(Film.viewerPlugin(), ref host.root, path)
+    let view   = assume cast(*Film.Panel, result.view)
+    waitForVideoFrame(view)
+    var found = 0_u32
+    for ref row in view.information.rows where row.field == .Track
+    {
+        Swag.require(Utf8.contains(row.value.toString(), "mp4x") and Utf8.contains(row.value.toString(), Film.texts().ui_ObstacleCodec))
+        found += 1
+    }
+
+    Swag.require(found == 1 and view.video.audioTrackCount() == 0)
 }

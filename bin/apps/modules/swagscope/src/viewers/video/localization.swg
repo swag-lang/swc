@@ -6,16 +6,16 @@ using Core, Gui, Audio
 // Visible strings of the video viewer.
 struct Texts
 {
-    ui_TipPlay:                string = "Play"                                            // Tooltip while playback is stopped or paused.
-    ui_TipPause:               string = "Pause"                                           // Tooltip while playback is running.
-    ui_TipStop:                string = "Stop"                                                    // Tooltip of the stop button.
-    ui_TipSeek:                string = "Seek"                                                    // Tooltip of the playback timeline.
-    ui_TipTracks:              string = "Audio and Subtitles"                                     // Tooltip of the track settings button.
-    ui_TipOptions:             string = "Playback Options"                                        // Tooltip of the playback options button.
-    cmd_Subtitles:             string = "Subtitles…"                                              // Lens command opening the subtitle choices.
-    cmd_AudioTrack:            string = "Audio Track…"                                            // Lens command opening the sound track choices.
-    cmd_Tracks:                string = "Audio and Subtitles…"                                    // Lens command opening the track settings.
-    cmd_Speed:                 string = "Speed…"                                                  // Lens command opening the speeds on their chip.
+    ui_TipPlay:                string = "Play"                     // Tooltip while playback is stopped or paused.
+    ui_TipPause:               string = "Pause"                    // Tooltip while playback is running.
+    ui_TipStop:                string = "Stop"                     // Tooltip of the stop button.
+    ui_TipSeek:                string = "Seek"                     // Tooltip of the playback timeline.
+    ui_TipTracks:              string = "Audio and Subtitles"      // Tooltip of the track settings button.
+    ui_TipOptions:             string = "Playback Options"         // Tooltip of the playback options button.
+    cmd_Subtitles:             string = "Subtitles…"               // Lens command opening the subtitle choices.
+    cmd_AudioTrack:            string = "Audio Track…"             // Lens command opening the sound track choices.
+    cmd_Tracks:                string = "Audio and Subtitles…"     // Lens command opening the track settings.
+    cmd_Speed:                 string = "Speed…"                   // Lens command opening the speeds on their chip.
     cmd_LoadSubtitles:         string = "Load Subtitles…"
     cmd_GoToTime:              string = "Go to Time…"
     cmd_GoToFrame:             string = "Go to Frame…"
@@ -72,6 +72,7 @@ struct Texts
     ui_ChapterCount:           string = "Count"
     ui_ChaptersSkipped:        string = "Chapters past the end were left out."
     ui_ChaptersOverlap:        string = "Some chapters overlap."
+    ui_ChapterElsewhere:       string = "In another file: %"
     cmd_PlaybackHelp:          string = "Show Playback Shortcuts"
     ui_Go:                     string = "Go"
     ui_TimeHelp:               string = "Enter mm:ss or hh:mm:ss, or +30 / -10 seconds."
@@ -119,6 +120,12 @@ struct Texts
     ui_SubtitleColorYellow:    string = "Yellow"
     ui_SubtitleDelay:          string = "Earlier (+)"
     ui_SubtitleDelayReset:     string = "Reset Delay"
+    ui_ObstacleCodec:          string = "no decoder"     // Why a sound track of the film cannot be heard.
+    ui_ObstacleSetup:          string = "no decoder setup in the file"
+    ui_ObstaclePacking:        string = "unsupported packing"
+    ui_ObstacleProtection:     string = "encrypted"
+    ui_ObstacleDisabled:       string = "disabled in the file"
+    ui_ObstacleData:           string = "nothing readable"
     err_AudioTrack:            string = "video audio-track index exceeds the track count"     // Diagnostics of a video that cannot play.
     err_AudioEngine:           string = "cannot create the audio engine for video playback"
     ui_Name:                   string = "Video"
@@ -176,6 +183,9 @@ func subtitleFormatText(format: Video.Subtitle.Format)->string
     case .MicroDvd:        return "MicroDVD"
     case .MatroskaText:    return "Matroska"
     case .TimedText:       return "MP4 timed text"
+    case .Ttml:            return "TTML"
+    case .ClosedCaption:   return "Closed captions"
+    case .Teletext:        return "Teletext"
     }
 }
 
@@ -186,6 +196,21 @@ func subtitleFormatText(format: Video.Subtitle.PictureFormat)->string
     case .Pgs:    return "PGS"
     case .VobSub: return "VobSub"
     case .Dvb:    return "DVB"
+    }
+}
+
+// Says why a track of the film does not play.
+func obstacleText(obstacle: Video.TrackObstacle)->string
+{
+    switch #complete obstacle
+    {
+    case .None, .Unselected: return ""
+    case .Codec:             return texts().ui_ObstacleCodec
+    case .Setup:             return texts().ui_ObstacleSetup
+    case .Packing:           return texts().ui_ObstaclePacking
+    case .Protection:        return texts().ui_ObstacleProtection
+    case .Disabled:          return texts().ui_ObstacleDisabled
+    case .Data:              return texts().ui_ObstacleData
     }
 }
 

@@ -68,7 +68,7 @@ struct ProgramClock
 impl ProgramClock
 {
     // Returns the shortest way from one counter value to another around their common modulus.
-    private func distance(origin, target: u64)->s64
+    func distance(origin, target: u64)->s64
     {
         let forward = cast(s64, (target + cast(u64, ClockModulo) - origin) & cast(u64, ClockModulo - 1))
         return forward >= ClockModulo / 2 ? forward - ClockModulo : forward

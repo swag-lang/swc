@@ -344,6 +344,225 @@ func assertSvgPixel(image: *const Image, x, y: s32, expected: Color)
 
 // Image comparisons expose separate limits for small channel drift and bounded outlier pixels.
 
+// Draws `texture` at its own size over `ground`, without filtering.
+func drawPlanarOver(renderer: IRenderer, texture: Texture, ground: Color)->Image
+{
+    var target = renderer.createRenderTarget(texture.width, texture.height)
+    defer renderer.deleteRenderTarget(ref target)
+    var painter = Painter.create(renderer)
+    painter.begin()
+    painter.bindRenderTarget(ref target)
+    painter.setColorMaskFull()
+    painter.clear(ground)
+    painter.setInterpolationMode(.Pixel)
+    painter.drawTexture({0, 0, cast(f32, texture.width), cast(f32, texture.height)}, texture)
+    painter.unbindRenderTarget()
+    painter.end()
+    expect renderer.draw(ref painter)
+    return renderer.readRenderTarget(ref target, 0, 0, texture.width, texture.height)
+}
+
+// Checks that a planar texture shows the ground through its opacity, and that an update adds the
+// opacity, removes it and gives it back.
+func assertPlanarOpacity(renderer: IRenderer)
+{
+    const Width  = 19_s32
+    const Height = 5_s32
+    let ground = Color.fromRgb(20, 60, 200)
+    for format in [PixelFormat.Yuv420, .Yuv422, .Yuv444]
+    {
+        let lumaSize   = cast(u64, Width * Height)
+        let chromaSize = cast(u64, format.chromaWidth(Width) * format.chromaHeight(Height))
+        var planes: Array!{u8}
+        planes.resize(lumaSize + chromaSize * 2)
+        Memory.set(planes.storage(), 150, lumaSize)
+        Memory.set(planes.storage() + lumaSize, 100, chromaSize)
+        Memory.set(planes.storage() + lumaSize + chromaSize, 170, chromaSize)
+
+        // The rows of the opacity have padding, which holds a value of its own.
+        const Stride = 24_u64
+        var alpha: Array!{u8}
+        alpha.resize(Stride * cast(u64, Height))
+        Memory.set(alpha.storage(), 77, alpha.count)
+        for y in cast(u64, Height)
+        {
+            for x in cast(u64, Width)
+            {
+                alpha[y * Stride + x] = cast(u8, x * 13 + y)
+            }
+        }
+
+        let opaque = YuvPlanarView{
+            luma: planes.storage(),
+            chromaB: planes.storage() + lumaSize,
+            chromaR: planes.storage() + lumaSize + chromaSize,
+            lumaStride: cast(u64, Width),
+            chromaStride: cast(u64, format.chromaWidth(Width)),
+            width: Width,
+            height: Height,
+            chromaShift: format == .Yuv444 ? 0 : 1,
+            fullHeightChroma: format == .Yuv422}
+        var translucent = opaque
+        translucent.alpha       = alpha.storage()
+        translucent.alphaStride = Stride
+        Swag.require(translucent.isValidLayout())
+
+        var picture: Image
+        translucent.convertToImage(ref picture)
+        Swag.require(picture.pixelFormat == .RGBA8 and picture.alphaMode == .Straight)
+        for step in 6_u32
+        {
+            // The first three steps start opaque, the others with an opacity.
+            var texture = renderer.addImage(step < 3 ? ref opaque : ref translucent)
+            defer renderer.removeTexture(ref texture)
+            let updates    = step % 3
+            var hasOpacity = step >= 3
+            for updates
+            {
+                hasOpacity = not hasOpacity
+                Swag.require(renderer.updateTexture(texture, hasOpacity ? ref translucent : ref opaque))
+            }
+
+            let drawn  = drawPlanarOver(renderer, texture, ground)
+            let stored = renderer.readTexturePixels(texture, .RGBA8)
+            for y in Height
+            {
+                for x in Width
+                {
+                    let color    = picture.pixelColor(x, y)
+                    let opacity  = hasOpacity ? alpha[cast(u64, y) * Stride + cast(u64, x)] : 255_u8
+                    let actual   = drawn.pixelColor(x, y)
+                    let storedAt = (cast(u64, Height - 1 - y) * cast(u64, Width) + cast(u64, x)) * 4
+                    Swag.require(color.a == alpha[cast(u64, y) * Stride + cast(u64, x)])
+                    Swag.require(stored[storedAt + 3] == opacity)
+
+                    func requireMix(shown, over, under, opacity: u8)
+                    {
+                        let mix = (cast(f32, over) * opacity + cast(f32, under) * (255 - cast(f32, opacity))) / 255
+                        Swag.require(Math.abs(cast(f32, shown) - mix) <= 2)
+                    }
+
+                    requireMix(actual.r, color.r, ground.r, opacity)
+                    requireMix(actual.g, color.g, ground.g, opacity)
+                    requireMix(actual.b, color.b, ground.b, opacity)
+                }
+            }
+        }
+    }
+}
+
+// Fills a high dynamic range picture whose samples differ everywhere. The second variant has other depths, range and primaries.
+func makeHdrPlanarPicture(storage: *Array!{u16}, isSecond: bool, format: PixelFormat, transfer: HdrTransfer, matrix: YuvMatrix, hasAlpha: bool)->HdrPlanarView
+{
+    const Width  = 37_s32
+    const Height = 11_s32
+    const Stride = 40_u64
+    let depth = isSecond ? 12_u32 : 10_u32
+    let limit = 1_u32 << depth
+    let size  = Stride * cast(u64, Height)
+    storage.resize(size * 4)
+    for at in storage.count
+    {
+        let x = cast(u32, at % Stride)
+        let y = cast(u32, at % size / Stride)
+        var sample: u32
+        switch at / size
+        {
+        case 0:  sample = (x * limit / 40 + y * 13) % limit
+        case 1:  sample = limit * 3 / 8 + (x * 7 + y * 11) * limit / 1024 % (limit / 4)
+        case 2:  sample = limit * 5 / 8 - (x * 5 + y * 17) * limit / 1024 % (limit / 4)
+        default: sample = x * 1500 + y
+        }
+
+        storage[at] = cast(u16, sample)
+    }
+
+    let first = storage.storage()
+    return {
+        luma: first,
+        chromaB: first + size,
+        chromaR: first + size * 2,
+        lumaStride: Stride,
+        chromaStride: Stride,
+        width: Width,
+        height: Height,
+        bitDepth: depth,
+        chromaBitDepth: depth,
+        chromaShift: format == .Yuv444 ? 0 : 1,
+        fullHeightChroma: format == .Yuv422,
+        matrix: matrix,
+        studioRange: not isSecond,
+        transfer: transfer,
+        primaries: expect ColorPrimaries.fromCicp(isSecond ? 12 : 9),
+        alpha: hasAlpha ? first + size * 3 : null,
+        alphaStride: Stride,
+        alphaBitDepth: 16}
+}
+
+// Checks that a renderer converts high dynamic range planes as the processor does, for every chroma
+// layout, curve and matrix, and that an update replaces the picture.
+func assertHdrPlanarConversion(renderer: IRenderer)
+{
+    var display:  HdrDisplay
+    var expected: Image
+    var storage, otherStorage: Array!{u16}
+    for format in [PixelFormat.Yuv420, .Yuv422, .Yuv444]
+    {
+        for transfer in [HdrTransfer.Pq, .Hlg]
+        {
+            for matrix in [YuvMatrix.Bt2020, .Bt709, .Identity] where matrix != .Identity or format == .Yuv444
+            {
+                let hasAlpha = matrix == .Bt709
+                let first    = makeHdrPlanarPicture(ref storage, false, format, transfer, matrix, hasAlpha)
+                let second   = makeHdrPlanarPicture(ref otherStorage, true, format, transfer, matrix, hasAlpha)
+                Swag.require(first.isValidLayout() and second.isValidLayout())
+
+                var texture = renderer.addImage(ref first)
+                defer renderer.removeTexture(ref texture)
+                Swag.require(texture.isValid() and texture.pixelFormat == (hasAlpha ? PixelFormat.RGBA8 : PixelFormat.RGB8))
+                for view in [ref first, ref second, ref first]
+                {
+                    Swag.require(renderer.updateTexture(texture, view))
+                    expect display.convertToImage(view, ref expected)
+                    let actual = renderer.readTexturePixels(texture, expected.pixelFormat)
+                    Swag.require(actual.count == expected.pixels.count)
+                    for value, at in actual
+                    {
+                        Swag.require(Math.abs(cast(s32, value) - cast(s32, expected.pixels[at])) <= 1,
+                                     Format.toString("% % % %: % %", format, transfer, matrix, at, value, expected.pixels[at]))
+                    }
+                }
+
+                // The picture stands upright, and drawing it finds the state of the renderer untouched.
+                if not hasAlpha
+                {
+                    let drawn = drawPlanarOver(renderer, texture, Color.fromRgb(1, 2, 3))
+                    for corner in 4_s32
+                    {
+                        let x     = corner & 1 ? first.width - 1 : 0
+                        let y     = corner & 2 ? first.height - 1 : 0
+                        let shown = drawn.pixelColor(x, y)
+                        let color = expected.pixelColor(x, y)
+                        Swag.require(Math.abs(cast(s32, shown.r) - cast(s32, color.r)) <= 1 and
+                                     Math.abs(cast(s32, shown.g) - cast(s32, color.g)) <= 1 and
+                                     Math.abs(cast(s32, shown.b) - cast(s32, color.b)) <= 1)
+                    }
+                }
+
+                // Another size, chroma layout or opacity needs another texture.
+                var other = first
+                other.width -= 1
+                Swag.require(not renderer.updateTexture(texture, ref other))
+                other       = first
+                other.alpha = other.alpha ? null : storage.storage()
+                Swag.require(not renderer.updateTexture(texture, ref other))
+                other.bitDepth = 17
+                Swag.require(not renderer.addImage(ref other).isValid())
+            }
+        }
+    }
+}
+
 // The deterministic CPU backend is the exact, reviewable reference for portable painter output.
 // Builds a planar 4:2:0 picture with a different value in every corner: a luma ramp that rises
 // along both axes, and chroma held constant over each half so bilinear chroma upsampling only

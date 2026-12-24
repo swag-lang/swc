@@ -1,6 +1,6 @@
 //! Format: MPEG-4 low overhead audio transport multiplex (LATM) of AAC packets.
-//! Supported: Multiplex elements of one program, one layer and one AAC Low Complexity or HE-AAC access unit, in versions 0 and 1 of the multiplex.
-//! Not supported: Other AAC profiles, several programs, layers or access units in one element, and scalable or non-AAC frame lengths.
+//! Supported: Multiplex elements of one program, one layer and one access unit that the AAC packet decoder reads, in versions 0 and 1 of the multiplex.
+//! Not supported: Several programs, layers or access units in one element, and scalable or non-AAC frame lengths.
 //! Role: This file reads multiplex elements, the configuration they carry, and the access unit inside them.
 //
 #global namespace Aac
@@ -121,14 +121,14 @@ private func skipLatmTrailer(reader: *BitReader, hasLengths: bool) fail
 //
 // The multiplex does not align access units to bytes. An element that repeats the stream's
 // configuration must repeat it unchanged: the decoder keeps the state it was set up with.
-func readLatmAccessUnit(element: [..] const u8, rateIndex, channelIndex: u32)->Array!{u8} fail
+func readLatmAccessUnit(element: [..] const u8, stream: *const AudioConfig)->Array!{u8} fail
 {
     var reader = BitReader.create(element.buffer, element.count)
     if not reader.get1()
     {
         var config: LatmConfig
         try config.parse(ref reader)
-        if config.audio.rateIndex != rateIndex or config.audio.channelIndex != channelIndex
+        if not config.audio.matches(stream)
         {
             fail InvalidFormatError{"LATM stream changes its audio configuration"}
         }

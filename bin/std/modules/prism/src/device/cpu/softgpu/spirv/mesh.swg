@@ -16,7 +16,7 @@ public enum MeshTopology
     Triangles     // Three vertices for each primitive.
 }
 
-// The workgroup of a task or mesh shader to run, in its grid.
+// A workgroup to run, in its grid.
 public struct MeshGroup
 {
     public
@@ -334,13 +334,10 @@ impl Machine
         let length  = tasks ? 5_u32 : 3_u32
         var lead    = NoValue
         var reached = 0_u32
-        for i in .laneCount
+        for i in .laneCount where .lanes[i].waitsAt(pc)
         {
-            if .lanes[i].blocked and .lanes[i].pc == pc
-            {
-                lead    = Math.min(lead, i)
-                reached += 1
-            }
+            lead    = Math.min(lead, i)
+            reached += 1
         }
 
         let lane = ref .lanes[lead]
@@ -526,40 +523,7 @@ private impl Module
         .machine.begin(me, bindings, invocations, false)
         .machine.stage = entry.stage
         .machine.mesh  = {}
-        if .checked
-        {
-            Memory.copy(.machine.sharedUnset.storage(), .sharedUnset.storage(), cast(u64, .sharedWords) * 4)
-        }
-
-        for li in invocations
-        {
-            let lane  = ref .machine.lanes[li]
-            let local = [li % size[0], (li / size[0]) % size[1], li / (size[0] * size[1])]
-            let world = [place.group[0] * size[0] + local[0], place.group[1] * size[1] + local[1], place.group[2] * size[2] + local[2]]
-            .machine.start(me, lane, entry.function)
-            lane.invocation = world
-            for ref leaf in entry.leaves where not leaf.output and leaf.builtIn != NoValue
-            {
-                var value: [4] u32
-                switch cast(SpvBuiltIn, leaf.builtIn)
-                {
-                case SpvBuiltIn.LocalInvocationId:    value = [local[0], local[1], local[2], 0]
-                case SpvBuiltIn.WorkgroupId:          value = [place.group[0], place.group[1], place.group[2], 0]
-                case SpvBuiltIn.GlobalInvocationId:   value = [world[0], world[1], world[2], 0]
-                case SpvBuiltIn.NumWorkgroups:        value = [place.grid[0], place.grid[1], place.grid[2], 0]
-                case SpvBuiltIn.LocalInvocationIndex: value[0] = li
-                case SpvBuiltIn.WorkgroupSize:        value = [size[0], size[1], size[2], 0]
-                case SpvBuiltIn.DrawIndex:            value[0] = place.drawIndex
-                case SpvBuiltIn.ViewIndex:            value[0] = place.viewIndex
-                default: subgroupBuiltIn(leaf.builtIn, li, invocations, value.buffer)
-                }
-
-                for i in leaf.words
-                {
-                    lane.mem[leaf.slot + i] = value[i]
-                }
-            }
-        }
+        .startGroup(entry, ref place)
     }
 
     // Copies `count` words of an output of the vertex or primitive `element` to `target`.

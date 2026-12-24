@@ -157,6 +157,8 @@ interface IRenderer
 
     // Copies an image into a texture owned by this renderer.
     //
+    // Textures hold display values: [[Pixel.ColorEncoding.Linear]] light is clipped at one, encoded as
+    // sRGB and stored in [[Pixel.PixelFormat.RGBA8]]. The other images keep their pixel format.
     // Returns an invalid texture if the source is invalid or the backend cannot upload it.
     mtd addImage(image: Image)->Texture
 
@@ -181,17 +183,26 @@ interface IRenderer
 
     // Copies a planar 4:2:0, 4:2:2, or 4:4:4 picture into a texture owned by this renderer.
     //
-    // The result carries the view's planar format and draws like any other texture. A backend
+    // The result carries the view's planar format and draws like any other texture, through the
+    // opacity of the view if it has one. A backend
     // with shaders keeps the planes and converts while it samples, which is why a decoder is
     // allowed to hand its picture over unconverted; one without converts here, once per upload.
     // Returns an invalid texture if the backend cannot allocate or upload every plane.
     mtd addImage(view: *const YuvPlanarView)->Texture
 
+    // Converts a PQ or HLG picture into an sRGB texture owned by this renderer.
+    //
+    // The result is an ordinary texture, `RGBA8` for a view with an opacity and `RGB8` for an opaque one. A
+    // backend with shaders converts on the graphics processor. One is [[Pixel.HdrDiffuseWhite]]: brighter
+    // light and colors outside sRGB are clipped. Returns an invalid texture for an invalid view or when the
+    // backend cannot allocate or upload every plane.
+    mtd addImage(view: *const HdrPlanarView)->Texture
+
     // Replaces all tightly packed bytes of a texture owned by this renderer.
     //
     // Planar bytes are ordered as luma, chromaB, then chromaR, with top-down rows and no padding;
     // 4:2:0 chroma planes use rounded-up half dimensions. This overload keeps the texture's YUV
-    // matrix and range; use the planar view overload to replace those as well.
+    // matrix and range and makes it opaque; use the planar view overload to replace those as well.
     // Returns false when the backend cannot complete the upload. The caller must stop using
     // the texture because its contents may have changed before the failure was reported.
     mtd updateTexture(texture: Texture, pixels: *const u8)->bool
@@ -199,9 +210,16 @@ interface IRenderer
     // Replaces the planar picture held by a texture created from a view.
     //
     // The view must have the texture's dimensions and chroma subsampling: a texture's storage
-    // geometry is fixed when it is created. Returns false when the view is incompatible or the
+    // geometry is fixed when it is created. Its opacity can come and go. Returns false when the view is incompatible or the
     // backend cannot complete every plane upload.
     mtd updateTexture(texture: Texture, view: *const YuvPlanarView)->bool
+
+    // Replaces the picture of a texture created from a high dynamic range view.
+    //
+    // The view must have the dimensions and the chroma layout of the first one, and an opacity if that one
+    // had one. Its depths and colors can change. Returns false when the view is incompatible or the backend
+    // cannot complete the conversion.
+    mtd updateTexture(texture: Texture, view: *const HdrPlanarView)->bool
 
     // Reads a texture into the requested tightly packed pixel format.
     //

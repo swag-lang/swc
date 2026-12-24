@@ -65,6 +65,7 @@ struct ImageView
     // so a picture that changes it needs a new texture rather than an upload into this one.
     planarChromaShift:      s32
     planarFullHeightChroma: bool
+    planarHasAlpha:         bool     // Whether the planar picture on screen has an opacity.
 
     // Size the content is laid out and drawn at, when that is not its own pixel size.
     //
@@ -257,6 +258,26 @@ private impl ImageView
         }
     }
 
+    // Uploads the pixels of the still image again.
+    mtd refreshUploadedImage()
+    {
+        let renderer = .app().renderer
+        if .uploadedTexture.pixelFormat == .image.pixelFormat
+        {
+            if not renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
+            {
+                renderer.removeTexture(ref .uploadedTexture)
+            }
+
+            return
+        }
+
+        // The texture of a linear image holds encoded colors in another format, so it is made anew.
+        let uploaded = renderer.addImage(.image)
+        renderer.removeTexture(ref .uploadedTexture)
+        .uploadedTexture = uploaded
+    }
+
     mtd updateUploadedFrame()
     {
         var filtered: Image
@@ -418,7 +439,8 @@ impl IWnd for ImageView
         let destination = .contentRect()
         let sourceRect  = .sourceRect()
         let tint        = .themeColors().imageRect_Fg
-        let transparent = source.isValid() and source.pixelFormat.hasAlpha() and texture.pixelFormat.hasAlpha()
+        let transparent = source.isValid() ? source.pixelFormat.hasAlpha() and texture.pixelFormat.hasAlpha() :
+                          .planarWidth and .planarHasAlpha
 
         // A picture that covers the view with opaque samples hides the ground completely, and a
         // video repaints this view as many times a second as it has frames. Filling first would
@@ -633,7 +655,7 @@ impl ImageView
     // Returns a bitmap of the displayed vector drawing with its longer side at most `maxSide`.
     //
     // The caller owns the pixels. Returns an empty image when no drawing is displayed.
-    mtd const rasterizeDrawing(maxSide: s32)->Image
+    mtd rasterizeDrawing(maxSide: s32)->Image
     {
         if not .hasDrawing() or maxSide <= 0
         {
@@ -641,7 +663,7 @@ impl ImageView
         }
 
         // A visible-region job may be updating the drawing's geometry caches.
-        cast #unconst (*ImageView, me).tileRender.task.wait()
+        .tileRender.task.wait()
         let scale  = Math.min(1, cast(f32, maxSide) / Math.max(.drawing.width, .drawing.height))
         let width  = Math.max(1, cast(s32, Math.round(.drawing.width * scale)))
         let height = Math.max(1, cast(s32, Math.round(.drawing.height * scale)))
@@ -888,11 +910,8 @@ impl ImageView
 
         .resetFittedPreview()
         Memory.copy(.image.pixels.storage(), image.pixels.storage(), .image.byteCount)
-        if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
-        {
-            .app().renderer.removeTexture(ref .uploadedTexture)
-        }
-
+        .image.setColorEncoding(image.colorEncoding)
+        .refreshUploadedImage()
         .invalidate()
     }
 
@@ -946,6 +965,7 @@ impl ImageView
         if .movie.isValid() or
            .image.isValid() or
            not .uploadedTexture.isValid() or
+           .uploadedTexture.pixelFormat.isPacked() or
            view.width != .planarWidth or
            view.height != .planarHeight or
            view.chromaShift != .planarChromaShift or
@@ -962,6 +982,55 @@ impl ImageView
             .planarHeight           = view.height
             .planarChromaShift      = view.chromaShift
             .planarFullHeightChroma = view.fullHeightChroma
+            .planarHasAlpha         = view.alpha != null
+            .uploadedTexture        = uploaded
+            .zoomToFit()
+            return
+        }
+
+        .planarHasAlpha = view.alpha != null
+        if not .app().renderer.updateTexture(.uploadedTexture, view)
+        {
+            .app().renderer.removeTexture(ref .uploadedTexture)
+        }
+
+        .invalidate()
+    }
+
+    // Displays a PQ or HLG picture, which the renderer converts to sRGB.
+    //
+    // It behaves as the overload for a [[Pixel.YuvPlanarView]], for the high dynamic range films of a player.
+    mtd updateVideoFrame(view: *const HdrPlanarView)
+    {
+        if view.width <= 0 or view.height <= 0
+        {
+            .clear()
+            return
+        }
+
+        let hasAlpha = view.alpha != null
+        if .movie.isValid() or
+           .image.isValid() or
+           not .uploadedTexture.isValid() or
+           not .uploadedTexture.pixelFormat.isPacked() or
+           view.width != .planarWidth or
+           view.height != .planarHeight or
+           view.chromaShift != .planarChromaShift or
+           view.fullHeightChroma != .planarFullHeightChroma or
+           hasAlpha != .planarHasAlpha
+        {
+            let uploaded = .app().renderer.addImage(view)
+            if not uploaded.isValid()
+            {
+                return
+            }
+
+            .clear()
+            .planarWidth            = view.width
+            .planarHeight           = view.height
+            .planarChromaShift      = view.chromaShift
+            .planarFullHeightChroma = view.fullHeightChroma
+            .planarHasAlpha         = hasAlpha
             .uploadedTexture        = uploaded
             .zoomToFit()
             return
@@ -1029,11 +1098,7 @@ impl ImageView
 
         .resetFittedPreview()
         swap(ref .image, image)
-        if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
-        {
-            .app().renderer.removeTexture(ref .uploadedTexture)
-        }
-
+        .refreshUploadedImage()
         .invalidate()
     }
 

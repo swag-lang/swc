@@ -1,6 +1,6 @@
 //! Format: MPEG program streams, and MPEG-1 and MPEG-2 video elementary streams.
-//! Supported: MPEG-1 and MPEG-2 pictures of 4:2:0 and 4:2:2 sampling from the first video stream, with the linear PCM of DVD video, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC sound beside it, across clock breaks and joined programs.
-//! Not supported: Other picture codecs, MPEG Layer I and II, linear PCM, subpictures, scrambled packets, and DVD navigation.
+//! Supported: MPEG-1 and MPEG-2 pictures of 4:2:0 and 4:2:2 sampling from the first video stream, with their closed captions, the subpictures of DVD video without their palette, and the linear PCM of DVD video, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC sound beside it, across clock breaks and joined programs.
+//! Not supported: Other picture codecs, MPEG Layer I sound, the palette that a disc keeps in another file, scrambled packets, and DVD navigation.
 //! Role: This file owns opening, seeking and media dispatch for both forms of the stream.
 //
 #global namespace MpegPs
@@ -25,6 +25,8 @@ struct StreamIndex
     layouts:   Array!{StreamLayout}     // One for each elementary stream, in order of appearance.
     pictures:  ByteSource     // Presents the video stream of a program.
     sounds:    Array!{SoundFile}
+    captions:  Array!{Subtitle.Track}            // Closed captions of the pictures.
+    subtitles: Array!{Subtitle.PictureTrack}     // They read the file through `layouts`, which stays in place.
     isProgram: bool
     start:     s64     // Presentation time of the first picture, in nanoseconds.
     end:       s64     // When the last picture leaves the screen.
@@ -52,6 +54,7 @@ impl StreamIndex
         }
 
         var index: Mpeg2.PictureIndex
+        index.isCaptioned = not options.pictureOnly
         try index.read(.pictureSource(source))
         if isPrefix and not index.keepWholeGroups()
         {
@@ -62,12 +65,18 @@ impl StreamIndex
         .start = index.start
         .end   = index.end
         let rate = index.averageRate()
+        .captions = index.captions.decode(index.displaySeconds().toSlice(), .endInSeconds())
         try .video.open(index.setup.toSlice(), #move index.frames)
 
         // A sound track reopens the file by its path, which a stream in memory does not have.
         if .isProgram and not options.pictureOnly and source.path().count
         {
             .openSounds(source, index.shifts.toSlice())
+        }
+
+        if .isProgram and not options.pictureOnly
+        {
+            .openSubtitles(source, index.shifts.toSlice())
         }
 
         for ref layout in .layouts
@@ -89,7 +98,7 @@ impl StreamIndex
     }
 
     // Whether the first start code opens a pack.
-    private mtd beginsWithPack(source: *ByteSource)->bool fail
+    mtd beginsWithPack(source: *ByteSource)->bool fail
     {
         const HeadBytes = 64 * 1024_u64
         let head  = try source.peek(Math.min(source.size(), HeadBytes))
@@ -98,14 +107,14 @@ impl StreamIndex
         return at < bytes.count and bytes[at + 3] == CodePack
     }
 
-    // Sorts the packets of the program into its streams.
-    private mtd readProgram(source: *ByteSource, cancel: maybe *u32) fail
+    // Sorts the packets of the program into its streams. Those that start past `limit` are left out.
+    mtd readProgram(source: *ByteSource, cancel: maybe *u32, limit = Swag.U64.Max) fail
     {
         var slots:  [256] u32
         var reader: PacketReader
         var packet: Packet
         var count = 0_u32
-        while try reader.next(source, ref packet)
+        while source.position() < limit and try reader.next(source, ref packet)
         {
             count += 1
             if count % CancelCheckPackets == 0
@@ -124,7 +133,7 @@ impl StreamIndex
         }
     }
 
-    private mtd videoLayout()->maybe *StreamLayout
+    mtd videoLayout()->maybe *StreamLayout
     {
         for ref layout in .layouts where layout.streamId >= CodeFirstVideo and layout.streamId <= CodeLastVideo
         {
@@ -156,6 +165,49 @@ impl StreamIndex
         }
     }
 
+    // Lists the units of every stream of subpictures.
+    private mtd openSubtitles(source: *ByteSource, shifts: [..] const s64)
+    {
+        for ref layout in .layouts where (layout.streamId & 0xE0) == SubstreamPicture
+        {
+            var track: Subtitle.PictureTrack
+            track.format = .VobSub
+            track.path   = source.path()
+            track.layout = layout
+            track.setup.add(cast([..] const u8, Format.toString("size: %x%", .video.width, .video.height).toString()))
+            catch .readUnits(source, layout, shifts, ref track)
+            track.closeCues()
+            if track.cueCount()
+            {
+                .subtitles.add(#move track)
+            }
+        }
+    }
+
+    // Adds the units of one stream, each of which starts in a packet that states its time.
+    private mtd const readUnits(source: *ByteSource, layout: *StreamLayout, shifts: [..] const s64, track: *Subtitle.PictureTrack) fail
+    {
+        const SizeBytes = 2_u64
+        var stream = try source.openLayout(layout, .ReadWrite | .Delete)
+        var unit: Array!{u8}
+        for mark in layout.marks where mark.offset + SizeBytes <= layout.count
+        {
+            try stream.seek(mark.offset)
+            let head    = try stream.peek(SizeBytes)
+            let size    = cast(u64, Math.make16(head[0], head[1]))
+            let isKnown = mark.epoch < shifts.count and shifts[mark.epoch] != NoDisplaySampleTime
+            if size <= SizeBytes or size > layout.count - mark.offset or not isKnown
+            {
+                continue
+            }
+
+            unit.resize(size)
+            try stream.readExact(unit.toSlice())
+            let time = cast(f64, mark.time + shifts[mark.epoch] - .start) / cast(f64, Mpeg2.TimesPerSecond)
+            discard track.addPacket(unit.toSlice(), mark.offset, size, time, 0)
+        }
+    }
+
     // Returns what the pictures are read from, given the stored bytes.
     mtd pictureSource(source: *ByteSource)->*ByteSource => .isProgram ? ref .pictures : source
 
@@ -184,6 +236,9 @@ impl StreamIndex
         let period = 1 / .info.frameRate.framesPerSecond()
         return cast(f64, last) / cast(f64, ClockRate) - cast(f64, .start) / cast(f64, Mpeg2.TimesPerSecond) + period
     }
+
+    // A program without pictures is indexed whole at once.
+    mtd const holdsSoundAlone()->bool => false
 
     mtd const endInSeconds()->f64            => cast(f64, .end - .start) / cast(f64, Mpeg2.TimesPerSecond)
     mtd const syncRankAt(rank: u64)->u64     => .video.IPictureTrack.syncRankAt(rank)
@@ -261,6 +316,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameCount()->u64        => .index.frameCount()
     mtd impl frameRate()->FrameRate   => .index.frameRate()
     mtd impl durationInSeconds()->f64 => .index.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.isGrowing()
     mtd impl requestCancel() { .index.requestCancel() }
 }
 
@@ -289,6 +345,28 @@ impl IAudioDecoder for Decoder
     {
         let stream = .index.latest()
         return index < stream.sounds.count ? ref stream.sounds[index] : null
+    }
+}
+
+impl ISubtitleDecoder for Decoder
+{
+    mtd const impl subtitleTrackCount()->u32 => cast(u32, .index.latest().captions.count)
+
+    mtd const impl subtitleTrack(index: u32)->maybe *const Subtitle.Track
+    {
+        let stream = .index.latest()
+        return index < stream.captions.count ? ref stream.captions[index] : null
+    }
+}
+
+impl IPictureSubtitleDecoder for Decoder
+{
+    mtd const impl pictureSubtitleTrackCount()->u32 => cast(u32, .index.latest().subtitles.count)
+
+    mtd const impl pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
+    {
+        let stream = .index.latest()
+        return index < stream.subtitles.count ? ref stream.subtitles[index] : null
     }
 }
 

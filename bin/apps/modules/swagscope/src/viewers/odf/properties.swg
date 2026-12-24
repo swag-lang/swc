@@ -95,6 +95,7 @@ private func parseEdge(value: string)->{ line: EdgeLine, valid: bool }
 // ODF properties adapt to the existing reading typography and point-based paragraph model.
 struct Properties
 {
+    id:          u32     // Tells the looks that a finished `StyleCatalog` gives apart.
     run:         Docx.RunFormat
     paragraph:   Docx.ParagraphFormat
     cellCss:     String

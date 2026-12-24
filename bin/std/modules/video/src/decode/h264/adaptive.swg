@@ -240,6 +240,13 @@ impl Slice
             }
 
             pair += 1
+            if let map = .groupMap
+            {
+                while pair < pairCount and map[pair] != map[.pair.row * cast(s32, width) + .pair.column]
+                {
+                    pair += 1
+                }
+            }
         }
 
         if not .isCabac and .bits.overran
@@ -400,11 +407,14 @@ impl Slice
             return
         }
 
-        let target = (dec.mbInfo.count + slot) * 16
-        let source = index * 16 + cast(u64, location.y >> 2) * 4
+        // The neighbor was resolved again, in the pair where it was available.
+        let resolved = neighbor
+        let info     = unwrap resolved.info
+        let target   = (dec.mbInfo.count + slot) * 16
+        let source   = index * 16 + cast(u64, location.y >> 2) * 4
         for block in column until column + count
         {
-            .composeBlock(target + 12 + block, source + block, neighbor.info, isField ? .FieldToFrame : .FrameToField)
+            .composeBlock(target + 12 + block, source + block, info, isField ? .FieldToFrame : .FrameToField)
         }
 
         neighbor.blockBase = target
@@ -436,8 +446,10 @@ impl Slice
         .resolveWhole(neighbor, true, first + start.half * width)
 
         // Questions about the macroblock as a whole go to the one beside its first row.
-        let summary = ref dec.composedLeft
-        deref summary              = deref neighbor.info
+        // The neighbor was resolved again, to a macroblock that is in the picture and in this slice.
+        let resolved = neighbor
+        let summary  = ref dec.composedLeft
+        deref summary              = deref unwrap resolved.info
         summary.composed           = true
         summary.cbpLuma            = 0
         summary.composedTransforms = 0

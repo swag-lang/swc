@@ -728,3 +728,27 @@ func checkBlaAfterEos(input, hashes: [..] const u8, boundary, nal, preceding, re
     checkBlaAfterEos(radl.toSlice(), hashes.toSlice(), 1633, 1719, 4, 4, 2)
     checkBlaAfterEos(noLead.toSlice(), hashes.toSlice(), 1633, 1719, 4, 6, 0)
 }
+
+// The two fields of a frame are shown together, whichever comes first. A field that lost the other one
+// fills the frame alone.
+#test
+{
+    for name in ["ffmpeg-hevc-fields", "generated-hevc-fields-bottom"]
+    {
+        let path   = videoFixturePath(Format.toString("%.hevc", name).toString())
+        var reader = expect Reader.open(path)
+        Swag.require(reader.width() == 64 and reader.height() == 96)
+        Swag.require(reader.frameRate() == expect FrameRate.create(25, 1))
+        videoRequirePictures(ref reader, name)
+
+        // A first seek decodes what the frame needs and nothing before it.
+        for index in reader.frameCount()
+        {
+            var fresh = expect Reader.open(path)
+            var first, second: PlanarFrame
+            expect fresh.decodeFramePlanesInto(ref first, index)
+            expect reader.decodeFramePlanesInto(ref second, index)
+            Swag.require(first.luma.toSlice() == second.luma.toSlice() and first.chromaB.toSlice() == second.chromaB.toSlice())
+        }
+    }
+}

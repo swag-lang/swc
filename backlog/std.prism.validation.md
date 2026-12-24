@@ -320,13 +320,14 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Evidence: on e8b4a700fc, the Windows build of the Prism tests, run under Wine on Linux, passes 30 of the 34 golden
   files. `cpu/materials/msaa4`, `cpu/temporal/upscale-30` and `cpu/lights/sky-noon` each differ by one pixel of
   one level. `graph/lod.clusters` draws 5 clusters and 935 triangles at distance 0.12, against 4 and 741.
-- Evidence: `viewer.font.glyph.paper` of Swagscope differs by one pixel too, and keeps a second image for Windows.
+- Evidence: `viewer.font.glyph.paper` of Swagscope differed by one pixel too. With `swc` 0.1.1200 on Windows 11, it is the
+  shared image byte for byte, so its Windows one is removed. So is the one of `cpu/materials/msaa4`, for the same reason.
 - Analysis: nothing in these paths is known to depend on the system. A lead not tested yet: outside of
-  `#[Swag.StrictFloat]`, `swc` may join a product and a sum in one build and not in the other.
+  `#[Swag.StrictFloat]`, `swc` can join a product and a sum, and a different order of the operations gives another result.
 - Next: build the simplification of `graph.lod.swg` with strict floats on both systems and compare the numbers.
-- Done when: the Windows build passes the shared goldens and `viewer.font.glyph.paper.windows.png` is gone.
+- Done when: the Windows build passes the shared goldens of `prism`.
 
-### std.prism.validation.013 — Make Windows and Linux agree on the last four CPU goldens
+### std.prism.validation.013 — Make Windows and Linux agree on the last three CPU goldens
 
 - Evidence: 77adeab167 removed the Windows references of the CPU goldens. On 2026-12-23, four cases still
   gave, byte for byte, the Windows reference that was removed: `graph/lod.clusters`,
@@ -335,4 +336,18 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
   5 clusters where Linux draws 4 at distance 0.12, so the cause is not only in the shader compiler.
 - Next: compare the clusters that `lodHierarchy` builds on each host, and find the first operation whose
   bits differ.
-- Done when: the four cases share one reference and `windowsGoldenName` is gone.
+- Evidence: with `swc` on commit 611612a08d, on Windows 11 in release, `cpu/materials/msaa4` matches the shared
+  image, and its Windows one is removed. The three other cases still differ from the shared reference.
+- Done when: the three cases share one reference and `windowsGoldenName` is gone.
+
+### std.prism.validation.014 — Explain a cook lookup that misses a shared result
+
+- Evidence: on 2026-12-23, `cook/tiers.swg` failed twice in full devmode passes on Windows, at
+  `missing.tier == 1`: a pack evicted from the local tier was not found in the shared one. The second time,
+  the lookup already waited 60 seconds, so its timeout is not the cause.
+- Evidence: under load, 3147 runs of the file and 636 runs of its batch did not fail. Both failures came
+  within a minute of a build of the test executable.
+- Unverified lead: `writeReplacing` renames a file that was just written, and its callers ignore a refusal.
+  Another process that holds the new file for a moment would lose the shared copy or the local one.
+- Next: read the counters that the test now prints when it fails.
+- Done when: the cause is known, and the test passes in every full pass.

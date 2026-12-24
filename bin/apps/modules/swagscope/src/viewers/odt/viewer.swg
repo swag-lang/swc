@@ -46,13 +46,15 @@ alias Panel = RichDocumentPage!{Document}
 
 func createViewer(host: Viewer.Host)
 {
-    let view = Panel.create(host, "scope.odt", ref texts().ui_Preparing, func(doc)->HtmlStyle
+    func readingStyle(doc: *const Document)->HtmlStyle
     {
         var style = HtmlStyle.theme()
         style.maxContentWidth = doc.readingWidth
         style.followTheme     = false
         return style
-    })
+    }
+
+    let view = Panel.create(host, "scope.odt", ref texts().ui_Preparing, ref readingStyle, loadOpening: ref Document.loadOpening)
     view.openLinks     = true
     view.commandPrefix = "scope.odt."
     view.lensSource    = func(page, entries) { describeChangeReview(page, entries, ReviewCommands) }

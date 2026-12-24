@@ -22,6 +22,9 @@ const SubstreamAc3 = 0x80_u8
 const SubstreamDts = 0x88_u8
 const SubstreamPcm = 0xA0_u8
 
+// The first of the 32 streams of subpictures.
+const SubstreamPicture = 0x20_u8
+
 const ClockRate    = 90_000_s64
 const ClockModulus = 1_s64 << 33
 
@@ -268,9 +271,10 @@ impl PacketReader
             return true
         }
 
-        // A frame count and the position of the first frame follow the name. Linear PCM adds
-        // three bytes that describe its samples.
-        let skipped = (head[0] & 0xF8) == SubstreamPcm ? 7_u64 : 4_u64
+        // A frame count and the position of the first frame follow the name of a sound stream. Linear
+        // PCM adds three bytes that describe its samples.
+        let isPicture = (head[0] & 0xE0) == SubstreamPicture
+        let skipped   = isPicture ? 1_u64 : (head[0] & 0xF8) == SubstreamPcm ? 7_u64 : 4_u64
         if packet.size <= skipped
         {
             return false

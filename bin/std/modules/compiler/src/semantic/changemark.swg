@@ -1,0 +1,257 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Names what an instruction does to the storage that views can show.
+enum ChangeKind: u8
+{
+    Drop          // Ends values where they are, as `Swag.drop` does
+    Case          // Gives another case to a tagged union
+    Error         // Gives another error to a `Swag.Error`, which releases the one it held
+    Structure     // Calls a method that can write its receiver
+}
+
+// Tells that an instruction changes what is at an address.
+struct ChangeMark
+{
+    at:       u32     // Index of the instruction
+    kind:     ChangeKind
+    address:  IrValue     // Address of what changes, less `offset`
+    offset:   u64
+    size:     u64
+    position: u32        // Byte offset in the source, as in [[Compiler.IrInst]]
+    name:     NameId     // What the source calls to do it
+    type:     TypeId     // Type of the receiver of a method
+}
+
+// Tells that some instructions visit the elements of a value.
+struct VisitMark
+{
+    first, last: u32         // Indices of the first instruction, and of the one after the last
+    address:     IrValue     // Address of the value, less `offset`
+    offset:      u64
+    type:        TypeId
+    position:    u32     // Byte offset in the source of the expression that gives it
+    body:        u32     // The same for what runs on each element
+}
+
+// Tells which instructions one of the loops of the source runs on each element.
+struct TurnMark
+{
+    first, last: u32     // Indices of the first instruction, and of the one after the last
+    position:    u32     // Byte offset in the source of the statement
+}
+
+// Holds the changes that the source states about the code of one function, for the analysis of the views.
+struct ChangeMarks
+{
+    changes: Array!{ChangeMark}     // In the order of the instructions
+    visits:  Array!{VisitMark}
+    turns:   Array!{TurnMark}
+    open:    u32     // Visits whose end is not written yet
+}
+
+impl ChangeMarks
+{
+    mtd clear()
+    {
+        .changes.clear()
+        .visits.clear()
+        .turns.clear()
+        .open = 0
+    }
+
+    // Forgets what follows `count` instructions.
+    mtd rewind(count: u64)
+    {
+        while not .changes.isEmpty() and .changes.back().at >= count
+        {
+            .changes.removeBack()
+        }
+
+        while not .visits.isEmpty() and .visits.back().last > count
+        {
+            .visits.removeBack()
+        }
+
+        while not .turns.isEmpty() and .turns.back().last > count
+        {
+            .turns.removeBack()
+        }
+    }
+
+    // Follows the instructions, once the one at each index is at the place that `places` tells.
+    mtd moveTo(places: [..] const u32)
+    {
+        for ref item in .changes
+        {
+            // A guard comes before the instruction that it protects.
+            item.at = places[item.at + 1] - 1
+        }
+
+        for ref item in .visits
+        {
+            item.first = places[item.first]
+            item.last  = places[item.last]
+        }
+
+        for ref item in .turns
+        {
+            item.first = places[item.first]
+            item.last  = places[item.last]
+        }
+    }
+
+    // Returns whether an instruction only serves to go from an element to the next one, in the code of a collection.
+    mtd const isBetween(at: u32)->bool
+    {
+        for ref visit in .visits where visit.first <= at and at < visit.last
+        {
+            var isInside = false
+            for ref turn in .turns where turn.position == visit.body and turn.first <= at and at <= turn.last
+            {
+                isInside = true
+                break
+            }
+
+            if not isInside
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether the source asks for the end of a value at an instruction.
+    mtd const isDrop(at: u32)->bool
+    {
+        let index = .find(at)
+        return index < .changes.count and .changes[index].at == at and .changes[index].kind == .Drop
+    }
+
+    // Returns the first change at or after an instruction, by index.
+    mtd const find(at: u32)->u64
+    {
+        var low, high = 0_u64
+        high = .changes.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if .changes[middle].at < at
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        return low
+    }
+}
+
+// Tells the analysis of the views that the instruction just written changes what is in `place`.
+func markChange(body: *Body, kind: ChangeKind, place: Operand, name = "")
+{
+    let builder = ref body.builder
+    if builder.isDead or place.kind != .Place or builder.target.code.isEmpty()
+    {
+        return
+    }
+
+    let at = cast(u32, builder.target.code.count) - 1
+    builder.marks.changes.changes.add(ChangeMark{at, kind, place.first, place.bits, body.sizeOf(place.type), builder.position, body.program.names.intern(name)})
+}
+
+// Returns whether a method can write its receiver.
+func canWriteReceiver(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return info.isMethod and
+           info.paramCount != 0 and
+           program.types.kindOf(info.receiver) == .Struct and
+           not (program.types.get(program.params[info.firstParam].type).flags & .Const)
+}
+
+// Tells the same of the call just written, when it is of a method that can change the structure of a visited value.
+func markStructure(body: *Body, info: *const FunctionInfo, first: u64)
+{
+    let program = body.program
+    let builder = ref body.builder
+    if builder.marks.changes.open == 0 or info.symbol == 0
+    {
+        return
+    }
+
+    // An operator reaches the elements, and keeps the structure.
+    let name = program.names.get(program.symbols[info.symbol].name)
+    if not canWriteReceiver(program, info) or name.count > 1 and name[0] == 'o' and name[1] == 'p'
+    {
+        return
+    }
+
+    var target = info.target
+    var shared = info.shared
+    while shared != 0
+    {
+        target = program.function(shared - 1).target
+        shared = program.function(shared - 1).shared
+    }
+
+    // Other calls can follow it: when it fails, what the function has built ends there.
+    for i in reversed(builder.target.code.count - first)
+    {
+        let inst = ref builder.target.code[first + i]
+        if inst.op != .Call or inst.a != target
+        {
+            continue
+        }
+
+        // The place of the result comes before the receiver.
+        let place = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+        if place < inst.imm
+        {
+            let address = builder.target.arguments[inst.b + place]
+            builder.marks.changes.changes.add(ChangeMark{cast(u32, first + i), .Structure, address, 0, 0, inst.position, program.symbols[info.symbol].name, info.receiver})
+        }
+
+        return
+    }
+}
+
+// Tells that the instructions from `first` on visit the elements of `value`.
+func markVisit(body: *Body, value: Operand, first: u64, node, turn: NodeId)
+{
+    let builder = ref body.builder
+    let last    = builder.target.code.count
+    if value.kind == .Place and last > first
+    {
+        let position = positionOf(body.program, body.unit, node)
+        builder.marks.changes.visits.add(VisitMark{cast(u32, first), cast(u32, last), value.first, value.bits, body.program.types.plainOf(value.type), position, positionOf(body.program, body.unit, turn)})
+    }
+}
+
+// Tells that the instructions from `first` on are what a loop runs on an element.
+func markTurn(body: *Body, code: *const CodeValue, first: u64)
+{
+    let builder = ref body.builder
+    let last    = builder.target.code.count
+    if builder.marks.changes.open != 0 and last > first
+    {
+        let position = positionOf(body.program, body.expansions[code.site.expansion].unit, code.node)
+        builder.marks.changes.turns.add(TurnMark{cast(u32, first), cast(u32, last), position})
+    }
+}
+
+// Tells that the instruction just written gives a value to a place, which changes the case of a tagged union.
+func markCase(body: *Body, place: Operand)
+{
+    if place.kind == .Place and
+       body.program.types.kindOf(place.type) == .Struct and
+       isTagged(body.program, place.type)
+    {
+        markChange(body, .Case, place, "assignment")
+    }
+}

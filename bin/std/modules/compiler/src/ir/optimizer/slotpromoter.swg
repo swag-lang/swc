@@ -1,0 +1,691 @@
+#global internal
+
+using Core
+
+// Replaces stack variables by values.
+//
+// A slot qualifies when its address is only used to access it at offsets known now, and when each of
+// its bytes is always accessed as a part of the same scalar. Every such scalar becomes a value, so an
+// aggregate is split in its fields. A lane of a vector is a part of it. Clearing a slot and copying it to or from another place work on
+// the scalars; two slots copied to each other end with the same ones.
+struct SlotPromoter
+{
+    private
+    {
+        writes:     Array!{u32}
+        definition: Array!{u32}            // Last instruction that writes each value
+        origins:    Array!{SlotOrigin}     // Slot each value points into
+        slots:      Array!{SlotState}
+        pieces:     Array!{SlotPiece}
+        copies:     Array!{u32}     // Instructions that copy from or to a slot
+        code:       Array!{IrInst}
+        position:   u32
+    }
+}
+
+private struct SlotOrigin
+{
+    slot:   u32 = NoValue
+    offset: u64
+}
+
+private struct SlotState
+{
+    isKept:     bool     // The slot must stay in memory
+    isCleared:  bool     // Some of it is cleared as raw memory
+    isReceiver: bool     // Some of it comes from a copy
+    firstPiece: u32 = NoValue
+    pieceCount: u32
+}
+
+// Holds one scalar of a slot.
+private struct SlotPiece
+{
+    offset: u32
+    type:   IrType
+    value:  u32 = NoValue     // Value that replaces it
+    next:   u32     // Next piece of the same slot
+}
+
+private const MaxPieces       = 64     // More than that is an array
+private const MaxCopiedPieces = 8      // More than that is cheaper to copy as memory
+
+impl SlotPromoter
+{
+    // Rewrites `function`, and tells whether a slot was promoted.
+    mtd run(function: *IrFunction)->bool
+    {
+        if function.slots.count == 0
+        {
+            return false
+        }
+
+        .findOrigins(function)
+        .findAccesses(function)
+        .shareScalars(function)
+        .checkCopies(function)
+
+        var changed = false
+        for ref slot in .slots where not slot.isKept
+        {
+            changed = true
+            var piece = slot.firstPiece
+            while piece != NoValue
+            {
+                .pieces[piece].value = function.addValue(.pieces[piece].type)
+                piece = .pieces[piece].next
+            }
+        }
+
+        if changed
+        {
+            .rewrite(function)
+        }
+
+        return changed
+    }
+}
+
+private impl SlotPromoter
+{
+    // Finds the values that always hold the address of the same byte of a slot.
+    mtd findOrigins(function: *IrFunction)
+    {
+        reset(ref .writes, function.values.count, 0)
+        reset(ref .definition, function.values.count, NoValue)
+        for i in function.paramCount
+        {
+            .writes[i] = 1
+        }
+
+        for ref inst, i in function.code where writesValue(inst)
+        {
+            .writes[inst.dst]     += 1
+            .definition[inst.dst] = cast(u32, i)
+        }
+
+        .origins.clear()
+        .origins.resize(function.values.count)
+        for ref inst in function.code
+        {
+            if inst.op == .SlotAddress and .writes[inst.dst] == 1
+            {
+                .origins[inst.dst] = {inst.a, inst.imm}
+            }
+        }
+
+        // An address computed from another one comes after it, except around a loop, where it is
+        // enough not to know it.
+        for ref inst in function.code where writesValue(inst) and .writes[inst.dst] == 1
+        {
+            switch inst.op
+            {
+            case .Copy:
+                .origins[inst.dst] = .origins[inst.a]
+
+            case .Add, .Sub:
+                if .origins[inst.a].slot != NoValue and .isConstant(function, inst.b)
+                {
+                    let offset = function.code[.definition[inst.b]].imm
+                    let origin = .origins[inst.a]
+                    .origins[inst.dst] = {origin.slot, inst.op == .Add ? origin.offset + #wrap offset : origin.offset - #wrap offset}
+                }
+                else if inst.op == .Add and
+                        .origins[inst.b].slot != NoValue and
+                        .isConstant(function, inst.a)
+                {
+                    let origin = .origins[inst.b]
+                    .origins[inst.dst] = {origin.slot, origin.offset + #wrap function.code[.definition[inst.a]].imm}
+                }
+
+            default:
+                break
+            }
+        }
+    }
+
+    mtd isConstant(function: *IrFunction, value: u32)->bool
+    {
+        return .writes[value] == 1 and
+               .definition[value] != NoValue and
+               function.code[.definition[value]].op == .Const
+    }
+
+    // Finds the scalars of each slot, and the slots whose address goes elsewhere.
+    mtd findAccesses(function: *IrFunction)
+    {
+        .slots.clear()
+        .slots.resize(function.slots.count)
+        .pieces.clear()
+        .copies.clear()
+
+        for ref slot, i in function.slots
+        {
+            .slots[i].isKept = slot.isShown
+        }
+
+        // The widest parts come first, for the other ones to be found inside. A read across two of them comes
+        // after both.
+        if hasVectorValues(function)
+        {
+            for type, turn in [IrType.V256, .V128, .V128]
+            {
+                for ref inst in function.code where (inst.op == .Load or inst.op == .Store) and inst.type == type
+                {
+                    if type == .V256 or (turn == 1) == ((.origins[inst.a].offset + #wrap inst.imm) % 16 == 0)
+                    {
+                        .access(function, inst)
+                    }
+                }
+            }
+        }
+
+        for ref inst, i in function.code
+        {
+            switch inst.op
+            {
+            case .Load, .Store:
+                .access(function, inst)
+                if inst.op == .Store
+                {
+                    .keep(inst.b)
+                }
+
+            case .MemZero:
+                .checkRange(function, inst.a, inst.imm)
+                let origin = .origins[inst.a]
+                if origin.slot != NoValue
+                {
+                    .slots[origin.slot].isCleared = true
+                }
+
+            case .MemCopy:
+                .checkRange(function, inst.a, inst.imm)
+                .checkRange(function, inst.b, inst.imm)
+                let target = .origins[inst.a]
+                let source = .origins[inst.b]
+                if target.slot != NoValue
+                {
+                    .slots[target.slot].isReceiver = true
+                }
+
+                if target.slot != NoValue or source.slot != NoValue
+                {
+                    .copies.add(cast(u32, i))
+                }
+
+                if target.slot == source.slot
+                {
+                    .keep(inst.a)
+                }
+
+            default:
+
+                // An address computed from this one is followed by itself.
+                if writesValue(inst) and .origins[inst.dst].slot != NoValue
+                {
+                    continue
+                }
+
+                visitReads(function, inst)
+                {
+                    .keep(deref operand)
+                }
+            }
+        }
+
+        // A range that ends in the middle of a scalar does not work on scalars.
+        for ref inst in function.code
+        {
+            if inst.op == .MemZero or inst.op == .MemCopy
+            {
+                .checkBorders(inst.a, inst.imm)
+            }
+
+            if inst.op == .MemCopy
+            {
+                .checkBorders(inst.b, inst.imm)
+            }
+        }
+    }
+
+    // Leaves in memory the slot that `value` points into, if there is one.
+    mtd keep(value: u32)
+    {
+        let slot = .origins[value].slot
+        if slot != NoValue
+        {
+            .slots[slot].isKept = true
+        }
+    }
+
+    mtd checkRange(function: *IrFunction, value: u32, size: u64)
+    {
+        let origin = .origins[value]
+        if origin.slot != NoValue
+        {
+            let limit = cast(u64, function.slots[origin.slot].size)
+            if origin.offset > limit or size > limit - origin.offset
+            {
+                .slots[origin.slot].isKept = true
+            }
+        }
+    }
+
+    mtd access(function: *IrFunction, inst: *const IrInst)
+    {
+        let origin = .origins[inst.a]
+        if origin.slot == NoValue
+        {
+            return
+        }
+
+        let offset = origin.offset + #wrap inst.imm
+        let limit  = cast(u64, function.slots[origin.slot].size)
+        if offset >= limit
+        {
+            .slots[origin.slot].isKept = true
+            return
+        }
+
+        if inst.op != .Load or inst.type != .V128 or not .isAcross(origin.slot, offset)
+        {
+            discard .addPiece(origin.slot, cast(u32, offset), inst.type)
+        }
+    }
+
+    // Tells whether the 16 bytes at `offset` are the end of a vector and the start of the next one.
+    mtd isAcross(slot: u32, offset: u64)->bool
+    {
+        if offset % 16 == 0
+        {
+            return false
+        }
+
+        var count = 0_u32
+        var at    = .slots[slot].firstPiece
+        while at != NoValue
+        {
+            let piece = ref .pieces[at]
+            if piece.type == .V128 and piece.offset % 16 == 0 and piece.offset < offset + 16 and offset < piece.offset + 16
+            {
+                count += 1
+            }
+
+            at = piece.next
+        }
+
+        return count == 2
+    }
+
+    // Adds a scalar to a slot, or finds it. Returns true when it is new.
+    mtd addPiece(slot, offset: u32, type: IrType)->bool
+    {
+        let state = ref .slots[slot]
+        let size  = sizeOf(type)
+        var at    = state.firstPiece
+        while at != NoValue
+        {
+            let piece     = ref .pieces[at]
+            let pieceSize = sizeOf(piece.type)
+            if piece.offset == offset and pieceSize == size
+            {
+                return false
+            }
+
+            if offset < piece.offset + pieceSize and piece.offset < offset + size
+            {
+                if isVector(piece.type) and
+                   offset >= piece.offset and
+                   offset + size <= piece.offset + pieceSize and
+                   (offset - piece.offset) % size == 0
+                {
+                    return false
+                }
+
+                state.isKept = true
+                return false
+            }
+
+            at = piece.next
+        }
+
+        if state.pieceCount == MaxPieces
+        {
+            state.isKept = true
+            return false
+        }
+
+        .pieces.add(SlotPiece{offset: offset, type: type, next: state.firstPiece})
+        state.firstPiece = cast(u32, .pieces.count - 1)
+        state.pieceCount += 1
+        return true
+    }
+
+    mtd checkBorders(value: u32, size: u64)
+    {
+        let origin = .origins[value]
+        if origin.slot == NoValue
+        {
+            return
+        }
+
+        let state = ref .slots[origin.slot]
+        var at    = state.firstPiece
+        while at != NoValue
+        {
+            let piece = ref .pieces[at]
+            let end   = piece.offset + sizeOf(piece.type)
+            let meets = piece.offset < origin.offset + size and origin.offset < end
+            if meets and (piece.offset < origin.offset or end > origin.offset + size)
+            {
+                state.isKept = true
+            }
+
+            at = piece.next
+        }
+    }
+
+    // Splits the source of a copy as its destination is, and the other way round, until nothing changes.
+    mtd shareScalars(function: *IrFunction)
+    {
+        const MaxTurns = 8
+        for turn in MaxTurns
+        {
+            var changed = false
+            for index in .copies
+            {
+                let inst   = ref function.code[index]
+                let target = .origins[inst.a]
+                let source = .origins[inst.b]
+                if target.slot == NoValue or source.slot == NoValue
+                {
+                    continue
+                }
+
+                changed = .shareRange(target, source, inst.imm) or changed
+
+                // Writing the fields of a destination in memory only to read it as a whole makes the reader wait.
+                if not .slots[source.slot].isKept
+                {
+                    changed = .shareRange(source, target, inst.imm) or changed
+                }
+
+                .checkBorders(inst.a, inst.imm)
+                .checkBorders(inst.b, inst.imm)
+                if turn + 1 == MaxTurns and changed
+                {
+                    .keep(inst.a)
+                    .keep(inst.b)
+                }
+            }
+
+            if not changed
+            {
+                break
+            }
+        }
+
+        // A scalar that a last turn added can still cross the border of any range.
+        for ref inst in function.code where inst.op == .MemZero or inst.op == .MemCopy
+        {
+            .checkBorders(inst.a, inst.imm)
+            if inst.op == .MemCopy
+            {
+                .checkBorders(inst.b, inst.imm)
+            }
+        }
+    }
+
+    // Splits `size` bytes of `into` as the ones of `from` are, and tells whether that adds a scalar.
+    mtd shareRange(from, into: SlotOrigin, size: u64)->bool
+    {
+        var changed = false
+        var at      = .slots[from.slot].firstPiece
+        while at != NoValue
+        {
+            let piece = .pieces[at]
+            if piece.offset >= from.offset and piece.offset < from.offset + size
+            {
+                let offset = piece.offset - from.offset + into.offset
+                changed = .addPiece(into.slot, cast(u32, offset), piece.type) or changed
+            }
+
+            at = piece.next
+        }
+
+        return changed
+    }
+
+    // Keeps the slots that a copy exchanges with memory in a way the scalars do not cover.
+    mtd checkCopies(function: *IrFunction)
+    {
+        var changed = true
+        while changed
+        {
+            changed = false
+            for index in .copies
+            {
+                let inst        = ref function.code[index]
+                let target      = .origins[inst.a]
+                let source      = .origins[inst.b]
+                let keepsTarget = target.slot == NoValue or .slots[target.slot].isKept
+                let keepsSource = source.slot == NoValue or .slots[source.slot].isKept
+                if keepsTarget == keepsSource
+                {
+                    continue
+                }
+
+                // Bytes that no scalar covers can only be left out when they hold nothing.
+                let promoted = keepsTarget ? source : target
+                let state    = ref .slots[promoted.slot]
+                let covered  = .coverageOf(promoted, inst.imm)
+                if covered.count > MaxCopiedPieces or keepsTarget and covered.size != inst.imm and state.isReceiver
+                {
+                    state.isKept = true
+                    changed      = true
+                }
+            }
+        }
+    }
+
+    // Counts the scalars in a range, and their bytes.
+    mtd coverageOf(origin: SlotOrigin, size: u64)->{count: u32, size: u64}
+    {
+        var count = 0_u32
+        var total = 0_u64
+        var at    = .slots[origin.slot].firstPiece
+        while at != NoValue
+        {
+            let piece = ref .pieces[at]
+            if piece.offset >= origin.offset and piece.offset < origin.offset + size
+            {
+                count += 1
+                total += sizeOf(piece.type)
+            }
+
+            at = piece.next
+        }
+
+        return {count, total}
+    }
+
+    mtd isPromoted(origin: SlotOrigin)->bool => origin.slot != NoValue and not .slots[origin.slot].isKept
+
+    // Returns the scalar, or the vector, that holds byte `offset` of a slot.
+    mtd pieceAt(slot: u32, offset: u64)->*const SlotPiece
+    {
+        var at = .slots[slot].firstPiece
+        while offset < .pieces[at].offset or offset >= .pieces[at].offset + sizeOf(.pieces[at].type)
+        {
+            at = .pieces[at].next
+        }
+
+        return ref .pieces[at]
+    }
+
+    // Reads `target` at `offset` of `slot`, in `piece` and maybe the next one.
+    mtd emitRead(target: u32, type: IrType, slot: u32, piece: *const SlotPiece, offset: u64)
+    {
+        if offset + sizeOf(type) > piece.offset + sizeOf(piece.type)
+        {
+            let end    = .pieceAt(slot, offset + sizeOf(type) - 1)
+            let detail = packedDetail(.ByteAlign, .I8, false, cast(u8, offset - piece.offset))
+            .emit({op: .Packed, type: type, dst: target, a: piece.value, b: end.value, imm: piece.value, detail: detail})
+            return
+        }
+
+        if sizeOf(type) == sizeOf(piece.type)
+        {
+            .emitCopy(target, type, piece.value, piece.type)
+            return
+        }
+
+        let lane   = cast(u8, (offset - piece.offset) / sizeOf(type))
+        let detail = packedDetail(.Extract, type, piece.type == .V256, lane)
+        .emit({op: .Packed, type: type, dst: target, a: piece.value, b: piece.value, imm: piece.value, detail: detail})
+    }
+
+    // Writes `source` at `offset` of the slot that `piece` belongs to.
+    mtd emitWrite(piece: *const SlotPiece, offset: u64, source: u32, type: IrType)
+    {
+        if sizeOf(type) == sizeOf(piece.type)
+        {
+            .emitCopy(piece.value, piece.type, source, type)
+            return
+        }
+
+        let lane   = cast(u8, (offset - piece.offset) / sizeOf(type))
+        let detail = packedDetail(.Insert, type, piece.type == .V256, lane)
+        .emit({op: .Packed, type: piece.type, dst: piece.value, a: piece.value, b: source, imm: piece.value, detail: detail})
+    }
+
+    mtd rewrite(function: *IrFunction)
+    {
+        .code.clear()
+        for ref block in function.blocks
+        {
+            let first = cast(u32, .code.count)
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                .position = inst.position
+                .rewriteInstruction(inst)
+            }
+
+            deref block = IrBlock{first, cast(u32, .code.count) - first}
+        }
+
+        swap(ref function.code, ref .code)
+    }
+
+    mtd emit(inst: IrInst)
+    {
+        let added = append(ref .code)
+        deref added    = inst
+        added.position = .position
+    }
+
+    // Copies a value to another one of the same size.
+    mtd emitCopy(target: u32, targetType: IrType, source: u32, sourceType: IrType)
+    {
+        .emit({op: targetType == sourceType ? .Copy : .BitCast, type: targetType, dst: target, a: source})
+    }
+
+    mtd rewriteInstruction(inst: *const IrInst)
+    {
+        switch inst.op
+        {
+        case .Load, .Store:
+            let origin = .origins[inst.a]
+            if not .isPromoted(origin)
+            {
+                .emit(deref inst)
+                return
+            }
+
+            let offset = origin.offset + #wrap inst.imm
+            let piece  = .pieceAt(origin.slot, offset)
+            if inst.op == .Load
+            {
+                .emitRead(inst.dst, inst.type, origin.slot, piece, offset)
+            }
+            else
+            {
+                .emitWrite(piece, offset, inst.b, inst.type)
+            }
+
+        case .MemZero:
+            let origin = .origins[inst.a]
+            if not .isPromoted(origin)
+            {
+                .emit(deref inst)
+                return
+            }
+
+            var at = .slots[origin.slot].firstPiece
+            while at != NoValue
+            {
+                let piece = ref .pieces[at]
+                if piece.offset >= origin.offset and piece.offset < origin.offset + inst.imm
+                {
+                    .emit({op: .Const, type: piece.type, dst: piece.value})
+                }
+
+                at = piece.next
+            }
+
+        case .MemCopy:
+            .rewriteCopy(inst)
+
+        default:
+            .emit(deref inst)
+        }
+    }
+
+    mtd rewriteCopy(inst: *const IrInst)
+    {
+        let target = .origins[inst.a]
+        let source = .origins[inst.b]
+        if not .isPromoted(target) and not .isPromoted(source)
+        {
+            .emit(deref inst)
+            return
+        }
+
+        let origin = .isPromoted(target) ? target : source
+        let state  = ref .slots[origin.slot]
+        if not .isPromoted(target) and
+           state.isCleared and
+           .coverageOf(origin, inst.imm).size != inst.imm
+        {
+            .emit({op: .MemZero, dst: NoValue, a: inst.a, imm: inst.imm})
+        }
+
+        var at = state.firstPiece
+        while at != NoValue
+        {
+            let piece = ref .pieces[at]
+            at = piece.next
+            if piece.offset < origin.offset or piece.offset >= origin.offset + inst.imm
+            {
+                continue
+            }
+
+            let offset = piece.offset - origin.offset
+            if not .isPromoted(source)
+            {
+                .emit({op: .Load, type: piece.type, dst: piece.value, a: inst.b, imm: offset})
+            }
+            else if not .isPromoted(target)
+            {
+                .emit({op: .Store, type: piece.type, dst: NoValue, a: inst.a, b: piece.value, imm: offset})
+            }
+            else
+            {
+                let from = source.offset + offset
+                .emitRead(piece.value, piece.type, source.slot, .pieceAt(source.slot, from), from)
+            }
+        }
+    }
+}

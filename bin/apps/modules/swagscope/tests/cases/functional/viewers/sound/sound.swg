@@ -913,7 +913,7 @@ func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 }
 
 // Writes `samples` as a 16-bit mono WAV at 8 kHz.
-func pcm16Wav(samples: [..] const s16)->Array!{u8}
+internal func pcm16Wav(samples: [..] const s16)->Array!{u8}
 {
     var result: #returntype
     result.resize(44 + samples.count * 2)

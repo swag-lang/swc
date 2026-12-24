@@ -1,6 +1,6 @@
 //! Format: DTS Coherent Acoustics Core elementary streams.
-//! Supported: Native `.dts` files containing consecutive 14- or 16-bit big- or little-endian core frames, and `.dtshd` files, whose chunks surround the same stream. The extension substreams between the frames are skipped.
-//! Not supported: Streams without a core, transport wrappers, and writing.
+//! Supported: Native `.dts` files containing consecutive 14- or 16-bit big- or little-endian core frames, and `.dtshd` files, whose chunks surround the same stream. The extension substreams after a frame are in its packet, and make one alone in a stream without a core.
+//! Not supported: Transport wrappers, and writing.
 //! Role: This file walks native DTS Core frames and builds the packet index used for streamed decoding.
 //
 #global namespace Dts
@@ -91,6 +91,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
     var previousHeader: [HeaderBytes] u8
     var previousSize:   u64
     var info:           FrameInfo
+    var isAlone      = false     // The stream has extension substreams without a core.
     var incomplete   = stream.isCut
 
     for
@@ -118,34 +119,50 @@ internal func openElementaryStream(path: string)->SoundFile fail
         let headerOffset = byteOffset - windowStart
         let header       = window[headerOffset until headerOffset + headerSize]
 
-        if Math.readBigEndian!{u32}(header, 0) == ExtensionSubstreamSync
+        let extensionBytes = extensionSubstreamBytes(header)
+        if extensionBytes
         {
-            if not packets.count
-            {
-                fail UnsupportedFormatError{"DTS-HD sound without a core is not supported"}
-            }
-
-            let extensionBytes = extensionSubstreamBytes(header)
             if extensionBytes > fileBytes - byteOffset
             {
                 incomplete = true
                 break
             }
 
-            byteOffset += extensionBytes
-            continue
-        }
+            if not packets.count or isAlone
+            {
+                try source.seek(byteOffset)
+                let whole = try source.peek(extensionBytes)
+                info         = try extensionFrameInfo(whole[until extensionBytes])
+                previousSize = 0
+                window       = []
+                windowStart  = byteOffset
+            }
 
+            // A substream completes the access unit of the core before it, or is one without a core.
+            if packets.count and not isAlone
+            {
+                let packet = packets.backPtr()
+                if packet.byteSize > Swag.U32.Max - extensionBytes
+                {
+                    fail InvalidFormatError{"DTS access unit is larger than a packet may be"}
+                }
+
+                packet.byteSize += cast(u32, extensionBytes)
+                byteOffset      += extensionBytes
+                continue
+            }
+
+            isAlone = true
+        }
         // The last chunk size of a file can count the bytes that align the stream.
-        if byteOffset and packets.count and stream.start and not Math.readBigEndian!{u32}(header, 0)
+        else if byteOffset and packets.count and stream.start and not Math.readBigEndian!{u32}(header, 0)
         {
             byteOffset = fileBytes
             break
         }
-
         // Repeated core headers carry the same decoded dimensions and packet size.
         // Own the previous bytes so a window refill cannot invalidate the comparison.
-        if headerSize != previousSize or Memory.compare(header.buffer, ref previousHeader[0], headerSize) != 0
+        else if headerSize != previousSize or Memory.compare(header.buffer, ref previousHeader[0], headerSize) != 0
         {
             info = try frameInfo(header)
             Memory.copy(ref previousHeader[0], header.buffer, headerSize)
@@ -194,7 +211,7 @@ internal func openElementaryStream(path: string)->SoundFile fail
 
     if not packets.count
     {
-        fail InvalidFormatError{"file carries no DTS core frame"}
+        fail InvalidFormatError{"file carries no DTS frame"}
     }
 
     if byteOffset != fileBytes and not incomplete

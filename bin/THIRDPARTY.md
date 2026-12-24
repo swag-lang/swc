@@ -13,7 +13,7 @@ Some redistributions are documented closer to the files they cover:
 - `apps/modules/swagscope/tests/README.md`: media viewer fixtures and provenance, including copies of Prism's scene fixtures.
 - `apps/modules/swagvault/THIRDPARTY.md`: WinFsp and the other Swag Vault dependencies.
 - `std/modules/audio/tests/README.md`: audio test fixtures.
-- `std/modules/audio/src/codec/dts/THIRDPARTY.md`: FFmpeg's DTS ADPCM predictor codebook.
+- `std/modules/audio/src/codec/dts/THIRDPARTY.md`: FFmpeg's DTS ADPCM predictor and Huffman codebooks, and the DTS-HD tables of ETSI TS 102 114.
 - `std/modules/audio/src/codec/opus/THIRDPARTY.md`: libopus SILK and CELT tables.
 - `std/modules/audio/src/codec/vorbis/THIRDPARTY.md`: the libvorbis floor 1 inverse decibel table.
 - `std/modules/core/tests/README.md`: peer-script fixtures.

@@ -41,6 +41,16 @@ enum AlphaMode: u8
     Premultiplied     // RGB is multiplied by alpha and is zero when alpha is zero.
 }
 
+// States what the color samples of an image measure.
+//
+// Alpha is coverage in every encoding.
+enum ColorEncoding: u8
+{
+    Unspecified     // The source does not say. The samples are shown as encoded sRGB values.
+    Srgb            // Encoded with the sRGB curve, as displays expect.
+    Linear          // Proportional to light over the sRGB primaries, with one as the diffuse white. Only floating-point formats use it.
+}
+
 impl PixelFormat
 {
     internal func chromaWidth(me, width: s32)->s32 => me == .Yuv444 ? width : width / 2 + width % 2

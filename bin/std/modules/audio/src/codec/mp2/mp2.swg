@@ -326,16 +326,24 @@ impl IPacketCodec for Codec
             fail InvalidFormatError{"MPEG Layer II frame is truncated"}
         }
 
-        let bytes = cast(u64, FrameSamples) * .channels * #sizeof(s16)
+        let bytes = cast(u64, FrameSamples) * .channels * .base.sampleBytes()
         if destinationSize < bytes
         {
             fail BadParameterError{"MPEG Layer II decoder destination is too small"}
         }
 
         .decodeFrame(ref header, packet[4 + (header.hasCrc ? 2_u64 : 0) until header.frameBytes])
-        Mp3.writePcm16(ref .output, .channels, cast([*] s16, destination), FrameSamples)
+        if .base.writesFloat32()
+        {
+            Mp3.writeFloat32(ref .output, .channels, cast([*] f32, destination), FrameSamples)
+        }
+        else
+        {
+            Mp3.writePcm16(ref .output, .channels, cast([*] s16, destination), FrameSamples)
+        }
+
         return bytes
     }
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}()
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(canWriteFloat32: true)

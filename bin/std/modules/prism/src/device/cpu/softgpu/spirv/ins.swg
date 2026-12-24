@@ -161,10 +161,10 @@ enum Ins: u32
     // `[op, pc, moves]`.
     Br
 
-    // `[op, c, pcTrue, movesTrue, pcFalse, movesFalse]`.
+    // `[op, c, pcTrue, movesTrue, pcFalse, movesFalse, pcMerge]`, `pcMerge` is where the paths meet again.
     BrCond
 
-    // `[op, selector, caseCount, defaultPc, defaultMoves, (value, pc, moves)*]`.
+    // `[op, selector, caseCount, defaultPc, defaultMoves, (value, pc, moves)*, pcMerge]`.
     Switch
 
     // `[op, entryPc, resultSlot, argCount, (dst, src, words)*]`.
@@ -220,4 +220,8 @@ enum Ins: u32
     Resolve     // `[op, d, address, alignment]`: the pointer to the bytes at an address.
     AddrAdd     // `[op, d, address, bytes]`
     AddrMad     // `[op, d, address, index, stride]`
+
+    // Order of the lanes that run together, see lockstep.swg.
+    Meet        // `[op]`: stands for another instruction while some lanes wait there for others.
+    InOrder     // `[op]`: what follows runs for one lane at a time.
 }

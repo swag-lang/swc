@@ -1,0 +1,212 @@
+#global private
+
+using Core
+
+// Tells what the tests of a switch look like.
+private enum SwitchShape
+{
+    Dense
+    Ranges
+    Sparse          // Too large for a table
+    Few             // Too few tests
+    SameTarget      // Two targets only
+    Written         // A test changes the integer
+    Storing         // A test writes memory
+}
+
+private const FirstKept = SwitchShape.Sparse
+private const TestCount = 9_u32
+
+// The values from `first`, `count` of them, that lead to one case.
+private struct CaseRange
+{
+    first: u64
+    count: u32
+}
+
+// Adds a function that makes the tests of `ranges` one after the other on each number of an array, and
+// gives a different sum for each path.
+//
+// The parameters are the array and the number of elements, which is not zero.
+private func addSwitch(module: *IrModule, type: IrType, shape: SwitchShape, ranges: [..] const CaseRange)
+{
+    var b        = IrWriter.start(module, "switch", .I64, [.I64, .I64])
+    let loop     = b.addBlock()
+    let next     = b.addBlock()
+    let done     = b.addBlock()
+    let shared   = b.addBlock()
+    let slot     = b.op(.SlotAddress, .I64, b.slot(8))
+    let index    = b.value(.I64)
+    let sum      = b.value(.I64)
+    let integer  = b.value(type)
+    b.store(.I64, slot, b.integer(.I64, 0))
+    b.copy(index, b.integer(.I64, 0))
+    b.copy(sum, b.integer(.I64, 1))
+    b.jump(loop)
+
+    b.begin(loop)
+    let scaled = b.op(.Shl, .I64, index, b.integer(.I64, 3))
+    b.copy(integer, b.op(.Load, type, b.op(.Add, .I64, 0, scaled)))
+    for range, i in ranges
+    {
+        let own    = b.addBlock()
+        let other  = b.addBlock()
+        let first  = b.integer(type, cast #bit(s64, range.first))
+        let number = cast(s64, i) + 2
+        if i == 2 and shape == .Written
+        {
+            b.copy(integer, b.op(.Add, type, integer, b.integer(type, 1)))
+        }
+
+        if i == 2 and shape == .Storing
+        {
+            b.store(.I64, slot, sum)
+        }
+
+        let isInside = range.count == 1 ? b.op(.Eq, type, integer, first)
+                       : b.op(.LtU, type, b.op(.Sub, type, integer, first), b.integer(type, range.count))
+        b.branch(isInside, shape == .SameTarget ? shared : own, other)
+        b.begin(own)
+        let op: IrOp = i % 3 == 0 ? .Mul : i % 3 == 1 ? .Xor : .Add
+        b.copy(sum, b.op(op, .I64, sum, b.integer(.I64, number * 2 + 1)))
+        b.jump(next)
+        b.begin(other)
+    }
+
+    b.jump(next)
+    b.begin(shared)
+    b.copy(sum, b.op(.Mul, .I64, sum, b.integer(.I64, 5)))
+    b.jump(next)
+
+    b.begin(next)
+    let more = b.op(.Mul, .I64, sum, b.integer(.I64, 33))
+    b.copy(sum, b.op(.Add, .I64, more, b.op(.Load, .I64, slot)))
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, index, 1), loop, done)
+    b.begin(done)
+    b.ret(sum)
+    Swag.require(verifyModule(module).isValid())
+}
+
+// Returns what the function that [[addSwitch]] writes must return.
+private func follow(type: IrType, shape: SwitchShape, ranges: [..] const CaseRange, numbers: [..] const u64)->u64
+{
+    let mask   = X64.zeroExtend(type, Swag.U64.Max)
+    var sum    = 1_u64
+    var stored = 0_u64
+    for number in numbers
+    {
+        var integer = number & mask
+        for range, i in ranges
+        {
+            if i == 2 and shape == .Written
+            {
+                integer = (integer + #wrap 1) & mask
+            }
+
+            if i == 2 and shape == .Storing
+            {
+                stored = sum
+            }
+
+            if ((integer - #wrap range.first) & mask) >= range.count
+            {
+                continue
+            }
+
+            let constant = (cast(u64, i) + 2) * 2 + 1
+            if shape == .SameTarget
+            {
+                sum = sum * #wrap 5
+            }
+            else
+            {
+                switch i % 3
+                {
+                case 0:  sum = sum * #wrap constant
+                case 1:  sum ^= constant
+                default: sum = sum + #wrap constant
+                }
+            }
+
+            break
+        }
+
+        sum = sum * #wrap 33 + #wrap stored
+    }
+
+    return sum
+}
+
+private func countTables(module: *const IrModule)->u64
+{
+    var body: X64.Body
+    body.build(module, 0)
+    return body.tables.count
+}
+
+// Every value near the tests, wherever they are among the numbers of the type.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Function = func(*const u64, u64)->u64
+
+    const Types: [4] IrType = [.I8, .I16, .I32, .I64]
+    for shape in SwitchShape
+    {
+        for type in Types
+        {
+            let mask   = X64.zeroExtend(type, Swag.U64.Max)
+            let starts = [0_u64, 3, mask - 4, mask >> 1, (mask >> 1) - 5, mask & 0x1234_5678_9ABC_DEF0]
+            for start in starts
+            {
+                // The tests are not in order, and the second one hides a part of the third one.
+                var ranges: [TestCount] CaseRange
+                let count = shape == .Few ? 2_u32 : TestCount
+                for i in count
+                {
+                    let place = (i * 4 + 1) % count
+                    let size  = shape == .Ranges and i % 3 == 0 ? 4_u32 : 1
+                    let step  = shape == .Sparse ? 25_u64 : 2
+                    ranges[i] = {(start + #wrap place * step) & mask, size}
+                }
+
+                var numbers: [512] u64
+                for i in numbers.count
+                {
+                    // What is above the type must not matter.
+                    let isNear = i % 4 != 3
+                    let number = isNear ? start + #wrap (i * 7 % 40) - #wrap 8 : cast(u64, i) * #wrap 0x9E37_79B9_7F4A_7C15
+                    numbers[i] = number
+                }
+
+                let tests = ranges[0 until count]
+                for isOptimized in [false, true]
+                {
+                    var module: IrModule
+                    addSwitch(ref module, type, shape, tests)
+                    if isOptimized
+                    {
+                        optimizeModule(ref module)
+                    }
+
+                    if isOptimized and shape != .Written and shape != .Storing
+                    {
+                        // No instruction compares with a constant of more than 32 bits.
+                        let isShort = type != .I64 or X64.fits32(cast #bit(s64, start))
+                        Swag.require((countTables(ref module) != 0) == (shape < FirstKept and isShort))
+                    }
+
+                    let program  = expect JitProgram.compile(ref module)
+                    let function = cast(Function, program.address(0))
+                    for i in numbers.count
+                    {
+                        Swag.require(function(ref numbers[i], 1) == follow(type, shape, tests, numbers[i until i + 1]))
+                    }
+
+                    Swag.require(function(ref numbers, numbers.count) == follow(type, shape, tests, numbers))
+                }
+            }
+        }
+    }
+}

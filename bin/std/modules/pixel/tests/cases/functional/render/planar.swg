@@ -265,6 +265,41 @@ func expectedPlanarColor(luma, chromaB, chromaR: u8, matrix = YuvMatrix.Bt601, s
     }
 }
 
+// A planar picture with an opacity shows what is under it.
+#test
+{
+    var cpu:      RenderCpu
+    let renderer: IRenderer = ref cpu
+    renderer.init()
+    assertPlanarOpacity(renderer)
+}
+
+// The opacity keeps the colors of the opaque conversion, and its rows must reach the width.
+#test
+{
+    var storage: Array!{u8}
+    var source = flatPlanarPicture(ref storage, 21, 3, 120, 90, 200)
+    var opaque:  Image
+    source.convertToImage(ref opaque)
+    Swag.require(opaque.pixelFormat == .RGB8)
+
+    source.alpha       = storage.storage()
+    source.alphaStride = 21
+    var translucent: Image
+    source.convertToImage(ref translucent)
+    for y in 3_s32
+    {
+        for x in 21_s32
+        {
+            let expected = opaque.pixelColor(x, y)
+            Swag.require(translucent.pixelColor(x, y) == Color{a: 120, r: expected.r, g: expected.g, b: expected.b})
+        }
+    }
+
+    source.alphaStride = 20
+    Swag.require(not source.isValidLayout())
+}
+
 // A picture whose rows carry padding is read from its visible window alone: the planes of a
 // decoder are padded so prediction can read past the edges, and none of that may reach a surface.
 #test

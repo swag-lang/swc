@@ -285,8 +285,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     Swag.require(not explorer.isLocallyVisible())
 
     window.closeFile()
-    Swag.drainWork()
-    host.pump()
+    completeViewerRetirement(ref host, window)
     Swag.require(explorer.isLocallyVisible() and explorer.folder.isEmpty())
     Swag.require(explorer.listing.path == (expect Path.absolute(nested)))
     Swag.require(explorer.mode == .Details and explorer.selected == 0)

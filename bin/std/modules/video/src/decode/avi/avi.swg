@@ -1,5 +1,5 @@
 //! Format: Audio Video Interleave (AVI/RIFF) decoder component.
-//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
+//! Supported: Motion JPEG, MPEG-4 Part 2, start-code-delimited H.264, H.265, MPEG-1 and MPEG-2, VP8, VP9, AV1, VC-1, 16-bit RGB555 under BI_RGB or BI_BITFIELDS, and
 //! 16-bit RGB565 under BI_BITFIELDS. Also reads 24-/32-bit RGB video, integer PCM, and MPEG Layer II and III
 //! audio with complete frames in each AVI chunk, plus classic idx1 and OpenDML indexes across RIFF AVIX continuations.
 //! Not supported: RGB BI_BITFIELDS masks other than RGB555 and RGB565, or other video codecs.
@@ -243,6 +243,7 @@ private struct Layout
     indexSize:         u64                    // Length of the `idx1` payload, in bytes.
     streamIndex:       u32                    // Ordinal of the video stream among the streams of the file.
     audioTracks:       Array!{AudioTrack}     // Playable sound streams, in declaration order.
+    setup:             Array!{u8}             // What follows that bitmap header, for VC-1.
     hasMain:           bool
     hasStream:         bool
 }
@@ -534,6 +535,14 @@ private impl Layout
                     .isRgb565 = isRgb565
                 }
 
+                // What follows the header configures the decoder of VC-1.
+                const MaxSetupBytes = 64 * 1024_u64
+                if Video.isVc1FourCc(format.biCompression) and chunk.size > #sizeof(Bmp.Header)
+                {
+                    .setup.resize(Math.min(chunk.size - #sizeof(Bmp.Header), MaxSetupBytes))
+                    try source.readExact(.setup.toSlice())
+                }
+
                 .format      = format
                 .stream      = header
                 .streamIndex = index
@@ -660,6 +669,138 @@ impl IVideoSignatureProbe for Decoder
         bytes.count >= 12 and Utf8.startsWith(bytes, "RIFF") and Utf8.startsWith(bytes[8 to], "AVI ")
 }
 
+impl ITrackListDecoder for Decoder
+{
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+    {
+        if source.remaining() < 3 * FourCcSize or (try source.readLittleEndian!{u32}()) != RiffId
+        {
+            fail InvalidFormatError{"AVI stream is not a RIFF file"}
+        }
+
+        try source.skip(FourCcSize)
+        if (try source.readLittleEndian!{u32}()) != AviId
+        {
+            fail InvalidFormatError{"RIFF stream does not hold an AVI file"}
+        }
+
+        while source.remaining() >= ChunkHeaderSize
+        {
+            let chunk = try readChunk(source, source.size())
+            if chunk.id == ListId and
+               chunk.size >= FourCcSize and
+               (try source.readLittleEndian!{u32}()) == HeaderListId
+            {
+                return try listStreams(source, chunk.data + chunk.size)
+            }
+
+            try source.seek(chunk.next)
+        }
+
+        fail InvalidFormatError{"AVI file has no main header"}
+    }
+}
+
+// Describes the streams of a header list that ends at `end`.
+private func listStreams(source: *ByteSource, end: u64)->Array!{TrackInfo} fail
+{
+    var result: #returntype
+    var hasPictures = false
+    while source.position() + ChunkHeaderSize <= end and result.count < MaxDescribedTracks
+    {
+        let chunk = try readChunk(source, end)
+        if chunk.id == ListId and
+           chunk.size >= FourCcSize and
+           (try source.readLittleEndian!{u32}()) == StreamListId
+        {
+            var info = try describeStream(source, chunk.data + chunk.size)
+            if info.kind == .Picture
+            {
+                // The reader shows the first stream of pictures.
+                info.isDefault = not hasPictures
+                hasPictures    = true
+                if not info.isDefault and info.isPlayable
+                {
+                    info.setObstacle(.Unselected)
+                }
+            }
+
+            result.add(#move info)
+        }
+
+        try source.seek(chunk.next)
+    }
+
+    return result
+}
+
+// Describes one stream from its header, its format and its name.
+private func describeStream(source: *ByteSource, end: u64)->TrackInfo fail
+{
+    const TextStreamId = fourCc('t'_u32, 'x'_u32, 't'_u32, 's'_u32)
+    const StreamNameId = fourCc('s'_u32, 't'_u32, 'r'_u32, 'n'_u32)
+    var result = TrackInfo{obstacle: .Setup}
+    var header: StreamHeader
+    while source.position() + ChunkHeaderSize <= end
+    {
+        let chunk = try readChunk(source, end)
+        if chunk.id == StreamHeaderId and chunk.size >= #sizeof(StreamHeader)
+        {
+            header         = try source.readNative!{StreamHeader}()
+            result.codecId = header.handler ? describeId(header.handler) : String{}
+            switch header.kind
+            {
+            case VideoStreamId: result.kind = .Picture
+            case AudioStreamId: result.kind = .Sound
+            case TextStreamId:  result.kind = .Subtitle
+            }
+
+            if result.kind == .Subtitle or result.kind == .Other
+            {
+                result.setObstacle(.Codec)
+            }
+        }
+        else if chunk.id == StreamNameId and chunk.size and chunk.size <= MaxContainerTextBytes
+        {
+            var name: Array!{u8}
+            name.resize(chunk.size)
+            try source.readExact(name.toSlice())
+            let zero = Slice.findSubslice(name.toSlice(), [0_u8])
+            result.title = containerText(name.toSlice()[until Math.min(zero, name.count)])
+        }
+        else if chunk.id == StreamFormatId and result.kind == .Picture and chunk.size >= #sizeof(Bmp.Header)
+        {
+            let format      = try source.readNative!{Bmp.Header}()
+            let compression = format.biCompression
+            if Slice.contains(UncompressedIds, compression)
+            {
+                // The other depths have a palette.
+                let bits = format.biBitCount
+                result.codecId = String.from("Uncompressed RGB")
+                result.setObstacle(bits == 16 or bits == 24 or bits == 32 ? .None : .Codec)
+            }
+            else
+            {
+                let isDecoded = Slice.contains(MotionJpegIds, compression) or
+                                Video.isMpeg4FourCc(compression) or
+                                ElementaryTrack.kindOf(compression).isKnown
+                result.codecId = describeId(compression)
+                result.setObstacle(isDecoded ? .None : .Codec)
+            }
+        }
+        else if chunk.id == StreamFormatId and result.kind == .Sound and chunk.size >= #sizeof(AudioFormat)
+        {
+            let format = try source.readNative!{AudioFormat}()
+            result.codecId = Video.waveCodecName(format.formatTag, format.bitsPerSample)
+            result.setObstacle(format.isPlayable() ? .None : .Codec)
+        }
+
+        try source.seek(chunk.next)
+    }
+
+    return result
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"AVI - Audio Video Interleave", ".avi"}
@@ -699,6 +840,7 @@ impl IDecoder for Decoder
         }
         else if .isElementary
         {
+            .track.setup.add(layout.setup.toSlice())
             try .track.open(source, .frames.toSlice(), .info.width, .info.height)
             .frames.free()
             try .describeElementaryPictures()
@@ -900,7 +1042,17 @@ impl IPlanarDecoder for Decoder
 {
     mtd impl hasPlanarFrames()->bool => .isCoded or .isElementary
 
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .decodeCoded(source, target)
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .decodeCoded(source, target)
+}
+
+private impl Decoder
+{
+    mtd decodeCoded!{T}(source: *ByteSource, target: *T) fail
     {
         if not .isCoded and not .isElementary
         {
@@ -917,12 +1069,26 @@ impl IPlanarDecoder for Decoder
         if .isElementary
         {
             .track.video.seekTo(current)
-            try .track.video.decodeNextPlanes(ref .track.source, target)
+            #static if T == PlanarFrame
+            {
+                try .track.video.decodeNextPlanes(ref .track.source, target)
+            }
+            else
+            {
+                try .track.video.decodeNextDeep(ref .track.source, target)
+            }
         }
         else
         {
             .pictures.IPictureTrack.seekTo(current)
-            try .pictures.IPictureDecoder.decodeNextPlanes(source, target)
+            #static if T == PlanarFrame
+            {
+                try .pictures.IPictureDecoder.decodeNextPlanes(source, target)
+            }
+            else
+            {
+                try .pictures.IPictureDecoder.decodeNextDeep(source, target)
+            }
         }
 
         .nextIndex = current + 1
@@ -1673,6 +1839,7 @@ private impl Decoder
         case .Vp8:  .info.codecName = "VP8"
         case .Vp9:  .info.codecName = "VP9"
         case .Av1:  .info.codecName = "AV1"
+        case .Vc1:  .info.codecName = video.vc1.decoder.codecName()
         default:    .info.codecName = Mpeg2.codecName(video.mpeg2.decoder.sequence.isMpeg1)
         }
 

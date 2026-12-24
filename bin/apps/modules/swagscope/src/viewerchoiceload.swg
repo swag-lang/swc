@@ -1,4 +1,4 @@
-using Core
+using Core, Gui
 
 // Everything the worker learns about one requested file, handed to the window in one move.
 struct ViewerClassifiedFile
@@ -23,14 +23,17 @@ struct ViewerChoiceLoad
     includeNeighbors: bool
     reuseFolder:      bool
     request:          u64
+    iconSize:         f32     // Size and display scale of the glyph the title shows for the viewer; zero when nothing shows one.
+    iconScale:        f32
 }
 
 impl ViewerChoiceLoad
 {
     // Classifies `fileName` on the worker task: its absolute path, existence, viewer choices, size
     // and metadata, and the sorted files of its folder. `owner` receives a [[Gui.TaskEvent]] when
-    // the classification ends.
-    mtd start(index: *ViewerPluginRegistry, fileName: string, owner: maybe *Wnd = null, includeNeighbors = true, reuseFolder = false, request = 0_u64)
+    // the classification ends. A nonzero `iconSize` also draws the viewer glyphs of that size ahead
+    // of the window that shows them.
+    mtd start(index: *ViewerPluginRegistry, fileName: string, owner: maybe *Wnd = null, includeNeighbors = true, reuseFolder = false, request = 0_u64, iconSize = 0.0_f32, iconScale = 1.0_f32)
     {
         Swag.assert(not .started)
 
@@ -42,6 +45,8 @@ impl ViewerChoiceLoad
         .includeNeighbors = includeNeighbors
         .reuseFolder      = reuseFolder
         .request          = request
+        .iconSize         = iconSize
+        .iconScale        = iconScale
 
         let operation = me
         .submit(func|operation|()
@@ -66,7 +71,7 @@ impl ViewerChoiceLoad
             operation.result.exists           = operation.result.isDirectory or File.exists(operation.result.absoluteFileName)
             if operation.result.exists and not operation.result.isDirectory
             {
-                operation.result.choices  = operation.index!.choices(operation.result.absoluteFileName, readLateMatroskaTracks: operation.includeNeighbors)
+                operation.result.choices  = operation.index!.choices(operation.result.absoluteFileName, readLateTracks: operation.includeNeighbors)
                 operation.result.observed = ViewerFileWatch.observe(operation.result.absoluteFileName)
                 if operation.result.observed.availability == .Present
                 {
@@ -87,6 +92,15 @@ impl ViewerChoiceLoad
                             }
                         }
                     }
+                }
+            }
+
+            // Every glyph of a size comes from one sheet, drawn whole the first time it is asked for.
+            if operation.iconSize > 0
+            {
+                for choice in operation.result.choices
+                {
+                    operation.index!.plugins[choice.pluginIndex].iconAtlas?.prepare(operation.iconSize, operation.iconScale)
                 }
             }
 

@@ -1,0 +1,79 @@
+#global internal
+
+using Core
+
+// Holds a directory of sources on which a test runs the driver, deleted with the value.
+#[Swag.NoCopy]
+struct DriverWorkspace
+{
+    directory: String
+    root:      String             // Directory of `runtime` and `std`, from this one, or nothing
+    options:   Driver.Options     // Those that no argument gives
+}
+
+impl DriverWorkspace
+{
+    mtd opDrop()
+    {
+        if .directory.length
+        {
+            discard catch Directory.delete(.directory, recurse: true)
+        }
+    }
+
+    // Writes a source, and the directories that hold it.
+    mtd add(name, text: string)
+    {
+        if .directory.isEmpty()
+        {
+            .directory = Path.combine(Env.getSpecialDirectory(Env.SpecialDirectory.Temp), Format.toString("swag_driver_%", Guid64.random()))
+        }
+
+        let path      = Path.combine(.directory, name)
+        let directory = Path.directoryName(path) orelse "."
+        if not Directory.exists(directory)
+        {
+            expect Directory.create(directory, recurse: true)
+        }
+
+        expect File.writeAllText(path, text)
+    }
+
+    // Returns the text of a source.
+    mtd text(name: string)->String => expect File.readAllText(Path.combine(.directory, name))
+
+    // Returns whether a file is there.
+    mtd has(name: string)->bool => File.exists(Path.combine(.directory, name))
+
+    // Runs a command line, whose arguments hold no space, and returns its records and then its exit code.
+    mtd run(command: string)->String
+    {
+        var result: String
+        var options = .options
+        options.directory = .directory
+        let output: Driver.Output = func|ref result|(text) { result.append(text) }
+        var writer    = Driver.RecordWriter{output: output}
+        let arguments = Tokenize.split(command, ' '_u8)
+        let isReady   = Driver.parseArguments(arguments.toSlice(), ref options, ref writer)
+        options.hasDurations = false
+        if .root.length
+        {
+            options.root = Path.isRooted(.root) ? String.from(.root) : Path.combine(.directory, .root)
+        }
+
+        if isReady
+        {
+            let code = Driver.run(ref options, ref writer)
+            result.appendFormat("exit %\n", code)
+        }
+
+        return result
+    }
+
+    // Requires the records of a command line.
+    mtd require(command, expected: string, loc = #callerlocation)
+    {
+        let actual = .run(command)
+        Swag.require(actual == expected, actual.toString(), loc)
+    }
+}

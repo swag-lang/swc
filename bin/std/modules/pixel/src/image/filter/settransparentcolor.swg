@@ -29,7 +29,7 @@ public impl Image
 
         if .pixelFormat != .BGRA8 and .pixelFormat != .RGBA8
         {
-            var context = colorPixelValue(color)
+            var context = .sampleValue(color)
             .transformLogicalPixels(ref context)
             {
                 let replacement = deref cast(*const PixelValue, unwrap userData)

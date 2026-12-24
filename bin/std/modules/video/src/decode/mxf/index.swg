@@ -1,6 +1,6 @@
 //! Format: Structure of the Material Exchange Format (MXF), SMPTE ST 377-1, and of its generic container, SMPTE ST 379-1 and ST 379-2.
 //! Supported: Partitions in any number and any order, essence wrapped by frame or by clip, metadata of the header and the footer, a run-in, and damaged packets.
-//! Not supported: Encrypted essence, essence kept in other files, index tables, which this reader does not need, and the edits of a material package.
+//! Not supported: Encrypted essence, essence kept in other files, and the edits of a material package.
 //! Role: This file finds the essence of every track of one file, and what the metadata states about it.
 //
 #global namespace Mxf
@@ -9,7 +9,7 @@
 using Core, Core.Errors
 
 // A key and the shortest length.
-private const MinPacketSize = 17_u64
+const MinPacketSize = 17_u64
 
 // Bytes that a file can hold before its first partition, ST 377-1 clause 6.5.
 private const MaxRunIn = 65_536_u64
@@ -24,11 +24,13 @@ private const MaxElements = 1 << 23_u64
 private const MaxTracks   = 256_u64
 
 // Kinds of metadata sets, ST 377-1 annexes A to F.
+private const SequenceKind        = 0x0F_u8
 private const EssenceDataKind     = 0x23_u8
 private const SourcePackageKind   = 0x37_u8
 private const TrackKind           = 0x3B_u8
 private const FirstDescriptorKind = 0x25_u8
 private const LastDescriptorKind  = 0x2F_u8
+private const Vc1DescriptorKind   = 0x5F_u8     // SMPTE ST 2037 table 6.
 
 // Kinds of essence items, ST 379-1 table 4 and ST 379-2 table 5. The two numbers are those of a
 // content package and of a generic container.
@@ -37,6 +39,10 @@ private const PackageSound    = 0x06_u8
 private const GenericPicture  = 0x15_u8
 private const GenericSound    = 0x16_u8
 private const GenericCompound = 0x18_u8
+
+// The structures B and C of SMPTE ST 421 annex J, tables 261 and 263. The second one sets the decoder up.
+private const Vc1SetupSize = 16_u64
+const Vc1DecoderSetupAt    = 12_u64
 
 // Identifies a metadata set.
 struct Identifier
@@ -60,11 +66,13 @@ struct MetadataSet
     package:    Identifier             // Second half of the identifier of a package, which tells it from the others.
     packageTop: Identifier             // First half.
     descriptor: Identifier             // Of a source package.
+    sequence:   Identifier             // Of a track: what it holds.
     children:   Array!{Identifier}     // Tracks of a package, or the descriptors a multiple descriptor holds.
     bodySid:    u32                    // Essence container that holds the essence of a package.
     trackId:    u32                    // Of a track, or the track that a descriptor describes.
     number:     u32                    // Of a track: the end of the key of its essence.
     origin:     s64                    // Edit units before the one where a track starts.
+    duration:   s64                    // Edit units of a sequence, or a negative number when nobody knew.
     rate:       FrameRate              // Edit units of a track a second, or samples of a descriptor.
     container:  [16] u8                // Label of the essence container.
     coding:     [16] u8                // Label of the compression.
@@ -72,6 +80,13 @@ struct MetadataSet
     channels:   u32
     sampleBits: u32
     blockAlign: u32
+
+    // The size of the stored pictures, and the part of them that is shown.
+    storedWidth:  u32
+    storedHeight: u32
+    setup:        Array!{u8}     // Setup headers that the stream itself may lack.
+    vc1Setup:     Array!{u8}     // What SMPTE ST 421 annex J states about simple and main profile pictures.
+    shown:        PictureArea
 }
 
 // The value of one essence packet.
@@ -94,6 +109,7 @@ struct EssenceTrack
     // What the metadata states.
     trackId:     u32
     origin:      u64
+    duration:    u64     // Edit units, those before `origin` included, or zero.
     rate:        FrameRate
     description: maybe *const MetadataSet
 }
@@ -106,6 +122,16 @@ impl EssenceTrack
     // Tells how the essence is wrapped and coded, ST 379-1 clause 7.1.
     #[Swag.Inline]
     mtd const elementType()->u8 => cast(u8, (.number >> 8) & 0xFF)
+
+    // Takes what the metadata states about `other`, whose sets have to stay.
+    mtd describeAs(other: *const EssenceTrack)
+    {
+        .trackId     = other.trackId
+        .origin      = other.origin
+        .duration    = other.duration
+        .rate        = other.rate
+        .description = other.description
+    }
 
     mtd const isPicture()->bool => .item() == PackagePicture or .item() == GenericPicture or .item() == GenericCompound
     mtd const isSound()->bool   => .item() == PackageSound or .item() == GenericSound
@@ -137,7 +163,7 @@ private struct ContainerState
     seen:    Array!{u32}     // Ends of the keys met in the current unit.
 }
 
-private struct Packet
+struct Packet
 {
     isFound: bool
     key:     [16] u8
@@ -151,13 +177,16 @@ struct Index
     tracks:      Array!{*EssenceTrack}     // In the order of the file.
     sets:        Array!{*MetadataSet}
     skipsSounds: bool
+    vc1SetupTag: u16     // Tag of that property in the sets of the current partition, or zero.
 
     containers: Array!{ContainerState}
     current:    u64     // The container that the last partition continues.
     elements:   u64
+    origin:     u64     // Where the first partition is, which every position counts from.
+    position:   u64     // Of the first packet that was not read.
 }
 
-private func readInteger(bytes: [..] const u8)->u64
+func readInteger(bytes: [..] const u8)->u64
 {
     var result = 0_u64
     for byte in bytes
@@ -184,7 +213,7 @@ private func readRate(bytes: [..] const u8)->FrameRate
 
 private func startsKey(bytes: [..] const u8)->bool => bytes.count >= 4 and bytes[0] == 0x06 and bytes[1] == 0x0E and bytes[2] == 0x2B and bytes[3] == 0x34
 
-private func isPartition(key: [..] const u8)->bool =>
+func isPartition(key: [..] const u8)->bool =>
     key[4] == 2 and
     key[5] == 5 and
     key[8] == 0x0D and
@@ -194,6 +223,44 @@ private func isPartition(key: [..] const u8)->bool =>
     key[12] == 1 and
     key[13] >= 2 and
     key[13] <= 4
+
+private func isPrimer(key: [..] const u8)->bool =>
+    key[4] == 2 and
+    key[5] == 5 and
+    key[8] == 0x0D and
+    key[9] == 1 and
+    key[10] == 2 and
+    key[11] == 1 and
+    key[12] == 1 and
+    key[13] == 5
+
+// Reads the key and the length of the packet at `position`.
+func readPacket(source: *ByteSource, position: u64)->Packet fail
+{
+    const KeySize     = 16_u64
+    const LongestHead = 25_u64
+    var result: #returntype
+    try source.seek(position)
+    let bytes = try source.peek(Math.min(LongestHead, source.size() - position))
+    if not startsKey(bytes)
+    {
+        return result
+    }
+
+    // A length is one byte, or the number of the bytes that state it.
+    let first = bytes[KeySize]
+    let long  = first & 0x80 ? cast(u64, first & 0x7F) : 0
+    if first == 0x80 or long > 8 or KeySize + 1 + long > bytes.count
+    {
+        return result
+    }
+
+    Memory.copy(result.key.buffer, bytes.buffer, KeySize)
+    result.isFound = true
+    result.body    = position + KeySize + 1 + long
+    result.size    = long ? readInteger(bytes[KeySize + 1 until KeySize + 1 + long]) : first
+    return result
+}
 
 impl Index
 {
@@ -230,57 +297,115 @@ impl Index
         return false
     }
 
-    // Reads every packet of the file.
-    mtd build(source: *ByteSource) fail
+    // Reads every packet of the file. The last one of a prefix is normally cut.
+    mtd build(source: *ByteSource, isPrefix: bool) fail
     {
-        var position = 0_u64
-        var searched = 0_u64
-        while position + MinPacketSize <= source.size()
-        {
-            let packet = try readPacket(source, position)
-            let isKept = packet.isFound and try .take(source, ref packet)
-            if isKept
-            {
-                position = packet.body + Math.min(packet.size, source.size() - packet.body)
-            }
-            else
-            {
-                position = try findPacket(source, position + 1, ref searched)
-            }
-        }
-
+        try .readPackets(source, null, 0, isPrefix)
         .link()
     }
 
-    private func readPacket(source: *ByteSource, position: u64)->Packet fail
+    // Cuts the one element of `track`, which holds a whole clip without start codes, into its edit units. Only the
+    // index tables say where they are, SMPTE ST 2037 clause 7.2.
+    mtd splitClip(source: *ByteSource, track: *EssenceTrack) fail
     {
-        const KeySize     = 16_u64
-        const LongestHead = 25_u64
-        var result: #returntype
-        try source.seek(position)
-        let bytes = try source.peek(Math.min(LongestHead, source.size() - position))
-        if not startsKey(bytes)
+        var tables: IndexTables
+
+        // A file that stops before its footer has lost them.
+        catch tables.read(source, .origin, track.bodySid, null)
+        let offsets = try tables.unitOffsets(source, MaxElements)
+        if offsets.isEmpty() or tables.parts.isEmpty()
         {
-            return result
+            fail UnsupportedFormatError{"MXF clip of VC-1 pictures has no index table"}
         }
 
-        // A length is one byte, or the number of the bytes that state it.
-        let first = bytes[KeySize]
-        let long  = first & 0x80 ? cast(u64, first & 0x7F) : 0
-        if first == 0x80 or long > 8 or KeySize + 1 + long > bytes.count
+        // Some writers count from the content of the clip and not from its key.
+        let first = tables.parts[0]
+        let body  = track.elements[0].offset
+        let end   = body + track.elements[0].size
+        let start = offsets[0] == first.stream ? body : first.stored
+        track.elements.clear()
+        for offset, unit in offsets
         {
-            return result
-        }
+            if offset < first.stream or offset - first.stream >= end - start
+            {
+                break
+            }
 
-        Memory.copy(result.key.buffer, bytes.buffer, KeySize)
-        result.isFound = true
-        result.body    = position + KeySize + 1 + long
-        result.size    = long ? readInteger(bytes[KeySize + 1 until KeySize + 1 + long]) : first
-        return result
+            let place = start + (offset - first.stream)
+            if place < body
+            {
+                break
+            }
+
+            // A picture that repeats the one before can take no byte.
+            if not track.elements.isEmpty()
+            {
+                let previous = ref track.elements[track.elements.count - 1]
+                if place < previous.offset
+                {
+                    fail InvalidFormatError{"MXF index table is not in the order of its essence"}
+                }
+
+                previous.size = place - previous.offset
+            }
+
+            track.elements.add({place, end - place, unit})
+        }
+    }
+
+    // Reads the packets from `position` on, where the edit unit `unit` of the track `known` starts, up to the
+    // first of its elements after the unit `last`. The metadata stays with `known`.
+    mtd buildPart(source: *ByteSource, known: *const EssenceTrack, position, unit, last: u64) fail
+    {
+        .skipsSounds = true
+        .position    = position
+        .containers.add({bodySid: known.bodySid, unit: unit})
+        try .readPackets(source, .addTrackLike(known), last, isPrefix: false)
+    }
+
+    // Takes `element`, a piece of the one that holds the track `known` whole.
+    mtd takeClip(known: *const EssenceTrack, element: Element) { .addTrackLike(known).elements.add(element); }
+
+    private mtd addTrackLike(known: *const EssenceTrack)->*EssenceTrack
+    {
+        let track = Memory.new!{EssenceTrack}()
+        track.bodySid = known.bodySid
+        track.number  = known.number
+        track.describeAs(known)
+        .tracks.add(track)
+        return track
+    }
+
+    // Reads the packets from `position` on, up to the first element of `track` after the unit `last`.
+    private mtd readPackets(source: *ByteSource, track: maybe *const EssenceTrack, last: u64, isPrefix: bool) fail
+    {
+        var searched = 0_u64
+        while .position + MinPacketSize <= source.size()
+        {
+            if track and not track.elements.isEmpty() and track.elements.back().unit > last
+            {
+                return
+            }
+
+            let packet = try readPacket(source, .position)
+            let isKept = packet.isFound and try .take(source, ref packet)
+            if isKept
+            {
+                .position = packet.body + Math.min(packet.size, source.size() - packet.body)
+            }
+            else if isPrefix and packet.isFound and packet.size > source.size() - packet.body
+            {
+                return
+            }
+            else
+            {
+                .position = try findPacket(source, .position + 1, ref searched)
+            }
+        }
     }
 
     // Tells whether `packet` ends where another one starts or the file ends.
-    private func isWhole(source: *ByteSource, packet: *const Packet)->bool fail
+    func isWhole(source: *ByteSource, packet: *const Packet)->bool fail
     {
         let left = source.size() - packet.body
         if packet.size > left
@@ -366,12 +491,24 @@ impl Index
 
         if isPartition(packet.key)
         {
+            if .containers.isEmpty() and .sets.isEmpty()
+            {
+                .origin = .position
+            }
+
             if packet.size >= BodySidOffset + 4
             {
                 try source.seek(packet.body + BodySidOffset)
                 .openContainer(try source.readBigEndian!{u32}())
             }
 
+            return true
+        }
+
+        if isPrimer(packet.key) and packet.size <= MaxSetSize
+        {
+            try source.seek(packet.body)
+            .readPrimer((try source.peek(packet.size))[until packet.size])
             return true
         }
 
@@ -386,7 +523,8 @@ impl Index
            packet.size <= MaxSetSize
         {
             let kind  = key[14]
-            let holds = kind == EssenceDataKind or
+            let holds = kind == SequenceKind or
+                        kind == EssenceDataKind or
                         kind == SourcePackageKind or
                         kind == TrackKind or
                         (kind >= FirstDescriptorKind and kind <= LastDescriptorKind) or
@@ -399,6 +537,32 @@ impl Index
         }
 
         return true
+    }
+
+    // Reads which tag stands for the VC1InitializationMetadata of SMPTE ST 2037 clause 10.1. The primer pack, ST 377-1
+    // clause 9.2, gives the full label of every tag of a partition.
+    private mtd readPrimer(bytes: [..] const u8)
+    {
+        const HeadSize  = 8_u64
+        const ItemSize  = 18_u64
+        const SetupName = [0x04_u8, 0x01, 0x06, 0x04, 0x01, 0, 0, 0]
+        .vc1SetupTag = 0
+        if bytes.count < HeadSize or readInteger(bytes[4 until HeadSize]) != ItemSize
+        {
+            return
+        }
+
+        var at = HeadSize
+        while at + ItemSize <= bytes.count
+        {
+            if startsKey(bytes[at + 2 to ]) and Slice.equals(bytes[at + 10 until at + ItemSize], SetupName)
+            {
+                .vc1SetupTag = Math.make16(bytes[at], bytes[at + 1])
+                return
+            }
+
+            at += ItemSize
+        }
     }
 
     private mtd openContainer(bodySid: u32)
@@ -509,7 +673,14 @@ impl Index
                 break
             }
 
-            set.readProperty(tag, bytes[at until at + size])
+            let value = bytes[at until at + size]
+            if tag and tag == .vc1SetupTag and size == Vc1SetupSize
+            {
+                set.vc1Setup.clear()
+                set.vc1Setup.add(value)
+            }
+
+            set.readProperty(tag, value)
             at += size
         }
 
@@ -586,6 +757,8 @@ impl Index
                 track.trackId = stated.trackId
                 track.rate    = stated.rate
                 track.origin  = cast(u64, Math.max(stated.origin, 0))
+                let sequence = .findSet(stated.sequence)
+                track.duration = sequence ? cast(u64, Math.max(sequence.duration, 0)) : 0
             }
 
             let descriptor = .findSet(package.descriptor)
@@ -618,11 +791,24 @@ impl Index
 
 impl MetadataSet
 {
-    mtd const isPicture()->bool => (.kind >= 0x27 and .kind <= 0x29) or .kind == 0x51
+    mtd const isPicture()->bool => (.kind >= 0x27 and .kind <= 0x29) or .kind == 0x51 or .kind == Vc1DescriptorKind
 
     // Takes the property `tag`, ST 377-1 annexes A to F.
     private mtd readProperty(tag: u16, value: [..] const u8)
     {
+        // The header metadata gives the tags from 8000h on their meaning, ST 377-1 clause 9.2. No label of a public
+        // register names this property: writers use one of their own, and it holds an MPEG-4 Part 2 object or layer.
+        const FirstDynamicTag = 0x8000_u16
+        let isSetup = tag >= FirstDynamicTag and value.count > 4 and readInteger(value[until 3]) == 1
+        if isSetup and
+           (value[3] <= 0x2F or
+            value[3] == Mpeg4.CodeVideoObjectSequence or
+            value[3] == Mpeg4.CodeVisualObject)
+        {
+            .setup.clear()
+            .setup.add(value)
+        }
+
         switch value.count
         {
         case 1, 2:
@@ -640,6 +826,12 @@ impl MetadataSet
             case 0x4804:         .number = number
             case 0x3D07:         .channels = number
             case 0x3D01:         .sampleBits = number
+            case 0x3203:         .storedWidth = number
+            case 0x3202:         .storedHeight = number
+            case 0x3209:         .shown.width = number
+            case 0x3208:         .shown.height = number
+            case 0x320A:         .shown.x = number
+            case 0x320B:         .shown.y = number
             }
 
         case 8:
@@ -648,6 +840,7 @@ impl MetadataSet
             case 0x4B01, 0x3001: .rate = readRate(value)
             case 0x3D03:         .soundRate = readRate(value)
             case 0x4B02:         .origin = cast #bit(s64, readInteger(value))
+            case 0x0202:         .duration = cast #bit(s64, readInteger(value))
             }
 
         case 16:
@@ -655,6 +848,7 @@ impl MetadataSet
             {
             case 0x3C0A:         .identity = readIdentifier(value)
             case 0x4701:         .descriptor = readIdentifier(value)
+            case 0x4803:         .sequence = readIdentifier(value)
             case 0x3004:         Memory.copy(.container.buffer, value.buffer, 16)
             case 0x3201, 0x3D06: Memory.copy(.coding.buffer, value.buffer, 16)
             }

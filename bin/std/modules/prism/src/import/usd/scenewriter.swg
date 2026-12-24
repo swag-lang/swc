@@ -23,7 +23,7 @@ private const DefaultAspect = 16_f32 / 9
 // node places as child prims, a scope of materials, and a class with the geometry that several
 // nodes share, which they reference. A skinned mesh leaves its node: it sits with the skeleton of
 // its skin in a `SkelRoot` under `/Scene`, since its joints alone place it. One that is instanced
-// has a `SkelRoot` of its own among the shared geometry, which its instances reference.
+// is with a skeleton of its own in the prototype of the instancer.
 #[Swag.NoCopy]
 struct SceneWriter
 {
@@ -35,20 +35,21 @@ struct SceneWriter
     objects:          ObjectTracks     // Channels of the clip that drive lights, cameras and materials.
     materialChannels: Array!{*const AnimationChannel}     // Those of the material being written.
     layer:            Layer
-    textures:         Array!{PackageFile}         // Encoded texture files, named relative to the layer.
-    encodings:        Array!{TextureEncoding}     // Images still to encode in `textures`.
-    texturePaths:     Array!{String}              // File of each scene image, empty until a material reads it.
-    names:            HashTable!{String, u32}     // Names taken under each prim, and the last suffix given to each.
-    root:             u32                         // `/Scene`.
-    prototypes:       u32 = NoPrim                // Class holding the shared geometry, once there is some.
-    materialPaths:    Array!{String}              // Path of the prim of each material.
-    tinted:           Array!{bool}                // Whether some vertices give each material a color.
-    colored:          Array!{bool}                // Whether the diffuse color of each material is the vertex color.
-    geometry:         Array!{SharedGeometry}      // Geometry that nodes place, by mesh and skin.
-    nodePrims:        Array!{u32}                 // Prim of each node, once written.
-    varying:          Array!{VaryingMesh}         // Meshes whose material depends on the variant.
-    skinned:          Array!{u32}                 // Nodes that place a skinned mesh.
-    jointOrder:       Array!{u32}                 // Joint of the skeleton being written for each joint of its skin.
+    textures:         Array!{PackageFile}            // Encoded texture files, named relative to the layer.
+    encodings:        Array!{TextureEncoding}        // Images still to encode in `textures`.
+    texturePaths:     Array!{String}                 // File of each scene image, empty until a material reads it.
+    bakedPaths:       HashTable!{String, String}     // Files of the products of two images.
+    names:            HashTable!{String, u32}        // Names taken under each prim, and the last suffix given to each.
+    root:             u32                            // `/Scene`.
+    prototypes:       u32 = NoPrim                   // Class holding the shared geometry, once there is some.
+    materialPaths:    Array!{String}                 // Path of the prim of each material.
+    tinted:           Array!{bool}                   // Whether some vertices give each material a color.
+    colored:          Array!{bool}                   // Whether the diffuse color of each material is the vertex color.
+    geometry:         Array!{SharedGeometry}         // Geometry that nodes place, by mesh and skin.
+    nodePrims:        Array!{u32}                    // Prim of each node, once written.
+    varying:          Array!{VaryingMesh}            // Meshes whose material depends on the variant.
+    skinned:          Array!{u32}                    // Nodes that place a skinned mesh.
+    jointOrder:       Array!{u32}                    // Joint of the skeleton being written for each joint of its skin.
 }
 
 // The geometry of one mesh, bound to one skin or rigid.
@@ -253,7 +254,8 @@ impl SceneWriter
                 }
                 else
                 {
-                    .writeInstancer(prim, index)
+                    let instancer = .addInstancer(prim, index)
+                    .writeInstancer(instancer, .placeMesh(instancer, index), index)
                 }
             }
 

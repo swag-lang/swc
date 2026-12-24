@@ -1,6 +1,6 @@
 //! Format: H.265/HEVC decoder component.
 //! Supported: Progressive YCbCr and monochrome pictures up to twelve bits, I/P/B slices, tiles, wavefronts, dependent slice segments, PCM and lossless units, both in-loop filters, and the range extension tools.
-//! Not supported: luma and chroma of different depths, separate colour planes, field pictures, extended precision, and the multilayer, 3D, and screen content extensions.
+//! Not supported: separate colour planes, extended precision, and the multilayer, 3D, and screen content extensions.
 //! Role: This file owns picture storage, edge extension, collocated motion, and planar export.
 //
 #global namespace Hevc
@@ -64,7 +64,8 @@ struct Frame
     height:        u32
     chromaWidth:   u32
     chromaHeight:  u32
-    bitDepth:      u32
+    bitDepth:      u32     // Of the luma samples.
+    chromaDepth:   u32     // Of the chroma ones.
     visibleWidth:  u32
     visibleHeight: u32
     cropLeft:      u32
@@ -73,6 +74,7 @@ struct Frame
     subHeightC:    u32
     matrix:        YuvMatrix
     studioRange:   bool
+    color:         FrameColor
 
     poc:          s32
     marking:      FrameMarking
@@ -108,6 +110,7 @@ impl Frame
         .chromaWidth   = monochrome ? 0 : sps.width / sps.subWidthC
         .chromaHeight  = monochrome ? 0 : sps.height / sps.subHeightC
         .bitDepth      = sps.bitDepthLuma
+        .chromaDepth   = sps.bitDepthChroma
         .visibleWidth  = sps.visibleWidth()
         .visibleHeight = sps.visibleHeight()
         .cropLeft      = sps.cropLeft
@@ -115,6 +118,11 @@ impl Frame
         .subWidthC     = sps.subWidthC
         .subHeightC    = sps.subHeightC
         .studioRange   = not sps.fullRange
+        .color         = {range: not sps.hasVideoSignal ? .Unspecified : sps.fullRange ? .Full : .Limited,
+                          primaries: sps.colourPrimaries,
+                          transfer: sps.transferCharacteristics,
+                          matrix: sps.matrixCoefficients,
+                          chromaLocation: sps.chromaLocation}
         switch sps.matrixCoefficients
         {
         case 1:     .matrix = .Bt709
@@ -381,6 +389,34 @@ impl Frame
         }
     }
 
+    // Copies the visible picture with every bit of its samples.
+    mtd const write(target: *DeepFrame)
+    {
+        let hasChroma   = .chromaWidth != 0
+        let chromaShift = hasChroma and .subWidthC == 1 ? 0_s32 : 1_s32
+        target.resize(cast(s32, .visibleWidth), cast(s32, .visibleHeight), chromaShift, hasChroma and chromaShift != 0 and .subHeightC == 1, .bitDepth, hasChroma ? .chromaDepth : .bitDepth)
+        target.studioRange = .studioRange
+        target.matrix      = .matrix
+
+        func origin(plane: [*] const u16, stride: u64, left, top: u32)->[*] const u16
+            => plane + (cast(u64, top) + FramePadding) * stride + left + FramePadding
+
+        let source = origin(.luma.storage(), .strideLuma, .cropLeft * .subWidthC, .cropTop * .subHeightC)
+        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, source, .strideLuma, target.strideLuma, .visibleHeight)
+        if not hasChroma
+        {
+            target.clearChroma()
+            return
+        }
+
+        let width = target.strideChroma
+        let rows  = cast(u64, target.chromaHeight())
+        copyDeepPlane!{u16}(target.chromaB.storage(), width, origin(.chromaB.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma, width, rows)
+        copyDeepPlane!{u16}(target.chromaR.storage(), width, origin(.chromaR.storage(), .strideChroma, .cropLeft, .cropTop), .strideChroma, width, rows)
+    }
+
+    mtd const write(target: *PlanarFrame) => .writePlanar(target)
+
     // Reduces a visible tile directly into the destination grid, clipped to its edges.
     mtd const writePlanarTile(target: *PlanarFrame, x, y: s32)
     {
@@ -395,10 +431,9 @@ impl Frame
         let height = Math.min(sourceHeight, target.height - y)
         let left   = cast(s32, .cropLeft * .subWidthC) + sourceLeft
         let top    = cast(s32, .cropTop * .subHeightC) + sourceTop
-        let shift  = .bitDepth - 8
         let yPitch = cast(u64, target.strideLuma)
         let yStart = cast(u64, y) * yPitch + cast(u64, x)
-        .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, shift)
+        .reducePlane(target.luma.storage() + yStart, yPitch, .luma.storage(), .strideLuma, left, top, width, height, .bitDepth - 8)
         if not .chromaWidth
         {
             return
@@ -412,6 +447,7 @@ impl Frame
         let chromaHeight = (height + vertical - 1) / vertical
         let chromaPitch  = cast(u64, target.strideChroma)
         let chromaStart  = cast(u64, y / vertical) * chromaPitch + cast(u64, x / horizontal)
+        let shift        = .chromaDepth - 8
         .reducePlane(target.chromaB.storage() + chromaStart, chromaPitch, .chromaB.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
         .reducePlane(target.chromaR.storage() + chromaStart, chromaPitch, .chromaR.storage(), .strideChroma, chromaLeft, chromaTop, chromaWidth, chromaHeight, shift)
     }
@@ -493,7 +529,7 @@ impl Frame
         }
 
         let rounding       = 1_u32 << (shift - 1)
-        let maximum        = cast(u32, ((1_u32 << .bitDepth) - 1))
+        let maximum        = (256_u32 << shift) - 1
         let packedRounding = Simd.splat(cast(u16, rounding))
         let wideRounding   = Simd.splatWide(cast(u16, rounding))
 

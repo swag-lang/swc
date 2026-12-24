@@ -101,7 +101,7 @@ impl ChartScale
         var index = 0_u64
         while index < ChartTickLimit
         {
-            let value = .low + cast(f64, index) * .unit
+            let value = Xlsx.chartTickValue(.low, cast(f64, index), .unit)
             if value > .high + .unit * 1e-6
             {
                 break

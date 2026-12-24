@@ -14,6 +14,14 @@ const Mpeg4AudioObjectType = 0x40_u32
 const Mpeg2AudioObjectType = 0x69_u32
 const Mpeg1AudioObjectType = 0x6B_u32
 
+// Object types of AC-3, E-AC-3, and DTS sound, whose frames describe themselves too.
+const Ac3AudioObjectType  = 0xA5_u32
+const Eac3AudioObjectType = 0xA6_u32
+const DtsAudioObjectType  = 0xA9_u32
+
+// Object type of Vorbis sound, whose configuration record holds the three header packets.
+const VorbisAudioObjectType = 0xDD_u32
+
 // What an elementary stream descriptor states about a sound.
 struct ElementaryStreamDescriptor
 {
@@ -100,12 +108,12 @@ func readElementaryStreamDescriptor(bytes: [..] const u8)->ElementaryStreamDescr
 
     var result: ElementaryStreamDescriptor
     result.objectType = fields[0]
-    if result.objectType == Mpeg4AudioObjectType
+    if result.objectType == Mpeg4AudioObjectType or result.objectType == VorbisAudioObjectType
     {
         let specific = try decoder.open(SpecificTag)
         if not specific.bytes.count
         {
-            fail InvalidFormatError{"AAC sound has no AudioSpecificConfig"}
+            fail InvalidFormatError{"MPEG-4 sound has no decoder configuration"}
         }
 
         result.decoderConfig.add(specific.bytes)

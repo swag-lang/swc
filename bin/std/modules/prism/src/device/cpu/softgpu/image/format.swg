@@ -150,11 +150,7 @@ impl Format
             srgbToLinear(cast(u32, texel[2])),
             unorm8ToFloat(cast(u32, texel[3]))}
 
-        case .Rgba16Float: return {
-            halfToFloat(readU16(texel)),
-            halfToFloat(readU16(texel + 2)),
-            halfToFloat(readU16(texel + 4)),
-            halfToFloat(readU16(texel + 6))}
+        case .Rgba16Float: return halvesToFloats(texel)
 
         case .Rgba32Float: return {
             readF32(texel),
@@ -192,7 +188,7 @@ impl Format
     //
     // Unsigned normalized channels are clamped to zero to one and rounded to nearest even, floats
     // round to nearest even, and an sRGB format encodes its color from linear light with
-    // [[Prism.SoftGpu.Image.linearToSrgb]]. A channel the format lacks is dropped. Packed unsigned
+    // the sRGB transfer function. A channel the format lacks is dropped. Packed unsigned
     // floats clamp negative values and NaN to zero and saturate overflow to their largest finite value.
     // A compressed format ignores the write.
     func encode(me, texel: [*] u8, value: Math.Vector4)

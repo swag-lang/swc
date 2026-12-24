@@ -49,13 +49,14 @@ const NestedChapters = [
     ExpectedChapter{21, 0, 1, 0.0, 0.4, "Scene one", false},
     ExpectedChapter{22, 0, 1, 0.4, 1.0, "Scene two", true},
     ExpectedChapter{3, 0, 0, 1.0, 2.0, "Middle", false},
+    ExpectedChapter{4, 0, 0, 2.0, 2.0, "Elsewhere", false},
     ExpectedChapter{5, 0, 0, 2.0, 3.0, "Last", false},
     ExpectedChapter{51, 0, 1, 2.5, 3.0, "Credits", false},
     ExpectedChapter{900, 1, 0, 0.0, 3.0, "Other cut", false}]
 
 // A Matroska file keeps its lists behind the media, one of them named by a second seek table. The
 // default edition comes first, chapters without an end get one, and a chapter that belongs to
-// another file is left out.
+// another file is listed without a duration.
 #test
 {
     let path   = videoFixturePath("h264-chapters-attachments.mkv")
@@ -66,7 +67,8 @@ const NestedChapters = [
     {
         assertChapters(reader, NestedChapters)
         Swag.require(reader.chapter(0)!.language == "fre")
-        Swag.require(reader.chapter(3)!.isEnabled and not reader.chapter(4)!.isEnabled)
+        Swag.require(reader.chapter(3)!.isEnabled and not reader.chapter(5)!.isEnabled)
+        Swag.require(reader.chapter(4)!.isElsewhere and not reader.chapter(3)!.isElsewhere)
 
         Swag.require(reader.trackCount() == 3 and reader.track(3) == null)
         let picture = unwrap reader.track(0)

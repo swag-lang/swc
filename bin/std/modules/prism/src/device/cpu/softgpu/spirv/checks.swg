@@ -62,7 +62,7 @@ func explicitSize(mod: *const Module, type, context: u32)->u64
         for i in info.count
         {
             let member = ref mod.members[info.first + i]
-            let ctx    = member.matrixStride | (member.rowMajor ? 0x8000_0000 : 0)
+            let ctx    = layoutContext(member)
             size = Math.max(size, member.offset + explicitSize(mod, member.type, ctx))
         }
 
@@ -376,6 +376,109 @@ impl Machine
         return false
     }
 
+    // Applies the moves of a branch edge to the masks of a lane.
+    mtd moveUnset(mod: *const Module, unset: [*] u32, index: u32)
+    {
+        let memory = cast(u64, cast(*void, unset))
+        .applyMoves(mod, ref memory, 1, index)
+    }
+
+    // Writes the masks of the results of an instruction that can only pass on values that were never
+    // set, for `count` lanes. Returns false for another one, left to `checkInstruction`.
+    //
+    // These make most of a program, so they are apart from the checks that need more.
+    #[Swag.NoInline, Swag.Safety(.All, false)]
+    mtd checkFlow(mod: *const Module, count: u32, rec: [*] u32)->bool
+    {
+        let ins = cast(Ins, rec[0])
+        let d   = rec[1]
+        let a   = rec[2]
+        if ins == Ins.Br
+        {
+            if a != 0
+            {
+                .applyMoves(mod, ref .groupUnset[0], count, a)
+            }
+
+            return true
+        }
+
+        let b = rec[3]
+        for lane in count
+        {
+            let mem   = groupPtr(.groupMem[lane])
+            let unset = groupPtr(.groupUnset[lane])
+            switch ins
+            {
+            case Ins.Copy1:
+                unset[d] = unset[a]
+
+            case Ins.Copy, Ins.Not, Ins.FNeg:
+                for i in b
+                {
+                    unset[d + i] = unset[a + i]
+                }
+
+            case Ins.Select:
+                let x    = rec[3]
+                let y    = rec[4]
+                let step = rec[6]
+                for i in rec[5]
+                {
+                    if unset[a + i * step] == 0
+                    {
+                        unset[d + i] = mem[a + i * step] != 0 ? unset[x + i] : unset[y + i]
+                    }
+                    else
+                    {
+                        let same = (unset[x + i] | unset[y + i]) == 0 and mem[x + i] == mem[y + i]
+                        unset[d + i] = same ? 0 : NoValue
+                    }
+                }
+
+            case Ins.VecScalar:
+                for i in rec[4]
+                {
+                    unset[d + i] = spread(unset[a + i] | unset[b])
+                }
+
+            case Ins.MatVec:
+                let cols = rec[4]
+                let rows = rec[5]
+                for r in rows
+                {
+                    var mask = anyUnset(unset, b, cols)
+                    for c in cols
+                    {
+                        mask |= unset[a + c * rows + r]
+                    }
+
+                    unset[d + r] = spread(mask)
+                }
+
+            case Ins.Dot:
+                unset[d] = spread(anyUnset(unset, a, rec[4]) | anyUnset(unset, b, rec[4]))
+
+            case Ins.IAdd, Ins.ISub, Ins.FAdd to Ins.FDiv, Ins.IEq to Ins.FUnordered:
+                for i in rec[4]
+                {
+                    unset[d + i] = spread(unset[a + i] | unset[b + i])
+                }
+
+            case Ins.SNeg, Ins.LNot to Ins.SignBit:
+                for i in b
+                {
+                    unset[d + i] = spread(unset[a + i])
+                }
+
+            default:
+                return false
+            }
+        }
+
+        return true
+    }
+
     // Checks the decoded instruction `rec`, and writes the masks of its results.
     #[Swag.Safety(.All, false)]
     mtd checkInstruction(mod: *const Module, lane: *Lane, site: u32, rec: [*] u32)
@@ -478,15 +581,6 @@ impl Machine
                 unset[d + n + i] = mask
             }
 
-        case Ins.Copy1:
-            unset[d] = unset[a]
-
-        case Ins.Copy, Ins.Not, Ins.FNeg:
-            for i in b
-            {
-                unset[d + i] = unset[a + i]
-            }
-
         case Ins.AnyOf, Ins.AllOf:
 
             // One component that holds a value can settle the result.
@@ -499,23 +593,6 @@ impl Machine
             }
 
             unset[d] = settled ? 0 : spread(mask)
-
-        case Ins.Select:
-            let x    = rec[3]
-            let y    = rec[4]
-            let step = rec[6]
-            for i in rec[5]
-            {
-                if unset[a + i * step] == 0
-                {
-                    unset[d + i] = mem[a + i * step] != 0 ? unset[x + i] : unset[y + i]
-                }
-                else
-                {
-                    let same = (unset[x + i] | unset[y + i]) == 0 and mem[x + i] == mem[y + i]
-                    unset[d + i] = same ? 0 : NoValue
-                }
-            }
 
         case Ins.BitInsert:
             if .checkBitField(mod, lane, rec[4], rec[5])
@@ -545,32 +622,12 @@ impl Machine
                 unset[d + i] = spread(unset[a + i])
             }
 
-        case Ins.VecScalar:
-            for i in rec[4]
-            {
-                unset[d + i] = spread(unset[a + i] | unset[b])
-            }
-
         case Ins.VecMat:
             let rows = rec[5]
             let mask = anyUnset(unset, a, rows)
             for c in rec[4]
             {
                 unset[d + c] = spread(mask | anyUnset(unset, b + c * rows, rows))
-            }
-
-        case Ins.MatVec:
-            let cols = rec[4]
-            let rows = rec[5]
-            for r in rows
-            {
-                var mask = anyUnset(unset, b, cols)
-                for c in cols
-                {
-                    mask |= unset[a + c * rows + r]
-                }
-
-                unset[d + r] = spread(mask)
             }
 
         case Ins.MatMat:
@@ -610,9 +667,6 @@ impl Machine
                     unset[d + r * cols + c] = unset[a + c * rows + r]
                 }
             }
-
-        case Ins.Dot:
-            unset[d] = spread(anyUnset(unset, a, rec[4]) | anyUnset(unset, b, rec[4]))
 
         case Ins.ExtractDyn:
             .checkIndex(mod, lane, site, b, rec[4])
@@ -711,12 +765,6 @@ impl Machine
         case Ins.Typed:
             .checkTyped(mod, lane, rec)
 
-        case Ins.Br:
-            if a != 0
-            {
-                .applyMoves(mod, unset, a)
-            }
-
         case Ins.BrCond:
             if unset[d] != 0
             {
@@ -726,7 +774,7 @@ impl Machine
             let moves = rec[mem[d] != 0 ? 3 : 5]
             if moves != 0
             {
-                .applyMoves(mod, unset, moves)
+                .moveUnset(mod, unset, moves)
             }
 
         case Ins.Switch:
@@ -747,7 +795,7 @@ impl Machine
 
             if moves != 0
             {
-                .applyMoves(mod, unset, moves)
+                .moveUnset(mod, unset, moves)
             }
 
         case Ins.Call:
@@ -795,20 +843,7 @@ impl Machine
             fillUnset(unset + d, 2, spread(used))
 
         default:
-            if ins >= Ins.IAdd and ins <= Ins.SMulExt
-            {
-                for i in rec[4]
-                {
-                    unset[d + i] = spread(unset[a + i] | unset[b + i])
-                }
-            }
-            else if ins >= Ins.SNeg and ins <= Ins.SignBit
-            {
-                for i in b
-                {
-                    unset[d + i] = spread(unset[a + i])
-                }
-            }
+            break
         }
     }
 

@@ -1,0 +1,208 @@
+#global private
+
+private func textOf(source: *const SourceFile, unit: *const SyntaxUnit, token: TokenId)->string
+{
+    return source.slice(unit.tokens.items[token].start, unit.tokens.lengthOf(token))
+}
+
+// Writes a node as `(Kind child child)`, a name or a literal as its source.
+private func write(out: *String, source: *const SourceFile, unit: *const SyntaxUnit, node: NodeId)
+{
+    let item = unit.tree.node(node)
+    if item.kind == .Identifier or
+       item.kind == .IntegerLiteral or
+       item.kind == .StringLiteral or
+       item.kind == .BuiltinType
+    {
+        deref out += textOf(source, unit, item.token)
+        return
+    }
+
+    deref out += "("
+    let kind = Format.toString("%", item.kind)
+    deref out += kind.toString()["AstKind.".count until kind.count]
+    var children: Array!{NodeId}
+    unit.tree.children(node, ref children)
+    for child in children
+    {
+        deref out += " "
+        write(out, source, unit, child)
+    }
+
+    deref out += ")"
+}
+
+// Returns the declarations of `text`, which must parse without error.
+private func shape(text: string)->String
+{
+    let source = SourceFile.fromText("test.swg", text)
+    var unit: SyntaxUnit
+    unit.parse(ref source)
+    Swag.require(not unit.diagnostics.hasErrors())
+    var result: String
+    for child in unit.tree.listOf(unit.tree.root, 2)
+    {
+        write(ref result, ref source, ref unit, child)
+    }
+
+    return result
+}
+
+private func expression(text: string)->String
+{
+    const Prefix = "(SingleVarDecl ".count
+    let full = shape(Format.toString("const x = %", text))
+    return String.from(full.toString()[Prefix until full.count - 1])
+}
+
+// Returns the names of the errors of `text`, notes left out.
+private func errors(text: string)->String
+{
+    let source = SourceFile.fromText("test.swg", text)
+    var unit: SyntaxUnit
+    unit.parse(ref source)
+    var result: String
+    for ref item in unit.diagnostics.items where item.severity == .Error
+    {
+        if not result.isEmpty()
+        {
+            result += " "
+        }
+
+        result += item.id.name()
+    }
+
+    return result
+}
+
+#test
+{
+    // Multiplication binds tighter than addition, which binds tighter than a comparison.
+    Swag.require(expression("a + b * c") == "(BinaryExpr a (BinaryExpr b c))")
+    Swag.require(expression("a - b - c") == "(BinaryExpr (BinaryExpr a b) c)")
+    Swag.require(expression("a + b < c and d or e") == "(LogicalExpr (LogicalExpr (RelationalExpr (BinaryExpr a b) c) d) e)")
+    Swag.require(expression("-a * b") == "(BinaryExpr (UnaryExpr a) b)")
+}
+
+#test
+{
+    // The conditional forms bind to the right.
+    Swag.require(expression("a ? b : c ? d : e") == "(ConditionalExpr a b (ConditionalExpr c d e))")
+    Swag.require(expression("a orelse b orelse c") == "(NullCoalescingExpr a (NullCoalescingExpr b c))")
+}
+
+#test
+{
+    // A call, an index and a member read apply to what is glued before them.
+    Swag.require(expression("a.b(1)[2]") == "(IndexExpr (CallExpr (MemberAccessExpr a b) 1) 2)")
+    Swag.require(expression("a[1, 2]") == "(IndexListExpr a 1 2)")
+    Swag.require(expression("a?.b.c") == "(OptionalChainExpr (MemberAccessExpr (MemberAccessExpr a b) c))")
+    Swag.require(expression("make!{s32}(1)") == "(CallExpr (GenericArgListExpr make s32) 1)")
+}
+
+#test
+{
+    // A type constructor applies to all that follows it.
+    Swag.require(shape("var x: [4] *const T") == "(SingleVarDecl (ArrayType 4 (QualifiedType (ValuePointerType (NamedType T)))))")
+    Swag.require(shape("var x: maybe [..] u8") == "(SingleVarDecl (QualifiedType (SliceType u8)))")
+    Swag.require(shape("var x: func(s32)->bool") == "(SingleVarDecl (LambdaType (LambdaParam s32) bool))")
+}
+
+#test
+{
+    let text     = """func f(a: s32)->s32
+{
+    if a < 0 { return 1 }
+    return a
+}"""
+    let expected = "(FunctionDecl (FunctionParamList (SingleVarDecl s32)) s32 (EmbeddedBlock (IfStmt (RelationalExpr a 0) (EmbeddedBlock (ReturnStmt 1))) (ReturnStmt a)))"
+    Swag.require(shape(text) == expected)
+}
+
+#test
+{
+    // The value of `if value is T as name` becomes a declaration.
+    let text = "func f() { if a is T as b { } }"
+    Swag.require(shape(text) == "(FunctionDecl (FunctionParamList) (EmbeddedBlock (IfVarDecl (SingleVarDecl (IsTypeExpr a T)) (EmbeddedBlock))))")
+}
+
+#test
+{
+    Swag.require(errors("var a: s32 = )") == "parser_err_unexpected_token")
+    Swag.require(errors("func f() { if a = 1 { } }") == "parser_err_assign_in_condition")
+    Swag.require(errors("func f() { switch a { } }") == "parser_err_switch_missing_case")
+    Swag.require(errors("var a: s32? = 1") == "parser_err_nullable_suffix")
+}
+
+#test
+{
+    // One error does not hide the next declaration.
+    let source = SourceFile.fromText("test.swg", "var a = ]\nvar b = 1\n")
+    var unit: SyntaxUnit
+    unit.parse(ref source)
+    Swag.require(unit.diagnostics.errorCount == 1)
+    let items = unit.tree.listOf(unit.tree.root, 2)
+    Swag.require(textOf(ref source, ref unit, unit.tree.slot(items[items.count - 1], 0)) == "b")
+}
+
+#test
+{
+    // Any prefix of a source parses to its end, whatever it cuts.
+    let text = "struct S!{T} where T == s32 { a: [2] T = [1, 2]; b: func(s32)->s32 }\nfunc f(x: s32 = 4) fail { for i in 0 to 3 { catch g(ref x) as e { switch x { case 1, 2: break; default: break } } } }\n"
+    for length in text.count
+    {
+        let source = SourceFile.fromText("test.swg", text[0 until length])
+        var unit: SyntaxUnit
+        unit.parse(ref source)
+        Swag.require(unit.tree.root != 0)
+    }
+}
+
+#test
+{
+    // A unit is reusable, and an excluded source has no tree.
+    var unit: SyntaxUnit
+    let first  = SourceFile.fromText("a.swg", "var a = 1")
+    let second = SourceFile.fromText("b.swg", "#global if false\nvar b = 1")
+    unit.parse(ref first)
+    let count = unit.tree.nodes.count
+    unit.parse(ref second)
+    unit.parse(ref first)
+    Swag.require(unit.tree.nodes.count == count and not unit.diagnostics.hasErrors())
+}
+
+// Returns `count` times `unit`.
+private func repeat(unit: string, count: u64)->String
+{
+    var result: String
+    for count
+    {
+        result += unit
+    }
+
+    return result
+}
+
+#test
+{
+    // Endless nesting ends with one error, on any construct a source can nest.
+    let units: [?] string = ["(", "not (", "[", "f(", "a orelse ", "a ? ", "func()=>", "cast(u8, ", "{a: "]
+    for unit in units
+    {
+        Swag.require(errors(Format.toString("var x = %", repeat(unit, 20_000))) == "parser_err_nesting_too_deep")
+    }
+
+    Swag.require(errors(Format.toString("var x: %", repeat("*", 20_000))) == "parser_err_nesting_too_deep")
+    Swag.require(errors(repeat("namespace A { ", 20_000)) == "parser_err_nesting_too_deep")
+    Swag.require(errors(Format.toString("func f() { %", repeat("scope { ", 20_000))) == "parser_err_nesting_too_deep")
+    Swag.require(errors(Format.toString("func f() { %", repeat("if a { } else ", 20_000))) == "parser_err_nesting_too_deep")
+}
+
+#test
+{
+    // A message counts the arguments it expects and those it found.
+    let source = SourceFile.fromText("test.swg", "#assert(true, false)")
+    var unit: SyntaxUnit
+    unit.parse(ref source)
+    Swag.require(unit.diagnostics.items[0].message == "'#assert' accepts 1 argument, found 2")
+}

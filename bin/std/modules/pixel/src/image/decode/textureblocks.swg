@@ -66,6 +66,10 @@ internal func decodedFormat(format: Format)->PixelFormat
     }
 }
 
+// Blocks with unsigned or HDR float colors hold linear light. The signed ones hold vectors and data.
+internal func colorEncoding(format: Format)->ColorEncoding =>
+    format == .BC6HUnsigned or format == .BC6HSigned or format == .AstcHdr ? .Linear : .Unspecified
+
 // Returns the encoded size of an image, whose partial edge blocks are stored whole.
 internal func encodedBytes(format: Format, width, height: u32, footprint: Footprint = {})->u64
 {

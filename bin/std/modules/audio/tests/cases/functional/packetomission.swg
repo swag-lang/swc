@@ -14,7 +14,7 @@ func decodeAll(sound: *const SoundFile, firstFrame = 0_u64)->Array!{s16}
 // Playback after a seek gives the same samples as decoding the whole sound.
 func requirePlayback(sound: *const SoundFile, expected: *const Array!{s16}, firstFrame: u64)
 {
-    let voice = expect Voice.create(sound)
+    let voice = expect audioCreatePcm16Voice(sound)
     defer voice.destroy()
     expect voice.seekSampleFrame(firstFrame)
     var at = firstFrame * sound.channelCount
@@ -30,8 +30,7 @@ func requirePlayback(sound: *const SoundFile, expected: *const Array!{s16}, firs
 
 // Leaves samples out of some packets of a sound, and requires the others to stay the same.
 //
-// `seeksExactly` tells that the codec needs no more than the packet before a seek target to give
-// the samples of uninterrupted decoding.
+// `seeksExactly` tells that playback after a seek gives the samples of uninterrupted decoding.
 func requireOmissions(name: string, seeksExactly: bool)
 {
     let whole    = expect SoundFile.load(audioGetTestFixturePath(name))
@@ -106,13 +105,13 @@ func requireOmissions(name: string, seeksExactly: bool)
 {
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    for name in ["aac-lc-stereo-44100.aac", "dts-stereo-44100.dts", "flac-stereo-44100.flac", "ffmpeg-latm-stereo-32000.latm"]
+    for name in ["aac-lc-stereo-44100.aac", "dts-stereo-44100.dts", "flac-stereo-44100.flac", "ffmpeg-latm-stereo-32000.latm", "mp3-stereo-44100.mp3"]
     {
         requireOmissions(name, seeksExactly: true)
     }
 
-    // MP3 borrows bits from earlier packets, and Dolby sound draws its noise from a running generator.
-    for name in ["mp3-stereo-44100.mp3", "ac3-5.1-48000.ac3", "eac3-stereo-48000.eac3"]
+    // Dolby sound draws its noise from a running generator.
+    for name in ["ac3-5.1-48000.ac3", "eac3-stereo-48000.eac3"]
     {
         requireOmissions(name, seeksExactly: false)
     }

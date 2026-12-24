@@ -1,12 +1,12 @@
 //! Format: ISO Base Media File Format (MP4) field samples.
-//! Supported: H.264 tracks, classic or fragmented, that store each field of a frame as a sample of its own.
+//! Supported: H.264 and H.265 tracks, classic or fragmented, that store each field of a frame as a sample of its own.
 //! Not supported: Joining fields in a track whose samples all last the same and whose first 32 hold whole frames.
 //! Role: This file turns the samples of such a track into one entry per displayed frame.
 //
 #global namespace Mp4
 #global internal
 
-using Core
+using Core, Audio, Audio.Mp4
 
 // How many samples tell whether a track whose samples all last the same stores fields apart.
 private const ProbedSampleCount = 32_u64
@@ -30,6 +30,33 @@ private func startsWithFields(source: *ByteSource, frames: [..] const FrameEntry
 
 impl Track
 {
+    // Returns the `pic_struct` of every sample of an H.265 track whose pictures are fields, and nothing
+    // for any other. Unlike those of H.264, the two fields of a frame can lie apart in decoding order.
+    mtd readFieldStructures(source: *ByteSource, frames: [..] const FrameEntry)->Array!{u8} fail
+    {
+        var result: #returntype
+        if frames.count == 0
+        {
+            return result
+        }
+
+        var reader: Hevc.FieldReader
+        try completeConfiguration(source, {offset: frames[0].offset, size: frames[0].size}, .Hevc, ref .videoConfig)
+        reader.configure(.videoConfig.toSlice(), [])
+        if not reader.codesFields
+        {
+            return result
+        }
+
+        result.reserve(frames.count)
+        for frame in frames
+        {
+            result.add(reader.readSample(source, {offset: frame.offset, size: frame.size}))
+        }
+
+        return result
+    }
+
     // Joins the samples that hold the two fields of one frame, in every table of the track.
     //
     // `frames` and `times` describe the samples in decoding order. A frame keeps the time and the

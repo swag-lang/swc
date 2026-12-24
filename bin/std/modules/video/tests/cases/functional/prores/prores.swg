@@ -89,7 +89,7 @@ func requirePictures(name, digestName: string, frameCount: u64)
 // A sound track in a sample description this module does not read leaves the pictures playable.
 #test { requirePictures("ffmpeg-prores-pcm-96khz.mov", "ffmpeg-prores-422.sha256", 4) }
 
-// An image carries the alpha of its frame. Planes cannot, and give the same colour without it.
+// An image and planes carry the alpha of their frame, with the same colour.
 func requireAlpha(name, digestName: string)
 {
     var reader  = expect Reader.open(videoFixturePath(name))
@@ -102,6 +102,8 @@ func requireAlpha(name, digestName: string)
     {
         expect reader.decodeFramePlanesInto(ref planes, index)
         planes.view().convertToRgb(ref colour)
+        Swag.require(planes.isValid())
+        requireDigest(planes.alpha.toSlice(), digests.toSlice(), index)
         expect reader.decodeFrameInto(ref image, index)
         Swag.require(image.pixelFormat == .RGBA8 and image.alphaMode == .Straight)
         alpha.clear()
@@ -136,10 +138,16 @@ func requireAlpha(name, digestName: string)
     Swag.require(high.width() == 54 and high.height() == 37)
     Swag.require(standard.frameRate() == expect FrameRate.create(12_800, 512))
 
-    // A frame without alpha stays opaque packed colour.
+    // A frame without alpha stays opaque, in planes that held another film as well.
     var image: Image
     expect standard.decodeFrameInto(ref image, 0)
     Swag.require(image.pixelFormat == .RGB8)
+
+    var planes: PlanarFrame
+    expect extreme.decodeFramePlanesInto(ref planes, 0)
+    Swag.require(planes.view().alpha != null)
+    expect standard.decodeFramePlanesInto(ref planes, 0)
+    Swag.require(planes.isValid() and planes.view().alpha == null)
 }
 
 // Returns the offset of the first frame of `media`, past its atom header.
@@ -171,7 +179,7 @@ func firstFrame(media: [..] const u8)->u64
 
 func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
 {
-    requireError(try decoder.decode(bytes, UnspecifiedMatrix, wantsAlpha: true))
+    requireError(try decoder.decode(bytes, UnspecifiedMatrix, .Bytes))
 }
 
 // Every truncation fails, and so does every reserved value of a header.
@@ -184,7 +192,7 @@ func requireFrameFailure(decoder: *ProRes.Decoder, bytes: [..] const u8)
         let size  = cast(u64, Math.make32(media[at - 8], media[at - 7], media[at - 6], media[at - 5])) - 8
         let frame = media.toSlice()[at until at + size]
         var decoder: ProRes.Decoder
-        expect decoder.decode(frame, UnspecifiedMatrix, wantsAlpha: true)
+        expect decoder.decode(frame, UnspecifiedMatrix, .Bytes)
         for length in size
         {
             requireFrameFailure(ref decoder, frame[until length])

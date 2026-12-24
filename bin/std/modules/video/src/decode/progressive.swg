@@ -1,6 +1,6 @@
 //! Format: Streams without an index of their own, whatever they carry.
 //! Supported: Opening a long file from its beginning, and indexing the rest of it on another thread.
-//! Not supported: Reaching a picture far past the indexed part before the background pass gets there.
+//! Not supported: Giving the rank of a picture far past the indexed part before the background pass gets there.
 //! Role: This file owns the successive indexes of one stream and says which one answers.
 //
 #global internal
@@ -65,6 +65,7 @@ func checkCancelled(cancel: maybe *u32) fail
 //
 // - `build(source, isPrefix, options, cancel)`, which leaves the pictures it cannot place yet out of a prefix
 // - `estimateEnd(source)`, the time the last picture ends in seconds, or zero when nothing tells
+// - `holdsSoundAlone()`, which tells that the rest of a file whose prefix gave no picture gives none either
 // - `info`, `endInSeconds()`, `frameTimestamp()`, `frameAtTime()` and `syncRankAt()`
 #[Swag.NoCopy]
 struct ProgressiveIndex!{T}
@@ -114,7 +115,7 @@ impl ProgressiveIndex
                 let window = catch .buildWindow(limit, isPrefix: true) into refusal orelse null
                 if window
                 {
-                    if window.info.frameCount
+                    if window.info.frameCount or window.holdsSoundAlone()
                     {
                         .publish(window)
                         .estimatedEnd = .estimateEnd(source, window, limit)
@@ -122,7 +123,7 @@ impl ProgressiveIndex
                         return
                     }
 
-                    // The sound of a stream without pictures is all there is to show.
+                    // The rest of the file can hold pictures.
                     Memory.delete(window)
                     break
                 }
@@ -208,6 +209,9 @@ impl ProgressiveIndex
     // Returns the longest index there is.
     mtd const latest()->*T => unwrap .windows[Atomic.get(cast #unconst(*u32, ref .count)) - 1]
 
+    // Whether another window can still come.
+    mtd const isGrowing()->bool => Atomic.get(cast #unconst(*u32, ref .isComplete)) == 0
+
     private mtd const isWhole()->bool => Atomic.get(cast #unconst(*u32, ref .isComplete)) != 0 and .failure.isEmpty()
 
     // Returns the index picture `rank` is decoded with, and waits for it when none covers it yet.
@@ -251,6 +255,22 @@ impl ProgressiveIndex
     // Returns the index that decodes the picture `select` was last asked for.
     mtd decoding()->*T => unwrap .windows[.current]
 
+    // Reports whether the whole stream is indexed. Fails when it cannot be.
+    mtd const checkComplete()->bool fail
+    {
+        if not Atomic.get(cast #unconst(*u32, ref .isComplete))
+        {
+            return false
+        }
+
+        if .failure.count
+        {
+            fail UnsupportedFormatError{Errors.mkString(.failure.toString())}
+        }
+
+        return true
+    }
+
     mtd requestCancel() { Atomic.exchange(ref .cancel, 1); }
 
     // Describes the stream as opening it reports it, without a count that is not final.
@@ -271,7 +291,7 @@ impl ProgressiveIndex
         let info = ref .latest().info
         if .isWhole()
         {
-            return info.frameRate.isValid() ? cast(f64, info.frameCount) / info.frameRate.framesPerSecond() : 0
+            return info.frameRate.isValid() ? cast(f64, info.frameCount) / info.frameRate.framesPerSecond() : .latest().endInSeconds()
         }
 
         return Math.max(.latest().endInSeconds(), .estimatedEnd)

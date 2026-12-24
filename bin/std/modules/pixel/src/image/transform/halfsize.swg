@@ -89,7 +89,7 @@ impl Image
             // Keep premultiplied color in float until the box average is complete.
             var premultipliedSource = .convertedTo(.RGBAF32)
             premultipliedSource.convertAlphaTo(.Premultiplied)
-            var filtered = Image.create(dstImage.width, dstImage.height, .RGBAF32, alphaMode: .Premultiplied)
+            var filtered = premultipliedSource.createSimilar(dstImage.width, dstImage.height)
             premultipliedSource.doHalfSize(ref filtered)
             filtered.convertAlphaTo(.Straight)
             filtered.writeConvertedPixels(dstImage)
@@ -195,7 +195,7 @@ impl Image
     public mtd const halved()->Image
     {
         Swag.assert(.width > 1 and .height > 1)
-        var result: #returntype = create(.width / 2, .height / 2, .pixelFormat, alphaMode: me.alphaMode)
+        var result: #returntype = .createSimilar(.width / 2, .height / 2)
         .doHalfSize(ref result)
         result.metadata = .metadata
         return result

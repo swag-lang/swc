@@ -27,8 +27,7 @@ public struct ExportOptions
 // selects. Encode once per clip to keep all the clips of a scene. The default prim `/Scene` holds one `Xform` per node, except for the joints of a skin
 // that carry nothing else: they are in its `Skeleton`. Names become USD identifiers, and the
 // original stays in `displayName`. Geometry that several nodes place is stored once. The instances
-// of a node become a `PointInstancer`, or for a skinned mesh prims that share one `SkelRoot`,
-// which are read back as separate nodes.
+// of a node become a `PointInstancer`.
 //
 // The clip animates nodes, lights, cameras and materials, in both networks of a material that has
 // two. An attribute that is not in proportion to its property, such as a focal length, is sampled
@@ -44,8 +43,10 @@ public struct ExportOptions
 // transmitting surface becomes a transparent one, whose opacity is what it does not transmit.
 // OpenPBR has its own models of sheen and of volumes, so another renderer shows these close to
 // Prism, not equal; `prism:` attributes on the material keep what it has no input for. Unlit
-// materials become emissive ones, which keep the alpha of the base color texture and leave out an
-// opacity texture that multiplies it. A clip cannot move the coordinates of that one.
+// materials become emissive ones. An opacity texture that multiplies the alpha of the base color
+// texture of one is baked with it into a new image, as large as the larger of the two. Encoding fails
+// with [[Core.Errors.UnsupportedFormatError]], and names the material, when the two textures have
+// different coordinate sets, transforms or wrap modes, or when the clip moves their coordinates.
 //
 // Material variants become the variants of a set named `materials` on the default prim, which
 // selects its variant `default`: the scene without a variant.

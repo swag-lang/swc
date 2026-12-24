@@ -71,7 +71,9 @@ impl Voice
             }
         }
 
-        .decodedCapacity = Math.max(DecodedBufferSize, largestPacketFrames * .decodedBytesPerFrame())
+        // The streaming size is one for PCM16. Wider samples last as long.
+        let sampleBytes = .decodedBytesPerFrame() / file.channelCount
+        .decodedCapacity = Math.max(DecodedBufferSize * Math.max(sampleBytes, 2) / 2, largestPacketFrames * .decodedBytesPerFrame())
         return .decodedCapacity
     }
 
@@ -210,6 +212,71 @@ impl Voice
         .seekDiscardFrames = cast(u32, (decodedTarget - file.packetStarts[preroll]))
     }
 
+    // Returns the packet of the source that the next buffer starts in.
+    mtd const nextPacket()->u64
+    {
+        let file = unwrap .file
+        if file.usesPacketCodec()
+        {
+            return .streamPacketIdx
+        }
+
+        let bytesPerFrame = cast(u64, file.channelCount) * cast(u64, (file.bitsPerSample / 8))
+        return .streamCurSeek < file.dataSize ? file.packetAtDecodedFrame(.streamCurSeek / bytesPerFrame) : file.packets.count
+    }
+
+    // Moves decoding to `next`, which indexes other packets of the same stored sound, and keeps the decoder.
+    //
+    // `heard` is the frame that the output plays. Returns its number in `next`. The caller holds `dataMutex`.
+    mtd continueSource(next: *const SoundFile, heard: u64)->u64 fail
+    {
+        let file = unwrap .file
+        if not file.hasSameStream(next) or .requestedEncoding != next.voiceEncoding()
+        {
+            fail BadParameterError{"the sound is not another part of the one that the voice plays"}
+        }
+
+        // A source read to its end continues behind its last packet.
+        let wanted = .nextPacket()
+        let isRead = wanted == file.packets.count
+        let shared = isRead ? wanted - 1 : wanted
+        if isRead and file.trailingTrim
+        {
+            fail BadParameterError{"the voice has played its sound to the end"}
+        }
+
+        let found = file.findPacket(shared, next)
+        if found == next.packets.count
+        {
+            fail BadParameterError{"the sound does not hold what the voice plays next"}
+        }
+
+        let advance = cast(s64, next.packetStarts[found]) - cast(s64, file.packetStarts[shared])
+        let shift   = advance - cast(s64, next.leadingTrim) + cast(s64, file.leadingTrim)
+        if cast(s64, heard) + shift < 0
+        {
+            fail BadParameterError{"the sound does not hold what the voice plays now"}
+        }
+
+        if file.usesPacketCodec()
+        {
+            .streamPacketIdx = found + cast(u64, isRead)
+            .packetCodecEnd  = next.packets.count
+        }
+        else
+        {
+            let bytesPerFrame = cast(s64, file.channelCount) * cast(s64, (file.bitsPerSample / 8))
+            .streamCurSeek = cast(u64, (cast(s64, .streamCurSeek) + advance * bytesPerFrame))
+        }
+
+        // The opened stream can present its bytes through the sound that goes away.
+        .stream.close()
+        .file            = next
+        .readFrame       = cast(u64, (cast(s64, .readFrame) + shift))
+        .decodedCapacity = 0
+        return cast(u64, (cast(s64, heard) + shift))
+    }
+
     private mtd readSourceBuffer()->{ buffer: maybe [*] void, size: u64 } fail
     {
         let file = unwrap .file
@@ -263,7 +330,7 @@ impl Voice
         // Otherwise decode into a temporary buffer.
         if not .decodedBuffers[.decodedBufferIdx].buffer
         {
-            .decodedBuffers[.decodedBufferIdx].resize(DecodedBufferSize)
+            .decodedBuffers[.decodedBufferIdx].resize(.decodedBufferCapacity())
         }
 
         let destBuffer   = .decodedBuffers[.decodedBufferIdx].storage()
@@ -303,14 +370,7 @@ impl Voice
             return
         }
 
-        let decoder   = cast(*Codec, (.codec).buffer)
-        let allocator = decoder.allocationAllocator
-        if decoder.type.opDrop
-        {
-            decoder.type.opDrop(decoder)
-        }
-
-        Memory.free(decoder, cast(u64, decoder.type.sizeof), allocator)
+        cast(*Codec, (.codec).buffer).destroy()
         .codec = null
     }
 
@@ -319,7 +379,7 @@ impl Voice
         let file       = unwrap .file
         let descriptor = try file.resolvePacketCodec()
         let allocator  = .handle ? .allocationAllocator : unwrap Swag.getContext().allocator
-        .packetCodec = descriptor.create(file.encoding, allocator)
+        .packetCodec = descriptor.create(file.encoding, allocator, .requestedEncoding == .Float32 ? .Float32 : .Pcm16)
         defer #fail .destroyPacketCodec()
         try .packetCodec.initialize(file.packetConfig(.streamPacketIdx), file.sampleRate, file.channelCount)
         .packetCodecEnd = file.packets.count
@@ -337,14 +397,7 @@ impl Voice
             return
         }
 
-        let decoder   = cast(*Codec, (.packetCodec).buffer)
-        let allocator = decoder.allocationAllocator
-        if decoder.type.opDrop
-        {
-            decoder.type.opDrop(decoder)
-        }
-
-        Memory.free(decoder, cast(u64, decoder.type.sizeof), allocator)
+        cast(*Codec, (.packetCodec).buffer).destroy()
         .packetCodec = null
     }
 
@@ -353,14 +406,15 @@ impl Voice
     // one artificial contiguous allocation.
     mtd decodePacketData(destination: [*] void, destinationSize: u64)->u64 fail
     {
-        let file         = unwrap .file
-        var writtenBytes = 0_u64
+        let file          = unwrap .file
+        let bytesPerFrame = .decodedBytesPerFrame()
+        var writtenBytes  = 0_u64
         while .streamPacketIdx < file.packets.count
         {
             let packet    = file.packets[.streamPacketIdx]
-            let packetDecodedBytes = cast(u64, packet.sampleFrameCount) * file.channelCount * 2
+            let packetDecodedBytes = cast(u64, packet.sampleFrameCount) * bytesPerFrame
             let trimBytes = .streamPacketIdx + 1 == file.packets.count ?
-                            file.trailingTrim * file.channelCount * 2 : 0
+                            file.trailingTrim * bytesPerFrame : 0
             let keptPacketBytes = packetDecodedBytes - trimBytes
 
             // The buffer holds the largest packet, whatever its fill size. A seek can discard whole
@@ -375,9 +429,8 @@ impl Voice
             if not packet.byteSize
             {
                 let discardFrames = Math.min(.seekDiscardFrames, packet.sampleFrameCount)
-                let audibleFrames = keptPacketBytes / (file.channelCount * 2)
-                let keptBytes     = (audibleFrames - Math.min(cast(u64, discardFrames), audibleFrames)) *
-                                    file.channelCount * 2
+                let audibleFrames = keptPacketBytes / bytesPerFrame
+                let keptBytes     = (audibleFrames - Math.min(cast(u64, discardFrames), audibleFrames)) * bytesPerFrame
                 Memory.clear(cast([*] u8, destination) + writtenBytes, keptBytes)
                 writtenBytes       += keptBytes
                 .seekDiscardFrames -= discardFrames
@@ -421,7 +474,7 @@ impl Voice
                 // and the seek discards that region anyway, so the shortfall counts as discarded.
                 let producedBytes = try packet.decode(unwrap .packetCodec,
                                                       .packetBuffer.toSlice(),
-                                                      file.channelCount * 2,
+                                                      bytesPerFrame,
                                                       ref .packetWhole,
                                                       .packetScratch.storage())
                 if producedBytes > packetDecodedBytes
@@ -431,7 +484,7 @@ impl Voice
 
                 let missingBytes  = packetDecodedBytes - producedBytes
                 let discardFrames = Math.min(.seekDiscardFrames, packet.sampleFrameCount)
-                let discardBytes  = cast(u64, discardFrames) * file.channelCount * 2
+                let discardBytes  = cast(u64, discardFrames) * bytesPerFrame
                 if discardBytes < missingBytes
                 {
                     fail InvalidFormatError{"compressed sound packet decoded fewer frames than its index states"}
@@ -469,7 +522,7 @@ impl Voice
 
                 let producedBytes = try packet.decode(unwrap .packetCodec,
                                                       .packetBuffer.toSlice(),
-                                                      file.channelCount * 2,
+                                                      bytesPerFrame,
                                                       ref .packetWhole,
                                                       output)
                 if producedBytes != packetDecodedBytes
@@ -590,9 +643,9 @@ impl Voice
     mtd readSampleSource(destBuffer: [*] void, length: u64)->u64
     {
         let file          = unwrap .file
-        let bytesPerFrame = cast(u64, file.channelCount) * 2
+        let bytesPerFrame = cast(u64, file.channelCount) * #sizeof(f32)
         let frames        = Math.min(length, file.dataSize - .streamCurSeek) / bytesPerFrame
-        let samples       = Swag.makeSlice(cast([*] s16, destBuffer), frames * file.channelCount)
+        let samples       = Swag.makeSlice(cast([*] f32, destBuffer), frames * file.channelCount)
         file.sampleSource!.readFrames(.streamCurSeek / bytesPerFrame, samples)
         return frames * bytesPerFrame
     }

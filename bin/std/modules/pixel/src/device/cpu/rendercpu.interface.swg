@@ -82,6 +82,7 @@ impl IRenderer for RenderCpu
     }
 
     mtd impl addImage(view: *const YuvPlanarView)->Texture => .addImageImpl(view)
+    mtd impl addImage(view: *const HdrPlanarView)->Texture => .addImageImpl(view)
 
     mtd impl releaseExternalImage(texture: Texture) fail
     {
@@ -90,6 +91,7 @@ impl IRenderer for RenderCpu
     }
 
     mtd impl updateTexture(texture: Texture, view: *const YuvPlanarView)->bool => .updatePlanarImpl(texture, view)
+    mtd impl updateTexture(texture: Texture, view: *const HdrPlanarView)->bool => .updateHdrImpl(texture, view)
 
     mtd impl addImage(image: Image)->Texture => .addImageImpl(ref image)
 
@@ -159,10 +161,11 @@ impl RenderCpu
     //
     // Keep the image and its pixels stable until the texture is removed. The
     // renderer never edits or frees a borrowed image and refuses texture
-    // updates to it. Premultiplied inputs use an owned conversion to straight alpha.
+    // updates to it. Premultiplied and linear inputs use an owned conversion, as with
+    // [[Pixel.IRenderer.addImage]].
     mtd addBorrowedImage(image: *const Image)->Texture
     {
-        if image.alphaMode == .Premultiplied
+        if image.alphaMode == .Premultiplied or image.colorEncoding == .Linear
         {
             return .addImageImpl(image)
         }

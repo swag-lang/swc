@@ -4,7 +4,7 @@
 #global namespace Mp4
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio, Audio.Mp4
 
 // Finds one child without inspecting unrelated box payloads.
 private func findSignatureChild(source: *ByteSource, parent: Box, kind: u32)->Box fail
@@ -93,6 +93,7 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
     const HevcConfigurationSize = 23_u64
     const VpConfigurationSize   = 12_u64
     const Av1ConfigurationSize  = 4_u64
+    const Vc1ConfigurationSize  = 7_u64
     return track.isJpeg or
            track.isMpeg2 or
            track.isMpeg4 or
@@ -109,7 +110,9 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
             track.videoConfig[0] == 1) or
            (track.isAv1 and
             track.videoConfig.count >= Av1ConfigurationSize and
-            track.videoConfig[0] == 0x81)
+            track.videoConfig[0] == 0x81) or
+           (track.isVc1 and
+            track.videoConfig.count >= Vc1ConfigurationSize)
 }
 
 private func hasMovieSignature(source: *ByteSource, movie: Box)->bool fail

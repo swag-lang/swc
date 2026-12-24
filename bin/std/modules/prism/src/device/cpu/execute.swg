@@ -1350,9 +1350,7 @@ impl CpuEncoder
         result.viewportIndex = outputs.viewportIndex
         for location in SoftGpu.Raster.MaxVaryings
         {
-            let first = location * 4
-            result.varyings[location] = {cast #bit (f32, outputs.varyings[first]), cast #bit (f32, outputs.varyings[first + 1]),
-                                         cast #bit (f32, outputs.varyings[first + 2]), cast #bit (f32, outputs.varyings[first + 3])}
+            result.varyings[location] = varyingOf(outputs.varyings, location)
         }
 
         return result

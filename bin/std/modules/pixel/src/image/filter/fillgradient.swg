@@ -22,8 +22,8 @@ public impl Image
             {
                 let params = deref cast(*const #decltype(context), unwrap userData)
                 let factor = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
-                let first  = colorPixelValue(params.color0)
-                let second = colorPixelValue(params.color1)
+                let first  = image.sampleValue(params.color0)
+                let second = image.sampleValue(params.color1)
                 deref value = PixelValue{
                     Math.lerp(first.r, second.r, factor),
                     Math.lerp(first.g, second.g, factor),
@@ -86,10 +86,10 @@ public impl Image
                 let colors      = deref cast(*const FillGradient4Context, unwrap userData)
                 let factor0     = image.width > 1 ? x / cast(f32, (image.width - 1)) : 0
                 let factor1     = image.height > 1 ? y / cast(f32, (image.height - 1)) : 0
-                let topLeft     = colorPixelValue(colors.topLeft)
-                let topRight    = colorPixelValue(colors.topRight)
-                let bottomLeft  = colorPixelValue(colors.bottomLeft)
-                let bottomRight = colorPixelValue(colors.bottomRight)
+                let topLeft     = image.sampleValue(colors.topLeft)
+                let topRight    = image.sampleValue(colors.topRight)
+                let bottomLeft  = image.sampleValue(colors.bottomLeft)
+                let bottomRight = image.sampleValue(colors.bottomRight)
                 let lower       = PixelValue{
                     Math.lerp(bottomLeft.r, bottomRight.r, factor0), Math.lerp(bottomLeft.g, bottomRight.g, factor0),
                     Math.lerp(bottomLeft.b, bottomRight.b, factor0), Math.lerp(bottomLeft.a, bottomRight.a, factor0)}

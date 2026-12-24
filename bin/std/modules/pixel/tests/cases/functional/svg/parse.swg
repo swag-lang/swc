@@ -274,7 +274,6 @@ private const ManyStopSvg = """\
         <style>RECT { fill: yellow; } .second { fill: blue; opacity: 0.5; }\
         .first { fill: red; } #selected { fill: lime; } #inline { fill: lime; }</style>\
         <rect width='10' height='10' class='first second second'/>\
-        <style>.second { fill: blue; }</style>\
         <rect x='10' width='10' height='10' class='second first'/>\
         <rect x='20' width='10' height='10' class='first' id='selected'/>\
         <rect x='30' width='10' height='10' style='fill:white' id='inline'/>\
@@ -283,33 +282,36 @@ private const ManyStopSvg = """\
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(50, 10, 1)
     let red     = image.pixelColor(5, 5)
-    let blue    = image.pixelColor(15, 5)
     Swag.require(red.r >= 253 and red.g == 0 and red.b == 0)
-    Swag.require(blue.r == 0 and blue.g == 0 and blue.b >= 253)
-    Swag.require(red.a == blue.a and Math.abs(cast(s32, red.a) - 128) <= 2)
+    Swag.require(image.pixelColor(15, 5) == red and Math.abs(cast(s32, red.a) - 128) <= 2)
     Swag.require(image.pixelColor(25, 5) == Color.fromRgb(0, 255, 0))
     Swag.require(image.pixelColor(35, 5) == Color.fromRgb(255, 255, 255))
     Swag.require(image.pixelColor(45, 5) == Color.fromRgb(255, 255, 0))
 }
 
-// Repeated class rules keep their presentation inputs and are reevaluated when the sheet grows.
+// Repeated class rules keep their presentation inputs. A later sheet replaces them on every element.
 #test
 {
-    const Source = """\
-        <svg width='40' height='10'>\
-        <style>.ink { fill: currentColor; }</style>\
+    const Shapes = """\
         <rect width='10' height='10' class='ink' color='lime'/>\
         <rect x='10' width='10' height='10' class='ink' color='lime'/>\
         <rect x='20' width='10' height='10' class='ink' color='blue'/>\
-        <style>.ink { fill: red; }</style>\
-        <rect x='30' width='10' height='10' class='ink' color='blue'/></svg>"""
+        """
+    const Open   = "<svg width='30' height='10'><style>.ink { fill: currentColor; }</style>"
+    const Later  = "<style>.ink { fill: red; }</style></svg>"
 
-    let drawing = expect Svg.Drawing.parse(Source)
-    let image   = drawing.rasterize(40, 10, 1)
+    let drawing = expect Svg.Drawing.parse(#stringof(Open, Shapes, "</svg>"))
+    let image   = drawing.rasterize(30, 10, 1)
     Swag.require(image.pixelColor(5, 5) == Color.fromRgb(0, 255, 0))
     Swag.require(image.pixelColor(15, 5) == Color.fromRgb(0, 255, 0))
     Swag.require(image.pixelColor(25, 5) == Color.fromRgb(0, 0, 255))
-    Swag.require(image.pixelColor(35, 5) == Color.fromRgb(255, 0, 0))
+
+    let replaced = expect Svg.Drawing.parse(#stringof(Open, Shapes, Later))
+    let repaint  = replaced.rasterize(30, 10, 1)
+    for x in [5, 15, 25]
+    {
+        Swag.require(repaint.pixelColor(x, 5) == Color.fromRgb(255, 0, 0))
+    }
 }
 
 // Hidden primitives are skipped while a visible descendant still emits its geometry.

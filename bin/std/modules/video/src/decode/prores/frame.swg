@@ -1,34 +1,44 @@
 //! Format: Apple ProRes (SMPTE RDD 36) decoder component.
-//! Supported: 4:2:2 and 4:4:4 frames at the depth they are decoded with, eight-bit planar export, and RGB with alpha.
-//! Not supported: Planar export of the full depth or of alpha, which [[Video.PlanarFrame]] cannot carry.
-//! Role: This file owns picture storage and its conversion to what a reader returns.
+//! Supported: 4:2:2 and 4:4:4 frames at the depth they are decoded with, and planar export with alpha at that depth or in eight bits.
+//! Role: This file owns picture storage and its export to what a reader returns.
 //
 #global namespace ProRes
 #global internal
 
 using Core, Core.Math, Pixel
 
+// How the alpha of a frame is decoded.
+enum AlphaForm
+{
+    Bytes     // Reduced to eight bits.
+    Coded     // As the frame codes it.
+}
+
 // One decoded frame, in whole macroblocks. Field pictures write every second row of it.
 #[Swag.NoCopy]
 struct Frame
 {
-    planes:  [3] Array!{u16}     // Luma, blue-difference chroma, red-difference chroma.
-    strides: [3] u64             // In samples.
-    alpha:   Array!{u8}          // Rows of the luma stride, empty when the frame has none or none is wanted.
-    width:   u32
-    height:  u32
-    is444:   bool
-    matrix:  YuvMatrix
+    planes:        [3] Array!{u16}     // Luma, blue-difference chroma, red-difference chroma.
+    strides:       [3] u64             // In samples.
+    alpha:         Array!{u8}          // Rows of the luma stride, empty when the frame has none or this form is not wanted.
+    deepAlpha:     Array!{u16}         // The same for the coded form.
+    deepAlphaBits: u32
+    width:         u32
+    height:        u32
+    is444:         bool
+    matrix:        YuvMatrix
+    order:         FieldOrder
 }
 
 impl Frame
 {
     // Sizes the planes for one frame, keeping what is already the right size.
-    mtd prepare(header: *const FrameHeader, matrix: YuvMatrix, wantsAlpha: bool)
+    mtd prepare(header: *const FrameHeader, matrix: YuvMatrix, alpha: AlphaForm)
     {
         .width  = header.width
         .height = header.height
         .is444  = header.is444
+        .order  = not header.isInterlaced() ? .Progressive : header.structure == .TopFieldFirst ? .TopFirst : .BottomFirst
         .matrix = matrix
 
         let mbRows = cast(u64, header.mbHeight()) * (header.isInterlaced() ? 2 : 1)
@@ -45,7 +55,10 @@ impl Frame
             }
         }
 
-        .alpha.resize(wantsAlpha and header.alpha != .None ? .planes[0].count : 0)
+        let count = header.alpha != .None ? .planes[0].count : 0
+        .alpha.resize(alpha == .Bytes ? count : 0)
+        .deepAlpha.resize(alpha == .Coded ? count : 0)
+        .deepAlphaBits = header.alpha == .Bits16 ? 16 : 8
     }
 
     mtd const depth()->u32 => .is444 ? DeepDepth : ShallowDepth
@@ -57,9 +70,21 @@ impl Frame
         target.resize(cast(s32, .width), cast(s32, .height), .is444 ? 0 : 1, fullHeightChroma: not .is444)
         target.studioRange = true
         target.matrix      = .matrix
+        target.fieldOrder  = .order
         .writePlane(0, target.luma.storage(), target.strideLuma)
         .writePlane(1, target.chromaB.storage(), target.strideChroma)
         .writePlane(2, target.chromaR.storage(), target.strideChroma)
+    }
+
+    // Gives `target`, which holds the colour of this frame, the alpha it was decoded with.
+    mtd const writeAlpha(target: *PlanarFrame)
+    {
+        let width = cast(u64, .width)
+        target.alpha.resize(.alpha.isEmpty() ? 0 : width * cast(u64, .height))
+        for row in target.alpha.count / width
+        {
+            Memory.copy(target.alpha.storage() + row * width, .alpha.storage() + row * .strides[0], width)
+        }
     }
 
     private mtd const writePlane(index: u64, target: [*] u8, width: u64)
@@ -73,44 +98,21 @@ impl Frame
         }
     }
 
-    // Converts to packed colour, with alpha when the frame was decoded with it. `planes` and
-    // `colour` keep storage between frames.
-    mtd const writeImage(target: *Image, planes: *PlanarFrame, colour: *Image)
+    // Copies the visible picture with every bit of its samples, and its alpha if it was decoded as coded.
+    mtd const copyDeep(target: *DeepFrame)
     {
-        .writePlanar(planes)
-        if .alpha.isEmpty()
+        let depth    = .depth()
+        let hasAlpha = not .deepAlpha.isEmpty()
+        target.resize(cast(s32, .width), cast(s32, .height), .is444 ? 0 : 1, not .is444, depth, depth, hasAlpha ? .deepAlphaBits : 0)
+        target.studioRange = true
+        target.matrix      = .matrix
+        target.fieldOrder  = .order
+        copyDeepPlane!{u16}(target.luma.storage(), target.strideLuma, .planes[0].storage(), .strides[0], target.strideLuma, .height)
+        copyDeepPlane!{u16}(target.chromaB.storage(), target.strideChroma, .planes[1].storage(), .strides[1], target.strideChroma, .height)
+        copyDeepPlane!{u16}(target.chromaR.storage(), target.strideChroma, .planes[2].storage(), .strides[2], target.strideChroma, .height)
+        if hasAlpha
         {
-            planes.view().convertToRgb(target)
-            return
-        }
-
-        planes.view().convertToRgb(colour)
-        let width  = cast(s32, .width)
-        let height = cast(s32, .height)
-        if target.width != width or
-           target.height != height or
-           target.pixelFormat != .RGBA8 or
-           target.alphaMode != .Straight
-        {
-            deref target = Image.create(width, height, .RGBA8)
-        }
-
-        let alpha  = .alpha.storage()
-        let stride = .strides[0]
-        parallel for |target, colour, alpha, stride| row in cast(u64, height)
-        {
-            // An image stores its rows from the bottom.
-            let stored = cast(u64, target.height) - 1 - row
-            let source = colour.pixels.storage() + stored * cast(u64, colour.rowStride)
-            let output = target.pixels.storage() + stored * cast(u64, target.rowStride)
-            let line   = alpha + row * stride
-            for column in cast(u64, target.width)
-            {
-                output[column * 4]     = source[column * 3]
-                output[column * 4 + 1] = source[column * 3 + 1]
-                output[column * 4 + 2] = source[column * 3 + 2]
-                output[column * 4 + 3] = line[column]
-            }
+            copyDeepPlane!{u16}(target.alpha.storage(), target.strideLuma, .deepAlpha.storage(), .strides[0], target.strideLuma, .height)
         }
     }
 }

@@ -50,7 +50,7 @@ func isDark(image: *const Image, x, y: s32)->bool => image.pixelColor(x, y).r < 
             let size     = expect reader.pageSize(index)
             Swag.require(size == expected)
 
-            let page = #move expect fork.loadPage(index)
+            var page = #move expect fork.loadPage(index)
             Swag.require(Math.Point{page.width, page.height} == expected)
 
             let image  = expect page.render({scale: 1})

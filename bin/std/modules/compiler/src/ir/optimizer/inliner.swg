@@ -1,0 +1,747 @@
+#global internal
+
+using Core
+
+// Orders functions so that each one comes after the ones it calls, and tells which are recursive.
+struct CallOrder
+{
+    order:       Array!{u32}
+    cycles:      Array!{u32}     // Where the functions that reach each other start in `order`, then its end
+    cycleOf:     Array!{u32}     // Index in `cycles` for each function
+    isRecursive: Array!{bool}
+    isLate:      Array!{bool}     // The functions that come after one of their callers without being recursive
+    callsItself: Array!{bool}
+
+    private
+    {
+        callers:   Array!{u32}     // Number of calls to each function, before any is replaced
+        firstCall: Array!{u32}     // Where the calls of each function start in `calls`
+        calls:     Array!{u32}
+        number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
+        low:       Array!{u32}     // Earliest function each one reaches
+        isOpen:    Array!{bool}
+        open:      Array!{u32}
+        visits:    Array!{Visit}
+    }
+}
+
+private struct Visit
+{
+    function: u32
+    link:     u32     // Next link to follow
+}
+
+impl CallOrder
+{
+    // Reads the direct calls of `module`, and orders its functions as Tarjan does.
+    //
+    // No caller holds the code of a function with [[Compiler.IrFunction.isKept]], so a call to it makes no
+    // cycle. These functions come first, but one can follow another one that calls it.
+    //
+    // With `hasAddresses`, every call counts, and taking the address of a function too, since the optimizer can
+    // find that it is a call: the cycles hold all the functions that reach each other.
+    mtd build(module: *const IrModule, hasAddresses = false)
+    {
+        let count = module.functions.count
+        reset(ref .callers, count, 0)
+        .calls.clear()
+        .firstCall.clear()
+        for ref function in module.functions
+        {
+            .firstCall.add(cast(u32, .calls.count))
+            for ref inst in function.code where inst.op == .Call or hasAddresses and inst.op == .FuncAddress
+            {
+                .calls.add(inst.a)
+                .callers[inst.a] += 1
+            }
+        }
+
+        .firstCall.add(cast(u32, .calls.count))
+        .order.clear()
+        .cycles.clear()
+        .cycles.add(0)
+        .open.clear()
+        .visits.clear()
+        reset(ref .cycleOf, count, 0)
+        reset(ref .isRecursive, count, false)
+        reset(ref .isLate, count, false)
+        reset(ref .callsItself, count, false)
+        reset(ref .number, count, NoValue)
+        reset(ref .low, count, 0)
+        reset(ref .isOpen, count, false)
+
+        var clock = 0_u32
+        for isKept in [true, false]
+        {
+            for i in cast(u32, count) where .number[i] == NoValue and (module.functions[i].isKept or not isKept)
+            {
+                .enter(i, ref clock)
+                while .visits.count != 0
+                {
+                    .advance(module, hasAddresses, ref clock)
+                }
+            }
+        }
+    }
+
+    // Returns the functions that `function` calls.
+    mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
+}
+
+private impl CallOrder
+{
+    mtd enter(function: u32, clock: *u32)
+    {
+        .number[function] = deref clock
+        .low[function]    = deref clock
+        .isOpen[function] = true
+        deref clock       += 1
+        .open.add(function)
+        .visits.add(Visit{function, .firstCall[function]})
+    }
+
+    // Follows one link of the function being visited, or ends its visit.
+    mtd advance(module: *const IrModule, hasAddresses: bool, clock: *u32)
+    {
+        let visit    = .visits.backPtr()
+        let function = visit.function
+        if visit.link != .firstCall[function + 1]
+        {
+            let callee = .calls[visit.link]
+            visit.link += 1
+            if callee != function and module.functions[callee].isKept and not hasAddresses
+            {
+                .isLate[callee] = .isLate[callee] or .number[callee] == NoValue or .isOpen[callee]
+            }
+            else if .number[callee] == NoValue
+            {
+                .enter(callee, clock)
+            }
+            else if .isOpen[callee]
+            {
+                .low[function] = Swag.min(.low[function], .number[callee])
+                if callee == function
+                {
+                    .isRecursive[function] = true
+                    .callsItself[function] = true
+                }
+            }
+
+            return
+        }
+
+        discard .visits.popBack()
+        if .visits.count != 0
+        {
+            let caller = .visits.back().function
+            .low[caller] = Swag.min(.low[caller], .low[function])
+        }
+
+        if .low[function] != .number[function]
+        {
+            return
+        }
+
+        // Everything opened since is in the same cycle.
+        let isCycle = .open.back() != function
+        for
+        {
+            let member = .open.popBack()
+            .isOpen[member] = false
+            .order.add(member)
+            .cycleOf[member] = cast(u32, .cycles.count - 1)
+            if isCycle
+            {
+                .isRecursive[member] = true
+            }
+
+            if member == function
+            {
+                break
+            }
+        }
+
+        .cycles.add(cast(u32, .order.count))
+    }
+}
+
+// Replaces the calls to small functions by their code.
+//
+// Callees must be optimized before their callers, which [[Compiler.FunctionQueue]] ensures. What comes
+// from a callee takes the position of the call, the only one that belongs to the source of the
+// caller. What can stop the program keeps its own, so that a stop is reported where it happens.
+struct Inliner
+{
+    private
+    {
+        newIndex:  Array!{u32}
+        code:      Array!{IrInst}
+        blocks:    Array!{IrBlock}
+        chosen:    Array!{maybe *IrFunction}     // Code that replaces each call, in order, or null
+        loopEdges: Array!{s32}     // Loops that start less those that end before each block
+        original:  IrFunction      // Copy of a function that is inserted in itself
+        liveness:  CallLiveness
+        total:     RecursionTotal
+        shared:    u32 = NoValue     // Value of the callee that is one of the caller too
+
+        budget:      u64              // Instructions that the caller can still gain
+        asked:       u64              // The same, for the functions that ask to be copied
+        folded:      u64              // The same, for those that the constants of the call make shorter
+        constants:   Array!{bool}     // Values of the caller that are constants
+        variables:   Array!{bool}     // Values of the caller that are addresses of stack variables
+        isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
+        isCopied:    bool             // The calls to look at come from copies, for a part
+        bringsCalls: bool             // A function chosen in a loop makes calls
+    }
+}
+
+private const MaxCalleeSize   = 24       // Instructions
+private const MaxCallerSize   = 7        // Instructions of a function that makes calls
+private const MaxLoopSize     = 48       // Instructions of a function called in a loop
+private const MaxOnlySize     = 400      // Instructions of a function called in one place
+private const MaxCalleeSlots  = 128      // Bytes of stack variables
+private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
+const MaxUnfoldedSize         = 160      // Instructions of a function that holds copies of itself
+private const KeptRegisters   = 6        // Registers that keep their value during a call
+private const AlwaysInlined   = 6        // Instructions that cost no more than the call
+private const MinGrowthBudget = 200      // Instructions a caller can always gain
+private const MinAskedBudget  = 8000     // The same, for the functions that ask to be copied
+private const MinFoldedBudget = 400      // The same, for those that the constants of the call make shorter
+private const MaxFoldedSize   = 120      // Instructions of a function called in a loop with constants or variables
+private const MinFolded       = 4        // Instructions that they must remove
+
+impl Inliner
+{
+    // Replaces calls of function `index`, and tells whether there was one.
+    //
+    // `calls` holds the direct calls of the module, and `links` the functions whose address is taken too.
+    mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)->bool
+    {
+        let function = ref module.functions[index]
+        if calls.firstCall[index] == calls.firstCall[index + 1]
+        {
+            return false
+        }
+
+        .budget   = Swag.max(function.code.count, MinGrowthBudget)
+        .asked    = Swag.max(function.code.count, MinAskedBudget)
+        .folded   = Swag.max(function.code.count, MinFoldedBudget)
+        .isCopied = false
+        if not .chooseCalls(module, function, index, calls, links, copies)
+        {
+            return false
+        }
+
+        .replaceCalls(function)
+
+        // A copy can bring to a loop a call that its function made once.
+        if .bringsCalls
+        {
+            .isCopied = true
+            if .chooseCalls(module, function, index, calls, links, copies)
+            {
+                .replaceCalls(function)
+            }
+        }
+
+        return true
+    }
+
+    // Does the same for the calls of function `index` that were found since, and the other ones left.
+    mtd runAgain(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)->bool
+    {
+        let function = ref module.functions[index]
+        .budget   = Swag.max(function.code.count, MinGrowthBudget)
+        .asked    = Swag.max(function.code.count, MinAskedBudget)
+        .folded   = Swag.max(function.code.count, MinFoldedBudget)
+        .isCopied = true
+        if not .chooseCalls(module, function, index, calls, links, copies)
+        {
+            return false
+        }
+
+        .replaceCalls(function)
+        return true
+    }
+}
+
+private impl Inliner
+{
+    // Puts the functions chosen in the place of the calls.
+    mtd replaceCalls(function: *IrFunction)
+    {
+        .code.clear()
+        .blocks.clear()
+        var call = 0_u32
+        for ref block in function.blocks
+        {
+            var first = cast(u32, .code.count)
+            for at in block.first until block.first + block.count
+            {
+                let inst = function.code[at]
+                if inst.op == .Call
+                {
+                    call += 1
+                    let callee = .chosen[call - 1]
+                    if callee
+                    {
+                        .insertCallee(function, callee, inst, first)
+                        first = cast(u32, .code.count)
+                        continue
+                    }
+                }
+
+                deref append(ref .code) = inst
+            }
+
+            .endBlock(first)
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+    }
+}
+
+impl Inliner
+{
+    // Puts several levels of the calls that function `index` makes to itself in one call, and tells
+    // whether there was one. `graph` must be built.
+    //
+    // Each level keeps its values during the calls of the next ones, so their number stops at what
+    // the registers can hold: writing them to memory costs as much as the calls.
+    mtd unfold(function: *IrFunction, index: u32, graph: *const FlowGraph)->bool
+    {
+        var calls = 0_u64
+        for ref inst in function.code where isCallTo(inst, index)
+        {
+            calls += 1
+        }
+
+        if calls == 0
+        {
+            return false
+        }
+
+        let size      = function.code.count
+        var total     = size
+        var remaining = calls
+        if size * (calls + 1) <= MaxUnfoldedSize and sizeOfSlots(function) <= MaxCalleeSlots
+        {
+            let kept = Swag.max(.liveness.countKept(function, index, graph), 1)
+            var held = kept
+            .original = deref function
+            .total.find(function, index)
+            .shared = .total.value
+            let level = Swag.max(.shared == NoValue ? kept : kept - 1, 1)
+            while total + size * remaining <= MaxUnfoldedSize and held + level <= KeptRegisters
+            {
+                total     += size * remaining
+                remaining *= calls
+                held      += level
+                .insertLevel(function, index)
+            }
+
+            .shared = NoValue
+        }
+
+        return total != size
+    }
+}
+
+private impl Inliner
+{
+    // Replaces the calls that `function` makes to itself by the code it had at the start.
+    mtd insertLevel(function: *IrFunction, index: u32)
+    {
+        if .shared != NoValue
+        {
+            .total.absorbCalls(function, index)
+        }
+
+        .newIndex.clear()
+        var next = 0_u32
+        for ref block in function.blocks
+        {
+            .newIndex.add(next)
+            next += 1
+            for at in block.first until block.first + block.count where isCallTo(ref function.code[at], index)
+            {
+                next += cast(u32, .original.blocks.count) + 1
+            }
+        }
+
+        .code.clear()
+        .blocks.clear()
+        for ref block in function.blocks
+        {
+            var first = cast(u32, .code.count)
+            for at in block.first until block.first + block.count
+            {
+                let inst = function.code[at]
+                if isCallTo(inst, index)
+                {
+                    .insertCallee(function, ref .original, inst, first)
+                    first = cast(u32, .code.count)
+                }
+                else
+                {
+                    .code.add(inst)
+                }
+            }
+
+            .endBlock(first)
+        }
+
+        swap(ref function.code, ref .code)
+        swap(ref function.blocks, ref .blocks)
+    }
+}
+
+private impl Inliner
+{
+    // Ends a block of the caller, whose last instruction still names the old blocks.
+    mtd endBlock(first: u32)
+    {
+        let last = .code.backPtr()
+        if last.op == .Jump or last.op == .Branch
+        {
+            last.a = .newIndex[last.a]
+        }
+
+        if last.op == .Branch
+        {
+            last.b = .newIndex[last.b]
+        }
+
+        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+    }
+
+    // Selects the calls to replace, and numbers the blocks as they will be afterwards.
+    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)->bool
+    {
+        .newIndex.clear()
+        .chosen.clear()
+        .findLoops(function)
+        .bringsCalls = false
+        .constants.clear()
+        var count = 0_u32
+        var found = false
+        var depth = 0_s32
+        for ref block, i in function.blocks
+        {
+            depth += .loopEdges[i]
+            .newIndex.add(count)
+            count += 1
+            for at in block.first until block.first + block.count where function.code[at].op == .Call
+            {
+                let target = function.code[at].a
+
+                // Another thread can be changing a function that calls this one back.
+                let isShared = calls.isRecursive[target] and links.cycleOf[target] == links.cycleOf[index]
+                let copy     = isShared and not .isCopied ? copies.copyOf(target) : null
+                if isShared and not copy
+                {
+                    .chosen.add(copy)
+                    continue
+                }
+
+                let callee = copy orelse ref module.functions[target]
+                let size   = callee.code.count
+
+                // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
+                // name a function of the same cycle that another thread is changing.
+                let callers = .isCopied ? 2_u32 : calls.callers[target]
+                let isFit   = size <= sizeLimitOf(callee, callers, depth > 0)
+                var chosen  = target != index and
+                              not calls.callsItself[target] and
+                              not callee.isKept and
+                              (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
+                              sizeOfSlots(callee) <= (callee.isInlined ? Swag.U64.Max : MaxCalleeSlots) and
+                              (isFit or (depth > 0 and size <= MaxFoldedSize))
+                if chosen and not isFit
+                {
+                    let rest = .sizeWithConstants(function, callee, ref function.code[at])
+                    chosen = rest <= Math.min(.folded, MaxLoopSize)
+                    if chosen
+                    {
+                        .folded -= rest
+                    }
+                }
+                else if chosen and size > AlwaysInlined
+                {
+                    // The copy of the only call adds no code to the program.
+                    let isMoved = callee.isLocal and callers == 1
+                    let left    = callee.isInlined or isMoved ? ref .asked : ref .budget
+                    chosen = size <= deref left
+                    if chosen
+                    {
+                        deref left -= size
+                    }
+                }
+
+                .chosen.add(chosen ? callee : null)
+                if chosen
+                {
+                    count += cast(u32, callee.blocks.count) + 1
+                    found = true
+                    if depth > 0 and calls.firstCall[target] != calls.firstCall[target + 1]
+                    {
+                        .bringsCalls = true
+                    }
+                }
+            }
+        }
+
+        return found
+    }
+
+    // Estimates the instructions that remain of `callee` once the constants that `call` gives it are known,
+    // and once the stack variables whose address it gets can live in registers.
+    mtd sizeWithConstants(function: *IrFunction, callee: *IrFunction, call: *const IrInst)->u64
+    {
+        if not .constants.count
+        {
+            reset(ref .constants, function.values.count, false)
+            reset(ref .variables, function.values.count, false)
+            for ref inst in function.code
+            {
+                if inst.op == .Const
+                {
+                    .constants[inst.dst] = true
+                }
+                else if inst.op == .SlotAddress
+                {
+                    .variables[inst.dst] = true
+                }
+                else if inst.op == .Copy
+                {
+                    // What a copied function received.
+                    .constants[inst.dst] = .constants[inst.a]
+                    .variables[inst.dst] = .variables[inst.a]
+                }
+            }
+        }
+
+        reset(ref .isKnown, callee.values.count, false)
+        for i in callee.paramCount
+        {
+            .isKnown[i] = .constants[function.arguments[call.b + i]]
+        }
+
+        var folded, count: u64
+        for ref inst in callee.code
+        {
+            if inst.op == .Const
+            {
+                .isKnown[inst.dst] = true
+                count += 1
+                continue
+            }
+
+            if (inst.op == .Load or inst.op == .Store) and .isVariable(function, callee, call, inst.a)
+            {
+                folded += 1
+                continue
+            }
+
+            // What else reads memory or changes something stays.
+            let traits = traitsOf(inst.op)
+            if not (traits & .Writes) or not (traits & .ReadsA) or traits & (.LoadsMemory | .Effect)
+            {
+                continue
+            }
+
+            var isKnown = true
+            visitReads(callee, inst)
+            {
+                isKnown = isKnown and .isKnown[deref operand]
+            }
+
+            if isKnown
+            {
+                .isKnown[inst.dst] = true
+                folded += 1
+            }
+        }
+
+        return folded < MinFolded ? callee.code.count : callee.code.count - folded - count
+    }
+
+    // Tells whether `value` of `callee` is a parameter that `call` gives the address of a stack variable.
+    mtd isVariable(function: *IrFunction, callee: *IrFunction, call: *const IrInst, value: u32)->bool
+    {
+        return value < callee.paramCount and .variables[function.arguments[call.b + value]]
+    }
+
+    // Finds the blocks between the start of a loop and its last jump back: a front end writes them in
+    // the order of the source.
+    mtd findLoops(function: *IrFunction)
+    {
+        reset(ref .loopEdges, function.blocks.count + 1, 0)
+        for ref block, i in function.blocks
+        {
+            let last = ref function.code[block.first + block.count - 1]
+            if (last.op == .Jump or last.op == .Branch) and last.a <= i
+            {
+                .loopEdges[last.a] += 1
+                .loopEdges[i + 1]  -= 1
+            }
+
+            if last.op == .Branch and last.b <= i
+            {
+                .loopEdges[last.b] += 1
+                .loopEdges[i + 1]  -= 1
+            }
+        }
+    }
+
+    // Ends the block that starts at `first` where `call` is, then adds the blocks of `callee`. What
+    // comes next belongs to the block after them.
+    mtd insertCallee(function: *IrFunction, callee: *IrFunction, call: IrInst, first: u32)
+    {
+        let firstValue    = cast(u32, function.values.count)
+        let shared        = .shared
+        let firstSlot     = cast(u32, function.slots.count)
+        let firstArgument = cast(u32, function.arguments.count)
+        let firstBlock    = cast(u32, .blocks.count) + 1
+        let after         = firstBlock + cast(u32, callee.blocks.count)
+        function.values.add(callee.values.toSlice())
+        for slot in callee.slots
+        {
+            // The debugger only knows the variables of the caller.
+            function.slots.add(IrSlot{slot.size, slot.align})
+        }
+
+        for argument in callee.arguments
+        {
+            function.arguments.add(argument == shared ? shared : argument + firstValue)
+        }
+
+        for i in callee.paramCount
+        {
+            .emit(call, {op: .Copy, type: callee.values[i], dst: firstValue + i, a: function.arguments[call.b + i]})
+        }
+
+        .emit(call, {op: .Jump, dst: NoValue, a: firstBlock})
+        .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
+
+        for ref block in callee.blocks
+        {
+            let start = cast(u32, .code.count)
+            for at in block.first until block.first + block.count
+            {
+                var inst   = callee.code[at]
+                let traits = traitsOf(inst.op)
+                if inst.op == .Const and inst.dst == shared
+                {
+                    continue
+                }
+
+                if inst.op == .Return
+                {
+                    if call.dst != NoValue and inst.type != .Void
+                    {
+                        .emit(call, {op: .Copy, type: inst.type, dst: call.dst, a: inst.a + firstValue})
+                    }
+
+                    .emit(call, {op: .Jump, dst: NoValue, a: after})
+                    continue
+                }
+
+                // The arguments of a call are already renumbered, only their place changes.
+                if traits & .ReadsList
+                {
+                    inst.b += firstArgument
+                    if inst.op == .CallIndirect
+                    {
+                        inst.a += firstValue
+                    }
+                }
+                else
+                {
+                    visitReads(function, ref inst)
+                    {
+                        deref operand = deref operand == shared ? shared : deref operand + firstValue
+                    }
+                }
+
+                if writesValue(ref inst)
+                {
+                    inst.dst = inst.dst == shared ? shared : inst.dst + firstValue
+                }
+
+                switch inst.op
+                {
+                case .SlotAddress:
+                    inst.a += firstSlot
+
+                case .Jump:
+                    inst.a += firstBlock
+
+                case .Branch:
+                    inst.a += firstBlock
+                    inst.b += firstBlock
+
+                default:
+                    break
+                }
+
+                .emit(call, inst)
+            }
+
+            .blocks.add(IrBlock{start, cast(u32, .code.count) - start})
+        }
+    }
+
+    mtd emit(call, inst: IrInst)
+    {
+        let added   = append(ref .code)
+        let canStop = inst.op == .Trap or traitsOf(inst.op) & .Divides
+        deref added = inst
+        if not canStop or inst.position == 0 or inst.position == NoValue
+        {
+            added.position = call.position
+        }
+    }
+}
+
+private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index
+
+// Returns how many instructions a function can have to be copied in place of one of its calls.
+private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
+{
+    if callee.isInlined
+    {
+        return MaxInlinedSize
+    }
+
+    // The copy of the only call replaces the function.
+    if callee.isLocal and callers == 1
+    {
+        return MaxOnlySize
+    }
+
+    if isInLoop
+    {
+        return MaxLoopSize
+    }
+
+    // The calls that such a function makes cost more than the one to it.
+    for ref inst in callee.code where inst.op == .Call or inst.op == .CallIndirect or inst.op == .CallHost
+    {
+        return MaxCallerSize
+    }
+
+    return MaxCalleeSize
+}
+
+private func sizeOfSlots(function: *const IrFunction)->u64
+{
+    var size = 0_u64
+    for ref slot in function.slots
+    {
+        size += slot.size
+    }
+
+    return size
+}

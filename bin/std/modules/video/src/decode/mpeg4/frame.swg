@@ -28,6 +28,7 @@ struct Frame
     height:        u32
     displayWidth:  u32     // What the layer says is visible.
     displayHeight: u32
+    order:         FieldOrder
     inUse:         bool     // The picture is a reference or is waiting for its display turn.
 }
 
@@ -133,6 +134,8 @@ impl Frame
         target.resize(width, height)
         target.studioRange = true
         target.matrix      = .Bt601
+        target.color       = {range: .Limited}
+        target.fieldOrder  = .order
 
         let lumaAt = .lumaOrigin()
         for y in cast(u64, height)

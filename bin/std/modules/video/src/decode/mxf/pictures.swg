@@ -1,6 +1,6 @@
 //! Format: Coded pictures inside the essence of a Material Exchange Format (MXF) file.
-//! Supported: MPEG-1, MPEG-2 (SMPTE ST 381-1), H.264 byte streams (SMPTE ST 381-3), VC-3 (SMPTE ST 2019-4) and ProRes (SMPTE RDD 44) pictures, wrapped by frame, by field or by clip.
-//! Not supported: DV, HDCAM, uncompressed, JPEG 2000, MPEG-4 Part 2 and other pictures, and H.264 that keeps its parameter sets out of the stream.
+//! Supported: MPEG-1, MPEG-2 (SMPTE ST 381-1), H.264 byte streams (SMPTE ST 381-3), VC-3 (SMPTE ST 2019-4), ProRes (SMPTE RDD 44) and VC-1 (SMPTE ST 2037) pictures, wrapped by frame, by field or by clip, and MPEG-4 Part 2 pictures wrapped in any way.
+//! Not supported: DV, HDCAM, uncompressed, JPEG 2000 and other pictures, simple and main profile VC-1 pictures of a clip without an index table, and H.264 that keeps its parameter sets out of the stream.
 //! Role: This file finds the coded pictures of a track and gives each one its edit unit.
 //
 #global namespace Mxf
@@ -30,13 +30,14 @@ private struct FoundPicture
 struct TrackPictures
 {
     kind:   PictureKind
+    isBare: bool           // The pictures have no start codes: every element holds one, as with VC-1 below the advanced profile.
     layout: MpegPs.StreamLayout     // Where the bytes of a stream with start codes lie in the file.
-    stream: ByteSource     // That stream, on its own.
-    video:  TimedPictures
+    coded:  ByteSource     // That stream, on its own.
 }
 
-// Tells which codec the pictures of `track` use, or gives its name when it has no decoder here.
-func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: PictureKind, unsupported: String } fail
+// Tells which codec the pictures of `track` use, or gives its name when it has no decoder here. `isBare` is that of
+// [[TrackPictures]].
+func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: PictureKind, unsupported: String, isBare: bool } fail
 {
     const HeadSize = 64_u64
     let first = track.elements[0]
@@ -45,12 +46,37 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
     let bytes = (try source.peek(count))[until count]
     if Dnxhd.startsUnit(bytes)
     {
-        return {.Dnxhd, {}}
+        return {.Dnxhd, {}, false}
     }
 
     if bytes.count >= 8 and Utf8.startsWith(bytes[4 to], "icpf")
     {
-        return {.ProRes, {}}
+        return {.ProRes, {}, false}
+    }
+
+    // A sequence header comes before the first picture, and the other profiles have no start codes.
+    if track.containerByte(13) == Vc1Mapping and bytes.count >= 4
+    {
+        let isAdvanced = bytes[0] == 0 and bytes[1] == 0 and bytes[2] == 1 and bytes[3] == Vc1.CodeSequence
+        if isAdvanced
+        {
+            return {.Vc1, {}, false}
+        }
+
+        // The metadata of SMPTE ST 421 annex J starts with the profile, table 263.
+        const ProfileSimple = 0_u8
+        const ProfileMain   = 4_u8
+        let description = track.description
+        if description and not description.vc1Setup.isEmpty()
+        {
+            let profile = description.vc1Setup[Vc1DecoderSetupAt] >> 4
+            if profile == ProfileSimple or profile == ProfileMain
+            {
+                return {.Vc1, {}, true}
+            }
+        }
+
+        return {.Vc1, String.from("VC-1"), false}
     }
 
     // The label tells the codecs with start codes apart, SMPTE RP 224.
@@ -67,7 +93,7 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
                   coding[11] == 2 and
                   coding[12] == 1 and
                   coding[13] == 0x20
-    if not isMpeg4 and mapping != Vc1Mapping and mapping != AvcUnitMapping
+    if not isMpeg4 and mapping != AvcUnitMapping
     {
         for at in bytes.count - Math.min(bytes.count, 3) where bytes[at] == 0 and bytes[at + 1] == 0 and bytes[at + 2] == 1
         {
@@ -75,75 +101,140 @@ func identifyPictures(source: *ByteSource, track: *const EssenceTrack)->{ kind: 
             let code = bytes[at + 3]
             if code == Sequence
             {
-                return {.Mpeg2, {}}
+                return {.Mpeg2, {}, false}
             }
 
             // A sequence parameter set or a delimiter.
             if mapping == AvcMapping or (not (code & 0x80) and ((code & 0x1F) == 7 or (code & 0x1F) == 9))
             {
-                return {.Avc, {}}
+                return {.Avc, {}, false}
             }
         }
     }
 
     if isMpeg4
     {
-        return {.Avc, String.from("MPEG-4 Part 2")}
+        return {.Mpeg4, {}, false}
     }
 
     // Some writers name the coding alone.
     if coding[8] == 4 and coding[9] == 1 and coding[10] == 2 and coding[11] == 1
     {
-        return {.Avc, String.from("uncompressed")}
+        return {.Avc, String.from("uncompressed"), false}
     }
 
     switch mapping
     {
-    case DvMapping:           return {.Avc, String.from("DV")}
-    case D11Mapping:          return {.Avc, String.from("HDCAM")}
-    case MpegMapping:         return {.Avc, String.from("MPEG")}
-    case UncompressedMapping: return {.Avc, String.from("uncompressed")}
-    case Jpeg2000Mapping:     return {.Avc, String.from("JPEG 2000")}
-    case AvcUnitMapping:      return {.Avc, String.from("H.264 without start codes")}
-    case Vc1Mapping:          return {.Avc, String.from("VC-1")}
-    default:                  return {.Avc, Format.toString("unknown (%)", mapping)}
+    case DvMapping:           return {.Avc, String.from("DV"), false}
+    case D11Mapping:          return {.Avc, String.from("HDCAM"), false}
+    case MpegMapping:         return {.Avc, String.from("MPEG"), false}
+    case UncompressedMapping: return {.Avc, String.from("uncompressed"), false}
+    case Jpeg2000Mapping:     return {.Avc, String.from("JPEG 2000"), false}
+    case AvcUnitMapping:      return {.Avc, String.from("H.264 without start codes"), false}
+    default:                  return {.Avc, Format.toString("unknown (%)", mapping), false}
+    }
+}
+
+// Returns the edit units that a picture of `track` takes: two when each field is wrapped on its own, ST 381-3
+// clause 7.3.
+func unitsPerPicture(track: *const EssenceTrack)->u64
+{
+    const FieldWrapping = 9_u8
+    return track.containerByte(13) == AvcMapping and track.containerByte(15) == FieldWrapping ? 2 : 1
+}
+
+// Whether each element of `track` holds one edit unit. The others hold the whole clip, or pieces of any length,
+// ST 381-2 clause 7 and ST 2037 clause 6.
+func wrapsUnits(track: *const EssenceTrack)->bool
+{
+    const ClipWrappedMpeg   = 0x06_u8
+    const CustomWrappedMpeg = 0x07_u8
+    const ClipWrappedVc1    = 0x0B_u8
+    let wrapping = track.elementType()
+    if track.containerByte(13) == Vc1Mapping
+    {
+        return wrapping != ClipWrappedVc1
+    }
+
+    return wrapping != ClipWrappedMpeg and wrapping != CustomWrappedMpeg
+}
+
+// Tells whether a picture of `kind` can start at `position` of a clip.
+func startsPicture(source: *ByteSource, kind: PictureKind, position: u64)->bool fail
+{
+    const HeadSize = 8_u64
+    if position >= source.size() or source.size() - position < HeadSize
+    {
+        return false
+    }
+
+    try source.seek(position)
+    let bytes = (try source.peek(HeadSize))[until HeadSize]
+    switch kind
+    {
+    case .Dnxhd:  return Dnxhd.startsUnit(bytes)
+    case .ProRes: return Utf8.startsWith(bytes[4 to], "icpf")
+    default:      return bytes[0] == 0 and bytes[1] == 0 and (bytes[2] == 1 or (bytes[2] == 0 and bytes[3] == 1))
     }
 }
 
 impl TrackPictures
 {
-    // Finds the pictures of `track`, whose edit rate is `rate`, and opens the decoder.
+    // Finds the pictures of `track`, whose edit rate is `rate`, and opens the decoder of `stream`. A track
+    // that goes on after its last element gives its whole groups of pictures alone.
     //
     // These pictures must stay where they are from then on.
-    mtd open(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, info: *StreamInfo) fail
+    mtd open(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, stream: *TimedStream, goesOn: bool) fail
     {
         switch .kind
         {
         case .Dnxhd, .ProRes:
-            try .openFrames(source, track, rate)
-            try .video.describe(rate.numerator(), rate, info)
+            try .openFrames(source, track, rate, stream)
+            try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         case .Mpeg2:
             var parser: MpegTs.Mpeg2Parser
-            try .openStream(source, track, rate, ref parser, hasUnits: true)
-            try .video.describe(rate.numerator(), rate, info)
+            try .openStream(source, track, rate, ref parser, stream, goesOn)
+            showArea(track, ref stream.pictures.video.mpeg2)
+            try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
+
+        case .Vc1:
+            if .isBare
+            {
+                try .openBarePictures(source, track, rate, stream, goesOn)
+            }
+            else
+            {
+                var parser: MpegTs.Vc1Parser
+                try .openStream(source, track, rate, ref parser, stream, goesOn)
+            }
+
+            try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
+
+        case .Mpeg4:
+            var parser: MpegTs.Mpeg4Parser
+            let description = track.description
+            if description and not description.setup.isEmpty()
+            {
+                try parser.takeSetup(description.setup.toSlice())
+            }
+
+            try .openStream(source, track, rate, ref parser, stream, goesOn)
+            try stream.pictures.describe(rate.numerator(), rate, ref stream.info)
 
         default:
-
-            // An edit unit is a field when each one is wrapped on its own, ST 381-3 clause 7.3.
-            const WrapsFields = 9_u8
-            let hasFields = track.containerByte(15) == WrapsFields
-            let actual    = hasFields ? try FrameRate.create(rate.numerator(), rate.denominator() * 2) : rate
+            let units  = cast(u32, unitsPerPicture(track))
+            let actual = units == 1 ? rate : try FrameRate.create(rate.numerator(), rate.denominator() * units)
             var parser: MpegTs.AvcParser
-            try .openStream(source, track, actual, ref parser, hasUnits: not hasFields)
-            try .video.describe(actual.numerator(), actual, info)
+            try .openStream(source, track, actual, ref parser, stream, goesOn)
+            try stream.pictures.describe(actual.numerator(), actual, ref stream.info)
         }
     }
 
     // Returns what the pictures are read from.
-    mtd activeSource(source: *ByteSource)->*ByteSource => .layout.count ? ref .stream : source
+    mtd activeSource(source: *ByteSource)->*ByteSource => .layout.count ? ref .coded : source
 
-    private mtd openFrames(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate) fail
+    private mtd openFrames(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, stream: *TimedStream) fail
     {
         var frames: Array!{SampleEntry}
         var found:  Array!{FoundPicture}
@@ -165,7 +256,7 @@ impl TrackPictures
             {
                 for index in first until found.count
                 {
-                    found[index].unit = index ? found[index - 1].unit + 1 : 0
+                    found[index].unit = index ? found[index - 1].unit + 1 : element.unit
                 }
             }
         }
@@ -184,24 +275,97 @@ impl TrackPictures
             fail InvalidFormatError{"MXF picture track has no whole picture"}
         }
 
+        for ref frame in frames
+        {
+            stream.places.add({frame.offset, frame.presentationTime})
+        }
+
         var setup: Array!{u8}
         try Mp4.readFrameSetup(source, frames.toSlice(), .kind == .ProRes ? ProRes.MaxSetupSize : Dnxhd.MaxSetupSize, ref setup)
-        try .video.video.open(.kind, setup.toSlice(), frames.toSlice(), [])
+        try stream.pictures.video.open(.kind, setup.toSlice(), frames.toSlice(), [])
     }
 
-    private mtd openStream(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, parser: MpegTs.IPictureParser, hasUnits: bool) fail
+    // Opens the pictures of the simple and main profiles of VC-1. A bidirectional one is stored after the later of its
+    // two references, and shown before it.
+    private mtd openBarePictures(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, stream: *TimedStream, goesOn: bool) fail
+    {
+        let description = unwrap track.description
+        let setup       = description.vc1Setup.toSlice()[Vc1DecoderSetupAt to]
+        let width       = cast(s32, Math.min(description.storedWidth, cast(u32, Swag.S32.Max)))
+        let height      = cast(s32, Math.min(description.storedHeight, cast(u32, Swag.S32.Max)))
+        var decoder: Vc1.PictureDecoder
+        decoder.containerWidth  = width
+        decoder.containerHeight = height
+        try decoder.configure(setup)
+
+        var samples:     Array!{SampleEntry}
+        var isReference: Array!{bool}
+        for element in track.elements where element.size
+        {
+            try source.seek(element.offset)
+            let count   = Math.min(element.size, Vc1.MaxSetupSize)
+            let summary = catch Vc1.summarize(ref decoder.sequence, (try source.peek(count))[until count]) orelse {isReference: true}
+            if samples.isEmpty() and not summary.isSync
+            {
+                continue
+            }
+
+            samples.add({offset: element.offset, size: element.size, presentationTime: cast(s64, element.unit), isSync: summary.isSync})
+            isReference.add(summary.isReference)
+        }
+
+        Vc1.reorderTimes(ref samples, isReference.toSlice())
+        if goesOn
+        {
+            try keepWholeGroups(ref samples)
+        }
+
+        // Those that predict from a picture in front of the first one are left out.
+        var references = 0_u32
+        var kept       = 0_u64
+        for sample, index in samples
+        {
+            references += isReference[index] ? 1 : 0
+            if isReference[index] or references >= 2
+            {
+                if kept != index
+                {
+                    samples[kept] = sample
+                }
+
+                kept += 1
+            }
+        }
+
+        samples.resize(kept)
+        if samples.isEmpty()
+        {
+            fail UnsupportedFormatError{"MXF picture track has no picture that decodes on its own"}
+        }
+
+        for ref sample in samples
+        {
+            let unit = sample.presentationTime - cast(s64, track.origin)
+            sample.presentationTime = unit < 0 ? NoDisplaySampleTime : unit * rate.denominator()
+            stream.places.add({sample.offset, sample.presentationTime})
+        }
+
+        try stream.pictures.video.open(.Vc1, setup, samples.toSlice(), [], width, height)
+    }
+
+    private mtd openStream(source: *ByteSource, track: *const EssenceTrack, rate: FrameRate, parser: MpegTs.IPictureParser, stream: *TimedStream, goesOn: bool) fail
     {
         var index: MpegTs.PictureIndex
         index.parser = parser
 
         // Only essence wrapped by frame tells the edit unit of a picture.
-        const ClipWrapped = 6_u8
-        let isPlaced = hasUnits and track.elementType() != ClipWrapped and track.elements.count > 1
-        for element in track.elements
+        let isPlaced = track.elements.count > 1 and wrapsUnits(track)
+        let units    = unitsPerPicture(track)
+        for element, rank in track.elements
         {
-            if isPlaced
+            if isPlaced or not rank
             {
-                index.addTime({0, cast(s64, element.unit)})
+                index.addTime({0, cast(s64, element.unit / units)})
             }
 
             .layout.append({offset: element.offset, size: element.size})
@@ -214,17 +378,50 @@ impl TrackPictures
             fail UnsupportedFormatError{"MXF picture track has no picture that decodes on its own after its parameter sets"}
         }
 
+        if goesOn and not index.keepWholeGroups()
+        {
+            fail InvalidFormatError{"MXF picture track prefix holds no whole group of pictures"}
+        }
+
         index.placeInSlots()
         for ref frame in index.frames where frame.presentationTime != NoDisplaySampleTime
         {
             // What precedes the start of the track only helps to decode what follows.
-            let unit = frame.presentationTime - cast(s64, track.origin)
+            let unit = frame.presentationTime - cast(s64, track.origin / units)
             frame.presentationTime = unit < 0 ? NoDisplaySampleTime : unit * rate.denominator()
+            stream.places.add({.layout.storedAt(frame.offset), frame.presentationTime})
         }
 
-        .stream = try source.openLayout(ref .layout, .ReadWrite | .Delete)
-        try index.openStream(ref .video.video)
+        .coded = try source.openLayout(ref .layout, .ReadWrite | .Delete)
+        try index.openStream(ref stream.pictures.video)
     }
+}
+
+// Hides the lines around the picture that the metadata of `track` states, as those of the vertical blanking that
+// D-10 pictures start with.
+private func showArea(track: *const EssenceTrack, pictures: *Mpeg2.Mpeg2Stream)
+{
+    let description = track.description
+    if not description
+    {
+        return
+    }
+
+    // The heights are those of a field when the two fields count as stored apart, ST 377-1 annex G.
+    var area     = description.shown
+    let sequence = ref pictures.decoder.sequence
+    if description.storedWidth == sequence.width and
+       cast(u64, description.storedHeight) * 2 == sequence.height
+    {
+        area.y      = cast #wrap(u32, area.y * 2_u64)
+        area.height = cast #wrap(u32, area.height * 2_u64)
+    }
+    else if description.storedWidth != sequence.width or description.storedHeight != sequence.height
+    {
+        return
+    }
+
+    pictures.show(area)
 }
 
 private func checkFrameCount(found: *Array!{FoundPicture}) fail

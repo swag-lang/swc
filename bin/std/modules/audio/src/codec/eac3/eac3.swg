@@ -488,7 +488,7 @@ internal impl Eac3Decoder
     }
 
     // Decodes one frame. `destination` holds the frames that its header states, in WAVE channel order.
-    mtd decode(packet: [..] const u8, destination: [*] s16) fail
+    mtd decode!{T}(packet: [..] const u8, destination: [*] T) fail
     {
         var header = BitReader.create(packet.buffer, packet.count)
         let bsi    = try parseEac3Bsi(ref header)
@@ -1013,6 +1013,7 @@ internal impl Eac3Decoder
             return
         }
 
+        let ditherGain = frame.hybrid[HybridCoupling] ? HybridDitherGain : 1.0
         for channel in bsi.nfchans where block.channelCoupled[channel]
         {
             let destination = cast([*] f64, ref .coefficients[channel, cast(u32, block.couplingStart)])
@@ -1021,7 +1022,7 @@ internal impl Eac3Decoder
                 // Each channel has its own noise where the coupling channel has no bits.
                 let value = block.couplingBap[bin] or not block.dither[channel] ?
                             couplingMantissas[bin] :
-                            .dither.get(PreparedMantissaGain[block.couplingExponents[bin]])
+                            .dither.get(PreparedMantissaGain[block.couplingExponents[bin]] * ditherGain)
                 destination[bin] = value * block.couplingCoord[channel, bin / 12] * 8.0
             }
         }
@@ -1029,7 +1030,7 @@ internal impl Eac3Decoder
 
     mtd sourceChannel(destination: u32, bsi: *const Eac3Bsi)->u32 => dolbySourceChannel(destination, bsi.acmod, bsi.nfchans, bsi.lfeon)
 
-    mtd decodeFrame(parsed: BitReader, bsi: Eac3Bsi, destination: [*] s16) fail
+    mtd decodeFrame!{T}(parsed: BitReader, bsi: Eac3Bsi, destination: [*] T) fail
     {
         var reader = parsed
 
@@ -1189,9 +1190,9 @@ internal impl Eac3Decoder
             {
                 switch .channels
                 {
-                case 3: .surroundImdct.processMapped!{3}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-                case 4: .surroundImdct.processMapped!{4}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
-                case 5: .surroundImdct.processMapped!{5}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 3: .surroundImdct.processMapped!{3, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 4: .surroundImdct.processMapped!{4, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
+                case 5: .surroundImdct.processMapped!{5, T}(ref .imdct, ref .coefficients[0, 0], ref .block.blockSwitch, bsi.acmod, bsi.nfchans, bsi.lfeon, target)
                 }
 
                 continue
@@ -1292,10 +1293,10 @@ internal func eac3FrameInfo(packet: [..] const u8)->FrameInfo fail
     return result
 }
 
-// Returns the number of sample frames one E-AC-3 sync frame decodes to.
+// Returns the number of sample frames an E-AC-3 packet decodes to.
 //
-// Unlike AC-3, an E-AC-3 frame may carry one, two, three, or six blocks of 256 samples, and
-// which it carries is stated in the frame header.
+// Unlike AC-3, an E-AC-3 frame may carry one, two, three, or six blocks of 256 samples. A packet that is there in
+// full can hold several frames. The header alone tells the duration of the first one.
 internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
 {
     if packet.count < 5
@@ -1308,13 +1309,25 @@ internal func eac3PacketFrameCount(packet: [..] const u8)->u32 fail
         fail InvalidFormatError{"E-AC-3 packet has no sync word"}
     }
 
-    // A reduced sampling rate always uses six blocks; otherwise the block count is coded.
-    let fscod = cast(u32, (packet[4] >> 6)) & 3
-    if fscod == 3
+    var unit   = catch AccessUnit.read(packet) { return eac3FirstFrameCount(packet) }
+    var result = unit.frames
+    while unit.next(packet)
+    {
+        result += unit.frames
+    }
+
+    return result
+}
+
+private func eac3FirstFrameCount(header: [..] const u8)->u32
+{
+    // A frame of AC-3, and a reduced sampling rate, always have six blocks; otherwise the block count is coded.
+    let fscod = cast(u32, (header[4] >> 6)) & 3
+    if fscod == 3 or (header.count > 5 and header[5] >> 3 <= 10)
     {
         return 1536
     }
 
     const Blocks: [4] u32 = [1, 2, 3, 6]
-    return Blocks[(packet[4] >> 4) & 3] * 256
+    return Blocks[(header[4] >> 4) & 3] * 256
 }

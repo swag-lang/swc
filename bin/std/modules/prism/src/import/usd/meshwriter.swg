@@ -138,14 +138,18 @@ impl SceneWriter
         .writeMorphTargets(index, primitive, targetNames)
     }
 
-    // Writes the instances of node `index` as one `PointInstancer` whose prototype is its child.
-    mtd writeInstancer(parent, index: u32)
+    // Adds under `parent` the prim that holds the instances of node `index`, and their prototype as
+    // its child.
+    mtd addInstancer(parent, index: u32)->u32
     {
-        let node      = ref .scene.nodes[index]
-        let mesh      = ref .scene.meshes[node.mesh]
-        let instancer = .addPrim(parent, mesh.name, "Instances", "PointInstancer")
-        let prototype = .placeMesh(instancer, index)
+        return .addPrim(parent, .scene.meshes[.scene.nodes[index].mesh].name, "Instances", "PointInstancer")
+    }
 
+    // Writes the instances of node `index` in the prim `instancer`, which repeats `prototype`.
+    mtd writeInstancer(instancer, prototype, index: u32)
+    {
+        let node   = ref .scene.nodes[index]
+        let mesh   = ref .scene.meshes[node.mesh]
         var indices:      Array!{s32}
         var positions:    Array!{Vector3}
         var orientations: Array!{Quaternion}

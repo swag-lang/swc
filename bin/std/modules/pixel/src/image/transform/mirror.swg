@@ -55,7 +55,7 @@ impl Image
     public mtd const mirrored()->Image
     {
         Swag.assert(.pixels.buffer != null)
-        var result: #returntype = create(.width, .height, .pixelFormat, alphaMode: me.alphaMode)
+        var result: #returntype = .createSimilar(.width, .height)
         .doMirror(ref result)
         result.metadata = .metadata
         return result

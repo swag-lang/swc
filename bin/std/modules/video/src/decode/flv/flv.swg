@@ -15,20 +15,74 @@ using Core, Core.Errors, Pixel, Audio
 #[Swag.NoCopy, Swag.ReflectPublic]
 struct Decoder
 {
-    internal
-    {
-        pictures:    TimedPictures
-        sounds:      Array!{SoundFile}
-        container:   ContainerInfo
-        pictureOnly: bool
-    }
+    internal index: TimedIndex!{StreamIndex}
 }
 
-private impl Decoder
+// The tracks of a file, or of its beginning, or of the part around a time.
+#[Swag.NoCopy]
+struct StreamIndex
 {
-    mtd openPictures(source: *ByteSource, index: *PictureIndex, info: *StreamInfo) fail
+    using stream: TimedStream
+    tags:         Index
+    reachesEnd:   bool
+}
+
+impl StreamIndex
+{
+    mtd build(source: *ByteSource, isPrefix: bool, options: IndexOptions, cancel: maybe *u32) fail
+    {
+        discard cancel
+        .tags.skipsSounds = options.pictureOnly
+        try .tags.build(source, isPrefix)
+        try .openTracks(source)
+    }
+
+    // The header tells what the file holds, and so does a picture track that has no decoder.
+    mtd const holdsSoundAlone()->bool
+    {
+        let pictures = ref .tags.pictures
+        return pictures.isFound ? not pictures.unsupported.isEmpty() : .tags.isSoundOnly
+    }
+
+    mtd estimateEnd(source: *ByteSource)->f64 fail
+    {
+        let last   = try .tags.lastTime(source) - .pictures.origin
+        let period = .info.frameRate.isValid() ? 1 / .info.frameRate.framesPerSecond() : 0
+        return last <= 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + period
+    }
+
+    // Reads the pictures shown from `first` to `last`.
+    mtd readPart(source: *ByteSource, window: *StreamIndex, first, last: f64, cancel: maybe *u32)->bool fail
+    {
+        func timeOf(window: *const StreamIndex, seconds: f64)->s64
+            => window.pictures.origin + cast(s64, seconds * cast(f64, ClockRate))
+
+        let position = try window.tags.locate(source, timeOf(window, first), cancel)
+        if not position
+        {
+            return false
+        }
+
+        try .tags.buildPart(source, ref window.tags, position, timeOf(window, last))
+        .reachesEnd = .tags.position + TagHeaderSize > source.size()
+        if .tags.pictures.packets.frames.isEmpty()
+        {
+            return true
+        }
+
+        try .openPictures(source, ref .tags.pictures, ref .info)
+        .pictures.origin = window.pictures.origin
+        return true
+    }
+
+    private mtd openPictures(source: *ByteSource, index: *PictureIndex, info: *StreamInfo) fail
     {
         let samples = ref index.packets.frames
+        for ref sample in samples
+        {
+            .places.add({sample.offset, sample.presentationTime})
+        }
+
         var config: Array!{u8}
         if index.configs.count
         {
@@ -89,7 +143,7 @@ private impl Decoder
     }
 
     // Opens the sound tracks. One that cannot be read is left out.
-    mtd openSounds(source: *ByteSource, index: *Index)
+    private mtd openSounds(source: *ByteSource, index: *Index)
     {
         for track in index.sounds
         {
@@ -106,42 +160,34 @@ private impl Decoder
                 }
             }
 
-            .container.tracks.add(TrackInfo{id: track.track, kind: .Sound, codecId: track.name, isDefault: not track.track, isPlayable: isOpen})
+            .container.tracks.add(TrackInfo{id: track.track, kind: .Sound, codecId: track.name, isDefault: not track.track, isPlayable: isOpen, obstacle: isOpen ? .None : track.isPlayable ? .Data : .Codec})
         }
     }
-}
 
-impl IDecoder for Decoder
-{
-    mtd impl format()->StreamFormat => {"Flash Video", ".flv"}
-
-    mtd impl open(source: *ByteSource)->StreamInfo fail
+    // Opens what the tags hold.
+    private mtd openTracks(source: *ByteSource) fail
     {
-        var index = Index{skipsSounds: .pictureOnly}
-        try index.build(source)
-
-        var info: StreamInfo
-        let pictures   = ref index.pictures
+        let pictures   = ref .tags.pictures
         let isPlayable = not pictures.packets.frames.isEmpty()
         if isPlayable
         {
-            try .openPictures(source, pictures, ref info)
+            try .openPictures(source, pictures, ref .info)
         }
 
         if pictures.isFound
         {
-            let codec = isPlayable ? String.from(info.codecName) : pictures.unsupported
-            .container.tracks.add(TrackInfo{id: pictures.track, kind: .Picture, codecId: codec, isDefault: true, isPlayable: isPlayable})
+            let codec = isPlayable ? String.from(.info.codecName) : pictures.unsupported
+            .container.tracks.add(TrackInfo{id: pictures.track, kind: .Picture, codecId: codec, isDefault: true, isPlayable: isPlayable, obstacle: isPlayable ? .None : pictures.unsupported.isEmpty() ? .Data : .Codec})
             for track in pictures.others
             {
-                .container.tracks.add(TrackInfo{id: track, kind: .Picture})
+                .container.tracks.add(TrackInfo{id: track, kind: .Picture, obstacle: .Unselected})
             }
         }
 
-        .openSounds(source, ref index)
+        .openSounds(source, ref .tags)
         if isPlayable
         {
-            return info
+            return
         }
 
         if .sounds.isEmpty()
@@ -151,7 +197,7 @@ impl IDecoder for Decoder
                 fail UnsupportedFormatError{Errors.mkString(Format.toString("video decoder does not support the '%' pictures of this FLV file", pictures.unsupported))}
             }
 
-            for track in index.sounds where not track.isPlayable
+            for track in .tags.sounds where not track.isPlayable
             {
                 fail UnsupportedFormatError{Errors.mkString(Format.toString("sound decoder does not support the '%' sound of this FLV file", track.name))}
             }
@@ -159,23 +205,19 @@ impl IDecoder for Decoder
             fail InvalidFormatError{"FLV file has no picture and no sound"}
         }
 
-        info.codecName = "FLV sound"
-        info.unavailablePictureCodec = pictures.unsupported
-        return info
+        .info.codecName = "FLV sound"
+        .info.unavailablePictureCodec = pictures.unsupported
     }
+}
 
-    mtd impl seekFrame(_: *ByteSource, index: u64) fail
-    {
-        if index >= .pictures.video.frameCount()
-        {
-            fail BadParameterError{"FLV frame index exceeds the frame count"}
-        }
+impl IDecoder for Decoder
+{
+    mtd impl format()->StreamFormat => {"Flash Video", ".flv"}
 
-        .pictures.video.seekTo(index)
-    }
-
-    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .pictures.video.decodeNext(source, target)
-    mtd impl syncFrameAt(index: u64)->u64 => .pictures.video.syncRankAt(index)
+    mtd impl open(source: *ByteSource)->StreamInfo fail => try .index.open(source)
+    mtd impl seekFrame(_: *ByteSource, index: u64) fail => try .index.seekFrame(index)
+    mtd impl decodeFrame(source: *ByteSource, target: *Image) fail => try .index.decoding().pictures.video.decodeNext(source, target)
+    mtd impl syncFrameAt(index: u64)->u64 => .index.whole.syncRankAt(index)
 }
 
 impl IVideoSignatureProbe for Decoder
@@ -190,31 +232,58 @@ impl IVideoSignatureProbe for Decoder
 
 impl IPlanarDecoder for Decoder
 {
-    mtd impl hasPlanarFrames()->bool => .pictures.video.frameCount() != 0
-    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .pictures.video.decodeNextPlanes(source, target)
+    mtd impl hasPlanarFrames()->bool => .index.latest().info.frameCount != 0
+    mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail => try .index.decoding().pictures.video.decodeNextPlanes(source, target)
+}
+
+impl IDeferredDecoder for Decoder
+{
+    mtd impl frameCount()->u64        => .index.whole.frameCount()
+    mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
+    mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.whole.isGrowing()
+    mtd impl requestCancel() { .index.whole.requestCancel() }
+}
+
+impl IDeepDecoder for Decoder
+{
+    mtd impl decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail => try .index.decoding().pictures.video.decodeNextDeep(source, target)
 }
 
 impl ITimedDecoder for Decoder
 {
-    mtd impl frameTimestamp(index: u64)->f64 => .pictures.timeOf(index)
-    mtd impl frameAtTime(seconds: f64)->u64  => .pictures.rankAt(seconds)
+    mtd impl frameTimestamp(index: u64)->f64 => .index.whole.frameTimestamp(index)
+    mtd impl frameAtTime(seconds: f64)->u64  => .index.whole.frameAtTime(seconds)
+}
+
+impl ITimeSeekDecoder for Decoder
+{
+    mtd impl seekTime(source: *ByteSource, seconds: f64, position: *FramePosition)->bool fail => try .index.seekTime(source, seconds, position)
+    mtd const impl resolvePosition(position: FramePosition)->FramePosition fail => try .index.resolvePosition(position)
+}
+
+impl IKeyPictureDecoder for Decoder
+{
+    mtd impl seekKeyPicture(source: *ByteSource, seconds: f64)->bool fail => try .index.seekKeyPicture(source, seconds)
 }
 
 impl IAudioDecoder for Decoder
 {
-    mtd impl audioTrackCount()->u32 => cast(u32, .sounds.count)
-    mtd impl audioTrack(index: u32)->maybe *const SoundFile => index < .sounds.count ? ref .sounds[index] : null
+    mtd impl audioTrackCount()->u32 => cast(u32, .index.latest().sounds.count)
+
+    mtd impl audioTrack(index: u32)->maybe *const SoundFile
+    {
+        let stream = .index.latest()
+        return index < stream.sounds.count ? ref stream.sounds[index] : null
+    }
 }
 
 internal impl IPictureOnlyDecoder for Decoder
 {
-    mtd impl skipOtherTracks()
-    {
-        .pictureOnly = true
-    }
+    mtd impl skipOtherTracks() { .index.options.pictureOnly = true }
 }
 
 internal impl IContainerInfoDecoder for Decoder
 {
-    mtd const impl containerInfo()->*const ContainerInfo => ref .container
+    mtd const impl containerInfo()->*const ContainerInfo => ref .index.latest().container
 }

@@ -639,6 +639,7 @@ struct Panel
     rewording:    bool     // Whether the load rewrites the shown document for another language.
     services:     Viewer.HostServices
     markdown:     maybe *Markdown.View
+    search:       DocumentSearch
     late outline: *DocumentOutline
 }
 
@@ -665,11 +666,20 @@ impl Panel
 
     mtd showReading(reading: *Reading)
     {
-        var heading = Swag.U64.Max
-        var focused = false
+        // The notebook can be closed while its file is still loading.
+        if .isPendingDestroy
+        {
+            return
+        }
+
+        var heading  = Swag.U64.Max
+        var focused  = false
         var padding: Math.Vector4
+        let replaced = .markdown != null
         if .markdown
         {
+            // The worker reads the text that the shown view owns.
+            .search.stop()
             let offset = .markdown.readingOffset()
             for entry, index in .outline.headings where entry.sourceOffset <= offset
             {
@@ -692,6 +702,7 @@ impl Panel
         .document  = #move reading.document
         .cellCount = .document.cells.count
         .markdown  = view
+        .search.open(me, func|view|(cursor, text)->bool => readSearchText(view, cursor, text))
         .outline.publish(reading.headings.toSlice())
         .applyLayout()
         if heading < reading.headings.count
@@ -707,11 +718,62 @@ impl Panel
         .outline.followOpenReading()
         .services.showDetails(me, .countText())
         .services.informationChanged(me)
+        if replaced
+        {
+            .services.searchChanged(me)
+        }
     }
+
+    // Returns the search of the whole notebook as it reads: cell sources, saved text and tables. A cell
+    // cut at its display limit is searched up to there. A match names the block of text that holds it.
+    mtd searchApi()->Viewer.SearchApi
+    {
+        with var result = .search.api()
+        {
+            .revealMatch = func|panel = me|(match, _)->bool
+            {
+                return panel.markdown != null and panel.markdown.revealText(match.major, match.offset, match.length)
+            }
+
+            .matchBounds = func|panel = me|(_, bounds)->bool
+            {
+                return panel.markdown != null and panel.markdown.searchMatchRect(bounds)
+            }
+
+            .clear = func|panel = me|()
+            {
+                panel.search.clear()
+                panel.markdown?.clearSearchHighlight()
+            }
+        }
+
+        return result
+    }
+}
+
+// Reads the next blocks on the search worker.
+private func readSearchText(view: *Markdown.View, cursor: *u64, result: *SearchText)->bool
+{
+    let source = view.sourceText()
+    if deref cursor >= source.count
+    {
+        return false
+    }
+
+    var part = Markdown.readText(source, cursor)
+    result.text = #move part.text
+    for block in part.blocks
+    {
+        result.places.add({block.sourceOffset, block.start})
+    }
+
+    return true
 }
 
 impl IWnd for Panel
 {
+    mtd impl onDestroyEvent(_: *DestroyEvent) => .search.stop()
+
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
         if evt.kind == .LanguageChanged
@@ -724,6 +786,11 @@ impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .search.claim(evt)
+        {
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -815,13 +882,27 @@ func createViewer(host: Viewer.Host)
         .refresh()
     }
 
+    host.setSearch(panel.searchApi())
     panel.load.start(fileName, ref Reading.load, panel)
 
     with var lifecycle: Viewer.LifecycleApi
     {
-        .isLoading = func|panel|()->bool => panel.load.isPending() or not panel.markdown or panel.markdown.isLoading()
-        .needsLoadingOverlay = func|panel|()->bool => not panel.markdown or panel.markdown.readingOffset() == Swag.U64.Max
-        .retire    = func|panel|()->bool => panel.load.retire()
+        .isLoading = func|panel|()->bool
+        {
+            return panel.load.isPending() or not panel.markdown or panel.markdown.isLoading()
+        }
+
+        .needsLoadingOverlay = func|panel|()->bool
+        {
+            return not panel.markdown or panel.markdown.readingOffset() == Swag.U64.Max
+        }
+
+        .retire = func|panel|()->bool
+        {
+            let loaded   = panel.load.retire()
+            let searched = panel.search.retire()
+            return loaded and searched
+        }
     }
 
     host.setLifecycle(lifecycle)

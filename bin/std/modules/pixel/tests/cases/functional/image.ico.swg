@@ -508,7 +508,7 @@ func decodeIco(bytes: [..] const u8, opt: DecodeOptions = {})->Image fail
     srcBuf[2] = 33_u8
     srcBuf[3] = 255_u8
 
-    let png = expect src.encode("memory.png")
+    var png = expect src.encode("memory.png")
     png.makeLinear()
     let pngBytes = nnBytes(png.toSlice())
     let pngLen   = cast(u32, pngBytes.count)

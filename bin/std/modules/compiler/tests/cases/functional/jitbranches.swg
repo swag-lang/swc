@@ -1,0 +1,250 @@
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+#[Swag.CallingConvention(.C)]
+private alias Loop = func(*const void, *void, u64)->u64
+
+// What each iteration does with `value`, the element of `from`, and `old`, the element of `into`.
+private enum Shape
+{
+    Store          // if value < old { old = value }
+    LongStore      // The same with 64-bit elements
+    BothStores     // if value < 3 { old = value } else { old = old + 1 }
+    TwoTests       // if value > 0 and (value & 1) == 0 { total += value }
+    EitherTest     // if value < 0 or value > 9 { total += value }
+    BothTotals     // if value < 3 { total += value } else { total -= 1 }
+    LateTotal      // total += value; if value < 3 { total += 5 }
+    Before         // if index { old = the element of `from` before value }
+    Wrap           // if index < 5 { total += index - 1 }, which has 32 bits without a sign
+    Grown          // The index grows first; if index < 7 { total += value }
+    WordStore      // The same as `Store` with 16-bit elements
+    Quotient       // if value { total += 1000 / value }
+    FloatTotal     // if value < 3 { total += value } with 32-bit floats
+}
+
+// Returns the shapes that work on vectors.
+private func isWide(shape: Shape)->bool => shape < .WordStore
+
+private func elementType(shape: Shape)->IrType
+{
+    switch shape
+    {
+    case .LongStore:  return .I64
+    case .WordStore:  return .I16
+    case .FloatTotal: return .F32
+    default:          return .I32
+    }
+}
+
+// Writes `loop(from, into, count)`, which returns a total.
+private func buildShape(module: *IrModule, shape: Shape)
+{
+    let type  = elementType(shape)
+    let size  = type == .I64 ? 8 : type == .I16 ? 2 : 4
+    let sum   = type == .F32 ? IrType.F32 : .I64
+    let isLow = shape == .Before or shape == .Wrap
+    var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
+    let index = b.value(.I64)
+    let total = b.value(sum)
+    b.copy(index, b.integer(.I64, 0))
+    b.copy(total, sum == .F32 ? b.float32(0) : b.integer(.I64, 0))
+
+    // A limit of 32 bits is enough to know that `index - 1` does not wrap.
+    let limit = isLow ? b.op(.ExtendU, .I64, b.op(.Truncate, .I32, 2)) : 2
+    let loop  = b.addBlock()
+    let yes   = b.addBlock()
+    let no    = b.addBlock()
+    let latch = b.addBlock()
+    let done  = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let offset = b.op(.Mul, .I64, index, b.integer(.I64, size))
+    let from   = b.op(.Add, .I64, 0, offset)
+    let into   = b.op(.Add, .I64, 1, offset)
+    let value  = b.op(.Load, type, from)
+    let three  = type == .F32 ? b.float32(3) : b.integer(type, 3)
+    if shape == .Grown
+    {
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    }
+
+    switch shape
+    {
+    case .Store, .LongStore, .WordStore:
+        b.branch(b.op(.LtS, type, value, b.op(.Load, type, into)), yes, latch)
+        b.begin(yes)
+        b.store(type, into, value)
+
+    case .BothStores:
+        b.branch(b.op(.LtS, type, value, three), yes, no)
+        b.begin(yes)
+        b.store(type, into, value)
+
+    case .TwoTests, .EitherTest:
+        let second = b.addBlock()
+        let zero   = b.integer(type, 0)
+        if shape == .TwoTests
+        {
+            b.branch(b.op(.LtS, type, zero, value), second, latch)
+            b.begin(second)
+            b.branch(b.op(.Eq, type, b.op(.And, type, value, b.integer(type, 1)), zero), yes, latch)
+        }
+        else
+        {
+            b.branch(b.op(.LtS, type, value, zero), yes, second)
+            b.begin(second)
+            b.branch(b.op(.LtS, type, b.integer(type, 9), value), yes, latch)
+        }
+
+        b.begin(yes)
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, value)))
+
+    case .BothTotals, .LateTotal:
+        let next = b.op(.Add, .I64, total, b.op(.ExtendS, .I64, value))
+        b.branch(b.op(.LtS, type, value, three), yes, no)
+        b.begin(yes)
+        b.copy(total, shape == .LateTotal ? b.op(.Add, .I64, next, b.integer(.I64, 5)) : next)
+        b.jump(latch)
+        b.begin(no)
+        b.copy(total, shape == .LateTotal ? next : b.op(.Sub, .I64, total, b.integer(.I64, 1)))
+
+    case .Before, .Wrap:
+        let number = b.op(.Truncate, .I32, index)
+        let test   = shape == .Before ? b.op(.Ne, .I32, number, b.integer(.I32, 0)) : b.op(.LtU, .I32, number, b.integer(.I32, 5))
+        b.branch(test, yes, latch)
+        b.begin(yes)
+        let before = b.op(.ExtendU, .I64, b.op(.Sub, .I32, number, b.integer(.I32, 1)))
+        if shape == .Wrap
+        {
+            b.copy(total, b.op(.Add, .I64, total, before))
+        }
+        else
+        {
+            let place = b.op(.Mul, .I64, before, b.integer(.I64, 4))
+            b.store(type, into, b.op(.Load, type, b.op(.Add, .I64, 0, place)))
+        }
+
+    case .Grown:
+        b.branch(b.op(.LtS, .I64, index, b.integer(.I64, 7)), yes, latch)
+        b.begin(yes)
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, value)))
+
+    case .Quotient:
+        b.branch(b.op(.Ne, type, value, b.integer(type, 0)), yes, latch)
+        b.begin(yes)
+        b.copy(total, b.op(.Add, .I64, total, b.op(.ExtendS, .I64, b.op(.DivS, type, b.integer(type, 1000), value))))
+
+    case .FloatTotal:
+        b.branch(b.op(.LtF, type, value, three), yes, latch)
+        b.begin(yes)
+        b.copy(total, b.op(.AddF, .F32, total, value))
+    }
+
+    b.jump(latch)
+    if shape != .BothTotals and shape != .LateTotal
+    {
+        // Only one shape comes here.
+        b.begin(no)
+        b.store(type, into, type == .F32 ? value : b.op(.Add, type, b.op(.Load, type, into), b.integer(type, 1)))
+        b.jump(latch)
+    }
+
+    b.begin(latch)
+    if shape != .Grown
+    {
+        b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    }
+
+    b.branch(b.op(.LtU, .I64, index, limit), loop, done)
+    b.begin(done)
+    b.ret(sum == .F32 ? b.op(.ExtendU, .I64, b.op(.BitCast, .I32, total)) : total)
+}
+
+// Several steps of vectors and every number of iterations left.
+private const Count = 100_u64
+
+// Compares the loop, on elements of type `T`, with what its shape says.
+private func checkShape!{T}(shape: Shape, loop: Loop)
+{
+    const Guard = cast(T, 77)
+
+    var from: [Count] T
+    for i in Count
+    {
+        from[i] = cast(T, cast(s32, (i * 37 + 11) % 23) - 9)
+    }
+
+    for count in 1_u64 until Count
+    {
+        var into, wanted: [Count] T
+        for i in Count
+        {
+            into[i]   = i < count ? cast(T, cast(s32, (i + 3) % 7) - 3) : Guard
+            wanted[i] = into[i]
+        }
+
+        var total: u64
+        for i in count
+        {
+            let value = cast(s64, from[i])
+            let old   = cast(s64, wanted[i])
+            switch shape
+            {
+            case .Store, .LongStore, .WordStore: wanted[i] = cast(T, Math.min(value, old))
+            case .BothStores: wanted[i] = cast(T, value < 3 ? value : old + 1)
+            case .TwoTests:   total += #wrap cast #bit(u64, value > 0 and (value & 1) == 0 ? value : 0)
+            case .EitherTest: total += #wrap cast #bit(u64, value < 0 or value > 9 ? value : 0)
+            case .BothTotals: total += #wrap cast #bit(u64, value < 3 ? value : -1)
+            case .LateTotal:  total += #wrap cast #bit(u64, value < 3 ? value + 5 : value)
+            case .Before:     wanted[i] = i ? from[i - 1] : wanted[i]
+            case .Wrap:       total += i < 5 ? cast #wrap(u32, i - #wrap 1) : 0
+            case .Grown:      total += #wrap cast #bit(u64, i + 1 < 7 ? value : 0)
+            case .Quotient:   total += #wrap cast #bit(u64, value ? 1000 / value : 0)
+            default:          break
+            }
+        }
+
+        let result = loop(ref from, ref into, count)
+        Swag.require(result == total, Format.toString("shape % count %", shape, count).toString())
+        for i in Count
+        {
+            Swag.require(into[i] == wanted[i], Format.toString("shape % count % element %", shape, count, i).toString())
+        }
+    }
+}
+
+// The iterations of a loop with conditions work on vectors when what they skip can be masked.
+#test
+{
+    for shape in Shape
+    {
+        var module: IrModule
+        buildShape(ref module, shape)
+        Swag.require(verifyModule(ref module).isValid(), Format.toString("shape %", shape).toString())
+
+        var body: X64.Body
+        body.build(ref module, 0)
+        Swag.require((body.vectorLoops.count > 0) == isWide(shape), Format.toString("shape %", shape).toString())
+
+        // Never write back what an iteration did not write: another thread may, or the memory is read-only.
+        var masked: u32
+        for op in body.vectorOps where op.shape == .Store and op.c != Swag.U32.Max
+        {
+            masked += 1
+        }
+
+        let isMasked = shape == .Store or shape == .LongStore or shape == .BothStores or shape == .Before
+        Swag.require((masked > 0) == isMasked, Format.toString("shape %", shape).toString())
+
+        let program = expect JitProgram.compile(ref module)
+        let loop    = cast(Loop, program.address(0))
+        switch elementType(shape)
+        {
+        case .I64: checkShape!{s64}(shape, loop)
+        case .I16: checkShape!{s16}(shape, loop)
+        case .I32: checkShape!{s32}(shape, loop)
+        default:   break
+        }
+    }
+}

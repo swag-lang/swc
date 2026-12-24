@@ -908,18 +908,24 @@ private func buildP256GeneratorComb()->[P256GeneratorCombStripes][P256GeneratorC
     var product = one
     for stripe in P256GeneratorCombStripes
     {
+        // The first entry subtracts every column but the last.
+        var value = columns[stripe][P256GeneratorCombColumns - 1]
+        var doubles: [P256GeneratorCombColumns - 1] P256HomogeneousPoint
+        for column in doubles.count
+        {
+            var term = columns[stripe][column]
+            doubles[column] = p256HomogeneousDouble(term)
+            term.y = p256FieldSubtract(P256Field{}, term.y)
+            value  = p256HomogeneousAddProjective(value, term)
+        }
+
         for entry in P256GeneratorCombEntries
         {
-            var value = columns[stripe][P256GeneratorCombColumns - 1]
-            for column in P256GeneratorCombColumns - 1
+            // Without its lowest bit, an entry subtracts the column that it adds.
+            if entry != 0
             {
-                var term = columns[stripe][column]
-                if not (cast(u64, entry) & (1_u64 << cast(u64, column)))
-                {
-                    term.y = p256FieldSubtract(P256Field{}, term.y)
-                }
-
-                value = p256HomogeneousAddProjective(value, term)
+                let column = Math.trailingZeros(cast(u32, entry))
+                value = p256HomogeneousAddProjective(points[stripe][entry & (entry - 1)], doubles[column])
             }
 
             points[stripe][entry]   = value

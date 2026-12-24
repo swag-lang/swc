@@ -158,7 +158,7 @@ impl TextureCook
         var level:     *const Pixel.Image = ref image
         if image.pixelFormat != .RGBA8
         {
-            converted = image.convertedTo(.RGBA8)
+            converted = image.convertedSamplesTo(.RGBA8)
             level     = ref converted
         }
 

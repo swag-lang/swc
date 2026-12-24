@@ -1,12 +1,12 @@
 //! Format: Video for Windows bitmap headers, as containers of that era carried them.
-//! Supported: The size of the header, the four characters naming a codec, and the codes that name MPEG-4 Part 2.
-//! Not supported: Palettes, and any picture codec other than the one named here.
+//! Supported: The size of the header, the four characters naming a codec, the codes that name MPEG-4 Part 2 or VC-1, and the names of the sound codecs of wave headers.
+//! Not supported: Palettes, and any picture codec other than those named here.
 //! Role: This file owns what a bitmap header says about a picture codec, for every container that carries one.
 //
 #global namespace Video
 #global internal
 
-using Core
+using Core, Audio
 
 // What a container that stored its frames whole took off their front, which is nothing.
 var noStoredPrefix: [1] u8
@@ -63,8 +63,55 @@ func upperFourCc(code: u32)->u32
     return upper
 }
 
+// Format tags of wave headers beside those of uncompressed and MPEG audio.
+const WaveTagVoice    = 0x000A_u32
+const WaveTagAac      = 0x00FF_u32
+const WaveTagWma1     = 0x0160_u32
+const WaveTagWma2     = 0x0161_u32
+const WaveTagWmaPro   = 0x0162_u32
+const WaveTagLossless = 0x0163_u32
+const WaveTagAc3      = 0x2000_u32
+const WaveTagDts      = 0x2001_u32
+
+// Names the sound that a wave header describes, or gives its format tag.
+func waveCodecName(formatTag, sampleBits: u32)->String
+{
+    let encoding = Wav.formatEncoding(formatTag, sampleBits)
+    if Audio.pcmSampleBits(encoding)
+    {
+        return String.from(encoding == .ALaw or encoding == .MuLaw ? "G.711" : "PCM")
+    }
+
+    if encoding == .Mp2 or encoding == .Mp3
+    {
+        return String.from(encoding == .Mp2 ? "MPEG Layer II" : "MP3")
+    }
+
+    switch formatTag
+    {
+    case WaveTagVoice:    return String.from("Windows Media Audio Voice")
+    case WaveTagWma1:     return String.from("Windows Media Audio 1")
+    case WaveTagWma2:     return String.from("Windows Media Audio 2")
+    case WaveTagWmaPro:   return String.from("Windows Media Audio Professional")
+    case WaveTagLossless: return String.from("Windows Media Audio Lossless")
+    case WaveTagAac:      return String.from("AAC")
+    case WaveTagAc3:      return String.from("AC-3")
+    case WaveTagDts:      return String.from("DTS")
+    default:              return Format.toString("0x%{X}", formatTag)
+    }
+}
+
 // Whether four characters name a picture codec this module reads as MPEG-4 Part 2.
 func isMpeg4FourCc(code: u32)->bool => Slice.contains(Mpeg4FourCcs, upperFourCc(code))
+
+// Whether `code` names VC-1, or the WMV9 pictures that its simple and main profiles cover.
+func isVc1FourCc(code: u32)->bool
+{
+    const Wmv3 = 0x33564D57_u32
+    const Wvc1 = 0x31435657_u32
+    let upper = upperFourCc(code)
+    return upper == Wmv3 or upper == Wvc1
+}
 
 // The four characters a bitmap header names its codec with.
 func bitmapCompression(header: [..] const u8)->u32

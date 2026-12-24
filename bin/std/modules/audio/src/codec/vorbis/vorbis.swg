@@ -1056,7 +1056,7 @@ private struct Codec
     nonzero:         [MaxChannels] bool              // The channel carries residue, coded or through coupling.
     classes:         Array!{u32}                     // Residue partition classes of the current pass.
     entries:         Array!{s32}                     // Codeword entries of one vector-sliced partition.
-    output:          Array!{s16}                     // Interleaved samples of the run being decoded.
+    output:          Array!{u8}                      // Interleaved samples of the run being decoded.
     packet:          Array!{u8}                      // Packet being assembled across pages.
     pageWorkers:     [MaxPageWorkers] PageWorker     // Independent overlap state for later packet batches.
     pageWorkerCount: u64
@@ -2324,7 +2324,9 @@ private impl Codec
         let outputFrames = .previousSize ? cast(u64, .previousSize) / 4 + n / 4 : 0
 
         // Every channel writes all of its new samples before the next packet.
-        let pcm       = .output.emplaceAddress(cast(u32, outputFrames * .channels))
+        let output    = .output.emplaceAddress(cast(u32, outputFrames * .frameBytes()))
+        let pcm       = cast([*] s16, output)
+        let isPrecise = .base.writesFloat32()
         let time      = .timeDomain.storage()
         let stereo    = .channels == 2
         let fusedLeft = stereo and .previousSize == n and leftStart == 0 and leftEnd == half
@@ -2372,10 +2374,10 @@ private impl Codec
                         frame += 4
                     }
                 }
-                else if stereo
+                else if stereo or isPrecise
                 {
                     // The spectrum is dead after the inverse transform. Reuse it as one
-                    // PCM plane until both channels are ready to interleave.
+                    // PCM plane until every channel is ready to interleave.
                     let plane = .spectrum[channel].storage()
                     if overlapStart
                     {
@@ -2429,7 +2431,19 @@ private impl Codec
             }
         }
 
-        if stereo and outputFrames
+        if isPrecise
+        {
+            for channel in .channels
+            {
+                let plane  = .spectrum[channel].storage()
+                let target = cast([*] f32, output) + ChannelSlots[.channels, channel]
+                for frame in outputFrames
+                {
+                    target[frame * .channels] = plane[frame]
+                }
+            }
+        }
+        else if stereo and outputFrames
         {
             #[Swag.Inline]
             func toPcm32(value: Simd.F32x4)->Simd.S32x4
@@ -2457,7 +2471,6 @@ private impl Codec
                 frame += 8
             }
         }
-
         else if .channels == 4 and outputFrames
         {
             .interleaveQuadPcm(pcm, outputFrames)
@@ -2486,6 +2499,9 @@ private impl Codec
         .previousSize = n
         return outputFrames
     }
+
+    // Returns the size of one interleaved sample frame of the output.
+    mtd const frameBytes()->u64 => .channels * .base.sampleBytes()
 
     // Vorbis gives both odd layouts the center between the front pair. WAVE puts it after them.
     mtd interleaveThreePcm(pcm: [*] s16, frames: u64)
@@ -2814,7 +2830,7 @@ private impl Codec
         for index in lanes - 1
         {
             let worker = unwrap .pageWorkers[index]
-            produced += worker.output.count / .channels
+            produced += worker.output.count / .frameBytes()
             .output.add(worker.output.toSlice())
         }
 
@@ -2910,24 +2926,17 @@ private impl Codec
                 // samples asks for the start of the stream to be cut, which is how an encoder
                 // states a negative offset. When this run also ends the stream, the final granule
                 // trims packet padding at the end instead.
-                let keep = expected * .channels
-                let skip = excess * .channels
-                for index in keep
-                {
-                    .output[index] = .output[skip + index]
-                }
+                let first = .output.storage()
+                Memory.copyOverlapping(first, first + excess * .frameBytes(), expected * .frameBytes())
             }
 
-            .output.resize(expected * .channels)
+            .output.resize(expected * .frameBytes())
             produced = expected
         }
         else if known and produced < expected
         {
-            .output.resize(expected * .channels)
-            for index in produced * .channels until expected * .channels
-            {
-                .output[index] = 0
-            }
+            .output.resize(expected * .frameBytes())
+            Memory.clear(.output.storage() + produced * .frameBytes(), (expected - produced) * .frameBytes())
 
             produced = expected
         }
@@ -3221,7 +3230,8 @@ internal func enablePageBatches(decoder: IPacketCodec, config: [..] const u8) fa
     for index in codec.pageWorkerCount
     {
         let worker = Memory.new!{Codec}()
-        codec.pageWorkers[index] = worker
+        codec.pageWorkers[index]        = worker
+        worker.base.configure(.Vorbis, codec.base.destinationEncoding, #typeof(Codec), unwrap Swag.getContext().allocator)
         try worker.readConfig(config)
     }
 }
@@ -3263,7 +3273,7 @@ impl IPacketCodec for Codec
 
         // A container's index is the authority on what a packet contributes: a trailing
         // padding it declares, or a rounding of its own clock, shortens what the packet decodes to.
-        let produced = Math.min(frames * .channels * #sizeof(s16), destinationSize)
+        let produced = Math.min(frames * .frameBytes(), destinationSize)
         if produced
         {
             Memory.copy(destination, .output.storage(), produced)
@@ -3273,4 +3283,4 @@ impl IPacketCodec for Codec
     }
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(prepareOffline: ref enablePageBatches)
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(prepareOffline: ref enablePageBatches, canWriteFloat32: true)

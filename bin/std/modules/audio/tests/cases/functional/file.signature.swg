@@ -21,6 +21,7 @@ using Core
         {name: "opus-stereo-48000.opus",        format: ".ogg"},
         {name: "flac-stereo-44100.oga",         format: ".ogg"},
         {name: "flac-stereo-44100.mka",         format: ".mka"},
+        {name: "alac-stereo-44100.m4a",         format: ".m4a"},
         {name: "wavpack-mono8-22050.wv",        format: ".wv"},
         {name: "ape-high-mono-48000.ape",       format: ".ape"}]
 
@@ -47,12 +48,12 @@ using Core
     const RiffWebp:  [12] u8 = ['R', 'I', 'F', 'F', 4, 0, 0, 0, 'W', 'E', 'B', 'P']
     const Id3:       [10] u8 = ['I', 'D', '3', 4, 0, 0, 0, 0, 0, 0]
     const DolbySync: [2] u8  = [0x0B, 0x77]
-    const IsoMedia:  [16] u8 = [0, 0, 0, 16, 'f', 't', 'y', 'p', 'M', '4', 'A', ' ', 0, 0, 0, 0]
+    const IsoMedia:  [16] u8 = [0, 0, 0, 16, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0]
     Swag.require(not SoundFile.tryDetectFormat(RiffAvi) and not SoundFile.tryDetectFormat(RiffWebp))
     Swag.require(not SoundFile.tryDetectFormat(Id3) and not SoundFile.tryDetectFormat(DolbySync))
     var unchanged = "original"
     let contained = SoundFile.tryDetectFormat(IsoMedia, ref unchanged)
-    Swag.require(not contained and unchanged == "original" and not SoundFile.canLoad("clip.m4a"))
+    Swag.require(not contained and unchanged == "original" and not SoundFile.canLoad("clip.mp4"))
 
     let multichannel = expect File.readAllBytes(audioGetTestFixturePath("opus-5.1-mapping-family1.opus"))
     Swag.require(SoundFile.tryDetectFormat(multichannel.toSlice()))

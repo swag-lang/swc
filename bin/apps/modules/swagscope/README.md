@@ -346,6 +346,7 @@ are also available.
   relative sizes, spacing, indents and paper colors; headings populate the filterable outline.
   Bookmarks and internal links stay within the document. Repeated table cells/rows retain their
   reading order. Footnotes, endnotes and comments link to their place in the text and back.
+  A long text shows its first pages while the rest is read.
   Tracked changes show their markup or their accepted projection, with next and previous change
   navigation. Unsupported pictures and embedded objects are labelled. External resources and
   macros never load or execute. Master-page columns, column and
@@ -423,6 +424,8 @@ are also available.
   actions and external links never execute or fetch resources.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
+  Shared search covers the whole deck, as in `Presentation`; the series and
+  values of a chart are found in the text mode.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas.
   Positioned text frames, rectangles, whole and partial ellipses, lines, straight, curved and
   multi-segment connectors, polygons, open and curved paths, custom shapes with a saved path and
@@ -455,7 +458,10 @@ are also available.
   Read Speaker Notes in the lens opens the current slide's text notes
   with emphasis and the normal slide navigation; empty notes are stated explicitly. Notes are
   capped at 1 MiB per slide and share the deck's text budget. Notes-page thumbnails, counters,
-  dates and footers stay out. Animation, unsupported chart families, advanced drawings, embedded
+  dates and footers stay out. Shared search covers the text of every slide, tables and chart
+  labels included, in the current reading mode, so speaker notes are found while they are the text
+  being read. A match opens its slide and is marked there. Words inside a picture and its
+  description are not searched. Animation, unsupported chart families, advanced drawings, embedded
   media and exact font reproduction remain unsupported; actions and external relationships never
   run.
 - `Table` reads CSV, TSV, and tabular `.tab` files into a virtual multi-column list. It detects
@@ -520,11 +526,11 @@ are also available.
   The output-device sample cursor is the master clock: slow picture decoding drops to a clean
   video sync frame without moving or stretching sound.
 - `Sound` uses the Audio module to stream WAV (PCM, float, and ADPCM), AIFF, FLAC, MP3, MPEG
-  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio, and
-  Matroska sound (`.mka`) files, and plays audio-only MPEG-4 (`.m4a`, `.m4b`) through the video
-  demuxers. A Matroska or WebM file with a decodable sound track and
+  Layer II, AAC (ADTS and LATM), AC-3, E-AC-3, DTS, Ogg FLAC, Ogg Vorbis, Opus, WavPack, Monkey's Audio,
+  Matroska sound (`.mka`), and MPEG-4 sound (`.m4a`, `.m4b`) files. A Matroska, WebM or MP4 movie with a decodable sound track and
   an unsupported picture track opens in Sound, which names the unavailable picture codec and
-  offers the playable audio tracks. A loop can be set, and ID3, FLAC, Vorbis and Opus tags and
+  offers the playable audio tracks. A loop can be set, the markers and the loops that WAV, AIFF and
+  CAF files hold stand on the waveform and can be played, and ID3, FLAC, Vorbis and Opus tags and
   artwork are shown. Its transport provides the same
   basic time, seek, mute, volume, and keyboard controls as video, and names the recording by the title,
   artist, album, and year of its ID3 or Vorbis tags. Playback does not retain the
@@ -751,7 +757,7 @@ and counts.
 | XLSX, OpenDocument Spreadsheet | The same workbook surface uses the common page controls to step through visible sheets. | The grid starts with the column headers. The footer identifies the sheet and selection. In text mode the sheet name is already the document heading. The pager only appears when another visible sheet can be reached. |
 | EPUB, Comic book | Both use the shared page steps. EPUB turns chapters and CBZ turns pages. Both accept a direct address from the counter. | The ordinal belongs in the navigation control. The book title identifies an EPUB across chapters. CBZ lets the embedded reader report on the current page. |
 | DOCX, OpenDocument Text, RTF | One formatted reading page owns loading, the HTML view, its lifetime and the footer. Adapters choose document width, authored colors, outline and link handling. | Decoded document facts and notices about simplified content help explain the result. Styles and margins come from the document or its reader. |
-| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
+| Markdown, Notebook | Both follow heading offsets through the same outline control. Markdown loads headings from a file and Notebook supplies headings from its generated text. Shared search covers both, saved outputs and table cells included. | Markdown reports reading statistics. Notebook reports the number of cells. An authored heading identifies its Markdown cell. Output notices stay with their cells and technical metadata follows the last cell. |
 | HTML, Markdown, EPUB, Code, Plain text | The same zoom control and gesture mapping handle Ctrl+wheel, Ctrl+plus/minus and reset. The two streamed editors also share their loading budget, look-ahead and paint guard. | Zoom stays with the adjustment. Code identifies the detected language and plain text reports encoding and reading position. |
 | Image, Font | The shared page controls step through images or glyph ranges. The font reader also offers a character-block chooser in the lens. Image controls adapt separately for still images, image sets and animations. | An independent image reports its own dimensions once. A paused animation can report its frame delay. The font specimen chooses characters the selected face actually covers. |
 | Video, Sound | Both transports use the same clock formatting, time-address parsing and validated Go to Time sheet, including relative jumps. | The transport shows elapsed and total time. The footer adds picture dimensions and frame rate, or sample rate, channels and bit depth. |

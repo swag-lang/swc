@@ -259,6 +259,44 @@ using Swag, Core, Pixel
     Swag.require(view.image.width == 120)
 }
 
+// The texture of linear light holds encoded colors, and follows the pixels that replace the light.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 220)
+
+    func gray(light: f32)->Image
+    {
+        var result = Image.create(100, 50, .GrayF32)
+        result.setColorEncoding(.Linear)
+        for ref sample in Swag.makeSlice(cast([*] f32, result.pixels.storage()), 5000)
+        {
+            deref sample = light
+        }
+
+        return result
+    }
+
+    func shown(view: *ImageView)->u8
+    {
+        let bytes = view.app().renderer.readTexturePixels(view.uploadedTexture, .RGBA8)
+        return bytes[0]
+    }
+
+    let view  = ImageView.create(ref host.root, {0, 0, 300, 200})
+    var light = gray(0.18)
+    view.setImage(light)
+    Swag.require(shown(view) == 118)
+
+    light = gray(0.5)
+    view.updateImage(ref light)
+    Swag.require(shown(view) == 188)
+
+    light = gray(1)
+    view.exchangeImage(ref light)
+    Swag.require(shown(view) == 255 and view.image.colorEncoding == .Linear)
+}
+
 // A one-shot decode can hand its storage to the view without allocating a second pixel buffer.
 #test
 {
@@ -526,6 +564,17 @@ private func edgeSpread(image: *Image, row: s32)->s32
     let textureHandle = view.uploadedTexture.handle
     view.updateVideoFrame(ref picture)
     Swag.require(view.uploadedTexture.handle == textureHandle)
+
+    // So does one with an opacity, which shows the ground of the view.
+    let covered = host.render().pixelColor(150, 100)
+    var alpha: Array!{u8}
+    alpha.resize(100 * 50)
+    var clear = picture
+    clear.alpha       = alpha.storage()
+    clear.alphaStride = 100
+    view.updateVideoFrame(ref clear)
+    Swag.require(view.uploadedTexture.handle == textureHandle)
+    Swag.require(host.render().pixelColor(150, 100) != covered)
 
     // A stream changing its chroma height needs a fresh texture at the same luma size.
     var fullHeight = picture

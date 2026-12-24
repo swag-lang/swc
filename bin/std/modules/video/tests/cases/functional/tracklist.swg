@@ -10,6 +10,7 @@ struct Expected
     codecId:    string
     language:   string
     isPlayable: bool
+    obstacle:   TrackObstacle = .Codec     // Of a track that does not play.
 }
 
 func requireTracks(fileName: string, expected: [..] const Expected)
@@ -19,8 +20,9 @@ func requireTracks(fileName: string, expected: [..] const Expected)
     for ref track, index in tracks
     {
         let wanted = expected[index]
-        Swag.require(track.kind == wanted.kind and track.codecId == wanted.codecId)
+        Swag.require(track.kind == wanted.kind and track.codecId == wanted.codecId, track.codecId)
         Swag.require(track.language == wanted.language and track.isPlayable == wanted.isPlayable)
+        Swag.require(track.obstacle == (wanted.isPlayable ? .None : wanted.obstacle))
     }
 }
 
@@ -46,13 +48,32 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
             Expected{.Picture, "rle ", "", false}, Expected{.Sound, "mp4a", "eng", true}, Expected{.Sound, "mp4a", "fra", true}])
     }
 
-    // Vorbis shares the sample entry of AAC. The pictures and the other sound still play.
+    // Vorbis shares the sample entry of AAC.
     let vorbis = videoFixturePath("ffmpeg-h264-vorbis-aac.mp4")
     requireTracks(vorbis, [
-        Expected{.Picture, "avc1", "", true}, Expected{.Sound, "mp4a", "eng", false}, Expected{.Sound, "mp4a", "fra", true}])
+        Expected{.Picture, "avc1", "", true}, Expected{.Sound, "mp4a", "eng", true}, Expected{.Sound, "mp4a", "fra", true}])
     let reader = expect Reader.open(vorbis)
-    Swag.require(reader.frameCount() == 8 and reader.audioTrackCount() == 1)
-    Swag.require(not reader.track(1)!.isPlayable and reader.audioTrackInfo(0)!.language == "fra")
+    Swag.require(reader.frameCount() == 8 and reader.audioTrackCount() == 2)
+    Swag.require(reader.audioTrack(0)!.sampleEncoding() == .Vorbis and reader.audioTrack(1)!.sampleEncoding() == .AacLc)
+
+    // Without a decoder for a sound, or with a broken configuration, the pictures and the other sound still play.
+    const VorbisObjectType = 0xDD_u8
+    var bytes      = expect File.readAllBytes(vorbis)
+    let descriptor = Slice.findSubslice(bytes.toSlice(), cast([..] const u8, "esds"))
+    let objectType = descriptor + Slice.findSubslice(bytes.toSlice()[descriptor until], [VorbisObjectType])
+    let setup      = Slice.findSubslice(bytes.toSlice(), cast([..] const u8, "vorbis"))
+    for damaged in [objectType, setup]
+    {
+        let saved = bytes[damaged]
+        bytes[damaged] = 0xC1
+        let path = withTempFile("sound", "mp4", bytes.toSlice())
+        defer discard catch File.delete(path)
+        bytes[damaged] = saved
+
+        let film = expect Reader.open(path)
+        Swag.require(film.frameCount() == 8 and film.audioTrackCount() == 1)
+        Swag.require(not film.track(1)!.isPlayable and film.audioTrackInfo(0)!.language == "fra")
+    }
 
     requireTracks(videoFixturePath("generated-pgs.mkv"), [
         Expected{.Picture, "V_MPEG2", "und", true}, Expected{.Subtitle, "S_HDMV/PGS", "und", true}])
@@ -145,10 +166,10 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
 #test
 {
     var error: Swag.Error
-    discard catch Reader.readTracks(videoFixturePath("fate-ts-dvb-subtitles.ts")) into error
+    discard catch Reader.readTracks(videoFixturePath("generated-vc1-groups-mp3.wmv")) into error
     requireRefusal(error, "video format does not describe its tracks")
 
-    for name in ["ffmpeg-fragments-animation-aac.mov", "generated-pgs.mkv"]
+    for name in ["ffmpeg-fragments-animation-aac.mov", "generated-pgs.mkv", "edited-two-pcm-record-group.avi"]
     {
         let path     = videoFixturePath(name)
         let bytes    = expect File.readAllBytes(path)
@@ -168,5 +189,108 @@ func withTempFile(name, extension: string, bytes: [..] const u8)->String
         }
 
         Swag.require(refusals > 5)
+    }
+}
+
+// Transport streams name their tracks by stream type, AVI files by the header of each stream, and program
+// streams by what the first packets hold.
+#test
+{
+    const Mpeg2Video = Expected{.Picture, "MPEG-2 Video", "", true}
+    requireTracks(videoFixturePath("fate-ts-dvb-subtitles.ts"), [Mpeg2Video, Expected{.Subtitle, "DVB subtitles", "eng", true}])
+    requireTracks(videoFixturePath("generated-ts-pgs.m2ts"), [Mpeg2Video, Expected{.Subtitle, "PGS", "", true}])
+    requireTracks(videoFixturePath("generated-ts-teletext.ts"), [Mpeg2Video, Expected{.Subtitle, "Teletext", "eng", true}])
+    requireTracks(videoFixturePath("ffmpeg-ts-avc-latm.ts"), [
+        Expected{.Picture, "H.264 / AVC", "", true}, Expected{.Sound, "AAC (LATM)", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-ts-two-programs.ts"), [
+        Expected{.Picture, "H.264 / AVC", "", true}, Expected{.Sound, "MPEG audio", "", true}])
+    requireTracks(videoFixturePath("synthetic-ts-truehd-ac3.ts"), [Expected{.Sound, "AC-3", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-m2ts-private-aac.m2ts"), [
+        Expected{.Picture, "H.264 / AVC", "", true}, Expected{.Sound, "AAC", "", true}])
+
+    let identified = expect Reader.readTracks(videoFixturePath("ffmpeg-ts-two-programs.ts"))
+    Swag.require(identified[0].id == 0x100 and identified[1].id == 0x102 and identified[0].isDefault)
+
+    requireTracks(videoFixturePath("generated-subpictures.vob"), [Mpeg2Video, Expected{.Subtitle, "DVD subpictures", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-mpeg2-ac3.vob"), [Mpeg2Video, Expected{.Sound, "AC-3", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-mpeg2-pcm16-stereo.vob"), [Mpeg2Video, Expected{.Sound, "PCM", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-mpeg1-mp3.mpg"), [
+        Expected{.Picture, "MPEG-1 Video", "", true}, Expected{.Sound, "MP3", "", true}])
+    requireTracks(videoFixturePath("generated-mpeg2-frames.m2v"), [Mpeg2Video])
+
+    requireTracks(videoFixturePath("edited-two-pcm-record-group.avi"), [
+        Expected{.Picture, "Uncompressed RGB", "", true}, Expected{.Sound, "PCM", "", true}, Expected{.Sound, "PCM", "", true}])
+    requireTracks(videoFixturePath("ffmpeg-mjpeg-mp2.avi"), [
+        Expected{.Picture, "MJPG", "", true}, Expected{.Sound, "MPEG Layer II", "", true}])
+}
+
+// Private data that nothing names, and TrueHD without the AC-3 frames beside it, have no decoder.
+#test
+{
+    func damaged(name, extension: string, pattern, replacement: [..] const u8)->String
+    {
+        var bytes = expect File.readAllBytes(videoFixturePath(name))
+        var at    = Slice.findSubslice(bytes.toSlice(), pattern)
+        Swag.require(at != Swag.U64.Max)
+        while at < bytes.count
+        {
+            Memory.copy(ref bytes[at], replacement.buffer, replacement.count)
+            let next = Slice.findSubslice(bytes.toSlice()[at + 1 to], pattern)
+            at = next == Swag.U64.Max ? next : at + 1 + next
+        }
+
+        return withTempFile("tracks", extension, bytes.toSlice())
+    }
+
+    // The extension of the stream identifier that announces AC-3, and the start of the first frame of AAC.
+    let lossless = damaged("synthetic-ts-truehd-ac3.ts", "ts", [0x01, 0x81, 0x76], [0x01, 0x81, 0x72])
+    let data     = damaged("ffmpeg-m2ts-private-aac.m2ts", "m2ts", [0xFF, 0xF1], [0x00, 0xF1])
+    defer
+    {
+        discard catch File.delete(lossless)
+        discard catch File.delete(data)
+    }
+
+    requireTracks(lossless, [Expected{.Sound, "TrueHD", "", false}])
+    requireTracks(data, [
+        Expected{.Picture, "H.264 / AVC", "", true}, Expected{.Other, "stream type 0x6", "", false}])
+}
+
+// A track that does not play says why.
+#test
+{
+    func edited(name, extension: string, pattern, replacement: [..] const u8, isLast = false)->String
+    {
+        var bytes = expect File.readAllBytes(videoFixturePath(name))
+        var at    = Slice.findSubslice(bytes.toSlice(), pattern)
+        Swag.require(at != Swag.U64.Max)
+        if isLast
+        {
+            at += 1 + Slice.findSubslice(bytes.toSlice()[at + 1 to], pattern)
+        }
+
+        for value, index in replacement
+        {
+            bytes[at + index] = value
+        }
+
+        return withTempFile("obstacle", extension, bytes.toSlice())
+    }
+
+    // The second mention of the codec is the one of the bitmap header.
+    let cinepak = edited("ffmpeg-mjpeg-mp3.avi", "avi", cast([..] const u8, "MJPG"), cast([..] const u8, "cvid"), isLast: true)
+    defer discard catch File.delete(cinepak)
+    requireTracks(cinepak, [Expected{.Picture, "cvid", "", false, .Codec}, Expected{.Sound, "MP3", "", true}])
+
+    let protected = edited("ffmpeg-h264-mp3.mp4", "mp4", cast([..] const u8, "avc1"), cast([..] const u8, "encv"), isLast: true)
+    defer discard catch File.delete(protected)
+    let tracks = expect Reader.readTracks(protected)
+    Swag.require(tracks[0].codecId == "encv" and tracks[0].obstacle == .Protection and tracks[1].isPlayable)
+
+    // Tracks that no decoder reads stand beside the sound that plays.
+    let mixed = expect Reader.readTracks(videoFixturePath("unsupported-opus-audio-fallback.webm"))
+    for ref track in mixed where track.kind == .Picture
+    {
+        Swag.require(track.obstacle == .Codec)
     }
 }

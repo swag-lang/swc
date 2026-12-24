@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns sequence and picture parameter-set parsing and capability checks.
 //
 
@@ -137,6 +137,7 @@ struct Sps
     colorPrimaries:          u8 = 2     // H.273 colour_primaries.
     transferCharacteristics: u8 = 2     // H.273 transfer_characteristics.
     matrixCoefficients:      u8 = 2     // H.273 matrix_coefficients; 2 means unspecified.
+    chromaLocation:          ChromaLocation
 
     hasScaling: bool
     scaling4:   [96] u8     // Six weight lists of Table 7-2, in zig-zag scan order.
@@ -161,6 +162,7 @@ struct Pps
     weightedPred:           bool
     weightedBipredIdc:      u32
     initQp:                 s32
+    initQs:                 s32     // Of the switching slices.
     chromaQpOffset:         [2] s32
     deblockControlPresent:  bool
     constrainedIntra:       bool
@@ -444,11 +446,6 @@ impl Sps
         .mbAdaptive   = false
         if not .frameMbsOnly
         {
-            if .separateColourPlanes
-            {
-                fail UnsupportedFormatError{"video decoder does not support interlaced H.264 streams with separate colour planes"}
-            }
-
             .mbAdaptive = bits.bit() != 0
         }
 
@@ -518,9 +515,27 @@ impl Sps
                 }
             }
 
+            if bits.overran
+            {
+                fail InvalidFormatError{"H.264 sequence parameter set is truncated"}
+            }
+
+            .chromaLocation = .Unspecified
+            if bits.bit()
+            {
+                .chromaLocation = chromaLocationOf(bits.ue())
+                discard bits.ue()
+            }
+
             if readVuiTiming
             {
                 try .readTiming(ref bits)
+            }
+            else if bits.overran
+            {
+                // Nothing here depends on the end of this structure, which some writers cut short.
+                .chromaLocation = .Unspecified
+                bits.overran    = false
             }
         }
 
@@ -542,12 +557,6 @@ impl Sps
     // AVC counts two clock ticks per progressive picture.
     private mtd readTiming(bits: *BitReader) fail
     {
-        if bits.bit()
-        {
-            discard bits.ue()
-            discard bits.ue()
-        }
-
         if not bits.bit()
         {
             return
@@ -605,6 +614,10 @@ impl Sps
     // Returns the number of chroma transform block rows in a macroblock.
     #[Swag.Inline]
     mtd const chromaBlockRows()->s32 => 4 >> .chromaShiftY()
+
+    // Returns how many map units slice groups share. A unit of a stream that can code fields is a
+    // macroblock of each field.
+    mtd const mapUnitCount()->u32 => cast(u32, .mbWidth * (.frameMbsOnly ? .mbHeight : .mbHeight / 2))
 
     // Returns the visible frame width, in pixels.
     mtd const width()->s32 => .mbWidth * 16 - .cropLeft - .cropRight
@@ -729,11 +742,7 @@ impl Pps
         .cabac = bits.bit() != 0
         .picOrderPresent = bits.bit() != 0
 
-        try .groups.parse(ref bits, cast(u32, (sps.mbWidth * sps.mbHeight)))
-        if .groups.count > 1 and not sps.frameMbsOnly
-        {
-            fail UnsupportedFormatError{"video decoder does not support slice groups in interlaced H.264 streams"}
-        }
+        try .groups.parse(ref bits, sps.mapUnitCount())
 
         .defaultRefCount[0] = bits.ue() + 1
         .defaultRefCount[1] = bits.ue() + 1
@@ -742,10 +751,10 @@ impl Pps
             fail InvalidFormatError{"H.264 picture set declares an out-of-range reference count"}
         }
 
-        .weightedPred      = bits.bit() != 0
-        .weightedBipredIdc = bits.read(2)
-        .initQp            = 26 + bits.seBounded()
-        discard bits.se()     // pic_init_qs_minus26, SP/SI slices only.
+        .weightedPred           = bits.bit() != 0
+        .weightedBipredIdc      = bits.read(2)
+        .initQp                 = 26 + bits.seBounded()
+        .initQs                 = 26 + bits.seBounded()
         .chromaQpOffset[0]      = bits.seBounded()
         .chromaQpOffset[1]      = .chromaQpOffset[0]
         .deblockControlPresent  = bits.bit() != 0

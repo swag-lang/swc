@@ -74,29 +74,34 @@ using Swag, Core
 // deliberately outside this comparison, as are contextual identifiers handled by the parser.
 #test
 {
-    const TokenDefinitions = #include("../../../../../../../../src/Compiler/Lexer/Tokens.Def.inc")
+    // The tables of the compiler, whose rows are `table.set(.KwdFunc, "func")` and `{.Abs, "abs", ...}`.
+    const Tokens     = #include("../../../../../compiler/src/syntax/tokenkind.swg")
+    const Intrinsics = #include("../../../../../compiler/src/syntax/intrinsickind.swg")
     var tokens: Array!{string}
     var source: String
-    for row in Tokenize.splitLines(cast(string, TokenDefinitions)) where Utf8.startsWith(row, "SWC_TOKEN_DEF(")
+    for row in Tokenize.splitLines(cast(string, Tokens))
     {
         let fields = Tokenize.split(row, '"'_u8, maxSplit: 2)
-        if fields.count != 3 or fields[1].count == 0
+        if fields.count == 3 and Utf8.contains(fields[0], "table.set(.") and not Utf8.contains(fields[0], "(.Sym")
         {
-            continue
+            tokens.add(fields[1])
+            source += fields[1]
+            source += "\n"
         }
+    }
 
-        let word = fields[1]
-        if not Utf8.contains(fields[2], "::Keyword") and
-           not Utf8.contains(fields[2], "::Type") and
-           not Utf8.startsWith(word, "Swag.") and
-           not (word.count > 1 and word[0] == '#' and Latin1.isLetter(word[1]))
-        {
-            continue
-        }
-
-        tokens.add(word)
-        source += word
+    for row in Tokenize.splitLines(cast(string, Intrinsics)) where Utf8.startsWith(row, "    {.")
+    {
+        let fields = Tokenize.split(row, '"'_u8, maxSplit: 2)
+        source += "Swag."
+        source += fields[1]
         source += "\n"
+    }
+
+    // These views stay valid, since the text is complete.
+    for row in Tokenize.splitLines(source.toString()) where Utf8.startsWith(row, "Swag.")
+    {
+        tokens.add(row)
     }
 
     var host: Testing.HeadlessHost

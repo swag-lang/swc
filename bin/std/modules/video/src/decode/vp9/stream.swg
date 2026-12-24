@@ -13,7 +13,7 @@ struct Configuration
 {
     profile:  u8
     bitDepth: u8 = 8
-    matrixCoefficients: u16 = UnspecifiedMatrix
+    color:    FrameColor     // Colors of the pictures that declare none.
 }
 
 impl Configuration
@@ -71,7 +71,10 @@ func readConfigurationRecord(bytes: [..] const u8)->Configuration fail
         fail InvalidFormatError{"MP4 VP9 configuration has unexpected initialization data"}
     }
 
-    return {profile, bitDepth, matrix}
+    return {profile, bitDepth, {range: bytes[6] & 1 ? .Full : .Limited,
+                                primaries: colorCode(bytes[7]),
+                                transfer: colorCode(bytes[8]),
+                                matrix: matrix}}
 }
 
 // Reads the optional WebM codec features, a list of one-byte identifiers, sizes and values.
@@ -169,8 +172,8 @@ struct Stream
     packets:   PacketTrack
     width:     s32
     height:    s32
-    matrixCoefficients: u16 = UnspecifiedMatrix
     converted: PlanarFrame     // Holds the pictures whose samples are not 8-bit planar YUV.
+    output:    DisplayOutput
 }
 
 impl Stream
@@ -179,9 +182,8 @@ impl Stream
     {
         try config.checkSupported()
         try DecodeOptions{}.checkImage(width, height, .RGB8)
-        .width              = width
-        .height             = height
-        .matrixCoefficients = config.matrixCoefficients
+        .width  = width
+        .height = height
         .packets.triesFirst = true
         try .packets.open(frames, prefix, undisplayed)
     }
@@ -254,7 +256,7 @@ impl Stream
             return surface.format.matrix
         }
 
-        return declaredMatrix(.matrixCoefficients, .width, .height, not surface.format.shiftX)
+        return declaredMatrix(.output.declared.matrix, .width, .height, not surface.format.shiftX)
     }
 }
 
@@ -265,15 +267,42 @@ internal impl IPictureDecoder for Stream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let surface = try .decodePicture(source)
+        let color   = surface.color()
+        if .output.begin(ref color)
+        {
+            surface.copyDeep(ref .output.deep)
+            try .output.show(target)
+            return
+        }
+
         surface.copyTo(target)
         target.matrix = .matrix(surface)
+        target.color  = .output.color
     }
 
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let surface = try .decodePicture(source)
-        var view    = surface.view(ref .converted)
+        let color   = surface.color()
+        if .output.begin(ref color)
+        {
+            surface.copyDeep(ref .output.deep)
+            try .output.showImage(target)
+            return
+        }
+
+        var view = surface.view(ref .converted)
         view.matrix = .matrix(surface)
         view.convertToRgb(target)
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let surface = try .decodePicture(source)
+        let color   = surface.color()
+        discard .output.begin(ref color)
+        surface.copyDeep(target)
+        target.matrix = .matrix(surface)
+        .output.describe(target)
     }
 }

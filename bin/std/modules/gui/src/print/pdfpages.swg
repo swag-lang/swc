@@ -16,7 +16,7 @@ impl IPageSource for PdfPages
 
     mtd impl renderPage(index: u64, scale: f32, region: Math.Rectangle)->Image fail
     {
-        let page = try .reader.loadPage(index)
+        var page = try .reader.loadPage(index)
         try checkCancelled()
         return try page.render({scale: scale, sourceRect: region})
     }

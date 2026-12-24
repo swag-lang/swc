@@ -90,10 +90,18 @@ impl Token
 // Scans XML without DTDs, external entities, or an object tree. The caller owns `source`.
 struct Scanner
 {
-    source:  string
-    offset:  u64
-    damaged: bool
+    source:            string
+    offset:            u64
+    damaged:           bool
     allowDocumentType: bool     // Skips one DOCTYPE without an internal subset; external identifiers are never read.
+    private quotes:    ScannerQuotes     // Whether `skipToTag` can jump over content.
+}
+
+private enum ScannerQuotes
+{
+    Unknown
+    Absent
+    Present     // A comment or a CDATA section can quote a tag.
 }
 
 private func localNameOf(name: string)->string
@@ -278,6 +286,36 @@ impl Scanner
         var result: #returntype = {source: source}
         result.damaged = not Utf8.isValid(cast([..] const u8, source))
         return result
+    }
+
+    // Moves over content that holds no tag with `name` in it, so that the next token is at or before the next such
+    // tag. A pass that looks for a few elements of a long, already validated part reads the others at the speed of
+    // a text search. A source with comments or CDATA sections is left where it is.
+    mtd skipToTag(name: string)
+    {
+        if .quotes == .Unknown
+        {
+            .quotes = Utf8.contains(.source, "<!") ? .Present : .Absent
+        }
+
+        if .quotes == .Present or .offset >= .source.count
+        {
+            return
+        }
+
+        var at = Utf8.indexOf(.source, name, .offset)
+        if at == Swag.U64.Max
+        {
+            .offset = .source.count
+            return
+        }
+
+        while at > .offset and .source[at] != '<'_u8
+        {
+            at -= 1
+        }
+
+        .offset = at
     }
 
     // Reads the next token; false means EOF or malformed input, distinguished by `damaged`.

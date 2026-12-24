@@ -19,6 +19,7 @@ struct Surface
     shiftY:     u32
     matrix:     u32     // The code of H.273.
     fullRange:  bool
+    color:      FrameColor
 }
 
 impl Surface
@@ -63,6 +64,34 @@ impl Surface
         {
             .convertPlanes!{u16}(target)
         }
+    }
+
+    // Copies the picture with every bit of its samples.
+    mtd const copyDeep(target: *DeepFrame)
+    {
+        target.resize(cast(s32, .width), cast(s32, .height), cast(s32, .shiftX), .shiftX > .shiftY, .bitDepth, .bitDepth)
+        target.studioRange = not .fullRange
+        if .bitDepth == 8
+        {
+            .copyDeepPlanes!{u8}(target)
+        }
+        else
+        {
+            .copyDeepPlanes!{u16}(target)
+        }
+    }
+
+    private mtd const copyDeepPlanes!{T}(target: *DeepFrame)
+    {
+        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, cast([*] const T, unwrap .planes[0]), .strides[0], .width, .height)
+        if .planeCount == 1
+        {
+            target.clearChroma()
+            return
+        }
+
+        copyDeepPlane!{T}(target.chromaB.storage(), target.strideChroma, cast([*] const T, unwrap .planes[1]), .strides[1], .planeWidth(1), .planeHeight(1))
+        copyDeepPlane!{T}(target.chromaR.storage(), target.strideChroma, cast([*] const T, unwrap .planes[2]), .strides[2], .planeWidth(2), .planeHeight(2))
     }
 
     private mtd const convertPlanes!{T}(target: *PlanarFrame)

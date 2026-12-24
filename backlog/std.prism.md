@@ -16,6 +16,13 @@ model, asset import, the renderer, and the GPU abstraction under them.
 | [Streaming and cooking](std.prism.streaming.md) | Mesh and texture residency, demand, virtual texturing, texture cooking, and background asset delivery. |
 | [Validation and benchmarks](std.prism.validation.md) | Reference images, benchmark scenes, software oracles, and renderer test coverage. |
 
+## Model formats
+
+Prism imports glTF, USD, OBJ, FBX, COLLADA, 3D Studio, 3MF, STL and PLY. These formats are
+left out on purpose, so no entry tracks them: Blender (`.blend`), Alembic, STEP, IGES, X3D and VRML, LightWave,
+AutoCAD DXF, AMF, OFF, MagicaVoxel and MikuMikuDance. An application can still add one with
+`Scene.registerImporter`.
+
 ## Renderer architecture
 
 The module is split in two by one rule. The **device layer** (`src/device/<api>/`) is the only
@@ -99,14 +106,13 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   metadata of `KHR_xmp_json_ld`. Triangle counts agree with trimesh on every document it could
   compare, hidden nodes and strips aside.
 - Evidence: specular-glossiness materials convert to a metallic-roughness material without metal, whose
-  specular color is their reflectance (`gltf.images.swg`). The two bottles of SpecGlossVsMetalRough were not
-  compared in a render.
+  specular color is their reflectance (`gltf.images.swg`). The two bottles of SpecGlossVsMetalRough match in a
+  CPU render, highlights and reflections aside.
 - Evidence: scattering and retroreflection stay out of the material model for now, by choice, because
   files rarely use them. `KHR_materials_scatter` and `KHR_materials_retroreflection` are listed as
   ignored (`gltf.extensions.swg`).
-- Next: render SpecGlossVsMetalRough and compare its bottles.
-- Done when: every scene of the benchmark ladder whose extensions have decoders imports, and
-  SpecGlossVsMetalRough shows two matching bottles.
+- Next: import the scenes of the benchmark ladder that are not Khronos samples.
+- Done when: every scene of the benchmark ladder whose extensions have decoders imports.
 - Related: std.prism.013, std.prism.streaming.001, std.prism.025, std.pixel.image.082, app.scope.model.001, app.scope.model.005
 
 ### std.prism.008 — Prove the deterministic CPU render on Windows
@@ -1141,18 +1147,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   visible interaction lag.
 - Related: std.prism.027, std.prism.058
 
-### std.prism.191 — Finish the 3MF materials and beam lattices
-
-- Evidence: texture layers mixed through their transparency are left out and recorded, as is the
-  clipping mesh of a beam lattice, which the official sample `variable_voronoi` uses.
-- Evidence: the official MUSTPASS samples `Chapter3.4.2` and `Chapter3.4.3a` are refused on purpose:
-  their multiproperties list names a `texture2d`, which the materials specification does not allow
-  and lib3mf rejects, and they name base materials that do not exist.
-- Next: render a textured package and check its orientation, tiling and mirrored faces. Then blend
-  transparent texture layers, and clip beams.
-- Done when: a layered transparent texture and a clipped lattice draw as their file describes.
-- Related: std.prism.006, app.scope.model.005
-
 ### std.prism.193 — Finish FBX import
 
 - Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights, reflection maps and the texture
@@ -1203,21 +1197,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Done when: a stage using each feature renders like `usdview`, or names what it lost.
 - Related: std.prism.006
 
-### std.prism.195 — Keep more of a scene in a USD export
-
-- Evidence: `Prism.Usd.encode` writes every channel of a clip, or refuses the clip and names the
-  channel. It refuses the range of a light, which has no USD attribute. An unlit material whose base color
-  texture has alpha leaves out its opacity texture, since a preview surface cannot multiply two textures: the
-  documentation says so, a scene at rest gives no message, and a clip that moves that texture is refused.
-  A lit one keeps both in its OpenPBR network, and a viewer that reads the preview surface alone shows the alpha.
-  The instances of a skinned mesh are read back as separate nodes. A normal scale other than one is
-  reported by the `UsdValidation` rule `NonCompliantScaleValues`.
-- Decision: whether an unlit material may bake the product into one image, which costs its resolution when
-  the two textures have different coordinates.
-- Next: write the instances of a skinned mesh so that they are read back as instances of one node.
-- Done when: the instances of a skinned mesh survive a round trip, and the choice for unlit materials is recorded.
-- Related: std.prism.194
-
 ### std.prism.196 — Share one mechanism that collects changed objects for batch work
 
 - Evidence: several systems collect what changed before processing it in a batch, each its own way.
@@ -1252,28 +1231,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   of several million points. Then add normals and textures if real files need them.
 - Done when: an uncolored scan shows its relief as points, and every remaining gap is either read or
   stated in the documentation as a choice.
-- Related: std.prism.006, std.prism.193, std.prism.194, std.prism.195
-
-### std.prism.199 — Explain the AgX punchy pixel that differs on Linux
-
-- Evidence: `cpu.materials.swg` fails on a four-core Linux container, compiler in Release: pixel
-  (69, 64) of `cpu/materials/tonemap-agxpunchy` is one level away from the golden in one channel. It failed
-  before the points and lines of std.prism.198, and in every run since. The other goldens match.
-- Next: compare the values before quantization on the host that recorded the golden and on this one,
-  to find the operation that rounds differently.
-- Done when: the golden passes on both hosts, or the case has a reference or tolerance with a stated reason.
-- Related: std.prism.008
-
-### std.prism.201 — Choose which remaining model formats to import
-
-- Evidence: Prism imports glTF, OBJ, FBX, USD, 3MF, STL and PLY. The assimp test set also has COLLADA
-  (`.dae`), 3D Studio (`.3ds`), Blender (`.blend`), X3D and VRML, LightWave, AutoCAD DXF, AMF, OFF, MagicaVoxel
-  and MikuMikuDance files. Alembic and the CAD formats STEP and IGES are absent as well.
-- Decision: which ones to import. COLLADA and 3DS are the common formats of older model libraries, and both
-  map onto the scene model without a new feature. STEP needs a tessellator for exact surfaces.
-- Next: decide the list, then give each chosen format its own entry with a published fixture.
-- Done when: every format above has an entry, an importer, or a recorded choice to leave it out.
-- Related: app.scope.model.005
+- Related: std.prism.006, std.prism.193, std.prism.194
 
 ### std.prism.202 — Explain the rare frames that take twenty times longer on the Arc
 

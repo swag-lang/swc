@@ -148,6 +148,7 @@ struct Codestream
     format:   PixelFormat
     mode:     AlphaMode
     alpha:    u32     // Index of the displayed alpha extra channel.
+    encoding: Pixel.ColorEncoding
     input:    BitInput
     metadata: Array!{ImageMetadata}
 }
@@ -178,6 +179,12 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
         let half = depth.bits <= 16
         stream.format = gray ? (hasAlpha ? (half ? .GrayAlphaF16 : .GrayAlphaF32) : (half ? .GrayF16 : .GrayF32))
                         : (hasAlpha ? (half ? .RGBAF16 : .RGBAF32) : (half ? .RGBF16 : .RGBF32))
+
+        // A gamma of one, in units of 1e-7, codes linear light. The other curves stay applied.
+        let isLinear = transfer == .Pq or
+                       transfer == .Hlg or
+                       (transfer == .Gamma and header.color.gamma == 10_000_000)
+        stream.encoding = isLinear ? .Linear : .Unspecified
     }
     else
     {
@@ -300,6 +307,7 @@ impl Codestream
             }
 
             var image = Image.create(cast(s32, .header.width), cast(s32, .header.height), .format, alphaMode: me.mode)
+            image.setColorEncoding(.encoding)
             try storeImage(ref image, ref work, direct, .alpha)
             if options.decodeMetadata
             {
@@ -315,6 +323,7 @@ impl Codestream
     mtd describe()->Image
     {
         var image = Image.describe(.width(), .height(), .format, .mode)
+        image.setColorEncoding(.encoding)
         image.metadata = .metadata
         return #move image
     }

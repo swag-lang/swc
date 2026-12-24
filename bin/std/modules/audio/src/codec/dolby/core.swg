@@ -310,10 +310,17 @@ private func inverseFft!{Size: u64, FirstStageDone: bool = false}(real, imaginar
 }
 
 #[Swag.Inline]
-private func writeSynthesisSample(output: [*] s16, offset: u64, value, window, previous: f64)
+private func writeSynthesisSample!{T}(output: [*] T, offset: u64, value, window, previous: f64)
 {
-    let scaled = (2.0 * (value * window + previous)) * 32767.0
-    output[offset] = cast(s16, Math.clamp(scaled, -32768.0, 32767.0))
+    let sample = 2.0 * (value * window + previous)
+    #static if #typeof(T) == f32
+    {
+        output[offset] = cast(f32, sample)
+    }
+    else
+    {
+        output[offset] = cast(s16, Math.clamp(sample * 32767.0, -32768.0, 32767.0))
+    }
 }
 
 // Carry two consecutive radix-two stages through each four-way group.
@@ -377,7 +384,7 @@ private func inverseFftPair!{Half: u64}(real, imaginary: [*] f64)
 }
 
 #[Swag.Inline]
-private func writeMonoHalf!{Upper: bool}(real, imaginary, delay: [*] f64, destination: [*] s16)
+private func writeMonoHalf!{Upper: bool, T}(real, imaginary, delay: [*] f64, destination: [*] T)
 {
     const Reverse  = cast(Simd.U64x2, [1_u64, 0])
     const MixA     = cast(Simd.U64x2, [0_u64, 2])
@@ -409,17 +416,30 @@ private func writeMonoHalf!{Upper: bool}(real, imaginary, delay: [*] f64, destin
             futureOdd  = Simd.permute(Simd.load(imaginary + mirror), Reverse)
         }
 
-        let a    = Simd.permute2(even, odd, MixA)
-        let b    = Simd.permute2(even, odd, MixB)
-        let pcmA = (Twice * (a * Simd.load(ref g_MonoWindow[offset]) + Simd.load(delay + offset))) * Gain
-        let pcmB = (Twice * (b * Simd.load(ref g_MonoWindow[offset + 2]) + Simd.load(delay + offset + 2))) * Gain
+        let a      = Simd.permute2(even, odd, MixA)
+        let b      = Simd.permute2(even, odd, MixB)
+        let soundA = Twice * (a * Simd.load(ref g_MonoWindow[offset]) + Simd.load(delay + offset))
+        let soundB = Twice * (b * Simd.load(ref g_MonoWindow[offset + 2]) + Simd.load(delay + offset + 2))
+        #static if #typeof(T) == f32
+        {
+            for lane in 2
+            {
+                destination[offset + lane]     = cast(f32, soundA[lane])
+                destination[offset + 2 + lane] = cast(f32, soundB[lane])
+            }
+        }
+        else
+        {
+            let pcmA = soundA * Gain
+            let pcmB = soundB * Gain
 
-        // Above 2^52, adjacent double values differ by one. The offset of
-        // 1.5 * 2^52 leaves room for both signs and has low 32 bits zero.
-        let wordsA = cast #bit(Simd.S32x4, Math.trunc(Math.clamp(pcmA, MinPcm, MaxPcm)) + Bias)
-        let wordsB = cast #bit(Simd.S32x4, Math.trunc(Math.clamp(pcmB, MinPcm, MaxPcm)) + Bias)
-        let pcm    = Simd.permute2(wordsA, wordsB, PcmWords)
-        Simd.storeLow8(cast([*] u8, destination + offset), cast #bit(Simd.U8x16, Simd.packSigned(pcm, pcm)))
+            // Above 2^52, adjacent double values differ by one. The offset of
+            // 1.5 * 2^52 leaves room for both signs and has low 32 bits zero.
+            let wordsA = cast #bit(Simd.S32x4, Math.trunc(Math.clamp(pcmA, MinPcm, MaxPcm)) + Bias)
+            let wordsB = cast #bit(Simd.S32x4, Math.trunc(Math.clamp(pcmB, MinPcm, MaxPcm)) + Bias)
+            let pcm    = Simd.permute2(wordsA, wordsB, PcmWords)
+            Simd.storeLow8(cast([*] u8, destination + offset), cast #bit(Simd.U8x16, Simd.packSigned(pcm, pcm)))
+        }
 
         var nextA = Simd.permute2(futureEven, futureOdd, MixA)
         var nextB = Simd.permute2(futureEven, futureOdd, MixB)
@@ -430,7 +450,7 @@ private func writeMonoHalf!{Upper: bool}(real, imaginary, delay: [*] f64, destin
     }
 }
 
-private func imdctLong(coefficients: [*] const f64, output: [*] s16, stride: u32, delay: [*] f64)
+private func imdctLong!{T}(coefficients: [*] const f64, output: [*] T, stride: u32, delay: [*] f64)
 {
     var real, imaginary: [128] f64
     for k in 64
@@ -480,7 +500,7 @@ private func imdctLong(coefficients: [*] const f64, output: [*] s16, stride: u32
     }
 }
 
-private func imdctMonoLong(coefficients: [*] const f64, output: [*] s16, delay: [*] f64)
+private func imdctMonoLong!{T}(coefficients: [*] const f64, output: [*] T, delay: [*] f64)
 {
     var real, imaginary: [128] f64
 
@@ -528,8 +548,8 @@ private func imdctMonoLong(coefficients: [*] const f64, output: [*] s16, delay: 
         Simd.store(ref imaginary[bin], i * c + r * s)
     }
 
-    writeMonoHalf!{false}(ref real, ref imaginary, delay, output)
-    writeMonoHalf!{true}(ref real, ref imaginary, delay, output)
+    writeMonoHalf!{false, T}(ref real, ref imaginary, delay, output)
+    writeMonoHalf!{true, T}(ref real, ref imaginary, delay, output)
 }
 
 private func imdctShort(coefficients: [*] const f64, output: [*] f64)
@@ -674,7 +694,7 @@ private func prepareStereoSpectrum(fft: *StereoSpectrum, left, right: [*] const 
 }
 
 #[Swag.Inline]
-private func writeStereoHalf!{Upper: bool, Stride: u32}(fft: *const StereoSpectrum, delay: [*] f32, destination: [*] s16)
+private func writeStereoHalf!{Upper: bool, Stride: u32, T}(fft: *const StereoSpectrum, delay: [*] f32, destination: [*] T)
 {
     // Reverse the time samples and keep the two channel lanes in order.
     const ReverseFrames = cast(Simd.U32x4, [2_u32, 3, 0, 1])
@@ -705,24 +725,40 @@ private func writeStereoHalf!{Upper: bool, Stride: u32}(fft: *const StereoSpectr
             futureOdd  = Simd.permute(Simd.load(ref fft.imaginary[mirror]), ReverseFrames)
         }
 
-        let a       = Simd.permute2(even, odd, MixFirst)
-        let b       = Simd.permute2(even, odd, MixLast)
-        let sampleA = (a * Simd.load(ref g_StereoWindow[offset]) + Simd.load(delay + offset)) * Gain
-        let sampleB = (b * Simd.load(ref g_StereoWindow[offset + 4]) + Simd.load(delay + offset + 4)) * Gain
-        let pcmA    = Simd.truncateToS32(Swag.min(Swag.max(sampleA, Low), High))
-        let pcmB    = Simd.truncateToS32(Swag.min(Swag.max(sampleB, Low), High))
-        let packed  = Simd.packSigned(pcmA, pcmB)
-        if Stride == 2
+        let a      = Simd.permute2(even, odd, MixFirst)
+        let b      = Simd.permute2(even, odd, MixLast)
+        let soundA = a * Simd.load(ref g_StereoWindow[offset]) + Simd.load(delay + offset)
+        let soundB = b * Simd.load(ref g_StereoWindow[offset + 4]) + Simd.load(delay + offset + 4)
+        #static if #typeof(T) == f32
         {
-            Simd.store(destination + offset, packed)
+            let output = destination + (offset / 2) * Stride
+            for lane in 2
+            {
+                output[lane * Stride]           = 2 * soundA[2 * lane]
+                output[lane * Stride + 1]       = 2 * soundA[2 * lane + 1]
+                output[(lane + 2) * Stride]     = 2 * soundB[2 * lane]
+                output[(lane + 2) * Stride + 1] = 2 * soundB[2 * lane + 1]
+            }
         }
         else
         {
-            let frames = cast #bit(Simd.U32x4, packed)
-            let output = destination + (offset / 2) * Stride
-            for lane in 4
+            let sampleA = soundA * Gain
+            let sampleB = soundB * Gain
+            let pcmA    = Simd.truncateToS32(Swag.min(Swag.max(sampleA, Low), High))
+            let pcmB    = Simd.truncateToS32(Swag.min(Swag.max(sampleB, Low), High))
+            let packed  = Simd.packSigned(pcmA, pcmB)
+            if Stride == 2
             {
-                cast([*] u32, output + lane * Stride)[0] = frames[lane]
+                Simd.store(destination + offset, packed)
+            }
+            else
+            {
+                let frames = cast #bit(Simd.U32x4, packed)
+                let output = destination + (offset / 2) * Stride
+                for lane in 4
+                {
+                    cast([*] u32, output + lane * Stride)[0] = frames[lane]
+                }
             }
         }
 
@@ -754,7 +790,7 @@ impl StereoImdct
         .active = false
     }
 
-    mtd processPair!{Stride: u32}(left, right: *Imdct, leftSpectrum, rightSpectrum: [*] const f64, output: [*] s16)
+    mtd processPair!{Stride: u32, T}(left, right: *Imdct, leftSpectrum, rightSpectrum: [*] const f64, output: [*] T)
     {
         if not .active
         {
@@ -769,15 +805,15 @@ impl StereoImdct
 
         var fft: StereoSpectrum
         prepareStereoSpectrum(ref fft, leftSpectrum, rightSpectrum)
-        writeStereoHalf!{false, Stride}(ref fft, ref .delay[0], output)
-        writeStereoHalf!{true, Stride}(ref fft, ref .delay[0], output)
+        writeStereoHalf!{false, Stride, T}(ref fft, ref .delay[0], output)
+        writeStereoHalf!{true, Stride, T}(ref fft, ref .delay[0], output)
     }
 
     mtd restore(states: *[MaxChannels] Imdct)
         => .restorePair(ref (deref states)[0], ref (deref states)[1])
 
-    mtd process(states: *[MaxChannels] Imdct, coefficients: [*] const f64, output: [*] s16)
-        => .processPair!{2}(ref (deref states)[0], ref (deref states)[1], coefficients, coefficients + SamplesPerBlock, output)
+    mtd process!{T}(states: *[MaxChannels] Imdct, coefficients: [*] const f64, output: [*] T)
+        => .processPair!{2, T}(ref (deref states)[0], ref (deref states)[1], coefficients, coefficients + SamplesPerBlock, output)
 }
 
 // Six decoded channels imply the 3/2 layout with LFE.
@@ -810,7 +846,7 @@ impl SurroundImdct
         }
     }
 
-    mtd process(states: *[MaxChannels] Imdct, coefficients: *const ([MaxChannels, SamplesPerBlock] f64), shortBlocks: *const ([MaxFullBandwidthChannels] bool), destination: [*] s16)
+    mtd process!{T}(states: *[MaxChannels] Imdct, coefficients: *const ([MaxChannels, SamplesPerBlock] f64), shortBlocks: *const ([MaxFullBandwidthChannels] bool), destination: [*] T)
     {
         for pair in .pairs.count
         {
@@ -822,7 +858,7 @@ impl SurroundImdct
             let state      = ref .pairs[pair]
             if not leftShort and not rightShort
             {
-                state.processPairFused!{MaxChannels}(ref (deref states)[left], ref (deref states)[right], ref (deref coefficients)[left, 0], ref (deref coefficients)[right, 0], destination + output)
+                state.processPairFused!{MaxChannels, T}(ref (deref states)[left], ref (deref states)[right], ref (deref coefficients)[left, 0], ref (deref coefficients)[right, 0], destination + output)
             }
             else
             {
@@ -833,7 +869,7 @@ impl SurroundImdct
         }
     }
 
-    mtd processMapped!{Stride: u32}(states: *[MaxChannels] Imdct, coefficients: [*] const f64, shortBlocks: *const ([MaxFullBandwidthChannels] bool), acmod, nfchans: u32, lfe: bool, destination: [*] s16)
+    mtd processMapped!{Stride: u32, T}(states: *[MaxChannels] Imdct, coefficients: [*] const f64, shortBlocks: *const ([MaxFullBandwidthChannels] bool), acmod, nfchans: u32, lfe: bool, destination: [*] T)
     {
         let layout = 2 * acmod + (lfe ? 1 : 0)
         if layout != .layout
@@ -865,7 +901,7 @@ impl SurroundImdct
             let pairState     = ref .pairs[pair]
             if not leftShort and not rightShort
             {
-                pairState.processPairFused!{Stride}(ref (deref states)[left], ref (deref states)[right], leftSpectrum, rightSpectrum, destination + output)
+                pairState.processPairFused!{Stride, T}(ref (deref states)[left], ref (deref states)[right], leftSpectrum, rightSpectrum, destination + output)
             }
             else
             {
@@ -889,7 +925,7 @@ impl Imdct
     mtd reset() => Memory.set(ref .delay, 0, #sizeof(.delay))
 
     // Write the channel at its interleaved stride after applying the synthesis window.
-    mtd process(coefficients: [*] const f64, shortBlocks: bool, output: [*] s16, stride: u32)
+    mtd process!{T}(coefficients: [*] const f64, shortBlocks: bool, output: [*] T, stride: u32)
     {
         if not shortBlocks
         {
@@ -907,8 +943,7 @@ impl Imdct
         imdctShort(coefficients, ref time)
         for index in 256
         {
-            let sample = (2.0 * (time[index] * WINDOW[index] + .delay[index])) * 32767.0
-            output[index * stride] = cast(s16, Math.clamp(sample, -32768.0, 32767.0))
+            writeSynthesisSample(output, index * stride, time[index], WINDOW[index], .delay[index])
             .delay[index] = time[256 + index] * WINDOW[255 - index]
         }
     }
@@ -1564,7 +1599,7 @@ internal func readPreparedMantissas!{Guarded: bool, WideDither: bool}(reader: *B
                         {
                             let index = source + offset
                             var value = couplingMantissas[index]
-                            if not value and dither
+                            if dither and not block.couplingBap[index]
                             {
                                 value = noise.get(PreparedMantissaGain[block.couplingExponents[index]])
                             }
@@ -1769,7 +1804,7 @@ private func prepareStereoSpectrumFused(fft: *StereoSpectrum, left, right: [*] c
 
 impl StereoImdct
 {
-    mtd processPairFused!{Stride: u32}(left, right: *Imdct, leftSpectrum, rightSpectrum: [*] const f64, output: [*] s16)
+    mtd processPairFused!{Stride: u32, T}(left, right: *Imdct, leftSpectrum, rightSpectrum: [*] const f64, output: [*] T)
     {
         if not .active
         {
@@ -1784,12 +1819,12 @@ impl StereoImdct
 
         var fft: StereoSpectrum
         prepareStereoSpectrumFused(ref fft, leftSpectrum, rightSpectrum)
-        writeStereoHalf!{false, Stride}(ref fft, ref .delay[0], output)
-        writeStereoHalf!{true, Stride}(ref fft, ref .delay[0], output)
+        writeStereoHalf!{false, Stride, T}(ref fft, ref .delay[0], output)
+        writeStereoHalf!{true, Stride, T}(ref fft, ref .delay[0], output)
     }
 
-    mtd processFused(states: *[MaxChannels] Imdct, coefficients: [*] const f64, output: [*] s16)
+    mtd processFused!{T}(states: *[MaxChannels] Imdct, coefficients: [*] const f64, output: [*] T)
     {
-        .processPairFused!{2}(ref (deref states)[0], ref (deref states)[1], coefficients, coefficients + SamplesPerBlock, output)
+        .processPairFused!{2, T}(ref (deref states)[0], ref (deref states)[1], coefficients, coefficients + SamplesPerBlock, output)
     }
 }

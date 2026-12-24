@@ -16,6 +16,9 @@ private const MaxUnitSize = 64 * 1024 * 1024_u64
 // its matrices.
 private const MaxHeaderSize = 140_u64
 
+// Caption bytes for a picture, or for the frames of a group, take far fewer.
+private const MaxUserData = 1024_u64
+
 // Units per second of the times this file assigns.
 const TimesPerSecond = 1_000_000_000_u64
 
@@ -61,17 +64,19 @@ struct PictureIndex
     fieldCount: u64             // Halves of a frame period all pictures are shown for.
     shifts:     Array!{s64}     // What turns the times of each clock into those of the pictures, or `NoDisplaySampleTime`.
 
-    unit:       AccessUnit     // The unit the walk is in.
-    picture:    PictureHeader
-    isOpen:     bool     // A header of the unit has been met.
-    hasPicture: bool     // Its first picture header too.
-    hasSlices:  bool
-    needsField: bool           // Its first picture is a field without its pair.
-    inPicture:  bool           // The last header met above the slices is that of a picture.
-    isClosed:   bool           // The current group states that no picture refers before it.
-    isBroken:   bool           // The current group states that the one before it was cut away.
-    anchors:    u32            // References since the last break, up to two.
-    header:     Array!{u8}     // Header bytes with the padding the bit reader needs.
+    unit:        AccessUnit     // The unit the walk is in.
+    picture:     PictureHeader
+    isOpen:      bool     // A header of the unit has been met.
+    hasPicture:  bool     // Its first picture header too.
+    hasSlices:   bool
+    needsField:  bool           // Its first picture is a field without its pair.
+    inPicture:   bool           // The last header met above the slices is that of a picture.
+    isClosed:    bool           // The current group states that no picture refers before it.
+    isBroken:    bool           // The current group states that the one before it was cut away.
+    anchors:     u32            // References since the last break, up to two.
+    header:      Array!{u8}     // Header bytes with the padding the bit reader needs.
+    captions:    Subtitle.CaptionData     // Closed captions, by unit until `schedule`, when they are wanted.
+    isCaptioned: bool
 }
 
 impl PictureIndex
@@ -123,6 +128,7 @@ impl PictureIndex
         }
 
         .units.resize(count)
+        .captions.keepPictures(count)
         return count != 0
     }
 
@@ -185,6 +191,12 @@ impl PictureIndex
         case CodeExtension:
             var reader = try .readHeader(source)
             try .readExtension(ref reader)
+
+        case CodeUserData where .isCaptioned:
+            let bytes = try source.peek(Math.min(source.remaining(), StartCodeSize + MaxUserData))
+            let data  = bytes[StartCodeSize until Math.min(bytes.count, StartCodeSize + MaxUserData)]
+            .captions.picture = cast(u32, .units.count)
+            .captions.addUserData(data[until Math.min(nextStartCode(data, 0), data.count)])
 
         default:
             break
@@ -254,6 +266,9 @@ impl PictureIndex
             .hasPicture = false
             .hasSlices  = false
             .needsField = false
+
+            // The captions of a picture that is left out go with it.
+            .captions.keepPictures(.units.count)
         }
 
         if not isComplete
@@ -371,6 +386,27 @@ impl PictureIndex
         .end        = clock.now()
         .fieldCount = clock.shown
         .shifts     = #move clock.shifts
+    }
+
+    // Returns when each unit is shown, in seconds from the first picture, or a negative time for one
+    // that cannot be decoded. The frames must be scheduled.
+    mtd const displaySeconds()->Array!{f64}
+    {
+        var result: #returntype
+        var frame = 0_u64
+        for ref unit in .units
+        {
+            if unit.isUnreadable
+            {
+                result.add(-1)
+                continue
+            }
+
+            result.add(cast(f64, .frames[frame].presentationTime - .start) / cast(f64, TimesPerSecond))
+            frame += 1
+        }
+
+        return result
     }
 
     // The rate of the pictures themselves, which repeated fields make lower than the rate of the

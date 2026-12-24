@@ -45,6 +45,7 @@ struct FrameHeader
     aspectHeight: u32
     matrix:       YuvMatrix
     statesMatrix: bool     // The stream tells its colour volume itself.
+    isWideGamut:  bool     // That volume is the one of BT.2020 rather than BT.709.
 }
 
 // Returns what `identity` stands for, or nothing for an unknown one.
@@ -168,6 +169,7 @@ impl FrameHeader
 
         let volume = (control >> 1) & 3
         .statesMatrix = volume != 3
+        .isWideGamut  = volume == 1 or volume == 2
         .matrix       = .isRgb ? .Identity : volume == 1 or volume == 2 ? .Bt2020 : .Bt709
     }
 

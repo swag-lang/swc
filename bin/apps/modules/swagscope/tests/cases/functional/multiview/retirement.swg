@@ -2,6 +2,20 @@
 
 using Core, Gui
 
+// Looks at the closed documents again until each one has ended its background work. It does not
+// pump, so the caller can still read a document that waits to be destroyed.
+func completeRetirement(host: *Testing.HeadlessHost, workspace: *ViewerWorkspace)
+{
+    let deadline = Time.monotonicMilliseconds() + 5_000
+    while not workspace.retiring.isEmpty() and Time.monotonicMilliseconds() < deadline
+    {
+        host.fireTimer(workspace.retireTimer)
+        Threading.Thread.sleep(1_ms)
+    }
+
+    Swag.require(workspace.retiring.isEmpty())
+}
+
 // A closed tab still needs its lens while the viewer finishes retiring.
 #test
 {
@@ -27,8 +41,7 @@ using Core, Gui
 
     host.pump()
     session.retire = retire
-    host.fireTimer(workspace.retireTimer)
-    Swag.require(workspace.retiring.isEmpty())
+    completeRetirement(ref host, workspace)
     Swag.require(document.isPendingDestroy and lens.isPendingDestroy)
     host.pump()
 }
@@ -78,6 +91,5 @@ using Core, Gui
 
     gate.signal()
     home.folders.task.wait()
-    host.fireTimer(workspace.retireTimer)
-    Swag.require(workspace.retiring.isEmpty())
+    completeRetirement(ref host, workspace)
 }

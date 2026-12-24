@@ -390,7 +390,7 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
     defer discard g_FastBuilding.popBack()
 
     let plan = try Serialization.tagBinPlanFor(type)
-    if plan.hasISerialize
+    if plan.hasISerialize or Reflection.hasAttribute(type, Serialization.Compress)
     {
         return false
     }

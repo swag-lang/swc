@@ -402,6 +402,14 @@ internal struct StreamInfo
     totalSamples:  u64
 }
 
+// Reads the stream information of a decoder configuration.
+internal func streamInfo(config: [..] const u8)->StreamInfo fail
+{
+    var codec: Codec
+    try codec.readStreamInfo(config)
+    return codec.info
+}
+
 // Everything one frame header says about the block that follows it.
 private struct FrameHeader
 {
@@ -509,6 +517,24 @@ private impl Codec
         if not .info.maxBlockSize
         {
             fail InvalidFormatError{"FLAC stream declares no maximum block size"}
+        }
+    }
+
+    // Reads the configuration of a native stream, or the header pages of an Ogg one.
+    mtd readConfig(config: [..] const u8) fail
+    {
+        .inOgg = config.count >= 4 and config[until 4] == cast([..] const u8, "OggS")
+        if .inOgg
+        {
+            let setup = try Ogg.flacSetup(config)
+            .oggSerial = setup.serial
+            .firstAudioSequence       = setup.firstAudioSequence
+            .headerPacketsOnAudioPage = setup.headerPacketsOnAudioPage
+            try .readStreamInfo(setup.streamInfo)
+        }
+        else
+        {
+            try .readStreamInfo(config)
         }
     }
 
@@ -1482,10 +1508,27 @@ private impl Codec
         }
     }
 
-    mtd decodePcm(destination: [*] s16, destinationSize: u64, packet: [..] const u8)->u64 fail
+    // Writes the decoded block as interleaved Float32 samples. The rounding of what is above 24 bits is the only loss.
+    mtd writeFloat32(destination: [*] f32, header: FrameHeader)
+    {
+        .undecorrelate(header.channelAssignment, header.blockSize)
+        let step    = sampleStep(header.bitsPerSample)
+        let largest = (1_s64 << (header.bitsPerSample - 1)) - 1
+        for channel in header.channels
+        {
+            let source = .channels[channel].storage()
+            let target = destination + channel
+            for sample in header.blockSize
+            {
+                target[cast(u64, sample) * header.channels] = cast(f32, Math.clamp(source[sample], -largest - 1, largest)) * step
+            }
+        }
+    }
+
+    mtd decodePcm(destination: [*] u8, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
         let header   = try .decodeFrame(packet)
-        let produced = cast(u64, header.blockSize) * cast(u64, header.channels) * #sizeof(s16)
+        let produced = cast(u64, header.blockSize) * cast(u64, header.channels) * .base.sampleBytes()
         if header.channels != .info.channels
         {
             fail InvalidFormatError{"FLAC frame channel count differs from its stream"}
@@ -1496,7 +1539,15 @@ private impl Codec
             fail BadParameterError{"FLAC destination buffer is too small"}
         }
 
-        .writePcm16(destination, header)
+        if .base.writesFloat32()
+        {
+            .writeFloat32(cast([*] f32, destination), header)
+        }
+        else
+        {
+            .writePcm16(cast([*] s16, destination), header)
+        }
+
         return produced
     }
 
@@ -1514,7 +1565,7 @@ private impl Codec
 
     // An indexed Ogg run can hold many frames, including frames split across pages. The last run
     // of a file that is cut ends inside a frame, which the index does not count.
-    mtd decodeOggRun(destination: [*] s16, destinationSize: u64, pages: [..] const u8)->u64 fail
+    mtd decodeOggRun(destination: [*] u8, destinationSize: u64, pages: [..] const u8)->u64 fail
     {
         var offset, produced: u64
         .oggFrame.clear()
@@ -1566,7 +1617,7 @@ private impl Codec
                         frame = .oggFrame.toSlice()
                     }
 
-                    produced += try .decodePcm(destination + produced / #sizeof(s16), destinationSize - produced, frame)
+                    produced += try .decodePcm(destination + produced, destinationSize - produced, frame)
                     .oggFrame.clear()
                 }
 
@@ -1589,20 +1640,7 @@ impl IPacketCodec for Codec
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
-        .inOgg = config.count >= 4 and config[until 4] == cast([..] const u8, "OggS")
-        if .inOgg
-        {
-            let setup = try Ogg.flacSetup(config)
-            .oggSerial = setup.serial
-            .firstAudioSequence       = setup.firstAudioSequence
-            .headerPacketsOnAudioPage = setup.headerPacketsOnAudioPage
-            try .readStreamInfo(setup.streamInfo)
-        }
-        else
-        {
-            try .readStreamInfo(config)
-        }
-
+        try .readConfig(config)
         if .info.sampleRate != sampleRateHz or .info.channels != channels
         {
             fail InvalidFormatError{"FLAC stream information does not match its container track"}
@@ -1615,7 +1653,7 @@ impl IPacketCodec for Codec
 
     mtd impl decodePacket(destination: [*] void, destinationSize: u64, packet: [..] const u8)->u64 fail
     {
-        let pcm = cast([*] s16, destination)
+        let pcm = cast([*] u8, destination)
         if .inOgg
         {
             return try .decodeOggRun(pcm, destinationSize, packet)
@@ -1696,4 +1734,12 @@ internal func packetFrameCount(packet: [..] const u8)->u32 fail
     return blockSize
 }
 
-internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, decodeRange: ref tryDecodeFlacRange)
+// Returns the sample width that the configuration of a stream states.
+internal func sampleBits(config: [..] const u8)->u32 fail
+{
+    var codec: Codec
+    try codec.readConfig(config)
+    return codec.info.bitsPerSample
+}
+
+internal func packetCodec()->PacketCodecDesc => describePacketCodec!{Codec}(independentFrames: true, canWriteFloat32: true)

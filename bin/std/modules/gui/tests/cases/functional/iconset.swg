@@ -127,6 +127,25 @@ impl IWnd for IconTintProbe
     Swag.require(stale != replacement)
 }
 
+// A sheet prepared on a worker is the one the first icon of that size borrows.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(64, 32)
+    var atlas: IconAtlas
+    expect atlas.setup("<svg width='24' height='24'><rect width='24' height='24' fill='blue'/></svg>")
+    var task: Swag.Task
+    task.submit(func|atlas = ref atlas|() { atlas.prepare(16, 1.5) })
+    task.wait()
+    Swag.require(atlas.rasters.count == 1 and atlas.rasters.contains(32))
+
+    var icons: IconSet
+    icons.setup(host.app.renderer, ref atlas)
+    defer icons.free()
+    Swag.require(icons.icon(0, 16, 1.5).isValid())
+    Swag.require(atlas.rasters.count == 1)
+}
+
 // A borrowed raster keeps its address while the atlas grows to other sizes.
 #[Swag.TestTag("prompt7.paint.cache")]
 #test

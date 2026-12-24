@@ -322,7 +322,7 @@ struct CffFont
     // per font.
     isCid:          bool
     isCff2:         bool
-    late fdSelect:  [..] const u8
+    fdSelect:       [..] const u8 = []
     fdPrivate:      Array!{CffPrivate}
     defaultPrivate: CffPrivate
     charstringType: u32 = 2

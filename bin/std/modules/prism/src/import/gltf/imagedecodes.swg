@@ -122,7 +122,7 @@ impl ImageDecodes
             }
             else
             {
-                .images[source.index]     = try Pixel.Image.decode(bytes, .options)
+                .images[source.index]     = try decodeTexels("", bytes, .options)
                 .compressed[source.index] = blockImage(bytes, .compression, .options)
             }
         } into failure

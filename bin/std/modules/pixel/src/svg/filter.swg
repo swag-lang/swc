@@ -1,4 +1,4 @@
-// Evaluates the ordered sRGB filter operations recorded from an SVG drawing.
+// Evaluates the ordered filter operations recorded from an SVG drawing.
 
 #global namespace Svg
 
@@ -26,6 +26,13 @@ internal enum FilterComposite
     Arithmetic
 }
 
+internal enum FilterColorSpace
+{
+    Unstated
+    Srgb
+    Linear
+}
+
 internal struct FilterPrimitive
 {
     kind:         FilterPrimitiveKind
@@ -39,23 +46,33 @@ internal struct FilterPrimitive
     matrix:       [20] f32
     composite:    FilterComposite
     coefficients: Vector4
+    colorSpace:   FilterColorSpace
 }
 
 #[Swag.Opaque]
 internal struct SvgFilter
 {
-    primitives: Array!{FilterPrimitive}
-    graph:      bool
-    region:     Rectangle
-    buffers:    u64
+    primitives:    Array!{FilterPrimitive}
+    graph:         bool
+    x, y:          SvgLength
+    width, height: SvgLength
+    userSpace:     bool     // The region is in the space of the element, not in shares of its box.
+    isLinear:      bool     // The graph works on linear light.
+    buffers:       u64
 }
 
+// Items that an element's filter or mask applies to as one picture.
 internal struct SvgFilterScope
 {
     first, end:  u64
     filterId:    u64
+    region:      Rectangle     // Extent of the filter, in the space of its element.
+    maskId:      u64
     transform:   Transform2
     nextAtStart: u64
+    mask:        u64           // Range plus one that holds the items of the mask.
+    maskBounds:  Rectangle     // Drawing rectangle outside which the mask is empty.
+    isAlphaMask: bool
 }
 
 impl SvgFilter
@@ -284,7 +301,13 @@ private func graphInput(id: s32, values: [..] const Image, graphic, alpha: *cons
 
 private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scale: Vector2, cancellable: bool)->Image
 {
-    let graphic       = raster.convertedTo(.RGBAF32).convertedAlphaTo(.Premultiplied)
+    var graphic = raster.convertedTo(.RGBAF32)
+    if filter.isLinear
+    {
+        graphic.convertColorEncoding(.Linear)
+    }
+
+    graphic.convertAlphaTo(.Premultiplied)
     let graphicPixels = filterPixels(ref graphic)
     var mask          = filterImage(raster.width, raster.height)
     let alpha         = cast([*] Vector4, mask.pixels.storage())
@@ -309,11 +332,9 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
         switch #complete primitive.kind
         {
         case .Flood:
-            let color = primitive.color
-            let a     = cast(f32, color.a) / 255
-            let rgb   = Vector4{cast(f32, color.r) * a / 255, cast(f32, color.g) * a / 255,
-                                cast(f32, color.b) * a / 255, a}
-            let dest = cast([*] Vector4, output.pixels.storage())
+            let light = filter.isLinear ? primitive.color.toLinear() : primitive.color.toVector4()
+            let rgb   = Vector4{light.x * light.w, light.y * light.w, light.z * light.w, light.w}
+            let dest  = cast([*] Vector4, output.pixels.storage())
             for pixel in count
             {
                 dest[pixel] = rgb
@@ -340,6 +361,11 @@ private func evaluateFilter(filter: *const SvgFilter, raster: *const Image, scal
 
         if index + 1 == filter.primitives.count
         {
+            if filter.isLinear
+            {
+                output.setColorEncoding(.Linear)
+            }
+
             return output.convertedTo(.RGBA8)
         }
 
@@ -370,7 +396,7 @@ impl Drawing
         for ref effectRange, index in .filterScopes
         {
             let filter = .filters.tryFind(effectRange.filterId)
-            if not filter or not filter.value.graph or filter.value.primitives.isEmpty()
+            if not effectRange.mask and (not filter or not filter.value.graph or filter.value.primitives.isEmpty())
             {
                 continue
             }
@@ -403,7 +429,7 @@ impl Drawing
         return effectRange
     }
 
-    internal mtd const paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)->bool
+    internal mtd paintSvgFilterScope(painter: *Painter, index: u64, drawingToSurface: Transform2, visible: Rectangle, cancellable: bool)->bool
     {
         let effectRange = ref .filterScopes[index - 1]
         let entry       = unwrap .filters.tryFind(effectRange.filterId)
@@ -415,7 +441,7 @@ impl Drawing
             return false
         }
 
-        let region = toSurface.transformBounds(filter.region)
+        let region = toSurface.transformBounds(effectRange.region)
         var output = region
         if painter.hasClippingRect()
         {

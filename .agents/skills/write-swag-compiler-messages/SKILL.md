@@ -15,7 +15,7 @@ Make every message concise on the surface and exact underneath. Swag is direct w
 
 Typical surfaces include:
 
-- `src/Support/Report/Msg/*.msg`
+- the diagnostics that the compiler module writes, under `bin/std/modules/compiler/src`
 - diagnostic builders, assertion reports, and hardware-exception reports
 - semantic, generic, overload, code-generation, linker, and JIT paths
 - command descriptions, usage, and configuration help

@@ -191,7 +191,7 @@ func requireAiffStorage(compression: string, bits: u16, encoding: SoundFileEncod
 
     discard expect createNoSoundEngine()
     defer destroyEngine()
-    let voice = expect Voice.create(ref sound)
+    let voice = expect audioCreatePcm16Voice(ref sound)
     defer voice.destroy()
     discard expect voice.seekSampleFrame(1)
     let decoded = expect voice.readBuffer()
@@ -229,4 +229,66 @@ func requireAiffStorage(compression: string, bits: u16, encoding: SoundFileEncod
         expect File.writeAllBytes(path, bytes.toSlice())
         requireError(try SoundFile.load(path, preloadData: false), Errors.UnsupportedFormatError)
     }
+}
+
+func aiffChunk(name: string, content: [..] const u8, padded: bool)->Array!{u8}
+{
+    var result: #returntype
+    var writer = ByteStream.openWrite(ref result)
+    writer.writeBytes(cast([..] const u8, name))
+    writer.writeBigEndian(cast(u32, content.count))
+    writer.writeBytes(content)
+    if padded and content.count & 1
+    {
+        writer.writeBigEndian(0_u8)
+    }
+
+    return result
+}
+
+// Returns a form of three mono frames of 24 bits, whose nine bytes make a sound chunk of odd length.
+func aiffOddForm(padded: bool, after: [..] const u8)->Array!{u8}
+{
+    var content: Array!{u8}
+    content.add(cast([..] const u8, "AIFF"))
+    content.add(aiffChunk("COMM", [0, 1, 0, 0, 0, 3, 0, 24, 0x40, 0x0E, 0xAC, 0x44, 0, 0, 0, 0, 0, 0], true).toSlice())
+    content.add(aiffChunk("SSND", [0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9], padded).toSlice())
+    content.add(after)
+    return aiffChunk("FORM", content.toSlice(), false)
+}
+
+// GarageBand leaves out the pad of a sound chunk of odd length. The samples and the marker after it are read.
+#test
+{
+    const Marker: [14] u8 = [0, 1, 0, 1, 0, 0, 0, 2, 3, 'H', 'e', 'y', 0, 0]
+    let path   = audioTempPath("aiff-unpadded", "aif")
+    let marker = aiffChunk("MARK", Marker[until 12], true)
+    defer discard catch File.delete(path)
+    for padded in [true, false]
+    {
+        for hasMarker in [true, false]
+        {
+            let bytes = aiffOddForm(padded, hasMarker ? marker.toSlice() : marker.toSlice()[until 0])
+            expect File.writeAllBytes(path, bytes.toSlice())
+            let sound = expect SoundFile.load(path, preloadData: false)
+            Swag.require(sound.sampleFrameCount() == 3 and not sound.isIncomplete())
+            Swag.require(Slice.equals((expect sound.readPayload(0, 9)).toSlice(), [1_u8, 2, 3, 4, 5, 6, 7, 8, 9]))
+
+            let markers = expect SoundMarkers.read(path)
+            Swag.require(markers.markers.count == (hasMarker ? 1_u64 : 0))
+            if hasMarker
+            {
+                Swag.require(markers.markers[0].position == 2 and markers.markers[0].label == "Hey")
+            }
+        }
+    }
+
+    // Neither reading of what follows the sound makes sense, or one makes sense but the sound is too short.
+    let broken = aiffOddForm(false, marker.toSlice()[until marker.count - 1])
+    expect File.writeAllBytes(path, broken.toSlice())
+    requireError(try SoundFile.load(path), Errors.InvalidFormatError)
+    var short = aiffOddForm(false, marker.toSlice())
+    short[12 + 8 + 5] = 4
+    expect File.writeAllBytes(path, short.toSlice())
+    requireError(try SoundFile.load(path), Errors.InvalidFormatError)
 }

@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns reference-picture storage, cropping, planar export, and display conversion.
 //
 #global namespace H264
@@ -57,6 +57,7 @@ struct Frame
     mbHeight:     s32
     matrix:       Pixel.YuvMatrix
     studioRange:  bool
+    color:        FrameColor
     monochrome:   bool
     bitDepth:     u32 = 8
 
@@ -80,14 +81,13 @@ struct Frame
     // the same samples. Each one refers back to its frame, which owns everything they share.
     fields:        [2] maybe *Frame
     owner:         maybe *Frame
-    structure:     u8             // The fields this picture covers: one, two, or both of them for a frame.
-    codedAsFields: bool           // The fields, rather than the frame, hold the exported motion.
-    mbField:       Array!{u8}     // Whether each macroblock of the frame was coded as part of a field.
-    serial:        s32            // Decode-order number of an interlaced frame, which names it as a reference; negative in a progressive stream.
-    fieldPoc:      [2] s32        // Picture order count of each field.
-    shortFields:   u8             // The fields marked as short-term references.
-    longFields:    u8             // The fields marked as long-term references.
-    longPicNum:    s32            // Recomputed for every field slice, like `picNum`.
+    structure:     u8          // The fields this picture covers: one, two, or both of them for a frame.
+    codedAsFields: bool        // The fields, rather than the frame, hold the exported motion.
+    serial:        s32         // Decode-order number of an interlaced frame, which names it as a reference; negative in a progressive stream.
+    fieldPoc:      [2] s32     // Picture order count of each field.
+    shortFields:   u8          // The fields marked as short-term references.
+    longFields:    u8          // The fields marked as long-term references.
+    longPicNum:    s32         // Recomputed for every field slice, like `picNum`.
 
     poc:                 s32     // Picture order count of the picture.
     frameNum:            u32
@@ -133,6 +133,7 @@ struct FrameMotion
     colMbRef:   Array!{s8}
     colMbPoc:   Array!{s32}
     colMbShort: Array!{u8}
+    mbField:    Array!{u8}     // Whether each macroblock of an interlaced frame was coded as part of a field.
 }
 
 impl FrameMotion
@@ -150,6 +151,7 @@ impl FrameMotion
         .colMbRef.resize(macroblocks)
         .colMbPoc.resize(macroblocks)
         .colMbShort.resize(macroblocks)
+        .mbField.resize(macroblocks)
     }
 }
 
@@ -256,7 +258,6 @@ impl Frame
         .shortFields   = 0
         .longFields    = 0
         .codedAsFields = false
-        .mbField.resize(cast(u64, .mbWidth) * cast(u64, .mbHeight))
         for parity in 2_u64
         {
             if not .fields[parity]
@@ -264,11 +265,7 @@ impl Frame
                 .fields[parity] = Memory.new!{Frame}()
             }
 
-            // Row `y` of a field is row `2 * y + parity` of the frame. The accessors skip the
-            // vertical padding in rows of the picture they address, which are twice as long here,
-            // so the plane of a field starts that much earlier.
             let field = unwrap .fields[parity]
-            let lead  = (cast(u64, FramePadding) - parity) * .sampleSize()
             field.owner        = me
             field.structure    = parity == 0 ? StructureTop : StructureBottom
             field.mbWidth      = .mbWidth
@@ -279,14 +276,24 @@ impl Frame
             field.bitDepth     = .bitDepth
             field.strideLuma   = .strideLuma * 2
             field.strideChroma = .strideChroma * 2
-            field.lumaTarget   = unwrap .lumaTarget - lead * .strideLuma
-            field.cbTarget     = unwrap .cbTarget - lead * .strideChroma
-            field.crTarget     = .monochrome ? field.cbTarget : unwrap .crTarget - lead * .strideChroma
+            field.lumaTarget   = .fieldTarget(unwrap .lumaTarget, .strideLuma, parity)
+            field.cbTarget     = .fieldTarget(unwrap .cbTarget, .strideChroma, parity)
+            field.crTarget     = .monochrome ? field.cbTarget : .fieldTarget(unwrap .crTarget, .strideChroma, parity)
             field.firstRow     = 0
             field.lumaEndRow   = field.mbHeight * 16
             field.chromaEndRow = field.mbHeight * (16 >> .chromaShiftY)
             field.prepareMotionExport()
         }
+    }
+
+    // Returns where the plane of one field starts inside the plane of its frame at `target`.
+    //
+    // Row `y` of a field is row `2 * y + parity` of the frame. The accessors skip the vertical
+    // padding in rows of the picture they address, which are twice as long in a field, so its plane
+    // starts that much earlier.
+    private mtd const fieldTarget(target: [*] u8, stride, parity: u64)->[*] u8
+    {
+        return target - (cast(u64, FramePadding) - parity) * .sampleSize() * stride
     }
 
     // Returns the frame that owns the samples and the progress of this picture.
@@ -302,9 +309,15 @@ impl Frame
         }
     }
 
-    // Applies the colour range and matrix signalled by the sequence set.
-    mtd setColorSignal(sps: *const Sps)
+    // Applies the colours signalled by the sequence set and by the `messages` in force.
+    mtd setColorSignal(sps: *const Sps, messages: *const ColorMessages)
     {
+        .color = {range: not sps.hasVideoSignal ? .Unspecified : sps.fullRange ? .Full : .Limited,
+                  primaries: sps.colorPrimaries,
+                  transfer: sps.transferCharacteristics,
+                  matrix: sps.matrixCoefficients,
+                  chromaLocation: sps.chromaLocation}
+        messages.apply(ref .color)
         .studioRange = not sps.fullRange
         switch sps.matrixCoefficients
         {
@@ -405,8 +418,39 @@ impl Frame
         .lumaTarget = plane == 0 ? .luma.storage() : plane == 1 ? .cb.storage() : .cr.storage()
     }
 
+    // Makes one separately coded colour plane the luma of the frame, and of its fields.
+    mtd selectPlane(plane: u32)
+    {
+        .selectLumaPlane(cast(u8, plane))
+        .selectFrameMotion(plane)
+        if .serial < 0
+        {
+            return
+        }
+
+        for parity in 2_u64
+        {
+            .fields[parity]!.lumaTarget = .fieldTarget(unwrap .lumaTarget, .strideLuma, parity)
+        }
+    }
+
+    // Selects the motion that one separately coded colour plane of the frame and its fields exports.
+    mtd selectFrameMotion(plane: u32)
+    {
+        .selectMotionPlane(plane)
+        if .serial < 0
+        {
+            return
+        }
+
+        for parity in 2_u64
+        {
+            .fields[parity]!.selectMotionPlane(plane)
+        }
+    }
+
     // Selects the exported motion of one separately coded colour plane.
-    mtd selectMotionPlane(plane: u32)
+    private mtd selectMotionPlane(plane: u32)
     {
         if plane == .motionPlane
         {
@@ -543,6 +587,22 @@ impl Frame
             fullHeightChroma: .chromaShift != .chromaShiftY}
     }
 
+    // Returns the order in which the fields are shown, which their picture order counts give.
+    mtd const fieldOrder()->FieldOrder
+    {
+        if .serial < 0
+        {
+            return .Progressive
+        }
+
+        if .fieldPoc[0] == .fieldPoc[1]
+        {
+            return .Unspecified
+        }
+
+        return .fieldPoc[0] < .fieldPoc[1] ? .TopFirst : .BottomFirst
+    }
+
     // Copies the visible window of the frame into tightly packed planes.
     //
     // Bytes leave exactly as the codec reconstructed them: this is the whole point of the planar
@@ -553,6 +613,7 @@ impl Frame
         target.resize(.width, .height, .chromaShift, fullHeightChroma: .chromaShift != .chromaShiftY)
         target.matrix      = .matrix
         target.studioRange = .studioRange
+        target.fieldOrder  = .fieldOrder()
         if .bitDepth > 8
         {
             .copyWindow!{u16}(target)
@@ -561,6 +622,40 @@ impl Frame
         {
             .copyWindow!{u8}(target)
         }
+    }
+
+    // Copies the visible window of the frame with every bit of its samples.
+    mtd copyDeep(target: *DeepFrame)
+    {
+        target.resize(.width, .height, .chromaShift, .chromaShift != .chromaShiftY, .bitDepth, .bitDepth)
+        target.matrix      = .matrix
+        target.studioRange = .studioRange
+        target.fieldOrder  = .fieldOrder()
+        if .bitDepth > 8
+        {
+            .copyDeepWindow!{u16}(target)
+        }
+        else
+        {
+            .copyDeepWindow!{u8}(target)
+        }
+    }
+
+    private mtd copyDeepWindow!{T}(target: *DeepFrame)
+    {
+        copyDeepPlane!{T}(target.luma.storage(), target.strideLuma, .lumaAt!{T}(.cropLeft, .cropTop), .strideLuma, target.strideLuma, cast(u64, .height))
+        if .monochrome
+        {
+            target.clearChroma()
+            return
+        }
+
+        let left  = .cropLeft >> .chromaShift
+        let top   = .cropTop >> .chromaShiftY
+        let width = target.strideChroma
+        let rows  = cast(u64, target.chromaHeight())
+        copyDeepPlane!{T}(target.chromaB.storage(), width, .chromaAt!{T}(0, left, top), .strideChroma, width, rows)
+        copyDeepPlane!{T}(target.chromaR.storage(), width, .chromaAt!{T}(1, left, top), .strideChroma, width, rows)
     }
 
     private mtd copyWindow!{T}(target: *PlanarFrame)

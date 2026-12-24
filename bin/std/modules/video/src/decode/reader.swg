@@ -31,6 +31,7 @@ private const BuiltinDecoders = [
     builtinDecoder!{Mp4.Decoder}(),
     builtinDecoder!{Matroska.Decoder}(),
     builtinDecoder!{Flv.Decoder}(),
+    builtinDecoder!{Asf.Decoder}(),
     builtinDecoder!{Mxf.Decoder}(),
     builtinDecoder!{Ivf.Decoder}(),
     builtinDecoder!{Av1.ElementaryReader}(),
@@ -114,6 +115,9 @@ internal interface IDeferredDecoder
     mtd frameCount()->u64
     mtd frameRate()->FrameRate
     mtd durationInSeconds()->f64
+
+    // Whether another thread still indexes the stream.
+    mtd isIndexing()->bool
     mtd requestCancel()
 }
 
@@ -173,6 +177,13 @@ interface ISubtitleDecoder
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track
 }
 
+// Internal capability for a container that replaces its tracks while it is indexed.
+internal interface IReplacedTracksDecoder
+{
+    // Releases the replaced tracks, apart from those published together with `playing`.
+    mtd releaseReplacedTracks(playing: maybe *const SoundFile)
+}
+
 // Internal capability for a container that carries subtitles stored as pictures.
 internal interface IPictureSubtitleDecoder
 {
@@ -199,6 +210,16 @@ interface IPlanarDecoder
     mtd decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
 }
 
+// Optional decoder capability handing planar pictures over with every bit their codec decodes.
+//
+// A decoder that implements it also implements [[Video.IPlanarDecoder]], whose answer tells whether the open
+// stream has planar pictures. The reader widens the planes of a decoder that has only the other one.
+interface IDeepDecoder
+{
+    // Decodes the frame the decoder is positioned on into `target`, then advances to the next.
+    mtd decodeFrameDeep(source: *ByteSource, target: *DeepFrame) fail
+}
+
 // Optional decoder capability reaching a clean decode point by time without the frames around it.
 //
 // A seek to a frame reads everything between the container's index entry and that frame, and what
@@ -212,6 +233,43 @@ interface IKeyPictureDecoder
     // Reads that point alone, so the next decoded picture is it. Returns false when the stream has
     // no index to find one by; the reader then seeks the way it seeks to a frame.
     mtd seekKeyPicture(source: *ByteSource, seconds: f64)->bool fail
+}
+
+// Where the picture that [[Video.Reader.decodeFrameNear]] decoded stands in the stream.
+struct FramePosition
+{
+    public
+    {
+        index:         u64      // Rank of the frame, or an estimate of it.
+        seconds:       f64      // Time of the frame, or an estimate of it when the clock of the stream breaks before it.
+        isProvisional: bool     // The two others can change: see [[Video.Reader.resolvePosition]].
+    }
+
+    internal
+    {
+        storedAt: u64     // Where the picture lies in the file.
+        clock:    u64     // Time its container states, which tells it from its neighbors.
+    }
+}
+
+// Internal capability for a container that reaches a time its index does not cover yet.
+internal interface ITimeSeekDecoder
+{
+    // Positions the decoder on the picture at `seconds`, reading only what lies around it.
+    //
+    // Returns false when the picture has a rank already: the reader then seeks to that rank.
+    mtd seekTime(source: *ByteSource, seconds: f64, position: *FramePosition)->bool fail
+
+    // Returns `position` with its final rank, or as it is while the index does not reach it. Fails when
+    // the index will never do.
+    mtd const resolvePosition(position: FramePosition)->FramePosition fail
+}
+
+// Internal capability for a container that can state another order of play than the one of its media.
+internal interface IOrderedDecoder
+{
+    // Asks for the media as stored. It must be called before the stream opens.
+    mtd keepStoredOrder()
 }
 
 // Internal capability for a container whose sync index is in decoding order.
@@ -319,8 +377,10 @@ struct Reader
         subtitleDecoder:   maybe ISubtitleDecoder               // Optional timed-text capability.
         pictureSubtitles:  maybe IPictureSubtitleDecoder        // Optional subtitle pictures.
         planarDecoder:     maybe IPlanarDecoder                 // Optional unconverted-picture capability.
+        deepDecoder:       maybe IDeepDecoder                   // Optional capability of keeping every bit.
         timedDecoder:      maybe ITimedDecoder                  // Optional exact-timestamp capability.
         keyPictureDecoder: maybe IKeyPictureDecoder             // Optional clean-point-by-time capability.
+        timeSeekDecoder:   maybe ITimeSeekDecoder               // Optional seek past the indexed part.
         deferred:          maybe IDeferredDecoder               // Optional deferred sample-index capability.
         programDecoder:    maybe IProgramDecoder                // Optional multiplexed-program capability.
         listDecoder:       maybe IContainerInfoDecoder          // Finds the chapters and attachments, some of them late.
@@ -442,7 +502,7 @@ impl Reader
         return found
     }
 
-    // Names the container that `head` starts when it is known and has no decoder, or returns nothing.
+    // Names the container that `head` starts when it is one of those left out by choice, or returns nothing.
     private func unsupportedContainer(head: [..] const u8)->string
     {
         const Containers = [
@@ -523,6 +583,12 @@ impl Reader
     // at open. A longer one opens from its beginning while a background thread reads the rest:
     // [[Video.Reader.frameCount]] is zero and the duration an estimate until it is done, and decoding
     // a picture past the part read so far waits for it. A stream in memory is always read whole.
+    // Flash Video and Material Exchange Format files open the same way, those that hold sound alone too.
+    //
+    // A Matroska file can hold an ordered edition: a default list of chapters that plays parts of the file in
+    // another order, some of them several times. The reader presents what that list plays as one timeline.
+    // Frames, sound, subtitles and chapters are all placed on it, without a gap where parts join.
+    // `storedOrder` opens the media as stored instead, and the chapters then keep their stored times.
     //
     // One program of a transport stream is indexed. Pictures damaged by
     // lost packets are left out, with those up to the next clean decode point, and the frame
@@ -541,22 +607,24 @@ impl Reader
     //     try reader.decodeFrameInto(ref frame, index)
     // }
     // ```
-    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0)->Reader fail
+    func open(fileName: string, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
-        try result.start(fileName, pictureOnly, program)
+        try result.start(fileName, pictureOnly, program, storedOrder)
         return result
     }
 
     // Reads the description of the tracks of `fileName`, in container order, without opening them.
     //
-    // [[Video.TrackInfo.isPlayable]] tells the tracks this module decodes, so a caller can choose
-    // before [[Video.Reader.open]] builds the indexes of the file, or say why it refuses the file. The
-    // metadata of the container alone is read, whatever the length of the media.
+    // [[Video.TrackInfo.isPlayable]] tells the tracks this module decodes, and [[Video.TrackInfo.obstacle]]
+    // why the others do not play, so a caller can choose before [[Video.Reader.open]] builds the indexes of the
+    // file, or say why it refuses the file.
     //
-    // Matroska and ISO-BMFF describe their tracks. Any other format fails with
-    // [[Core.Errors.UnsupportedFormatError]].
+    // Matroska, ISO-BMFF, AVI, MPEG transport and program streams describe their tracks. The metadata of the
+    // container alone is read, whatever the length of the media. A program stream has none, and its first
+    // packets are read instead: a track that starts later is not listed. Only the program that
+    // [[Video.Reader.open]] selects is described. Any other format fails with [[Core.Errors.UnsupportedFormatError]].
     func readTracks(fileName: string)->Array!{TrackInfo} fail
     {
         var source   = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
@@ -577,18 +645,18 @@ impl Reader
     //
     // `fileName` supplies an extension for streams whose first bytes identify no container, as
     // [[Video.Reader.open]] states. No file is opened. `bytes` is borrowed and
-    // must stay valid and unchanged until the reader is closed. `pictureOnly` and `program` have
-    // the meaning they have for [[Video.Reader.open]].
-    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0)->Reader fail
+    // must stay valid and unchanged until the reader is closed. `pictureOnly`, `program` and `storedOrder`
+    // have the meaning they have for [[Video.Reader.open]].
+    func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false, program: u32 = 0, storedOrder: bool = false)->Reader fail
     {
         var result: #returntype
         result.source = ByteSource.openMemory(bytes)
-        try result.start(fileName, pictureOnly, program)
+        try result.start(fileName, pictureOnly, program, storedOrder)
         return result
     }
 
     // Selects the decoder for `fileName`, creates its instance, and opens the source with it.
-    private mtd start(fileName: string, pictureOnly: bool, program: u32) fail
+    private mtd start(fileName: string, pictureOnly: bool, program: u32, storedOrder: bool) fail
     {
         var head: [SignatureBytes] u8
         let count    = try .source.read(head)
@@ -612,8 +680,10 @@ impl Reader
         .decoder = unwrap Swag.makeInterface(Memory.new(selected.type), selected.type, IDecoder)
         let instance = (.decoder).buffer
         .planarDecoder     = Swag.makeInterface(instance, selected.type, IPlanarDecoder)
+        .deepDecoder       = Swag.makeInterface(instance, selected.type, IDeepDecoder)
         .timedDecoder      = Swag.makeInterface(instance, selected.type, ITimedDecoder)
         .keyPictureDecoder = Swag.makeInterface(instance, selected.type, IKeyPictureDecoder)
+        .timeSeekDecoder   = Swag.makeInterface(instance, selected.type, ITimeSeekDecoder)
         .deferred          = Swag.makeInterface(instance, selected.type, IDeferredDecoder)
         .programDecoder    = Swag.makeInterface(instance, selected.type, IProgramDecoder)
         if program
@@ -636,6 +706,11 @@ impl Reader
             .audioDecoder     = Swag.makeInterface(instance, selected.type, IAudioDecoder)
             .subtitleDecoder  = Swag.makeInterface(instance, selected.type, ISubtitleDecoder)
             .pictureSubtitles = Swag.makeInterface(instance, selected.type, IPictureSubtitleDecoder)
+        }
+
+        if storedOrder
+        {
+            Swag.makeInterface(instance, selected.type, IOrderedDecoder)?.keepStoredOrder()
         }
 
         .info = try .decoder.open(ref .source)
@@ -672,6 +747,7 @@ impl Reader
             .planarDecoder     = null
             .timedDecoder      = null
             .keyPictureDecoder = null
+            .timeSeekDecoder   = null
             .deferred          = null
             .programDecoder    = null
             .container         = null
@@ -728,6 +804,14 @@ impl Reader
     // Returns the number of frames, or zero when the format cannot report it.
     mtd const frameCount()->u64 => .deferred ? .deferred.frameCount() : .info.frameCount
 
+    // Returns whether the reader still indexes the rest of the stream on another thread.
+    //
+    // Until this is false, the frame count can be zero, the duration an estimate, and a sound track can stop where
+    // the index does. Call [[Video.Reader.audioTrack]] again to get the longer one. The answer is also false once the
+    // index stopped at damage or because of [[Video.Reader.requestCancel]], and before a Matroska file, which starts
+    // its index with the first frame, has decoded one.
+    mtd const isIndexing()->bool => .deferred ? .deferred.isIndexing() : false
+
     // Requests cancellation of deferred container indexing.
     //
     // This operation is safe from another thread and does nothing when the decoder has no
@@ -751,29 +835,51 @@ impl Reader
 
     // Returns sound track `index`, owned by this reader, or `null` past the end.
     //
-    // The track streams from its own file cursor and remains valid until the reader is closed.
+    // The track streams from its own file cursor and remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it.
+    //
+    // While [[Video.Reader.isIndexing]] is true, the track can end before the sound of the file does, and later
+    // calls give tracks with more of it or a later part. [[Audio.Voice.continueWith]] moves a voice to such a
+    // track without a gap.
     mtd const audioTrack(index: u32)->maybe *const SoundFile => .audioDecoder ? .audioDecoder.audioTrack(index) : null
+
+    // Releases the sound and subtitle tracks that this reader no longer gives, and keeps those of `playing`.
+    //
+    // Reading a long Matroska file replaces its tracks from time to time, and the replaced ones stay until
+    // the reader is closed when nothing calls this. `playing` is the sound track that a voice still plays,
+    // if any: the subtitle tracks that came with it stay too. Every other track that
+    // [[Video.Reader.audioTrack]], [[Video.Reader.subtitleTrack]] and [[Video.Reader.pictureSubtitleTrack]]
+    // returned before must no longer be in use, unless they still return it. Call it from the thread that
+    // calls them. Pictures can be decoded on another thread meanwhile.
+    mtd releaseReplacedTracks(playing: maybe *const SoundFile = null)
+    {
+        if .decoder and .audioDecoder
+        {
+            Swag.makeInterface((.decoder).buffer, unwrap .decoderType, IReplacedTracksDecoder)?.releaseReplacedTracks(playing)
+        }
+    }
 
     // Returns the number of decoded subtitle tracks carried by the opened stream.
     mtd const subtitleTrackCount()->u32 => .subtitleDecoder ? .subtitleDecoder.subtitleTrackCount() : 0
 
     // Returns subtitle track `index`, owned by this reader, or `null` past the end.
     //
-    // The returned track remains valid until the reader is closed. Its cues use the same media
-    // timeline as [[Video.Reader.frameTimestamp]].
+    // The returned track remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it. Its cues use the same media timeline as
+    // [[Video.Reader.frameTimestamp]].
     mtd const subtitleTrack(index: u32)->maybe *const Subtitle.Track => .subtitleDecoder ? .subtitleDecoder.subtitleTrack(index) : null
 
     // Returns the number of subtitle tracks that hold pictures instead of text.
     //
-    // Matroska, MP4 and MPEG transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
+    // Matroska, MP4, MPEG program and transport streams expose Blu-ray PGS, DVD VobSub, and DVB subtitles
     // this way. While a long file is still being indexed, the tracks list the cues known so far.
     mtd const pictureSubtitleTrackCount()->u32 => .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrackCount() : 0
 
     // Returns picture subtitle track `index`, owned by this reader, or `null` past the end.
     //
-    // The returned track remains valid until the reader is closed, and keeps the cues it lists. Ask
-    // again for the ones indexed since. Cue times are on the timeline of
-    // [[Video.Reader.frameTimestamp]].
+    // The returned track remains valid until the reader is closed, or until
+    // [[Video.Reader.releaseReplacedTracks]] releases it, and keeps the cues it lists. Ask again for the
+    // ones indexed since. Cue times are on the timeline of [[Video.Reader.frameTimestamp]].
     mtd const pictureSubtitleTrack(index: u32)->maybe *const Subtitle.PictureTrack
     {
         return .pictureSubtitles ? .pictureSubtitles.pictureSubtitleTrack(index) : null
@@ -998,6 +1104,26 @@ impl Reader
     // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
     {
+        try .decodePlanarInto(target, index)
+        target.color.complete(ref .info.color)
+    }
+
+    // Decodes frame `index` into `target` at the precision of its codec, with its alpha if it has some.
+    //
+    // It is [[Video.Reader.decodeFramePlanesInto]] for a caller that measures, grades or encodes the
+    // picture: ten and twelve-bit samples keep every bit, and a PQ or HLG picture keeps its curve. Alpha
+    // comes from ProRes 4444. `target.color` tells what the stream and its container declare, and
+    // [[Video.DeepFrame.convertToLinear]] converts a high dynamic range picture to light.
+    //
+    // Fails as that method does.
+    mtd decodeFrameDeepInto(target: *DeepFrame, index: u64) fail
+    {
+        try .decodePlanarInto(target, index)
+        target.color.complete(ref .info.color)
+    }
+
+    private mtd decodePlanarInto!{T}(target: *T, index: u64) fail
+    {
         if not .decoder
         {
             fail BadParameterError{"video reader has no open stream"}
@@ -1018,7 +1144,7 @@ impl Reader
         try .decoder.seekFrame(ref .source, index)
         .refreshDeferredInfo()
         var problem: Swag.Error
-        catch .planarDecoder.decodeFramePlanes(ref .source, target) into problem
+        catch .decodePlanarPicture(target) into problem
         if not .hasPlanarFrames()
         {
             // The layout is refused, whatever the picture is worth.
@@ -1027,6 +1153,27 @@ impl Reader
         }
 
         try .settleFrame(problem, index)
+    }
+
+    // Decodes the picture the decoder stands on.
+    private mtd decodePlanarPicture!{T}(target: *T) fail
+    {
+        #static if T == PlanarFrame
+        {
+            try .planarDecoder!.decodeFramePlanes(ref .source, target)
+        }
+        else
+        {
+            if .deepDecoder
+            {
+                try .deepDecoder.decodeFrameDeep(ref .source, target)
+                return
+            }
+
+            // A picture that fails is still worth what it decoded.
+            defer target.widen(ref target.narrow)
+            try .planarDecoder!.decodeFramePlanes(ref .source, ref target.narrow)
+        }
     }
 
     // Decodes the picture that stands for `seconds` at the least cost: a clean decode point near it.
@@ -1164,6 +1311,107 @@ impl Reader
         catch .decoder.decodeFrame(ref .source, target) into problem
         try .settleFrame(problem, index)
     }
+
+    // Decodes the frame presented at `seconds` into `target`, without waiting for the index of the stream.
+    //
+    // A long transport stream has no index of its own: the reader opens its beginning and indexes the
+    // rest in the background. A frame past that part has no known rank, so
+    // [[Video.Reader.decodeFrameInto]] waits for everything before it to be read. This method finds
+    // the frame from the times around it instead, and reads a few megabytes wherever it lies. The
+    // position it returns is then provisional, and [[Video.Reader.resolvePosition]] makes it final later.
+    //
+    // In every other stream, and in the part already indexed, the result is the frame
+    // [[Video.Reader.frameAtTime]] returns, and its position is final. Negative times give the first
+    // frame, and times past the end the last one.
+    //
+    // A time is close to the wanted one, and not exact, past a break in the clock of the stream. A damaged
+    // frame fails as it does for [[Video.Reader.decodeFrameInto]]. When its position is provisional,
+    // [[Video.Reader.missingFramesAt]] does not record it.
+    mtd decodeFrameNear(target: *Image, seconds: f64)->FramePosition fail
+    {
+        var position: FramePosition
+        if try .seekProvisional(seconds, ref position)
+        {
+            var problem: Swag.Error
+            catch .decoder!.decodeFrame(ref .source, target) into problem
+            try raiseDecodeError(problem)
+            return position
+        }
+
+        try .decodeFrameInto(target, position.index)
+        return .finalPosition(position.index)
+    }
+
+    // Decodes the frame presented at `seconds` into `target` in the codec's own planar layout.
+    //
+    // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
+    // [[Video.Reader.decodeFramePlanesInto]] for the layout.
+    mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail => try .decodePlanarNear(target, seconds)
+
+    // Decodes the frame presented at `seconds` into `target` at the precision of its codec.
+    //
+    // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
+    // [[Video.Reader.decodeFrameDeepInto]] for the layout.
+    mtd decodeFrameDeepNear(target: *DeepFrame, seconds: f64)->FramePosition fail => try .decodePlanarNear(target, seconds)
+
+    private mtd decodePlanarNear!{T}(target: *T, seconds: f64)->FramePosition fail
+    {
+        var position: FramePosition
+        if .hasPlanarFrames() and (try .seekProvisional(seconds, ref position))
+        {
+            var problem: Swag.Error
+            catch .decodePlanarPicture(target) into problem
+            try raiseDecodeError(problem)
+            target.color.complete(ref .info.color)
+            return position
+        }
+
+        position.index = .wantedFrame(seconds)
+        try .decodePlanarInto(target, position.index)
+        target.color.complete(ref .info.color)
+        return .finalPosition(position.index)
+    }
+
+    // Returns `position` with its final rank and time once the stream is indexed that far.
+    //
+    // Until then, the result is `position` itself, still provisional. A final position does not change
+    // any more. This method reads nothing and does not move the decoder, so a player can call it on
+    // each tick. Fails with the reason when the reader cannot index the stream up to the frame.
+    mtd const resolvePosition(position: FramePosition)->FramePosition fail
+    {
+        return position.isProvisional and .timeSeekDecoder ? try .timeSeekDecoder.resolvePosition(position) : position
+    }
+
+    // Seeks to a time that no rank stands for yet. Otherwise, `position` receives the rank to decode.
+    private mtd seekProvisional(seconds: f64, position: *FramePosition)->bool fail
+    {
+        if not .decoder
+        {
+            fail BadParameterError{"video reader has no open stream"}
+        }
+
+        if .timeSeekDecoder and seconds > 0
+        {
+            if try .timeSeekDecoder.seekTime(ref .source, seconds, position)
+            {
+                return true
+            }
+
+            .refreshDeferredInfo()
+        }
+
+        position.index = .wantedFrame(seconds)
+        return false
+    }
+
+    private mtd const wantedFrame(seconds: f64)->u64
+    {
+        let index = .frameAtTime(seconds)
+        let count = .frameCount()
+        return count ? Math.min(index, count - 1) : index
+    }
+
+    private mtd const finalPosition(index: u64)->FramePosition => {index: index, seconds: .frameTimestamp(index)}
 
     // Returns the range of frames around `index` that are known to have no picture.
     //

@@ -2,12 +2,14 @@
 Audio streams decoded sound through a process-wide audio engine. It loads PCM, floating-point,
 G.711 A-law and mu-law, and ADPCM WAVE, also past 4 GiB as RF64,
 and the AC-3 or DTS frames that a PCM WAVE file can hold in place of samples. It also reads `.aiff`, `.caf`, `.flac`, `.mp3`, `.mp2`, `.aac`, `.latm`, `.loas`,
-`.ac3`, `.eac3`, `.dts`, `.dtshd`, `.ogg`, `.oga`, `.opus`, `.wv`, `.ape`, and `.mka` files directly.
+`.ac3`, `.eac3`, `.dts`, `.dtshd`, `.ogg`, `.oga`, `.opus`, `.wv`, `.ape`, `.mka`, `.m4a`, and `.m4b` files directly.
 The Ogg reader plays Vorbis, Opus, and FLAC. The Core Audio one plays PCM, AAC, ALAC, FLAC, IMA ADPCM, Opus, Dolby and
-MPEG Layers II and III. A Matroska sound file plays its default track.
+MPEG Layers II and III. A Matroska sound file plays its default track. An MP4 one
+plays its first enabled PCM, G.711, ADPCM, AAC, ALAC, FLAC, Opus, Vorbis, AC-3, E-AC-3, DTS or MPEG track, from tables or fragments.
+Uncompressed channels that an MP4, QuickTime or Core Audio file stores in another order come out in the order of WAVE.
 [[Audio.SoundFile.tryDetectFormat]] identifies a supported sound format from a bounded prefix.
-Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS Core, FLAC, ALAC, MPEG Layers II and III, WavPack,
-QuickTime IMA ADPCM, DVD linear PCM, Vorbis, and Opus access units without copying their media payload,
+Container readers can expose indexed AAC-LC, HE-AAC, AC-3, E-AC-3, DTS, FLAC, ALAC, MPEG Layers II and III, WavPack,
+QuickTime IMA ADPCM, DVD, AES3 and planar linear PCM, Vorbis, and Opus access units without copying their media payload,
 or scattered chunks of any fixed-width encoding: integer and floating-point PCM in both byte orders, and G.711. Opening a packet
 format walks its frame headers and the audio stays on disk. The compressed decoders are
 implemented in Swag and add no platform codec dependency.
@@ -15,19 +17,24 @@ implemented in Swag and add no platform codec dependency.
 HE-AAC sound decodes with its band replication and parametric stereo, at the rate and the channels that
 these produce. [[Audio.aacFormat]] tells both from a decoder configuration and the first packets.
 
-DTS-HD access units play through their backward-compatible Core prefix, with the center surround channel
-that its XCh extension can add. The decoder does not
-reconstruct the lossless extension substream.
+DTS-HD Master Audio plays the lossless sound of its extension substreams, with or without a Core. Without it, a Core
+plays with the channels, the finer samples and the higher bands that its lossy extensions add. DTS Express is not
+supported.
+
+Every sound decodes to PCM16 with [[Audio.SoundFile.decodePcm16]], or to Float32 with [[Audio.SoundFile.decodeFloat32]],
+which holds every sample of up to 24 bits exactly. Voices play the precision that a sound has.
 
 The high-level API revolves around three objects: [[Audio.SoundFile]] describes
 decoded or streamable source data, [[Audio.Voice]] controls one playback
 instance, and [[Audio.Bus]] groups voices for shared volume and routing. The
 default Windows backend is XAudio2; Linux uses FAudio through the SDL audio device driver.
-[[Audio.Wav.Writer]] writes mono or stereo PCM16 recordings in bounded memory, updates a
+[[Audio.Wav.Writer]] writes mono or stereo recordings of 16-bit or 24-bit PCM in bounded memory, updates a
 playable file prefix on every flush, fills silence gaps, and can resume from that prefix after an
 interruption. A recording that passes 4 GiB becomes an RF64 file.
-[[Audio.Flac.Writer]] compresses PCM16 recordings into resumable native FLAC files.
-[[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE, AIFF and Core Audio files.
+[[Audio.Flac.Writer]] compresses recordings of 16-bit or 24-bit samples into resumable native FLAC files.
+[[Audio.SoundMarkers.read]] gives the cue points and the loops of WAVE, AIFF and Core Audio files,
+and [[Audio.Voice.setLoopRange]] repeats such a loop without a gap.
+[[Audio.Voice.continueWith]] moves a voice to a later index of a recording that is indexed in parts, without a gap.
 [[Audio.SoundFile.fromSource]] makes a sound of samples computed while they play, through
 [[Audio.ISampleSource]]. [[Audio.Midi.Synthesizer]] is a small General MIDI synthesizer without a
 sound bank, and [[Audio.Midi.SequencePlayer]] plays timed MIDI messages through it.

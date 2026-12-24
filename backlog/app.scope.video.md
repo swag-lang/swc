@@ -64,14 +64,12 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 - Evidence: container chapters and Matroska editions mark the timeline and drive the chapter
   commands, and deliberate seeks have a back and forward history. A reader cannot mark a time of
-  their own, and a chapter list stored beside the video is ignored. Ordered Matroska editions list
-  their chapters at source times; playback does not follow the order they author, and editions
-  are numbered because the container reader does not report their titles.
+  their own, and a chapter list stored beside the video is ignored. Editions are numbered because
+  the container reader does not report their titles.
 - Next: read sidecar chapter files into the same `ChapterMarks`, then add named session markers
   to it.
 - Done when: temporary named markers and sidecar chapters appear with the container's own at exact
   times, and markers export without modifying the video.
-- Related: std.video.051
 
 ### app.scope.video.005 — Timeline previews do not show their decode cost
 
@@ -127,7 +125,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: source and output color facts are inspectable, unspecified values state defaults,
   HDR/tone-map and deinterlace modes are explicit, overrides reset cleanly, and a test chart verifies
   range and matrix handling.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.003, std.video.046
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.003
 
 ### app.scope.video.008 — Attached subtitles have no full track-management workflow
 
@@ -180,7 +178,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.
-- Related: app.scope.viewers.006, std.video.047, std.video.051
+- Related: app.scope.viewers.006
 
 ### app.scope.video.011 — Video cannot sample a contact sheet or compare frames
 
@@ -272,24 +270,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 - Done when: a multi-picture fixture can switch angles at the current source time, audio and
   captions continue when compatible, failed alternates explain their status and leave the prior
   picture available, and default tracks remain automatically selected.
-- Related: app.scope.video.010, app.scope.video.012, std.video.047
-
-### app.scope.video.020 — Show embedded audio the video reader cannot play
-
-- Evidence: the published p5.js crosswalk MP4 carries H.264 video and mono 24 kHz Vorbis audio.
-  The `mp4a` sample entry identifies Vorbis with object type `0xdd` in `esds`. mpv selects and
-  decodes it at presentation frame 49 and 2.002 s. FFmpeg decodes a non-silent waveform from
-  the original stream. Scope displays the same picture and omits the sound track from its
-  Technical sheet. `Reader.track` lists every track with its codec and whether it is playable,
-  without saying why it is not; Scope does not read that list.
-  [Published crosswalk video](https://raw.githubusercontent.com/processing/p5.js-website/1648d3ddc25e2b34adb971d766ac1fa22833166e/public/assets/DiagonalCrosswalkYongeDundas.mp4)
-- Next: show the source codec and unavailable state of each listed sound track during picture
-  playback, with an availability reason.
-  Evaluate mapping MP4 Vorbis headers and samples to the existing Vorbis decoder.
-- Done when: the original Vorbis track is identified in the Technical sheet, the availability
-  reason is visible when decoding is unsupported, and picture playback and playable sound
-  selection remain available on mixed-codec files.
-- Related: app.scope.video.010, std.video.047, std.video.051
+- Related: app.scope.video.010, app.scope.video.012
 
 ### app.scope.video.021 — Generate a transcript for a film without subtitles
 
@@ -312,4 +293,4 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
   chosen one.
 - Done when: a multi-program fixture opens on its default program, each playable program can be
   chosen from the track menu and by command, and the other choices keep working after the switch.
-- Related: app.scope.video.019, std.video.048
+- Related: app.scope.video.019

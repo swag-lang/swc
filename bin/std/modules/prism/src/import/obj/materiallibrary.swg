@@ -399,7 +399,7 @@ impl MaterialLibrary
             return false
         }
 
-        let bytes = catch File.readAllBytes(.files.fullPath(path), remaining) { return false }
+        let bytes = catch .files.read(path, remaining) { return false }
         .loadedBytes += bytes.count
         try .parse(bytes.toSlice(), Path.directoryName(path) orelse "")
         return true

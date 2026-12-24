@@ -1,0 +1,239 @@
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+#global private
+
+using Core
+
+// Loops between elements of two widths, on every length that a vector loop starts, ends or leaves to
+// the scalar one, at any address and with arrays that overlap.
+
+const Longest   = 40_u64
+const PoolBytes = 2200_u64
+
+// Reads `type` at `memory + from`, transforms it, and writes the result at `memory + into`.
+struct WidthCase
+{
+    read:     IrType     // In memory, before
+    type:     IrType     // Of the lanes
+    written:  IrType     // In memory, after
+    isSigned: bool       // The extension keeps the sign
+    op:       IrOp
+    operand:  u64
+}
+
+// Writes `for i < count: into[i] = narrow(extend(from[i]) op operand)`, with parameters `from`, `into`
+// and `count`.
+func addWidthLoop(module: *IrModule, it: WidthCase)
+{
+    var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64])
+    let i     = b.value(.I64)
+    let loop  = b.addBlock()
+    let begin = b.addBlock()
+    let done  = b.addBlock()
+    b.copy(i, b.integer(.I64, 0))
+    b.branch(b.op(.Ne, .I64, 2, b.integer(.I64, 0)), begin, done)
+    b.begin(begin)
+    b.jump(loop)
+    b.begin(loop)
+
+    func place(b: *IrWriter, base, index: u32, type: IrType)->u32
+    {
+        return b.op(.Add, .I64, base, b.op(.Shl, .I64, index, b.integer(.I64, cast(s64, Math.trailingZeros(cast(u64, sizeOf(type)))))))
+    }
+
+    var value = b.op(.Load, it.read, place(ref b, 0, i, it.read))
+    if it.read != it.type
+    {
+        value = b.op(it.isSigned ? .ExtendS : .ExtendU, it.type, value)
+    }
+
+    if it.op != .Nop
+    {
+        value = b.op(it.op, it.type, value, b.op(.Const, it.type, imm: it.operand))
+    }
+
+    if it.written != it.type
+    {
+        value = b.op(.Truncate, it.written, value)
+    }
+
+    b.store(it.written, place(ref b, 1, i, it.written), value)
+    b.copy(i, b.op(.Add, .I64, i, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, i, 2), loop, done)
+    b.begin(done)
+    b.ret(i)
+}
+
+func readBytes(bytes: [..] const u8, at: u64, size: u32)->u64
+{
+    var result: u64
+    for i in size
+    {
+        result |= cast(u64, bytes[at + i]) << (i * 8)
+    }
+
+    return result
+}
+
+// Does in order what the loop states.
+func runWidthLoop(bytes: [..] u8, it: WidthCase, from, into, count: u64)
+{
+    for i in count
+    {
+        let size = sizeOf(it.read)
+        var bits = readBytes(bytes, from + i * size, size)
+        if it.isSigned
+        {
+            bits = cast #bit (u64, signedOf(bits, it.read)) & maskOf(it.type)
+        }
+
+        if it.op != .Nop
+        {
+            bits = compute(it.op, it.type, it.type, bits, it.operand) & maskOf(it.type)
+        }
+
+        for k in sizeOf(it.written)
+        {
+            bytes[into + i * sizeOf(it.written) + k] = cast(u8, (bits >> (k * 8)) & 0xFF)
+        }
+    }
+}
+
+// Runs every case at places that are apart, that touch and that overlap.
+func checkWidthLoops(cases: [..] const WidthCase)
+{
+    var module: IrModule
+    for it in cases
+    {
+        addWidthLoop(ref module, it)
+    }
+
+    Swag.require(verifyModule(ref module).isValid())
+    var places: Array!{{from: u64, into: u64}}
+    places.add({16_u64, 1200_u64})
+    places.add({1211_u64, 23_u64})
+    for distance in [1_u64, 2, 4, 7, 8, 16, 31, 32, 33, 64, 100]
+    {
+        places.add({1000_u64, 1000_u64 + distance})
+        places.add({1000_u64 + distance, 1000_u64})
+    }
+
+    var counts: Array!{u64}
+    for i in Longest + 1
+    {
+        counts.add(i)
+    }
+
+    // A step takes up to 64 bytes.
+    counts.add([63_u64, 64, 65, 66, 70, 97])
+    var pool: [PoolBytes] u8
+    for i in PoolBytes
+    {
+        pool[i] = cast(u8, ((i * 0x9E37) >> 7) & 0xFF)
+    }
+
+    for v in [0_u32, VariantCount - 1]
+    {
+        let variant = compileVariant(ref module, v)
+        for it, index in cases
+        {
+            for place in places
+            {
+                for count in counts
+                {
+                    var bytes  = pool
+                    var wanted = pool
+                    runWidthLoop(wanted, it, place.from, place.into, count)
+                    let base = cast(u64, ref bytes[0])
+                    discard variant.call(cast(u32, index), base + place.from, base + place.into, count, 0)
+                    Swag.require(not Memory.compare(ref bytes, ref wanted, PoolBytes))
+                }
+            }
+        }
+    }
+}
+
+// Every pair of widths: read narrow or not, compute, write narrow or not.
+#test
+{
+    const Types = [IrType.I8, .I16, .I32, .I64]
+    var cases: Array!{WidthCase}
+    for type in Types
+    {
+        for read in Types where read <= type
+        {
+            for written in Types where written <= type
+            {
+                for isSigned in [false, true]
+                {
+                    cases.add(WidthCase{read: read, type: type, written: written, isSigned: isSigned, op: .Xor, operand: 0x1234_5678_9ABC_DEF1 & maskOf(type)})
+                    cases.add(WidthCase{read: read, type: type, written: written, isSigned: isSigned, op: .ShrU, operand: 3})
+                    cases.add(WidthCase{read: read, type: type, written: written, isSigned: isSigned, op: .Nop, operand: 0})
+                }
+            }
+        }
+    }
+
+    checkWidthLoops(cases.toSlice())
+}
+
+// Divides by a constant what is next to its multiples and to the limits of the type.
+#test
+{
+    const Count = 96_u32
+    for type in [IrType.I16, .I32]
+    {
+        let size = sizeOf(type)
+        let top  = 1_u64 << (size * 8 - 1)
+        var divisors: Array!{u64}
+        divisors.add([2_u64, 3, 5, 6, 7, 9, 10, 11, 12, 14, 25, 28, 100, 125, 641, 1000, 32767, top - 1, top, top + 1])
+        for i in divisors.count
+        {
+            divisors.add((0 - #wrap divisors[i]) & maskOf(type))
+        }
+
+        var module: IrModule
+        for divisor in divisors
+        {
+            for op in [IrOp.DivS, .DivU, .RemS, .RemU]
+            {
+                addWidthLoop(ref module, WidthCase{read: type, type: type, written: type, op: op, operand: divisor})
+            }
+        }
+
+        Swag.require(verifyModule(ref module).isValid())
+        for v in [0_u32, VariantCount - 1]
+        {
+            let variant = compileVariant(ref module, v)
+            var index   = 0_u32
+            for divisor in divisors
+            {
+                var values: [Count] u64
+                for i in Count
+                {
+                    // Around multiples of the divisor, then around the limits.
+                    let around = i % 3
+                    let start  = i < 60 ? divisor * #wrap (cast(u64, i / 3) * 0x0101) : i < 78 ? cast(u64, i / 3) * (top >> 3) : top >> (i / 3 - 26)
+                    values[i] = (start + #wrap around - #wrap 1) & maskOf(type)
+                }
+
+                for op in [IrOp.DivS, .DivU, .RemS, .RemU]
+                {
+                    var input, output: [Count * 4] u8
+                    for i in Count
+                    {
+                        Memory.copy(ref input[i * size], ref values[i], size)
+                    }
+
+                    discard variant.call(index, cast(u64, ref input[0]), cast(u64, ref output[0]), Count, 0)
+                    for i in Count
+                    {
+                        let wanted = compute(op, type, type, values[i], divisor) & maskOf(type)
+                        Swag.require(readBytes(output, i * size, size) == wanted, Format.toString("% %: % and %", op, type, values[i], divisor))
+                    }
+
+                    index += 1
+                }
+            }
+        }
+    }
+}

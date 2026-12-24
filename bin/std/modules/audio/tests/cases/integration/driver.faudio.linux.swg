@@ -231,22 +231,25 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     Swag.require(period > 48 and period < 60, Format.toString("%", period))
 }
 
-// Packet decoding, callback refills, and the native six-channel downmix run together.
+// Packet decoding, callback refills, and the native six-channel downmix run together, in both precisions.
 #[Swag.TestTag("integration.audio.faudio")]
 #test
 {
-    var file = expect SoundFile.load(audioGetTestFixturePath("flac-5.1-48000.flac"))
-    audioStartDiskEngine()
-    defer destroyEngine()
-    let voice = expect Voice.create(ref file)
-    Swag.require(voice.requestedEncoding == .Pcm16)
-    discard expect voice.play()
-    audioWaitForFrame(voice, 18000)
-    discard expect voice.stop()
-    destroyEngine()
-    let captured = audioMeasureDisk()
-    Swag.require(captured.peakLeft > 0.01 and captured.peakRight > 0.01)
-    Swag.require(captured.peakLeft <= 1 and captured.peakRight <= 1)
+    for name in ["flac-5.1-48000.flac", "ac3-5.1-48000.ac3"]
+    {
+        var file = expect SoundFile.load(audioGetTestFixturePath(name))
+        audioStartDiskEngine()
+        defer destroyEngine()
+        let voice = expect Voice.create(ref file)
+        Swag.require(voice.requestedEncoding == (file.sampleEncoding() == .Flac ? .Pcm16 : .Float32), name)
+        discard expect voice.play()
+        audioWaitForFrame(voice, 18000)
+        discard expect voice.stop()
+        destroyEngine()
+        let captured = audioMeasureDisk()
+        Swag.require(captured.peakLeft > 0.01 and captured.peakRight > 0.01, name)
+        Swag.require(captured.peakLeft <= 1 and captured.peakRight <= 1, name)
+    }
 }
 
 // Run separately with SDL_AUDIODRIVER=swag-unavailable. Failure must release all

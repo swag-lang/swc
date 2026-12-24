@@ -41,6 +41,12 @@ internal impl IImageDecoder for Decoder
 
         let alpha = container.premultiplied and container.hasAlpha ? AlphaMode.Premultiplied : AlphaMode.Straight
         var image = options.decodePixels ? Image.create(cast(s32, width), cast(s32, height), format, alphaMode: alpha) : Image.describe(cast(s32, width), cast(s32, height), format, alpha)
+        if format.isFloat()
+        {
+            // The fixed-point, half and float formats of the container use scRGB, whose light is linear.
+            image.setColorEncoding(.Linear)
+        }
+
         if options.decodePixels
         {
             try renderBytes(ref container, ref stream, image.pixels.toSlice(), true)

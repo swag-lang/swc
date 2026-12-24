@@ -28,9 +28,10 @@ update cannot be done safely, preserve all changes and ask the user before repos
 
 ## Start Here
 
-The compiler lives in [src/](src): `src/Compiler/` handles the language pipeline, `src/Backend/`
-handles JIT/native execution and artifacts, and `src/Main/`, `src/Doc/`, and `src/Format/` own
-orchestration, documentation, and formatting. The consumer workspaces live in [bin/](bin):
+The compiler is `swc`, written in Swag. Its module is [bin/std/modules/compiler](bin/std/modules/compiler), which holds
+everything that concerns the language, and its program is [tools/compiler/swc](tools/compiler/swc);
+[its design](docs/design/compiler/README.md) describes both. `swc-cpp`, the C++ compiler of [src/](src), is only a
+fallback until it is deleted: do not change it. The consumer workspaces live in [bin/](bin):
 runtime, standard modules, examples, applications, and language-reference tests. Benchmarks and
 their measurement reports live in [bench/](bench/README.md), repository tooling in
 [tools/](tools/README.md), and design specifications in [docs/](docs/design/README.md).
@@ -44,7 +45,7 @@ only in the generated documentation.
 Use [tools/README.md](tools/README.md) for the authoritative tool syntax and focused commands.
 Build/test guidance is in the two skills named below;
 prefer a focused command for the changed behavior over a repository-wide test pass.
-For routine validation under `bin/`, use `swc.exe` with `-bc release`. For `bin/std` and
+For routine validation under `bin/`, use `swc` with `-bc release`, through `tools/tool.py`. For `bin/std` and
 `bin/apps` coverage, use
 `python tools/tool.py coverage --configuration release` (`functional` by default), narrowed with
 `--workspace` and `--module` as needed. See [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset)
@@ -52,7 +53,7 @@ for the repository health campaign, which uses the Release compiler and validate
 Windows `release` and `devmode` program configurations before testing Linux in Release.
 After every Swag Capture change, finish by building its Release application in the main checkout:
 `python tools/tool.py apps build swagcapture -bc release`.
-Use `swc.dm.exe` for a focused reproducer when a compiler defect is suspected.
+Use the devmode `swc`, which `dm` selects, for a focused reproducer when a compiler defect is suspected.
 Use `-bc devmode` for a focused comparison when a failure may be specific to the Release program
 configuration. `--configuration` and `-bc` select the compiled program configuration independently
 of the compiler executable. Tag large scale-boundary tests with `stress` for focused selection.
@@ -70,10 +71,9 @@ Use `python tools/tool.py` or a compiler from the intended checkout when multipl
 present. Treat [bin/help/](bin/help/) as generated output: edit its source under `bin/reference` or the
 relevant module, then regenerate it through `python tools/tool.py docs`.
 
-Keep `SWC_BUILD_NUM` in [src/Main/Version.h](src/Main/Version.h) at its current value during
-ordinary compiler changes. Change it only for an explicit release or cache-identity decision.
-Because it participates in compiler cache identity, isolate or clear affected caches before
-validating changed compiler behavior against artifacts from an older binary.
+Keep the build number of [version.swg](bin/std/modules/compiler/src/version.swg) during ordinary
+compiler changes: only `python tools/tool.py swc published` increments it, once a release is public. The kept code of the
+scripts can be cleared with `swc clean --cache` before validating a changed compiler.
 
 Do not commit built executables: neither compilers nor applications are stored in the repository.
 
@@ -151,4 +151,5 @@ lives in one file per domain under [backlog/](backlog/). Evidence, open decision
 outcomes stay together so an entry can mature without moving or changing identity.
 [backlog/README.md](backlog/README.md) defines ownership and numbering. Keep entries in each file
 in ascending numeric order, with new entries appended to the entry list using the next unused
-identifier after the highest one issued for that file.
+identifier after the highest one issued for that file. Problems of `swc`, the compiler written in Swag, go to
+[backlog/std.compiler.md](backlog/std.compiler.md). The retired C++ compiler has no backlog entry of its own.

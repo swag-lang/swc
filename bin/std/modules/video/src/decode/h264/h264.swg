@@ -3,7 +3,7 @@
 
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Separate colour planes: CAVLC/CABAC IDR and P pictures, with full-coverage slices per plane.
 //! Role: This file owns decoder state, access units, parameter-set dispatch, and picture ordering.
 //
@@ -47,12 +47,22 @@ struct MbInfo
     compact: bool     // A P-skip that published only `Decoder.skipMotion`, not the block grids.
     isField: bool     // Coded as part of a field, for the pairs of an adaptive frame.
 
+    // An inter macroblock of a switching slice, whose edges are filtered as intra ones.
+    switching: bool
+
     // Set in the summary of a left edge made of two macroblocks. Its block grids then answer for
     // what the class usually does, and one bit per half says which one takes the 8x8 transform
     // and which one holds raw samples.
     composed:           bool
     composedTransforms: u8
     composedPcm:        u8
+}
+
+impl MbInfo
+{
+    // Reports whether the loop filter gives the edges of the macroblock their intra strengths.
+    #[Swag.Inline]
+    mtd const filtersAsIntra()->bool => .class != MbClassInter or .switching
 }
 
 // The values of `MbInfo.innerMotion`.
@@ -115,6 +125,7 @@ struct Decoder
     containerHeight: s32
 
     rbsp:         Array!{u8}             // Unescape scratch, reused across NAL units.
+    messages:     ColorMessageState      // What the stream says about its colours outside its sequence sets.
     preparedRbsp: Array!{Array!{u8}}     // Owns the bytes of deferred slices until their lane decodes them.
 
     sps: maybe *Sps     // Active sequence set of the current picture.
@@ -176,8 +187,8 @@ struct Decoder
     parsedExtraJobs:    Array!{MbExtraJobs}
     pictureSlices:      Array!{Slice}
     partitionRbsp:      Array!{Array!{u8}}     // The residual partitions of each of those slices.
-    groupMap:           Array!{u8}             // The slice group of each macroblock, for `groupCycle`.
-    groupCycle:         u32
+    groupMaps:          [2] Array!{u8}         // The slice group of each macroblock, or of each pair in an adaptive frame, with one map for each field.
+    groupCycles:        [2] u32                // What the slices say about the growth of those groups.
 
     // Interlaced streams. The current picture is a field of its frame while fields are coded.
     interlaced:    bool              // The active sequence can code fields.
@@ -345,9 +356,10 @@ impl Decoder
         .prevFrameNum       = 0
         .prevFrameNumOffset = 0
         .prevRefFrameNum    = Swag.U32.Max
-        .skippedLeading     = 0
-        .loneField          = 0
-        .setsUncertain      = true
+        .messages.restart()
+        .skippedLeading = 0
+        .loneField      = 0
+        .setsUncertain  = true
     }
 
     // Abandons a parsed picture when its container pipeline is flushed by a seek.
@@ -389,6 +401,7 @@ impl Decoder
         .pictureSerial      = previous.pictureSerial
         .loneField          = previous.loneField
         .loneFrameNum       = previous.loneFrameNum
+        .messages.inherit(ref previous.messages)
         .inheritParameterSets(previous)
     }
 
@@ -507,13 +520,18 @@ impl Decoder
 
         if .sps!.separateColourPlanes
         {
-            try .prepareSeparatePlanes()
-            return true
+            try .validateSeparatePlanes()
         }
 
         if .interlaced
         {
             try .prepareInterlacedPicture()
+            return true
+        }
+
+        if .sps.separateColourPlanes
+        {
+            .preparedData = true
             return true
         }
 
@@ -579,14 +597,14 @@ impl Decoder
     {
         if .preparedData
         {
-            if .sps!.separateColourPlanes
-            {
-                return try .decodeSeparatePlanes()
-            }
-
             if .interlaced
             {
                 return try .decodeInterlacedPicture()
+            }
+
+            if .sps!.separateColourPlanes
+            {
+                return try .decodeSeparatePlanes()
             }
 
             // Rows complete in order from the first one, which a lone slice may not hold.
@@ -745,13 +763,18 @@ impl Decoder
 
         if .sps!.separateColourPlanes
         {
-            try .prepareSeparatePlanes()
-            return true
+            try .validateSeparatePlanes()
         }
 
         if .interlaced
         {
             try .prepareInterlacedPicture()
+            return true
+        }
+
+        if .sps.separateColourPlanes
+        {
+            .preparedData = true
             return true
         }
 
@@ -795,19 +818,28 @@ impl Decoder
         return .completeAccessUnit()
     }
 
-    // A separate-colour picture is complete when its three planes each cover the full picture.
-    private mtd prepareSeparatePlanes() fail
+    // Checks that every picture of the access unit has slices for its three planes. Decoding finds out
+    // whether they cover it.
+    private mtd validateSeparatePlanes() fail
     {
         if .pictureSlices.count < 3
         {
             fail InvalidFormatError{"H.264 separate colour picture needs a slice for each plane"}
         }
 
-        let first = .pictureSlices[0].header
+        var first = .pictureSlices[0].header
         var seen  = 0_u32
         for ref slice in .pictureSlices
         {
             let plane = 1_u32 << slice.header.colourPlaneId
+
+            // The second field is a picture of its own.
+            if seen == 7_u32 and slice.header.structure != first.structure
+            {
+                first = slice.header
+                seen  = 0
+            }
+
             if slice.header.noPriorOutput != first.noPriorOutput or
                not samePicture(first, slice.header, true, true)
             {
@@ -821,8 +853,6 @@ impl Decoder
         {
             fail InvalidFormatError{"H.264 separate colour picture needs a slice for each plane"}
         }
-
-        .preparedData = true
     }
 
     // Decode each plane's slices together so coverage and neighbor checks span the whole plane.
@@ -832,8 +862,7 @@ impl Decoder
         let frame = unwrap .current
         for plane in 3_u32
         {
-            frame.selectLumaPlane(cast(u8, plane))
-            frame.selectMotionPlane(plane)
+            frame.selectPlane(plane)
             defer frame.selectLumaPlane(0)
 
             .clearPictureMacroblocks()
@@ -843,7 +872,7 @@ impl Decoder
                 let colocated = slice.refs[1, 0].frame
                 if slice.header.type == SliceTypeB and colocated
                 {
-                    colocated.selectMotionPlane(plane)
+                    colocated.selectFrameMotion(plane)
                 }
 
                 try slice.decodeData()
@@ -1015,7 +1044,7 @@ impl Decoder
     }
 
     // Returns the first stored sequence parameter set, which carries the stream geometry.
-    mtd const firstSps()->maybe *Sps
+    mtd firstSps()->maybe *Sps
     {
         for ref stored in .spsSet where stored.valid
         {
@@ -1110,7 +1139,7 @@ impl Decoder
                 bits.init(sample[offset + 1 until offset + size])
                 discard bits.ue()
                 let sliceType = bits.ue() % 5
-                return sliceType != SliceTypeP and sliceType != SliceTypeB
+                return sliceType != SliceTypeP and sliceType != SliceTypeB and sliceType != SliceTypeSp
             }
 
             if nalType == 5
@@ -1215,9 +1244,14 @@ impl Decoder
             }
 
             let sps = ref .spsSet[.ppsSet[id].spsId]
-            if not sps.valid or sps.frameMbsOnly or sps.separateColourPlanes
+            if not sps.valid or sps.frameMbsOnly
             {
                 return {hasPicture: true}
+            }
+
+            if sps.separateColourPlanes
+            {
+                discard bits.read(2)
             }
 
             let frameNum = bits.read(sps.log2MaxFrameNum)
@@ -1335,9 +1369,12 @@ impl Decoder
             unescapeRbsp(ref .rbsp, nal[1 until nal.count])
             .addPartition(nalType - 3)
 
+        case 6:
+            .messages.readUnit(nal[1 until nal.count])
+
         default:
 
-            // Access-unit delimiters, SEI messages, filler, and end markers carry nothing the
+            // Access-unit delimiters, filler, and end markers carry nothing the
             // decoder needs. The units of scalable and multiview extensions add to a picture that
             // decodes without them.
             break
@@ -1478,21 +1515,41 @@ impl Decoder
         }
     }
 
-    // Returns the slice group of each macroblock of the picture of `slice`.
+    // Returns the slice group of each macroblock of the picture of `slice`, or of each pair of
+    // macroblocks when the picture is an adaptive frame, section 8.2.2.8.
     private mtd sliceGroupMap(slice: *const Slice)->[*] const u8 fail
     {
-        if .groupMap.isEmpty()
+        let field = .interlaced and .secondField ? 1_u64 : 0_u64
+        let map   = ref .groupMaps[field]
+        if not map.isEmpty()
         {
-            let sps = unwrap .sps
-            .groupCycle = slice.header.groupCycle
-            slice.pps!.groups.map(ref .groupMap, cast(u32, sps.mbWidth), cast(u32, sps.mbHeight), .groupCycle)
-        }
-        else if .groupCycle != slice.header.groupCycle
-        {
-            fail InvalidFormatError{"H.264 slices of one picture disagree on their slice groups"}
+            if .groupCycles[field] != slice.header.groupCycle
+            {
+                fail InvalidFormatError{"H.264 slices of one picture disagree on their slice groups"}
+            }
+
+            return map.storage()
         }
 
-        return .groupMap.storage()
+        let sps   = unwrap .sps
+        let width = cast(u64, sps.mbWidth)
+        .groupCycles[field] = slice.header.groupCycle
+        slice.pps!.groups.map(map, cast(u32, width), slice.header.groupCycle)
+
+        // Each row of units covers two rows of a frame that has no field macroblock.
+        if .interlaced and not .isAdaptive and slice.header.structure == StructureFrame
+        {
+            let unitRows = map.count / width
+            map.resize(map.count * 2)
+            var row = unitRows * 2
+            while row > 1
+            {
+                row -= 1
+                Memory.copy(map.storage() + row * width, map.storage() + (row >> 1) * width, width)
+            }
+        }
+
+        return map.storage()
     }
 
     // Reads a parameter set from either a container packet or an Annex B index scan.
@@ -1725,7 +1782,7 @@ impl Decoder
         {
             let frame = try .takeFrame()
             frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
-            frame.setColorSignal(sps)
+            frame.setColorSignal(sps, ref .messages.current)
             frame.setWindow(sps)
             frame.fillFlat()
             frame.frameNum = (frameNum - #wrap distance) & (maxFrameNum - 1)
@@ -1770,7 +1827,8 @@ impl Decoder
         let sps   = unwrap .sps
         let frame = try .takeFrame()
         frame.prepare(sps.mbWidth, sps.mbHeight, sps.chromaShift(), sps.chromaShiftY(), monochrome: sps.isMonochrome(), bitDepth: sps.bitDepth)
-        frame.setColorSignal(sps)
+        .messages.startPicture(.isIdrPicture)
+        frame.setColorSignal(sps, ref .messages.current)
         frame.setWindow(sps)
         frame.frameNum    = frameNum
         frame.poc         = poc
@@ -1833,7 +1891,8 @@ impl Decoder
         .sliceCount       = 0
         .refIdentityCount = 0
         .pictureSlices.clear()
-        .groupMap.clear()
+        .groupMaps[0].clear()
+        .groupMaps[1].clear()
         .releaseKeptSets()
         .pipelineBandCount = .pipelineSingleSlice and not .interlaced ? Math.min(Swag.workerCount(), ReconstructionBands, cast(u32, sps.mbHeight)) : 0
         .pipelineScheduled = 0

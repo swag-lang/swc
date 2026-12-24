@@ -143,7 +143,7 @@ public impl MessageDlg
     }
 
     // Widest a message is allowed to run before it wraps.
-    private const MaxMessageWidth = 512.0_f32
+    internal const MaxMessageWidth = 512.0_f32
 
     // Narrowest a message box is allowed to be, whatever it holds.
     //

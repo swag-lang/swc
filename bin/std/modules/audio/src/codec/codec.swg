@@ -36,6 +36,9 @@ public interface ICodec
 
 // Decodes independently indexed compressed access units to interleaved PCM16.
 //
+// A codec registered with [[Audio.registerPacketCodec]] always writes PCM16, which is widened for a caller that asks
+// for [[Audio.SoundFile.decodeFloat32]].
+//
 // Packet codecs are used by container readers such as MP4. One instance belongs to one
 // voice, so implementations may retain overlap, prediction, and filter state between calls.
 public interface IPacketCodec
@@ -61,8 +64,8 @@ public func isPacketEncoding(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs,
-         .AdpcmIma, .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .WavPack, .Ape:
+    case .AacLc, .AacLatm, .Ac3, .Eac3, .Dts, .Flac, .Mp3, .Mp2, .AdpcmMs, .AdpcmIma,
+         .AdpcmImaQt, .Alac, .Vorbis, .Opus, .PcmDvd, .PcmAes3, .PcmPlanar, .WavPack, .Ape:
         return true
 
     default: return false
@@ -90,12 +93,13 @@ public func pcmSampleBits(encoding: SoundFileEncoding)->u32
 //
 // That configuration travels beside the stream: the AAC audio-specific config, the FLAC stream
 // information, the ALAC specific configuration, the Vorbis headers, the Opus identification header,
-// the sample description of DVD linear PCM.
+// the sample description of DVD linear PCM, the channels of AES3 elements,
+// the sample encoding of planar PCM.
 public func packetEncodingNeedsConfig(encoding: SoundFileEncoding)->bool
 {
     switch encoding
     {
-    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .Ape: return true
+    case .AacLc, .AacLatm, .Flac, .Alac, .Vorbis, .Opus, .PcmDvd, .PcmAes3, .PcmPlanar, .Ape: return true
     default: return false
     }
 }
@@ -146,8 +150,9 @@ public struct AacFormat
         coreChannels:        u32      // Number of coded channels.
         sampleRate:          u32      // Sample rate of the decoded sound, in hertz.
         channels:            u32      // Number of decoded channels.
-        packetFrames:        u32      // Decoded sample frames in every packet. The coded channels have 1024.
+        packetFrames:        u32      // Decoded sample frames in every packet.
         usesBandReplication: bool     // The stream is HE-AAC.
+        coreFrames:          u32      // Sample frames of the coded channels in every packet, 1024 or 960.
     }
 }
 
@@ -190,7 +195,7 @@ public func alacFormat(record: [..] const u8)->AlacFormat fail
 }
 
 // Number of leading bytes that describe any frame [[Audio.elementaryFrame]] reads.
-public const ElementaryFrameHeaderBytes = 32_u64
+public const ElementaryFrameHeaderBytes = 256_u64
 
 // Reads the frame at the start of `bytes`, taken from an elementary stream of `encoding`.
 //
@@ -237,6 +242,16 @@ public func elementaryFrame(encoding: SoundFileEncoding, bytes: [..] const u8)->
         return {cast(u32, frame.frameBytes), 0, isMain ? frame.frames : 0, frame.sampleRate, frame.channels, frame.speakerMask, (bytes[2] >> 6) == 1}
 
     case .Dts:
+
+        // An extension substream completes the core before it, or has a sound of its own. Its header says so
+        // when it is there in full.
+        let extension = Dts.extensionSubstreamBytes(bytes)
+        if extension
+        {
+            let alone = catch Dts.extensionFrameInfo(bytes) orelse {}
+            return {cast(u32, extension), 0, alone.frames, alone.sampleRate, alone.channels, alone.speakerMask, not alone.frames}
+        }
+
         let frame = try Dts.frameInfo(bytes)
         return {cast(u32, frame.frameBytes), 0, frame.frames, frame.sampleRate, frame.channels, frame.speakerMask}
 
@@ -270,8 +285,8 @@ public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] con
 // A container builds its packet index before any decoding happens, so this reads the count from
 // the packet header rather than decoding the packet. `packet` needs to hold the header only, not
 // the whole access unit. Opus duration is in its table of contents; Vorbis duration also depends
-// on the preceding packet, and ALAC duration on the configuration: [[Audio.PacketDurationProbe]]
-// measures both.
+// on the preceding packet, and the ones of ALAC and of 960-sample AAC on the configuration:
+// [[Audio.PacketDurationProbe]] measures them.
 #[Swag.Propagate]
 public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)->u32 fail
 {
@@ -346,6 +361,7 @@ public struct PacketDurationProbe
     vorbis:   maybe *void     // The Vorbis stream state, which the module keeps to itself.
     wavPack:  u32             // Version of the blocks, which a container without it leaves in the packets.
     alac:     Alac.StreamConfig
+    aac:      u32     // Sample frames of the coded channels in every AAC packet.
 }
 
 public impl PacketDurationProbe
@@ -374,6 +390,12 @@ public impl PacketDurationProbe
             .alac = try Alac.readConfig(config)
         }
 
+        if encoding == .AacLc or encoding == .AacLatm
+        {
+            let format = catch Aac.AudioConfig.parse(config) orelse {}
+            .aac = format.frameSamples
+        }
+
         .wavPack = WavPack.configVersion(config)
 
         if encoding != .Vorbis
@@ -400,6 +422,9 @@ public impl PacketDurationProbe
 
         case .Alac:
             return try Alac.packetFrameCount(.alac, packet)
+
+        case .AacLc, .AacLatm:
+            return .aac
 
         case .WavPack:
             return try WavPack.packetFrameCount(.wavPack, packet)
@@ -548,10 +573,29 @@ impl Codec
         .type = type
         .allocationAllocator = allocator
     }
+
+    // Whether the codec writes Float32 samples. A codec that only knows PCM16 is never asked to.
+    mtd const writesFloat32()->bool => .destinationEncoding == .Float32
+
+    // Returns the size of one channel sample of the output, in bytes.
+    mtd const sampleBytes()->u64 => .writesFloat32() ? #sizeof(f32) : #sizeof(s16)
+
+    // Destroys the codec that starts with this header, and frees it.
+    mtd destroy()
+    {
+        let allocator = .allocationAllocator
+        if .type.opDrop
+        {
+            .type.opDrop(me)
+        }
+
+        Memory.free(me, cast(u64, .type.sizeof), allocator)
+    }
 }
 
-// Registers the built-in PCM codec.
+// Registers the built-in PCM codecs.
 #init
 {
     registerCodec!{CodecPcmToPcm16}()
+    registerCodec!{CodecPcmToFloat32}()
 }

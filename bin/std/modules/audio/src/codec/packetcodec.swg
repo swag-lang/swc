@@ -2,7 +2,6 @@ using Core
 
 alias PacketCodecResolver      = func(SoundFileEncoding)->PacketCodecDesc
 alias PacketCodecBinder        = func(*Codec, *const Swag.TypeInfoStruct)->IPacketCodec
-alias PacketRangeDecoder       = func(*const SoundFile, u64, u64, SoundPcm16Consumer)->bool fail
 alias PacketOfflinePreparation = func(IPacketCodec, [..] const u8) fail
 
 struct PacketCodecDesc
@@ -10,28 +9,28 @@ struct PacketCodecDesc
     type:              maybe *const Swag.TypeInfoStruct
     bind:              maybe PacketCodecBinder
     independentFrames: bool
-    decodeRange:       maybe PacketRangeDecoder
     prepareOffline:    maybe PacketOfflinePreparation
+    canWriteFloat32:   bool     // The codec writes Float32 samples when its destination encoding says so.
 }
 
 impl PacketCodecDesc
 {
-    mtd const create(encoding: SoundFileEncoding, allocator: Swag.IAllocator)->IPacketCodec
+    mtd const create(encoding: SoundFileEncoding, allocator: Swag.IAllocator, output = SoundFileEncoding.Pcm16)->IPacketCodec
     {
         let type    = unwrap .type
         let storage = Memory.new(type, allocator)
         let codec   = cast(*Codec, storage)
-        codec.configure(encoding, .Pcm16, type, allocator)
+        codec.configure(encoding, output, type, allocator)
         return .bind!(codec, type)
     }
 }
 
-func describePacketCodec!{T}(independentFrames = false, decodeRange: maybe PacketRangeDecoder = null, prepareOffline: maybe PacketOfflinePreparation = null)->PacketCodecDesc
+func describePacketCodec!{T}(independentFrames = false, prepareOffline: maybe PacketOfflinePreparation = null, canWriteFloat32 = false)->PacketCodecDesc
 {
     #assert(Reflection.hasInterface(#typeof(T), IPacketCodec))
     #assert(startsWithCodecHeader(#typeof(T)))
     let bind: PacketCodecBinder = func(codec, _) => Swag.makeInterface(codec, #typeof(T), IPacketCodec)
-    return {#typeof(T), bind, independentFrames, decodeRange, prepareOffline}
+    return {#typeof(T), bind, independentFrames, prepareOffline, canWriteFloat32}
 }
 
 // Selects a built-in decoder for indexed audio packets.
@@ -81,6 +80,8 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     case .Vorbis:          return Vorbis.packetCodec()
     case .Opus:            return Opus.packetCodec()
     case .PcmDvd:          return dvdPcmPacketCodec()
+    case .PcmAes3:         return aes3PacketCodec()
+    case .PcmPlanar:       return planarPacketCodec()
     case .Alac:            return Alac.packetCodec()
     case .WavPack:         return WavPack.packetCodec()
     case .Ape:             return Ape.packetCodec()

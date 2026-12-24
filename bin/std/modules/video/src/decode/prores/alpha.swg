@@ -1,6 +1,5 @@
 //! Format: Apple ProRes (SMPTE RDD 36) decoder component.
-//! Supported: Lossless alpha of eight or sixteen bits, reduced to eight.
-//! Not supported: Keeping the low bits of sixteen-bit alpha, which no image a reader returns holds beside its colour.
+//! Supported: Lossless alpha of eight or sixteen bits, as coded or reduced to eight.
 //! Role: This file owns the alpha of one slice.
 //
 #global namespace ProRes
@@ -13,8 +12,9 @@ private const AlphaRows = 16_u64
 // Decodes the alpha of a slice `width` samples wide into the 16 rows at `target`.
 //
 // Samples run from left to right and row by row. Each is coded as its difference to the previous
-// one, and a count of repetitions follows every sequence of differences.
-func readAlpha(bytes: [..] const u8, kind: AlphaKind, target: [*] u8, stride, width: u64) fail
+// one, and a count of repetitions follows every sequence of differences. A target of bytes receives
+// samples reduced to eight bits.
+func readAlpha!{T}(bytes: [..] const u8, kind: AlphaKind, target: [*] T, stride, width: u64) fail
 {
     let isWide    = kind == .Bits16
     let fullBits  = isWide ? 16_u32 : 8_u32
@@ -41,7 +41,7 @@ func readAlpha(bytes: [..] const u8, kind: AlphaKind, target: [*] u8, stride, wi
             }
 
             value &= mask
-            target[(at / width) * stride + at % width] = reduceAlpha(value, isWide)
+            target[(at / width) * stride + at % width] = storedAlpha!{T}(value, isWide)
             at    += 1
             if at == count or not reader.read(1)
             {
@@ -66,13 +66,25 @@ func readAlpha(bytes: [..] const u8, kind: AlphaKind, target: [*] u8, stride, wi
             fail InvalidFormatError{"ProRes alpha is truncated"}
         }
 
-        let sample = reduceAlpha(value, isWide)
+        let sample = storedAlpha!{T}(value, isWide)
         repeats = Math.min(repeats, count - at)
         while repeats
         {
             let column = at % width
             let length = Math.min(repeats, width - column)
-            Memory.set(target + (at / width) * stride + column, sample, length)
+            let output = target + (at / width) * stride + column
+            #static if T == u8
+            {
+                Memory.set(output, sample, length)
+            }
+            else
+            {
+                for index in length
+                {
+                    output[index] = sample
+                }
+            }
+
             at      += length
             repeats -= length
         }
@@ -84,6 +96,16 @@ func readAlpha(bytes: [..] const u8, kind: AlphaKind, target: [*] u8, stride, wi
     }
 }
 
-// Scales sixteen bits to eight, so that both ends of the range are kept, rounding to nearest.
+// Scales sixteen bits to eight for bytes, so that both ends of the range are kept, rounding to nearest.
 #[Swag.Inline]
-private func reduceAlpha(value: s32, isWide: bool)->u8 => cast(u8, isWide ? (cast(u32, value) * 255 + 32_895) >> 16 : cast(u32, value))
+private func storedAlpha!{T}(value: s32, isWide: bool)->T
+{
+    #static if T == u8
+    {
+        return cast(u8, isWide ? (cast(u32, value) * 255 + 32_895) >> 16 : cast(u32, value))
+    }
+    else
+    {
+        return cast(T, value)
+    }
+}

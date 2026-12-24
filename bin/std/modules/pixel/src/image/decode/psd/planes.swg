@@ -1,21 +1,24 @@
 //! Format: Adobe Photoshop document decoder.
-//! Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK and CIE L*a*b* color,
+//! Supported: PSD and PSB files in bitmap, grayscale, duotone, indexed, RGB, CMYK, CIE L*a*b* and multichannel color,
 //!            at 1, 8, 16 or 32 bits, with raw, PackBits, ZIP or predicted ZIP channels.
 //!            The merged composite and every raster layer decode independently, with optional alpha.
-//! Not supported: Multichannel color, layer masks, layer effects, blend modes, and embedded CMYK profiles.
+//!            Layer masks, saved selections and spot inks decode as images of their own.
+//!            CMYK follows an embedded lookup profile.
+//! Not supported: The application of masks, layer effects and blend modes.
 //! Role: This file turns the separate channel planes of a composite or a layer into decoded rows.
 //
 #global namespace Psd
 
 using Core, Core.Errors, Core.Math
 
-const ModeBitmap    = 0
-const ModeGrayscale = 1
-const ModeIndexed   = 2
-const ModeRgb       = 3
-const ModeCmyk      = 4
-const ModeDuotone   = 8
-const ModeLab       = 9
+const ModeBitmap       = 0
+const ModeGrayscale    = 1
+const ModeIndexed      = 2
+const ModeRgb          = 3
+const ModeCmyk         = 4
+const ModeMultichannel = 7
+const ModeDuotone      = 8
+const ModeLab          = 9
 
 const CompressionRaw          = 0
 const CompressionPackBits     = 1
@@ -219,7 +222,7 @@ private func storeIndexedRow(destination: [*] u8, source: [*] const u8, width: u
 
 // One sample of a big-endian plane, over the full scale of its integer type.
 #[Swag.Inline]
-private func readSample!{T}(plane: [*] const u8, x: u64)->u32
+func readSample!{T}(plane: [*] const u8, x: u64)->u32
 {
     #static if T == u16
     {
@@ -232,7 +235,7 @@ private func readSample!{T}(plane: [*] const u8, x: u64)->u32
 }
 
 // Converts inks with the profile of the document. Neighbors often repeat their color.
-private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32, profile: *const Icc.InkProfile)
+private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const u8, width: u64, channels: u32, profile: *const Icc.Transform)
 {
     const FullScale = T == u16 ? 65535_u32 : 255_u32
     let target = cast([*] T, destination)
@@ -253,11 +256,11 @@ private func storeProfiledRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] c
             let light = profile.toLinearSrgb(inks)
             #static if T == u16
             {
-                color = [Icc.linearToSrgbWord(light.x), Icc.linearToSrgbWord(light.y), Icc.linearToSrgbWord(light.z)]
+                color = [linearToSrgbWord(light.x), linearToSrgbWord(light.y), linearToSrgbWord(light.z)]
             }
             else
             {
-                color = [Icc.linearToSrgbByte(light.x), Icc.linearToSrgbByte(light.y), Icc.linearToSrgbByte(light.z)]
+                color = [linearToSrgbByte(light.x), linearToSrgbByte(light.y), linearToSrgbByte(light.z)]
             }
         }
 
@@ -307,15 +310,15 @@ private func storeLabRow!{T}(destination: [*] u8, planes: [MaxPlanes] [*] const 
         let pixel = target + x * channels
         #static if T == u16
         {
-            pixel[0] = Icc.linearToSrgbWord(light.x)
-            pixel[1] = Icc.linearToSrgbWord(light.y)
-            pixel[2] = Icc.linearToSrgbWord(light.z)
+            pixel[0] = linearToSrgbWord(light.x)
+            pixel[1] = linearToSrgbWord(light.y)
+            pixel[2] = linearToSrgbWord(light.z)
         }
         else
         {
-            pixel[0] = Icc.linearToSrgbByte(light.x)
-            pixel[1] = Icc.linearToSrgbByte(light.y)
-            pixel[2] = Icc.linearToSrgbByte(light.z)
+            pixel[0] = linearToSrgbByte(light.x)
+            pixel[1] = linearToSrgbByte(light.y)
+            pixel[2] = linearToSrgbByte(light.z)
         }
 
         if channels == 4
@@ -459,10 +462,10 @@ impl Plane
 // Describes how the planes of a document become pixels.
 struct ColorLayout
 {
-    mode:    u16     // Photoshop color mode.
-    depth:   u16     // Bits per stored sample.
-    palette: [..] const u8 = []     // Colors of an indexed document.
-    inks:    maybe *const Icc.InkProfile     // Colors of the inks of a CMYK document that names them.
+    mode:    u16                            // Photoshop color mode.
+    depth:   u16                            // Bits per stored sample.
+    palette: [..] const u8 = []             // Colors of an indexed document.
+    inks:    maybe *const Icc.Transform     // Colors of the inks of a CMYK document that names them.
 }
 
 impl ColorLayout
@@ -472,14 +475,22 @@ impl ColorLayout
     {
         switch .mode
         {
-        case ModeRgb, ModeLab: return 3
-        case ModeCmyk:         return 4
-        default:               return 1
+        case ModeRgb, ModeLab:
+            return 3
+
+        case ModeCmyk:
+            return 4
+
+        case ModeMultichannel:
+            return 0     // Every channel is an ink of its own.
+
+        default:
+            return 1
         }
     }
 
-    // Bitmap and indexed documents ignore every plane after the first one.
-    mtd const acceptsAlpha()->bool => .mode != ModeBitmap and .mode != ModeIndexed
+    // Tells whether the first plane after the colors can be the transparency of the picture.
+    mtd const acceptsAlpha()->bool => .mode != ModeBitmap and .mode != ModeIndexed and .mode != ModeMultichannel
 
     mtd const rowBytes(width: u64)->u64 => .depth == 1 ? (width + 7) / 8 : width * (.depth / 8)
 
@@ -495,6 +506,11 @@ impl ColorLayout
         case 16 where gray:                return hasAlpha ? .GrayAlpha16 : .Gray16
         case 32 where gray:                return hasAlpha ? .GrayAlphaF32 : .GrayF32
         case 32 where .mode == ModeRgb:    return hasAlpha ? .RGBAF32 : .RGBF32
+        }
+
+        if .mode == ModeMultichannel and .depth <= 16
+        {
+            return .depth == 8 ? .RGB8 : .RGB16
         }
 
         if .mode == ModeRgb or .mode == ModeCmyk or .mode == ModeLab

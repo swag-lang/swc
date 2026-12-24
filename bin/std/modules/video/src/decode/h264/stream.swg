@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns NAL-unit traversal and emulation-prevention removal.
 //
 #global namespace H264
@@ -66,6 +66,7 @@ struct AvcStream
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
     initialColor:       AvcColorDescription
+    output:             DisplayOutput
 }
 
 impl AvcStream
@@ -1223,15 +1224,39 @@ internal impl IPictureDecoder for AvcStream
     mtd impl decodeNextPlanes(source: *ByteSource, target: *PlanarFrame) fail
     {
         let frame = try .nextDisplayFrame(source)
+        defer .decoders[0].releaseFrame(frame)
+        if .output.begin(ref frame.color)
+        {
+            frame.copyDeep(ref .output.deep)
+            try .output.show(target)
+            return
+        }
+
         frame.copyPlanes(target)
-        .decoders[0].releaseFrame(frame)
+        target.color = .output.color
     }
 
     // Decodes the frame with the current display rank and converts it to RGB.
     mtd impl decodeNext(source: *ByteSource, target: *Image) fail
     {
         let frame = try .nextDisplayFrame(source)
+        defer .decoders[0].releaseFrame(frame)
+        if .output.begin(ref frame.color)
+        {
+            frame.copyDeep(ref .output.deep)
+            try .output.showImage(target)
+            return
+        }
+
         frame.toRgb(target)
-        .decoders[0].releaseFrame(frame)
+    }
+
+    mtd impl decodeNextDeep(source: *ByteSource, target: *DeepFrame) fail
+    {
+        let frame = try .nextDisplayFrame(source)
+        defer .decoders[0].releaseFrame(frame)
+        discard .output.begin(ref frame.color)
+        frame.copyDeep(target)
+        .output.describe(target)
     }
 }

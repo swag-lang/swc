@@ -1112,10 +1112,9 @@ impl Program
     // Copies bytes of the module data with the addresses they hold.
     mtd copyData(target, source, size: u64)
     {
-        for i in size
+        if size
         {
-            let byte = .module.data[source + i]
-            .module.data[target + i] = byte
+            Memory.copy(ref .module.data[target], ref .module.data[source], size)
         }
 
         var place = .nextAddress(source, source + size)

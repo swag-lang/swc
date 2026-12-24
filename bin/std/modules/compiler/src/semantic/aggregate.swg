@@ -182,6 +182,13 @@ func initialize(body: *Body, target: Operand)
 {
     let program = body.program
     let record  = deref body.typeOf(target.type)
+    if hasFewParts(program, target.type)
+    {
+        body.builder.clearMemory(target.first, target.bits, record.size)
+        writeParts(body, target)
+        return
+    }
+
     if record.kind == .Struct or record.kind == .Record
     {
         let source = defaultOf(body, target.type)
@@ -194,6 +201,12 @@ func initialize(body: *Body, target: Operand)
 
     if record.kind == .Array and holdsDefaults(body, record.element)
     {
+        if isRepeated(program, target.type)
+        {
+            repeatDefault(body, target, record)
+            return
+        }
+
         let offset = program.addData(record.size, record.align)
         writeDefault(body, target.type, offset, NoToken)
         body.store(target, Operand.data(target.type, offset))
@@ -201,6 +214,122 @@ func initialize(body: *Body, target: Operand)
     }
 
     body.builder.clearMemory(target.first, target.bits, record.size)
+}
+
+// Counts, beside its bytes, the code that sets one field.
+const StoreCost = 32_u64
+
+// Size of the copies that fill a large array with the default value of its elements.
+private const RepeatedSize = 512_u64
+
+// Returns the size of a run of whole elements to copy at once.
+private func runSize(program: *Program, element: TypeId)->u64
+{
+    let size = Math.max(program.types.sizeOf(element), 1)
+    return Math.max(RepeatedSize / size, 1) * size
+}
+
+// Returns whether a loop sets a large array to its default value, whose elements are all the same.
+private func isRepeated(program: *Program, type: TypeId)->bool
+{
+    let record = deref program.types.get(type)
+    return record.kind == .Array and
+           record.size >= LateDefaultSize and
+           record.size >= runSize(program, record.element) * 4
+}
+
+// Returns what setting a place to a default value that is not all zeros costs, counted in bytes to copy.
+func defaultCost(program: *Program, type: TypeId)->u64
+{
+    let record = deref program.types.get(type)
+    if record.kind == .Array and isRepeated(program, type)
+    {
+        return hasFewParts(program, record.element) ? program.types.structOf(record.element).partSize : runSize(program, record.element) + StoreCost
+    }
+
+    let isLate = record.kind == .Struct and program.types.structOf(type).waits
+    return isLate ? program.types.structOf(type).partSize : record.size + StoreCost
+}
+
+// Writes the loop that sets an array to its default value.
+private func repeatDefault(body: *Body, target: Operand, record: TypeRecord)
+{
+    let program = body.program
+    let builder = ref body.builder
+    let isWhole = hasFewParts(program, record.element)
+    let size    = isWhole ? program.types.sizeOf(record.element) : runSize(program, record.element)
+    let rest    = record.size % size
+    let start   = body.addressOf(target)
+    let last    = builder.addressAt(start, record.size - rest)
+    let place   = builder.newValue(.I64)
+    let next    = builder.addBlock()
+    let after   = builder.addBlock()
+    var source  = NoValue
+    if not isWhole
+    {
+        let step = program.types.sizeOf(record.element)
+        let data = program.addData(size, program.types.get(record.element).align)
+        for i in size / step
+        {
+            writeDefault(body, record.element, data + i * step, NoToken)
+        }
+
+        source = builder.constantAddress(data)
+    }
+
+    builder.copyTo(place, start)
+    builder.jump(next)
+    builder.begin(next)
+    if isWhole
+    {
+        initialize(body, Operand.place(record.element, place))
+    }
+    else
+    {
+        builder.copyMemory(place, 0, source, 0, size)
+    }
+
+    builder.copyTo(place, builder.addressAt(place, size))
+    builder.branch(builder.compare(.Ne, .I64, place, last), next, after)
+    builder.begin(after)
+    builder.copyMemory(last, 0, source, 0, rest)
+}
+
+// Returns whether a type is a large struct whose default value is nearly all zeros, which a copy of the whole would
+// store and read.
+private func hasFewParts(program: *Program, type: TypeId)->bool
+{
+    if program.types.kindOf(type) != .Struct
+    {
+        return false
+    }
+
+    let layout = program.types.structOf(type)
+    return layout.waits and cast(u64, layout.partSize) * 8 <= program.types.sizeOf(type)
+}
+
+// Sets the fields whose default value is not all zeros, in a place that is.
+private func writeParts(body: *Body, target: Operand)
+{
+    let program = body.program
+    let layout  = deref program.types.structOf(target.type)
+    for i in layout.firstField until layout.firstField + layout.fieldCount
+    {
+        let field = deref ref program.types.fields[i]
+        let place = Operand.place(field.type, target.first, target.bits + field.offset)
+        if field.start != NoValue
+        {
+            body.store(place, body.loadData(field.type, field.start))
+        }
+        else if hasFewParts(program, field.type)
+        {
+            writeParts(body, place)
+        }
+        else if holdsDefaults(body, field.type)
+        {
+            initialize(body, place)
+        }
+    }
 }
 
 // Returns whether the default value of a type is not all zeros.
@@ -215,6 +344,11 @@ func holdsDefaults(body: *Body, type: TypeId)->bool
     if record.kind != .Struct and record.kind != .Record
     {
         return false
+    }
+
+    if body.program.types.structOf(type).waits
+    {
+        return true
     }
 
     let source = defaultOf(body, type)

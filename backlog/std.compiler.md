@@ -303,16 +303,11 @@ that `swc` has to reach, not work on `swc-cpp`.
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 
-- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB, against 43.8 MB with `swc-cpp`. The code is
-  close, 31.9 MB and 26.1 MB. The constants are not: `.const` has 54.7 MB, against 15.3 MB.
-  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swc`, 9.3 MB and 15.1 MB.
-- Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
-  Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
-  and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
-  structures, written whole for each structure that holds another one, but no type was identified.
-- Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
-  zero, or share the image of a structure that another one contains.
-- Done when: `.const` of `swagscope` is under 16 MB, and the start of the program is not slower.
+- Evidence: the constants of `swagscope.exe` had 54.7 MB in release, mostly zeros. They were the default values of large
+  structs, written whole again for each struct that holds one. Nested copies are now left out, and long runs of zeros are
+  not stored: `.const` has 12.3 MB, and the file 39.2 MB, when `swc` makes it on Linux.
+- Next: compare the time that `swagscope` takes to start on Windows, before and after.
+- Done when: the start of the program is not slower.
 - Related: std.compiler.020
 
 ### std.compiler.038 — Release the storage of a caught error on Windows

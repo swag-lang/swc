@@ -328,6 +328,10 @@ it, so discuss the contract before the code.
 - A construct that is not supported yet reports `sema_err_not_supported`. The errors that could follow
   from the missing part are then left out.
 - What the IR has no operation for, such as printing, is a host function named by `RuntimeCall`.
+- The default value of a struct is in the module data, unless it is all zeros. Each struct that holds a large one would
+  hold its zeros again, so from 4096 bytes only the values of the fields are there. The code clears the memory, sets the
+  fields that are not zero, and fills a large array with a loop. The whole value is only written for the code that
+  needs it as data, such as a global variable.
 
 ### Analysis of the values
 

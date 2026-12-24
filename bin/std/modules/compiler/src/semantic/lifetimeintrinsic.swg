@@ -142,10 +142,14 @@ func lowerHookCall(body: *Body, hook: LifetimeFlags, node: NodeId)
         if layout.state == .Running or layout.isUnset
         {
             let owner = deref ref body.program.symbols[layout.symbol]
-            body.program.reportToken(owner.unit,
-                                     .SemaErrCyclicDependency,
-                                     owner.token,
-                                     {"sym", body.program.names.get(owner.name)})
+            if not reportNeeds(body.program, layout.symbol)
+            {
+                body.program.reportToken(owner.unit,
+                                         .SemaErrCyclicDependency,
+                                         owner.token,
+                                         {"sym", body.program.names.get(owner.name)})
+            }
+
             return
         }
     }
@@ -265,7 +269,7 @@ func lowerInit(body: *Body, node: NodeId)
     let limit = isWhole ? 1_u64 : cast(u64, program.types.structOf(type).fieldCount)
     if list.count > limit
     {
-        body.report(.SemaErrTooManyArguments, list[limit], {"what", countText(limit)}, {"value", Format.toString("%", list.count)})
+        body.report(.SemaErrTooManyArguments, list[limit], {"sym", "Swag.init"}, {"what", countText(limit)}, {"value", Format.toString("%", list.count)})
         return
     }
 

@@ -415,7 +415,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
 
         let count = Format.toString("%", children.count)
         let limit = Format.toString("%", layout.fieldCount)
-        return body.reject(.SemaErrStructCastFieldCount, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"count", count}, {"value", limit})
+        return body.reject(.SemaErrStructCastFieldCount, children[layout.fieldCount], {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"count", count}, {"value", limit})
     }
 
     // Everything that keeps its default value must be known before the first element is written.

@@ -10,53 +10,118 @@ const OfOthers  = 2_u8     // Something else can show it too
 
 impl MemoryChecker
 {
-    // Finds who can reach each region: what belongs to it, or shows it, says so. Each way is followed once.
+    // Finds who can reach each region: what belongs to it, or shows it, says so.
+    //
+    // A way is a region, and whether something on the way to it only shows what comes before. The search starts from the regions that
+    // others reach, and goes back to what leads to them, so that each way is read once.
     private mtd readOutside()
     {
         let count = .graph.regions.count
         reset(ref .outside, count, OnlyLocal)
         reset(ref .stamps, 2 * count, 0_u32)
-        .stamp = 0
-        for i in count where .graph.regions[i].up == i
+        .stamp = 1
+        .queue.clear()
+        .readLeading()
+        const Levels = [OfOthers, OfParam]
+        for level in Levels
         {
-            .outside[i] = .outsideOf(cast(u32, i))
+            for i in count where .graph.regions[i].up == i
+            {
+                let region = cast(u32, i)
+                if .outsideOf(region, false) == level
+                {
+                    .addWay(2 * region)
+                }
+
+                if .outsideOf(region, true) == level
+                {
+                    .addWay(2 * region + 1)
+                }
+            }
+
+            while not .queue.isEmpty()
+            {
+                let way     = .queue.popBack()
+                let region  = way / 2
+                let isShown = way % 2 != 0
+                if not isShown
+                {
+                    .outside[region] = level
+                }
+
+                for i in .leadingStart[region] until .leadingStart[region + 1]
+                {
+                    let back = .leading[i]
+                    if back % 2 == 0
+                    {
+                        .addWay(back + (isShown ? 1_u32 : 0))
+                    }
+                    else if isShown
+                    {
+                        .addWay(back)
+                        .addWay(back - 1)
+                    }
+                }
+            }
         }
     }
 
-    // A way is a region, and whether something on the way to it only shows what comes before.
-    private mtd outsideOf(region: u32)->u8
+    // Lists the regions that lead to each one, twice their number, with one more when they are only shown there.
+    private mtd readLeading()
     {
-        .stamp += 1
-        .queue.clear()
-        .queue.add(2 * region)
-        .stamps[2 * region] = .stamp
-        var result = OnlyLocal
-        while not .queue.isEmpty() and result != OfOthers
+        let count = .graph.regions.count
+        reset(ref .leadingStart, count + 1, 0_u32)
+        for ref region, i in .graph.regions where region.up == i
         {
-            let way     = .queue.popBack()
-            let item    = deref ref .graph.regions[way / 2]
-            let isShown = way % 2 != 0
-            result = Math.max(result, outsideBy(item.flags, isShown))
-            var other = item.firstAlias
-            while other != NoValue
+            var at = region.firstLink
+            while at != NoValue
             {
-                result = Math.max(result, outsideBy(.graph.aliases[other].flags, isShown))
-                other = .graph.aliases[other].next
+                .leadingStart[.graph.find(.graph.links[at].region) + 1] += 1
+                at = .graph.links[at].next
             }
+        }
 
-            var link = item.firstLink
-            while link != NoValue
+        for i in count
+        {
+            .leadingStart[i + 1] += .leadingStart[i]
+        }
+
+        var next: Array!{u32}
+        next = .leadingStart
+        .leading.resize(.leadingStart[count])
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
+            while at != NoValue
             {
-                let part = .graph.links[link]
-                let next = 2 * .graph.find(part.region) + (isShown or part.kind == .Shown ? 1_u32 : 0)
-                if .stamps[next] != .stamp
-                {
-                    .stamps[next] = .stamp
-                    .queue.add(next)
-                }
-
-                link = part.next
+                let link = deref ref .graph.links[at]
+                let goal = .graph.find(link.region)
+                .leading[next[goal]] = 2 * cast(u32, i) + (link.kind == .Shown ? 1_u32 : 0)
+                next[goal] += 1
+                at = link.next
             }
+        }
+    }
+
+    private mtd addWay(way: u32)
+    {
+        if .stamps[way] != .stamp
+        {
+            .stamps[way] = .stamp
+            .queue.add(way)
+        }
+    }
+
+    // Returns who can reach the variables and the parameters that a region stands for.
+    private mtd const outsideOf(region: u32, isShown: bool)->u8
+    {
+        let item   = ref .graph.regions[region]
+        var result = outsideBy(item.flags, isShown)
+        var other  = item.firstAlias
+        while other != NoValue
+        {
+            result = Math.max(result, outsideBy(.graph.aliases[other].flags, isShown))
+            other = .graph.aliases[other].next
         }
 
         return result

@@ -472,6 +472,13 @@ impl FunctionBuilder
     {
         let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
         .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
+        .markType(value, type)
+    }
+
+    // Tells the checkers of strict safety the type of the place at an address, or of a register.
+    mtd markType(value: IrValue, type: u32)
+        where ends .marks.strict
+    {
         if .isStrict
         {
             .marks.strict.add(StrictMark{.Place, value, 0, type, 0})

@@ -642,6 +642,18 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         let start = parts.count
+        let known = .graph.regions[.graph.find(source.region)].type
+        if source.type != Native.Invalid and source.type != known and .types.isArrayOf(known, source.type)
+        {
+            // An address of an element shows the others too, and each one has its own addresses.
+            var whole = source
+            whole.type  = known
+            whole.first = 0
+            whole.size  = WholeSize
+            .addParts(whole, type, parts)
+            return
+        }
+
         if not source.isHeld
         {
             let kind      = types.storageKind(source.type)
@@ -677,10 +689,12 @@ impl MemoryChecker
 
     // Lists what the addresses of a value show, and not the value. Views behind views count too, as deep as this goes.
     //
-    // Many ways can lead to the same region: the shortest one is read, and the others give nothing more.
+    // Many ways can lead to the same region: the shortest one is read, and the others give nothing more. A type of an interface can lead
+    // to all the others in so many ways that the places of one type are no longer told apart.
     mtd addShownParts(region: u32, first, size: u64, from, type: TypeId, parts: *Array!{ShownPart})
     {
         const MaxDepth = 4_u32
+        .shownTypes.clear()
         .shownWalk.clear()
         .shownSeen.clear()
         .shownWalk.add({region, first, size, from, 0})
@@ -689,7 +703,7 @@ impl MemoryChecker
         {
             let step = .shownWalk[at]
             at += 1
-            if step.depth <= MaxDepth and (step.from == Native.Invalid or .types.hasView(step.from))
+            if step.depth <= MaxDepth and (step.from == Native.Invalid or .types.hasView(step.from) and .types.leadsTo(step.from, type))
             {
                 .addShownStep(step, type, parts)
             }
@@ -698,6 +712,7 @@ impl MemoryChecker
 
     private mtd addShownStep(step: ShownStep, type: TypeId, parts: *Array!{ShownPart})
     {
+        const MaxApart = 256
         let region = step.region
         let first  = step.first
         let from   = step.from
@@ -735,9 +750,24 @@ impl MemoryChecker
             }
 
             // The type of what an `any` shows is the one of the region.
-            let goal  = .graph.find(next)
+            var goal  = .graph.find(next)
             let inner = word.target != Native.Invalid ? word.target : .graph.regions[goal].type
-            if not .shownSeen.contains(goal)
+            let isNew = not .shownSeen.contains(goal)
+            if isNew and inner != Native.Invalid and .graph.regions[goal].flags == .Zero
+            {
+                let known = .shownTypes.tryFind(inner)
+                if known == null
+                {
+                    .shownTypes.add(inner, goal)
+                }
+                else if .shownWalk.count > MaxApart
+                {
+                    .graph.unite(goal, known.value)
+                    continue
+                }
+            }
+
+            if isNew
             {
                 discard .shownSeen.add(goal)
                 .shownWalk.add({goal, 0, WholeSize, inner, step.depth + 1})

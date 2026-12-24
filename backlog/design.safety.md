@@ -90,15 +90,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
-  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in
-  a list or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A closure that
-  ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`). A view taken through the pointer
-  that a method gave does not end with the field (`memory.inner_pointer.swg`). A pointer to a number of a tagged union outlives its
-  case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the
-  drop that reads its parent.
-- Refusals of right programs, found by the attack: after a call that `ends any`, a call that can fail, the `join` of a new group and the result of a
-  closure are ended views; and in a closure with `ref box`, `box.numbers[0]` after `box.numbers.add` is one (`memory.taken_again.swg`). A
-  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`).
+  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in a list
+  or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A pointer to a number of a
+  tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
+  which goes with the drop that reads its parent.
+- Refusals of right programs, found by the attack. A closure cannot give its parameter to a call that changes its capture
+  (`memory.closure_argument.swg`). Two records with a text and a number of 8 bits cannot change places, since a text shows numbers of this
+  type (`memory.swapped_records.swg`). The result of a closure is an ended view when what it shows changed before the call
+  (`memory.taken_again.swg`): the second walk clears the place of a result only for a callee that it knows. A mark of the code generator on
+  each call that leaves its result in memory, read in `memoryflow.swg`, corrects this case and takes the refusals of the 25 seeds from 736
+  to 449 without a new accepted fault. It waits for the end of the merge of the walks.
+- Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds.
+  Past 256 places that one call can show, those of one type are no longer told apart.
 - Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
   `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.
 - Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
@@ -202,15 +205,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Question: how a parameter says what the function that it receives never does. Proposal: a clause on the parameter, `where body never
-  writes`, as `keeps` and `lends` already start with a place. The body of the function is checked with this promise for its calls to `body`.
-  At each call, a closure written there is read like a private function, a function given by its name needs the clause, and a value of the
-  caller needs the same clause on its own parameter. A field or a variable of a function type cannot say it, so that a call through it stays
-  refused under `never`. The design says that the type of the callback has the clauses, as in `func(u32) never writes`: it would make two types of one signature, and
-  each conversion, generic argument and overload would have to choose.
-- Question: `where never writes besides body` for functions such as `sort`, which do what the closure does. Proposal: leave it out. Without a clause
-  on the parameter, the function does not promise anything, as today.
-- Next: the clauses of a parameter that is a function, once the question above is decided.
+- Decided: no notation tells what a closure given to a parameter never does. The function that calls it promises for itself only, and the one
+  that gives it adds its effects (`valuescallbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
+  with this value only, or be a parameter that is passed on. Refused under `never` until it is worth the work: a closure that captures
+  the closure of a parameter, a parameter `func||` that receives closures itself, and `null` for a `maybe func||`.
+- Evidence: `swc fix --clauses` proposes `never writes` without knowing which closures only run during a call: it proposes
+  nothing for a function that calls its parameter.
+- Next: give `swc fix --clauses` what `runsDuringCall` knows, then try the proposals of `core` that have a closure as parameter, such as `sort`.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 
@@ -247,6 +248,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomics, conversions, branches) are all refused, and the 5 right functions next to them are accepted.
 - Evidence: about 190 wrong variants on the memory (generics, arrays, tuples, slices, pointers to pointers, unions, operators, defers, loops, moves,
   errors, drops, private and recursive functions) and about 75 right functions gave the holes and the refusals of 004. The others are judged well.
+- Evidence: `strictwatch.swg` with 25 seeds and every form still finds 5 functions accepted with an ended view, all with a closure held as a
+  value (004).
 - Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

@@ -156,7 +156,14 @@ impl VectorCode
     mtd const size()->u64 => .isWide ? 32_u64 : 16
 
     // Reserves the place of a result.
-    mtd place()->IrValue => .body.builder.addSlot(.size(), 16)
+    mtd place()->IrValue
+    {
+        let result = .body.builder.addSlot(.size(), 16)
+
+        // Its numbers are not addresses, whatever the type of the elements is.
+        .body.builder.markType(result, Native.U8)
+        return result
+    }
 
     // Writes an operation whose result goes to `target`, which some operations also read.
     mtd into(target: IrValue, op: IrVector, type: IrType, a, b: IrValue, selector = 0_u8)

@@ -736,6 +736,7 @@ impl Body
     {
         let record  = .typeOf(type)
         let address = .builder.addSlot(record.size, Math.max(cast(u32, record.align), 1))
+        .builder.markType(address, type)
         return Operand.place(type, address, flags: .Temporary)
     }
 

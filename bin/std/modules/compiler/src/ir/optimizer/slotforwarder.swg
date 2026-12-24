@@ -107,6 +107,11 @@ private impl SlotForwarder
         .states.resize(function.slots.count)
         .writes.clear()
         .reads.clear()
+        for ref slot, i in function.slots
+        {
+            .states[i].isExposed = slot.isShown
+        }
+
         for ref block, i in function.blocks
         {
             for at in block.first until block.first + block.count

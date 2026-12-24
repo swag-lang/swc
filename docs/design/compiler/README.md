@@ -212,6 +212,13 @@ it, so discuss the contract before the code.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
   becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
+- `--debug` shows the variables too, in any configuration. `shownvariable.swg` copies each local variable to a slot
+  marked `isShown` when it starts and after each store, and the optimizer keeps these copies. The program computes as
+  without them, and a debugger that changes one of these copies does not change the program. A name already in memory needs
+  no copy. A function with shown variables is only inlined when `Swag.Inline` asks for it.
+- `IrModule.shown` holds the types, the globals and the variables. `shownscopes.swg` finds the code where each
+  name exists from the line rows, and the emitter gives the places in the frame. `debug.variables.swg` writes them as DWARF 4,
+  and `codeview.swg` as the records that a `.pdb` and a COFF object share. An object leaves the addresses to the linker.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
 

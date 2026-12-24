@@ -30,6 +30,7 @@ struct LoweringOptions
     public hasNoSandbox:    bool                                      // The arguments of the program do not ask to isolate it
     public isDevmode:       bool                                      // The allocator of the program looks for its mistakes
     public contractsFloats: bool                                      // Round once a product and the sum that uses it, as [[Compiler.contractFloats]] does
+    public showsVariables:  bool                                      // Describe the variables of the program in [[Compiler.IrModule.shown]] and [[Compiler.IrFunction.shown]], for a debugger
     public configuration:   string                    = "devmode"     // Value of `#cfg`
     public config:          maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
     public tags:            [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
@@ -482,6 +483,7 @@ internal impl Lowering
         program.hasRuntime      = options.isRuntime
         program.isDevmode       = options.isDevmode
         program.contractsFloats = options.contractsFloats
+        program.showsVariables  = options.showsVariables
         program.configuration   = options.configuration
 
         // The limits come first, so that declaring them again is an error in the source that does it.
@@ -523,6 +525,7 @@ internal impl Lowering
             deref keys = .keys()
         }
 
+        Semantic.describeShown(ref .program)
         result.included = #move .program.included
         result.printed  = #move .program.printed
         result.module   = #move .program.module

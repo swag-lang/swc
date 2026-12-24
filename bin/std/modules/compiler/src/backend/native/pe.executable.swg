@@ -426,7 +426,7 @@ private impl ImageWriter
         }
 
         var identity: DebugIdentity
-        deref debugFile = buildPdb(.program, sections.toSlice(), ref identity)
+        deref debugFile = buildPdb(.program, sections.toSlice(), cast(u32, .data), ref identity)
         Memory.copy(.bytes.storage() + .identity, ref identity, #sizeof(DebugIdentity))
     }
 

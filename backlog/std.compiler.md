@@ -134,14 +134,15 @@ in the `compiler.*` files.
 
 ### std.compiler.011 — Describe programs to a debugger
 
-- Evidence: on Linux, gdb breaks on a source line or on a function, steps, and shows a source backtrace.
-  It shows no variable, because the IR keeps neither their names nor their types.
-- Evidence: a Windows program built in `devmode` comes with a `.pdb`. Under Wine 9, `winedbg` breaks on a function,
-  steps and shows a source backtrace, and `llvm-pdbutil` reads the file of `swcs` without an error. Visual Studio
-  has not opened one. A COFF object has no debug information.
-- Next: open a program in Visual Studio. Carry the variables of a function and their types from the semantic pass to
-  `debug.swg` and `pdb.swg`. Then describe the COFF objects.
-- Done when: a debugger shows the variables of every type of the language on both hosts.
+- Evidence: with `--debug`, gdb shows the parameters, the locals, the blocks and the globals of a Linux program, in
+  `devmode` and in `release`. `winedbg` shows the same values from the `.pdb` under Wine 9. `lld-link` makes a `.pdb`
+  with these records from a COFF object. Visual Studio has not opened one.
+- Evidence: a debugger that changes a local variable changes a copy, and the program keeps its own value. A block of a
+  `.pdb` is one part of the code, so a name can show in code that the optimizer moved between two parts of the block.
+- Evidence: `llvm-readobj --codeview` stops on the lines of a COFF object, because it accepts one table of lines for
+  each symbol and ours all refer to the section. The linkers accept them.
+- Next: open a program in Visual Studio. Refer to the symbol of each function in the lines of an object.
+- Done when: Visual Studio shows the variables of every type of the language.
 - Related: std.compiler.010
 
 ### std.compiler.012 — Reach the generated code of the C++ backend
@@ -274,7 +275,7 @@ in the `compiler.*` files.
 ### std.compiler.023 — Offer the commands that only the C++ compiler has
 
 - Evidence: `swcs` has no `new`, `fix`, `info` and `smoke`. The shared commands lack `--module-file`,
-  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--debug`, `--config-file` and the
+  `--work-dir`, `--warn-as-error`, `--warn-disable`, `--optim-level`, `--config-file` and the
   `--no-test-jit` of `test`, which `--engine` replaces.
 - Next: add the options that the scripts of `tools/` give, `--no-test-jit` and `--work-dir` first.
 - Done when: `tools/tool.py` runs every task of the repository with `swcs` in place of `swc`.

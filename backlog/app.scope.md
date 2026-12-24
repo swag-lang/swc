@@ -265,7 +265,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
     worker of the ranking can already be done.
   - `source.linux.swg:247` of `screen`, 3 runs of 40 with one compiler and 4 of 40 with another: the count of shared segments
     is not back after 100 ms. A name space of its own for the segments does not change it.
-  - `comic.swg:279` of `swagscope`, line 312, 1 run with the JIT, then 0 of 90. While a page waits for the retirement of a
+  - `comic.swg:279` of `swagscope`, line 312, about 2 runs of 100 with two compilers, three at a time. While a page waits for the retirement of a
     picture, `isLoading` of `comic/viewer.swg` is false, and the test can look too early. Supposed.
 - Next: check whether a window of cues can replace a fuller list, and whether `releaseReplacedTracks` can free the track that
   the test keeps across `seekSeconds`. The player is then at fault, and a change of the test would hide it.

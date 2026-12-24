@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 // Names every message the front end can report.
@@ -1272,6 +1273,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{what}' needs the lock '{value}' of the same object; [help] take it with 'Swag.scopedLock' before the call"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{tok}' cannot be written with a lock that others can hold too; [help] take the lock with 'Swag.scopedLock'"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "variable '{type}' can be written by every task; [help] make it atomic or 'tls', or guard it with 'Swag.GuardedBy'"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "the condition of '{value}' reads what its lock does not guard; [help] read only what changes under this lock, or wait on a promise"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "a lock held at the start of this loop is not held when it starts again; [help] take and release each lock in one scope"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{what}' can take any lock, and {value} is held here; [help] call it without the lock, or say what it takes with 'where locks' or 'where never locks'"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "{sym} is not above {value}, which is held here; [help] take the lowest level first, or release the held lock before"},
@@ -1280,9 +1282,12 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUnboundedWait,                      "strict_err_unbounded_wait",                         .Error,   "'{sym}' waits without a limit of time for what no task owes; [help] use the function with a time limit"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
+    {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "the end of '{value}' can write what others see, and the owner that '{sym}' returns does not tell; [help] keep it in an owner of its own type"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and nothing here proves it; [help] test it before the call, or ask the same with 'where'"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and the call to '{what}' can change it; [help] add 'where never writes' to '{what}' if it writes nothing, or test it after this call"},
+    {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "this step needs a proof of '{value}', and the call to '{what}' can change it; [help] add 'where never writes' to '{what}' if it writes nothing, or test it after this call"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "this step needs a proof of '{value}' from what comes before; [help] test it, or add the step that is missing"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "a condition can only read values, found {what}"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "parameter '{what}' goes to a task, and the signature does not say it; [help] add 'where lends {what}' with the group that the task belongs to"},

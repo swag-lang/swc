@@ -325,6 +325,32 @@ impl ThreadPlaces
         return false
     }
 
+    // Returns the only value that a place of the stack receives once it was cleared, or `NoValue`.
+    mtd const valueIn(place: ThreadPlace)->IrValue
+    {
+        var result = NoValue
+        for ref inst in .code!.code where inst.op == .Store or inst.op == .MemCopy
+        {
+            let target  = .placeOf(inst.a)
+            let isThere = inst.op == .Store
+                          ? target.at(inst.imm).isSame(place)
+                          : target.offset <= place.offset and place.offset < target.offset + inst.imm
+            if target.root != .Slot or target.index != place.index or not isThere
+            {
+                continue
+            }
+
+            if inst.op == .MemCopy or result != NoValue
+            {
+                return NoValue
+            }
+
+            result = inst.b
+        }
+
+        return result
+    }
+
     // Returns the only value that a place of the stack receives, or `NoValue`.
     private mtd const contentOf(place: ThreadPlace)->IrValue
     {

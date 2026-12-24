@@ -36,6 +36,12 @@ impl MemoryChecker
 
         let info      = ref program.functions[callee]
         let signature = .signatures!.of(callee)
+        if info.kind == .View
+        {
+            .readCast(inst, args, info)
+            return
+        }
+
         if signature.isRuntime
         {
             return
@@ -245,6 +251,7 @@ impl MemoryChecker
             {
                 .move(at, params[i], callee)
                 .events.backPtr().param = i
+                .endValue(at, params[i])
                 for k in info.paramCount where k != i and params[k].region != NoValue
                 {
                     .circles.add({at, params[k], types.plainOf(param.type)})
@@ -304,7 +311,7 @@ impl MemoryChecker
                 // What a view shows ends, and not the view.
                 let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
                 let kind  = program.types.kindOf(shown.type)
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee})
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect})
                 return
             }
         }
@@ -319,10 +326,11 @@ impl MemoryChecker
             place: found,
             isStorage: isWhole and not isOwner and not found.isHeld,
             callee: callee,
-            param: place.root == .Param ? place.index : NoValue})
+            param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
+            effect: .effect})
         if isDropping
         {
-            .addEndEffects(at, found, 0)
+            .endValue(at, found)
         }
     }
 
@@ -333,7 +341,8 @@ impl MemoryChecker
             kind: .Class,
             place: {type: place.type, first: place.count != 0 ? place.steps[0].first : 0_u64, size: place.count != 0 ? place.steps[0].size : WholeSize},
             isStorage: place.count == 0,
-            callee: callee})
+            callee: callee,
+            effect: .effect})
     }
 
     // A value ends, with all that it owns.
@@ -358,10 +367,17 @@ impl MemoryChecker
 
         .drops.add({at, place.type})
         .events.add(MemoryEvent{at: at, kind: .Drops, place: place, callee: callee, name: .nameOf[args[0]]})
-        .addEndEffects(at, place, 0)
+        .endValue(at, place)
     }
 
     // The end of a value can end what it shows, when the code that runs then says so.
+    private mtd endValue(at: u32, place: MemoryPlace)
+    {
+        .effect = place.region
+        .addEndEffects(at, place, 0)
+        .effect = NoValue
+    }
+
     private mtd addEndEffects(at: u32, place: MemoryPlace, depth: u32)
     {
         const MaxDepth = 4_u32
@@ -401,7 +417,6 @@ impl MemoryChecker
                         else if known.root == .Param and .isShown(ref known, place.type)
                         {
                             .addEnd(at, ender, ref known, [place], false)
-                            .events.backPtr().param = NoValue
                         }
                     }
                 }
@@ -670,10 +685,11 @@ impl MemoryChecker
                 }
             }
 
-            // Views behind views count too, as deep as this goes.
-            if word.target != Native.Invalid and .types.hasView(word.target)
+            // Views behind views count too, as deep as this goes. The type of what an `any` shows is the one of the region.
+            let inner = word.target != Native.Invalid ? word.target : .graph.regions[.graph.find(next)].type
+            if .types.hasView(inner)
             {
-                .addShownParts(next, 0, WholeSize, word.target, type, parts, depth + 1)
+                .addShownParts(next, 0, WholeSize, inner, type, parts, depth + 1)
             }
         }
     }

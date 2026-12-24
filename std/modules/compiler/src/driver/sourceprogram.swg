@@ -465,7 +465,7 @@ impl SourceProgram
         let isBuild = .options.command == .Build
         let isTest  = .options.command == .Test or isBuild and .artifact == .Test
         return {
-            safety: .safety(isTest),
+            safety: .proposal != null ? {} : .safety(isTest),     // The clauses are the same for all the configurations
             otherSafety: safetyOf(.options.configuration, false),
             hasTests: isTest,
             testTags: .options.testTags.toSlice(),

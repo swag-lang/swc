@@ -44,9 +44,32 @@ func temporary()
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
-public func silently(cleaner: #move Cleaner)     // swc-expected-error@+0..+3 {{strict_err_missing_clause}}
+// Right: '#move' says it already.
+public func silently(cleaner: #move Cleaner)
 {
     discard cleaner.text
+}
+
+public func callsAnother(cleaner: #move Cleaner)
+{
+    takes(#move cleaner)
+}
+
+// The end of the value is not what the body does to what the value shows.
+public func clearsIt(cleaner: #move Cleaner)
+{
+    if let text = cleaner.text
+    {
+        text.clear()     // swc-expected-error {{strict_err_missing_clause}}
+    }
+}
+
+func endedByAnotherSource()
+{
+    var name = String.from("a")
+    let text = name.toString()
+    callsAnother(Cleaner{ref name})
+    discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }
 
 // Right: the text ends nothing else.

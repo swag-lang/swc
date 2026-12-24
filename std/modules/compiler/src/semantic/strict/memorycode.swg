@@ -131,7 +131,7 @@ impl MemoryChecker
             case .Return where inst.type == .I64 and inst.a != NoValue and .isAddress(inst.a):
                 if .canReturn(program)
                 {
-                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: 8})
+                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: 8, base: .baseOf[inst.a]})
                 }
 
             default:
@@ -317,7 +317,7 @@ impl MemoryChecker
         let shift  = .shiftOf[value]
         if .graph.words[word].use != .Owned
         {
-            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize})
+            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value]})
         }
 
         .joinWord(word, target.region, source, shift)

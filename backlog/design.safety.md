@@ -87,30 +87,28 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   block, a drop that reads its parent, and an arena. The cases are in `tests/strict/open`.
 - Evidence: a value has no value once it moved only when its type owns one object, as `Own` does. An `Array` or a `String` that
   moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
-- Holes found by the attack, each with its case in `tests/strict/open`. An `any`, a list of variadic arguments and an interface show
-  nothing of what they were made from (`memory.any_view.swg`, `memory.interface_view.swg`). A closure is judged when its variable is called or
-  given, and not when it is copied, in a field, in a list or in another closure, nor what it gives, keeps or ends through its arguments
-  (`memory.closure_value.swg`). A closure that ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`).
-  `result from left` accepts a result that can show `left` or `right` (`memory.result.also.swg`). A view taken through the pointer that a
-  method gave does not end with the field (`memory.inner_pointer.swg`). The end of a parameter `#move` is not seen by the caller, nor asked in
-  the signature (`memory.moved_parameter.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What
-  an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the drop that reads its parent.
+- Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
+  the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
+- Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
+  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in
+  a list or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A closure that
+  ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`). A view taken through the pointer
+  that a method gave does not end with the field (`memory.inner_pointer.swg`). A pointer to a number of a tagged union outlives its
+  case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the
+  drop that reads its parent.
 - Refusals of right programs, found by the attack: after a call that `ends any`, a call that can fail, the `join` of a new group and the result of a
   closure are ended views; and in a closure with `ref box`, `box.numbers[0]` after `box.numbers.add` is one (`memory.taken_again.swg`). A
-  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`). A result that is a list of views needs
-  `result from`, and so does the one of a function with variadic texts (`memory.result.list.swg`). `drops T` does not cover a parameter
-  `#move T` (`memory.drops_parameter.swg`).
-- Question: at `copyOver(left, right)`, two parameters of the same type can be the same object, and the design refuses the call. But
-  it also says that a body uses its parameters without asking, since the caller showed that they are apart. Proposal, as it is done:
-  they are apart in the body for reads and for calls alike. `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect
-  the opposite, and leave with the answer.
+  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`).
+- Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
+  `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.
 - Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
   error, as the owner decided, so no text stays a view (`tests/jit/flow/error_text_limit.swg`). So `fail` is the only place to check,
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an
   error that keeps what a pointer parameter leads to is a hole until it does this.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
   `threads.tls.swg` of `open`. The checker of the tasks can already tell both: the call that gives back a lock
-  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`) ends the views of the fields that `levels.guardOf` binds to this lock, and
+  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`, and `.WaitLimited` or `.WaitUntil` for a wait that
+  gives it back) ends the views of the fields that `levels.guardOf` binds to this lock, and
   a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
@@ -138,6 +136,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   atomic operation: the checker does not know then which field.
 - Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
   is not seen.
+- Evidence: `Mutex.waitUntil(condition, milliseconds)` is in the runtime. The condition is written in the call, and only reads what the
+  lock guards. The limit is a number: only the constant `Swag.InfiniteWait` is refused for `Condition.waitFor`.
+- Question: a `Mutex` has no room for who waits on its condition, so `waitUntil` looks again after 1 to 8 milliseconds, where the design
+  says that each change wakes who waits. Waking needs a second field in `Mutex`, tested at each `unlock` of every program. Proposal:
+  keep it so, and use a promise where the delay counts.
+- Evidence: the lock of a local that no task has needs no clause where the function takes it itself. A private function without a
+  clause that does so still counts as one that takes it.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
@@ -161,14 +166,21 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
   and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
   `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
-- Evidence: an `opDrop` can write its receiver and still promise `never writes`. A caller then ends its own values, and not the ones that
-  others see. `String.opDrop` can promise it. `Own.opDrop` and `Array.opDrop` cannot, since the end of `T` can write anything.
-- Question: `never writes` on a function with `drops T` could mean "besides what the end of `T` does", and each caller would add what the end
-  of its `T` does. A function that never writes could then have a local `Array!{u32}`.
+- Evidence: `valuesend.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
+  end writes in an owner of its first part. The clauses for `String`, `Own` and the collections of
+  `core` are ready and tried, and wait for the commit named by `step` in `tools/compiler/swc-base.json`: the compiler made from it does not know
+  `never writes`, so that it cannot build a `core` that says it. `Shared` gets no clause, since its count is seen by others.
+- Question: how a clause that is new reaches `core`. Proposal: `step` takes a list of commits, each one built by the one before, until the next
+  published compiler.
+- Question: the promise of these ends leaves out what an allocator writes in itself, as the count of an arena. Proposal: say in the design that
+  `never writes` does not cover the state of the allocators, and give no condition of a signature on this state.
 - Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no
   clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
   promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven
   comes only from a call before it, and the clause answers three quarters of them. The others are indexes that come from memory or from another function.
+- Evidence: `writesproposal.swg` finds these functions for `swc fix --clauses`, and an unproven condition names the call that made it
+  forgotten. In the code of today, a test of a caller needs the clause on few of them: 11 clauses in `core`, and 51 in
+  `std/modules/compiler`. The checker refuses none, in the 28 sources where it was tried.
 - Evidence: a strict caller needs `never writes` on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.

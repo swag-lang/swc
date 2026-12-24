@@ -264,6 +264,11 @@ impl Volume
     // Closing a closed volume only wipes again.
     mtd close()
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         if .file.isOpen()
         {
@@ -279,6 +284,11 @@ impl Volume
 
     mtd opDrop()
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         .close()
     }

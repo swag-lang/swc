@@ -114,6 +114,7 @@ impl Volume
     mtd createNodePending(path: string, directory: bool, attributes: u32, security: [..] const u8)->u64 fail
         where ends .nodes
         where ends .touched
+        where ends .metadataTouched
     {
         try .requireWritable()
         if not .nextNodeId
@@ -186,6 +187,11 @@ impl Volume
     mtd createNode(path: string, directory: bool, attributes: u32, security: [..] const u8)->u64 fail
         where ends .nodes
         where ends .touched
+        where ends .blocks.deferredFree
+        where ends .blocks.free
+        where ends .metadataTouched
+        where ends .metadataPages
+        where ends .removed
     {
         let result = try .createNodePending(path, directory, attributes, security)
         try .commit()
@@ -214,6 +220,9 @@ impl Volume
         where ends .nodes
         where ends .removed
         where ends .touched
+        where ends .blocks.free
+        where ends .metadataTouched
+        where ends .metadataPages
     {
         try .requireWritable()
         if id == RootNodeId
@@ -249,6 +258,8 @@ impl Volume
         where ends .nodes
         where ends .removed
         where ends .touched
+        where ends .blocks.free
+        where ends .metadataPages
     {
         try .requireWritable()
         if id == RootNodeId

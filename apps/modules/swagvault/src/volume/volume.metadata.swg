@@ -88,6 +88,10 @@ impl Volume
     // Rebuilds the volume from a header, its metadata pages, and any journal
     // records written after the checkpoint that header describes.
     mtd restore(plain: [..] const u8) fail
+        where ends .blocks.free
+        where ends .metadataPages
+        where ends .blocks.deferredFree
+        where ends .nodes
     {
         var reader = ByteStream.openRead(plain)
         .sequence     = try readHeaderPrefix(ref reader)
@@ -211,6 +215,7 @@ impl Volume
 
     // Reads the node table out of a decrypted metadata image.
     mtd loadNodes(image: [..] const u8) fail
+        where ends .nodes
     {
         var reader    = ByteStream.openRead(image)
         let nodeCount = try reader.readLittleEndian!{u64}()
@@ -239,6 +244,7 @@ impl Volume
     // complement of the referenced blocks is the same answer and cannot drift.
     mtd rebuildFreeList() fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
     {
         var used: BitArray
         used.resize(.blockCount)
@@ -330,6 +336,11 @@ impl Volume
     // entirely usable.
     mtd checkpoint() fail
         where ends .blocks.free
+        where ends .blocks.deferredFree
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if not .dirty
@@ -518,6 +529,7 @@ impl Volume
     // one journal record.
     mtd touch(id: u64)
         where ends .touched
+        where ends .metadataTouched
     {
         .dirty = true
         if .metadataTouchedSet.contains(id)
@@ -557,6 +569,8 @@ impl Volume
     // Records that `id` was deleted, and withdraws any pending change to it.
     mtd drop(id: u64)
         where ends .removed
+        where ends .metadataTouched
+        where ends .touched
     {
         .dirty = true
         if .touchedSet.contains(id)
@@ -598,6 +612,9 @@ impl Volume
 
     // Forgets every pending change, once committed or abandoned.
     mtd clearPending()
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         .touched.clear()
         .touchedSet.clear()
@@ -619,6 +636,12 @@ impl Volume
     // journal is full, when the change is too large to fit one record, or when
     // the volume closes.
     mtd commit() fail
+        where ends .blocks.deferredFree
+        where ends .blocks.free
+        where ends .metadataPages
+        where ends .metadataTouched
+        where ends .removed
+        where ends .touched
     {
         try .requireWritable()
         if not .dirty
@@ -698,6 +721,7 @@ impl Volume
     // Besides rejecting a record in the wrong slot, this keeps a clean mount from decrypting all
     // 256 stale records left behind by earlier checkpoints.
     mtd replayJournal() fail
+        where ends .nodes
     {
         #static if #command == Swag.CompilerCommand.Test
         {
@@ -748,6 +772,7 @@ impl Volume
 
     // Replays one journal record: removes, replaces, and patches the nodes it names.
     mtd applyJournal(record: *const JournalRecord) fail
+        where ends .nodes
     {
         for id in record.removed
         {

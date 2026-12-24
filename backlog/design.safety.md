@@ -128,6 +128,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
+- For the Memory agent, from `swagvault`: a method that calls `node.blocks` out of a node found in its own table is told to add
+  `where ends me`, which ends every view of the callers. `where ends any Node.blocks` is accepted and says what is true: propose it.
+- Question, from `Volume` of `swagvault`: a method that commits needs 5 to 8 clauses, one for each private list of what changed. Proposal:
+  keep the clauses, and let one name stand for a group of fields later, when more modules show the need.
 - For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused
   (`tests/strict/open/memory.kept_flag.swg`). `Volume.create`, `Volume.open` and `Volume.createHidden` are written so. The address in a
   `Swag.RWLock` and in a `Swag.Condition` shows nothing now, as the one in a `Swag.Mutex`.
@@ -195,6 +199,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
 - For the Threads agent, from `swagvault`: the message asks for `where waits`, and the parser takes `waits` alone as an expression
   (`tests/strict/open/threads.waits_alone.swg`). The clause of a call that waits for a dialog or for a request has no level to name.
+- For the Threads agent, from `Volume.readPhysicalRun` of `swagvault`: a number that a structure copies counts as lent when the structure
+  goes to a task (`tests/strict/open/threads.lent_number.swg`), and the parts of a block are refused when the array is a field of what
+  the loop captures by `ref`, while they pass on the array itself (`tests/strict/open/threads.block_slices.swg`).
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

@@ -2467,14 +2467,35 @@ private func mergeChunk!{T}(states: [*] AacCodec, heads: [*] const f32, initialO
         let packetOutput = output + stride * index
         #static if #typeof(T) == f32
         {
-            for channel in worker.channels
+            let channels = worker.channels
+            if channels == 2
+            {
+                let right     = head + FrameSamples
+                let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
+                let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
+                let step      = Simd.splat(Float32Step)
+                for group in FrameSamples / 4
+                {
+                    let frame     = 4 * group
+                    let l         = (Simd.load(head + frame) + Simd.load(leftTail + frame)) * step
+                    let r         = (Simd.load(right + frame) + Simd.load(rightTail + frame)) * step
+                    let leftBits  = cast #bit(Simd.U32x4, l)
+                    let rightBits = cast #bit(Simd.U32x4, r)
+                    Simd.store(packetOutput + 2 * frame, cast #bit(Simd.F32x4, Simd.interleaveLow(leftBits, rightBits)))
+                    Simd.store(packetOutput + 2 * frame + 4, cast #bit(Simd.F32x4, Simd.interleaveHigh(leftBits, rightBits)))
+                }
+
+                continue
+            }
+
+            for channel in channels
             {
                 let source  = worker.sourceChannel(channel)
                 let current = head + source * FrameSamples
                 let tail    = cast([*] const f32, ref (deref prev)[source, 0])
                 for frame in FrameSamples
                 {
-                    packetOutput[frame * worker.channels + channel] = (current[frame] + tail[frame]) * Float32Step
+                    packetOutput[frame * channels + channel] = (current[frame] + tail[frame]) * Float32Step
                 }
             }
         }

@@ -234,7 +234,7 @@ The built-in formats cover these streams.
   picture past the part indexed so far without waiting for what precedes it. Random access
   starts at IDR, BLA, and CRA pictures and at H.264 recovery points. The 33-bit clock may wrap,
   and a stream that restarts its clock, such as joined recordings, continues on one timeline, also when
-  its program number or its packet identifiers change.
+  its program number, its packet identifiers or the codec of its pictures change.
   Pictures damaged by lost packets are left out up to the next random access picture, and lost
   sound becomes silence, so what remains keeps its time. A program that is scrambled or changes
   its sequence parameters fails to open.

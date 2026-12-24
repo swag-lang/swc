@@ -32,6 +32,7 @@ struct SourceProgram
     record: maybe *BuildRecord = null       // Remembers the files that `build` writes
     passed: u32                             // Number of tests that passed
     facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
+    proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
     private
     {
@@ -485,6 +486,7 @@ impl SourceProgram
             isLoaded: isBuild and .artifact == .SharedLibrary and .options.exportDirectory.length == 0,
             isRuntime: .isRuntime,
             facts: .facts,
+            proposal: .proposal,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,

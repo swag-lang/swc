@@ -113,12 +113,20 @@ func nameField(body: *Body, subject: Operand, field: *const Field)
         return
     }
 
-    let isOwned = kind == .BlockPointer
-                  ? lifetimeOf(program, subject.type) & .Drop != .Zero
-                  : hasOwner(program, field)
-    if isOwned
+    if isOwnedTarget(program, subject.type, field)
     {
         body.builder.markOwned(subject.first, subject.bits + field.offset)
+    }
+}
+
+// Returns whether what a pointer field shows ends with the value of the type around it.
+func isOwnedTarget(program: *Program, owner: TypeId, field: *const Field)->bool
+{
+    switch program.types.kindOf(field.type)
+    {
+    case .BlockPointer: return lifetimeOf(program, owner) & .Drop != .Zero
+    case .Pointer:      return hasOwner(program, field)
+    default:            return false
     }
 }
 

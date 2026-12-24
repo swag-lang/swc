@@ -393,7 +393,7 @@ choices, all visible:
 | Choice | Cost |
 | --- | --- |
 | Test the condition, and handle the other case | A test |
-| Leave it: the function stops when it is false | A test that stays in the program, counted by the audit |
+| Leave it: the function stops when it is false | A test that stays in the program, counted by `build --show-checks` |
 | Write the steps with `Swag.prove`, each one following from the last | None in the program |
 
 A step is proven where it is written, or refused. It is never a way to say that something is true: `Swag.assert` stays
@@ -434,7 +434,7 @@ The text says why the block is right, for the next reader.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
-  the pointer fields without a mark. It reads the syntax only. Two runs can be compared, so that a change that adds one is seen.
+  the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
 
@@ -492,7 +492,8 @@ this budget becomes a statement that the program writes.
 - An error names the clause that is missing, where it goes and its exact text, as an edit that `swc fix` can apply.
   When two answers are right, such as `Up` or `Handle`, the message gives both and what each one means.
 - `swc fix --clauses` writes the clauses of existing code. The analyses of today already find them: they become the
-  tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused.
+  tool that proposes, and the new checker the one that decides. A wrong proposal can only be refused. It leaves out what
+  these analyses do not know: locks, waits, effects, `lends` and `drops`.
 - A clause that says too much is accepted, and its callers pay for it: `ends any Wnd` on a function that ends nothing
   makes them take their views again. `swc audit` lists the clauses that the body does not need.
 - A changed clause of an exported function is a change of its interface, and is reported as one.

@@ -53,8 +53,24 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   when the owner and the child have the same type. Two rules need the compiler: nothing else than `Children` holds an
   object with an `Up` field, and the links are cleared before the first field of the owner is released, where today they
   are when the field `Children` is.
-- Next, in this order: what the end of each type does, in the table; `swc fix --clauses`;
-  in `swc audit`, the tests that stay in the program (std.compiler.050 counts them) and the modules that are imported.
-- Done when: the tool has written the clauses of `swagvault` and `core`, both programs are the same as before, and `sema`
-  is not slower.
+- Evidence: `src/semantic/typeend.swg` tells what the end of a type ends, through its fields, its arrays, its owned pointers
+  and the `drops` clauses. An `Own!{T}` can hold an object that only starts with a `T`: its other fields are not there.
+- Evidence: `swc fix --clauses` exists since 2026-12-24. It wrote 325 clauses in 244 functions of `core` in 0.7 s, and 147 in
+  102 functions of `swagvault` in 1.5 s. `swagvault` is then the same program but for the date in it, and `sema` takes
+  the same time (medians of 12 runs, before and after: `core` 0.62 and 0.61 s, `gui` 2.66 and 2.53 s, `swagvault` 1.59 and
+  1.60 s).
+- Evidence: it does not know 60 functions of `core` and 102 of `swagvault`, whose body calls through a `func` or an interface,
+  and leaves out 41 and 9, with a place that has no name. Today's analyses do not see that an assignment to a `String` of an
+  element ends its text, nor a lock, a wait or an effect.
+- Evidence: a string, a slice, an `any` and an interface take two parameters in the code. The prototype behind
+  [measures](../docs/design/safety/measures.md) ignored it, so its numbers of `result from` and `keeps` are not exact.
+- Evidence: the names of private fields are in the clauses of public functions, such as `.decoder.stream.stream keeps buffer`.
+  The memory checker needs a way to say it without them, or to accept a shorter place.
+- Decided: the tests that stay in a program are not in `swc audit`, which reads the syntax only: `build --show-checks` counts
+  them. `swc audit --workspace` covers the imported modules.
+- Evidence: the clauses of `swagvault` are in the sources. Those of `core` are not: the published compiler 0.1.1200 builds `swc`,
+  so it reads `core`, and it refuses a clause. The gate was tried with both, then `core` was put back.
+- Next: once a release that reads clauses is the base, run `swc fix --clauses --module std/modules/core`, format, and commit.
+  The same holds for every module that `tools/compiler/swc` imports.
+- Done when: `core` has its clauses, and the compiler enforces the two rules of `Children` given above.
 - Related: design.safety.001, std.compiler.046, std.compiler.047

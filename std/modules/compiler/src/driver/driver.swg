@@ -157,7 +157,7 @@ private impl Session
         {
         case .Clean: return Cleaner{.options, .writer}.run()
         case .New:   return ProjectMaker{.options, .writer}.run()
-        case .Fix:   return Fixer{.options, .writer}.run()
+        case .Fix:   return .options.writesClauses ? ClauseWriter{.options, .writer}.run() : Fixer{.options, .writer}.run()
         case .Info:  return Information{.options, .writer}.run()
         default:     break
         }

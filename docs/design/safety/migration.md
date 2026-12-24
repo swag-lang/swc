@@ -116,6 +116,8 @@ The Lead alone, since everything else depends on it.
 **Gate:** clauses written by the tool in `swagvault` and `core`, the same program after as before, and `sema` not
 slower.
 
+The last published compiler builds `swc`, so a module that `swc` imports gets its clauses only once a release reads them.
+
 ### Step 2: the checkers
 
 Three checkers that read the same table and do not know each other, and the Attacker from the first day. Each one goes

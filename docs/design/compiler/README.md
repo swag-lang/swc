@@ -177,7 +177,7 @@ it, so discuss the contract before the code.
 
 ### Commands
 
-- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
+- Each command is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix --edits`, `ClauseWriter` for `fix --clauses`,
   `Information` for `info`, `SafetyAudit` for `audit`. A library reads the `edit` records of an output with the public `EditSet`.
 - `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
   knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
@@ -189,6 +189,10 @@ it, so discuss the contract before the code.
 - `build --show-checks` counts the tests that the written code makes while it runs, by kind, and those that are in a loop. It
   reads the code after the optimizer, so a test that a function copied in its callers makes counts for each copy. A
   library only holds what others can call: `--export-api-dir` keeps all of its functions.
+- `fix --clauses` runs `sema` on one module, then turns the summaries of the borrow analysis into the clauses that differ from
+  the defaults (`src/semantic/clauseproposal.swg`), and writes them under the signatures. It says nothing of locks, waits,
+  effects, `lends` and `drops`. What has no name where the function is declared becomes `ends any Type`, or is counted as
+  left out. A method of an `impl` of an interface gives its clauses to the interface.
 - `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR
@@ -729,6 +733,7 @@ The commands:
 - The help that goes with an error is a `help:` record of its own.
 - `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
   ASCII.
+- `fix --clauses` changes nothing when the module has an error, and a second run writes nothing.
 - `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
 - `audit` reads the syntax only, one module at a time: it does not follow the imports of `--module`.
 

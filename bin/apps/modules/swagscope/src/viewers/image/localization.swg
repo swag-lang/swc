@@ -42,25 +42,27 @@ struct Texts
 
     // Reading of the point under the pointer, after the summary: its pixel, counted from the
     // top-left corner of the picture as stored, then its color and its opacity.
-    ui_ProbePixel:   string = "x %, y %"
-    ui_ItemLevel:    string = "level %"                          // Mipmap level of the texture item in view.
-    ui_ItemLayer:    string = "layer %"                          // Array layer of the texture item in view.
-    ui_ItemFace:     string = "face %"                           // Cube face of the texture item in view.
-    ui_ItemPage:     string = "page"                             // Independent image page.
-    ui_ItemVariant:  string = "variant"                          // Alternative image variant, such as an icon size.
-    ui_ItemMask:     string = "mask of layer %"                  // Grayscale mask of the document layer with this number.
-    ui_ItemOrigin:   string = "at %, %"                          // Position of a layer in its document; its left, then its top.
-    ui_ItemHidden:   string = "hidden"                           // The document hides this layer.
-    ui_ItemClipped:  string = "clipped"                          // The layer shows only over the one below it.
-    ui_ItemEffects:  string = "effects not shown"                // The document gives this layer effects that the picture in view leaves out.
-    ui_ItemDisabled: string = "disabled"                         // The document does not apply this mask.
-    ui_ItemInverted: string = "inverted"                         // The mask hides where it is white.
-    ui_ItemAdjusted: string = "density or feather not shown"     // The document fades or softens this mask.
-    ui_FrameDelay:   string = "delay % ms"                       // How long the frame of a paused animation stays on screen.
-    ui_ProbeAlpha:   string = "opacity %"                        // The share of opacity, its percent sign included.
-    ui_Opaque:       string = "none, every pixel is opaque"      // Transparency reading of a picture whose alpha hides nothing.
-    ui_Transparent:  string = "% transparent"                    // Share of pixels the alpha hides wholly.
-    ui_Translucent:  string = "% translucent"                    // Share of pixels the alpha lets show through.
+    ui_ProbePixel:    string = "x %, y %"
+    ui_ItemLevel:     string = "level %"                          // Mipmap level of the texture item in view.
+    ui_ItemLayer:     string = "layer %"                          // Array layer of the texture item in view.
+    ui_ItemFace:      string = "face %"                           // Cube face of the texture item in view.
+    ui_ItemPage:      string = "page"                             // Independent image page.
+    ui_ItemVariant:   string = "variant"                          // Alternative image variant, such as an icon size.
+    ui_ItemMask:      string = "mask of layer %"                  // Grayscale mask of the document layer with this number.
+    ui_ItemInk:       string = "spot ink"                         // Extra channel of a document that prints one more ink.
+    ui_ItemSelection: string = "saved selection"                  // Extra channel of a document that stores a selection.
+    ui_ItemOrigin:    string = "at %, %"                          // Position of a layer in its document; its left, then its top.
+    ui_ItemHidden:    string = "hidden"                           // The document hides this layer.
+    ui_ItemClipped:   string = "clipped"                          // The layer shows only over the one below it.
+    ui_ItemEffects:   string = "effects not shown"                // The document gives this layer effects that the picture in view leaves out.
+    ui_ItemDisabled:  string = "disabled"                         // The document does not apply this mask.
+    ui_ItemInverted:  string = "inverted"                         // The mask hides where it is white.
+    ui_ItemAdjusted:  string = "density or feather not shown"     // The document fades or softens this mask.
+    ui_FrameDelay:    string = "delay % ms"                       // How long the frame of a paused animation stays on screen.
+    ui_ProbeAlpha:    string = "opacity %"                        // The share of opacity, its percent sign included.
+    ui_Opaque:        string = "none, every pixel is opaque"      // Transparency reading of a picture whose alpha hides nothing.
+    ui_Transparent:   string = "% transparent"                    // Share of pixels the alpha hides wholly.
+    ui_Translucent:   string = "% translucent"                    // Share of pixels the alpha lets show through.
 
     // Blend modes of document layers, by the names that image editors use.
     ui_BlendPassThrough:  string = "Pass Through"

@@ -44,7 +44,7 @@ private struct Result
 
 private const MaxComputed = 4_u32
 private const MaxMasked   = 1_u32     // The same, when a float is chosen
-private const MaxResults  = 2_u32
+private const MaxResults  = 3_u32
 
 impl IfConverter
 {

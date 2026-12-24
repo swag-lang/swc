@@ -196,6 +196,7 @@ impl Executor
 #[Swag.CallingConvention(.C)]
 private func executorEntry(param: maybe *void)->u32
 {
+    __hostEnterFaultStack()
     let executor = cast(*Executor, unwrap param)
     enterWorkerContext(ref executor.context)
     if executor.priority == .Background
@@ -216,5 +217,6 @@ private func executorEntry(param: maybe *void)->u32
     }
 
     leaveWorkerContext(ref executor.context)
+    __hostLeaveFaultStack()
     return 0
 }

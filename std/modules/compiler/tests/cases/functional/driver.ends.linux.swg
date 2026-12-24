@@ -50,6 +50,71 @@ private func setupOf(name: string)->String => Format.toString("#run { let cfg = 
     }
 }
 
+const Counted = """
+    #global public
+    var Starts = 0
+    #init { Starts += 1; Swag.print("+base", Starts, " ") }
+    #premain { Swag.print("^base ") }
+    #drop { Swag.print("-base", Starts, " ") }
+    func use(user: string) { Swag.print(user, Starts, " ") }
+    """
+
+const User = """
+    #global public
+    #global using Base
+    #init { use("+NAME") }
+    #premain { Swag.print("^NAME ") }
+    #drop { use("-NAME") }
+    func useNAME() { use("NAME") }
+    """
+
+const Program = """
+    using Base, First, Second
+    #init { use("+program") }
+    #premain { Swag.print("^program ") }
+    #drop { use("-program") }
+    #main { useFirst(); useSecond(); use("main") }
+    """
+
+// A module that two libraries and the program take from its sources starts once, before all that use it, and ends once,
+// after them.
+#test
+{
+    const Import    = "#import(\"base\", location: \"..\")\n"
+    const Libraries = "#import(\"First\")\n#import(\"Second\")\n"
+    const Order     = "+base1 +First1 ^base ^First +Second1 ^Second +program1 ^program First1 Second1 main1 -program1 -Second1 -First1 -base1 exit 0\n"
+
+    var work: DriverWorkspace
+    work.add("base/module.swg", setupOf("Base"))
+    work.add("base/src/base.swg", Counted)
+    for name in ["First", "Second"]
+    {
+        var source = String.from(User)
+        source.replace("NAME", name)
+        work.add(Format.toString("%/module.swg", name), String.join(Import, setupOf(name).toString()))
+        work.add(Format.toString("%/src/user.swg", name), source)
+    }
+
+    work.add("program/src/program.swg", Program)
+    for kind in ["shared-library", "static-library"]
+    {
+        for name in ["First", "Second"]
+        {
+            let place = Format.toString("api/%/%/release/x86_64", name, kind)
+            work.require(Format.toString("build --module % -ak % -bc release -od % --export-api-dir % -s", name, kind, place, place), "exit 0\n")
+        }
+
+        // The place of the imports changes nothing.
+        for imports in [String.join(Libraries, Import), String.join(Import, Libraries)]
+        {
+            work.add("program/module.swg", imports.toString())
+            work.require("run --module program -bc release -od out --import-api-dir api -s", Order)
+        }
+
+        expect Directory.delete(Path.combine(work.directory, "api"), recurse: true)
+    }
+}
+
 const Loaded = """
     #global public
     struct M { drops: maybe *s32 }

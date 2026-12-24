@@ -259,6 +259,22 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   The cause is unknown.
 - Evidence: two tests of `explorer.swg`, near lines 238 and 485, look at the home page just after `window.closeFile()`.
   `completeViewerClosing` after it is the likely correction; no failure was counted.
+- Evidence: in the compiler module, the time test `semantic.scale.swg:86` failed once under a load of 10, then passed 6 times.
+- Evidence: three other tests failed once each in a full run on Linux, and not when they ran again:
+  - `library.similarity.swg:137` of `swagcapture`, 3 runs of 40 with two compilers: line 164 expects the first order, and the
+    worker of the ranking can already be done.
+  - `source.linux.swg:247` of `screen`, 3 runs of 40 with one compiler and 4 of 40 with another: the count of shared segments
+    is not back after 100 ms. A name space of its own for the segments does not change it.
+  - `comic.swg:279` of `swagscope`, line 312, about 2 runs of 100 with two compilers, three at a time. While a page waits for the retirement of a
+    picture, `isLoading` of `comic/viewer.swg` is false, and the test can look too early. Supposed.
 - Next: check whether a window of cues can replace a fuller list, and whether `releaseReplacedTracks` can free the track that
   the test keeps across `seekSeconds`. The player is then at fault, and a change of the test would hide it.
 - Done when: the tests pass repeatedly under load.
+
+### app.scope.044 — Click in a pane again in the test of the replaced video
+
+- Evidence: `tests/cases/desktop/replacegridvideowithkeyboard.swg:7` fails every time since the panes have a top bar, with
+  the compiler of `master` too: `desktopinput.swg:105`, `desktop click target did not become stable and actionable`. It clicks
+  in the middle of `documentPanel` of the left of two panes. Only the integrations run it (`integration.desktop.input`).
+- Next: see what covers or moves that target, and whether a person has the same trouble.
+- Done when: the test passes with the pane design.

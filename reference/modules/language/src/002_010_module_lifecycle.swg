@@ -19,7 +19,8 @@ appropriate phase.
 
 A module may contain several '#init' hooks. They run in source-location order
 (path, then declaration position). Dependency modules initialize before modules
-that import them.
+that import them. A module that a program and its libraries all hold runs its hooks
+once: the '#init' and '#premain' ones before all that use it, and the '#drop' ones after.
 */
 
 var ModuleLifecycleInitialized = false
@@ -88,6 +89,12 @@ dynamic reference runs the library's '#drop' hooks before its dependencies' hook
 
 A '#run' finds the modules that its module imports already started: their '#init' and '#premain'
 hooks have run, but not those of the module that holds the '#run'.
+The same is true for the other expressions evaluated at compile time, such as a constant, an
+'#assert', a default value or the size of an array. Such a hook runs again for each of them that
+needs what it changes, and only for these.
+Every '#run' and '#init' of these hooks comes before every '#premain'. The '#run' of an imported
+module therefore finds there what a variable holds before the '#premain' of another module
+changes it, and such a constant can differ from what the program computes.
 
 A library that a program loads itself shares the [[Swag.Context]] of that program, in every
 thread. It keeps its own global variables and its own worker threads:

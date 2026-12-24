@@ -7,7 +7,10 @@ struct NativeRuntime
 {
     public trap:    u32     // Value of [[Compiler.NativeOptions.trap]]
     public fault:   u32     // Value of [[Compiler.NativeOptions.fault]]
-    public release: u32     // Function that gives the faults back to the system, or [[Compiler.NoValue]]
+    public release: u32     // Function that gives the faults back to an ordinary program, or [[Compiler.NoValue]]
+    public watch:   u32     // Function that an executable calls first, to say why a fault ends it
+    public choose:  u32     // Function that reads which tests the arguments ask for, from the list of all of them, or [[Compiler.NoValue]]
+    public chosen:  u32     // Function that tells whether to run a test
     public begin:   u32     // Function that starts a test, whose name it takes, or [[Compiler.NoValue]]
     public end:     u32     // Function that ends the test
     public finish:  u32     // Function that ends all of them
@@ -24,6 +27,9 @@ struct NativeRuntime
 // `sources`, the ones given to [[Compiler.lowerSources]]; without them, only the reason is written. With
 // `isTest`, the program has what reports its tests, and on Linux an address that the process does not have stops
 // it in the same way.
+//
+// An executable calls [[Compiler.NativeRuntime.watch]] first: a wrong pointer or too much stack then writes the reason
+// on the error output, before the system ends the process as it does for any other program.
 //
 // Call it before [[Compiler.optimizeModule]]. The functions of the module and their data keep their
 // index and their place, and the new ones follow. A host that supplies its own functions sets
@@ -73,21 +79,34 @@ internal func addNativeRuntime(module: *IrModule, names: *ModuleNames, sources: 
 
     let report        = linker.require(linker.findFunction("Stop.report"))
     let stopsOnFaults = isTest and system == .Linux
+    result.choose  = isTest ? linker.require(linker.findFunction("Tests.choose")) : NoValue
+    result.chosen  = isTest ? linker.require(linker.findFunction("Tests.isChosen")) : NoValue
     result.begin   = isTest ? linker.require(linker.findFunction("Tests.begin")) : NoValue
     result.end     = isTest ? linker.require(linker.findFunction("Tests.end")) : NoValue
     result.finish  = isTest ? linker.require(linker.findFunction("Tests.finish")) : NoValue
     result.fault   = stopsOnFaults ? linker.require(linker.findFunction("Fault.handle")) : NoValue
     result.release = stopsOnFaults ? linker.require(linker.findFunction("Fault.release")) : NoValue
+    result.watch   = linker.require(linker.findFunction(stopsOnFaults ? "Fault.prepareTests" : "Fault.watch"))
     if not isTest
     {
         // Nothing to say of tests when the program stops.
         let ending = ref runtime.module.functions[linker.findFunction("Tests.abandon")]
-        ending.code.clear()
-        ending.blocks.clear()
-        ending.arguments.clear()
-        let block = ending.addBlock()
-        ending.beginBlock(block)
+        let block  = restart(ending)
         ending.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})
+    }
+
+    if system == .Linux
+    {
+        // The language has no address for a function of the system.
+        let leaving = ref runtime.module.functions[linker.findFunction("Fault.leaving")]
+        let block   = restart(leaving)
+        let address = leaving.addValue(.I64)
+        for ref host, i in runtime.module.hosts where host.name == "System.leave"
+        {
+            leaving.emit(block, IrInst{op: .HostAddress, type: .I64, dst: address, a: cast(u32, i), b: NoValue, position: NoValue})
+        }
+
+        leaving.emit(block, IrInst{op: .Return, type: .I64, dst: NoValue, a: address, b: NoValue, position: NoValue})
     }
 
     linker.copyFunctions()
@@ -106,8 +125,9 @@ internal func addNativeRuntime(module: *IrModule, names: *ModuleNames, sources: 
         }
     }
 
-    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap`, `munmap` and `rt_sigaction`, in the order of the hosts.
-    for number in [1_u32, 231, 2, 0, 3, 9, 11, 13] where system == .Linux
+    // The numbers of `write`, `exit_group`, `open`, `read`, `close`, `mmap`, `munmap`, `rt_sigaction`, `mprotect`, `sigaltstack`,
+    // `rt_sigreturn`, `getpid`, `kill` and `pause`, in the order of the hosts.
+    for number in [1_u32, 231, 2, 0, 3, 9, 11, 13, 10, 131, 15, 39, 62, 34] where system == .Linux
     {
         result.imports.add(NativeImport{systemCall: number})
     }
@@ -129,7 +149,7 @@ internal func addNativeRuntime(module: *IrModule, names: *ModuleNames, sources: 
 }
 
 // The functions of [[Runtime.WindowsSystemText]].
-private const KernelNames = ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "VirtualAlloc", "VirtualFree"]
+private const KernelNames = ["GetStdHandle", "WriteFile", "ExitProcess", "GetCommandLineW", "VirtualAlloc", "VirtualFree", "SetThreadStackGuarantee", "SetUnhandledExceptionFilter"]
 
 private func lowerRuntime(target: Swag.TargetOs)->LoweredProgram
 {
@@ -148,6 +168,17 @@ private func lowerRuntime(target: Swag.TargetOs)->LoweredProgram
     var program = lowerSources(sources, options)
     Swag.assert(program.errorCount == 0)
     return program
+}
+
+// Removes the body of a function, and returns the block where another one starts.
+private func restart(function: *IrFunction)->u32
+{
+    function.code.clear()
+    function.blocks.clear()
+    function.arguments.clear()
+    let block = function.addBlock()
+    function.beginBlock(block)
+    return block
 }
 
 // Copies functions of one module in another.

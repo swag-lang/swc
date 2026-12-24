@@ -119,6 +119,24 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     }
 }
 
+// The imports of the module make the compiler add sources of its own, which do not move those of the interface.
+#test
+{
+    var work: DriverWorkspace
+    work.add("source/base/module.swg", "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Base\" }\n")
+    work.add("source/base/src/base.swg", "#global public\nvar Half, Zero: f64\n#init { Half = Swag.sin(Zero) + 0.5 }\n")
+    work.add("source/provider/module.swg", String.join("#import(\"base\", location: \"..\")\n", ProviderSetup))
+    work.add("source/provider/src/a.swg", "#global public\nfunc first()->s32 => cast(s32, Base.Half * 4)\n")
+    work.add("source/provider/src/b.swg", "#global public\nfunc second()->s32\n{\n    let made = 3_s32\n    return made\n}\n")
+    let place = exportProvider(ref work, "shared-library", "release")
+    Swag.require(work.text(Format.toString("%/src/a.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.first\")] func first()->s32;\n")
+    Swag.require(work.text(Format.toString("%/src/b.swg", place)) == "#global public\n#[Swag.Foreign(\"provider\", \"Provider.second\")] func second()->s32;\n")
+
+    work.add("consumer/module.swg", "#import(\"provider\")\n")
+    work.add("consumer/src/consumer.swg", "#main { Swag.print(Provider.first(), Provider.second(), \"\\n\") }\n")
+    work.require("run --module consumer -bc release -od out --import-api-dir api -s", "23\nexit 0\n")
+}
+
 // The interface has no code of a function that the library gives, nor what runs by itself.
 #test
 {

@@ -32,6 +32,8 @@ private var g_ClosedProcesses:       maybe *LinuxProcessState
 #[Swag.CallingConvention(.C)]
 private func processReaperEntry(_: maybe *void)->maybe *void
 {
+    Threading.enterFaultStack()
+    defer Threading.leaveFaultStack()
     g_ProcessReaperMutex.lock()
     defer g_ProcessReaperMutex.unlock()
     for

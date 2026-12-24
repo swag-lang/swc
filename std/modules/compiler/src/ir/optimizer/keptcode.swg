@@ -1051,8 +1051,10 @@ private impl KeptCode
         if copy
         {
             let other = .readCode(copy, index, names)
-            result.now    = mix(result.now, other.now)
-            result.before = mix(result.before, other.before)
+
+            // Often the same code: these numbers must not cancel each other.
+            result.now    = mix(mix(result.now, 1), other.now)
+            result.before = mix(mix(result.before, 1), other.before)
         }
 
         return result

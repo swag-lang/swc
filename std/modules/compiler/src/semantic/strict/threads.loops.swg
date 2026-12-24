@@ -639,6 +639,18 @@ private func moved(form: TurnForm, offset: u64)->TurnForm
     return result
 }
 
+// Returns the namespace around a symbol, which can be an instance in a block of its own.
+func spaceOf(program: *const Program, symbol: *const Symbol)->SymbolId
+{
+    var result = symbol.parent
+    while program.symbols[result].kind == .Block
+    {
+        result = program.symbols[result].parent
+    }
+
+    return result
+}
+
 // Returns whether a function gives the address of the element that an index names, and of no other one.
 func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
 {
@@ -652,13 +664,7 @@ func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
 
     let holder = ref program.symbols[program.types.structOf(info.receiver).symbol]
     let name   = program.names.get(holder.name)
-    var space  = holder.parent
-    while program.symbols[space].kind == .Block
-    {
-        space = program.symbols[space].parent
-    }
-
-    return program.names.get(program.symbols[space].name) == "Core" and (name == "Array" or name == "StaticArray")
+    return program.names.get(program.symbols[spaceOf(program, holder)].name) == "Core" and (name == "Array" or name == "StaticArray")
 }
 
 private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture

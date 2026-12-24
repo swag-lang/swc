@@ -17,25 +17,6 @@ struct Node
     value:    u32
 }
 
-func readAfterItsMove() fail
-{
-    var name = String.from("a")
-    var group: Swag.TaskGroup
-    group.spawn(func|#move name|() { discard name.length; })
-    discard name.length     // swc-expected-error {{strict_err_moved_value}}
-    try group.join()
-}
-
-func shownAfterItsMove() fail
-{
-    var name = String.from("a")
-    let text = name.toString()
-    var group: Swag.TaskGroup
-    group.spawn(func|#move name|() { discard name.length; })
-    discard text.count     // swc-expected-error {{strict_err_ended_view}}
-    try group.join()
-}
-
 // Right: the task has the value for itself.
 func moved() fail
 {
@@ -63,6 +44,7 @@ func givesTheTree(root: #move Own!{Node}) fail
     group.spawn(func|#move own|() { own.getMutable().value += 1; })
     try group.join()
 }
+
 // Right: the task takes what it needs.
 func givesToATask(task: *Swag.Task!{void})
 {

@@ -8,10 +8,15 @@ namespace __LinuxRT
     alias PthreadEntry = func(maybe *void)->maybe *void
 
     struct ScheduleParameter { priority: s32 }
+    struct ThreadAttributes { opaque: [7] u64 }
 
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
         func pthread_create(thread: *u64, attributes: maybe *const void, entry: PthreadEntry, parameter: maybe *void)->s32
+        func pthread_attr_init(attributes: *ThreadAttributes)->s32
+        func pthread_attr_destroy(attributes: *ThreadAttributes)->s32
+        func pthread_attr_getstacksize(attributes: *const ThreadAttributes, size: *u64)->s32
+        func pthread_attr_setstacksize(attributes: *ThreadAttributes, size: u64)->s32
         func pthread_join(thread: u64, result: maybe *maybe *void)->s32
         func pthread_self()->u64
         func pthread_setname_np(thread: u64, name: [*] const u8)->s32
@@ -47,6 +52,10 @@ private func __linuxThreadStart(parameter: maybe *void)->maybe *void
     return null
 }
 
+// The least stack of a thread that the runtime starts, as much as the first thread of a program has by default.
+private const LeastThreadStack = 8_u64 * 1024 * 1024
+
+// The system gives a thread the limit of the process, which can be small, and only 2 MB when there is no limit.
 func __hostThreadCreate(entry: __LinuxRT.ThreadEntry, param: maybe *void)->maybe *void
 {
     let memory = __bootstrapAlloc(#sizeof(LinuxThreadStart))
@@ -58,8 +67,18 @@ func __hostThreadCreate(entry: __LinuxRT.ThreadEntry, param: maybe *void)->maybe
     let start = cast(*LinuxThreadStart, memory)
     start.entry     = entry
     start.parameter = param
+    var attributes: __LinuxRT.ThreadAttributes
+    var size:       u64
+    discard __LinuxRT.pthread_attr_init(ref attributes)
+    if __LinuxRT.pthread_attr_getstacksize(ref attributes, ref size) == 0 and size < LeastThreadStack
+    {
+        discard __LinuxRT.pthread_attr_setstacksize(ref attributes, LeastThreadStack)
+    }
+
     var thread: u64
-    if __LinuxRT.pthread_create(ref thread, null, ref __linuxThreadStart, start) != 0
+    let error = __LinuxRT.pthread_create(ref thread, ref attributes, ref __linuxThreadStart, start)
+    discard __LinuxRT.pthread_attr_destroy(ref attributes)
+    if error != 0
     {
         __bootstrapFree(cast([*] void, start))
         return null

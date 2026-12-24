@@ -80,6 +80,18 @@
     expectMessages(source, expected)
 }
 
+// A function with a large variable can come after a long loop.
+#test
+{
+    let source =
+        """func big(x: u64)->u64 { var buf: [1200000] u8; buf[x % 1200000] = 3; return buf[x % 1200000] }
+           const A = #run { var s: u64
+            for i in 1000000_u64 { s ^= i * #wrap 7 }
+            return big(s) }
+           #main { Swag.print(A) }"""
+    expectOutput(source, "3")
+}
+
 // A check that does not hold is an error, and the evaluation goes on.
 #test
 {

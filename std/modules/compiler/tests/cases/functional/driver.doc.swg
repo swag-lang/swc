@@ -33,6 +33,17 @@ private func addLibraries(work: *DriverWorkspace)
     Swag.require(work.has("out/look/a.css") and not work.has("w/.output"))
 }
 
+// The types that the sources do not state are there too when the imports make the compiler add sources of its own.
+#test
+{
+    var work: DriverWorkspace
+    addLibraries(ref work)
+    work.add("w/modules/b/src/b.swg", "// An item.\npublic struct Item {}\nvar Half: f64\n#init { Half = Swag.sin(Half) }\npublic func count()->s16 => 4\n")
+    work.add("w/modules/a/src/a.swg", "// Uses the other module.\npublic struct Box\n{\n    public size = #run B.count()     // Its size\n}\n")
+    discard work.run("doc -w w -m a --doc-output-dir out")
+    requirePart(work.text("out/lib.a.html"), "s16")
+}
+
 // A command on one module gives the details of its stages, and the default directory is in the module or in the workspace.
 #test
 {

@@ -21,6 +21,9 @@ impl ProductNarrower
     //
     // The product that was wide holds the constant of the narrow one, or nothing reads it any more.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
+        where .definitions keeps graph
+        where ends .uses
+        where ends function.values
     {
         .definitions = graph.describeValues(function)
         reset(ref .uses, function.values.count, 0)

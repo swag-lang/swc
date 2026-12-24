@@ -594,6 +594,8 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 10. **`func|#move name|`** gives a value to a closure, which releases it. The closure is then a `Swag.MovedFunc!{F}`, that
     cannot be copied, and a task that receives it owns it. The bytes that a closure can hold stay 64: a larger value goes
     into an `Own`.
+11. **A text that does not fit in an error is cut.** An error owns a copy of its fields `string`, in 760 bytes for all of them. A
+    longer text loses its end, at the last whole character that fits, and never stays a view of the place where it was made.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

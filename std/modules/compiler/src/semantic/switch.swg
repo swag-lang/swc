@@ -22,7 +22,7 @@ private struct SwitchState
     known:    Array!{Operand}       // Constants already met, without condition
     places:   Array!{NodeId}        // Where each of them is written
     ranges:   Array!{CaseRange}     // Ranges already met, without condition
-    facts:    Array!{u32}           // What is known before the statement
+    facts:    FactSet               // What is known before the statement
     isStatic: bool                  // The choice is made at compile time
     tagged:   TypeId                // Tagged union whose case is compared, or `Invalid`
     path:     u32                   // Its path, or zero

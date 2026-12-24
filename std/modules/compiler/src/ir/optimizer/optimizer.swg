@@ -170,6 +170,7 @@ internal struct Optimizer
     products:  ProductNarrower
     safeLoops: LoopGuardMover
     copies:    CopyCoalescer
+    chains:    ChainShortener
     storer:    StoreCarrier
     sinker:    AddressSinker
     ranges:    RangeSplitter
@@ -325,6 +326,11 @@ internal impl Optimizer
             .unrollLoops(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
+            {
+                .graph.forgetValues()
+            }
+
+            if .chains.run(function)
             {
                 .graph.forgetValues()
             }
@@ -555,6 +561,10 @@ internal impl Optimizer
 
     // Removes the tests that always pass, with what only they need.
     mtd removeGuards(module: *IrModule, function: *IrFunction)
+        where ends .cfg
+        where ends .products
+        where ends function.code
+        where ends function.values
     {
         .graph.build(function)
         if .guards.run(function, ref .graph)

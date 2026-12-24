@@ -3408,11 +3408,14 @@ private impl Emitter
             return
         }
 
-        // Test the condition of a loop at its end, and return in place.
+        // Test the condition of a loop at its end, unless it is a call, which costs much more than a jump. Return in place.
         let block = .body.blocks[target]
         let last  = .body.insts[block.end - 1].op
         let limit = last == .Branch and target <= .block and target ? 8_u32 : last == .Return ? 3 : 0
-        if limit and not .isCopying and .codeCount(ref block, limit) <= limit
+        if limit and
+           not .isCopying and
+           .codeCount(ref block, limit) <= limit and
+           not .body.hasCall(target, target)
         {
             .isCopying = true
             .codeBlock = target

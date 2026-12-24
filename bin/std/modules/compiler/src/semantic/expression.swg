@@ -1292,6 +1292,13 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return Operand.error()
         }
 
+        if body.isConstant and
+           subject.kind == .Data and
+           not requireWholeAddresses(body, subject.type, subject.bits + field.offset, body.sizeOf(field.type), node)
+        {
+            return Operand.error()
+        }
+
         var result = placeOfField(body, subject, ref field)
         result.flags |= field.isUsing ? .Lending : .Zero
         if field.isReadOnly and not isOwner

@@ -516,6 +516,8 @@ struct Vectorizer
         moved:     Array!{u32}         // New position of each instruction
         spares:    [4] Reg             // Registers for the end of a search
         overlaps:  Array!{Overlap}     // What must be apart to work twice on some elements
+        order:     Array!{u32}         // A better order of the operations
+        placeOf:   Array!{u32}         // Place of each one in it
         fresh:     Array!{u32}         // New blocks written here
         sources:   Array!{Sources}     // Blocks that go to each block, once they are needed
         block:     u32                 // Loop being converted, or its first block
@@ -600,6 +602,11 @@ impl Vectorizer
                 if not isBuilt and .separatePicks()
                 {
                     isBuilt = .build(copies)
+                }
+
+                if not isBuilt and .delayLoads()
+                {
+                    isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
                 }
 
                 if .isFlat
@@ -4098,6 +4105,89 @@ private impl Vectorizer
 
         return isDone
     }
+
+    // Computes each operand just before the first operation that reads it, which takes fewer registers. No load goes
+    // past a store. Returns whether the order changed.
+    mtd delayLoads()->bool
+    {
+        if not .totals.isEmpty() or not .searches.isEmpty()
+        {
+            return false
+        }
+
+        let count = cast(u32, .body().vectorOps.count) - .firstOp
+        .order.clear()
+        .placeOf.clear()
+        .placeOf.resize(count)
+        .placeOf.fill(NoValue)
+        for i in count where .body().vectorOps[.firstOp + i].shape == .Store
+        {
+            for operand in operandsOf(ref .body().vectorOps[.firstOp + i]) where operand != NoValue
+            {
+                .orderOp(operand - .firstOp)
+            }
+
+            for k in i
+            {
+                let shape = .body().vectorOps[.firstOp + k].shape
+                if shape == .Load or shape == .Fetch or shape == .Pick
+                {
+                    .orderOp(k)
+                }
+            }
+
+            .orderOp(i)
+        }
+
+        var isSame = true
+        for i, at in .order
+        {
+            isSame = isSame and i == at
+        }
+
+        if isSame or .order.count != count
+        {
+            return false
+        }
+
+        var ops: Array!{VectorOp}
+        for i in .order
+        {
+            var op = .body().vectorOps[.firstOp + i]
+            op.a = .newPlace(op.a)
+            op.b = op.shape == .Shift ? op.b : .newPlace(op.b)
+            op.c = .newPlace(op.c)
+            ops.add(op)
+        }
+
+        .body().vectorOps.resize(.firstOp)
+        .body().vectorOps.add(ops.toSlice())
+        for ref access in .accesses
+        {
+            access.op = .newPlace(access.op)
+        }
+
+        return true
+    }
+
+    // Adds an operation to the order, after its operands.
+    mtd orderOp(index: u32)
+    {
+        if .placeOf[index] != NoValue
+        {
+            return
+        }
+
+        for operand in operandsOf(ref .body().vectorOps[.firstOp + index]) where operand != NoValue
+        {
+            .orderOp(operand - .firstOp)
+        }
+
+        .placeOf[index] = cast(u32, .order.count)
+        .order.add(index)
+    }
+
+    mtd const newPlace(op: u32)->u32 => op == NoValue ? NoValue : .firstOp + .placeOf[op - .firstOp]
 
     // Fits the operations to registers.
     mtd lower()->bool

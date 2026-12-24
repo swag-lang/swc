@@ -455,7 +455,9 @@ impl LogEvents
     {
         if .canZoom()
         {
-            .setRange(.histogram.selected)
+            // setRange writes the selection of the histogram.
+            let selected = .histogram.selected
+            .setRange(selected)
         }
     }
 

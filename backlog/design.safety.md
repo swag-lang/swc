@@ -87,6 +87,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   block, a drop that reads its parent, and an arena. The cases are in `tests/strict/open`.
 - Evidence: a value has no value once it moved only when its type owns one object, as `Own` does. An `Array` or a `String` that
   moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
+- Holes found by the attack, each with its case in `tests/strict/open`. An `any`, a list of variadic arguments and an interface show
+  nothing of what they were made from (`memory.any_view.swg`, `memory.interface_view.swg`). A closure is judged when its variable is called or
+  given, and not when it is copied, in a field, in a list or in another closure, nor what it gives, keeps or ends through its arguments
+  (`memory.closure_value.swg`). A closure that ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`).
+  `result from left` accepts a result that can show `left` or `right` (`memory.result.also.swg`). A view taken through the pointer that a
+  method gave does not end with the field (`memory.inner_pointer.swg`). The end of a parameter `#move` is not seen by the caller, nor asked in
+  the signature (`memory.moved_parameter.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What
+  an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the drop that reads its parent.
+- Refusals of right programs, found by the attack: after a call that `ends any`, a call that can fail, the `join` of a new group and the result of a
+  closure are ended views; and in a closure with `ref box`, `box.numbers[0]` after `box.numbers.add` is one (`memory.taken_again.swg`). A
+  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`). A result that is a list of views needs
+  `result from`, and so does the one of a function with variadic texts (`memory.result.list.swg`). `drops T` does not cover a parameter
+  `#move T` (`memory.drops_parameter.swg`).
 - Question: at `copyOver(left, right)`, two parameters of the same type can be the same object, and the design refuses the call. But
   it also says that a body uses its parameters without asking, since the caller showed that they are apart. Proposal, as it is done:
   they are apart in the body for reads and for calls alike. `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect
@@ -175,10 +188,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
   only read with stand-ins for these names.
 - Evidence: `strictwatch.swg` compares the checkers with `StrictWatcher` on functions written at random, with owners, views, closures, tasks,
-  levels of locks, handles, interfaces and guarded storage. Of 4000 functions on 2026-12-24, 1140 can stop in a deadlock or take two locks in two
-  orders, and the checkers refuse all of them. 705 have a race and 5 of them are accepted, all for one reason
-  (`threads.guarded_local.swg`): the 160 functions of the test have none of these, and `SWAG_TEST_SEEDS=25` fails until it is
-  corrected. The views are not judged yet: 53 accepted functions use an ended one.
+  levels of locks, handles, interfaces and guarded storage, and every fault is judged. Half of the functions have no lock and no task. The
+  test leaves out the forms with a known hole, closures as values and what they give or keep (`StrictWriter.isWide`), and passes. Of 9,600 such functions
+  with 64 runs each, 13 accepted ones have a fault: `memory.closure_field.swg`, `memory.interface_view.swg` and
+  `threads.guarded_local.swg`. With all the forms, 46 of 4,000 have one, all with a closure as a value. `SWAG_TEST_SEEDS=25` writes
+  all the forms, and fails until these are corrected. Then `isWide` goes.
 - Evidence: 130 variants tried on the checkers of the locks and of the effects (aliases, structures, arrays, loops, closures,
   interfaces, generics, operators, copies, drops) gave the hole and the refusals recorded in 005 and 006.
 - Evidence: before the handles, the interfaces and the guarded storage, of 4000 functions, the checkers refuse 409 in which 64 runs of the watcher show nothing. Each error was compared with the
@@ -196,6 +210,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: 15 wrong variants on the captures with `const` and `#move` and on the calls of closures: all are refused, except the moved view (005).
 - Evidence: 33 wrong variants on the conditions about values and memory (aliases, elements, drops, locks, tasks, closures, interfaces,
   atomics, conversions, branches) are all refused, and the 5 right functions next to them are accepted.
-- Next: the variants of the cases of the memory when a checker judges them, then `.EndedView` and `.Released` in `Judged`.
+- Evidence: about 190 wrong variants on the memory (generics, arrays, tuples, slices, pointers to pointers, unions, operators, defers, loops, moves,
+  errors, drops, private and recursive functions) and about 75 right functions gave the holes and the refusals of 004. The others are judged well.
+- Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

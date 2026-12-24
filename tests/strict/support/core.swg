@@ -1,0 +1,524 @@
+#global namespace Core
+#global public
+using Swag
+
+// What the cases need of the module `core`, with the same names and the same clauses: a suite imports no module.
+//
+// This source is not strict. It stands for the trusted code that the cases rest on, so a mistake here is not a finding.
+
+internal func allocateBytes(size: u64)->*void
+    where result from nothing
+{
+    var request: AllocatorRequest
+    request.size = size
+    Swag.getContext().allocator!.alloc(ref request)
+    return unwrap request.address
+}
+
+internal func freeBytes(address: *void, size: u64)
+    where ends address
+{
+    var request: AllocatorRequest
+    request.address = address
+    request.size    = size
+    Swag.getContext().allocator!.free(ref request)
+}
+
+// Owns a growable list of elements.
+struct Array!{T}
+{
+    public
+    {
+        #[Swag.Owns]
+        buffer:   maybe [*] T
+        count:    u64
+        capacity: u64
+    }
+}
+
+impl Array
+{
+    mtd const opCount()->u64 => .count
+
+    mtd opDrop()
+        where ends .buffer
+        where drops T
+    {
+        .clear()
+        if .buffer
+        {
+            freeBytes(cast(*void, .buffer), .capacity * #sizeof(T))
+        }
+
+        .buffer   = null
+        .capacity = 0
+    }
+
+    mtd const isEmpty()->bool => .count == 0
+
+    mtd toSlice()->[..] T
+        where result from .buffer => Swag.makeSlice(.buffer, .count)
+
+    mtd const toSlice()->[..] const T
+        where result from .buffer => Swag.makeSlice(.buffer, .count)
+
+    mtd const opIndexPtr(index: u64)->*const T
+        where result from .buffer
+    {
+        Swag.assert(index < .count, "index out of range")
+        return unwrap .buffer + index
+    }
+
+    mtd opIndexPtr(index: u64)->*T
+        where result from .buffer
+    {
+        Swag.assert(index < .count, "index out of range")
+        return unwrap .buffer + index
+    }
+
+    #[Macro]
+    mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+    {
+        if not .count
+        {
+            return
+        }
+
+        let buffer = unwrap .buffer
+        for visitIdx in .count
+        {
+            let element = buffer + visitIdx
+            #static if ptr
+            {
+                #inject(stmt, item = cast(*T, element), index = visitIdx)
+            }
+            else if #typeof(#type T).kind == .Struct
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else
+            {
+                #inject(stmt, item = element[0], index = visitIdx)
+            }
+        }
+    }
+
+    #[Macro]
+    mtd const opVisit!{ptr: bool}(stmt: #code(item, index: u64))
+    {
+        if not .count
+        {
+            return
+        }
+
+        let buffer = cast([*] const T, unwrap .buffer)
+        for visitIdx in .count
+        {
+            let element = buffer + visitIdx
+            #static if ptr
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else if #typeof(#type T).kind == .Struct
+            {
+                #inject(stmt, item = cast(*const T, element), index = visitIdx)
+            }
+            else
+            {
+                #inject(stmt, item = element[0], index = visitIdx)
+            }
+        }
+    }
+
+    mtd clear()
+        where ends .buffer
+        where drops T
+    {
+        if .count
+        {
+            Swag.drop(unwrap .buffer, .count)
+        }
+
+        .count = 0
+    }
+
+    mtd reserve(capacity: u64)
+        where ends .buffer
+    {
+        if capacity <= .capacity
+        {
+            return
+        }
+
+        let buffer = cast([*] T, allocateBytes(capacity * #sizeof(T)))
+        for i in .count
+        {
+            buffer[i] = #relocate .buffer![i]
+        }
+
+        if .buffer
+        {
+            freeBytes(cast(*void, .buffer), .capacity * #sizeof(T))
+        }
+
+        .buffer   = buffer
+        .capacity = capacity
+    }
+
+    mtd add(value: #fwd T)
+        where ends .buffer
+    {
+        var staged: T = #fwd value
+        if .count == .capacity
+        {
+            .reserve(.count * 2 + 1)
+        }
+
+        .buffer![.count] = #relocate staged
+        .count += 1
+    }
+
+    mtd resize(count: u64)
+        where ends .buffer
+        where drops T
+    {
+        .clear()
+        .reserve(count)
+        if count
+        {
+            Swag.init(unwrap .buffer, count)
+        }
+
+        .count = count
+    }
+
+    mtd removeAt(index: u64)
+        where ends .buffer
+        where drops T
+    {
+        discard .take(index)
+    }
+
+    // Moves the element at `index` out.
+    mtd take(index: u64)->T
+        where result from nothing
+        where ends .buffer
+    {
+        Swag.assert(index < .count, "index out of range")
+        var result: #returntype
+        let buffer = unwrap .buffer
+        result = #relocate buffer[index]
+        .count -= 1
+        for i in index until .count
+        {
+            buffer[i] = #relocate buffer[i + 1]
+        }
+
+        return result
+    }
+
+    mtd popBack()->T
+        where result from nothing
+        where ends .buffer => .take(.count - 1)
+}
+
+// Owns a text.
+struct String
+{
+    public
+    {
+        #[Swag.Owns]
+        buffer:   maybe [*] u8
+        length:   u64
+        capacity: u64
+    }
+}
+
+impl String
+{
+    func from(text: string)->String
+        where result from nothing
+    {
+        var result: #returntype
+        result.append(text)
+        return result
+    }
+
+    mtd opDrop()
+        where ends .buffer
+    {
+        if .buffer
+        {
+            freeBytes(cast(*void, .buffer), .capacity)
+        }
+
+        .buffer = null
+    }
+
+    mtd opPostCopy()
+    {
+        let buffer = cast([*] u8, allocateBytes(.length + 1))
+        for i in .length
+        {
+            buffer[i] = .buffer![i]
+        }
+
+        .buffer   = buffer
+        .capacity = .length + 1
+    }
+
+    mtd append(text: string)
+        where ends .buffer
+    {
+        let length = .length + text.count
+        let buffer = cast([*] u8, allocateBytes(length + 1))
+        for i in .length
+        {
+            buffer[i] = .buffer![i]
+        }
+
+        for i in text.count
+        {
+            buffer[.length + i] = text[i]
+        }
+
+        if .buffer
+        {
+            freeBytes(cast(*void, .buffer), .capacity)
+        }
+
+        .buffer   = buffer
+        .length   = length
+        .capacity = length + 1
+    }
+
+    // Empties the text and releases its bytes.
+    mtd clear()
+        where ends .buffer
+    {
+        .opDrop()
+        .length   = 0
+        .capacity = 0
+    }
+
+    mtd const toString()->string
+        where result from .buffer => Swag.makeString(.buffer, .length)
+
+    mtd const isEmpty()->bool => .length == 0
+}
+
+// Owns one object, which can be of a type that starts with `T`.
+struct Own!{T}
+{
+    private
+    {
+        #[Swag.Owns]
+        object: maybe *T
+        type:   maybe typeinfo
+    }
+}
+
+impl Own
+{
+    func create!{D}(value: #move D)->Own!{T}
+        where result from nothing
+    {
+        let whole = cast(*D, allocateBytes(#sizeof(D)))
+        Swag.init(whole)
+        deref whole = #move value
+        let object: *T = whole
+        return {object, #typeof(D)}
+    }
+
+    mtd opDrop()
+        where ends .object
+        where drops T
+    {
+        let object = .object
+        .object = null
+        if object
+        {
+            let type = assume cast(*const TypeInfoStruct, unwrap .type)
+            if type.opDrop
+            {
+                type.opDrop!(cast(*void, object))
+            }
+
+            freeBytes(cast(*void, object), type.sizeof)
+        }
+    }
+
+    mtd const isEmpty()->bool => .object == null
+
+    mtd const get()->*const T
+        where result from .object => unwrap .object
+
+    mtd getMutable()->*T
+        where result from .object => unwrap .object
+}
+
+#[ConstExpr]
+private func upOffset(type: typeinfo)->u32
+{
+    let typeStruct = assume cast(*const TypeInfoStruct, type)
+    for ref field in typeStruct.fields
+    {
+        for ref attribute in field.attributes()
+        {
+            if attribute.type == #typeof(Swag.Up)
+            {
+                return field.offset
+            }
+        }
+    }
+
+    return U32.Max
+}
+
+// Owns the objects of a tree that are directly under another one, and keeps their field `Up`.
+struct Children!{T, Owner = T}
+{
+    private
+    {
+        items:  Array!{Own!{T}}
+        offset: u64     // Bytes from the owner to this field
+    }
+}
+
+impl Children
+{
+    mtd opPostMove()
+    {
+        let owner = cast(*Owner, cast([*] u8, me) - .offset)
+        for i in .count()
+        {
+            deref Children.linkOf(.atMutable(i)) = owner
+        }
+    }
+
+    mtd opDrop()
+        where ends .items
+        where drops T
+    {
+        .unlink()
+    }
+
+    mtd add(owner: *Owner, child: #move Own!{T})->*T
+        where result from .items
+        where ends .items.buffer
+    {
+        let object = child.getMutable()
+        .offset = cast(u64, me) - cast(u64, owner)
+        .items.add(#move child)
+        deref Children.linkOf(object) = owner
+        return object
+    }
+
+    mtd addNew!{D}(owner: *Owner, value: #move D)->*T
+        where result from .items
+        where ends .items.buffer => .add(owner, Own!{T}.create(#move value))
+
+    mtd take(index: u64)->Own!{T}
+        where result from nothing
+        where ends .items.buffer
+    {
+        var child = .items.take(index)
+        deref Children.linkOf(child.getMutable()) = null
+        return #move child
+    }
+
+    mtd deleteAt(index: u64)
+        where ends .items
+        where drops T
+    {
+        discard .take(index)
+    }
+
+    mtd clear()
+        where ends .items
+        where drops T
+    {
+        .unlink()
+        .items.clear()
+    }
+
+    mtd const count()->u64 => .items.count
+
+    mtd const at(index: u64)->*const T
+        where result from .items => .items.opIndexPtr(index).get()
+
+    mtd atMutable(index: u64)->*T
+        where result from .items => .items.opIndexPtr(index).getMutable()
+
+    private func linkOf(child: *T)->*maybe *Owner => cast(*maybe *Owner, cast([*] u8, child) + upOffset(T))
+
+    private mtd unlink()
+    {
+        for i in .count()
+        {
+            deref Children.linkOf(.atMutable(i)) = null
+        }
+    }
+}
+
+// Finds an object in a table, or nothing once it left.
+struct Handle!{T}
+{
+    public
+    {
+        index:      u32
+        generation: u32
+    }
+}
+
+impl Handle
+{
+    mtd const isNone()->bool => .generation == 0
+}
+
+private struct HandleSlot!{T}
+{
+    #[Swag.View]
+    object:     maybe *T
+    generation: u32
+}
+
+// Gives handles to objects that it does not own.
+struct HandleTable!{T}
+{
+    private slots: Array!{HandleSlot!{T}}
+}
+
+impl HandleTable
+{
+    mtd add(object: *T)->Handle!{T}
+        where result from nothing
+    {
+        .slots.add({object, 1})
+        return {cast(u32, .slots.count - 1), 1}
+    }
+
+    mtd const find(handle: Handle!{T})->maybe *T
+    {
+        if handle.index >= .slots.count
+        {
+            return null
+        }
+
+        let slot = .slots.opIndexPtr(handle.index)
+        return slot.generation == handle.generation ? slot.object : null
+    }
+
+    mtd remove(handle: Handle!{T})->bool
+    {
+        if .find(handle) == null
+        {
+            return false
+        }
+
+        let slot = .slots.opIndexPtr(handle.index)
+        slot.object     = null
+        slot.generation += 1
+        return true
+    }
+}

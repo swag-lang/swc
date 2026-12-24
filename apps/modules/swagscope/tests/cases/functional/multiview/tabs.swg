@@ -279,10 +279,9 @@ using Core, Gui, Pixel
     let document = workspace.activeDocument()
     let grid     = workspace.mediaTransport
     let newTab   = workspace.newTabButton
-    let viewAs   = document.viewerCaptionButton
     let recent   = document.recentCaptionButton
 
-    Swag.require(grid.isVisible() and grid.isEnabled() and viewAs.isVisible() and recent.isVisible())
+    Swag.require(grid.isVisible() and grid.isEnabled() and recent.isVisible())
     var point = grid.presentationRect().center()
     host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == grid, "The painted grid button must receive the click")
@@ -295,7 +294,6 @@ using Core, Gui, Pixel
     let addRect = newTab.surfaceRect()
     Swag.require(Math.abs(addRect.x - tabRect.right() - SceneTabs.Gap) < 1)
     Swag.require(Math.abs(grid.presentationRect().right() + gap - recent.presentationRect().x) < 0.01)
-    Swag.require(Math.abs(recent.presentationRect().right() + gap - viewAs.presentationRect().x) < 0.01)
 
     host.keyPress(.Right, .CtrlAlt)
     Swag.require(scene.viewInCell(1) == 0)
@@ -414,7 +412,7 @@ using Core, Gui, Pixel
     discard host.renderSettled(ref host.surfaceWnd)
 
     let document = unwrap scene.views[1].document
-    var point    = document.cellCaption.title.surfaceRect().center()
+    var point    = document.paneBar.localToSurface(Math.Point{document.paneBar.form.position.right() + 4, Explorer.HeaderHeight * 0.5})
     host.surface.surfaceToScreen(ref point)
     host.clickPopupMenuItemWhenShown(ViewerCommands.CopyPath)
     host.click(point, .Right)
@@ -442,18 +440,19 @@ using Core, Gui, Pixel
     let reader   = unwrap scene.views[1].document
     completeExplorer(ref host, unwrap explorer.explorer)
 
-    let choices     = reader.viewerCaptionButton
+    let facts       = reader.informationCaptionButton
     let layout      = workspace.mediaTransport
     let newTab      = workspace.newTabButton
     let start       = layout.position.x
     let startNewTab = newTab.position.x
-    Swag.require(not choices.isVisible())
+    Swag.require(facts.isVisible())
     host.setReducedMotion(false)
-    host.clickWnd(reader.cellCaption.title)
+    host.clickWnd(reader.readingLine)
     Swag.require(workspace.activeDocument() == reader)
-    Swag.require(choices.isVisible())
-    let target = layout.position.x
-    Swag.require(target < start)
+
+    // The file's pane carries its own facts, so the folder's glyph leaves the strip.
+    Swag.require(not facts.isVisible())
+    Swag.require(layout.position.x >= start)
     Swag.require(Math.abs(newTab.surfaceRect().x - workspace.tabs.surfaceRect().right() - SceneTabs.Gap) < 0.5)
     var point = layout.presentationRect().center()
     host.surface.surfaceToScreen(ref point)
@@ -461,13 +460,10 @@ using Core, Gui, Pixel
     point = newTab.presentationRect().center()
     host.surface.surfaceToScreen(ref point)
     Swag.require(host.mouseTargetAt(point) == newTab)
-    point = choices.presentationRect().center()
-    host.surface.surfaceToScreen(ref point)
-    Swag.require(host.mouseTargetAt(point) == choices)
 
     host.clickWnd(explorer.documentPanel)
     Swag.require(workspace.activeDocument() == explorer)
-    Swag.require(not choices.isVisible())
+    Swag.require(facts.isVisible())
     Swag.require(layout.presentationRect().x == start and newTab.presentationRect().x == startNewTab)
 }
 

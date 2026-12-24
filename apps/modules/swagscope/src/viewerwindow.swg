@@ -103,6 +103,7 @@ struct ViewerWindow
         readingLine:                 *ViewerReadingLine
         documentHost:                *Wnd
         documentPanel:               *Wnd
+        paneBar:                     *PaneBar
         mainSplitter:                *SplitterCtrl
         outlinePanelPlaceholder:     *Wnd
         sidePanelPlaceholder:        *Wnd
@@ -112,8 +113,6 @@ struct ViewerWindow
         searchOverlay:               *ViewerSearchOverlay
         dropHighlight:               *FileDropHighlight
         viewerBar:                   *FloatingPanel
-        cellCaption:                 *ViewerFileCaption
-        followLink:                  *IconButton     // Gives focus to the linked Explorer and shows its folder path on hover.
         home:                        *ViewerHome
     }
 
@@ -1339,21 +1338,25 @@ impl ViewerWindow
         .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
         .fullScreenCaptionButton.show(not .fullScreen)
-        .informationCaptionButton.show(folder or (not .currentFile.isEmpty() and not .fullScreen))
+        // A pane that reads a file offers these on its own bar; the strip keeps them for what
+        // has no such bar.
+        let barred = .hasPaneBar()
+        let both   = .workspace?.wantsComparisonSheet() orelse false
+        .informationCaptionButton.show(folder or (not .currentFile.isEmpty() and (not barred or both) and not .fullScreen))
         let archiveFile = folder and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
         let openFile    = not .isExploring() and not .currentFile.isEmpty()
-        .viewerCaptionButton.show((openFile or archiveFile) and not .fullScreen)
+        .viewerCaptionButton.show((openFile and not barred or archiveFile) and not .fullScreen)
 
         // One place goes into a document and comes back out of it.
         let inContents = .exploredDocument().count != 0
-        .contentsCaptionButton.show((inContents or .holdsContents()) and not .fullScreen)
+        .contentsCaptionButton.show((inContents or .holdsContents() and not barred) and not .fullScreen)
         .contentsCaptionButton.setChecked(inContents)
         .contentsCaptionButton.setToolTip(.captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents), Input.formatKeyShortcut(.Alt, .Down))
         .refreshRecentCaption()
         let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
         .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
         .explorerPaneCaptionButton.enable(selected)
-        .explorerPaneCaptionButton.show(not .isExploring() and linkedPane and not .fullScreen)
+        .explorerPaneCaptionButton.show(not .isExploring() and linkedPane and not barred and not .fullScreen)
         .explorerPaneCaptionButton.setChecked(.workspace?.explorerPaneOpen(me) orelse false)
 
         var alternateViewer = openFile and .activeChoiceIndex < .choices.count and .activeChoiceIndex != 0
@@ -1374,7 +1377,7 @@ impl ViewerWindow
         .informationCaptionButton.setChecked(.informationOpen())
         if .workspace and .workspace.tabs != null
         {
-            .layoutCellCaption()
+            .refreshPaneBar()
             .workspace.tabs.layoutTabs()
         }
 
@@ -1533,7 +1536,6 @@ impl ViewerWindow
         let held = hovering or
                    keyboard or
                    .viewerBar.isAncestorOf(captured) or
-                   .cellCaption.close == captured or
                    popup or
                    .lens.isOpen()
         if held and .viewerBarShown and .isVisible()
@@ -1589,7 +1591,7 @@ impl ViewerWindow
         let compact  = .compactVideoCell()
         let visible  = commands != null and (not .concealsViewerBar() or .viewerBarShown)
         .showViewerOverlay(.viewerBar, visible, animate: commands != null)
-        .layoutCellCaption()
+        .refreshPaneBar()
         defer
         {
             if .isWorkspaceActive()

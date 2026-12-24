@@ -70,6 +70,7 @@ enum AttributeFlags: u32
     ConstExpr    = 0x4000000     // `Swag.ConstExpr` of a function
     FullInit     = 0x8000000     // `Swag.FullInit`
     Opaque       = 0x10000000    // `Swag.Opaque`
+    StrictSafety = 0x20000000    // `Swag.StrictSafety`, which is then in [[Compiler.Semantic.SourceUnit.isStrict]]
 }
 
 // Names a calling convention.
@@ -206,7 +207,10 @@ const KnownAttributes: [?] KnownAttribute =
         {"Owns", .Field, .None},
         {"View", .Field, .None},
         {"Up", .Field, .None},
-        {"StrictSafety", .File, .None},
+        {"Level", .Field | .Global, .Text},
+        {"LevelOrder", .File, .None},
+        {"GuardedBy", .Field | .Global, .Text},
+        {"StrictSafety", .File, .Flag, .StrictSafety},
         {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},

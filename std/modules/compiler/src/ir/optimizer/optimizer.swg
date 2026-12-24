@@ -168,6 +168,7 @@ internal struct Optimizer
     reuser:    PlaceReuser
     guards:    GuardProver
     products:  ProductNarrower
+    safeLoops: LoopGuardMover
     copies:    CopyCoalescer
     storer:    StoreCarrier
     sinker:    AddressSinker
@@ -613,6 +614,7 @@ internal impl Optimizer
             discard .cfg.run(function)
         }
 
+        .moveGuards(module, function)
         .jamLoops(module, function)
         .reusePlaces(module, function)
         .graph.build(function)
@@ -685,6 +687,37 @@ internal impl Optimizer
             .numberValues(module, function)
             discard .cfg.run(function)
         }
+    }
+
+    // Tests before the loops what they tested at each turn. Their copies are loops as the ones of a program without tests.
+    mtd moveGuards(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        .graph.findLoops()
+        if not .safeLoops.run(function, ref .graph)
+        {
+            return
+        }
+
+        .graph.forgetValues()
+        discard .cfg.run(function)
+        .numberValues(module, function)
+        discard .cfg.run(function)
+        .graph.build(function)
+        if .products.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+        }
+
+        .graph.findLoops()
+        if .indices.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+        }
+
+        discard .mover.run(function, ref .graph)
+        .numberValues(module, function)
+        discard .cfg.run(function)
     }
 
     // Runs at once several turns of the loops around others.

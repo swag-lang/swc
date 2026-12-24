@@ -1,0 +1,845 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Checks what tasks reach, the levels of the locks and the waits.
+//
+// The locks that are held follow the scopes of the code, so that one walk over a function knows them at each instruction. The
+// signatures tell the rest.
+struct ThreadChecker
+{
+    private
+    {
+        function: maybe *const StrictFunction
+        findings: maybe *Array!{StrictFinding}
+        places:   ThreadPlaces
+        held:     Array!{HeldLock}        // Those of the current instruction, in the order they were taken
+        kept:     Array!{HeldLock}        // Those at the start of the blocks that something jumps to
+        states:   Array!{HeldState}       // Where they are in `kept`, by block
+        order:    Array!{u32}             // Blocks in the order of their code
+        shared:   Array!{SharedField}     // Fields that the code reaches with a lock that others can hold too
+        tried:    Array!{TriedLock}       // Locks that the code has or not, as a value tells
+        field:    u64                     // Next one of the marks
+        at:       u32                     // The current instruction
+        isStated: bool                    // The signature tells what the function takes
+        stated:   ThreadEffect            // This, or what its interface tells
+    }
+}
+
+// Holds a lock that the function has.
+private struct HeldLock
+{
+    place:    ThreadPlace
+    level:    u32
+    isShared: bool     // Others can read at the same time
+    at:       u32      // Instruction that takes it, or `NoValue` for one that the caller has
+}
+
+// Holds a lock that `tryLock` took when `result` is true.
+private struct TriedLock
+{
+    using lock: HeldLock
+    result:     IrValue
+}
+
+private struct HeldState
+{
+    first, count: u32
+    isKnown:      bool
+    isEntered:    bool     // The walk passed there
+}
+
+// Holds a field that can only be read.
+private struct SharedField
+{
+    place: ThreadPlace
+    size:  u64
+    lock:  u32     // Instruction that takes its lock
+    name:  NameId
+}
+
+impl ThreadChecker
+{
+    // Adds to `findings` the mistakes of a function.
+    mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
+    {
+        // The compiler writes the others, and what they do counts where the source asks for it.
+        let kind = function.info.kind
+        if kind == .View or
+           kind == .Preset or
+           kind == .Equal or
+           kind == .Fields or
+           kind == .Hook or
+           kind == .Entry or
+           kind == .End or
+           kind == .Judged
+        {
+            return
+        }
+
+        .function = function
+        .findings = findings
+        .readSignature()
+        if .isStated or .needsWalk()
+        {
+            .places.read(function.code)
+            .walk()
+        }
+
+        // The function belongs to who calls.
+        .function = null
+        .findings = null
+    }
+}
+
+private impl ThreadChecker
+{
+    // Returns whether the code can do something that the walk checks.
+    mtd const needsWalk()->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        for ref mark in function.marks.fields where effects.levels.guardOf(program, mark.uses) != 0
+        {
+            return true
+        }
+
+        for ref inst in function.code.code
+        {
+            if inst.op == .Call
+            {
+                let callee = program.owners[inst.a]
+                if effects.callOf(callee) != .None or needsLock(program, callee)
+                {
+                    return true
+                }
+            }
+            else if inst.op == .GlobalAddress and .guardOfGlobal(inst) != null
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Reads what the function says of itself.
+    mtd readSignature()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        .stated = {}
+        let isSaid = effects.isStated(program, function.index, ref .stated)
+        .isStated = isSaid
+        let method = effects.methodOf(function.index)
+        if method != NoValue
+        {
+            // An implementation does no more than what its interface tells.
+            let asked = effects.of(program, method)
+            .stated.level = isSaid and not effects.levels.isWithin(.stated.level, asked.level) ? asked.level : isSaid ? .stated.level : asked.level
+            .stated.waits = asked.waits
+            .isStated     = true
+        }
+
+        let info = function.info
+        for i in info.firstClause until info.firstClause + info.clauseCount
+        {
+            let clause = ref program.clauses[i]
+            if clause.kind == .Locks and effects.levels.find(program, moduleOf(program, info.unit), clause.name) == NoLevel
+            {
+                .report(.SemaErrUnknownSymbol, positionOf(program, info.unit, clause.node), {"sym", String.from(program.names.get(clause.name))})
+            }
+        }
+    }
+
+    mtd report(id: DiagnosticId, position: u32, args: StrictArgument...)
+    {
+        // What a macro does is shown where the source calls it.
+        let function = unwrap .function
+        let program  = function.program
+        var number   = function.marks.expansionAt(.at)
+        var place    = position
+        while number != 0 and unitAt(program, place, function.info.unit) != function.info.unit
+        {
+            let call = ref program.expansionCalls[number - 1]
+            place  = positionOf(program, call.unit, call.node)
+            number = call.outer
+        }
+
+        addFinding(unwrap .findings, function, id, place, args)
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Walk
+
+    mtd walk()
+    {
+        let function = unwrap .function
+        let code     = function.code
+        .held.clear()
+        .kept.clear()
+        .shared.clear()
+        .tried.clear()
+        .states.clear()
+        .states.resize(code.blocks.count)
+        .order.clear()
+        .field = 0
+        for i in cast(u32, code.blocks.count) where code.blocks[i].count != 0
+        {
+            .order.add(i)
+        }
+
+        .order.sort(func|code|(a, b) => code.blocks[a].first <=> code.blocks[b].first)
+        .holdStated()
+        for block, i in .order
+        {
+            if i != 0
+            {
+                .enter(block)
+            }
+
+            let range = code.blocks[block]
+            for at in range.first until range.first + range.count
+            {
+                .at = at
+                .visitFields(at)
+                .visit(at, code.code.opIndexPtr(at))
+            }
+        }
+    }
+
+    // Takes the locks that the callers must have.
+    mtd holdStated()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let info     = function.info
+        for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Holds
+        {
+            let clause = ref program.clauses[i]
+            let lock   = ref program.clausePlaces[clause.firstPlace]
+            var place  = lock.root == .Param ? ThreadPlace{.Value, argumentOf(program, info, lock.index), 0} : ThreadPlace{}
+            let level  = placeOfLock(program, function.effects, lock, info, ref place)
+            .held.add({place: place, level: level, at: NoValue})
+        }
+    }
+
+    // Starts a block with the locks of the code that goes there.
+    mtd enter(block: u32)
+    {
+        let state = .states.opIndexPtr(block)
+        state.isEntered = true
+        .held.clear()
+        .held.add(.kept[state.first until state.first + state.count])
+    }
+
+    // Notes the locks that a jump to a block leaves there.
+    mtd leave(block, at: u32)
+    {
+        let state = .states.opIndexPtr(block)
+        if not state.isKnown
+        {
+            deref state = {cast(u32, .kept.count), cast(u32, .held.count), true, false}
+            .kept.add(.held.toSlice())
+            return
+        }
+
+        // A lock that only some paths have protects nothing, and still counts for the next waits.
+        var isSame = state.count == .held.count
+        for i in state.first until state.first + state.count
+        {
+            let known  = .kept.opIndexPtr(i)
+            var isHeld = false
+            for ref item in .held where item.at == known.at
+            {
+                isHeld = item.place.root != .Unknown
+            }
+
+            if not isHeld and known.place.root != .Unknown
+            {
+                known.place = {}
+                isSame      = false
+            }
+        }
+
+        if isSame
+        {
+            return
+        }
+
+        // Another path joins this one later than the code that already counted on its locks.
+        if state.isEntered
+        {
+            .report(.StrictErrUnguardedStorage, .function!.code.code[at].position)
+            return
+        }
+
+        .report(.StrictErrUntrustedOperation, .function!.code.code[at].position)
+        let first = cast(u32, .kept.count)
+        for i in state.first until state.first + state.count
+        {
+            .kept.add(.kept[i])
+        }
+
+        for item in .held
+        {
+            var isKnown = false
+            for i in first until first + state.count where .kept[i].at == item.at
+            {
+                isKnown = true
+            }
+
+            if not isKnown
+            {
+                .kept.add({level: item.level, isShared: item.isShared, at: item.at})
+            }
+        }
+
+        state.first = first
+        state.count = cast(u32, .kept.count) - first
+    }
+
+    mtd visit(at: u32, inst: *const IrInst)
+    {
+        switch inst.op
+        {
+        case .Call:
+            .visitCall(at, inst)
+
+        case .CallIndirect:
+            let function = unwrap .function
+            .meet(at, function.effects.ofIndirect(function.program, function.index, at), "this value")
+
+        case .GlobalAddress:
+            .visitGlobal(inst)
+
+        case .Jump:
+            .leave(inst.a, at)
+
+        case .Branch:
+            .visitBranch(at, inst)
+
+        case .Store, .MemCopy, .MemZero, .AtomicStore, .AtomicAdd, .AtomicAnd,
+             .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
+            .requireWrite(inst.a, inst.op == .Store ? inst.imm : 0, inst.position)
+
+        default:
+            break
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Calls
+
+    mtd visitCall(at: u32, inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        let callee   = program.owners[inst.a]
+        let call     = effects.callOf(callee)
+        let first    = inst.imm != 0 ? function.code.arguments[inst.b] : NoValue
+        switch call
+        {
+        case .Lock, .LockShared:
+            .requireScope(at, inst.position, callee)
+            .take(at, first, call == .LockShared)
+            return
+
+        case .LockTwo:
+            .requireScope(at, inst.position, callee)
+            .takeTwo(at, inst)
+            return
+
+        case .UnlockTwo:
+            .requireScope(at, inst.position, callee)
+            .giveBack(.places.placeOf(function.code.arguments[inst.b + 1]))
+            .giveBack(.places.placeOf(first))
+            return
+
+        case .TryLock:
+            .requireScope(at, inst.position, callee)
+            .tryTake(at, first, inst.dst)
+            return
+
+        case .Unlock:
+            .requireScope(at, inst.position, callee)
+            .giveBack(.places.placeOf(first))
+            return
+
+        case .Start, .Join:
+            .meet(at, effects.ofTasks(program, function.index, ref .places, inst), nameOfCallee(program, callee).toString())
+            return
+
+        case .Wait:
+            .report(.StrictErrUnboundedWait, inst.position, {"sym", nameOfCallee(program, callee)})
+            return
+
+        case .WaitLimited:
+            .waitLimited(inst)
+            return
+
+        default:
+            break
+        }
+
+        for i in cast(u32, inst.imm) where not .shared.isEmpty()
+        {
+            if writesArgument(program, callee, i)
+            {
+                .requireWrite(function.code.arguments[inst.b + i], 0, inst.position)
+            }
+        }
+
+        .requireHeld(inst, callee)
+        .meet(at, effects.of(program, callee), nameOfCallee(program, callee).toString())
+    }
+
+    // Checks that a call can take what it takes with the locks that are held, and that the signature tells it.
+    mtd meet(at: u32, effect: ThreadEffect, name: string)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let levels   = ref function.effects.levels
+        let position = function.code.code[at].position
+        for ref lock in .held
+        {
+            if effect.level == AnyLevel
+            {
+                .report(.StrictErrLockOrder, position, {"what", String.from(name)}, {"value", levels.nameOf(program, lock.level)})
+                break
+            }
+
+            if effect.waits or not levels.isAbove(effect.level, lock.level)
+            {
+                .report(.StrictErrLockOrder, position, {"sym", levels.nameOf(program, effect.level)}, {"value", levels.nameOf(program, lock.level)})
+                break
+            }
+        }
+
+        .requireStated(position, effect)
+    }
+
+    // Checks that the signature tells what an instruction takes.
+    mtd requireStated(position: u32, effect: ThreadEffect)
+    {
+        if not .isStated
+        {
+            return
+        }
+
+        let function = unwrap .function
+        let program  = function.program
+        let levels   = ref function.effects.levels
+        if not levels.isWithin(effect.level, .stated.level)
+        {
+            let isNever = .stated.level == NoLevel and function.info.never & (Effects.Locks | .Waits) != .Zero
+            let taken   = levels.nameOf(program, effect.level)
+            if isNever
+            {
+                .report(.StrictErrEffect, position, {"sym", taken})
+            }
+            else
+            {
+                .report(.StrictErrMissingClause, position, {"sym", taken}, {"value", levels.nameOf(program, .stated.level)})
+            }
+        }
+
+        if effect.waits and not .stated.waits
+        {
+            .report(.StrictErrMissingClause, position, {"tok", "waits"})
+        }
+    }
+
+    // Refuses a lock that the code takes or gives back by hand: nothing would tell where it ends.
+    mtd requireScope(at, position, callee: u32)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let number   = function.marks.expansionAt(at)
+        if number == 0 or not isScopedLock(program, program.expansionCalls[number - 1].function)
+        {
+            .report(.StrictErrUntrustedOperation, position, {"sym", nameOfCallee(program, callee)})
+        }
+    }
+
+    mtd take(at: u32, lock: IrValue, isShared: bool)
+    {
+        let function = unwrap .function
+        let position = function.code.code[at].position
+        let level    = function.effects.levelOfLock(function.program, function.index, ref .places, lock)
+        let levels   = ref function.effects.levels
+        for ref item in .held where not levels.isAbove(level, item.level)
+        {
+            .report(.StrictErrLockOrder, position, {"sym", levels.nameOf(function.program, level)}, {"value", levels.nameOf(function.program, item.level)})
+            break
+        }
+
+        .requireStated(position, {level: level})
+        .held.add({.places.placeOf(lock), level, isShared, at})
+    }
+
+    // Takes two locks of one level, which the runtime orders.
+    mtd takeTwo(at: u32, inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let levels   = ref function.effects.levels
+        let second   = function.code.arguments[inst.b + 1]
+        .take(at, function.code.arguments[inst.b], false)
+        let level = function.effects.levelOfLock(function.program, function.index, ref .places, second)
+        let first = .held.back().level
+        if level != first
+        {
+            .report(.StrictErrLockOrder, inst.position, {"sym", levels.nameOf(function.program, level)}, {"value", levels.nameOf(function.program, first)})
+        }
+
+        .held.add({.places.placeOf(second), level, false, at})
+    }
+
+    // Notes a lock that the code only has where the result of the call is true.
+    mtd tryTake(at: u32, lock: IrValue, result: IrValue)
+    {
+        let function = unwrap .function
+        let code     = function.code
+        let level    = function.effects.levelOfLock(function.program, function.index, ref .places, lock)
+        .tried.add({{.places.placeOf(lock), level, false, at}, result})
+
+        // Trying again is a wait.
+        for ref inst, i in code.code
+        {
+            let isBack = i >= at and
+                         (inst.op == .Jump and code.blocks[inst.a].first <= at or inst.op == .Branch and Math.min(code.blocks[inst.a].first, code.blocks[inst.b].first) <= at)
+            if isBack
+            {
+                .meet(at, {level: level}, "tryLock")
+                return
+            }
+        }
+    }
+
+    // Goes on in two blocks, with the lock that the condition tells of in one of them.
+    mtd visitBranch(at: u32, inst: *const IrInst)
+    {
+        var isTrue    = true
+        let condition = .places.conditionOf(inst.dst, ref isTrue)
+        for ref item in .tried where item.result == condition
+        {
+            .leave(isTrue ? inst.b : inst.a, at)
+            .held.add(item.lock)
+            .leave(isTrue ? inst.a : inst.b, at)
+            .held.removeBack()
+            return
+        }
+
+        .leave(inst.a, at)
+        .leave(inst.b, at)
+    }
+
+    mtd giveBack(place: ThreadPlace)
+    {
+        for i in reversed(.held.count)
+        {
+            if .held[i].place.isSame(place)
+            {
+                .held.removeAtOrdered(i)
+                return
+            }
+        }
+
+        // The place of a lock can be one that nothing names.
+        if not .held.isEmpty() and .held.back().place.root == .Unknown
+        {
+            .held.removeBack()
+        }
+    }
+
+    // Checks a wait that gives back its lock: it takes it again after, so it has to be the highest one.
+    mtd waitLimited(inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let lock     = .places.placeOf(function.code.arguments[inst.b + 1])
+        if .held.isEmpty() or .held.back().isShared or not .held.back().place.isSame(lock)
+        {
+            .report(.StrictErrLockOrder, inst.position, {"type", "waitFor"})
+        }
+    }
+
+    // Checks that the locks that the signature of a callee names are held.
+    mtd requireHeld(inst: *const IrInst, callee: u32)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let info     = ref program.functions[callee]
+        for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Holds
+        {
+            let lock = ref program.clausePlaces[program.clauses[i].firstPlace]
+            var place: ThreadPlace
+            if lock.root == .Param
+            {
+                place = .places.placeOf(function.code.arguments[inst.b + argumentOf(program, info, lock.index)])
+            }
+
+            discard placeOfLock(program, function.effects, lock, info, ref place)
+            if not .holds(place, true)
+            {
+                .report(.StrictErrUnguardedStorage, inst.position, {"what", nameOfCallee(program, callee)}, {"value", String.from(lastName(program, lock))})
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Guarded storage
+
+    // Returns whether a lock is held, alone or not.
+    mtd const holds(place: ThreadPlace, isAlone: bool)->bool
+    {
+        for ref item in .held where item.place.isSame(place) and (not isAlone or not item.isShared)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns whether a place is in a variable of the function, or in the result that it makes, which no other task has.
+    mtd const isLocal(place: ThreadPlace)->bool
+    {
+        let function = unwrap .function
+        return place.root == .Slot or
+               place.root == .Value and
+               place.index == 0 and
+               returnsInMemory(function.program, function.info.returnType)
+    }
+
+    // Checks the fields that the code names before an instruction.
+    mtd visitFields(at: u32)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let marks    = function.marks.fields
+        while .field < marks.count and marks[.field].at <= at
+        {
+            let mark  = ref marks[.field]
+            let guard = function.effects.levels.guardOf(program, mark.uses)
+            .field += 1
+            if guard == 0
+            {
+                continue
+            }
+
+            let lock  = fieldNamed(program, mark.owner, guard)
+            let place = .places.placeOf(mark.address).at(mark.offset - #wrap mark.place)
+            if .isLocal(place)
+            {
+                continue
+            }
+
+            if lock == null or not .holds(place.at(lock.offset), false)
+            {
+                .report(.StrictErrUnguardedStorage, mark.position, {"sym", String.from(program.names.get(mark.name))}, {"value", String.from(program.names.get(guard))})
+            }
+            else if not .holds(place.at(lock.offset), true)
+            {
+                .share(place.at(mark.place), program.types.sizeOf(mark.type), mark.name)
+            }
+        }
+    }
+
+    // Checks a variable of the program that the code names.
+    mtd visitGlobal(inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let known    = .guardOfGlobal(inst)
+        if known == null
+        {
+            return
+        }
+
+        let symbol = ref program.symbols[known.symbol]
+        let guard  = function.effects.levels.guardOf(program, symbol.attributes.uses)
+        let lock   = program.find(symbol.parent, guard)
+        let place  = lock == 0 or program.symbols[lock].kind != .Global ? ThreadPlace{} : ThreadPlace{.Global, 0, program.symbols[lock].value.bits}
+        if not .holds(place, false)
+        {
+            .report(.StrictErrUnguardedStorage, inst.position, {"sym", String.from(program.names.get(symbol.name))}, {"value", String.from(program.names.get(guard))})
+        }
+        else if not .holds(place, true)
+        {
+            .share({.Global, 0, known.offset}, known.size, symbol.name)
+        }
+    }
+
+    // Returns the guarded variable that an address is in, or null.
+    mtd const guardOfGlobal(inst: *const IrInst)->maybe *const ThreadGlobal
+    {
+        let function  = unwrap .function
+        let known     = inst.detail == 1 ? null : function.effects.globalAt(inst.imm)
+        let isGuarded = known != null and
+                        function.effects.levels.guardOf(function.program, function.program.symbols[known.symbol].attributes.uses) != 0
+        return isGuarded ? known : null
+    }
+
+    // Notes that the code can only read a place, until its lock is given back.
+    mtd share(place: ThreadPlace, size: u64, name: NameId)
+    {
+        .shared.add({place, size, .held.back().at, name})
+    }
+
+    // Checks that a write does not go to storage that others can read.
+    mtd requireWrite(address: IrValue, offset: u64, position: u32)
+    {
+        if .shared.isEmpty()
+        {
+            return
+        }
+
+        var isExact = true
+        let place   = .places.originOf(address, ref isExact).at(offset)
+        for ref item in .shared where item.place.root == place.root and item.place.index == place.index
+        {
+            if not isExact or place.offset >= item.place.offset and place.offset - item.place.offset < item.size
+            {
+                .report(.StrictErrUnguardedStorage, position, {"tok", String.from(.function!.program.names.get(item.name))})
+                return
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Signatures
+
+// Returns the first argument of the code that a parameter takes.
+func argumentOf(program: *const Program, info: *const FunctionInfo, param: u32)->u32
+{
+    var result = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+    for i in param
+    {
+        result += TypeTable.isPair(program.types.storageKind(program.params[info.firstParam + i].type)) ? 2 : 1
+    }
+
+    return result
+}
+
+// Returns whether a function can write what its argument `index` shows.
+private func writesArgument(program: *const Program, function, index: u32)->bool
+{
+    let info  = ref program.functions[function]
+    var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+    if index < first
+    {
+        return true
+    }
+
+    for i in info.paramCount
+    {
+        let param = ref program.params[info.firstParam + i]
+        let next  = first + (TypeTable.isPair(program.types.storageKind(param.type)) ? 2_u32 : 1)
+        if index < next
+        {
+            return TypeTable.isAddress(program.types.kindOf(param.type)) and not (program.types.get(param.type).flags & .Const)
+        }
+
+        first = next
+    }
+
+    return true
+}
+
+// Returns whether the signature of a function asks for a lock.
+private func needsLock(program: *const Program, function: u32)->bool
+{
+    let info = ref program.functions[function]
+    for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Holds
+    {
+        return true
+    }
+
+    return false
+}
+
+// Moves `place`, a parameter, to the lock that a clause names there. Returns its level.
+//
+// The place becomes unknown when a pointer leads to the lock, since it can change.
+private func placeOfLock(program: *const Program, effects: *const ThreadEffects, lock: *const ClausePlace, info: *const FunctionInfo, place: *ThreadPlace)->u32
+{
+    let module = moduleOf(program, info.unit)
+    if lock.root == .Global
+    {
+        let symbol = ref program.symbols[lock.index]
+        deref place = {.Global, 0, symbol.value.bits}
+        if lock.fieldCount == 0
+        {
+            return effects.levels.levelOf(program, symbol.attributes.uses, moduleOf(program, symbol.unit))
+        }
+    }
+
+    var owner = lock.root == .Global ? program.symbols[lock.index].type : program.params[info.firstParam + lock.index].type
+    var uses  = 0_u32
+    for i in lock.fieldCount
+    {
+        let isAddress = TypeTable.isAddress(program.types.kindOf(owner))
+        let holder    = isAddress ? program.types.plainOf(program.types.get(owner).element) : program.types.plainOf(owner)
+        let field     = fieldNamed(program, holder, program.clauseFields[lock.firstField + i])
+        if field == null or isAddress and (i != 0 or lock.root == .Global)
+        {
+            deref place = {}
+            return AnyLevel
+        }
+
+        deref place = place.at(field.offset)
+        owner       = field.type
+        uses        = field.uses
+    }
+
+    return effects.levels.levelOf(program, uses, module)
+}
+
+private func lastName(program: *const Program, place: *const ClausePlace)->string
+{
+    return program.names.get(place.fieldCount != 0 ? program.clauseFields[place.firstField + place.fieldCount - 1] : program.symbols[place.root == .Global ? place.index : 0].name)
+}
+
+// Returns the field of a struct with this name, or null.
+private func fieldNamed(program: *const Program, type: TypeId, name: NameId)->maybe *const Field
+{
+    if program.types.kindOf(type) != .Struct
+    {
+        return null
+    }
+
+    let layout = ref program.types.structs[program.types.records[program.types.plainOf(type)].index]
+    for i in layout.fieldCount
+    {
+        let field = ref program.types.fields[layout.firstField + i]
+        if field.name == name
+        {
+            return field
+        }
+    }
+
+    return null
+}
+
+// Returns the name of a function as the program calls it.
+private func nameOfCallee(program: *const Program, function: u32)->String
+{
+    let symbol = program.functions[function].symbol
+    return symbol == 0 ? String.from("func") : String.from(program.names.get(program.symbols[symbol].name))
+}
+
+// Returns whether a mixin holds a lock until the end of the scope around it.
+private func isScopedLock(program: *const Program, function: u32)->bool
+{
+    let symbol = ref program.symbols[program.functions[function].symbol]
+    let name   = program.names.get(symbol.name)
+    let module = moduleOf(program, symbol.unit)
+    let isBase = module == RuntimeModule or
+                 module != NoModule and
+                 program.names.get(program.symbols[program.modules[module].space].name) == "Core"
+    return isBase and (name == "scopedLock" or name == "scopedLockShared" or name == "sharedLock" or name == "lockAll")
+}

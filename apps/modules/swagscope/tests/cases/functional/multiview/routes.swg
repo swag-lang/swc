@@ -185,8 +185,6 @@ using Core, Gui, Audio
     Swag.require(host.dropFilesOnWnd(workspace.tabs, [path]) == .Copy)
     openViews(ref host, workspace)
     Swag.require(workspace.scenes.count == 3 and workspace.activeDocument().currentFile == replacement)
-    Swag.require(not workspace.activeDocument().cellCaption.isVisible())
-    Swag.require(not workspace.activeDocument().cellCaption.close.isVisible())
     let tabs   = workspace.tabs
     let tab    = tabs.itemOf(workspace.active)
     let button = tabs.closeRect(tabs.items[tab].rect)
@@ -260,16 +258,10 @@ using Core, Gui, Audio
         for view, index in scene.views
         {
             let document = unwrap view.document
-            let caption  = document.cellCaption
+            let selector = document.paneBar.form
             let marked   = index == active
-            Swag.require(caption.isVisible() and caption.cell and caption.active == marked)
-            Swag.require(isChipOutlined(ref image, caption) == marked)
-            Swag.require(caption.title.themeColors().label_TextLight != colors.arc)
-
-            // The name stands at the same place whether its chip is outlined or not.
-            let x = caption.title.surfaceRect().x
-            Swag.require(active == 0 or names[index] == x)
-            names[index] = x
+            Swag.require(selector.isVisible())
+            Swag.require(isSelectorOutlined(ref image, selector) == marked)
         }
     }
 
@@ -278,17 +270,16 @@ using Core, Gui, Audio
     let image = host.renderSettled(ref host.surfaceWnd)
     for view in scene.views
     {
-        let caption = (unwrap view.document).cellCaption
-        Swag.require(not caption.active and not isChipOutlined(ref image, caption))
+        Swag.require(not isSelectorOutlined(ref image, (unwrap view.document).paneBar.form))
     }
 }
 
-// Reports whether the chip of `caption` carries its outline, whole: read at the middle of its top
+// Reports whether the selector carries its outline, whole: read at the middle of its top
 // edge and of its left edge, which the bounds of the line around it must not cut.
-func isChipOutlined(image: *const Pixel.Image, caption: *ViewerFileCaption)->bool
+func isSelectorOutlined(image: *const Pixel.Image, selector: *PaneSelector)->bool
 {
-    let chip = caption.surfaceRect()
-    let ink  = activeCellOutline(caption)
+    let chip = selector.surfaceRect()
+    let ink  = activeCellOutline(selector)
     return isInkedNear(image, chip.horzCenter(), chip.y, ink) and isInkedNear(image, chip.x, chip.vertCenter(), ink)
 }
 
@@ -335,7 +326,6 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     // The cell it left takes the outline off its name.
     let line     = workspace.themeColors().line
     let previous = original.surfaceRect()
-    Swag.require(not original.cellCaption.active)
 
     // The chosen empty cell has no name and nothing to close: it underlines its invitation.
     let home  = workspace.vacancy.home
@@ -454,45 +444,29 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let scene     = unwrap workspace.scene()
     let original  = workspace.activeDocument()
     let last      = unwrap scene.views[2].document
-    let closeFile = original.cellCaption.close
+    let closeFile = original.paneBar.close
     let middle    = unwrap scene.views[1].document
-    Swag.require(middle.cellCaption.isVisible() and middle.cellCaption.parent == middle.readingLine)
-    var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
-    host.surface.surfaceToScreen(ref pointer)
-    host.moveMouse(pointer)
-    Swag.require(middle.cellCaption.isLocallyVisible())
-    let closeMiddle = middle.cellCaption.close
+    Swag.require(middle.paneBar.isVisible())
+    let closeMiddle = middle.paneBar.close
     let closePoint  = closeMiddle.surfaceRect().center()
     let target      = host.surfaceWnd.windowAt(closePoint.x, closePoint.y)
-    Swag.require(target == closeMiddle, Format.toString("hit '%' at % in %", target?.id orelse "", closePoint, middle.readingLine.position))
-    Swag.require(closeMiddle.id == "scope.view.close")
-
-    // In a grid the cross stands immediately after the cell's name, never at the far right.
-    let cellName  = middle.cellCaption.title.surfaceRect()
-    let cellCross = closeMiddle.surfaceRect()
-    Swag.require(cellCross.x >= cellName.right() and cellCross.x - cellName.right() <= ViewerFileCaption.CloseGap)
-    Swag.require(Math.abs(cellCross.vertCenter() - cellName.vertCenter()) <= 1)
-    Swag.require(cellCross.right() < middle.readingLine.surfaceRect().right())
-    for contribution in middle.readingLine.contributions()
-    {
-        Swag.require(contribution.surfaceRect().x >= cellCross.right())
-    }
+    Swag.require(target == closeMiddle, Format.toString("hit '%' at %", target?.id orelse "", closePoint))
+    Swag.require(closeMiddle.id == "scope.pane.close")
 
     host.clickWnd(closeMiddle)
     Swag.require(scene.views.count == 2 and scene.views[1].document == last)
     Swag.require(workspace.activeDocument() == original)
-    pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
+    var pointer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref pointer)
     host.moveMouse(pointer)
-    host.clickWnd(last.cellCaption.close)
+    host.clickWnd(last.paneBar.close)
     Swag.require(scene.views.count == 1 and workspace.activeDocument() == original)
     Swag.require(scene.layout == .Single and not scene.linked and not scene.compared)
     Swag.require(original.position == workspace.clientRect())
 
-    // One file left is one tab like any other: its name and cross centred in the strip, and
-    // nothing closes from the foot any more.
+    // One file left is one tab like any other, and its pane keeps its bar.
     let tabs = workspace.tabs
-    Swag.require(not closeFile.isVisible() and tabs.isVisible() and tabs.items.count == 1)
+    Swag.require(closeFile.isVisible() and tabs.isVisible() and tabs.items.count == 1)
     let tab         = tabs.items[0].rect
     let middleX     = host.surfaceWnd.localToSurface(host.surfaceWnd.clientRect().center()).x
     let groupCenter = tabs.localToSurface(Math.Point{(tabs.position.width + SceneTabs.Gap + workspace.newTabButton.position.width) * 0.5,
@@ -518,12 +492,10 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let picture = unwrap scene.views[0].document
     let pdf     = unwrap scene.views[1].document
     let outline = picture.outlineCaptionButton
-    let info    = picture.informationCaptionButton
     Swag.require(not outline.isLocallyVisible())
 
     workspace.selectView(1)
     Swag.require(outline.isLocallyVisible() and Utf8.contains(outline.toolTip, "document-outline.pdf"))
-    Swag.require(Utf8.contains(pdf.viewerCaptionButton.toolTip, "document-outline.pdf"))
     let foot = pdf.readingLine.surfaceRect()
     let left = pdf.documentArea().x
     host.clickWnd(outline)
@@ -531,14 +503,13 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(pdf.documentArea().x > left and pdf.readingLine.surfaceRect() == foot)
 
     let area = pdf.documentArea()
-    host.clickWnd(info)
-    Swag.require(info.isChecked and pdf.infoSheet.isLocallyVisible() and not picture.infoSheet.isLocallyVisible())
+    host.clickWnd(pdf.paneBar.facts)
+    Swag.require(pdf.paneBar.facts.isChecked and pdf.infoSheet.isLocallyVisible() and not picture.infoSheet.isLocallyVisible())
     Swag.require(pdf.documentArea() == area)
 
     workspace.selectView(0)
-    Swag.require(not outline.isLocallyVisible() and not info.isChecked)
-    Swag.require(Utf8.contains(info.toolTip, "sample.png"))
-    host.clickWnd(info)
+    Swag.require(not outline.isLocallyVisible() and not picture.paneBar.facts.isChecked)
+    host.clickWnd(picture.paneBar.facts)
     Swag.require(picture.infoSheet.isLocallyVisible() and not pdf.infoSheet.isLocallyVisible())
 
     workspace.selectView(1)
@@ -753,11 +724,11 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.clickWnd(listing.explorer.scroll)
     Swag.require(not workspace.focusOnGrid)
     workspace.selectView(0)
-    Swag.require(code.informationCaptionButton.isEnabled())
+    Swag.require(code.paneBar.facts.isEnabled())
     host.click(title)
-    Swag.require(workspace.focusOnGrid and not code.viewerCaptionButton.isEnabled())
+    Swag.require(workspace.focusOnGrid and not code.paneBar.choices.isEnabled())
     host.keyPress(.Right, .Alt)
-    Swag.require(not workspace.focusOnGrid and code.viewerCaptionButton.isEnabled())
+    Swag.require(not workspace.focusOnGrid and code.paneBar.choices.isEnabled())
     host.click(title)
     host.keyPress(.Tab)
     Swag.require(not workspace.focusOnGrid and workspace.activeDocument() == code)
@@ -768,7 +739,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(workspace.vacancy and workspace.vacantCell == 3)
     host.click(title)
     Swag.require(workspace.focusOnGrid and not workspace.vacancy)
-    host.clickWnd(code.cellCaption.close)
+    host.clickWnd(code.paneBar.close)
     Swag.require(workspace.documentCount() == 1 and not workspace.focusOnGrid)
     Swag.require(listing.informationCaptionButton.isEnabled())
     host.click(title)

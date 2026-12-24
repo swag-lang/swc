@@ -16,6 +16,7 @@ struct SourceUnit
     place:    SymbolId = RootSymbol     // Scope that holds its declarations
     usings:   u32                       // Last of its own scopes in [[Compiler.Semantic.Program.usings]] plus one, or zero
     messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
+    isStrict: bool                      // Has `Swag.StrictSafety`
     isLoaded: bool                      // The setup of the module loads it, so it can import too
 }
 
@@ -107,6 +108,7 @@ struct NamedFunction
 struct Program
 {
     units:           Array!{SourceUnit}                  // Sources
+    isStrict:        bool                                // One of them has `Swag.StrictSafety`
     placed:          Array!{u32}                         // Those that the compiler did not write itself, in the order of their positions
     scanned:         u64                                 // Number of them that were searched for those names
     makesMessages:   bool                                // One of the sources names `errorAllocator`
@@ -360,6 +362,7 @@ impl Program
         .closureCaptures.clear()
         .closureData.clear()
         .noClosure = 0
+        .isStrict  = false
         .expansionCalls.clear()
         .genericParams.clear()
         .genericArgs.clear()

@@ -27,7 +27,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
-- Evidence: seven [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
+- Evidence: eight [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
   that is not strict stays in the language at the end.
 - Next: the owner chooses before step 6.
 - Done when: each decision is in the design as a choice and no longer as a question.
@@ -75,3 +75,65 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a clause that names a field of a struct that differs by system is refused on the other one: one case, in `prism`.
 - Done when: the compiler enforces the two rules of `Children` given above.
 - Related: design.safety.001, std.compiler.046, std.compiler.047
+
+### design.safety.004 — Check owners and views in strict sources
+
+- Evidence: `src/semantic/strict/memory.swg` receives each strict function with its code, its marks and the signatures, and checks
+  nothing yet. A prototype of the two walks [measured](../docs/design/safety/measures.md) 11 to 25% of today's analyses, and
+  refused 306 of the 368 memory errors of `tests/sanity`, with summaries in place of the signatures.
+- Evidence: today's analyses also report in a strict source, such as `sanity_err_borrow_invalidated` on the line of a
+  `strict_err_ended_view`, or `sanity_err_borrow_escape`: the suite then rejects 6 of the 19 cases `memory.*` of
+  `tests/strict/open`. Proposal: a function of a strict source gets the errors of the strict checker only, once it judges views.
+- Next: the events and the origins of the [design](../docs/design/safety/README.md#storage-and-views), then the clauses of the body
+  against those of the signature, then what a private function does, found in its file.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
+- Related: design.safety.003, design.safety.007
+
+### design.safety.005 — Check tasks, locks and waits in strict sources
+
+- Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
+  modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
+  `tests/strict/threads`. Nothing checks yet what a task reaches, the lending, the parallel loops, the executors, the stale values.
+- Evidence: a view of guarded storage that outlives the scope of its lock needs the origins of the views (design.safety.004):
+  `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
+- Evidence: a lock without a level that a function takes is below every level of its module. An allocator that the program brings belongs
+  to the runtime for the levels: one that takes a lock of the program is not seen.
+- Question: a function can only name one level in `locks`, so one that takes locks of two modules that have no order says nothing.
+  Taken instead: `locks Beta`, the name of a module, stands for all of its locks.
+- Question: a closure cannot own what it captured (`sema_err_closure_capture_lifecycle`), so that nothing with an `opDrop` can be
+  moved into a task. The cases write `func|#move name|`, in `threads.move_capture.later.swg`.
+- Question: `parallel for` lends to its partitions and has no group to name in `lends <place> to <group>`, and `pixel` has 135 such
+  loops, mostly on its parameters. Proposal: `lends values` alone, until the end of the call (`threads.lends_loop.later.swg`).
+- Question: the design does not say what a lock without a level is. Taken: it is right alone or under a lock of a module that imports
+  this one, and refused with any other one.
+- Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
+- Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
+  then lending and its end at `join`.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
+- Related: design.safety.003, design.safety.007, language.parallelism.002
+
+### design.safety.006 — Check values and effects in strict sources
+
+- Evidence: `src/semantic/strict/values.swg` checks nothing yet. `never` is read with the signature, and `where <condition>` on a value
+  that is only known when the program runs is still refused.
+- Question: a condition of the callee that is not shown at the call is either an error, or a test that stays: the design says both.
+  Proposal: an error, as `strict_err_unproven_condition` in `values.condition.later.swg`, since the callee keeps no test. An index
+  or an integer that is not proven keeps its test, and is an error only where `never panics` is.
+- Evidence: the signatures take `never writes` since 2026-12-24, and nothing checks it. A call that has it keeps what is known
+  of memory.
+- Next: the effects, `writes` among them and found in the private functions of a file, then the conditions.
+- Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
+- Related: design.safety.003, std.compiler.050
+
+### design.safety.007 — Attack the checkers of strict safety
+
+- Evidence: the cases are in `tests/strict/open`, wrong functions and the nearest right ones, with the errors that they should have.
+  `tests/strict/support` stands for `core`, which a suite cannot import.
+- Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the
+  same: a field `string` or `[..] T` without a mark makes its struct a view, and is no error.
+- Evidence: every counterexample has a case. The 14 files `*.later.swg` wait for syntax or attributes that do not exist: they were
+  only read with stand-ins for these names.
+- Next: the variants of the cases that the checkers judge. Then the generator, and the interpreter that watches
+  who owns each byte.
+- Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
+- Related: design.safety.004, design.safety.005, design.safety.006

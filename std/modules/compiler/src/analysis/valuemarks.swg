@@ -123,6 +123,27 @@ struct RequestMark
     offset: u64     // Place of the address in the request
 }
 
+// Tells that the code of a strict source names a field of a value in memory.
+struct FieldMark
+{
+    at:       u32         // Index of the instruction that follows
+    address:  IrValue     // Address of the field, less `offset`
+    offset:   u64
+    place:    u64     // Offset of the field in the value that has it
+    owner:    u32     // Type of this value in the table of the program
+    type:     u32     // Type of the field
+    name:     u32     // Name of the field in the table of the program
+    uses:     u32     // Its attributes, as in [[Compiler.Semantic.Attributes]]
+    position: u32     // Byte offset in the source, as in [[Compiler.IrInst]]
+}
+
+// Tells which method of an interface a call of a strict source runs.
+struct MethodMark
+{
+    at:       u32     // Index of the call
+    function: u32     // Its declaration in the interface
+}
+
 // Tells from where on the code comes from another macro, or from none.
 struct ExpansionMark
 {
@@ -157,11 +178,13 @@ struct FunctionMarks
     owned:          Array!{OwnedMark}
     leaves:         Array!{LeaveMark}     // In the order of the instructions
     contexts:       Array!{ContextMark}
-    elements:       Array!{ElementMark}       // In the order of the values
+    elements:       Array!{ElementMark}     // In the order of the values
     takes:          Array!{TakeMark}
     renewals:       Array!{u32}               // Calls that put right a value just copied or moved, by index
     ends:           Array!{u32}               // Calls that run what a value does at its end, by index
     requests:       Array!{RequestMark}       // In the order of the instructions
+    fields:         Array!{FieldMark}         // In the order of the instructions, for a strict source only
+    methods:        Array!{MethodMark}        // The same
     failures:       Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:         Array!{IrValue}           // Words that are numbers for the program, and never addresses
     numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
@@ -193,6 +216,8 @@ impl FunctionMarks
         .renewals.clear()
         .ends.clear()
         .requests.clear()
+        .fields.clear()
+        .methods.clear()
         .failures.clear()
         .counts.clear()
         .numbers.clear()
@@ -258,6 +283,16 @@ impl FunctionMarks
         while .requests.count != 0 and .requests.back().at >= count
         {
             .requests.removeBack()
+        }
+
+        while .fields.count != 0 and (.fields.back().at > count or .fields.back().address >= values)
+        {
+            .fields.removeBack()
+        }
+
+        while .methods.count != 0 and .methods.back().at >= count
+        {
+            .methods.removeBack()
         }
 
         while .failures.count != 0 and .failures.back() >= count
@@ -346,6 +381,16 @@ impl FunctionMarks
         }
 
         for ref item in .requests
+        {
+            item.at = places[item.at + 1] - 1
+        }
+
+        for ref item in .fields
+        {
+            item.at = places[item.at]
+        }
+
+        for ref item in .methods
         {
             item.at = places[item.at + 1] - 1
         }

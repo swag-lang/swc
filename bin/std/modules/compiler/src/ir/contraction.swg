@@ -21,7 +21,7 @@ private struct AddedInst
 
 private impl Contraction
 {
-    mtd run(function: *IrFunction)
+    mtd run(function: *IrFunction, places: maybe *Array!{u32})
     {
         .count(function)
         for ref block, number in function.blocks
@@ -31,14 +31,15 @@ private impl Contraction
                 let inst = ref function.code[index]
                 if (inst.op == .AddF or inst.op == .SubF) and inst.imm != RoundedFloat
                 {
-                    // The second operand of a sum comes first, and the first one of a difference: `x * x - y * y + z`
-                    // then waits less for `x`, that a loop often computes from itself.
-                    let isSum = inst.op == .AddF
-                    let left  = inst.a
-                    let right = inst.b
-                    if not .contract(function, block.first, index, isSum ? right : left, isSum ? left : right, .loops[number])
+                    // The second operand comes first, except for a difference in a loop: `x * x - y * y + z` then waits
+                    // less for `x`, that the loop often computes from itself.
+                    let isLoop = .loops[number]
+                    let isLeft = isLoop and inst.op == .SubF
+                    let left   = inst.a
+                    let right  = inst.b
+                    if not .contract(function, block.first, index, isLeft ? left : right, isLeft ? right : left, isLoop)
                     {
-                        discard .contract(function, block.first, index, isSum ? left : right, isSum ? right : left, .loops[number])
+                        discard .contract(function, block.first, index, isLeft ? right : left, isLeft ? left : right, isLoop)
                     }
                 }
 
@@ -46,12 +47,12 @@ private impl Contraction
                 {
                     if .isExactLanes(inst, .Add) or .isExactLanes(inst, .Sub)
                     {
-                        let isSum = vectorOpOf(inst.detail) == .Add
-                        let left  = inst.b
-                        let right = cast(u32, inst.imm)
-                        if not .contractLanes(function, block.first, index, isSum ? right : left, isSum ? left : right)
+                        let isLeft = .loops[number] and vectorOpOf(inst.detail) == .Sub
+                        let left   = inst.b
+                        let right  = cast(u32, inst.imm)
+                        if not .contractLanes(function, block.first, index, isLeft ? left : right, isLeft ? right : left)
                         {
-                            discard .contractLanes(function, block.first, index, isSum ? left : right, isSum ? right : left)
+                            discard .contractLanes(function, block.first, index, isLeft ? right : left, isLeft ? left : right)
                         }
                     }
 
@@ -65,7 +66,7 @@ private impl Contraction
             }
         }
 
-        .insert(function)
+        .insert(function, places)
     }
 
     mtd count(function: *IrFunction)
@@ -290,8 +291,8 @@ private impl Contraction
         .added[i] = {index, inst}
     }
 
-    // Puts the new instructions in the code.
-    mtd insert(function: *IrFunction)
+    // Puts the new instructions in the code, and tells in `places` where each one goes.
+    mtd insert(function: *IrFunction, places: maybe *Array!{u32})
     {
         if .added.isEmpty()
         {
@@ -299,6 +300,11 @@ private impl Contraction
         }
 
         let code = #move function.code
+        if places
+        {
+            reset(ref deref places, code.count + 1, 0)
+        }
+
         var next = 0_u64
         for ref block in function.blocks
         {
@@ -308,6 +314,11 @@ private impl Contraction
             for index in first until last
             {
                 function.code.add(code[index])
+                if places
+                {
+                    places[index + 1] = cast(u32, function.code.count)
+                }
+
                 while next < .added.count and .added[next].index == index
                 {
                     function.code.add(.added[next].inst)
@@ -331,7 +342,10 @@ private impl Contraction
 // not for the longer operation. So do the operations marked with [[Compiler.RoundedFloat]] or
 // [[Compiler.RoundedLanes]], and a function with [[Compiler.IrFunction.isStrictFloat]]. Vectors follow the same
 // rules, but for the total of a loop.
-func contractFloats(function: *IrFunction)
+//
+// When this adds instructions, `places` gets the place of what comes before each instruction, and of the end: one
+// more than there were instructions. It is left as it is otherwise.
+func contractFloats(function: *IrFunction, places: maybe *Array!{u32} = null)
 {
     var hasProduct = false
     for ref inst in function.code
@@ -342,6 +356,6 @@ func contractFloats(function: *IrFunction)
     if hasProduct and not function.isStrictFloat
     {
         var pass: Contraction
-        pass.run(function)
+        pass.run(function, places)
     }
 }

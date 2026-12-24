@@ -287,7 +287,7 @@ private impl SlotSharer
     mtd access(inst, value: u32, offset, size: u64, isRead, isWritten: bool)
     {
         let place = .places[value]
-        if place.slot == NoValue
+        if place.slot == NoValue or not size
         {
             return
         }

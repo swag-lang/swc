@@ -1,5 +1,5 @@
 //! Format: MPEG program streams, and MPEG-1 and MPEG-2 video elementary streams.
-//! Supported: MPEG-1 and MPEG-2 pictures of 4:2:0 and 4:2:2 sampling from the first video stream, with their closed captions, the subpictures of DVD video without their palette, and the linear PCM of DVD video, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC sound beside it, across clock breaks and joined programs.
+//! Supported: Programs of sound alone, and MPEG-1 and MPEG-2 pictures of 4:2:0 and 4:2:2 sampling from the first video stream, with their closed captions, the subpictures of DVD video without their palette, and the linear PCM of DVD video, AC-3, DTS Core, MPEG Layer II and III, and ADTS AAC sound beside it, across clock breaks and joined programs.
 //! Not supported: Other picture codecs, MPEG Layer I sound, the palette that a disc keeps in another file, scrambled packets, and DVD navigation.
 //! Role: This file owns opening, seeking and media dispatch for both forms of the stream.
 //
@@ -45,7 +45,8 @@ impl StreamIndex
             let video = .videoLayout()
             if not video
             {
-                fail UnsupportedFormatError{"MPEG program stream has no video stream"}
+                try .indexSounds(source, options, cancel)
+                return
             }
 
             video.cancel = cancel
@@ -143,6 +144,93 @@ impl StreamIndex
         return null
     }
 
+    // Opens a program without pictures: its sound is its whole content.
+    private mtd indexSounds(source: *ByteSource, options: IndexOptions, cancel: maybe *u32) fail
+    {
+        if options.pictureOnly
+        {
+            fail UnsupportedFormatError{"MPEG program stream has no video stream"}
+        }
+
+        // The first sound lays the clocks of a joined file end to end, as pictures do.
+        var shifts: Array!{s64}
+        for ref layout in .layouts where layout.streamId < CodeFirstVideo
+        {
+            layout.cancel = cancel
+            if shifts.isEmpty() and not layout.marks.isEmpty()
+            {
+                shifts = joinClocks(layout.marks.toSlice())
+                .start = layout.marks[0].time
+            }
+        }
+
+        // One that starts before it moves the whole timeline.
+        for ref layout in .layouts where layout.streamId < CodeFirstVideo and not layout.marks.isEmpty()
+        {
+            let mark = layout.marks[0]
+            if mark.epoch < shifts.count and shifts[mark.epoch] != NoDisplaySampleTime
+            {
+                .start = Math.min(.start, mark.time + shifts[mark.epoch])
+            }
+        }
+
+        .openSounds(source, shifts.toSlice())
+        for ref layout in .layouts
+        {
+            layout.cancel = null
+        }
+
+        try checkCancelled(cancel)
+        if .sounds.isEmpty()
+        {
+            fail UnsupportedFormatError{"MPEG program stream has no pictures and no sound in a supported codec"}
+        }
+
+        var seconds = 0.0_f64
+        for ref sound in .sounds
+        {
+            seconds = Math.max(seconds, sound.timelineStartSeconds() + cast(f64, sound.durationInSeconds()))
+        }
+
+        .end = .start + cast(s64, seconds * cast(f64, Mpeg2.TimesPerSecond))
+        .info.codecName = "MPEG program stream audio"
+    }
+
+    // Returns what to add to the times of each clock of `marks`, so that every one starts where the one before ends.
+    private func joinClocks(marks: [..] const Mpeg2.TimeMark)->Array!{s64}
+    {
+        var result: #returntype
+        var start = 0_u64
+        for mark, index in marks
+        {
+            if index and mark.epoch < result.count
+            {
+                continue
+            }
+
+            // The last packet of a clock lasts as long as its bytes do in the others.
+            var shift = 0_s64
+            if index
+            {
+                let first = marks[start]
+                let last  = marks[index - 1]
+                let bytes = last.offset - first.offset
+                let rate  = bytes ? cast(f64, last.time - first.time) / cast(f64, bytes) : 0
+                shift = last.time + result.back() + cast(s64, cast(f64, mark.offset - last.offset) * rate) - mark.time
+            }
+
+            while result.count < mark.epoch
+            {
+                result.add(NoDisplaySampleTime)
+            }
+
+            result.add(shift)
+            start = index
+        }
+
+        return result
+    }
+
     // Opens every sound stream the audio module decodes. The others stay out of the track list.
     private mtd openSounds(source: *ByteSource, shifts: [..] const s64)
     {
@@ -215,8 +303,19 @@ impl StreamIndex
     // them, or zero for a bare stream, which states none.
     mtd estimateEnd(source: *ByteSource)->f64 fail
     {
-        let video = .videoLayout()
-        if not .isProgram or not video
+        if not .isProgram
+        {
+            return 0
+        }
+
+        // The first stream of sound states the times of a program without pictures.
+        var timed = .videoLayout()
+        for ref layout in .layouts where not timed and layout.streamId < CodeFirstVideo and not layout.marks.isEmpty()
+        {
+            timed = layout
+        }
+
+        if not timed
         {
             return 0
         }
@@ -227,18 +326,18 @@ impl StreamIndex
         var last = 0_s64
         while try reader.next(source, ref packet)
         {
-            if packet.streamId == video.streamId and packet.hasTime
+            if packet.streamId == timed.streamId and packet.hasTime
             {
                 last = packet.time
             }
         }
 
-        let period = 1 / .info.frameRate.framesPerSecond()
+        let period = .info.frameRate.isValid() ? 1 / .info.frameRate.framesPerSecond() : 0
         return cast(f64, last) / cast(f64, ClockRate) - cast(f64, .start) / cast(f64, Mpeg2.TimesPerSecond) + period
     }
 
-    // A program without pictures is indexed whole at once.
-    mtd const holdsSoundAlone()->bool => false
+    // Nothing in a program lists its streams, but one with pictures has some from its first megabytes on.
+    mtd const holdsSoundAlone()->bool => not .info.frameCount and not .sounds.isEmpty()
 
     mtd const endInSeconds()->f64            => cast(f64, .end - .start) / cast(f64, Mpeg2.TimesPerSecond)
     mtd const syncRankAt(rank: u64)->u64     => .video.IPictureTrack.syncRankAt(rank)
@@ -322,7 +421,7 @@ impl IDeferredDecoder for Decoder
 
 impl IPlanarDecoder for Decoder
 {
-    mtd impl hasPlanarFrames()->bool => true
+    mtd impl hasPlanarFrames()->bool => .index.latest().info.frameCount != 0
 
     mtd impl decodeFramePlanes(source: *ByteSource, target: *PlanarFrame) fail
     {

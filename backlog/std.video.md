@@ -354,38 +354,13 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   sample: FFmpeg starts HE-AAC 128 frames earlier for `sbr_edit_end.mp4`.
 - Done when: a phone clip with AMR sound plays, or the codec is declined here.
 
-### std.video.073 — Follow the sound groups that an MXF file states
-
-- Evidence: `mxf/mxf.swg` joins the two mono tracks of a file that has exactly two, and lists every track apart in any
-  other file. A file can state which tracks belong together: the multichannel audio labels of SMPTE ST 377-4 name the
-  channels, and the soundfield groups they make. FATE `mxf/omneon_8.3.0.0_xdcam_startc_footer.mxf` has eight mono
-  tracks without such labels.
-- Next: read the audio channel and soundfield group label sets of the sound descriptors, and give the tracks of
-  one group as one sound with its speaker mask, through `Audio.SoundFileEncoding.PcmPlanar`.
-- Done when: a file whose labels group its mono tracks into stereo and 5.1 plays each group as one sound, and one
-  without labels plays as today.
-- Related: std.video.059
-
-### std.video.074 — Open the last long recordings without indexing them whole
-
-- Evidence: a file above 32 MiB opens on its first pictures (`src/decode/progressive.swg`), and a Flash Video or
-  Material Exchange Format file that holds only sound opens on its beginning too. A transport or program stream that
-  holds only sound is still indexed whole first: `holdsSoundAlone` of `mpegts/mpegts.swg` and `mpegps/mpegps.swg`
-  answers false. While an MXF file is being indexed, `mxf/mxf.swg` reaches a time through the index tables only when
-  each element holds one picture or one field. The others wait for the index: MPEG pictures wrapped as one clip or in
-  pieces of any length, and simple and main profile VC-1 pictures of a clip.
-- Next: let the program tables of a transport stream, and the streams found in the first window of a program stream,
-  tell that no picture comes. Cut the clip-wrapped pictures of MXF with the offsets of the index table, as `splitClip`
-  of `mxf/index.swg` does for VC-1.
-- Done when: a long radio recording opens on its first window, and `decodeFrameNear` reaches the middle of a long
-  clip-wrapped MXF file before its index is complete.
-
 ### std.video.075 — Play simple and main profile VC-1 clips of MXF without an index table
 
 - Evidence: these pictures have no start codes, and SMPTE ST 2037 names nothing but the index table to find them in a
   clip (`splitClip` of `mxf/index.swg`). A clip without one is refused with that reason. The setup comes from
   `VC1InitializationMetadata`, which FFmpeg 6.1.1 does not read, and no recording of these profiles in MXF was at
-  hand: the two fixtures `generated-mxf-wmv9` are synthetic.
+  hand: the two fixtures `generated-mxf-wmv9` are synthetic. A clip above 32 MiB is indexed whole before it opens,
+  because its table can be at the end of the file.
 - Next: find a recording by an independent writer, and compare its metadata and its index table with what is read.
 - Done when: a recording by an independent writer plays, frame-wrapped or clip-wrapped, or no writer is found and the
   profiles are declared as covered by the standard alone.

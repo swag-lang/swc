@@ -644,6 +644,13 @@ impl StreamIndex
         clock.close()
         .info.codecName = "MPEG transport stream audio"
         try .openSounds(source, ref clock)
+        .shift = clock.epochs[0].shift
+        for ref sound in .soundFiles
+        {
+            let end = sound.timelineStartSeconds() + cast(f64, sound.durationInSeconds())
+            .duration = Math.max(.duration, cast(s64, end * cast(f64, ClockRate)))
+        }
+
         for ref subtitle in .subtitles
         {
             subtitle.placeCues(ref clock)
@@ -673,6 +680,7 @@ impl StreamIndex
     mtd estimateEnd(source: *ByteSource)->f64 fail
     {
         let tail    = Math.min(source.size() - .framing.start, TailSearchBytes)
+        let pid     = .info.frameCount ? .layout.lastPid() : .sounds[0].layout.lastPid()
         var packets = .packetReader(source)
         var payload: PayloadReader
         var packet:  Packet
@@ -681,7 +689,7 @@ impl StreamIndex
         packets.position += (source.size() - .framing.start - tail) / .framing.stride * .framing.stride
         while try packets.next(source, ref packet)
         {
-            if packet.pid != .layout.lastPid() or not payload.accept(ref packet, packets.resyncs, ref span)
+            if packet.pid != pid or not payload.accept(ref packet, packets.resyncs, ref span)
             {
                 continue
             }
@@ -694,7 +702,8 @@ impl StreamIndex
             }
         }
 
-        return last < 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + 1 / .info.frameRate.framesPerSecond()
+        let period = .info.frameRate.isValid() ? 1 / .info.frameRate.framesPerSecond() : 0
+        return last < 0 ? 0 : cast(f64, last) / cast(f64, ClockRate) + period
     }
 
     // Returns the mark of the picture shown at `time`, in an index that has one for every picture.
@@ -807,8 +816,8 @@ impl StreamIndex
         return cast(u32, result)
     }
 
-    // A program without pictures is indexed whole at once.
-    mtd const holdsSoundAlone()->bool => false
+    // The program tables list no picture track.
+    mtd const holdsSoundAlone()->bool => .table.isComplete() and not .info.frameCount and not .soundFiles.isEmpty()
 
     mtd const endInSeconds()->f64        => cast(f64, .duration) / cast(f64, ClockRate)
     mtd const syncRankAt(rank: u64)->u64 => rank >= .info.frameCount ? .info.frameCount : Math.min(.video.syncRankAt(rank), .info.frameCount)

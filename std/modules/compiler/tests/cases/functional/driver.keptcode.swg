@@ -10,6 +10,7 @@ const Start = """
     const Table: [6] s32 = [1, 2, 3, 5, 8, 13]
     var g_Left, g_Right: s32
     struct Point { x, y: s32; }
+    struct Setting { width: s32 = 640; height: s32 = 480; ratio: f32 = 1.5; name: string = "first"; }
     func small(p: *Point)->s32 => p.x + p.y
     func large(p: *Point, k: s32)->s32
     {
@@ -22,6 +23,7 @@ const Start = """
     func even(n: s32)->bool => n == 0 ? true : odd(n - 1)
     func odd(n: s32)->bool => n == 0 ? false : even(n - 1)
     func apply(call: func(s32)->s32, n: s32)->s32 => call(n) + call(n + 1)
+    func area(it: *const Setting)->s32 => it.width * it.height
     func left(n: s32) { g_Left += n; g_Right -= n; }
     """
 
@@ -29,7 +31,9 @@ const End = """
     #main
     {
         var p = Point{3, 4}
+        var setting: Setting
         left(2)
+        Swag.print(area(ref setting), " ", setting.ratio, " ", setting.name, "\\n")
         Swag.print(large(ref p, 5), " ", fibonacci(10), " ", fibonacci(p.x), " ", even(p.y), " ")
         Swag.print(apply(func(n) => n * 3, 2), " ", Names[p.x - 1], " ", g_Left, " ", g_Right, "\\n")
     }
@@ -74,12 +78,14 @@ func replaced(text, from, by: string)->String
     let kept = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/imports"), ".code")
     Swag.require(kept.count == 1)
     let changes: [..] const {from, by: string} = [
-        {"const Names", "\n\nconst Names"},     // The place of every function
-        {"\"two\"", "\"twenty\""},              // The place of the data
-        {"5, 8, 13", "5, 9, 13"},               // Data that the optimizer reads
-        {"p.x + p.y", "p.x * p.y"},             // A function that is copied
-        {"n < 2 ? n", "n < 2 ? 1"},             // One that is computed
-        {"? true", "? false"},                  // One of a cycle
+        {"const Names", "\n\nconst Names"},             // The place of every function
+        {"\"two\"", "\"twenty\""},                      // The place of the data
+        {"5, 8, 13", "5, 9, 13"},                       // Data that the optimizer reads
+        {"height: s32 = 480", "height: s32 = 481"},     // A default value, which no code names
+        {"\"first\"", "\"other\""},
+        {"p.x + p.y", "p.x * p.y"},     // A function that is copied
+        {"n < 2 ? n", "n < 2 ? 1"},     // One that is computed
+        {"? true", "? false"},          // One of a cycle
         {"g_Left += n; g_Right -= n", "g_Right += n; g_Left -= n"},     // The same code with other variables
         {"call(n) + call", "call(n) - call"},
         {"func small(", "func more(n: s32)->s32 => n * fibonacci(n)\nfunc small("}]

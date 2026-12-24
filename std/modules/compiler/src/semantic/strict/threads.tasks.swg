@@ -1,0 +1,783 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// What a function leaves to the tasks that it starts, and what it does with it before their end.
+//
+// Storage that a task writes is for this task alone until a `join`, and storage that a task reads is written by nobody. The
+// signatures tell what the callee starts.
+
+// Holds a parameter that a function leaves to a task.
+struct TaskLend
+{
+    param:    u32      // Number of the parameter
+    group:    u32      // Parameter that holds the group, or `NoValue` when the task ends before the call
+    isWrite:  bool     // The task can write it
+    isShared: bool     // Every task can use it at the same time
+}
+
+// Holds the first write of a closure through a value that it captured.
+struct TaskWrite
+{
+    capture:  u64     // Place of this value
+    position: u32
+}
+
+// Holds something that a call leaves to a task.
+struct Loan
+{
+    using origin: ThreadOrigin
+    size:         u64             // Bytes from its place, when it is exact
+    at:           u32             // The call
+    item:         u32             // Which value of this call it is
+    group:        ThreadPlace     // Where the group is, or `Unknown` when nothing ends the loan
+    isJoined:     bool            // The task ends before the call
+    isWrite:      bool
+    isShared:     bool
+    hasOwner:     bool        // The object leads to the one that owns it
+    name:         NameId      // Name in the source
+    value:        IrValue     // What the task receives, or `NoValue`
+    position:     u32         // Where the task writes it first, or `NoValue`
+}
+
+// Holds a value that goes to a task, before it is known what it leads to.
+private struct SentValue
+{
+    type:     TypeId
+    name:     NameId
+    isWrite:  bool
+    isShared: bool
+    hasOwner: bool     // The object leads to the one that owns it
+    size:     u64
+    value:    IrValue = NoValue
+    position: u32     = NoValue
+}
+
+// Walks a function until the turns of its loops leave nothing new, and once more to report.
+struct TaskChecker
+{
+    private
+    {
+        function:  maybe *const StrictFunction
+        findings:  maybe *Array!{StrictFinding}
+        origins:   ThreadOrigins
+        turns:     TurnChecker
+        loans:     Array!{Loan}     // In the order of the calls
+        order:     Array!{u32}      // Blocks in the order of their code
+        entered:   Array!{bool}     // For each block, the loans that are open where it starts
+        live:      Array!{bool}     // Those that are open now, by number
+        found:     Array!{ThreadOrigin}
+        others:    Array!{ThreadOrigin}
+        reported:  Array!{u64}
+        isLast:    bool     // This walk reports
+        isChanged: bool     // It found something new where a block starts
+        isStarted: bool     // Something is lent now
+    }
+}
+
+impl TaskChecker
+{
+    // Adds to `findings` the mistakes of a function.
+    mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
+    {
+        if not lendsSomething(function)
+        {
+            if function.effects.isTurn(function.index)
+            {
+                .loans.clear()
+                .turns.check(function, ref .loans, findings)
+            }
+
+            return
+        }
+
+        .function = function
+        .findings = findings
+        .origins.read(function.code, function.info)
+        .loans.clear()
+        .readLoans(function.effects, function.signatures)
+        .walk()
+        if function.effects.isTurn(function.index)
+        {
+            .turns.check(function, ref .loans, findings)
+        }
+
+        .function = null
+        .findings = null
+    }
+
+    // Adds to `result` the parameters that a function leaves to tasks, which its callers must know.
+    mtd readLends(function: *const StrictFunction, result: *Array!{TaskLend})
+    {
+        if not lendsSomething(function)
+        {
+            return
+        }
+
+        .function = function
+        .origins.read(function.code, function.info)
+        .loans.clear()
+        .readLoans(function.effects, function.signatures)
+        let program = function.program
+        for ref loan in .loans where loan.root == .Value
+        {
+            let param = paramAt(program, function.info, loan.index)
+            let group = loan.group.root == .Value ? paramAt(program, function.info, loan.group.index) : NoValue
+            if param == NoValue
+            {
+                continue
+            }
+
+            // Whatever ends the task before the call returns, nothing of it is left. Otherwise, the caller has it still.
+            let isEnded = loan.isJoined or loan.group.root == .Slot
+            var isKnown = false
+            for ref item in deref result where item.param == param and item.group == (isEnded ? NoValue : group)
+            {
+                item.isWrite  = item.isWrite or loan.isWrite
+                item.isShared = item.isShared and loan.isShared
+                isKnown       = true
+            }
+
+            if not isKnown
+            {
+                result.add({param: param, group: isEnded ? NoValue : group, isWrite: loan.isWrite, isShared: loan.isShared})
+            }
+        }
+
+        .function = null
+    }
+}
+
+impl TaskChecker
+{
+    // Adds to `result` what a closure writes through what it captured.
+    mtd readWrites(function: *const StrictFunction, result: *Array!{TaskWrite})
+    {
+        .function = function
+        .origins.read(function.code, function.info)
+        .loans.clear()
+        .readLoans(function.effects, function.signatures)
+        .turns.readWrites(function, ref .loans, result)
+        .function = null
+    }
+}
+
+private impl TaskChecker
+{
+    mtd report(id: DiagnosticId, at: u32, args: StrictArgument...)
+    {
+        let function = unwrap .function
+        addFinding(unwrap .findings, function, id, positionShown(function, at, function.code.code[at].position), args)
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Loans
+
+    // Finds everything that the calls leave to tasks.
+    mtd readLoans(effects: *const ThreadEffects, signatures: *const StrictSignatures)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref inst, i in function.code.code where inst.op == .Call
+        {
+            let callee = program.owners[inst.a]
+            let at     = cast(u32, i)
+            if effects.callOf(callee) == .Start
+            {
+                .readStart(at, inst)
+                continue
+            }
+
+            let info = ref program.functions[callee]
+            for ref lend in effects.lendsOf(callee)
+            {
+                let type  = program.params[info.firstParam + lend.param].type
+                let name  = program.params[info.firstParam + lend.param].name
+                let place = lend.group == NoValue ? ThreadPlace{} : .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.group)))
+                .found.clear()
+                .origins.find(program, signatures, .origins.places.argumentOf(inst, argumentOf(program, info, lend.param)), ref .found)
+                let sent = SentValue{
+                    type: type,
+                    name: name,
+                    isWrite: lend.isWrite,
+                    isShared: lend.isShared,
+                    size: Swag.U64.Max,
+                    value: .origins.places.argumentOf(inst, argumentOf(program, info, lend.param))}
+                .addLoans(at, lend.param, place, lend.group == NoValue, ref sent)
+            }
+        }
+    }
+
+    // Finds what the closure of a new task captured.
+    mtd readStart(at: u32, inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        let info     = ref program.functions[program.owners[inst.a]]
+        let isLoop   = info.receiver == Native.Invalid
+        let group    = isLoop ? ThreadPlace{} : .origins.places.placeOf(.origins.places.argumentOf(inst, 0))
+        let closure  = .closureOf(inst, info)
+        let body     = effects.bodyOf(program, function.index, ref .origins.places, inst)
+        if body == NoValue
+        {
+            // Nothing tells what the closure holds: it is lent as a whole.
+            .found.clear()
+            .origins.find(program, function.signatures, closure, ref .found)
+            let sent = SentValue{isWrite: true, size: Swag.U64.Max}
+            .addLoans(at, 0, group, isLoop, ref sent)
+            return
+        }
+
+        let place = .origins.places.placeOf(closure)
+        let code  = ref program.functions[body]
+        for i in code.captureCount
+        {
+            let capture = ref program.closureCaptures[code.firstCapture + i]
+            let isView  = function.signatures.isView(program, capture.type)
+            if not capture.isAddress and not isView
+            {
+                continue
+            }
+
+            // The captured values follow the address of the code.
+            var sent = SentValue{type: capture.type, name: capture.name, size: Swag.U64.Max}
+            describe(program, effects, ref sent, capture)
+
+            // The type of what a loop captures says too much: its body tells the truth.
+            sent.position = effects.writeOf(body, capture.offset, capture.isAddress ? #sizeof(u64) : program.types.sizeOf(capture.type))
+            sent.isWrite  = sent.isWrite and (not isLoop or sent.position != NoValue)
+            let offset = place.offset + #sizeof(u64) + capture.offset
+            let write  = place.root != .Slot ? NoValue : .origins.writeBefore(at, place.index, offset)
+            .found.clear()
+            if write == NoValue
+            {
+                .found.add({})
+            }
+            else
+            {
+                let from = function.code.code.opIndexPtr(write)
+                sent.value = from.b
+                if from.op == .Store
+                {
+                    .readSize(at, place.index, offset, capture.type, ref sent)
+                    .origins.find(program, function.signatures, from.b, ref .found)
+                }
+                else
+                {
+                    .origins.findContent(program, function.signatures, from.b, 0, from.imm, ref .found)
+                }
+            }
+
+            .addLoans(at, i, group, isLoop, ref sent)
+        }
+    }
+
+    // Finds the size of what a captured slice shows, when the code tells it.
+    mtd const readSize(at, slot: u32, offset: u64, type: TypeId, sent: *SentValue)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let next     = .origins.writeBefore(at, slot, offset + #sizeof(u64))
+        var count    = 0_u64
+        if program.types.kindOf(type) == .Slice and
+           next != NoValue and
+           function.code.code[next].op == .Store and
+           .origins.places.isConstant(function.code.code[next].b, ref count) and
+           count <= cast(u64, Swag.U32.Max)
+        {
+            sent.size = count * program.types.sizeOf(program.types.get(type).element)
+        }
+    }
+
+    // Returns the first closure that a call receives.
+    mtd const closureOf(inst: *const IrInst, info: *const FunctionInfo)->IrValue
+    {
+        let program = .function!.program
+        for i in info.paramCount where program.types.kindOf(program.params[info.firstParam + i].type) == .Closure
+        {
+            return .origins.places.argumentOf(inst, argumentOf(program, info, i))
+        }
+
+        return NoValue
+    }
+
+    mtd addLoans(at, item: u32, group: ThreadPlace, isJoined: bool, sent: *const SentValue)
+    {
+        for ref origin in .found
+        {
+            .loans.add({
+                origin: origin,
+                size: sent.size,
+                at: at,
+                item: item,
+                group: group,
+                isJoined: isJoined,
+                isWrite: sent.isWrite,
+                isShared: sent.isShared,
+                hasOwner: sent.hasOwner,
+                name: sent.name,
+                value: sent.value,
+                position: sent.position})
+        }
+    }
+
+    // Checks that a task can have something, whatever the code does after.
+    mtd requireLoan(loan: *const Loan)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let name     = program.names.get(loan.name)
+        if loan.isThread or loan.isHandle or loan.root == .Unknown or loan.hasOwner or .isGuarded(loan)
+        {
+            .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
+            return
+        }
+
+        switch loan.root
+        {
+        case .Global:
+
+            // What is not a variable is a constant.
+            let known = function.effects.globalAt(loan.offset)
+            if known != null and not loan.isShared
+            {
+                .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
+            }
+
+        case .Slot where not loan.isJoined:
+
+            // The variables have their places in the order of their declarations, and end in the other order.
+            if loan.group.root != .Slot or loan.group.index < loan.index
+            {
+                .report(.StrictErrEscapingView, loan.at, {"sym", String.from(name)})
+            }
+
+        case .Value:
+            let param = paramAt(program, function.info, loan.index)
+            if param == NoValue
+            {
+                .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
+            }
+            else if function.effects.mustLend(program, function.index) and
+                    (loan.isWrite or not loan.isJoined) and
+                    not .isSaid(param, loan)
+            {
+                .report(.StrictErrMissingClause, loan.at, {"what", String.from(program.names.get(program.params[function.info.firstParam + param].name))})
+            }
+
+        default:
+            break
+        }
+    }
+
+    // Returns whether the signature says that a parameter is lent to the group of a loan.
+    mtd const isSaid(param: u32, loan: *const Loan)->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref item in function.effects.lendsOf(function.index) where item.param == param
+        {
+            if item.group == NoValue or loan.isJoined or loan.group.root == .Slot
+            {
+                return true
+            }
+
+            if loan.group.root == .Value and paramAt(program, function.info, loan.group.index) == item.group
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether a lock guards what a loan leads to: the task does not have the lock.
+    mtd const isGuarded(loan: *const Loan)->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref mark in function.marks.fields where not loan.isShared and
+                                                    loan.root != .Slot and
+                                                    function.effects.levels.guardOf(program, mark.uses) != 0
+        {
+            let place = .origins.places.placeOf(mark.address).at(mark.offset)
+            if place.root == loan.root and
+               place.index == loan.index and
+               (not loan.isExact or loan.size == Swag.U64.Max or place.offset < loan.offset + loan.size and loan.offset < place.offset + program.types.sizeOf(mark.type))
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Walk
+
+    mtd walk()
+    {
+        let function = unwrap .function
+        let code     = function.code
+        let count    = .loans.count
+        .reported.clear()
+        .order.clear()
+        for i in cast(u32, code.blocks.count) where code.blocks[i].count != 0
+        {
+            .order.add(i)
+        }
+
+        .order.sort(func|code|(a, b) => code.blocks[a].first <=> code.blocks[b].first)
+        .entered.clear()
+        .entered.resize(code.blocks.count * count)
+        .live.resize(count)
+        for ref loan in .loans
+        {
+            .requireLoan(loan)
+        }
+
+        // What a loop leaves to its next turn comes with one more walk, for each loop around another one.
+        .isLast    = false
+        .isChanged = true
+        while .isChanged or not .isLast
+        {
+            .isLast    = not .isChanged
+            .isChanged = false
+            for block in .order
+            {
+                let range = code.blocks[block]
+                .isStarted = false
+                for i in count
+                {
+                    .live[i]   = .entered[block * count + i]
+                    .isStarted = .isStarted or .live[i]
+                }
+
+                for at in range.first until range.first + range.count
+                {
+                    .visit(at, code.code.opIndexPtr(at))
+                }
+            }
+        }
+    }
+
+    mtd leave(block: u32)
+    {
+        for i in .loans.count where .live[i] and not .entered[block * .loans.count + i]
+        {
+            .isChanged = true
+            .entered[block * .loans.count + i] = true
+        }
+    }
+
+    mtd visit(at: u32, inst: *const IrInst)
+    {
+        switch inst.op
+        {
+        case .Jump:
+            .leave(inst.a)
+
+        case .Branch:
+            .leave(inst.a)
+            .leave(inst.b)
+
+        case .Call:
+            .visitCall(at, inst)
+
+        case .Load where .isStarted:
+            .access(at, inst.a, inst.imm, widthOf(inst.type), false)
+
+        case .AtomicLoad where .isStarted:
+            .access(at, inst.a, 0, widthOf(inst.type), false)
+
+        case .Store where .isStarted:
+            .access(at, inst.a, inst.imm, widthOf(inst.type), true)
+
+        case .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr,
+             .AtomicXor, .AtomicExchange, .AtomicCompare:
+            .access(at, inst.a, 0, widthOf(inst.type), true)
+
+        case .MemCopy where .isStarted:
+            .access(at, inst.a, 0, inst.imm, true)
+            .access(at, inst.b, 0, inst.imm, false)
+
+        case .MemZero where .isStarted:
+            .access(at, inst.a, 0, inst.imm, true)
+
+        case .MemEqual where .isStarted:
+            .access(at, inst.a, 0, Swag.U64.Max, false)
+            .access(at, inst.b, 0, Swag.U64.Max, false)
+
+        case .Vector where .isStarted:
+            .access(at, inst.a, 0, Swag.U64.Max, true)
+            .access(at, inst.b, 0, Swag.U64.Max, false)
+
+        case .CallHost, .CallIndirect where .isStarted:
+            for i in cast(u32, inst.imm)
+            {
+                .access(at, .function!.code.arguments[inst.b + i], 0, Swag.U64.Max, true)
+            }
+
+        default:
+            break
+        }
+    }
+
+    // Checks that the code does not touch what a task has.
+    mtd access(at: u32, address: IrValue, offset, size: u64, isWrite: bool)
+    {
+        if not .isStarted
+        {
+            return
+        }
+
+        let function = unwrap .function
+        .others.clear()
+        .origins.find(function.program, function.signatures, address, ref .others)
+        for ref loan, i in .loans where .live[i] and not loan.isShared and (isWrite or loan.isWrite)
+        {
+            for ref origin in .others where meets(loan, origin, offset, size)
+            {
+                .reportOnce(.StrictErrLentStorage, at, loan)
+                return
+            }
+        }
+    }
+
+    mtd reportOnce(id: DiagnosticId, at: u32, loan: *const Loan)
+    {
+        let function = unwrap .function
+        let key      = cast(u64, positionShown(function, at, function.code.code[at].position)) << 32 | cast(u32, id)
+        if .isLast and not Slice.contains(.reported.toSlice(), key)
+        {
+            .reported.add(key)
+            .report(id, at, {"sym", String.from(function.program.names.get(loan.name))})
+        }
+    }
+
+    mtd visitCall(at: u32, inst: *const IrInst)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        let callee   = program.owners[inst.a]
+        let info     = ref program.functions[callee]
+        let call     = effects.callOf(callee)
+        if call == .Join
+        {
+            let group = .origins.places.placeOf(.origins.places.argumentOf(inst, 0))
+            for ref loan, i in .loans where loan.group.isSame(group)
+            {
+                .live[i] = false
+            }
+
+            return
+        }
+
+        if .isStarted and call != .Start
+        {
+            .visitArguments(at, inst, info)
+        }
+
+        // Two tasks do not get the same storage, unless both only read it.
+        for ref loan in .loans where loan.at == at
+        {
+            for ref other, j in .loans where not (loan.isShared and other.isShared) and (loan.isWrite or other.isWrite) and .live[j]
+            {
+                if meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
+                {
+                    .reportOnce(.StrictErrSharedWrite, at, loan)
+                    break
+                }
+            }
+
+            if call != .Start
+            {
+                .requireApart(at, inst, info, loan)
+                continue
+            }
+
+            // The turns of a loop share all that it captures.
+            for ref other in .loans where loan.isJoined and loan.isWrite and other.at == at and other.item != loan.item
+            {
+                if not (loan.isShared and other.isShared) and
+                   meets(other, loan, 0, loan.size) and
+                   .isLast
+                {
+                    addFinding(unwrap .findings, function, .StrictErrSharedWrite, loan.position, {"sym", String.from(program.names.get(loan.name))})
+                    break
+                }
+            }
+        }
+
+        for ref loan, i in .loans where loan.at == at and not loan.isJoined
+        {
+            .live[i]   = true
+            .isStarted = true
+        }
+    }
+
+    // Checks what a call does with its arguments, but for those that it leaves to a task.
+    mtd visitArguments(at: u32, inst: *const IrInst, info: *const FunctionInfo)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let lends    = function.effects.lendsOf(program.owners[inst.a])
+        let first    = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+        if first != 0
+        {
+            .access(at, .origins.places.argumentOf(inst, 0), 0, program.types.sizeOf(info.returnType), true)
+        }
+
+        for i in info.paramCount
+        {
+            var isLent = false
+            for ref lend in lends where lend.param == i
+            {
+                isLent = true
+            }
+
+            let type = program.params[info.firstParam + i].type
+            if isLent or not TypeTable.isAggregate(program.types.storageKind(type)) and not function.signatures.isView(program, type)
+            {
+                continue
+            }
+
+            let value = .origins.places.argumentOf(inst, argumentOf(program, info, i))
+            let size  = TypeTable.isAddress(program.types.kindOf(type)) ? program.types.sizeOf(program.types.get(type).element) : Swag.U64.Max
+            .access(at, value, 0, size, canWrite(program, type))
+        }
+    }
+
+    // Checks that nothing else of a call reaches what it leaves to a task.
+    mtd requireApart(at: u32, inst: *const IrInst, info: *const FunctionInfo, loan: *const Loan)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for i in info.paramCount where i != loan.item and not loan.isShared
+        {
+            let type = program.params[info.firstParam + i].type
+            if not function.signatures.isView(program, type) or not loan.isWrite and not canWrite(program, type)
+            {
+                continue
+            }
+
+            .others.clear()
+            .origins.find(program, function.signatures, .origins.places.argumentOf(inst, argumentOf(program, info, i)), ref .others)
+            for ref origin in .others where meets(loan, origin, 0, Swag.U64.Max)
+            {
+                .reportOnce(.StrictErrSharedArgument, at, loan)
+                return
+            }
+        }
+    }
+}
+
+// Returns whether an access reaches what a loan has.
+private func meets(loan: *const Loan, origin: *const ThreadOrigin, offset, size: u64)->bool
+{
+    if loan.root == .Unknown or loan.root != origin.root or loan.index != origin.index
+    {
+        return false
+    }
+
+    if not loan.isExact or not origin.isExact or loan.size == Swag.U64.Max
+    {
+        return true
+    }
+
+    let first = origin.offset + offset
+    return first < loan.offset + loan.size and (size == Swag.U64.Max or loan.offset < first + size)
+}
+
+// Reads what a task can do with a captured value.
+private func describe(program: *const Program, effects: *const ThreadEffects, sent: *SentValue, capture: *const ClosureCapture)
+{
+    if capture.isAddress
+    {
+        sent.isWrite  = capture.flags & .Mutable != .Zero
+        sent.isShared = effects.isShareable(program, capture.type)
+        sent.size     = program.types.sizeOf(capture.type)
+        return
+    }
+
+    sent.isWrite = canWrite(program, capture.type)
+    if TypeTable.isAddress(program.types.kindOf(capture.type))
+    {
+        let element = program.types.get(capture.type).element
+        sent.isShared = effects.isShareable(program, element)
+        sent.hasOwner = effects.hasOwner(program, element)
+        sent.size     = program.types.kindOf(capture.type) == .Pointer ? program.types.sizeOf(element) : Swag.U64.Max
+    }
+}
+
+// Returns whether what a value shows can be written through it.
+func canWrite(program: *const Program, type: TypeId, depth = 0_u32)->bool
+{
+    const MaxDepth = 8
+    let record = program.types.get(program.types.plainOf(type))
+    switch record.kind
+    {
+    case .Pointer, .BlockPointer, .Slice:
+        return not (record.flags & .Const)
+
+    case .String, .CString:
+        return false
+
+    case .Any, .Interface, .Closure:
+        return true
+
+    case .Array:
+        return canWrite(program, record.element, depth)
+
+    case .Struct, .Record:
+        let layout = ref program.types.structs[record.index]
+        for i in layout.fieldCount
+        {
+            if depth >= MaxDepth or canWrite(program, program.types.fields[layout.firstField + i].type, depth + 1)
+            {
+                return true
+            }
+        }
+
+        return false
+
+    default:
+        return false
+    }
+}
+
+// Returns the parameter that an argument of the code belongs to, or `NoValue`.
+func paramAt(program: *const Program, info: *const FunctionInfo, index: u32)->u32
+{
+    var first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+    for i in info.paramCount
+    {
+        let next = first + (TypeTable.isPair(program.types.storageKind(program.params[info.firstParam + i].type)) ? 2_u32 : 1)
+        if index >= first and index < next
+        {
+            return i
+        }
+
+        first = next
+    }
+
+    return NoValue
+}
+
+// Returns whether the code of a function leaves something to a task.
+private func lendsSomething(function: *const StrictFunction)->bool
+{
+    for ref inst in function.code.code where inst.op == .Call
+    {
+        let callee = function.program.owners[inst.a]
+        if function.effects.callOf(callee) == .Start or function.effects.lendsOf(callee).count != 0
+        {
+            return true
+        }
+    }
+
+    return false
+}

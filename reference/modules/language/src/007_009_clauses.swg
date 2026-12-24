@@ -7,7 +7,7 @@ result refers to, what it keeps, what it ends, which locks it takes. A clause is
 compiler, which refuses a name that does not exist, and it is part of the interface of the module.
 
 > WARNING:
-> The compiler checks `holds`, `locks`, `waits` and `never locks` in a file with 'Swag.StrictSafety'.
+> The compiler checks `holds`, `lends`, `locks`, `waits` and `never locks` in a file with 'Swag.StrictSafety'.
 > It does not check the other clauses yet. They are written now for the checks that come later.
 
 A clause never takes part in overload resolution, unlike a condition. A function can have both,

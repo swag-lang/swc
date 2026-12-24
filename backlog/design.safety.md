@@ -93,7 +93,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 - Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
-  `tests/strict/threads`. Nothing checks yet what a task reaches, the lending, the parallel loops, the executors, the stale values.
+  `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
+  loop, and the globals that code can write. Nothing checks yet the executors, the channels and the stale values.
+- Evidence: `threads.outlives.swg` stays in `open` until a strict function has the errors of the strict checkers only: today's
+  `sanity_err_borrow_escape` comes on the same lines (design.safety.004).
+- Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
+  Question: any other collection needs a way to say it. Proposal: a clause of the runtime and `core` only.
+- Evidence: two parts of one array that a constant does not separate are refused in one loop, since nothing compares their bounds.
 - Evidence: a view of guarded storage that outlives the scope of its lock needs the origins of the views (design.safety.004):
   `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
 - Evidence: a lock without a level that a function takes is below every level of its module. An allocator that the program brings belongs
@@ -108,7 +114,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   this one, and refused with any other one.
 - Question: the design does not name the attribute that binds storage to an executor. The cases write `Swag.BoundTo("g_Ui")`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
-  then lending and its end at `join`.
+  with `const name` in a capture and `lends values` alone, then the stale values, then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

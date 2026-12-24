@@ -195,34 +195,37 @@ private impl ValueNumbering
         .placer.start(function.blocks.count, hasMerges ? function.values.count + 3 : 0)
         for ref block, i in function.blocks where hasMerges
         {
-            if hasVariables
+            var changesMemory, changesOwn, changesContext: bool
+            for at in block.first until block.first + block.count
             {
-                for at in block.first until block.first + block.count
+                let inst   = ref function.code[at]
+                let traits = traitsOf(inst.op)
+                if hasVariables and traits & .Writes and inst.dst != NoValue and .variables[inst.dst]
                 {
-                    let inst = ref function.code[at]
-                    if writesValue(inst) and .variables[inst.dst]
-                    {
-                        .placer.addDefinition(inst.dst, cast(u32, i))
-                    }
+                    .placer.addDefinition(inst.dst, cast(u32, i))
+                }
+
+                if traits & .Effect and not (traits & .Ends)
+                {
+                    changesMemory  = changesMemory or .changesMemory(inst)
+                    changesOwn     = changesOwn or .changesOwn(inst)
+                    changesContext = changesContext or .changesContext(inst)
                 }
             }
 
-            for at in block.first until block.first + block.count where .changesMemory(ref function.code[at])
+            if changesMemory
             {
                 .placer.addDefinition(memoryVariable, cast(u32, i))
-                break
             }
 
-            for at in block.first until block.first + block.count where .changesOwn(ref function.code[at])
+            if changesOwn
             {
                 .placer.addDefinition(ownVariable, cast(u32, i))
-                break
             }
 
-            for at in block.first until block.first + block.count where .changesContext(ref function.code[at])
+            if changesContext
             {
                 .placer.addDefinition(contextVariable, cast(u32, i))
-                break
             }
         }
 
@@ -271,9 +274,30 @@ private impl ValueNumbering
     }
 
     // Adds a number about which nothing is known.
-    mtd newNumber(result: IrType)->u32
+    mtd newNumber(result: IrType)->u32 => .addFact(.Nop, .Void, result, 0, 0, 0, false, NoValue, NoValue)
+
+    // Adds a number.
+    //
+    // Each field goes directly where it belongs: the processor would wait for the parts of a structure that is
+    // written elsewhere, then copied.
+    #[Swag.Inline]
+    mtd addFact(op: IrOp, type, result: IrType, a, b: u32, imm: u64, isBool: bool, next, root: u32)->u32
     {
-        deref append(ref .facts) = Fact{op: .Nop, type: .Void, result: result}
+        let fact = append(ref .facts)
+        fact.imm    = imm
+        fact.a      = a
+        fact.b      = b
+        fact.op     = op
+        fact.type   = type
+        fact.result = result
+        fact.isBool = isBool
+        fact.known  = 0
+        fact.holder = NoValue
+        fact.spare  = NoValue
+        fact.next   = next
+        fact.stored = NoValue
+        fact.equal  = NoValue
+        fact.root   = root
         return cast(u32, .facts.count - 1)
     }
 
@@ -387,10 +411,10 @@ private impl ValueNumbering
             at = fact.next
         }
 
-        let number = cast(u32, .facts.count)
-        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head, root: .rootOf(op, left, right)}
-        deref append(ref .undo)  = Undo{.Bucket, cast(u32, bucket), head}
-        .buckets[bucket]         = number
+        let isBool = .isBoolean(op, left, right, imm)
+        let number = .addFact(op, type, result, left, right, imm, isBool, head, .rootOf(op, left, right))
+        deref append(ref .undo) = Undo{.Bucket, cast(u32, bucket), head}
+        .buckets[bucket]        = number
         return number
     }
 
@@ -424,11 +448,18 @@ private impl ValueNumbering
 
     mtd numberOfConstant(type: IrType, bits: u64)->u32 => .numberOfExpression(.Const, type, type, 0, 0, bits & maskOf(type))
 
+    // Adds an instruction to the new code. The operands were often just written: see [[ValueNumbering.addFact]].
     mtd emit(inst: IrInst)
     {
         let added = append(ref .code)
-        deref added    = inst
+        added.op       = inst.op
+        added.type     = inst.type
+        added.dst      = inst.dst
+        added.a        = inst.a
+        added.b        = inst.b
         added.position = .position
+        added.detail   = inst.detail
+        added.imm      = inst.imm
     }
 
     // Returns a value that holds `number`, emitting it when it is a constant that nothing holds.
@@ -1119,7 +1150,7 @@ private impl ValueNumbering
         var total  = offset
         for
         {
-            let fact = .facts[number]
+            let fact = ref .facts[number]
             if fact.op == .Add
             {
                 // The operands of a commutative operation are sorted by number.
@@ -1154,7 +1185,7 @@ private impl ValueNumbering
         var offset = inst.imm
         for
         {
-            let fact  = .facts[number]
+            let fact  = ref .facts[number]
             let left  = fact.op == .Add ? .constantOf(fact.a) : Folded{}
             let right = fact.op == .Add ? .constantOf(fact.b) : Folded{}
             if not left.isKnown and not right.isKnown
@@ -1195,6 +1226,11 @@ private impl ValueNumbering
             {
                 .keepContent(loads[i])
             }
+        }
+
+        if .zeroCount == 0
+        {
+            return
         }
 
         let zeros     = .zeros

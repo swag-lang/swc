@@ -841,24 +841,18 @@ func writeCodestream(output: *ConcatBuffer, image: *const Image, gamma, orientat
 // The metadata records that change what the encoder writes.
 internal struct EncodeMetadata
 {
-    exif, profile: [..] const u8
-    gamma:         u32
+    exif:    Array!{u8}
+    profile: Array!{u8}
+    gamma:   u32
 }
 
 internal func readEncodeMetadata(image: *const Image)->EncodeMetadata
 {
-    var result = EncodeMetadata{exif: [], profile: []}
+    var result = EncodeMetadata{exif: Exif.blockWithDensity(image.metadata.toSlice())}
+    result.profile = Metadata.profileOf(image.metadata.toSlice())
     for ref record in image.metadata
     {
-        if (record.isTag("EXIF") or record.isTag("Exif")) and record.value.count
-        {
-            result.exif = record.value.toSlice()
-        }
-        else if record.isTag("ICC") and record.value.count
-        {
-            result.profile = record.value.toSlice()
-        }
-        else if record.isTag("gAMA") and record.value.count == 4
+        if record.isTag("gAMA") and record.value.count == 4
         {
             let value = boxWord(record.value.storage())
             if value <= 100_000
@@ -886,14 +880,15 @@ internal impl IImageEncoder for Encoder
 
         let records     = readEncodeMetadata(ref image)
         let orientation = Exif.orientationOf(image.metadata.toSlice())
-        if not records.exif.count
+        let xmp         = Metadata.xmpOf(image.metadata.toSlice())
+        if not records.exif.count and not xmp.count
         {
-            try writeCodestream(buffer, ref image, records.gamma, orientation, records.profile)
+            try writeCodestream(buffer, ref image, records.gamma, orientation, records.profile.toSlice())
             return
         }
 
         var codestream: ConcatBuffer
-        try writeCodestream(ref codestream, ref image, records.gamma, orientation, records.profile)
-        writeContainer(buffer, records.exif, ref codestream)
+        try writeCodestream(ref codestream, ref image, records.gamma, orientation, records.profile.toSlice())
+        writeContainer(buffer, records.exif.toSlice(), xmp, ref codestream)
     }
 }

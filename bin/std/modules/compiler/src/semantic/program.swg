@@ -183,6 +183,7 @@ struct Program
     views:           HashTable!{u32, u32}               // Function that finds a value of each type a program looks for in an `any`
     interfaces:      InterfaceTable                     // Implementations of the interfaces
     infos:           TypeInfoTable                      // Descriptions of the types that the program can look at
+    viewed:          HashTable!{u32, ViewCandidates}    // Types that each function of `views` looks at
     lifetimes:       HashTable!{u32, LifetimeFlags}     // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}               // Function that runs a part of the lifetime of the values of a type
     openStructs:     u32                                // Number of structs being laid out, whose instances wait to declare what depends on a condition
@@ -308,6 +309,7 @@ impl Program
         .identities.clear()
         .views.clear()
         .infos.clear()
+        .viewed.clear()
         .interfaces.clear()
         .lifetimes.clear()
         .hooks.clear()

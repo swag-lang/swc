@@ -657,7 +657,7 @@ internal impl Lowering
         if not options.skipsValues
         {
             Semantic.reportValues(program, options.workers)
-            Semantic.reportViews(program)
+            Semantic.reportViews(program, options.workers)
         }
 
         if program.library.contextUnit != 0

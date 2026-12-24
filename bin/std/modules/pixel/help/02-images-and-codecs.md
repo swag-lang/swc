@@ -331,7 +331,7 @@ for index in reader.info.frames.count
 | DDS/KTX2/KTX/PVR | Mip levels, array layers, cube faces, and volume slices in supported pixel/block formats |
 | ASTC | Slices of a texture file with two-dimensional blocks |
 | OpenEXR | Each part's layers, views, remaining channels, and mipmap or ripmap levels |
-| PSD | The composite, then each nonempty raster layer and its masks; nothing is blended |
+| PSD | The composite, then each nonempty raster layer and its masks, then each extra channel; nothing is blended |
 | Other registered codecs | One representative image, without an additional interface requirement |
 
 Animation reads return complete canvases in `RGBA8`, or `RGBA16` for 16-bit PNG.
@@ -466,15 +466,19 @@ The PSD decoder imports the flattened composite of PSD and PSB files, and [[Pixe
 also indexes their raster layers. It reads bitmap, grayscale, duotone, indexed, RGB, CMYK and Lab
 documents in raw, PackBits or ZIP form. Grayscale and RGB keep 8-, 16- and 32-bit samples. CMYK
 follows the lookup table of an embedded profile, with the relative colorimetric intent, and converts
-by plain arithmetic without one. Duotone shows its gray plane. Multichannel documents are rejected.
+by plain arithmetic without one. Duotone shows its gray plane. A multichannel document prints its
+inks over white paper, with the color and opacity that it gives to each one.
 
-The composite keeps its merged transparency, and drops saved selections and spot colors. Gray and RGB
-composites of 8 and 16 bits lose the white that Photoshop mixes into translucent pixels.
+The composite keeps its merged transparency. Saved selections and spot inks stay out of it: each one is
+an [[Pixel.ImageFrameKind.Channel]] frame with its name, after the layers, and
+[[Pixel.ImageChannelState]] tells its role and its color. The channels of a multichannel document are
+such frames too. Gray and RGB composites lose the white that Photoshop mixes into translucent pixels.
 
 Layers and masks decode as stored. Each mask is an [[Pixel.ImageFrameKind.Mask]] frame after its
 layer, with its own rectangle. A layer that also has a vector mask stores two: the joined mask, then
 the user mask alone. [[Pixel.ImageLayerState]] gives the visibility, opacity, blend mode, clipping and
-mask rules, and tells which layers have effects or mask adjustments that decoding leaves out.
+mask rules, with the density and feather that decoding does not apply. A layer with effects keeps their
+settings in its metadata, as one record for each block of the document, tagged with its key (`lfx2`).
 
 ## Encoding options
 

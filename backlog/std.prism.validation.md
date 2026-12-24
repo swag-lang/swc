@@ -209,7 +209,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 - Next: choose flat dotted names or document the folders as the module convention, name the test
   files one way, merge the helpers into one `GoldenRig` over `renderScene`, remove the
   configuration branch, and describe the golden tests, the reduced BRDF table (std.prism.validation.008) and
-  the first-frame cost in `bin/std/modules/prism/tests/README.md` and `tools/README.md`.
+  the first-frame cost in `std/modules/prism/tests/README.md` and `tools/README.md`.
 - Done when: a reader finds a Prism golden by the same rule as a `gui` golden and the module has
   one golden helper.
 - Related: std.prism.validation.005, std.prism.validation.008
@@ -329,10 +329,11 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.015 — Check the shaders that only goldens run
 
-- Evidence: on 2026-12-24, goldens stopped drawing with checked shaders. A shader cache filled by the golden
-  pass held 253 shaders, and 122 of them are run by no checked test: `cpu.shaderchecks.swg` and the other
-  functional tests run the rest. The largest shares come from `cpu.debug.swg`, `cpu.orthographic.swg` and
-  `cpuprobes.swg`.
-- Decision to take: write checked tests for these variants, or add a pass, run on demand, that draws the
-  golden scenes with checks.
-- Done when: a checked run executes every shader that the golden pass executes.
+- Evidence: on 2026-12-24, goldens stopped drawing with checked shaders. A trace of the shader loads of the
+  golden pass shows 96 pipeline stages, and no checked test runs 28 of them, from 18 programs: `compose.frag`,
+  `cull.comp`, `glyphs`, `grid.frag`, `jointpalette.comp`, `lines`, `material.TransmissionDepth`, `points`,
+  `rects`, `restir.comp`, `solid`, `tracedshadow.comp`, `upscale.spatial.comp`, `upscale.temporal.comp`,
+  `virtualshadows.copy`, `virtualshadows.mark`, `virtualshadows.page` and `wire`.
+- Next: add to `cpu.shaderchecks.swg` the debug views, the overlay, both upscalers, virtual shadows, skinning
+  and traced shadows.
+- Done when: a checked run executes every pipeline stage that the golden pass executes.

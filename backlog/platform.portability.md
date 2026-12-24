@@ -1,7 +1,7 @@
 # Operating-System Portability Backlog
 
 This is the sole backlog for porting any part of Swag to another operating system. It covers
-`bin/runtime`, standard modules, shipped applications, compiler tooling, target ABIs, packaging,
+`runtime`, standard modules, shipped applications, compiler tooling, target ABIs, packaging,
 and desktop integration for Linux, macOS, and future hosts.
 
 It also owns every Windows-specific type, protocol, service, policy, or assumption that portable
@@ -9,14 +9,14 @@ code must stop exposing. The owning module still implements the change, but the 
 with its target backends and prerequisites so one port cannot be scattered across domain files.
 
 The checked dependency layers and their path ownership are defined in
-[bin/PORTABILITY.md](../bin/PORTABILITY.md).
+[docs/portability.md](../docs/portability.md).
 
 Raw interoperability modules such as `win32`, `gdi32`, `gdiplus`, `xinput`, and `xaudio2` are
 not themselves portability debt. Explicit adapters such as `Image.from(HBITMAP)` may remain
 Windows-only. The debt begins when portable code or a cross-platform product must mention their
 types, constants, message numbers, calling conventions, or service behavior.
 
-The approved native leaves are described in [bin/PORTABILITY.md](../bin/PORTABILITY.md). The
+The approved native leaves are described in [docs/portability.md](../docs/portability.md). The
 repository's source-level native-import audit was retired with the Swag tool scripts, so these
 ownership rules currently have no automated enforcement. A small native backend is healthy. The
 target is that code above it compiles and is tested without importing a native binding, and that a
@@ -47,7 +47,7 @@ products.
 
 ### platform.portability.003 — Finish the runtime host ABI boundary
 
-- Evidence: `bin/runtime/os.win32.swg` already provides named `__hostTls*`, thread-storage,
+- Evidence: `runtime/os.win32.swg` already provides named `__hostTls*`, thread-storage,
   `__hostThread*`, lock/condition, page-allocation, and image/debug-section hooks. The remaining
   boundary is not a missing host API from scratch: the leaf still combines those mechanisms with
   test exception recovery, and debug-section decoding policy.
@@ -607,7 +607,7 @@ products.
 
 ### platform.portability.075 — Keys live in pageable memory
 
-- Owner: `bin/std` for the locked allocation, Swag Vault for the policy
+- Owner: `std` for the locked allocation, Swag Vault for the policy
 - Problem: `Crypto.Keys` and the unwrapped master key are ordinary memory. The page file or a crash
   minidump can capture the master key. VeraCrypt locks its key pages.
 - Next: define a locked-memory allocation with explicit availability/failure semantics, implement
@@ -765,7 +765,7 @@ products.
 
 ### platform.portability.090 — A COM object's ABI header is held first by a comment, not by the language
 
-- Evidence: the four OLE objects in `bin/std/modules/gui/src/dragdrop.win32.swg` copy their
+- Evidence: the four OLE objects in `std/modules/gui/src/dragdrop.win32.swg` copy their
   interface header as a first `lpVtbl` field commented "must stay first", and
   `dropTargetOf`, `dataObjectOf`, `formatEnumOf`, and `dropSourceOf` recover the Swag object
   with `cast(*T, cast(*void, itf))`. Nothing checks the invariant, so a field inserted above
@@ -919,7 +919,7 @@ products.
 
 ### platform.portability.107 — Validate native import boundaries in routine checks
 
-- Evidence: bin/PORTABILITY.md names approved host leaves, while the current portability
+- Evidence: docs/portability.md names approved host leaves, while the current portability
   command checks only for retired Swag script launchers. Portable source can acquire a native
   dependency without a dedicated failure in this check.
 - Next: add a source or compiler-based boundary check using the documented layer inventory.

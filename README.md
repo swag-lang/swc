@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="bin/help/imgs/swag_icon.png" alt="Swag" width="112" height="112">
+  <img src="site/imgs/swag_icon.png" alt="Swag" width="112" height="112">
 </p>
 
 <h1 align="center">Swag</h1>
@@ -26,7 +26,7 @@ Swag is built for a world where agents write the code. What matters then is not 
 syntax is to type, but how fast the compiler answers, how fast the program runs, and how much the
 compiler refuses to let through. The measurements, including the kernels where gcc, clang and rustc
 generate faster code, are in
-[Measured, not claimed](bin/reference/modules/web/src/performance.md).
+[Measured, not claimed](reference/modules/web/src/performance.md).
 
 ```swag
 // Evaluated by the compiler, with the same function the program calls.
@@ -71,7 +71,7 @@ left behind.
 | | |
 |---|---|
 | **A compiler that answers fast** | On four cores, `swc` builds a file of 4,000 functions in 0.15 s in release, against 4.1 s for rustc `-O`, 6.5 s for clang `-O2` and 18.6 s for gcc `-O2`. |
-| **Generated code in range, with known gaps** | On a set of small kernels, `swc` is level with gcc, clang and rustc or ahead on most, and behind on others such as Mandelbrot and N-body. The [measurements](bin/reference/modules/web/src/performance.md) show each one. |
+| **Generated code in range, with known gaps** | On a set of small kernels, `swc` is level with gcc, clang and rustc or ahead on most, and behind on others such as Mandelbrot and N-body. The [measurements](reference/modules/web/src/performance.md) show each one. |
 | **One language, two times** | `#run` executes ordinary functions at build time, reflection reads any type, and `#static if` picks the code it needs. There is no second language for metaprogramming. |
 | **Safety you never write** | A view must not outlive the storage it reads, and the compiler infers that rule from your code. No lifetime parameters, no borrow sigils, no ownership annotations. Not every case is proven yet. |
 | **Failure is in the signature** | `fail`, `try`, `catch` and `orelse`. An error cannot be forgotten, and there is no hidden control flow. |
@@ -91,7 +91,7 @@ The compiler, the standard library and every shipped application are written in 
 
 - **Standard library**: collections, text and Unicode, files, JSON and serialization, networking,
   cryptography, a vector renderer, a 3D renderer, a desktop GUI toolkit, audio, video and TrueType fonts.
-- **The compiler**: a [module of the standard library](bin/std/modules/compiler) that other programs can embed.
+- **The compiler**: a [module of the standard library](std/modules/compiler) that other programs can embed.
 - **Swag Scope**: a universal file viewer with 29 viewers, from PDF, DOCX and EPUB to images, video
   and hexadecimal, in one offline executable.
 - **Swag Capture**: screen, window and area capture with an annotation editor.
@@ -126,7 +126,7 @@ swc run --workspace hello --workspace-module hello
 ```
 
 Run `swc help` for every command. In the extracted folder, try a complete game with
-`swc examples/scripts/flappy.swgs`, or [read its source](bin/examples/scripts/flappy.swgs).
+`swc examples/scripts/flappy.swgs`, or [read its source](examples/scripts/flappy.swgs).
 
 ### Build the compiler from source
 
@@ -145,26 +145,26 @@ The documentation is generated from this repository, and its sources are the fil
 
 | Read | Source |
 |---|---|
-| [Getting started](bin/reference/modules/web/src/getting-started.md), [scripting](bin/reference/modules/web/src/swag-as-script.md), [what the compiler does](bin/reference/modules/web/src/why-swag.md), [measurements](bin/reference/modules/web/src/performance.md) | [`bin/reference/modules/web/src`](bin/reference/modules/web/src) |
-| Language reference, executable and tested | [`bin/reference/modules/language/src`](bin/reference/modules/language/src) |
-| Standard library guides and API comments | [`bin/std/modules`](bin/std/modules) |
+| [Getting started](reference/modules/web/src/getting-started.md), [scripting](reference/modules/web/src/swag-as-script.md), [what the compiler does](reference/modules/web/src/why-swag.md), [measurements](reference/modules/web/src/performance.md) | [`reference/modules/web/src`](reference/modules/web/src) |
+| Language reference, executable and tested | [`reference/modules/language/src`](reference/modules/language/src) |
+| Standard library guides and API comments | [`std/modules`](std/modules) |
 | Design of the compiler | [`docs/design/compiler`](docs/design/compiler/README.md) |
 | Design of the applications and the GUI | [`docs/design/silence`](docs/design/silence/README.md) |
 
-With `swc` built, `python3 tools/tool.py docs` generates the site into `bin/help`.
+With `swc` built, `python3 tools/tool.py docs` generates the site into `site`.
 
 ## Repository layout
 
 | Path | Contents |
 |---|---|
-| [`bin/std/modules/compiler/`](bin/std/modules/compiler) | The compiler: language, backends, linkers, documentation and formatting |
+| [`std/modules/compiler/`](std/modules/compiler) | The compiler: language, backends, linkers, documentation and formatting |
 | [`tools/compiler/swc/`](tools/compiler/swc) | The `swc` program over that module |
-| [`bin/runtime/`](bin/runtime) | The runtime every program links against |
-| [`bin/std/`](bin/std) | The standard modules |
-| [`bin/apps/`](bin/apps) | Swag Scope, Swag Capture and Swag Vault |
-| [`bin/examples/`](bin/examples) | Scripts and example modules |
-| [`bin/reference/`](bin/reference) | The language reference and the website pages |
-| [`bin/unittests/`](bin/unittests) | Compiler regression tests, by pipeline stage |
+| [`runtime/`](runtime) | The runtime every program links against |
+| [`std/`](std) | The standard modules |
+| [`apps/`](apps) | Swag Scope, Swag Capture and Swag Vault |
+| [`examples/`](examples) | Scripts and example modules |
+| [`reference/`](reference) | The language reference and the website pages |
+| [`tests/`](tests) | Compiler regression tests, by pipeline stage |
 | [`tools/`](tools) | Build, test, packaging and maintenance |
 | [`bench/`](bench) | Benchmarks and their reports |
 | [`docs/`](docs) | Design specifications |
@@ -179,5 +179,5 @@ layer that can prove them.
 ## License
 
 Swag is released under the [MIT License](LICENCE), except the Swag Vault application, which is under
-the [GPL](bin/apps/modules/swagvault/LICENCE.md). Third-party components and their notices are listed in
-[`bin/THIRDPARTY.md`](bin/THIRDPARTY.md).
+the [GPL](apps/modules/swagvault/LICENCE.md). Third-party components and their notices are listed in
+[`THIRDPARTY.md`](THIRDPARTY.md).

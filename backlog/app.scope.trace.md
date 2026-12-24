@@ -21,7 +21,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 - Evidence: `.perfetto-trace` and `.pftrace` currently require `trace_processor_shell`. Its CSV
   projection retains basic slices, CPU scheduling slices, scalar counter samples, and flow links. Scope's
   release contract calls for an offline single executable with built-in readers.
-  [Current Perfetto bridge](../bin/apps/modules/swagscope/src/viewers/trace/perfetto.swg)
+  [Current Perfetto bridge](../apps/modules/swagscope/src/viewers/trace/perfetto.swg)
   · [Perfetto packet schema](https://github.com/google/perfetto/blob/2e4e59d488f22f91e68145d506704b8beea26ab3/protos/perfetto/trace/trace_packet.proto)
 - Next: define the initial native Swag import around `TrackEvent`, track descriptors, per-sequence
   interned data, and supported clock snapshots. Use Trace Processor as a development oracle on
@@ -66,8 +66,8 @@ lifecycle, resource policy, and standalone delivery are covered by
   expansion before indexing, with a five-million-event limit and a 768 MiB JSON input limit.
   Real multi-process captures, deep stacks, and peak memory during opening remain unmeasured
   by this fixture.
-  [Scale fixture](../bin/apps/modules/swagscope/tests/cases/functional/viewers/trace/tracescale.swg)
-  · [Scope loader](../bin/apps/modules/swagscope/src/viewers/trace/viewer.swg)
+  [Scale fixture](../apps/modules/swagscope/tests/cases/functional/viewers/trace/tracescale.swg)
+  · [Scope loader](../apps/modules/swagscope/src/viewers/trace/viewer.swg)
 - Next: build a licensed corpus with captures from multiple producers, including compressed
   Chrome Trace Event JSON and a representative native Perfetto trace. Measure cold first usable timeline, peak resident memory, p95 pan/zoom
   latency, search, and cancellation. Compare Scope and Perfetto on shared inputs under recorded

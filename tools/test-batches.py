@@ -114,9 +114,9 @@ def unstarted(files, started):
 
 
 class Runner:
-    def __init__(self, bin_root, configuration, workers, logs, timeout, tag=None, environment=None):
+    def __init__(self, source_root, configuration, workers, logs, timeout, tag=None, environment=None):
         self.tag, self.environment = tag, environment
-        self.bin_root, self.configuration, self.workers = bin_root, configuration, workers
+        self.source_root, self.configuration, self.workers = source_root, configuration, workers
         self.logs, self.timeout = logs, timeout
         self.jobs = queue.Queue()
         self.lock = threading.Lock()
@@ -124,7 +124,7 @@ class Runner:
         self.passed, self.failures = {}, {}
 
     def add(self, workspace, module):
-        files = test_files(self.bin_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
+        files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
         self.passed[workspace, module], self.failures[workspace, module] = 0, 0
         for batch in batches(files, self.workers):
             self.jobs.put((workspace, module, batch))
@@ -132,15 +132,15 @@ class Runner:
 
     def launch(self, workspace, module, files):
         suffix = '.exe' if sys.platform == 'win32' else ''
-        executable = (self.bin_root / workspace / '.output' / module / 'test' / self.configuration / 'x86_64' /
+        executable = (self.source_root / workspace / '.output' / module / 'test' / self.configuration / 'x86_64' /
                       (module + '.test' + suffix))
         # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
         selection = ['swag.test-file=' + normalize(f'modules/{module}/{file}') for file in files]
         command = [str(executable), 'swag.test', 'swag.test-tag=' + (self.tag or '!golden'), *selection, 'swag.sandbox',
-                   'swag.sandbox.corpus=' + str(self.bin_root / workspace)]
+                   'swag.sandbox.corpus=' + str(self.source_root / workspace)]
         try:
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    cwd=self.bin_root.parent, env=self.environment, timeout=self.timeout, check=False)
+                                    cwd=self.source_root.parent, env=self.environment, timeout=self.timeout, check=False)
             return result.returncode, result.stdout.decode('utf-8', 'replace')
         except subprocess.TimeoutExpired as error:
             return 1, (error.stdout or b'').decode('utf-8', 'replace') + f'\nmessage: no end after {self.timeout} s\n'
@@ -187,9 +187,9 @@ def normalize(path):
     return path.lower() if sys.platform == 'win32' else path
 
 
-def select_modules(bin_root, names):
+def select_modules(source_root, names):
     known = [(workspace, path.name) for workspace in WORKSPACES
-             for path in sorted((bin_root / workspace / 'modules').iterdir()) if path.is_dir()]
+             for path in sorted((source_root / workspace / 'modules').iterdir()) if path.is_dir()]
     if not names:
         return [entry for entry in known if not foreign_module(entry[1], windows=sys.platform == 'win32')]
     selected = [tuple(name.split('/', 1)) for name in names]
@@ -229,16 +229,16 @@ def main(arguments=None):
     logs = args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))
     logs.mkdir(parents=True, exist_ok=True)
     begin = time.monotonic()
-    runner = Runner(root / 'bin', args.build_cfg, args.workers, logs, args.timeout, tag,
+    runner = Runner(root, args.build_cfg, args.workers, logs, args.timeout, tag,
                     vulkan_environment(os.environ) if args.vulkan else None)
     broken = 0
-    for workspace, module in select_modules(root / 'bin', args.module):
-        files = test_files(root / 'bin' / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag)
+    for workspace, module in select_modules(root, args.module):
+        files = test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag)
         if not files:
             continue
         # The executable holds every test, whatever the filter: one file is enough to build it. An
         # integration would not run without its tag, so a headless file builds for them.
-        folder = root / 'bin' / workspace / 'modules' / module
+        folder = root / workspace / 'modules' / module
         built = build_file(folder, test_files(folder, windows=sys.platform == 'win32') or files if args.vulkan else files)
         log = logs / f'build-{module}.log'
         with log.open('wb') as stream:

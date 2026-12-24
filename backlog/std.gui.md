@@ -4,7 +4,7 @@ This backlog covers `std/gui`, measured against the desktop toolkits it competes
 Qt, GTK4, Avalonia, Slint, Flutter, and — for the "we render every pixel ourselves" family —
 Dear ImGui and egui.
 
-Evidence, investigations, and intended outcomes owned by `bin/std/modules/gui` stay together here.
+Evidence, investigations, and intended outcomes owned by `std/modules/gui` stay together here.
 Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.
 

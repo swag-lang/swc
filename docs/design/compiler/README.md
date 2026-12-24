@@ -1,6 +1,6 @@
 # The compiler module
 
-`bin/std/modules/compiler` is the Swag compiler, written in Swag as a library. `swc`, the program of
+`std/modules/compiler` is the Swag compiler, written in Swag as a library. `swc`, the program of
 `tools/compiler/swc`, is built on it. It serves every program that has to read or run Swag: an editor, a
 formatter, a documentation tool, a game that embeds scripts. This page states its design for the
 people who change it. Remaining work is in
@@ -16,7 +16,7 @@ people who change it. Remaining work is in
    compilations can run in one process, on two threads, with different options.
 3. **Fast, in little memory.** A claim of speed or size names the input, the
    machine and the command that measured it.
-4. **One language.** The reference and `bin/unittests/` decide what a program means. A difference is a
+4. **One language.** The reference and `tests/` decide what a program means. A difference is a
    defect of this module, or is listed [below](#choices-worth-knowing).
 5. **Hostile input is ordinary input.** Any bytes produce tokens and diagnostics. They never crash
    the host.
@@ -395,6 +395,9 @@ it, so discuss the contract before the code.
 - An address is a region and an offset. A region is a stack variable, what a parameter shows, a variable of the
   module, or what an address read in another region shows. `BorrowTable` keeps each set of addresses once, so
   two sets are compared by their number.
+- `BorrowPlace` is an offset in a region, or any multiple of a stride. When an array with a known length is indexed,
+  it also has the bounds of the array, so an element is never taken for a field beside it. An address without bounds
+  can be anywhere in its region.
 - `FunctionMarks` says what the IR does not: the name of a stack variable, the block or statement that ends it,
   whether something runs at its end, the fields that own what they point to, and the values that leave by `fail`.
   A place without a mark never gives a message.
@@ -480,7 +483,7 @@ it, so discuss the contract before the code.
   days with `--cache-days`.
 - The first run of another script, or of one that changed, does not parse the modules again: their tokens and
   their trees are kept in `modules`, beside the code, in one file for each module. It takes 32 ms with `core`,
-  where a run without any cache takes 45 ms. The files of the modules of `bin/std` have 90 MB.
+  where a run without any cache takes 45 ms. The files of the modules of `std` have 90 MB.
 - A large script runs before all of it is compiled. `modules` also remembers which functions of the modules the
   scripts used at their start, in `FunctionUse`. When a script changes, `EarlyStart` first compiles its own code, the
   functions that were used and those that nothing knows yet, and runs it. The other ones had no error in another
@@ -508,7 +511,7 @@ it, so discuss the contract before the code.
   stops at the model.
 - The trees are nearly always enough, and an import is read from its sources instead of the interface that a
   build publishes. `Model.unread`, `Model.inexact` and `Model.unknown` count the conditions, the types and the
-  names of a signature that they leave without an answer. Of the modules of `bin/std`, only `prism` has one.
+  names of a signature that they leave without an answer. Of the modules of `std`, only `prism` has one.
 - `ISemantics` answers these questions, and no other: what a tree says never changes with a compilation. The
   `doc` command compiles a module only when its model has such a count, then makes the model again. This runs
   the code that the module runs when it is compiled. An error is not reported and leaves the text of the source.
@@ -694,5 +697,5 @@ python tools/tool.py std test compiler -bc release
 ```
 
 The tests and their organization are described in
-[tests/README.md](../../../bin/std/modules/compiler/tests/README.md). A defect found on a real source
+[tests/README.md](../../../std/modules/compiler/tests/README.md). A defect found on a real source
 is reduced to the smallest text that shows it, and added there.

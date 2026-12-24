@@ -85,7 +85,7 @@ A release is also what users download, for Windows and for Linux:
 
 | File | For |
 | --- | --- |
-| `swag-<version>-<system>` | A user of the language: `swc`, the one with its internal checks, and the whole `bin/` directory. `tool.py swc` takes its base from it too |
+| `swag-<version>-<system>` | A user of the language: `swc`, the one with its internal checks, the runtime, the standard modules without their tests, the examples and the reference. `tool.py swc` takes its base from it too |
 | `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>[-devmode]` | A user of an application |
 
 Each archive has a `README.md` that tells its user what to do. These texts and the page of the release are in
@@ -130,7 +130,7 @@ they replace the compiler, so they need none.
 Program configurations and `--rebuild`/`--rebuild-module` select the builds of the stages.
 
 Compiler input suites keep their generated artifacts and intermediates under
-`bin/unittests/.output`, separated by suite. Explicit `--out-dir` and `--work-dir` options override
+`tests/.output`, separated by suite. Explicit `--out-dir` and `--work-dir` options override
 those defaults.
 
 ## Local Linux session from Windows
@@ -188,7 +188,7 @@ Only real errors are reported. The runner probes the host before planning and sk
 many sandboxes have none). Tag any new test that depends on an optional host facility
 (IPv6, outbound network, GPU) the same way; do not let it fail on hosts that cannot provide it.
 
-The runner stages `bin/` as `<output>/bin` with the compiler beside `runtime`, so relative paths in tests resolve as in a checkout.
+The runner stages the workspaces as `<output>/tree` with the compiler beside `runtime`, so relative paths in tests resolve as in a checkout.
 `std` and `apps` modules run natively unless `--execution` says otherwise: `native.only` tests
 fail under the JIT by design.
 
@@ -290,7 +290,7 @@ python3 tools/tool.py linux-tests std --module core \
 The native-only `integration.desktop.chooser` family requires a private session bus, `gdbus`,
 libsystemd and the Python GIO bindings. Start a test-owned bus with
 `dbus-daemon --session --fork --print-address=1 --print-pid=1`, retain its address and PID, and run
-`/usr/bin/python3 bin/std/modules/core/tests/fixtures/py/desktop.chooser.peer.py ADDRESS`.
+`/usr/bin/python3 std/modules/core/tests/fixtures/py/desktop.chooser.peer.py ADDRESS`.
 Wait for `READY`, set both `DBUS_SESSION_BUS_ADDRESS` and `SWAG_CHOOSER_PRIVATE_BUS` to that
 address, then run:
 
@@ -679,26 +679,26 @@ consumer. Runner option routing, failure propagation, and fixture ordering are c
 
 | Launcher | Purpose |
 | --- | --- |
-| `python tools/tool.py format [dm] [options...]` | Format sources under `bin/` |
-| `python tools/tool.py docs [dm] [options...]` | Regenerate the standard-library and language-reference pages in `bin/help/` |
+| `python tools/tool.py format [dm] [options...]` | Format sources in the Swag workspaces |
+| `python tools/tool.py docs [dm] [options...]` | Regenerate the standard-library and language-reference pages in `site/` |
 | `python tools/tool.py goldens [dm] test [options...]` | Run tests tagged `golden` with the program built as Release |
-| `python tools/tool.py goldens accept` | Promote every reviewed pending `.actual.txt` and `.actual.png` under `bin/` |
+| `python tools/tool.py goldens accept` | Promote every reviewed pending `.actual.txt` and `.actual.png` in the Swag workspaces |
 | `python tools/tool.py setup` | Configure the user environment for this checkout |
 | `python3 tools/tool.py package-linux` | Stage built Capture or Scope ELF, sibling libraries, desktop entry and icon in a tar archive |
 | `../bench/edit-build-benchmark/run.py` | Compare compilers on clean, unchanged and one-edit `core` builds: wall time, peak memory, identity and an unchanged-compiler noise floor |
-| `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `bin/std/modules/prism/src/lighting/tables/README.md` |
+| `std/prism/fit-ltc.py fit` / `std/prism/fit-ltc.py check` | Fit Prism's GGX table of linearly transformed cosines, or check one against brute-force integration (needs numpy and scipy); provenance in `std/modules/prism/src/lighting/tables/README.md` |
 
 The golden campaign discovers `golden` tags in module case sources under `tests/cases/` and skips workspaces
 that declare no golden tests; quoted tags in reference prose do not select a workspace. Its argument forwarding and failure propagation are checked by the Python runner tests.
 
 On Windows, `setup` adds the directory of the release `swc` to the user `PATH` and
-sets `SWAG_PATH` to `bin/`. Run it again to refresh an existing setup, then open a new terminal.
+sets `SWAG_PATH` to the checkout. Run it again to refresh an existing setup, then open a new terminal.
 
 On Linux, `python3 tools/tool.py setup --status` reports whether the current Bash or Zsh profile has a setup
 block. Run `python3 tools/tool.py setup --install` to select this checkout's compiler. Use `--compiler /absolute/path/to/swc`
 to select a specific build. The script updates only its marked block in `~/.bashrc` or `~/.zshrc`,
 and `python3 tools/tool.py setup --remove` removes it. Open a new shell after either change. The compiler path
-and this checkout's `bin/` directory are refreshed when setup is rerun after moving the checkout.
+and this checkout's directory are refreshed when setup is rerun after moving the checkout.
 These shells do not execute `.swgs` files directly; run `swc file.swgs`.
 
 To stage a Linux GUI build without changing the host system, run

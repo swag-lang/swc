@@ -1,7 +1,7 @@
 # Swag {version}
 
-This is the Swag compiler, `swc`, with everything it needs: the runtime, the standard modules, the examples, the
-sources of the applications, the language reference and the help pages. There is nothing else to install: no C compiler,
+This is the Swag compiler, `swc`, with everything it needs: the runtime, the standard modules, the examples and
+the language reference. There is nothing else to install: no C compiler,
 no linker and no SDK.
 
 ## Run a first program
@@ -37,8 +37,7 @@ swc run --workspace hello --workspace-module hello
 swc build --workspace hello -bc release
 ```
 
-The program is in `hello/.output/hello/executable/release/x86_64`. To build an application of this folder, run
-`swc build --workspace apps --workspace-module swagscope -bc release`.
+The program is in `hello/.output/hello/executable/release/x86_64`.
 
 ## What is in this folder
 
@@ -48,9 +47,7 @@ The program is in `hello/.output/hello/executable/release/x86_64`. To build an a
 | `devmode/swc` | The same compiler with its internal checks, slower, to report a problem of the compiler |
 | `runtime`, `std` | The runtime and the standard modules |
 | `examples` | Scripts and programs to read and run |
-| `apps` | The sources of Swag Scope, Swag Capture and Swag Vault |
-| `help` | The documentation: open `help/index.html` in a browser |
-| `reference`, `unittests` | The language reference as programs, and the tests of the language |
+| `reference` | The language reference as programs |
 
 On Linux, a program with a window needs X11 or XWayland and the packages `libegl1 libgl1 libxcursor1 libxtst6
 libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and Ubuntu).

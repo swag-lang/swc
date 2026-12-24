@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-OUTPUT = ROOT / 'bin/std/modules/prism/src/device/vulkan/api/shader/glsl/spirv.swg'
+OUTPUT = ROOT / 'std/modules/prism/src/device/vulkan/api/shader/glsl/spirv.swg'
 
 # Instruction classes and extensions no Vulkan GLSL shader reaches.
 SKIPPED_CLASSES = {'Pipe', 'Device-Side_Enqueue', 'Reserved'}

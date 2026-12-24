@@ -1,0 +1,694 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Number of values and of instructions that a function has room for at first.
+private const FirstCapacity = 16_u64
+
+// Number of blocks that a function has room for at first.
+private const FirstBlocks = 8_u64
+
+// Remembers how far a function was built, to forget what a probe added.
+struct BuilderMark
+{
+    values:    u64      // Number of values
+    slots:     u64      // Number of stack variables
+    blocks:    u64      // Number of blocks
+    code:      u64      // Number of instructions
+    arguments: u64      // Number of call arguments
+    traps:     u64      // Number of pending traps
+    shown:     u64      // Number of shown variables
+    shadows:   u64      // Number of those in registers
+    block:     u32      // Current block
+    isDead:    bool     // Whether the current position can be reached
+}
+
+// Waits for the end of the function, where the traps are placed out of the way of the normal path.
+private struct PendingTrap
+{
+    block:    u32
+    code:     IrTrap
+    position: u32
+}
+
+// Holds the array that the address of one of its elements comes from.
+struct ElementOrigin
+{
+    address: IrValue     // Address of the element
+    index:   IrValue     // Its index as a 64-bit number, or `NoValue` when `known` holds it
+    known:   u64         // Its index when it is a constant
+    count:   u64         // Number of elements of the array
+    size:    u64         // Size of one of them in bytes
+}
+
+// Describes a stack variable whose alignment is above the one of the stack.
+private struct WideSlot
+{
+    address: IrValue     // Its address
+    slot:    u32         // Larger variable that holds it
+    align:   u32
+}
+
+// Largest alignment that a stack variable has without help.
+private const StackAlignment = 16_u32
+
+// Writes the IR of one function.
+//
+// Code after a jump, a return or a trap cannot run, and is dropped until a block that something
+// jumps to begins.
+struct FunctionBuilder
+{
+    target:   IrFunction                // Function being written
+    position: u32                       // Source position given to the next instructions
+    block:    u32                       // Current block
+    isDead:   bool                      // Whether the current position cannot be reached
+    origins:  Array!{ElementOrigin}     // What is known of the addresses of elements
+    checks:   SafetyChecks = .All       // Static checks asked for the next instructions
+    isGuarded: bool                     // The next instructions ask before they write what a call can hold
+    guards:   Array!{GuardRange}        // Where that changes
+    levels:   WarningLevels            // What the attributes around them do to each warning
+    marks:    FunctionMarks             // What the analysis of the values reads beside the instructions
+    extent:   u32                       // Innermost block or statement, from the scopes of `marks`
+    room:     u32                       // Innermost block
+    shadows:  Array!{ShownRegister}     // Variables in registers that a debugger shows
+    firstHidden: u32 = NoValue          // First block of code that never runs, whose jumps to those before reach nothing
+
+    private
+    {
+        reached: Array!{bool}            // Whether something jumps to each block
+        traps:   Array!{PendingTrap}     // Traps to write at the end
+        wide:    Array!{WideSlot}        // Variables whose alignment is above the one of the stack
+    }
+}
+
+impl FunctionBuilder
+{
+    // Starts a function, forgetting the previous one.
+    mtd start(name: string, returnType: IrType)
+    {
+        // The function of a constant that needed no code keeps its storage.
+        if .target.name.isEmpty() and
+           name.count == 0 and
+           .target.blocks.count == 1 and
+           .target.code.isEmpty()
+        {
+            .target.values.clear()
+            .target.slots.clear()
+            .target.blocks.clear()
+            .target.arguments.clear()
+            .target.shown.clear()
+        }
+        else
+        {
+            .target      = {}
+            .target.name = name
+        }
+
+        .target.returnType = returnType
+        .firstHidden       = NoValue
+        .reached.clear()
+        .reached.reserve(FirstBlocks)
+        .target.blocks.reserve(FirstBlocks)
+        .traps.clear()
+        .origins.clear()
+        .marks.clear()
+        .guards.clear()
+        .isGuarded = false
+        .wide.clear()
+        .shadows.clear()
+        .extent   = FunctionScope
+        .room     = FunctionScope
+        .isDead   = false
+        .position = 0
+        .block    = .addBlock()
+        .target.beginBlock(.block)
+    }
+
+    // Reserves a block.
+    mtd addBlock()->u32
+    {
+        .reached.add(false)
+        return .target.addBlock()
+    }
+
+    // Makes `block` the current one, after the previous one was left.
+    //
+    // Falls into it when the current position can still be reached.
+    mtd begin(block: u32)
+    {
+        .jump(block)
+        .block = block
+        .target.beginBlock(block)
+        .isDead = false
+        if not .reached[block]
+        {
+            .trap(.Unreachable)
+        }
+    }
+
+    // Starts a block that is checked like any other, even when nothing jumps to it.
+    mtd beginFree(block: u32)
+    {
+        .reached[block] = true
+        .begin(block)
+    }
+
+    // Returns whether something jumps to `block`.
+    mtd const isReached(block: u32)->bool => .reached[block]
+
+    private mtd reach(block: u32)
+    {
+        .reached[block] = .reached[block] or .firstHidden == NoValue or block >= .firstHidden
+    }
+
+    // Goes to `block`.
+    mtd jump(block: u32)
+    {
+        if .isDead
+        {
+            return
+        }
+
+        .reach(block)
+        .emit({op: .Jump, dst: NoValue, a: block, b: NoValue})
+        .isDead = true
+    }
+
+    // Goes to `yes` when `condition` is one and to `no` when it is zero.
+    mtd branch(condition: IrValue, yes, no: u32)
+    {
+        if .isDead
+        {
+            return
+        }
+
+        .reach(yes)
+        .reach(no)
+        .emit({op: .Branch, dst: condition, a: yes, b: no})
+        .isDead = true
+    }
+
+    // Leaves the function with `value`, or with nothing.
+    mtd leave(value: IrValue = NoValue)
+    {
+        let type = value == NoValue ? IrType.Void : .target.values[value]
+        .emit({op: .Return, type: type, dst: NoValue, a: value, b: NoValue})
+        .isDead = true
+    }
+
+    // Stops the program.
+    mtd trap(code: IrTrap)
+    {
+        .emit({op: .Trap, dst: NoValue, a: NoValue, b: NoValue, imm: trapNumber(code)})
+        .isDead = true
+    }
+
+    // Stops the program when `condition` is one.
+    mtd trapWhen(condition: IrValue, code: IrTrap)
+    {
+        if .isDead
+        {
+            return
+        }
+
+        let failed = .addBlock()
+        let passed = .addBlock()
+        .traps.add(PendingTrap{failed, code, .position})
+        .branch(condition, failed, passed)
+        .begin(passed)
+    }
+
+    // Ends the function: writes the pending traps, and numbers the blocks in the order of the code.
+    mtd finish()
+    {
+        Swag.assert(.isDead)
+        for ref pending in .traps
+        {
+            // A trap whose check was dropped as dead code has no block to fill.
+            .position = pending.position
+            .block    = pending.block
+            .target.beginBlock(pending.block)
+            .isDead = false
+            .trap(pending.code)
+        }
+
+        .sortBlocks()
+    }
+
+    private mtd sortBlocks()
+    {
+        var isSorted = true
+        for i in 1 until .target.blocks.count
+        {
+            isSorted = isSorted and .target.blocks[i - 1].first <= .target.blocks[i].first
+        }
+
+        if isSorted
+        {
+            return
+        }
+
+        // Each key holds the start of a block, then its number.
+        let count = .target.blocks.count
+        var order:  Array!{u64}
+        var place:  Array!{u32}
+        var sorted: Array!{IrBlock}
+        order.reserve(count)
+        sorted.reserve(count)
+        place.resize(count)
+        for ref block, i in .target.blocks
+        {
+            order.add((cast(u64, block.first) << 32) | i)
+        }
+
+        order.sort()
+        for key, i in order
+        {
+            let old = key & 0xFFFF_FFFF
+            place[old] = cast(u32, i)
+            sorted.add(.target.blocks[old])
+        }
+
+        .target.blocks = #move sorted
+        for ref inst in .target.code
+        {
+            if inst.op == .Jump
+            {
+                inst.a = place[inst.a]
+            }
+            else if inst.op == .Branch
+            {
+                inst.a = place[inst.a]
+                inst.b = place[inst.b]
+            }
+        }
+    }
+
+    // Remembers the current position.
+    mtd const mark()->BuilderMark
+    {
+        return {
+            values: .target.values.count,
+            slots: .target.slots.count,
+            blocks: .target.blocks.count,
+            code: .target.code.count,
+            arguments: .target.arguments.count,
+            traps: .traps.count,
+            shown: .target.shown.count,
+            shadows: .shadows.count,
+            block: .block,
+            isDead: .isDead}
+    }
+
+    // Forgets everything added since `mark`.
+    mtd rewind(mark: BuilderMark)
+    {
+        .target.values.resize(mark.values)
+        .target.slots.resize(mark.slots)
+        .target.blocks.resize(mark.blocks)
+        .target.code.resize(mark.code)
+        .target.arguments.resize(mark.arguments)
+        .reached.resize(mark.blocks)
+        .traps.resize(mark.traps)
+        .target.shown.resize(mark.shown)
+        .shadows.resize(mark.shadows)
+        .marks.rewind(mark.code, mark.values)
+        while not .guards.isEmpty() and .guards.back().at >= mark.code
+        {
+            .guards.removeBack()
+        }
+
+        while .origins.count != 0 and .origins.back().address >= mark.values
+        {
+            .origins.removeBack()
+        }
+
+        while not .wide.isEmpty() and .wide.back().address >= mark.values
+        {
+            .wide.removeBack()
+        }
+
+        .block  = mark.block
+        .isDead = mark.isDead
+        with .target.blocks[mark.block]
+        {
+            .count = cast(u32, mark.code) - .first
+        }
+    }
+
+    // Tells that `copy` is the address `address`, and never becomes another one.
+    mtd keepOrigin(address, copy: IrValue)
+    {
+        for i in .origins.count where .origins[i].address == address
+        {
+            var origin = .origins[i]
+            origin.address = copy
+            .origins.add(origin)
+            break
+        }
+    }
+
+    // Adds a value of type `type`.
+    mtd newValue(type: IrType)->IrValue
+    {
+        if .target.values.count == 0
+        {
+            .target.values.reserve(FirstCapacity)
+        }
+
+        return .target.addValue(type)
+    }
+
+    // Adds an instruction as it is, unless it cannot run.
+    mtd emit(inst: IrInst)
+    {
+        if .isDead
+        {
+            return
+        }
+
+        let hasRange = not .marks.ranges.isEmpty()
+        if .checks != (hasRange ? .marks.ranges.back().checks : .All) or .levels != (hasRange ? .marks.ranges.back().levels : 0)
+        {
+            .marks.ranges.add(CheckRange{cast(u32, .target.code.count), .checks, .levels})
+        }
+
+        if .isGuarded != (not .guards.isEmpty() and .guards.back().isActive)
+        {
+            .guards.add(GuardRange{cast(u32, .target.code.count), .isGuarded})
+        }
+
+        if .target.code.count == 0
+        {
+            .target.code.reserve(FirstCapacity)
+        }
+
+        let added = ref .target.code.emplaceAddress()[0]
+        deref added    = inst
+        added.position = .position
+        .target.blocks[.block].count += 1
+    }
+
+    // Tells the analysis of the values which operands the source gives to the operation that comes next.
+    mtd markValue(kind: ValueMarkKind, type: IrType, a, b: IrValue, name = "")
+    {
+        if not .isDead
+        {
+            .marks.values.add(ValueMark{cast(u32, .target.code.count), kind, type, a, b, .position, name})
+        }
+    }
+
+    // Starts a block or a statement: what is declared then ends with it.
+    mtd openScope(isBlock: bool)
+    {
+        .marks.scopes.add(.extent)
+        .extent = cast(u32, .marks.scopes.count - 1)
+        .room   = isBlock ? .extent : .room
+    }
+
+    // Tells the analysis of the views what an address, or a register, stands for in the source.
+    mtd markPlace(kind: PlaceMarkKind, value: IrValue, position: u32, name = 0_u32, isDropped = false)
+    {
+        let extent = kind == .Temporary ? .extent : kind == .Parameter or kind == .Cast ? FunctionScope : .room
+        .marks.places.add(PlaceMark{cast(u32, .target.code.count), value, kind, isDropped, extent, position, name})
+    }
+
+    // Tells the analysis of the views that a value ends what its field at this address points to.
+    mtd markOwned(address: IrValue, offset: u64)
+    {
+        for i in Math.min(.marks.owned.count, 8)
+        {
+            let known = .marks.owned[.marks.owned.count - 1 - i]
+            if known.address == address and known.offset == offset
+            {
+                return
+            }
+        }
+
+        .marks.owned.add(OwnedMark{address, offset})
+    }
+
+    // Tells the reports of the analysis which macro the code comes from now on.
+    mtd markExpansion(number: u32)
+    {
+        .marks.expansions.add(ExpansionMark{cast(u32, .target.code.count), number})
+    }
+
+    // Tells the analysis of the views that some bytes leave the function. A register has no size.
+    mtd markLeave(address: IrValue, offset, size: u64, isBoxed: bool)
+    {
+        if not .isDead
+        {
+            .marks.leaves.add(LeaveMark{cast(u32, .target.code.count), address, offset, size, .position, isBoxed})
+        }
+    }
+
+    // Tells the analysis of the views that a value is the address of one of the `count` elements of an array, which
+    // take `size` bytes each, and returns it.
+    mtd markElement(value: IrValue, count, size: u64)->IrValue
+    {
+        if not .isDead and count != 0 and size != 0 and count <= Swag.U32.Max / size
+        {
+            .marks.elements.add(ElementMark{value, cast(u32, (count - 1) * size + 1)})
+        }
+
+        return value
+    }
+
+    // Tells the analysis of the views that a word is a number, and returns it.
+    mtd markCount(value: IrValue)->IrValue
+    {
+        if not .isDead
+        {
+            .marks.counts.add(value)
+        }
+
+        return value
+    }
+
+    // Tells the analysis of the views that the store just written puts a number in its place, even when it comes from
+    // an address.
+    mtd markNumberStore()
+    {
+        if not .isDead
+        {
+            .marks.numbers.add(cast(u32, .target.code.count) - 1)
+        }
+    }
+
+    // Tells the analysis of the views that the call just written puts right a value that was copied or moved.
+    mtd markRenewal()
+    {
+        if not .isDead
+        {
+            .marks.renewals.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the releases that the call just written is a request to an allocator.
+    mtd markRequest(kind: RequestKind, offset: u64)
+    {
+        if not .isDead
+        {
+            .marks.requests.add({cast(u32, .target.code.count - 1), kind, offset})
+        }
+    }
+
+    // Tells the analysis of the views that the call just written runs what a value does at its end.
+    mtd markEnd()
+    {
+        if not .isDead
+        {
+            .marks.ends.add(cast(u32, .target.code.count - 1))
+        }
+    }
+
+    // Tells the analysis of the views that a value in memory went from a place to another, or was copied.
+    mtd markTake(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset, size: u64, isCopied: bool)
+    {
+        if not .isDead
+        {
+            .marks.takes.add(TakeMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, isCopied})
+        }
+    }
+
+    // Tells the analysis of the views that the call just written installs a context.
+    mtd markContext(value: IrValue)
+    {
+        if not .isDead
+        {
+            .marks.contexts.add(ContextMark{cast(u32, .target.code.count - 1), value})
+        }
+    }
+
+    // Tells the analysis of the values that a variable no longer has the value just copied from `source`.
+    mtd markMove(source: IrValue, sourceOffset: u64, target: IrValue, targetOffset: u64, size, position, name: u32)
+    {
+        if not .isDead
+        {
+            .marks.moves.add(MoveMark{cast(u32, .target.code.count), source, target, sourceOffset, targetOffset, size, position, name})
+        }
+    }
+
+    // Adds an operation that writes a new value of type `type`.
+    mtd compute(op: IrOp, type: IrType, a: IrValue = NoValue, b: IrValue = NoValue, imm = 0_u64)->IrValue
+    {
+        let result = .newValue(type)
+        .emit({op: op, type: type, dst: result, a: a, b: b, imm: imm})
+        return result
+    }
+
+    // Returns the address of byte `offset` of the module data, where nothing ever changes.
+    mtd constantAddress(offset: u64)->IrValue
+    {
+        let result = .newValue(.I64)
+        .emit({op: .GlobalAddress, type: .I64, dst: result, a: NoValue, b: NoValue, imm: offset, detail: 1})
+        return result
+    }
+
+    // Compares two values of type `type`.
+    mtd compare(op: IrOp, type: IrType, a, b: IrValue)->IrValue
+    {
+        let result = .newValue(.I8)
+        .emit({op: op, type: type, dst: result, a: a, b: b})
+        return result
+    }
+
+    // Writes `value` in the existing register `target`.
+    mtd copyTo(target: IrValue, value: IrValue)
+    {
+        .emit({op: .Copy, type: .target.values[target], dst: target, a: value, b: NoValue})
+    }
+
+    // Loads the bits of a constant.
+    mtd constant(type: IrType, bits: u64)->IrValue => .compute(.Const, type, imm: bits)
+
+    // Reads memory at `address` plus `offset`.
+    mtd load(type: IrType, address: IrValue, offset = 0_u64)->IrValue => .compute(.Load, type, address, imm: offset)
+
+    // Writes memory at `address` plus `offset`.
+    mtd store(type: IrType, address: IrValue, offset: u64, value: IrValue)
+    {
+        .emit({op: .Store, type: type, dst: NoValue, a: address, b: value, imm: offset})
+    }
+
+    // Returns `address` moved by `offset` bytes.
+    mtd addressAt(address: IrValue, offset: u64)->IrValue
+    {
+        return offset == 0 ? address : .compute(.Add, .I64, address, .constant(.I64, offset))
+    }
+
+    // Reserves a stack variable and returns its address.
+    mtd addSlot(size: u64, align: u32)->IrValue
+    {
+        if .target.slots.count == 0
+        {
+            .target.slots.reserve(FirstBlocks)
+        }
+
+        if align <= StackAlignment
+        {
+            let slot = .target.addSlot(cast(u32, Math.max(size, 1)), align)
+            return .compute(.SlotAddress, .I64, slot)
+        }
+
+        // Its place starts at the first good address of a larger one.
+        let slot   = .target.addSlot(cast(u32, Math.max(size, 1)) + align - StackAlignment, StackAlignment)
+        let result = .newValue(.I64)
+        .wide.add({result, slot, align})
+        .emitWide(.wide.back())
+        return result
+    }
+
+    private mtd emitWide(item: WideSlot)
+    {
+        let first = .compute(.SlotAddress, .I64, item.slot)
+        let last  = .addressAt(first, item.align - StackAlignment)
+        .emit({op: .And, type: .I64, dst: item.address, a: last, b: .constant(.I64, ~cast(u64, item.align - 1))})
+    }
+
+    // Computes again the address of the variable `slot`, the last one reserved for `address`, on another path.
+    mtd repeatSlot(slot: u32, address: IrValue)
+    {
+        for ref item in .wide where item.address == address
+        {
+            .emitWide(item)
+            return
+        }
+
+        .emit({op: .SlotAddress, type: .I64, dst: address, a: slot, b: NoValue})
+    }
+
+    // Computes again the address of a stack variable that only the instructions written since there
+    // were `count` could have computed, for a path that does not run them.
+    mtd repeatAddress(address: IrValue, count: u64)
+    {
+        for ref item in .wide where item.address == address
+        {
+            .emitWide(item)
+            return
+        }
+
+        for i in reversed(.target.code.count)
+        {
+            if i < count
+            {
+                return
+            }
+
+            let inst = .target.code[i]
+            if inst.op == .SlotAddress and inst.dst == address
+            {
+                .emit(inst)
+                return
+            }
+        }
+    }
+
+    // Copies `size` bytes between two places that do not overlap.
+    mtd copyMemory(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+    {
+        if size != 0
+        {
+            let targetAddress = .addressAt(target, targetOffset)
+            let sourceAddress = .addressAt(source, sourceOffset)
+            .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size})
+        }
+    }
+
+    // Copies a vector of `size` bytes.
+    mtd copyVector(target: IrValue, targetOffset: u64, source: IrValue, sourceOffset, size: u64)
+    {
+        let targetAddress = .addressAt(target, targetOffset)
+        let sourceAddress = .addressAt(source, sourceOffset)
+        .emit({op: .MemCopy, dst: NoValue, a: targetAddress, b: sourceAddress, imm: size, detail: 1})
+    }
+
+    // Clears `size` bytes.
+    mtd clearMemory(target: IrValue, offset, size: u64)
+    {
+        if size != 0
+        {
+            .emit({op: .MemZero, dst: NoValue, a: .addressAt(target, offset), b: NoValue, imm: size})
+        }
+    }
+
+    // Calls a function: `op` states which kind, and `callee` which one.
+    mtd call(op: IrOp, returnType: IrType, callee: u32, arguments: [..] const IrValue)->IrValue
+    {
+        let first = cast(u32, .target.arguments.count)
+        if first == 0
+        {
+            .target.arguments.reserve(FirstCapacity)
+        }
+
+        .target.arguments.add(arguments)
+        let result = returnType == .Void ? NoValue : .newValue(returnType)
+        .emit({op: op, type: returnType, dst: result, a: callee, b: first, imm: arguments.count})
+        return result
+    }
+}
+
+// Returns the number [[Compiler.IrOp.Trap]] uses for a trap.
+func trapNumber(code: IrTrap)->u64 => cast(u64, cast(u8, code))

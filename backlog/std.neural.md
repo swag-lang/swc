@@ -22,7 +22,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 - Evidence: no standard module stores n-dimensional numeric data or runs a neural network.
   `Core.Math.Simd` provides the 128-bit and 256-bit vector types on the x86-64-v3 baseline, and
   `Core.Threading.TaskGraph` provides the parallel job graph the kernels need.
-- Next: add `bin/std/modules/neural` with `module.swg` (namespace `Neural`, API documentation),
+- Next: add `std/modules/neural` with `module.swg` (namespace `Neural`, API documentation),
   then a `Neural.Tensor` value with an element type (`f32`, `f16`, `bf16`, `s8` and quantized
   blocks), a shape of up to four dimensions, element strides, and storage that is either owned
   or borrowed from a weight file. Provide contiguous views, reshape, transpose and slicing without

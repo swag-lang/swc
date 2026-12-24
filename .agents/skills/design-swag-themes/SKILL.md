@@ -1,6 +1,6 @@
 ---
 name: design-swag-themes
-description: Add, change, or review a GUI theme — the two Silence palettes Encre and Papier, a palette token, a Voltage or Arc role, a ThemeMetrics measure, the GUI type, the look of a control in any state, or the marks of the property grid. Use whenever touching bin/std/modules/gui/src/paint/theme*.swg, a widget or composite's colors, shapes or sizes, the theme atlases, a theme sheet, or judging whether an interface reads correctly in both shipped themes.
+description: Add, change, or review a GUI theme — the two Silence palettes Encre and Papier, a palette token, a Voltage or Arc role, a ThemeMetrics measure, the GUI type, the look of a control in any state, or the marks of the property grid. Use whenever touching std/modules/gui/src/paint/theme*.swg, a widget or composite's colors, shapes or sizes, the theme atlases, a theme sheet, or judging whether an interface reads correctly in both shipped themes.
 ---
 
 # Design Swag Themes
@@ -48,7 +48,7 @@ The charter's token table maps onto the code like this:
 | Chosen segment, tool tip | `segment`, `tip` | segment and tool-tip parts |
 | Floating shadow, dim, veils | `shadow`, `veil` | `floating_Shadow`, `lens_Dim`, `veilSoft`/`Medium`/`Strong` |
 
-[`theme.colors.swg`](../../../bin/std/modules/gui/tests/cases/functional/theme/theme.colors.swg) pins the
+[`theme.colors.swg`](../../../std/modules/gui/tests/cases/functional/theme/theme.colors.swg) pins the
 charter values. If a derivation lands one step away from the table, the derivation has a defect;
 it is not a new value. Information notices use Arc: there is no separate information hue.
 
@@ -75,8 +75,8 @@ acting is Voltage, unavailable is weaker. Only after that does it ask for a new 
 
 ## The Two Layers
 
-[`ThemePalette`](../../../bin/std/modules/gui/src/paint/themepalette.swg) holds the decisions,
-which are the charter's tokens. [`ThemeColors`](../../../bin/std/modules/gui/src/paint/themecolors.swg)
+[`ThemePalette`](../../../std/modules/gui/src/paint/themepalette.swg) holds the decisions,
+which are the charter's tokens. [`ThemeColors`](../../../std/modules/gui/src/paint/themecolors.swg)
 holds one value per painted part, and **`ThemeColors.apply(palette)` derives every one of
 them**. No palette writes a semantic colour directly. Read `apply` to know what a part is allowed
 to be, and read the charter to know what `apply` must produce.
@@ -117,7 +117,7 @@ ended up asymmetric that way.
 - **Never hardcode a colour in a widget.** There are three named exceptions. `imageRect_Fg` is
   white, the tint that leaves an image alone. The knob of a slider, and of a switch that is on,
   is white. Syntax hues go through `Color.ensureContrast` against the editor ground
-  ([lexerswag.swg](../../../bin/std/modules/gui/src/controls/richedit/lexerswag.swg)).
+  ([lexerswag.swg](../../../std/modules/gui/src/controls/richedit/lexerswag.swg)).
 - **Never hardcode a measure.** A literal size in a widget is a measure no theme can answer for.
 - **A palette also answers for geometry.** Encre and Papier share one geometry, so switching
   between them moves no edge. A theme sheet that changes a shape writes it in `/ThemeMetrics` or
@@ -126,8 +126,8 @@ ended up asymmetric that way.
 ## Measures
 
 Every number a widget, a dialog or an application lays out with comes from
-[`ThemeMetrics`](../../../bin/std/modules/gui/src/paint/thememetrics.swg) or from the tile radius
-of [`ThemeImageRects`](../../../bin/std/modules/gui/src/paint/themerects.swg). The values are in
+[`ThemeMetrics`](../../../std/modules/gui/src/paint/thememetrics.swg) or from the tile radius
+of [`ThemeImageRects`](../../../std/modules/gui/src/paint/themerects.swg). The values are in
 the charter's Measures table. Each group of `ThemeMetrics` belongs to one part:
 
 | Part | Group |
@@ -173,7 +173,7 @@ A section label is always `Gui.SectionLabel`. Nobody shapes their own small capi
 The charter's Controls section and the pictures
 [gui.controls.ink](../../../docs/design/silence/imgs/gui.controls.ink.png) and
 [gui.controls.paper](../../../docs/design/silence/imgs/gui.controls.paper.png) give every control in
-every state. [`controls.charter.swg`](../../../bin/std/modules/gui/tests/cases/golden/controls.charter.swg)
+every state. [`controls.charter.swg`](../../../std/modules/gui/tests/cases/golden/controls.charter.swg)
 and its goldens hold the measurable part. Implementation notes:
 
 - **Push buttons** have four forms: primary (`btnPush_Strong*`), secondary (`btnPush_*`), quiet
@@ -238,7 +238,7 @@ btnPush_Normal.radius   3
 ```
 
 A whole theme is the first folder and nothing else. Copy
-[`bin/examples/modules/gui10/datas/themes/sepia.tweak`](../../../bin/examples/modules/gui10/datas/themes/sepia.tweak)
+[`examples/modules/gui10/datas/themes/sepia.tweak`](../../../examples/modules/gui10/datas/themes/sepia.tweak)
 to start one. Sheets are the only way an application or a user adds a third look.
 `Application.loadTheme(name)` resolves `themes/<name>.tweak` through the resource bundle. An
 application theme starts from Encre or Papier and changes tokens. It does not reopen the roles:
@@ -247,7 +247,7 @@ are the specification and they are checked when the module compiles.
 
 ## Verify With gui10 And The Charter Pictures
 
-[`bin/examples/modules/gui10`](../../../bin/examples/modules/gui10) is the theme inspector. It is
+[`examples/modules/gui10`](../../../examples/modules/gui10) is the theme inspector. It is
 a teaching program with a Swag-rendered title and border and visible page and palette
 controls, rather than a Silence application surface:
 
@@ -284,7 +284,7 @@ After changing `apply`, a palette, a measure, or a widget's look:
    Do not look only at the diff, and do not look only at the part you meant to change. A golden
    that changed in a part you did not touch is a finding. Promote each reviewed snapshot on its
    own by moving its `.actual.png` over its golden. Never run `python tools/tool.py goldens accept` without
-   reviewing every pending snapshot; it promotes every snapshot under `bin/`.
+   reviewing every pending snapshot; it promotes every snapshot in the Swag workspaces.
 4. `python tools/tool.py examples dm smoke gui10`, then look at Encre, Papier and the sheet theme in
    gui10.
 

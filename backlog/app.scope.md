@@ -237,3 +237,12 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   downloaded without confirmation, a feature whose model is missing offers to install it, and
   Scope runs fully offline once models are installed.
 - Related: std.neural.014, std.net.013, app.scope.audio.014
+
+### app.scope.042 — Let the ten-second playlist journey pass with software OpenGL
+
+- Evidence: `closelongfolderplaylist` waits up to 30 s for each film. A film took about 310 to 340 drawn frames, and
+  llvmpipe on four loaded cores gave 10 to 24 frames per second, so one film took 14 to 29 s. The test failed in release
+  and in devmode. With a limit of 90 s in a scratch copy, it passed in both.
+- Next: decide whether the player may skip frames when drawing is late, or whether the journey uses shorter films. A
+  film of ten seconds that takes thirty is also what a person sees on such a machine.
+- Done when: the journey passes on a loaded machine without a GPU, or the owner keeps it for machines with one.

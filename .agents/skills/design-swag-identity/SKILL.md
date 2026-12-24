@@ -12,7 +12,7 @@ It has two scopes:
 
 - **The brand and the page**: the mark, the favicons, the application icon tile, the generated
   documentation and the website. This skill governs them in full.
-- **The window**: every control, widget, dialog and application under `bin/`. It follows the
+- **The window**: every control, widget, dialog and application in the Swag workspaces. It follows the
   **Silence** charter, [docs/design/silence/README.md](../../../docs/design/silence/README.md), and its
   pictures in [docs/design/silence/imgs/](../../../docs/design/silence/imgs/). What is still left to migrate
   is listed in [design.silence.md](../../../backlog/design.silence.md). The rules are split
@@ -99,7 +99,7 @@ carries a meaning.
 
 ## Use The Palette
 
-The page palette lives in [the stylesheet](../../../bin/std/modules/compiler/src/doc/style.css) of the documentation, with a light and a dark
+The page palette lives in [the stylesheet](../../../std/modules/compiler/src/doc/style.css) of the documentation, with a light and a dark
 value for each part:
 
 | Part | Paper / ink | Variable |
@@ -202,8 +202,8 @@ before `python tools/tool.py docs` when the brand assets change. To regenerate t
 swc run -f tools/help/brand.swgs
 ```
 
-It writes `bin/help/imgs/swag_mark.svg`, `bin/help/imgs/swag_mark.png`, `bin/help/imgs/swag_icon.png`,
-`bin/help/favicon.svg` and `bin/help/favicon.ico`. Never edit those files by hand. The favicon's
+It writes `site/imgs/swag_mark.svg`, `site/imgs/swag_mark.png`, `site/imgs/swag_icon.png`,
+`site/favicon.svg` and `site/favicon.ico`. Never edit those files by hand. The favicon's
 16, 32 and 48 pixel entries are each cut at their own size.
 
 When changing the geometry, update the generator and styles together.
@@ -213,13 +213,13 @@ When changing the geometry, update the generator and styles together.
 
 ## Regenerate The Syntax Image
 
-`bin/help/imgs/syntax.png` is a capture of a page the compiler coloured itself, so it can never
+`site/imgs/syntax.png` is a capture of a page the compiler coloured itself, so it can never
 show syntax the compiler no longer accepts.
 
 1. Edit the snippet in `tools/help/syntax/src/syntax.md` when the language changes.
 2. Generate the page: `swc doc --module tools/help/syntax --doc-output-dir <out>`.
 3. Capture the `.code-block` element at a device scale of 2, and write the result to
-   `bin/help/imgs/syntax.png`.
+   `site/imgs/syntax.png`.
 
 ## Place The Mark
 
@@ -320,7 +320,7 @@ alignment numerically and review complete images; isolated menu crops miss coinc
 ## Match Every Syntax Surface
 
 The documentation colorizer and `RichEditLexerSwag`
-([lexerswag.swg](../../../bin/std/modules/gui/src/controls/richedit/lexerswag.swg)) use the same
+([lexerswag.swg](../../../std/modules/gui/src/controls/richedit/lexerswag.swg)) use the same
 lexical colours:
 
 | Token | Color | Documentation class |

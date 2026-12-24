@@ -1,21 +1,21 @@
 # Compiler Module Backlog
 
-This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` and the program
+This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and the program
 `tools/compiler/swc`. Its design and its contracts are in
 [docs/design/compiler/README.md](../docs/design/compiler/README.md).
 
 ### std.compiler.003 — Report where a syntax error came from
 
 - Evidence: `parser_err_expected_token` and its family can say what was being parsed, in their `{because}` part.
-  This module never fills it. The 91 sources of `bin/unittests/errors/{lexer,parser}` pass without it.
+  This module never fills it. The 91 sources of `tests/errors/{lexer,parser}` pass without it.
 - Next: find the places of the parser where that fact helps, such as an argument list or a generic argument
   opened many lines above, and give it there.
-- Done when: a source of `bin/unittests/errors/parser` checks the fact for each of these places.
+- Done when: a source of `tests/errors/parser` checks the fact for each of these places.
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
 - Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes the 40 modules of
-  `bin/unittests/workspace` on Linux.
+  `tests/workspace` on Linux.
 - Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
   path of a library that must be built first, `--dynamic-runtime-library=<path>`. `linux-tests workspace` and
   `linux-tests dynamic-library` build it and give the path.
@@ -28,7 +28,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
 - Next: try the objects of `cl.exe` on Windows.
-- Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
+- Done when: `tests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
 - Related: platform.portability.003
 
 ### std.compiler.011 — Describe programs to a debugger
@@ -86,7 +86,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   shared table. Then make `Body` reach the tables only through functions that can add, and record what a body added.
   Then lower one wave on one thread with separate tables, and compare its files. Threads come last.
 - Next: measure the scaling of the parsing on a quiet machine, then take the first step of this plan.
-- Done when: the semantic pass of `bin/std/modules/core` takes less than half the time with eight workers, and builds
+- Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
 ### std.compiler.016 — Bound the recursion that a source can ask for
@@ -103,7 +103,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
 - Evidence: on Windows 11, the tests of the module pass in release and in `devmode`, and the suites of
-  `bin/unittests` give the same results as on Linux but for the points below.
+  `tests` give the same results as on Linux but for the points below.
 - Evidence: the code of the JIT has no unwind table there (`RtlAddFunctionTable`), so no debugger or handler of the
   system can cross it.
 - Evidence: `native/runtime/allocator.swg:672` does not hold on Windows, where the call stack that the allocator
@@ -151,7 +151,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 - Evidence: the analysis adds 14 % to the instructions of the semantic pass on `core` and `pixel`, and 18 % on
   `gui`. Without the summaries of the calls, it adds 8 to 9 %, but finds 81 of the errors that
-  `bin/unittests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
+  `tests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
 - Evidence: no function is slow by itself on `gui`. The 100 slowest of 20000 take a third of the time, and the
   time goes to the blocks that are visited again, five times in the large functions with loops.
 - Evidence: in devmode, the analysis takes 14 % of the time of the semantic pass of `swagcapture` with one thread and
@@ -165,7 +165,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 - Evidence: on four threads, the first run of a script that imports `core` and prints one line takes 32 ms once
   the syntax of the modules is in the cache. A script that opens a window starts with the functions that others
-  used, while the rest is compiled. After a change, `bin/examples/scripts/chess.swgs` runs after 0.45 s and draws
+  used, while the rest is compiled. After a change, `examples/scripts/chess.swgs` runs after 0.45 s and draws
   its window after 0.8 s; 0.25 s of this are its own work. The lowering of the first part takes 0.33 s on one
   thread. The very first script of a set of modules still waits for all of them: 2 s for `chess.swgs`.
 - Next: make the lowering of the first part cheaper.
@@ -189,11 +189,11 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   A constant count is refused.
 - Next: either check it under `Swag.Safety` with a message of its own, or state in the reference that a negative
   count runs no iteration.
-- Done when: `bin/reference/modules/language/src/005_002_for.swg` and a test agree.
+- Done when: `reference/modules/language/src/005_002_for.swg` and a test agree.
 
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
-- Evidence: the test of `bin/std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
+- Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
   1e-3 after a second lossy pass. In a release executable, one sample of 1360 is at 1.27e-3. In devmode, where no
   multiplication is fused, the largest distance is 0.954e-3, which nearly reaches the tolerance already.
 - Next: compute the distance that the quantization of this pass allows, then set the tolerance from it, or find the
@@ -212,13 +212,14 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Evidence: a chart axis of `swagscope` showed "-0%" with the fusion. The application now computes its ticks with
   `chartTickValue`, and its images did not have to change.
 - Evidence: the four video images `menus.video.frame.paper`, `menus.video.options`, `menus.video.subtitles.fr.paper`
-  and `viewer.video.shortcuts.ink` do not depend on the fusion.
-- Next: pass the goldens of `prism` on Windows, and explain the four video images.
+  and `viewer.video.shortcuts.ink` do not depend on the fusion and are right: two independent builds without the fusion
+  gave the same pixels, and the references are within one level of them.
+- Next: pass the goldens of `prism` on Windows.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 
 ### std.compiler.036 — Pass the language suites on Windows
 
-- Evidence: `swc suite -d bin/unittests/<suite> -bc release` passes every source of `jit`, `sema`, `errors/sema`,
+- Evidence: `swc suite -d tests/<suite> -bc release` passes every source of `jit`, `sema`, `errors/sema`,
   `errors/native`, `sanity` and `native` on Linux, and those of `safety` with `--tag Swag.AllocatorSafety`, which the
   allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
@@ -226,7 +227,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
 - Next: run the suites on Windows with `-e native` too.
-- Done when: the suites of `bin/unittests` pass on both systems, or each source left has its reason in the design document.
+- Done when: the suites of `tests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
@@ -241,17 +242,17 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 ### std.compiler.038 — Release the storage of a caught error on Windows
 
 - Evidence: on 2026-12-24, on Windows 11 in release, two native tests fail with `swc` because blocks remain after a
-  `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
-  `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
+  `catch ... into`: `std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
+  `std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
   Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
+- Evidence: `std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
 
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
-- Evidence: `bin/std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
+- Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
   [[Net.NetworkError]]` at line 176 with `swc`, on Windows 11 in release.
 - Next: print the code of the error, then compare the call of WinHTTP that fails.
 - Done when: `python tools/tool.py std test net -bc release` passes.
@@ -288,8 +289,8 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 
 - Evidence: a cast to a pointer, an index on `[*] T`, a pointer arithmetic, a read of the other member of a union, a
   raw copy and a foreign call can all break memory, and nothing common marks them. The `GAP` comments of
-  `bin/unittests/safety/corpus` show programs of this kind that are accepted.
-- Next: list these operations in `bin/std`. Sort them in three groups: proven, checked by the code around, or trusted.
+  `tests/safety/corpus` show programs of this kind that are accepted.
+- Next: list these operations in `std`. Sort them in three groups: proven, checked by the code around, or trusted.
   Then choose the marker, and the condition that each operation asks for. [Rust separates the two
   roles](https://doc.rust-lang.org/reference/unsafe-keyword.html): stating a condition, and stating that it holds.
 - Done when: an operation that nothing proves needs the marker, and its diagnostic names the missing condition.
@@ -300,16 +301,16 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Evidence: the pages `013_002_safety.swg`, `013_003_sanity.swg` and `013_004_borrowing.swg` of the reference each
   describe a mechanism. None says whether a use after free, a read out of bounds or a race is possible in a program
   that uses no unchecked operation, nor in which configuration.
-- Next: list the classes of faults of `bin/unittests/safety/corpus/README.md`, with what excludes each one and where.
+- Next: list the classes of faults of `tests/safety/corpus/README.md`, with what excludes each one and where.
   Publish the page once std.compiler.046 has settled the marker.
-- Done when: one page of the reference states it for each class, and a test of `bin/unittests` backs each statement.
+- Done when: one page of the reference states it for each class, and a test of `tests` backs each statement.
 - Related: std.compiler.046, std.compiler.050
 
 ### std.compiler.048 — Let a module declare the unchecked operations that it uses
 
 - Evidence: a program that imports a module does not learn whether it makes addresses, calls foreign code or touches
   the disk. A `#run` that calls `File.writeAllText` writes its file during `swc run`, before the program starts.
-- Next: after the list of std.compiler.046, count which modules of `bin/std` need each kind of operation. If most need
+- Next: after the list of std.compiler.046, count which modules of `std` need each kind of operation. If most need
   none, choose the field of `module.swg` and the diagnostic.
 - Done when: a module that uses an undeclared operation does not compile, an importer can refuse one, and the code that
   runs at compile time follows the same rule.
@@ -497,7 +498,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 ### std.compiler.069 — Give the documentation and the examples without a network
 
 - Evidence: `swc help <command>` lists options, without an example or a default. `swc new` makes a script or a module
-  and nothing else. The reference, the pages and `bin/examples` are only found in a checkout or on the site, whose
+  and nothing else. The reference, the pages and `examples` are only found in a checkout or on the site, whose
   version can differ from the compiler.
 - Next: use the data of std.compiler.067 for `swc docs show` and `swc docs search`. Describe each example: what it
   teaches, what it needs, what it writes or opens, and how to check it. Then list, show, copy and run them.
@@ -511,7 +512,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   message.
 - Next: make a test of each block, with a mark for the ones that are not complete and one for an expected error. [Rust
   does so](https://doc.rust-lang.org/rustdoc/write-documentation/documentation-tests.html).
-- Done when: every block of `bin/std` without a mark compiles, and a broken one is reported at its place in the comment.
+- Done when: every block of `std` without a mark compiles, and a broken one is reported at its place in the comment.
 - Related: std.compiler.069
 
 ### std.compiler.071 — Report a documentation reference that leads nowhere
@@ -586,7 +587,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: let a failure drop its last variable, then go on with the code of the failure before it. A stop inside a drop must
   still show the right place, and the variables keep their order.
 - Done when: the number of drops written in this function grows as the number of calls, with the counts and the order of
-  `bin/unittests/native` unchanged. Give the size of the applications before and after.
+  `tests/native` unchanged. Give the size of the applications before and after.
 - Related: std.compiler.078
 
 ### std.compiler.078 — Share the rare path of a function that is copied
@@ -620,7 +621,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   the sum in a `u64` of products of `u16`. The sums of `u32` and of `value % 1000` in a `u64`, and the least of a list of
   `s64`, use vectors of 32 bytes.
 - Next: multiply the even and the odd lanes to 64 bits, as the remainder already does.
-- Done when: the loops of `bin/unittests/native/optimizer/widened_sums.swg` use vectors, with the same sums for every
+- Done when: the loops of `tests/native/optimizer/widened_sums.swg` use vectors, with the same sums for every
   length, and short lists are not slower.
 - Related: std.compiler.012
 
@@ -691,19 +692,6 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.088 — Keep a field apart from the elements of an array beside it
-
-- Evidence: add `keepsInks: bool` after `hasCmykColorKey` in `Decoder` of
-  `bin/std/modules/pixel/src/image/decode/jpg/jpg.swg`. `swc sema --module bin/std/modules/pixel` then reports a false
-  `sanity_err_borrow_escape` at `return try decoder.renderImage(buffer)`, which the change does not touch.
-- Evidence: the analysis of the views writes the address of `items[i].field` as a step and an offset modulo this step,
-  and forgets where the array starts and ends. With a step of 32, the pointer of the field `metadata` has the same
-  offset as a pointer of the elements, so it seems to show the decoder.
-- Next: keep the bounds of the array with the step in `BorrowPlace`, from the type that the index is applied to. An
-  address without known bounds stays as today.
-- Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
-- Related: std.compiler.045
-
 ### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
 
 - Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
@@ -721,7 +709,7 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
   (`PRISM_CPU_UNCHECKED=1`) they took 30 to 32 s and 32 s, against 29 to 30 s and 28 s. The machine was loaded, so a
   tenth means nothing.
 - Evidence: in 60 samples of the first part of `cpu.gi.emissive`, `Machine.checkFlow` of
-  `bin/std/modules/prism/src/device/cpu/softgpu/spirv/checks.swg` held 43 of the 96 that did not wait. 27 of them were on
+  `std/modules/prism/src/device/cpu/softgpu/spirv/checks.swg` held 43 of the 96 that did not wait. 27 of them were on
   its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. Its machine code was not read.
 - Next: read the machine code of `checkFlow`: the reads of the two arrays, then the `switch` whose value does not
   change in the loop.
@@ -735,10 +723,17 @@ This file owns `swc`, the Swag compiler: the module `bin/std/modules/compiler` a
 - Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
 - Done when: the declaration compiles in a local, a global and a field, and a test covers it.
 
-### std.compiler.093 — Give the sources of `bin/` their final place
+### std.compiler.095 — Keep a failed test on the JIT from disturbing the next ones
 
-- Evidence: `bin/` only holds sources, and `src/` is free. `src/` would give paths such as `src/std/modules/core/src/`.
-  `findRoot` of `driver/moduleset.swg` finds `runtime/` and `std/modules/` in a parent directory or in its `bin`, so
-  moving them to the root of the repository asks for no new base. This was read in the code, not tried.
-- Next: the owner chooses the root of the repository or another name, then moves them while no other session works.
-- Done when: the sources are at their final place, or the owner keeps `bin/`.
+- Evidence: on the JIT, a test that stops on a runtime error does not run its `defer` actions, and the next test runs in
+  the same process. Two tests show it in release and devmode: the first sets a global flag, defers its reset and reads a
+  null, and the second finds the flag still set. A native executable stops at the first failure.
+- Evidence: in a run of `swagscope`, `explorer.swg:767` stopped on "value is null" at `.postedEvents.add(event)` of
+  `Application.postEvent`, which holds `mutexPostedEvents` there. The next test never ended, with every sampled thread
+  on a futex. That this lock blocked it is likely and not proved. The null itself is not explained: it came after two
+  other failed tests.
+- Evidence: `modelreopen.swg` failed on its time limit in devmode, then the process stopped with a memory access
+  violation in one run and a segmentation fault in another. Threads of the failed test that still run would explain it,
+  which is not proved.
+- Next: choose between running the deferred actions of a failed test and continuing with the next test in a new process.
+- Done when: a test that fails while it holds a lock or owns a thread changes nothing in the tests after it.

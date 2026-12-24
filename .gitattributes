@@ -11,11 +11,11 @@ bench/serialization-benchmark/native/*.sh text eol=lf
 
 
 # Test and application fixtures are byte-exact: a test compares their sizes and hashes
-bin/**/datas/** -text !eol
-bin/**/tests/fixtures/** -text !eol
-bin/**/tests/fixtures/pdf/*.pdf -diff
-bin/std/modules/video/tests/goldens/*.yuv binary
-bin/std/modules/video/tests/fixtures/yuv/*.yuv binary
+**/datas/** -text !eol
+**/tests/fixtures/** -text !eol
+**/tests/fixtures/pdf/*.pdf -diff
+std/modules/video/tests/goldens/*.yuv binary
+std/modules/video/tests/fixtures/yuv/*.yuv binary
 
 # The dictionary of the Brotli format, which looks like text
-bin/std/modules/core/src/compress/brotli/dictionary.bin binary
+std/modules/core/src/compress/brotli/dictionary.bin binary

@@ -28,7 +28,7 @@ result is visible.
 | `bytes` | u8 elementwise xor, add and subtract with an invariant key over three 16 KB arrays |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
-[the performance page](../../bin/reference/modules/web/src/performance.md) reports:
+[the performance page](../../reference/modules/web/src/performance.md) reports:
 
 ```sh
 python3 bench/codegen-benchmark/run.py --cpu 2 --runs 5

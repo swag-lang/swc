@@ -584,7 +584,7 @@
   {
     "file": "llvm-polly-passes-only.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-passes-only.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-passes-only.pdf",
     "workload": "graph with small labels and strokes",
     "pages": [
       1
@@ -594,7 +594,7 @@
   {
     "file": "llvm-openmp-reference.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-openmp-reference.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-openmp-reference.pdf",
     "workload": "structured technical text and tables across a 67-page document",
     "pages": [
       1,
@@ -607,7 +607,7 @@
   {
     "file": "llvm-polly-impact-2011-paper.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-impact-2011-paper.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-impact-2011-paper.pdf",
     "workload": "subsets, Type1 fonts, and publication figures",
     "pages": [
       1,
@@ -619,7 +619,7 @@
   {
     "file": "llvm-polly-impact-2011-slides.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-impact-2011-slides.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-impact-2011-slides.pdf",
     "workload": "diagrams, fonts, images and transparency",
     "pages": [
       5,
@@ -631,7 +631,7 @@
   {
     "file": "llvm-polly-raghesh-masters-thesis.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-raghesh-masters-thesis.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-raghesh-masters-thesis.pdf",
     "workload": "long academic text, embedded fonts and vector diagrams",
     "pages": [
       8,
@@ -643,7 +643,7 @@
   {
     "file": "llvm-polly-grosser-diploma-thesis.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-grosser-diploma-thesis.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-grosser-diploma-thesis.pdf",
     "workload": "math glyphs, technical diagrams and references",
     "pages": [
       18,
@@ -655,7 +655,7 @@
   {
     "file": "llvm-polly-kernelgen-ncar-2012-slides.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-kernelgen-ncar-2012-slides.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-kernelgen-ncar-2012-slides.pdf",
     "workload": "presentation graphs, image composition, and mixed text",
     "pages": [
       6,
@@ -667,7 +667,7 @@
   {
     "file": "llvm-polly-kernelgen-pavt-2012-slides.pdf",
     "source": "LLVM public documents (Swag test fixtures)",
-    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/bin/std/modules/gui/src/tests/datas/llvm-polly-kernelgen-pavt-2012-slides.pdf",
+    "url": "https://raw.githubusercontent.com/swag-lang/swc/a1dc19bbcaddb02bebffd42008436050a7fb5e76/std/modules/gui/src/tests/datas/llvm-polly-kernelgen-pavt-2012-slides.pdf",
     "workload": "presentations with rotated and flattened illustrations",
     "pages": [
       8,

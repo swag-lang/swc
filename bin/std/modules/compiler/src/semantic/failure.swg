@@ -1166,15 +1166,14 @@ private func findShape(program: *Program, type, goal: TypeId, target: *ViewTarge
     return table != 0
 }
 
-// Looks for a type in the object of an interface that a dynamic value holds.
-private func lookInside(program: *Program, body: *Body, index: u32, key: u64, address, kind, view: IrValue)
+// Looks for a type in the object of an interface that a dynamic value holds. `isInside` tells whether it holds one.
+private func lookInside(program: *Program, body: *Body, index: u32, isInside, address, view: IrValue)
 {
     let builder = ref body.builder
     let found   = builder.addBlock()
     let present = builder.addBlock()
     let next    = builder.addBlock()
-    let given   = unwrap program.infos.offsets.tryFind(key)
-    builder.branch(builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value)), found, next)
+    builder.branch(isInside, found, next)
     builder.begin(found)
     let table = builder.load(.I64, address, 8)
     builder.branch(builder.compare(.Ne, .I64, table, builder.constant(.I64, 0)), present, next)
@@ -1188,6 +1187,31 @@ private func lookInside(program: *Program, body: *Body, index: u32, key: u64, ad
     }
 
     builder.leave(builder.call(.Call, .I64, program.function(index).target, values.toSlice()))
+    builder.begin(next)
+}
+
+// Looks inside every interface at once: the description of the type tells that it is one.
+private func lookInsideInterfaces(program: *Program, body: *Body, index: u32, address, kind, view: IrValue)
+{
+    const Interface = cast(s64, cast(u8, Swag.TypeInfoKind.Interface))
+    const ReadOnly  = cast(s64, cast(u32, Swag.TypeInfoFlags.Const))
+
+    let info    = program.function(index)
+    let builder = ref body.builder
+    let known   = builder.addBlock()
+    let next    = builder.addBlock()
+    let zero    = builder.constant(.I64, 0)
+    builder.branch(builder.compare(.Ne, .I64, kind, zero), known, next)
+    builder.begin(known)
+    var isInside = builder.compare(.Eq, .I8, builder.load(.I8, kind, #offsetof(Swag.TypeInfo.kind)), builder.constant(.I8, Interface))
+    if info.isWritable
+    {
+        let flags = builder.compute(.And, .I32, builder.load(.I32, kind, #offsetof(Swag.TypeInfo.flags)), builder.constant(.I32, ReadOnly))
+        isInside  = builder.compute(.And, .I8, isInside, builder.compare(.Eq, .I32, flags, builder.constant(.I32, 0)))
+    }
+
+    lookInside(program, body, index, isInside, address, view)
+    builder.jump(next)
     builder.begin(next)
 }
 
@@ -1206,6 +1230,7 @@ func lowerView(program: *Program, index: u32)
     let isShape = isPlainInterface(types, goal)
     let view    = isShape ? builder.newValue(.I64) : NoValue
     builder.target.paramCount = isShape ? 3 : 2
+    lookInsideInterfaces(program, ref body, index, address, kind, view)
     for i in program.infos.order.count
     {
         let key        = program.infos.order[i]
@@ -1219,9 +1244,12 @@ func lowerView(program: *Program, index: u32)
         let isOpaque = record.strict != 0 and (isSame or not (record.flags & .Maybe))
         if record.kind == .Interface and not isOpaque
         {
-            if not info.isWritable or not (record.flags & .Const)
+            // The description of a strict alias tells that it is an alias.
+            if record.strict != 0 and (not info.isWritable or not (record.flags & .Const))
             {
-                lookInside(program, ref body, index, key, address, kind, view)
+                let given = unwrap program.infos.offsets.tryFind(key)
+                let same  = builder.compare(.Eq, .I64, kind, builder.compute(.GlobalAddress, .I64, imm: given.value))
+                lookInside(program, ref body, index, same, address, view)
             }
 
             continue

@@ -17,7 +17,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   measuring the decoder thread and caller.
 - Done when: serial decode is at most four-thirds of single-threaded FFmpeg on the same fixtures,
   with exact Baseline, Main, High and 4:4:4 planes and unchanged truncated-input handling.
-- Related: std.video.013, compiler.codegen.005
+- Related: std.video.013, std.compiler.012
 
 ### std.video.002 — Refreshing a bounded sound window interrupts playback
 
@@ -54,7 +54,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   forward runs and measure the threads doing decode work.
 - Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
   fixtures, with exact conformance and reference planes.
-- Related: std.video.001, std.video.009, compiler.codegen.005
+- Related: std.video.001, std.video.009, std.compiler.012
 
 ### std.video.009 — Decode the H.265 formats left outside the common range extensions
 

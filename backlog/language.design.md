@@ -122,7 +122,7 @@ propose language declarations where they can express facts that the compiler can
   on `Swag.require` and `Swag.check` and report the effective artifact settings.
 - Done when: a new project starts guarded, the delivery check detects regressions hidden by
   a guard present only in tests, and explicit preset choices retain their defined behavior.
-- Related: language.design.048, compiler.command.help.001.
+- Related: language.design.048, std.compiler.069.
 
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
@@ -135,7 +135,7 @@ propose language declarations where they can express facts that the compiler can
   then migrate existing calls without changing which member they select.
 - Done when: a newly competing receiver, `with` target or contextual type asks for a qualifier
   instead of silently rebinding an existing access.
-- Related: compiler.query.001, compiler.query.002.
+- Related: std.compiler.054, std.compiler.056.
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
@@ -213,8 +213,7 @@ propose language declarations where they can express facts that the compiler can
   encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
 - Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
   is rejected on decode, and `Scc.MetadataValue` is a tagged union.
-- Related: std.gui.pdf.043, std.core.036. compiler.safety.010 tracks application validation
-  of closed enum deserialization.
+- Related: std.gui.pdf.043, std.core.036.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
 
@@ -273,7 +272,7 @@ propose language declarations where they can express facts that the compiler can
   to handle the entire closed set.
 - Done when: consumers can recover from absence, propagate access errors and distinguish
   invalid input without guessing payloads or treating every error as the same outcome.
-- Related: language.design.055, compiler.command.doc.011.
+- Related: language.design.055, std.compiler.069.
 
 ### language.design.060 — Mixins resolve their body in the caller's scope
 
@@ -352,7 +351,7 @@ propose language declarations where they can express facts that the compiler can
 - Done when: a custom collection needs no manual loop-keyword remapping, the existing
   consumer loop forms still behave correctly, and owning/borrowed/fallible providers have a
   tested lifetime and cost contract with a migration path for opVisit.
-- Related: language.design.061; compiler.safety.034.
+- Related: language.design.061; std.compiler.047.
 
 ### language.design.067 — A function cannot state what its arguments must satisfy
 
@@ -363,10 +362,10 @@ propose language declarations where they can express facts that the compiler can
   knowledge is lost. A struct cannot state a relation between its fields either.
 - Proposed contract: a value precondition on a function and an invariant on a struct, written as
   ordinary boolean expressions. A precondition is discharged at each call site by the existing
-  range and flow proofs; an unproven one is the caller's obligation (compiler.safety.036), so
+  range and flow proofs; an unproven one is the caller's obligation (std.compiler.046), so
   the test is written where the value is known. An invariant is assumed on entry to a method and
   owed at every public exit. A block that performs raw operations can state the same way what
-  it restores (compiler.safety.033).
+  it restores (std.compiler.046).
 - Decisions: the spelling (extending `where` to values, or a separate clause); whether a
   postcondition is in scope; what an unproven precondition costs in a build that has guards on.
   Because the compiler can execute Swag, decide whether it should also try a contract on small
@@ -376,7 +375,7 @@ propose language declarations where they can express facts that the compiler can
   current range analysis before adding any new proof power.
 - Done when: a bound, divisor or domain requirement is declared once on the callee, proven or
   owed at the caller, and the corresponding guard inside the callee is gone.
-- Related: compiler.safety.036, compiler.safety.038, compiler.safety.008, language.design.072.
+- Related: std.compiler.046, std.compiler.050, language.design.072.
 
 ### language.design.068 — A type cannot state the order its operations must be called in
 
@@ -438,7 +437,7 @@ propose language declarations where they can express facts that the compiler can
 
 - Evidence: summaries of what a function stores, frees and invalidates are inferred and drive the
   borrow rules; `#[Swag.BorrowSummary]` writes one by hand for a foreign declaration
-  (compiler.safety.007). They are not part of a public signature, so a new version of a module
+  (std.compiler.044). They are not part of a public signature, so a new version of a module
   can start retaining a parameter and only its callers' diagnostics show it. Other effects that
   callers depend on — allocating, panicking, blocking, writing a global, calling foreign code,
   recursing — are not summarised at all.
@@ -453,7 +452,7 @@ propose language declarations where they can express facts that the compiler can
 - Done when: a function can require the absence of an effect and is rejected with the call chain
   that introduces it, and an exported function's effect change is reported against the
   previous build of its module.
-- Related: compiler.safety.007, compiler.safety.037, compiler.safety.040,
+- Related: std.compiler.044, std.compiler.049,
   language.parallelism.015, language.parallelism.016.
 
 ### language.design.072 — Integer arithmetic takes its operand type and guards the result
@@ -464,7 +463,7 @@ propose language declarations where they can express facts that the compiler can
 - Proposed contract: the range of an arithmetic result is computed statically from its operand
   ranges, and the only place an obligation arises is where a value is stored into a type its
   range does not fit. That narrowing is proven, written (`#wrap`, `try cast`, a test), or owed
-  (compiler.safety.036). The storage types do not change; intermediate expressions stop
+  (std.compiler.046). The storage types do not change; intermediate expressions stop
   overflowing by construction.
 - Decisions: whether intermediates are evaluated in a wider machine type when the range needs
   it, and the cost of that in hot loops; how loop-carried accumulators, whose range is unbounded
@@ -474,13 +473,13 @@ propose language declarations where they can express facts that the compiler can
   Do not change expression typing before that split is known.
 - Done when: an overflow obligation exists only at a narrowing store, and each one is proven,
   written or reported.
-- Related: compiler.safety.036, language.design.067, language.design.022.
+- Related: std.compiler.046, language.design.067, language.design.022.
 
 ### language.design.073 — Untrusted and secret data are typed like any other data
 
 - Evidence: a length read from a file and a length computed by the program are both `u64`, and
   both reach `Swag.makeSlice`, an allocation size or an index the same way; the raw-operation
-  inventory in compiler.safety.033 shows how many such sinks exist. A key or passphrase in Swag
+  inventory in std.compiler.046 shows how many such sinks exist. A key or passphrase in Swag
   Vault is a byte slice that can be logged, formatted, compared with an early-exit loop, or
   copied into storage that is never wiped.
 - Proposed contract: two qualifiers tracked by the type checker and erased at code generation.
@@ -494,7 +493,7 @@ propose language declarations where they can express facts that the compiler can
   language qualifier.
 - Done when: an unvalidated external length cannot reach an allocation size or a raw view, and
   a secret cannot reach a log or a format call, both as compile errors.
-- Related: compiler.safety.033, compiler.safety.010, language.design.053.
+- Related: std.compiler.046, language.design.053.
 
 ### language.design.074 — An allocation's lifetime is unrelated to the scope that owns its allocator
 
@@ -526,7 +525,7 @@ propose language declarations where they can express facts that the compiler can
 - Done when: adding a case requires the defining module to cover it, unchanged consumers with
   an explicit fallback still compile, and serialization rejects invalid values under the same
   closed-enum rules as before.
-- Related: language.design.015, language.design.054, compiler.command.doc.004.
+- Related: language.design.015, language.design.054, std.compiler.067.
 
 ### language.design.076 — Give digit separators and literal suffixes distinct marks
 

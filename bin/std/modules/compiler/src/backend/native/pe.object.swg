@@ -315,6 +315,11 @@ private impl ObjectWriter
             .symbol("_trap", code.trap.start, Text + 1, true, false)
         }
 
+        if code.routines.size and program.hasSymbols
+        {
+            .symbol("_bytes", code.routines.start, Text + 1, true, false)
+        }
+
         // The name that linkers look for when nothing else is asked.
         if code.start.size
         {

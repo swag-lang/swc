@@ -187,7 +187,7 @@ acting on an entry that proposes a boundary change.
 - Done when: callers express both roles and the collision policy. Tests on Linux and Windows
   cover refusing to replace an existing or concurrently created destination, preserving the
   old destination on a failed replacement copy, same-file calls, and cross-filesystem moves.
-- Related: compiler.query.003. The `#[Swag.Named]` parameter attribute now exists for the source and destination roles.
+- Related: std.compiler.057. The `#[Swag.Named]` parameter attribute now exists for the source and destination roles.
 
 ### std.core.042 — Packed numeric lane conversion is incomplete
 
@@ -210,7 +210,7 @@ acting on an entry that proposes a boundary change.
   loads. A masked or partial API must make those preconditions explicit.
 - Done when: arbitrary byte counts can be processed without reading or writing outside the
   slice, sanitizer-style guard-page tests cover both ends, and AVX-512 uses native masks.
-- Related: compiler.codegen.020, std.core.048, std.video.019, std.pixel.040.
+- Related: std.compiler.082, std.core.048, std.video.019, std.pixel.040.
 
 ### std.core.044 — Gather supports one shape; scatter, compress and expand are absent
 
@@ -225,7 +225,7 @@ acting on an entry that proposes a boundary change.
   scalar lane operations.
 - Done when: bounds and aliasing semantics are explicit, AVX2 gather and AVX-512 scatter/
   compress/expand are encoded, and the fallback never performs an invalid masked access.
-- Related: compiler.codegen.020, std.pixel.image.053, std.pixel.image.056, std.gui.pdf.044.
+- Related: std.compiler.082, std.pixel.image.053, std.pixel.image.056, std.gui.pdf.044.
 
 ### std.core.045 — Packed memory access has no alignment or cache policy
 
@@ -254,7 +254,7 @@ acting on an entry that proposes a boundary change.
   path measured 20.76 to 20.42 GiB/s and was rejected.
 - Done when: malformed boundaries and arbitrary tails match the scalar implementation and an
   ASCII-heavy benchmark improves rather than only replacing the load width.
-- Related: std.core.043, compiler.optimization.138.
+- Related: std.core.043, std.compiler.080.
 
 ### std.core.049 — Vector4 and Pixel.Color do not use their native packed shape
 
@@ -457,7 +457,7 @@ acting on an entry that proposes a boundary change.
 - Done when: both executable formats shrink, allocator and lifecycle tests keep
   their observable behavior, and append, growth and teardown timings show no
   regression across trivial and managed element types.
-- Related: compiler.optimization.119
+- Related: std.compiler.078
 
 ### std.core.072 — Compute sin, exp, log and pow on several values at once
 

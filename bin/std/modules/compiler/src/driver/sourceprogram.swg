@@ -1119,7 +1119,7 @@ impl SourceProgram
         }
 
         let file   = .fileNameOf(artifact)
-        var native = NativeOptions{format: isWindows ? .Pe : .Elf}
+        var native = NativeOptions{format: isWindows ? .Pe : .Elf, hasSymbols: .options.hasDebugInfo}
         native.libraryName = isWindows and artifact == .SharedLibrary ? file.toString() : ""
         switch artifact
         {

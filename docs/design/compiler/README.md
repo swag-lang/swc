@@ -261,6 +261,12 @@ it, so discuss the contract before the code.
 - A module lists the values of its data. The ones that the program reaches decide which functions stay, and
   `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
   optimizer, which can compute an address outside of a value.
+  Zeros take no place in the file, so an array of them starts at a multiple of 32 bytes, and two large ones are
+  never close to a multiple of 4096 bytes apart: the processor would take the writes of a loop in one for
+  writes in the other.
+- `splitConstants` runs before `placeData`. A constant that the program only copies, such as the first value of a
+  large structure, keeps its long runs of zeros out of the file: each copy clears their place and writes the rest.
+  The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.
 - `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
   address never changes, and the places in the sources count only where a trap or a debugger shows them.
 - The table that gives the line of a trap is written once the code is final, for the lines that can stop only.
@@ -269,6 +275,12 @@ it, so discuss the contract before the code.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
   becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
+- Native functions share the routines that compare a number of bytes that is not known, and that copy or clear between 192
+  and 2048 bytes. A routine uses the registers of the instruction and no stack, but its call writes below the stack
+  pointer: `layFrame` counts it. They come before the first function, which tells the fault handler to report their caller.
+- An executable has a symbol table only when it has debug information.
+- A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
+  rows out of the unwind tables.
 - Only `--debug` writes debug information, in any configuration: the lines and the variables.
   `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
   the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these

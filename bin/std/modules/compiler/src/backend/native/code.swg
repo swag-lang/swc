@@ -141,6 +141,7 @@ struct Code
     constants:   Array!{u64}     // What the instructions read, 16-byte aligned and never written
     functions:   Array!{Range}
     trap:        Range     // Calls the trap function, empty when there is none
+    routines:    Range     // Compare, copy and clear bytes for the functions; they use no stack
     map:         CodeMap
     start:       Range     // Entry of the process, empty when there is none
     systemCalls: Array!{SystemCall}     // Only the ones that the code uses

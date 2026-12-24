@@ -1,15 +1,8 @@
 # Panes: form, place and link
 
-Validated design for how Swag Scope's Explorer and viewers combine in one tab. The code does not
-match it yet; the remaining work is design.multiview.009 to 012 in
-[the backlog](../../../backlog/design.multiview.md). Where it differs from the
-[Multiview specification](README.md) on panes and linking, this page is the target.
-
-## The problem
-
-A Folder Tree beside a file view is a dead end. A tree click only reaches an Explorer in the next
-cell, the tree lists no files, and neither pane offers the linked-pane glyph. A folder cannot be
-dragged from Scope either.
+How Swag Scope's Explorer and viewers combine in one tab. What is left to check is
+design.multiview.009 in [the backlog](../../../backlog/design.multiview.md). Where it differs from
+the [Multiview specification](README.md) on panes and linking, this page wins.
 
 ## Model
 
@@ -38,8 +31,8 @@ The top bar says where the reader is. The bottom line says what is being read.
   tabs, layouts, history, full screen and theme.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
 - A narrow pane shows the selector as one icon with a menu, drops back and forward, shortens the
-  path to `... > name`, and moves View As and Information into the path menu. Nothing that changes
-  the form or adds a pane disappears.
+  path to `... > name`, and moves View As and Information into the path menu. In a pane too narrow
+  even for the folded selector and the add button, both move into that menu as well.
 - The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
   with the viewer's own commands: both bars behave the same way.
 
@@ -59,10 +52,14 @@ view modes.
 - A pane follows at most one other pane. Several panes may follow the same one.
 - The link belongs to the panes, not to their positions. Swapping, maximizing or changing form
   keeps it.
-- The follower's bar names its source, and a glyph on the divider cuts or restores the link.
+- The follower's bar names its source when it has the room, and its tooltip always does. A glyph
+  in the middle of the edge two panes share cuts or restores their link; between two panes that
+  read files there is none. The browsing pane drives, and a tree drives what is beside it.
 - A selection runs down the chain, for example Tree, then Folder, then File.
 - A following Folder lists a chosen folder, and shows a chosen file in its folder. A following File
-  opens a chosen file, and shows a chosen folder's card with a way to list it. No click is silent.
+  opens a chosen file, and shows the card of a folder chosen in a tree, with a way to list it. A
+  folder entered in a Folder pane is listed there and leaves the follower its file. No click is
+  silent.
 - The tree shows files by default, and folders only while a Folder pane follows it. The reader's
   own choice wins.
 - Closing a pane hands its followers to its own source.
@@ -75,9 +72,11 @@ the Folder Tree glyph, the linked-pane glyph and the caption's columns button.
 
 ## Drag and drop
 
-Every row and thumbnail can be dragged, folders included, as can tree rows, breadcrumb segments,
-pane names, tabs and files from the system. The hovered pane shows zones that name their result:
-open here, new pane on the left, new pane on the right, and new pane below for stacked layouts.
+Every row and thumbnail can be dragged, folders included, as can tree rows, breadcrumb segments
+(the last one is the pane's name), tabs pulled out of the strip, and files from the system. The
+hovered pane shows zones that name their result: open here, new pane on the left, new pane on the
+right, and, in a tab with one pane, new pane below. Dragged back onto its own pane, a row only
+offers the zones that open another one.
 
 | Dropped at the centre | On Tree | On Folder | On File |
 | --- | --- | --- | --- |

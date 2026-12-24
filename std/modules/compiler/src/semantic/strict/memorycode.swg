@@ -7,6 +7,81 @@ using Core
 
 impl MemoryChecker
 {
+    // Reads the code, and reads it again when a loop can give a closure to what comes before it.
+    private mtd readAll()
+    {
+        const MaxTurns = 8
+        .readCode()
+        if .graph.codes.isEmpty() or not .hasLoop()
+        {
+            return
+        }
+
+        var known = .countKnown()
+        for MaxTurns
+        {
+            if .graph.isOver()
+            {
+                break
+            }
+
+            .events.clear()
+            .stores.clear()
+            .moved.clear()
+            .moveAts.clear()
+            .circles.clear()
+            .drops.clear()
+            .findings!.resize(.firstFinding)
+            .readCode()
+            let count = .countKnown()
+            if count == known
+            {
+                break
+            }
+
+            known = count
+        }
+    }
+
+    // Counts what the variables have, to know whether another walk can learn something.
+    private mtd countKnown()->u64
+    {
+        var result: u64
+        for region in .slotRegion
+        {
+            var word = .graph.regions[.graph.find(region)].firstWord
+            while word != NoValue
+            {
+                result += 1
+                var code = .graph.regions[.graph.find(.graph.words[word].target)].firstCode
+                while code != NoValue
+                {
+                    result += 1
+                    code = .graph.codes[code].next
+                }
+
+                word = .graph.words[word].next
+            }
+        }
+
+        return result
+    }
+
+    private mtd hasLoop()->bool
+    {
+        let code = unwrap .code
+        for ref block, b in code.blocks
+        {
+            let next = successorsOf(ref code.code[block.first + block.count - 1])
+            if next.first != NoValue and next.first <= b or next.second != NoValue and next.second <= b
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     private mtd readCode()
     {
         let code     = unwrap .code
@@ -78,7 +153,13 @@ impl MemoryChecker
                 }
                 else
                 {
-                    .bind(inst.dst, .graph.add(.Fixed, 0, Native.Invalid), 0)
+                    let region = .graph.add(.Fixed, 0, Native.Invalid)
+                    .bind(inst.dst, region, 0)
+                    let closed = .signatures!.closedAt(inst.imm)
+                    if closed != NoValue
+                    {
+                        .setCode(region, 0, closed)
+                    }
                 }
 
             case .LoadThread:
@@ -103,12 +184,15 @@ impl MemoryChecker
 
             case .FuncAddress:
                 .given[inst.dst] = .signatures!.namedBy(inst)
-                .judgeGiven(at, .given[inst.dst])
+                if .given[inst.dst] != NoValue and not program.functions[.given[inst.dst]].isClosure
+                {
+                    .judgeGiven(at, .given[inst.dst])
+                }
 
             case .Store, .AtomicStore:
                 if inst.type == .I64 and .given[inst.b] != NoValue and .isAddress(inst.a)
                 {
-                    .closures.add({.regionOf[inst.a], .given[inst.b]})
+                    .setCode(.regionOf[inst.a], shifted(.shiftOf[inst.a], inst.op == .Store ? inst.imm : 0_u64), .given[inst.b])
                 }
 
                 if inst.type == .I64 and .isAddress(inst.b) and .isAddress(inst.a)
@@ -335,10 +419,12 @@ impl MemoryChecker
     }
 
     // Tells that a word shows a region. The one of a variable of the function has the same origins as what it receives.
-    private mtd joinWord(word, holder, source: u32, shift: u64)
+    //
+    // With `isExact`, it shows this region itself, and nothing that this one owns.
+    private mtd joinWord(word, holder, source: u32, shift: u64, isExact = false)
     {
         let target = .graph.words[word].target
-        if .graph.find(target) == .graph.find(source) or .graph.isFixed(source)
+        if .graph.find(target) == .graph.find(source) or .graph.isFixed(source) and .graph.regions[.graph.find(source)].firstCode == NoValue
         {
             return
         }
@@ -351,7 +437,10 @@ impl MemoryChecker
         }
 
         .graph.putInside(target, {kind: .Inside, region: source, first: 0, size: WholeSize})
-        .graph.regions[.graph.find(target)].isLoose = true
+        if not isExact
+        {
+            .graph.regions[.graph.find(target)].isLoose = true
+        }
     }
 
     // Copies the addresses of a value to another place.
@@ -360,9 +449,17 @@ impl MemoryChecker
         var words: Array!{AddressWord}
         let into   = .graph.find(target.region)
         let from   = .graph.find(source.region)
-        let shared = .graph.regions[into].type != Native.Invalid ? into : from
+
+        // What a closure captured has the type of what comes there.
+        let isCapture = target.first != AnyOffset and .isInClosure(into, target.first) and .graph.regions[from].type != Native.Invalid
+        let shared    = .graph.regions[into].type != Native.Invalid and not isCapture ? into : from
         let type   = .graph.regions[shared].type
         let start  = shared == into ? target.first : source.first
+        if .copyClosure(at, target, source, callee)
+        {
+            return
+        }
+
         if type == Native.Invalid or start == AnyOffset and target.size == WholeSize
         {
             // Every address of one can be anywhere in the other.
@@ -381,6 +478,18 @@ impl MemoryChecker
         for word in words
         {
             let isAny = start == AnyOffset or word.offset == AnyOffset
+            if not isAny and .program.types.kindOf(.program.types.plainOf(word.type)) == .Closure
+            {
+                var into2 = target
+                var from2 = source
+                into2.first = shifted(into2.first, word.offset - #wrap rest)
+                from2.first = shifted(from2.first, word.offset - #wrap rest)
+                if .copyClosure(at, into2, from2, callee)
+                {
+                    continue
+                }
+            }
+
             if isAny or word.offset + word.size > rest and (target.size == WholeSize or word.offset < rest + target.size)
             {
                 let offset = isAny ? AnyOffset : word.offset - #wrap rest
@@ -389,13 +498,19 @@ impl MemoryChecker
         }
     }
 
-    private mtd copyWord(at: u32, target, source: MemoryPlace, targetOffset, sourceOffset: u64, use: AddressUse, callee: u32)
+    private mtd copyWord(at: u32, target, source: MemoryPlace, targetOffset, sourceOffset: u64, use: AddressUse, callee: u32, isExact = false)
     {
         let into = .graph.wordAt(target.region, shifted(target.first, targetOffset), ref .types)
         let from = .graph.wordAt(source.region, shifted(source.first, sourceOffset), ref .types)
         if .graph.words[from].use == .None or .graph.words[into].use == .None
         {
             return
+        }
+
+        if .graph.words[from].use == .Owned and .isInClosure(.graph.find(target.region), shifted(target.first, targetOffset))
+        {
+            // Only a capture with `#move` puts an owner in a closure.
+            .graph.words[into].use = .Owned
         }
 
         let shown = .graph.words[from].target
@@ -407,7 +522,7 @@ impl MemoryChecker
         }
 
         .stores.add(MemoryStore{at: at, target: target, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
-        .joinWord(into, target.region, shown, .graph.words[from].shift)
+        .joinWord(into, target.region, shown, .graph.words[from].shift, isExact and .graph.words[from].shift == 0)
     }
 
     // Tells that what a value owns shows what another one does.
@@ -473,13 +588,35 @@ impl MemoryChecker
     {
         var place = source
         let type  = .graph.regions[.graph.find(source.region)].type
-        place.type = place.type != Native.Invalid ? place.type : source.first == 0 ? type : .typeAt(type, source.first, source.size)
+        if place.type == Native.Invalid
+        {
+            let isCapture = .captures != NoValue and .graph.find(source.region) == .graph.find(.captures)
+            place.type = isCapture ? .captureAt(source.first, source.size) : source.first == 0 ? type : .typeAt(type, source.first, source.size)
+        }
+
         .events.add(MemoryEvent{at: at, kind: .Moves, place: place, callee: callee, name: .nameOf[source.base]})
         if place.type == Native.Invalid or .types.hasObject(place.type)
         {
             .moved.add(place)
             .moveAts.add(at)
         }
+    }
+
+    // Returns the type of what this closure captured at a place, or `Invalid`.
+    private mtd const captureAt(offset, size: u64)->TypeId
+    {
+        let program = unwrap .program
+        let info    = unwrap .info
+        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        {
+            let width = program.types.sizeOf(capture.type)
+            if not capture.isAddress and offset >= capture.offset and offset < capture.offset + width
+            {
+                return .typeAt(capture.type, offset - capture.offset, size)
+            }
+        }
+
+        return 0
     }
 
     // Returns the type of a field of a type by its place, or `Invalid`.

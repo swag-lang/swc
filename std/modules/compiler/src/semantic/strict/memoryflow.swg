@@ -337,8 +337,9 @@ impl MemoryChecker
         case .MemCopy, .MemZero:
             .renew(at, inst.a, 0, inst.imm)
 
-        case .Call, .CallHost:
-            let callee = .callees[at]
+        case .Call, .CallHost, .CallIndirect:
+            let closure = .called.tryFind(at)
+            let callee  = closure != null ? closure.value : .callees[at]
             if callee != NoValue and inst.imm != 0
             {
                 let type = .program!.functions[callee].returnType
@@ -555,6 +556,9 @@ impl MemoryChecker
             .readValue(at, inst.a, 0)
         }
 
+        // Where a closure puts its result is not read.
+        let closure = callee == NoValue ? .called.tryFind(at) : null
+        let unread  = closure != null and returnsInMemory(program, program.functions[closure.value].returnType) ? 1_u64 : 0
         for value in args
         {
             .readValue(at, value, 0)
@@ -573,7 +577,7 @@ impl MemoryChecker
 
         if callee == NoValue
         {
-            for value in args where .isAddress(value)
+            for value, i in args where i >= unread and .isAddress(value)
             {
                 .readReachable(at, .regionOf[value], .shiftOf[value], WholeSize, .nameOf[value])
             }
@@ -659,10 +663,15 @@ impl MemoryChecker
 
     private mtd reportMoved(at, move, position: u32)
     {
-        let base  = .moved[move].base
-        let name  = base != NoValue ? .nameOf[base] : 0_u32
-        let place = .placeOfRead(at, position)
-        if name != 0
+        let base    = .moved[move].base
+        let capture = .captureOf(ref .moved[move])
+        let name    = capture != 0 ? capture : base != NoValue ? .nameOf[base] : 0_u32
+        let place   = .placeOfRead(at, position)
+        if capture != 0 and .code!.code[at].op == .Return
+        {
+            .reportAt(.StrictErrMovedValue, .placeOfRead(.moveAts[move], 0), {"capture", String.from(.program!.names.get(name))})
+        }
+        else if name != 0
         {
             .reportAt(.StrictErrMovedValue, place, {"sym", String.from(.program!.names.get(name))})
         }
@@ -670,6 +679,27 @@ impl MemoryChecker
         {
             .reportAt(.StrictErrMovedValue, place)
         }
+    }
+
+    // Returns the name of the capture of this closure that a place is in, or zero.
+    private mtd captureOf(place: *const MemoryPlace)->NameId
+    {
+        if .captures == NoValue or .graph.find(place.region) != .graph.find(.captures)
+        {
+            return 0
+        }
+
+        let program = unwrap .program
+        let info    = unwrap .info
+        for ref capture in rangeOf(ref program.closureCaptures, info.firstCapture, info.captureCount)
+        {
+            if meets(place.first, place.size, capture.offset, capture.isAddress ? 8_u64 : program.types.sizeOf(capture.type))
+            {
+                return capture.name
+            }
+        }
+
+        return 0
     }
 
     private mtd placeOfRead(at, position: u32)->u32

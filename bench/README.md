@@ -1,22 +1,18 @@
 # Benchmarks
 
-Everything that measures lives here: the benchmark programs, their inputs, the instructions
-to run them, and the reports of the measurements they produced. A benchmark's reports sit in
-its own `reports/` folder, and each report names the benchmark that produced it.
+Everything that measures lives here: the benchmark programs, their inputs and the instructions to run
+them. Each benchmark keeps the results of its last measure in its `reports/` folder, and each report names
+the version of `swc` that gave it. Replace a result when you measure again: Git keeps the old ones.
 
-| Benchmark | Measures | Reports |
+| Benchmark | Measures | Results |
 | --- | --- | --- |
-| [codegen-benchmark/](codegen-benchmark/README.md) | Generated code quality against reference compilers | |
+| [codegen-benchmark/](codegen-benchmark/README.md) | Generated code and compile times against reference compilers | [reports/](codegen-benchmark/reports/) |
 | [compression-benchmark/](compression-benchmark/README.md) | Codecs: Deflate, LZ4, Snappy, Zstandard | [reports/](compression-benchmark/reports/) |
-| [edit-build-benchmark/](edit-build-benchmark/README.md) | Clean, unchanged and one-edit build times | |
-| [pdf-benchmark/](pdf-benchmark/README.md) | PDF rasterization and saving on the CPU | |
+| [edit-build-benchmark/](edit-build-benchmark/README.md) | Clean, unchanged and one-edit build times | [reports/](edit-build-benchmark/reports/) |
+| [pdf-benchmark/](pdf-benchmark/README.md) | PDF rasterization and saving on the CPU | [reports/](pdf-benchmark/reports/) |
 | [render-benchmark/](render-benchmark/README.md) | Prism rendering cost and image quality | [reports/](render-benchmark/reports/) |
-| [serialization-benchmark/](serialization-benchmark/README.md) | TagBin against other serialization formats | |
-| [video-benchmark/](video-benchmark/README.md) | Video decoding | |
-| [reference/tagbin/](reference/tagbin/README.md) | Independent TagBin codec and golden vectors, the interop oracle | |
+| [serialization-benchmark/](serialization-benchmark/README.md) | TagBin against other serialization formats | [reports/](serialization-benchmark/reports/) |
+| [video-benchmark/](video-benchmark/README.md) | Video decoding | [reports/](video-benchmark/reports/) |
 
 Run commands from the repository root. A report that cannot be reproduced from the repository,
-because it depends on a local archive, says so at its top.
-
-Reports of campaigns that no benchmark here produced (cryptography, compiler safety) are in
-[docs/campaigns/](../docs/campaigns/README.md).
+because it depends on a local archive or on a GPU of its host, says so.

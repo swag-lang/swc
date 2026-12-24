@@ -1143,12 +1143,14 @@ indent-style = spaces</span></div>
 <h3 id="_002_010_module_lifecycle_swg_Shutdown">Shutdown</h3>
 <p><span class="code-inline">#drop</span> hooks run when a module unloads. Use them to release resources acquired by <span class="code-inline">#init</span>. Multiple module drop hooks execute in reverse source-location order. Dependency modules unload after modules that import them.</p>
 <p>Loading a Swag shared library dynamically acquires its dependencies first. All dependency and library <span class="code-inline">#init</span> hooks finish before their <span class="code-inline">#premain</span> hooks begin. Closing the last dynamic reference runs the library's <span class="code-inline">#drop</span> hooks before its dependencies' hooks.</p>
-<p>A library that a program loads itself shares nothing with that program. It has its own runtime, its own <a href="swag.runtime.html#Swag_Context">Swag.Context</a> and its own allocators:</p>
+<p>A library that a program loads itself shares the <a href="swag.runtime.html#Swag_Context">Swag.Context</a> of that program, in every thread. It keeps its own global variables and its own worker threads:</p>
 <ul>
-<li>pass what the library needs as arguments,</li>
-<li>release the memory in the program or the library that allocated it,</li>
-<li>do not let an error cross the border: catch it on the side that raised it.</li>
+<li>the allocator is the one of the program, so either side can release a block that the other one allocated, even after the library is closed,</li>
+<li>an error can cross the border, but its type belongs to the side that raised it: a type test on the other side is false, and the error must not be kept after the library is closed,</li>
+<li>the worker threads of the library end before it closes; end the threads that you started yourself before that,</li>
+<li>both files must have the same layout of <a href="swag.runtime.html#Swag_Context">Swag.Context</a>, so build them with the same version of the compiler: a library with another layout stops the process with a message.</li>
 </ul>
+<p>A program that is not written in Swag has no context to share. The library then has a runtime, a context and an allocator of its own, and the program must give its blocks back to it. The same is true of a program that the compiler runs in memory, for example with <span class="code-inline">swc run</span>.</p>
 <p>A script still drops initialized dependencies after a recoverable failure in its <span class="code-inline">#main</span>, <span class="code-inline">#init</span>, or <span class="code-inline">#premain</span>. A recoverable failure during <span class="code-inline">#drop</span> allows the remaining hooks to run and makes the command report failure. An uncaught panic or hardware fault stops subsequent hooks in native, script, and JIT execution. An abandoned frame may still hold resources that further cleanup would need.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#drop</span>
 {

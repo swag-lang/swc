@@ -18,3 +18,5 @@ python3 bench/video-benchmark/run.py --exe "$bench/bin/video-benchmark" --work-d
 The streams are noisy test patterns, so absolute times differ from camera footage; compare the
 ratio and the same machine only. Use alternating passes to separate a change from drift: this
 host's single-pass variation is several percent.
+
+The last results are in [reports/results.md](reports/results.md).

@@ -21,6 +21,7 @@ func checkGlobals(program: *const Program, signatures: *const StrictSignatures, 
                                                symbol.value.flags & .Mutable != .Zero and
                                                program.units[symbol.unit].isStrict and
                                                effects.levels.guardOf(program, symbol.attributes.uses) == 0 and
+                                               effects.executors.boundOf(program, symbol.attributes.uses) == 0 and
                                                not effects.isShareable(program, symbol.type)
     {
         waiting[i] = true

@@ -343,6 +343,8 @@ The proof needs that a task that has started owes each thing that is waited for:
 - `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
   while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
   locks counts at each request. `never waits` leaves out nothing.
+- The name after `waits` is a level or an executor: the lowest one that the function waits for. A name that is neither says that it
+  can wait for anything, as for a task whose executor nothing tells.
 - A lock in a local that no task ever has needs no clause: nobody else can wait for it. Taking it twice is still an error.
 - `where locks Beta`, the name of a module, stands for all the locks of this module.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same
@@ -361,7 +363,7 @@ The proof needs that a task that has started owes each thing that is waited for:
 | Barrier | Arriving and waiting are one operation. A task has one part, and a part that is dropped has arrived for all that follows |
 | Condition | `lock.waitUntil(condition)` gives back its lock and takes it again, so this lock is the highest one held. The condition only reads what the lock guards, and is read again every few milliseconds. Nobody owes the change, so it needs a time limit. A promise or a channel, whose end is owed, replaces it elsewhere |
 | Semaphore, device, process | Nobody owes the wake: needs a time limit, or a trusted block |
-| Another executor | `waits <executor>`: refused from this executor, and from what it waits for |
+| Another executor | `waits <executor>`: refused from this executor, and from the ones above it. An executor has a level, as a lock has. No lock is held then, so that a function `on` an executor can take any lock |
 
 A wait on a channel, a condition or a barrier occupies its thread. In the pool, the work that would end the wait may
 be in the queue behind it. Such a function has `where waits`, and the pool refuses it. It runs on an executor that has
@@ -607,7 +609,8 @@ On the same day, by the lead of the work, from the questions of the agents:
   the memory judges each event that they judge.
 - **A field `string`, slice, `any` or interface without a mark** makes its struct a view. Only `*T` and `[*] T` need a mark.
 - **`never writes` is one bit.** A function that fills a variable of its caller does not have it, even when it is private.
-- **`Swag.BoundTo("g_Ui")`** binds storage to an executor, as `Swag.GuardedBy` binds it to a lock.
+- **`Swag.BoundTo("g_Ui")`** binds storage to an executor, as `Swag.GuardedBy` binds it to a lock. The body of a task runs on the
+  executor that its `submit` names, when the closure is written there. A private function runs where what it uses is bound.
 - **A lock without a level** is taken alone, or under a lock of a module that imports this one.
 
 ### To take

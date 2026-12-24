@@ -736,15 +736,19 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.096 — Build an application on the interfaces of the standard modules
 
-- Evidence: with `--import-api-dir` for every module but `gui`, the semantic pass of `swagcapture` takes 1.2 s instead of 4.8,
-  then stops on the errors below.
-- Evidence: `build --module std/modules/gui -ak shared-library --export-api-dir <dir>` writes `bounds: Math.Rectangle =;` in
-  `toast.swg`, for a parameter whose value is `{}`. It then stops, as two functions have the symbol `Gui.registerStrings`.
-  `net` stops in the same way on `Net.Dns.resolve`.
-- Evidence: a `#run` cannot call a function whose code is only in a library, such as `Core.String.opDrop` or
-  `Core.Time.DateTime.now`, so `pixel`, `gui` and `swagcapture` do not compile.
-- Next: give each overload a symbol of its own, write the values of the parameters as they are, then let a `#run` load the
-  library of the host.
+- Put off by the owner: a program is compiled from the sources of its modules, and std.compiler.072 looks for the same
+  speed. Do not start it before the owner asks for it.
+- Evidence: with `--import-api-dir` for every module but `gui`, the semantic pass of `swagcapture` took 1.2 s instead of
+  4.8, then stopped on the errors below.
+- Evidence: every module of `std` exports its interface, for Linux and for Windows. Then `swc sema` of a program that
+  imports one passes, except for `pixel`, `video`, `screen`, `gui` and `prism`: a `#run` cannot call a function whose
+  code is only in a library. All of them stop on `Core.Latin1.compare` in `svg/parse.swg:1185` of `pixel`. Checked whole,
+  their interfaces also stop in `image/decode/decode.swg:299` of `pixel`, `decode/reader.swg:26`, `encode/writer.swg:27`
+  and `encode/heif/jpeg.swg:117` of `video`, `controls/pdf/encode.swg:253` of `gui`, and
+  `device/vulkan/api/shader/glsl/builtintable.swg:100` of `prism`.
+- Next: let a `#run` load the library of the host. First say what happens when the target is another system, whose
+  library cannot be loaded, and what the variables, the context and the `#init` of a loaded library are. Then compile the
+  three applications on the interfaces.
 - Done when: the three applications compile on the interfaces of the standard modules and pass their smoke tests.
 - Related: std.compiler.009, std.compiler.072
 

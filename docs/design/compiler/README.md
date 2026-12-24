@@ -251,7 +251,16 @@ it, so discuss the contract before the code.
 - `--import-api-dir`, `--import-api-module` and `--import-api-file` find such an interface before the sources of an
   import. The build puts the shared libraries beside the program, which looks for them there.
 - A library exports every function that is not generic, private ones too, by its whole name, since the code of a generic
-  function can call them. The second function with a name gets `#2`, and the interface says which one it means.
+  function can call them. The first function with a name keeps it, the second one gets `#2`, the next one `#3`, in the
+  order of the declarations. Nobody computes this symbol again: the interface, written by the same build, says which one
+  each declaration means. The numbers can change when the library is built again, or for another system, so an interface
+  only goes with its own library.
+- A public function also has a short symbol for C, the last part of its name. When another function has it already, the
+  symbol is the whole name, and a library with an interface has that one already. The other overloads
+  have no short symbol.
+- A parameter `#fwd` makes two functions of one declaration, which can name only one symbol, so its body stays.
+- The files that `#include` reads come with the interface. Those in `src` keep their place, and the others go to
+  `included`, where the new text of the source finds them. A path that the source computes must stay in `src`.
 - Each library holds its own copy of the runtime and of the modules it took from sources, but they must share their
   variables: the context, the allocator, the scheduler, and the globals. The first program that has a variable owns it.
   The others read its address in a slot, which `runtime/links.swg` adds and which their start fills from the keys of the

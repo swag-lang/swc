@@ -8,12 +8,22 @@ using Core
 // programs copy or run themselves stays: generic, inline, constant functions and macros. What runs by itself, such as
 // `#init` or `#test`, is left out.
 //
+// The files that the source reads with `#include` come with it. `files` lists them, and `place` is the path of the source
+// from the directory of the interface. A path that the source computes stays as it is.
+//
 // `index` is the place of the source in the sources of `program`, which [[Compiler.lowerSources]] made with
 // [[Compiler.LoweringOptions.describesLinks]] and without error. `library` is the
-// [[Compiler.ProgramOptions.interfaceName]] of the library.
-func writeInterface(source: LoweringSource, index: u32, program: *const LoweredProgram, library: string)->String
+// [[Compiler.ProgramOptions.interfaceName]] of the library, or nothing when there is none: all the code
+// then stays.
+func writeInterface(source: LoweringSource, index: u32, program: *const LoweredProgram, library: string, place = "", files: [..] const InterfaceFile = [])->String
 {
     var writer = InterfaceWriter{file: source.file, syntax: source.syntax}
+    writer.moveFiles(place, files)
+    if not library.count
+    {
+        return writer.write()
+    }
+
     for ref it in program.functions where it.source == index and not it.isKept
     {
         writer.removeBody(it.node, Format.toString("#[Swag.Foreign(\"%\", \"%\")] ", library, it.symbol.toString()))
@@ -22,6 +32,29 @@ func writeInterface(source: LoweringSource, index: u32, program: *const LoweredP
     let tree = ref source.syntax.tree
     writer.removeEntries(tree.root)
     return writer.write()
+}
+
+// Tells where a file that a source reads with `#include` is in an interface.
+struct InterfaceFile
+{
+    public path:  String     // Path that `#include` reads, from the directory of the source when it is not absolute
+    public place: String     // Path from the directory of the interface
+}
+
+// Directory of an interface that holds the files which are not beside its sources.
+internal const IncludedDirectory = "included"
+
+// Lists the files that a source names itself in `#include`, as in [[InterfaceFile.path]].
+internal func includedPaths(source: *const LoweringSource)->Array!{String}
+{
+    var result: #returntype
+    let writer = InterfaceWriter{file: source.file, syntax: source.syntax}
+    for token in writer.includedTexts()
+    {
+        result.add(writer.includedPath(token))
+    }
+
+    return result
 }
 
 private struct TextChange
@@ -36,6 +69,17 @@ private struct InterfaceWriter
     file:    *const SourceFile
     syntax:  *const SyntaxUnit
     changes: Array!{TextChange}
+}
+
+// Tells how many delimiters a token opens, less those that it closes.
+private func depthOf(kind: TokenKind)->s32
+{
+    switch kind
+    {
+    case .SymLeftCurly, .SymLeftParen, .SymLeftBracket, .SymAttrStart: return 1
+    case .SymRightCurly, .SymRightParen, .SymRightBracket: return -1
+    default: return 0
+    }
 }
 
 private impl InterfaceWriter
@@ -68,18 +112,7 @@ private impl InterfaceWriter
         var at    = first
         while true
         {
-            switch items[at].kind
-            {
-            case .SymLeftCurly, .SymLeftParen, .SymLeftBracket, .SymAttrStart:
-                depth += 1
-
-            case .SymRightCurly, .SymRightParen, .SymRightBracket:
-                depth -= 1
-
-            default:
-                break
-            }
-
+            depth += depthOf(items[at].kind)
             if depth <= 0 and at >= last and (isBlock or .isStatementEnd(at))
             {
                 return at
@@ -103,6 +136,24 @@ private impl InterfaceWriter
         }
     }
 
+    // Returns the token that starts the body of the function whose name is at `name`.
+    //
+    // It is the first one of its kind after `signed`, the last token that the tree gives to the signature, and outside
+    // of the delimiters of the signature: a value such as `{}` starts like a body.
+    mtd const bodyToken(name, signed: TokenId, kind: TokenKind)->TokenId
+    {
+        let items = ref .syntax.tokens.items
+        var depth = 0_s32
+        var at    = name
+        while depth != 0 or at <= signed or items[at].kind != kind
+        {
+            depth += depthOf(items[at].kind)
+            at    += 1
+        }
+
+        return at
+    }
+
     // Replaces the body of a function by the attribute that tells where it is.
     mtd removeBody(node: NodeId, attribute: String)
     {
@@ -113,31 +164,74 @@ private impl InterfaceWriter
             return
         }
 
-        // The body starts after the last token of the signature.
         let isShort = tree.node(node).flags & NodeFlag.FuncShort != 0
-        var first   = tree.slot(node, cast(u32, Slot.FunctionDecl.Name))
+        let name    = tree.slot(node, cast(u32, Slot.FunctionDecl.Name))
+        var signed  = name
         for slot in [cast(u32, Slot.FunctionDecl.Params), cast(u32, Slot.FunctionDecl.ReturnType), cast(u32, Slot.FunctionDecl.Constraints)]
         {
             let part = tree.slot(node, slot)
-            first = part != 0 ? Math.max(first, .lastToken(part)) : first
+            signed = part != 0 ? Math.max(signed, .lastToken(part)) : signed
         }
 
-        while .syntax.tokens.items[first].kind != (isShort ? TokenKind.SymEqualGreater : TokenKind.SymLeftCurly)
-        {
-            first += 1
-        }
-
+        let first = .bodyToken(name, signed, isShort ? .SymEqualGreater : .SymLeftCurly)
         let last  = .closingToken(first, .lastToken(body), not isShort)
         var start = tree.node(node).token
-        while start != 0 and .syntax.tokens.items[start].kind != .KwdFunc and .syntax.tokens.items[start].kind != .KwdMtd
+        while start != 0 and
+              .syntax.tokens.items[start].kind != .KwdFunc and
+              .syntax.tokens.items[start].kind != .KwdMtd
         {
             start -= 1
         }
 
         .changes.add(TextChange{.startOf(start), .startOf(start), attribute})
+
         // Without the `;`, a block that comes next would be the body.
         let isClosed = .syntax.tokens.items[last + 1].kind == .SymSemiColon
         .changes.add(TextChange{.endOf(first - 1), .endOf(last), isClosed ? "" : ";"})
+    }
+
+    // Lists the tokens of the texts that `#include` receives without a computation.
+    mtd const includedTexts()->Array!{TokenId}
+    {
+        var result: #returntype
+        let tree = ref .syntax.tree
+        for ref node in tree.nodes where node.kind == .CompilerCallOne and .syntax.tokens.items[node.token].kind == .CompilerInclude
+        {
+            let argument = tree.node(node.a)
+            if argument.kind == .StringLiteral and .syntax.tokens.items[argument.token].kind == .StringLine
+            {
+                result.add(argument.token)
+            }
+        }
+
+        return result
+    }
+
+    // Returns the path that `#include` reads for a text.
+    mtd const includedPath(token: TokenId)->String
+    {
+        let text = cast(string, .file.slice(.startOf(token) + 1, .syntax.tokens.lengthOf(token) - 2))
+        return Path.isRooted(text) ? String.from(text) : Path.combine(Path.directoryName(.file.path.toString()), text)
+    }
+
+    // Changes the paths of the files that are not at the same distance of the source any more.
+    mtd moveFiles(place: string, files: [..] const InterfaceFile)
+    {
+        var above: String
+        for letter in cast([..] const u8, place) where Path.isDirectorySeparator(letter)
+        {
+            above.append("../")
+        }
+
+        for token in .includedTexts()
+        {
+            let path = .includedPath(token)
+            for ref file in files where file.path == path and Utf8.startsWith(cast([..] const u8, file.place), IncludedDirectory)
+            {
+                .changes.add(TextChange{.startOf(token), .endOf(token), String.join("\"", above, file.place, "\"")})
+                break
+            }
+        }
     }
 
     // Removes what runs without being called.
@@ -154,7 +248,8 @@ private impl InterfaceWriter
                 let first = tree.node(child).token
                 .changes.add(TextChange{.startOf(first), .endOf(.closingToken(first, .lastToken(child), tree.kindOf(child) == .CompilerFunc)), ""})
 
-            case .TopLevelBlock, .NamespaceDecl, .AccessModifier, .AttributeList, .CompilerIf, .CompilerSwitch, .CompilerSwitchCase:
+            case .TopLevelBlock, .NamespaceDecl, .AccessModifier, .AttributeList,
+                 .CompilerIf, .CompilerSwitch, .CompilerSwitchCase:
                 .removeEntries(child)
 
             default:
@@ -168,7 +263,7 @@ private impl InterfaceWriter
         .changes.sort(func(a, b) => a.start <=> b.start)
         let text = cast(string, .file.slice(0, .file.count()))
         var result: String
-        var at = 0_u64
+        var at   = 0_u64
         for ref change in .changes where change.start >= at
         {
             result.append(text[at until change.start])

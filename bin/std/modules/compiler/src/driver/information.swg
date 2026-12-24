@@ -15,7 +15,9 @@ impl Information
     mtd run()->s32
     {
         let options = .options
-        var text    = Format.toString("Swag compiler %.%.%\n", #swcversion, #swcrevision, #swcbuildnum)
+        var text    = Format.toString("Swag compiler %.%.%", CompilerVersion, CompilerRevision, CompilerBuildNum)
+        text.append(CompilerStamp)
+        text.append("\n")
         .addCompiler(ref text)
         .addInstallation(ref text)
         .addCaches(ref text)

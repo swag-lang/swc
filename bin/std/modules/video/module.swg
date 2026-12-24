@@ -154,9 +154,10 @@ The built-in formats cover these streams.
   are left out. Pictures before the start of the track are decoded for the ones that need them, and not shown. A file
   without its footer plays as far as it goes. The first opening of a Windows Media file reads the headers of all its
   packets.
-- A long Flash Video or Material Exchange Format file opens on its first pictures, and the rest of it is indexed in
-  the background. Until then [[Video.Reader.decodeFrameNear]] reaches a time by the keyframe list of the one, by the
-  index tables of the other, or by a search in the file.
+- A long Flash Video or Material Exchange Format file opens on its beginning, and the rest of it is indexed in the
+  background: [[Video.Reader.isIndexing]] tells when its sound is all there. Until then
+  [[Video.Reader.decodeFrameNear]] reaches a time by the keyframe list of the one, by the index tables of the other,
+  or by a search in the file.
 - Matroska and WebM (`.mkv`, `.webm`) read H.264, H.265, MPEG-1, MPEG-2,
   MPEG-4 Part 2, RealVideo 4, ProRes, VC-1, VP9, AV1, and
   unscaled VP8 pictures of versions 0 through 3 with stable coded dimensions and 8-bit 4:2:0

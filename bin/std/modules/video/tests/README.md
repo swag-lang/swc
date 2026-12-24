@@ -4206,7 +4206,8 @@ elements of SMPTE ST 331. The second one holds the pictures of `generated-vc1-gr
 ST 2037. The third one, `generated-mxf-mpeg4.mxf`, holds twelve pictures of FFmpeg's `mpeg4` encoder (`testsrc2`, 96x64,
 `-g 6 -bf 2 -q:v 4`) in two custom wrapped elements of SMPTE ST 381-2 clause 7.3. Their setup headers are a property of
 the picture descriptor alone, and a tone of 8000 samples a second is in two elements as well. FFmpeg reads the same
-pictures and samples from all of them.
+pictures and samples from all of them. `generated-mxf-sound.mxf` has a tone of 440 Hz in the content packages of
+`ffmpeg-mxf-mpeg2.mxf`, without its pictures and every set that describes them.
 
 | File | Bytes | SHA-256 |
 | --- | --- | --- |
@@ -4218,6 +4219,7 @@ pictures and samples from all of them.
 | `ffmpeg-mxf-mono-three.mxf` | 25,145 | `d0701935c46cf0463222e74a74043d4cccb362f2317cc6e6dd6ebb7d69ed11c6` |
 | `generated-mxf-d10.mxf` | 58,013 | `ad1b3feec93d00c8c2aaf6ae62695fa502b84830467e80a39580317e3351aefd` |
 | `generated-mxf-mpeg4.mxf` | 29,699 | `018ec2c23764e0dd14e8702e3fd606faa388eb6a30730dd1e77a5c0752a7e471` |
+| `generated-mxf-sound.mxf` | 50,516 | `1e582292e7ac036488a3733aec55c1a7561080ccb101d9d212ce3291c4e55304` |
 | `generated-mxf-vc1.mxf` | 15,443 | `a440efbd8d7acac238da67920aa1fcc4e4e6dcd924188fe965273c2d7180258d` |
 
 License: same as this repository. FFmpeg decodes the MPEG-2 pictures of `fixtures/sha256`, which show the stated

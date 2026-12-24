@@ -138,7 +138,8 @@ struct Index
     keyframes:   Array!{Keyframe}     // Where the file says its key pictures are.
     shift:       s64     // Added to the times of a recording joined to the first.
     newest:      s64
-    position:    u64     // Of the first tag that was not read.
+    isSoundOnly: bool     // The header declares sound and no pictures.
+    position:    u64      // Of the first tag that was not read.
 }
 
 // Reads a tag header, or gives a zero type for bytes that are not one.
@@ -204,6 +205,11 @@ impl Index
         {
             fail InvalidFormatError{"file has no FLV header"}
         }
+
+        const FlagsAt    = 4_u64
+        const PicturesOn = 1_u8
+        const SoundsOn   = 4_u8
+        .isSoundOnly = header[FlagsAt] & (PicturesOn | SoundsOn) == SoundsOn
 
         // The size of the tag before the first one, which is zero, follows the header.
         .position = Math.max(cast(u64, Math.make32(header[5], header[6], header[7], header[8])), FileHeaderSize) + TrailerSize

@@ -264,7 +264,35 @@ impl StreamIndex
         try .openTracks(source, isPrefix)
     }
 
-    mtd const estimateEnd(_: *ByteSource)->f64 fail => .track and .track.duration > .track.origin ? cast(f64, .track.duration - .track.origin) / .rate.framesPerSecond() : 0
+    // The metadata describes the picture tracks, and those of this index have no decoder.
+    mtd const holdsSoundAlone()->bool
+    {
+        var described, found = 0_u32
+        for set in .packets.sets where set.isPicture()
+        {
+            described += 1
+        }
+
+        for track in .packets.tracks where track.isPicture()
+        {
+            found += 1
+        }
+
+        return not .track and described <= found and not .packets.sets.isEmpty()
+    }
+
+    mtd const estimateEnd(_: *ByteSource)->f64 fail
+    {
+        var end = 0.0_f64
+        for track in .packets.tracks where (.track ? track == .track : track.isSound()) and
+                                           track.rate.isValid() and
+                                           track.duration > track.origin
+        {
+            end = Math.max(end, cast(f64, track.duration - track.origin) / track.rate.framesPerSecond())
+        }
+
+        return end
+    }
 
     // Opens the first picture track that has a decoder. Returns the name of the codec of the first
     // one when there is none.
@@ -541,6 +569,7 @@ impl IDeferredDecoder for Decoder
     mtd impl frameCount()->u64        => .index.whole.frameCount()
     mtd impl frameRate()->FrameRate   => .index.whole.frameRate()
     mtd impl durationInSeconds()->f64 => .index.whole.durationInSeconds()
+    mtd impl isIndexing()->bool       => .index.whole.isGrowing()
     mtd impl requestCancel() { .index.whole.requestCancel() }
 }
 

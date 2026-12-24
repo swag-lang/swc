@@ -209,7 +209,14 @@ in the `compiler.*` files.
   without reading them. No source that both systems compile gives two results.
 - Evidence: under Wine 9, all of them pass since an evaluation at compile time can call a foreign function, and the
   two systems pass the same 405 sources.
-- Next: confirm it on Windows 11. Then let the suite count apart a source that its `#global if` leaves out.
+- Evidence: on 2026-12-24, on Windows 11, the 3230 tests of the module pass in release. `swcs suite` passes 430
+  sources of `bin/unittests/jit` with 4 rejected, 1287 of `native` with 4 rejected and 5 wrong, and 53 of `safety`
+  with 1 refused, 2 rejected and 2 wrong. The compiler that `swc` built and the one that `swcs` built give the same
+  counts, and the first, second and third generations are identical files.
+- Evidence: two of the wrong sources are in no entry of this file: `native/runtime/allocator.swg:672`, and
+  `safety/value_borrow_allocator.swg`, which panics on a write of 32 bytes over 24 borrowed bytes. They were not
+  tried on Linux.
+- Next: run these two sources on Linux. Then let the suite count apart a source that its `#global if` leaves out.
 - Done when: the tests of the module pass on Windows in Release and in `devmode`, the same sources pass on both
   systems, and a trap in JIT code returns to the host on Windows 11.
 - Related: std.compiler.010
@@ -236,7 +243,15 @@ in the `compiler.*` files.
   and the wording of the errors can follow the switch. The three applications were driven on a
   Linux display, compiled by `swcs` in release: `swagvault` creates and mounts a vault that returns the files written
   in it, `swagcapture` captures the screen and draws on it, and `swagscope` shows images, code, Markdown, PDF, fonts,
-  sound, archives and a scene. They end with exit code 0. The programs for Windows were not run.
+  sound, archives and a scene. They end with exit code 0.
+- Evidence: on 2026-12-24, on Windows 11, the three applications build in release with the `swcs` that `swcs` built,
+  start, draw their window and end with exit code 0. `swagscope --review-viewers` opens the fixtures of its 29 viewers.
+  Seven documents (PDF, C++, DOCX, a refused glTF, XLSX, SVG and Markdown) give the same picture as the program of
+  `swc`, on one point in 25, and a glTF scene draws with OpenGL. No vault was mounted, nothing was captured, and the
+  tests of the applications were not run with `swcs`.
+- Evidence: a whole release build on Windows 11, with every module it imports, takes 10 s in place of 80 s for
+  `swagscope`, 3.9 s in place of 49 s for `swagcapture`, and 1.6 s in place of 33 s for `swagvault`. `swc` also
+  writes the shared library of each module during that time.
 - Evidence: these files exist only for the C++ sources: `src/`, `swc.sln`, `swc.vcxproj`, `swc.manifest`,
   `.clang-format`, `tools/linux-build.py`, `tools/linux-host.py` and the `compiler` command of
   `tools/windows_tools.py`. These name them and need an edit: `tools/tool.py`, `tools/linux-tests.py`,
@@ -428,3 +443,17 @@ in the `compiler.*` files.
   that rule, then change the sources or the compiler.
 - Done when: the suites of `bin/unittests` pass, or each source left has its reason in the design document.
 - Related: std.compiler.004, std.compiler.028
+
+### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
+
+- Evidence: on Windows 11, in release, `swagscope.exe` has 89.2 MB with `swcs` and 43.8 MB with `swc`. The code is
+  close, 31.9 MB and 26.1 MB. The constants are not: `.const` has 54.7 MB, and `.rdata` of `swc` 15.3 MB.
+  `swagcapture` has 33.4 MB and 25.0 MB for the same reason, and `swagvault` is smaller with `swcs`, 9.3 MB and 15.1 MB.
+- Evidence: about 36 MB of these constants, from the third to the 38th megabyte of `.const`, are zeros for 81 to 96 %.
+  Runs of zeros of the same length come back many times: at least eleven of 51567 bytes, one every 3.7 MB for most,
+  and at least eight of 49391 bytes. The section compresses to 6 MB. The likely cause is the initial value of large
+  structures, written whole for each structure that holds another one, but no type was identified.
+- Next: name the constants above 64 KB with their type. Then clear the memory and write only the fields that are not
+  zero, or share the image of a structure that another one contains.
+- Done when: `.const` of `swagscope` is not larger than `.rdata` of `swc`, and the start of the program is not slower.
+- Related: std.compiler.020, std.compiler.021

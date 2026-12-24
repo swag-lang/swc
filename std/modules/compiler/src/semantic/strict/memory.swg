@@ -27,6 +27,10 @@ struct MemoryPlace
     type:   TypeId = Native.Invalid     // Of what is there, or `Invalid`
     base:   u32    = NoValue            // Value that led to it
     isHeld: bool     // Only what it shows matters: the place itself is a copy
+    flags:  RegionFlags                 // Of the parameter or the variable of the module that a clause names, or `Zero`
+    root:   u32                         // Its number
+    holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
+    from:   u64                         // Where this address is
 }
 
 // Holds something that ends a place.
@@ -40,6 +44,7 @@ struct MemoryEvent
     isGiven:     bool     // The caller of the function does not see it: a value that goes away at its end
     callee:      u32 = NoValue     // Function of the program that does it
     param:       u32 = NoValue     // Its parameter that the place is a part of
+    effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
     regionCount: u32
@@ -54,6 +59,7 @@ struct MemoryStore
     first:    u64             // Which part of it
     size:     u64
     callee:   u32 = NoValue
+    base:   u32 = NoValue     // Value that led to what it shows
 }
 
 // Holds a closure that a place has.
@@ -140,6 +146,7 @@ struct MemoryChecker
     loads:      Array!{u32}             // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
     drops:      Array!{MemoryDrop}
     current:    u32                     // Instruction that the first walk reads
+    effect:    u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:      Array!{u32}             // By value: function of the program that it is the address of, or `NoValue`
     uses:       Array!{StrictMark}      // What statements read without an instruction, in the order of the code
     nextUse:    u64
@@ -295,7 +302,7 @@ impl MemoryChecker
             let kind   = types.storageKind(type)
             let isHeld = TypeTable.isAggregate(kind)
             let target = isHeld ? type : .types.targetOf(type)
-            var place  = MemoryPlace{type: target, base: at, isHeld: isHeld}
+            var place  = MemoryPlace{type: target, base: at, isHeld: isHeld, flags: .Param, root: i}
             if isHeld or kind != .Function and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
             {
                 place.region = .graph.add(isHeld ? .Param | .Given : .Param, i, target)
@@ -367,7 +374,7 @@ impl MemoryChecker
             result = params[place.index]
 
         case .Global:
-            result = {region: .globalRegion(place.index), type: .program!.symbols[place.index].type}
+            result = {region: .globalRegion(place.index), type: .program!.symbols[place.index].type, flags: .Global, root: place.index}
 
         default:
             return {}
@@ -385,6 +392,9 @@ impl MemoryChecker
             if k != 0
             {
                 let word = .graph.wordAt(result.region, result.first, ref .types)
+                result.base   = NoValue
+                result.holder = result.region
+                result.from   = .graph.words[word].offset
                 result.region = .graph.words[word].target
                 result.first  = .graph.words[word].shift
             }
@@ -491,6 +501,11 @@ impl MemoryChecker
                 if at < args.count and goal != Native.Invalid and slotOf[args[at]] != NoValue
                 {
                     .hintSlot(slotOf[args[at]], goal)
+                }
+                else if at < args.count and kind == .Variadic and slotOf[args[at]] != NoValue
+                {
+                    // The arguments that follow each other are in a variable of the call.
+                    .graph.hint(.slotRegion[slotOf[args[at]]], .types.targetOf(type))
                 }
 
                 at += TypeTable.isPair(kind) ? 2_u32 : 1

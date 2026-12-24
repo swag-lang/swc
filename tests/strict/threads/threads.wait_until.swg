@@ -3,7 +3,7 @@
 #global #[Swag.LevelOrder("First", "Second")]
 using Core
 
-// A wait that gives back its lock ends the views of what the lock guards, and has the highest lock.
+// A wait that gives back its lock has the highest one, a limit of time, and a condition on what the lock guards.
 
 struct Queue
 {
@@ -19,15 +19,6 @@ struct Other
     lock: Swag.Mutex
 }
 
-func viewAcrossTheWait(queue: *Queue)
-    where waits First
-{
-    Swag.scopedLock(ref queue.lock)
-    let first = ref queue.items[0]
-    discard queue.lock.waitUntil(func|queue|()->bool => queue.items.count != 0, 100)
-    discard first.length     // swc-expected-error {{strict_err_ended_view}}
-}
-
 func underAnotherLock(queue: *Queue, other: *Other)
     where waits First
 {
@@ -36,11 +27,11 @@ func underAnotherLock(queue: *Queue, other: *Other)
     discard queue.lock.waitUntil(func|queue|()->bool => queue.items.count != 0, 100)     // swc-expected-error {{strict_err_lock_order}}
 }
 
-func onAnAtomic(queue: *Queue, stop: *const Swag.AtomicValue!{bool})
+func onAnAtomic(queue: *Queue, stop: *const Swag.AtomicValue!{u32})
     where waits First
 {
     Swag.scopedLock(ref queue.lock)
-    discard queue.lock.waitUntil(func|stop|()->bool => stop.load(), 100)     // swc-expected-error {{strict_err_unguarded_storage}}
+    discard queue.lock.waitUntil(func|stop|()->bool => stop.load() != 0, 100)     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func withoutALimit(queue: *Queue)

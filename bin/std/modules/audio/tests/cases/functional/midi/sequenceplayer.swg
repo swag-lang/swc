@@ -161,9 +161,9 @@ impl ISampleSource for QuietSource
 {
     mtd impl readFrames(firstFrame: u64, samples: [..] f32)
     {
-        for ref sample, index in samples
+        for index in samples.count
         {
-            sample = quietSample(firstFrame + index)
+            samples[index] = quietSample(firstFrame + index)
         }
     }
 }

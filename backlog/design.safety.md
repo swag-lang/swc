@@ -87,23 +87,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   block, a drop that reads its parent, and an arena. The cases are in `tests/strict/open`.
 - Evidence: a value has no value once it moved only when its type owns one object, as `Own` does. An `Array` or a `String` that
   moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
-- Holes found by the attack, each with its case in `tests/strict/open`. An `any`, a list of variadic arguments and an interface show
-  nothing of what they were made from (`memory.any_view.swg`, `memory.interface_view.swg`). A closure is judged when its variable is called or
-  given, and not when it is copied, in a field, in a list or in another closure, nor what it gives, keeps or ends through its arguments
-  (`memory.closure_value.swg`). A closure that ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`).
-  `result from left` accepts a result that can show `left` or `right` (`memory.result.also.swg`). A view taken through the pointer that a
-  method gave does not end with the field (`memory.inner_pointer.swg`). The end of a parameter `#move` is not seen by the caller, nor asked in
-  the signature (`memory.moved_parameter.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What
-  an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the drop that reads its parent.
+- Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
+  the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
+- Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
+  (`memory.interface_view.swg`). A closure is judged when its variable is called or given, and not when it is copied, in a field, in
+  a list or in another closure, nor what it gives, keeps or ends through its arguments (`memory.closure_value.swg`). A closure that
+  ends the list of a structure does not end the views of the elements (`memory.closure_field.swg`). A view taken through the pointer
+  that a method gave does not end with the field (`memory.inner_pointer.swg`). A pointer to a number of a tagged union outlives its
+  case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`), which goes with the
+  drop that reads its parent.
 - Refusals of right programs, found by the attack: after a call that `ends any`, a call that can fail, the `join` of a new group and the result of a
   closure are ended views; and in a closure with `ref box`, `box.numbers[0]` after `box.numbers.add` is one (`memory.taken_again.swg`). A
-  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`). A result that is a list of views needs
-  `result from`, and so does the one of a function with variadic texts (`memory.result.list.swg`). `drops T` does not cover a parameter
-  `#move T` (`memory.drops_parameter.swg`).
-- Question: at `copyOver(left, right)`, two parameters of the same type can be the same object, and the design refuses the call. But
-  it also says that a body uses its parameters without asking, since the caller showed that they are apart. Proposal, as it is done:
-  they are apart in the body for reads and for calls alike. `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect
-  the opposite, and leave with the answer.
+  closure cannot give its parameter to a call that changes its capture (`memory.closure_argument.swg`).
+- Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
+  `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.
 - Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
   error, as the owner decided, so no text stays a view (`tests/jit/flow/error_text_limit.swg`). So `fail` is the only place to check,
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an

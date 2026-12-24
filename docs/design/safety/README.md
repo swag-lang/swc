@@ -192,7 +192,15 @@ dialog, mostly. `gui` works like this already. In it, 102 functions need the cla
 [1,918](measures.md#4-classes-and-correct-functions-that-are-refused).
 
 A call through `func`, a closure or an interface follows the clauses of its type. A type without clauses accepts only
-functions that need none. An override cannot do more than what its interface states. A closure can change what it
+functions that need none.
+
+A closure given to a parameter `func||` runs during the call, on the thread of the caller, unless the callee `keeps` it, shows it by its
+result or gives it to a task. This is one rule for all the checkers. Such a closure has the executor of its caller and the locks that
+this one holds there. The clauses of the callee, such as `never locks`, do not count what the closure does: who gives the closure adds
+it to its own effects. A strict function that lets such a parameter run later says it with `keeps`. A plain `func` shows nothing, so that no
+clause says who keeps it: it can run anywhere.
+
+An override cannot do more than what its interface states. A closure can change what it
 captured: the type of the parameter says it, and the call that receives the closure is then the event.
 
 ### What a drop does

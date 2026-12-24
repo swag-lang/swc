@@ -140,7 +140,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)
-    effects.read(program, ref list)
+    effects.read(program, ref signatures, ref list)
     readLends(program, ref signatures, ref effects)
 
     // Each thread takes the sources that have its number in turn.

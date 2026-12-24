@@ -18,18 +18,21 @@ struct ThreadChecker
         stale:    StaleChecker
         uses:     Array!{GuardedUse}     // Guarded storage that the code reaches
         waits:    Array!{GuardedWait}
-        held:     Array!{HeldLock}        // Those of the current instruction, in the order they were taken
-        kept:     Array!{HeldLock}        // Those at the start of the blocks that something jumps to
-        states:   Array!{HeldState}       // Where they are in `kept`, by block
-        order:    Array!{u32}             // Blocks in the order of their code
-        shared:   Array!{SharedField}     // Fields that the code reaches with a lock that others can hold too
-        tried:    Array!{TriedLock}       // Locks that the code has or not, as a value tells
-        field:    u64                     // Next one of the marks
-        at:       u32                     // The current instruction
-        executor: SymbolId                // The executor that the function runs on, or zero
-        waited:   bool                    // The function is the condition of a wait
-        isStated: bool                    // The signature tells what the function takes
-        stated:   ThreadEffect            // This, or what its interface tells
+        held:     Array!{HeldLock}          // Those of the current instruction, in the order they were taken
+        kept:     Array!{HeldLock}          // Those at the start of the blocks that something jumps to
+        states:   Array!{HeldState}         // Where they are in `kept`, by block
+        order:    Array!{u32}               // Blocks in the order of their code
+        shared:   Array!{SharedField}       // Fields that the code reaches with a lock that others can hold too
+        tried:    Array!{TriedLock}         // Locks that the code has or not, as a value tells
+        field:    u64                       // Next one of the marks
+        at:       u32                       // The current instruction
+        given:    Array!{HeldLock}          // Those that the caller of a closure holds when it gives it
+        stop:     u32                       // Where a walk stops, to know the locks there, or `NoValue`
+        dropped:  Array!{StrictFinding}     // The mistakes of such a walk, which are told elsewhere
+        executor: SymbolId                  // The executor that the function runs on, or zero
+        waited:   bool                      // The function is the condition of a wait
+        isStated: bool                      // The signature tells what the function takes
+        stated:   ThreadEffect              // This, or what its interface tells
     }
 }
 
@@ -84,15 +87,14 @@ impl ThreadChecker
             return
         }
 
-        .tasks.check(function, findings)
+        .given.clear()
+        .readGiven(function, function.index)
+        .stop     = NoValue
         .function = function
         .findings = findings
-        .uses.clear()
-        .waits.clear()
-        .readSignature()
-        .executor = function.effects.executorOf(function.index)
-        .waited   = function.effects.waitedLock(function.index) != null
-        if .isStated or .executor != 0 or .waited or .needsWalk()
+        .start()
+        .reportEscape()
+        if .isStated or .executor != 0 or .waited or not .given.isEmpty() or .needsWalk()
         {
             .places.readClosure(function.program, function.code, function.info, function.effects.testCalls())
             .walk()
@@ -109,6 +111,83 @@ impl ThreadChecker
 
 private impl ThreadChecker
 {
+    // Reads what is known of the function before its code.
+    mtd start()
+    {
+        let function = unwrap .function
+        .tasks.check(function, unwrap .findings)
+        .uses.clear()
+        .waits.clear()
+        .readSignature()
+        .executor = function.effects.executorOf(function.index)
+        .waited   = function.effects.waitedLock(function.index) != null
+    }
+
+    // Reads the locks that are held where a closure is given, when it only runs during this call: in `given`, as the closure
+    // names them.
+    mtd readGiven(function: *const StrictFunction, body: u32)
+    {
+        let program = function.program
+        let effects = function.effects
+        let use     = effects.closureUseOf(body)
+        if use == null or use.at == NoValue
+        {
+            return
+        }
+
+        // The locks of the caller of the caller count too.
+        .readGiven(function, use.function)
+        let info   = program.functions.opIndexPtr(use.function)
+        let caller = StrictFunction{
+            program: program,
+            signatures: function.signatures,
+            index: use.function,
+            info: info,
+            code: ref program.module.functions[info.target],
+            marks: ref program.marks[info.target],
+            effects: effects}
+        .walkUntil(ref caller, use)
+    }
+
+    // Walks through a function up to the call that receives a closure, and reads in `given` the locks that are held there.
+    mtd walkUntil(function: *const StrictFunction, use: *const ClosureUse)
+    {
+        let program = function.program
+        .dropped.clear()
+        .function = function
+        .findings = ref .dropped
+        .start()
+        .places.readClosure(program, function.code, function.info, function.effects.testCalls())
+        .stop = use.at
+        .walk()
+
+        let call    = function.code.code.opIndexPtr(use.at)
+        let callee  = ref program.functions[program.owners[call.a]]
+        let closure = .places.placeOf(.places.argumentOf(call, argumentOf(program, callee, use.param)))
+        .given.clear()
+        for ref lock in .held
+        {
+            let place = placeInClosure(program, ref program.functions[use.body], ref .places, closure, lock.place)
+            .given.add({place, lock.level, lock.isShared, NoValue})
+        }
+
+        .function = null
+        .findings = null
+        .places.forget()
+    }
+
+    // Reports a closure that can run after the call, where the signature does not say it.
+    mtd reportEscape()
+    {
+        let function = unwrap .function
+        let escape   = function.effects.closureEscapeOf(function.index)
+        if escape
+        {
+            let name = function.program.params[function.info.firstParam + escape.param].name
+            .report(.StrictErrMissingClause, function.code.code[escape.at].position, {"param", String.from(function.program.names.get(name))})
+        }
+    }
+
     // Returns whether the code can do something that the walk checks.
     mtd const needsWalk()->bool
     {
@@ -221,6 +300,11 @@ private impl ThreadChecker
             let range = code.blocks[block]
             for at in range.first until range.first + range.count
             {
+                if at == .stop
+                {
+                    return
+                }
+
                 .at = at
                 .visitFields(at)
                 .visit(at, code.code.opIndexPtr(at))
@@ -306,6 +390,8 @@ private impl ThreadChecker
         {
             .held.add({place: waited.place, level: waited.level, at: NoValue})
         }
+
+        .held.add(.given.toSlice())
     }
 
     // Starts a block with the locks of the code that goes there.
@@ -402,8 +488,13 @@ private impl ThreadChecker
             .visitCall(at, inst)
 
         case .CallIndirect:
+
+            // Who gives a closure that only runs during the call adds what it does, and does not know the locks taken since.
             let function = unwrap .function
-            .meet(at, function.effects.ofIndirect(function.program, function.index, at), "this value")
+            if .hasOwnLock() or function.effects.callbackCalled(function.program, function.index, ref .places, inst) == NoValue
+            {
+                .meet(at, function.effects.ofIndirect(function.program, function.index, at), "this value")
+            }
 
         case .GlobalAddress:
             .visitGlobal(inst)
@@ -529,6 +620,40 @@ private impl ThreadChecker
 
         .requireHeld(inst, callee)
         .meet(at, effects.of(program, callee), nameOfCallee(program, callee).toString())
+
+        // What the callee can run during its call.
+        let info = ref program.functions[callee]
+        for i in Math.min(info.paramCount, 64) where effects.runsDuringCall(callee, i)
+        {
+            let place = .places.placeOf(.places.argumentOf(inst, argumentOf(program, info, i)))
+            if effects.callbackAt(program, function.index, place) != NoValue and not .hasOwnLock()
+            {
+                continue
+            }
+
+            let body   = .places.closureAt(program, place)
+            let effect = body == NoValue ? ThreadEffect{level: AnyLevel} : effects.of(program, body)
+            let use    = body == NoValue ? null : effects.closureUseOf(body)
+            if use != null and use.at == at
+            {
+                // The locks that are held here are checked in the closure.
+                .requireStated(inst.position, effect)
+                continue
+            }
+
+            .meet(at, effect, "this value")
+        }
+    }
+
+    // Returns whether the function holds a lock that its callers do not know.
+    mtd const hasOwnLock()->bool
+    {
+        for ref lock in .held where lock.at != NoValue
+        {
+            return true
+        }
+
+        return false
     }
 
     // Checks that a call can take what it takes with the locks that are held, and that the signature tells it.
@@ -569,8 +694,10 @@ private impl ThreadChecker
     mtd requireStated(position: u32, effect: ThreadEffect)
     {
         // The type of a function value does not say that it waits, so that a task or a callback cannot.
+        // One that only runs during a call leaves it to the function that gives it.
         let function = unwrap .function
-        if effect.waits and not .stated.waits and (.isStated or function.info.isLambda)
+        let isTold   = function.info.isLambda and function.effects.closureUseOf(function.index) == null
+        if effect.waits and not .stated.waits and (.isStated or isTold)
         {
             .report(.StrictErrMissingClause, position, {"tok", "waits"})
         }

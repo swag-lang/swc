@@ -183,6 +183,21 @@ impl ThreadPlaces
         return {}
     }
 
+    // Returns the place that a value was read from, when one instruction gives it.
+    mtd const loadedFrom(value: IrValue)->ThreadPlace
+    {
+        if value >= .defined.count or .defined[value] == 0 or .defined[value] == Many
+        {
+            return {}
+        }
+
+        let inst = .code!.code.opIndexPtr(.defined[value] - 1)
+        return inst.op == .Load ? .placeOf(inst.a).at(inst.imm) : ThreadPlace{}
+    }
+
+    // Returns whether the code only reads a place of the stack back, once it is written.
+    mtd const isRead(place: ThreadPlace)->bool => place.root == .Slot and .contentOf(place) != NoValue
+
     // Returns an argument of a call.
     mtd const argumentOf(inst: *const IrInst, index: u32)->IrValue => index < inst.imm ? .code!.arguments[inst.b + index] : NoValue
 

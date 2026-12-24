@@ -83,12 +83,15 @@ interface IDecoder
 
     // Starts reading `input`, which stays borrowed until [[Core.Serialization.IDecoder.end]].
     mtd start(input: [..] const u8) fail
+        where me keeps input
+        where ends me
 
     // Finishes reading the document and applies the decoder's error policy.
     mtd end() fail
 
     // Opens the field `val` and returns whether the input contains it.
     mtd beginField(val: Swag.TypeValue)->bool fail
+        where ends me
 
     // Closes a field that [[Core.Serialization.IDecoder.beginField]] opened.
     mtd endField(val: Swag.TypeValue) fail
@@ -98,14 +101,17 @@ interface IDecoder
 
     // Closes the current section.
     mtd endSection() fail
+        where ends me
 
     // Reads one value of type `dataType` into `data`.
     mtd read(data: *void, dataType: typeinfo) fail
+        where ends me
 
     // Reads `count` bytes into a new block and returns it, or null when `count` is zero.
     //
     // The caller owns the block and releases it with `Memory.free(block, count)`.
     mtd readBufferU8(count: u64)->maybe *u8 fail
+        where ends me
 
     // Reads a `bool`.
     mtd readBool()->bool fail
@@ -142,6 +148,7 @@ interface IDecoder
 
     // Reads a string and returns an owned copy.
     mtd readString()->String fail
+        where ends me
 }
 
 // Relaxes how a [[Core.Serialization.Decoder]] treats input that does not decode.
@@ -395,6 +402,7 @@ impl Decoder
 
     // Reads one value into caller-owned storage large and aligned enough for `dataType`.
     mtd readTypedContent(data: [*] void, dataType: maybe typeinfo) fail
+        where ends .serializer
     {
         if not dataType
         {
@@ -739,6 +747,8 @@ impl Decoder
 
     // Starts reading `input`, which stays borrowed until [[Core.Serialization.Decoder.end]].
     mtd start(input: [..] const u8) fail
+        where .serializer keeps input
+        where ends .serializer
     {
         try .serializer.startRead(input)
         try .serializer.beginRoot()
@@ -748,6 +758,9 @@ impl Decoder
     //
     // TagBin validates the stable type identity on `rootType`. Textual decoders read their own framing.
     mtd start(input: [..] const u8, rootType: typeinfo) fail
+        where .serializer keeps input
+        where .serializer keeps rootType
+        where ends .serializer
     {
         #static if T == Read.TagBin
         {
@@ -774,6 +787,8 @@ impl Decoder
     //
     // Success returns a non-null pointer. The caller owns it and releases it with [[Core.Memory.delete]].
     mtd readAll!{TR}(input: [..] const u8)->*TR fail
+        where .serializer keeps input
+        where ends .serializer
     {
         Swag.assert(Reflection.isStruct(TR))
 

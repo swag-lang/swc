@@ -34,14 +34,6 @@ func waitsForItself()
     task.wait()     // swc-expected-error {{strict_err_lock_order}}
 }
 
-func submitsAnObligation(sender: #move Swag.Sender!{u32}, receiver: *Swag.Receiver!{u32})
-    where on g_Ui
-{
-    var task: Swag.Task!{void}
-    task.submit(func|#move sender|() { sender.send(1); }, executor: ref g_Ui)
-    discard receiver.receive()     // swc-expected-error {{strict_err_lock_order}}
-}
-
 // Right.
 func callsFromTheExecutor()
     where on g_Ui

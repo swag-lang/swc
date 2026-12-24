@@ -59,6 +59,9 @@ impl TurnChecker
 {
     // Adds to `findings` the mistakes of the body of a parallel loop.
     mtd check(function: *const StrictFunction, loans: *const Array!{Loan}, findings: *Array!{StrictFinding})
+        where ends .accesses
+        where ends .found
+        where ends findings
     {
         .read(function, loans)
         for ref access, i in .accesses
@@ -79,6 +82,9 @@ impl TurnChecker
 
     // Adds to `result` the first write that a body makes through each value that it captured.
     mtd readWrites(function: *const StrictFunction, loans: *const Array!{Loan}, result: *Array!{TaskWrite})
+        where ends .accesses
+        where ends .found
+        where ends result
     {
         .read(function, loans)
         for ref access in .accesses where access.isWrite

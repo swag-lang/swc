@@ -84,6 +84,10 @@ impl TaskChecker
 {
     // Adds to `findings` the mistakes of a function.
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
+        where ends .found
+        where ends .loans
+        where ends .turns
+        where ends findings
     {
         .loans.clear()
         if not lendsSomething(function)
@@ -150,6 +154,9 @@ impl TaskChecker
 
     // Adds to `result` the parameters that a function leaves to tasks, which its callers must know.
     mtd readLends(function: *const StrictFunction, result: *Array!{TaskLend})
+        where ends .found
+        where ends .loans
+        where ends result
     {
         .loans.clear()
         if not lendsSomething(function)
@@ -194,6 +201,10 @@ impl TaskChecker
 {
     // Adds to `result` what a closure writes through what it captured.
     mtd readWrites(function: *const StrictFunction, result: *Array!{TaskWrite})
+        where ends .found
+        where ends .loans
+        where ends .turns
+        where ends result
     {
         .function = function
         .origins.read(function.code, function.info, function.effects.testCalls())
@@ -480,7 +491,7 @@ private impl TaskChecker
         let program  = function.program
         for ref mark in function.marks.fields where not loan.isShared and
                                                     loan.root != .Slot and
-                                                    function.effects.levels.guardOf(program, mark.uses) != 0
+                                                    (function.effects.levels.guardOf(program, mark.uses) != 0 or function.effects.executors.boundOf(program, mark.uses) != 0)
         {
             let place = .origins.places.placeOf(mark.address).at(mark.offset)
             if place.root == loan.root and

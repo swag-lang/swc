@@ -15,6 +15,8 @@ struct MemoryReader
         code:     maybe *IrFunction
         graph:    maybe *const FlowGraph
         writes:   maybe *const Array!{CallWrite}     // What each call can write
+        states:   [..] const AllocatorMark = []      // Where the allocators are
+        inState:  Array!{bool}                // Values that come from what an allocator holds
         firsts:   Array!{u32}                 // For each value, the first instruction that gives it plus one, or zero
         nexts:    Array!{u32}                 // For each instruction, the next one that gives the same value plus one, or zero
         same:     Array!{IrValue}             // For each value given once, the one that it is a copy of
@@ -65,6 +67,7 @@ private struct Place
     isExact: bool     // `offset` is known
     offset:  s64
     size:    u64
+    isState: bool    // It belongs to an allocator, and each call can change it
 }
 
 private const AnySize  = 0x4000_0000_u64
@@ -74,8 +77,11 @@ private const MaxLinks = 32
 impl MemoryReader
 {
     // Writes copies in `code` for what is known already. `writes` has one entry for each instruction.
-    mtd run(code: *IrFunction, graph: *const FlowGraph, writes: *const Array!{CallWrite})
+    mtd run(code: *IrFunction, graph: *const FlowGraph, writes: *const Array!{CallWrite}, states: [..] const AllocatorMark)
     {
+        .states = states
+        .inState.clear()
+        .inState.resize(code.values.count)
         .code   = code
         .graph  = graph
         .writes = writes
@@ -101,6 +107,7 @@ impl MemoryReader
         .code   = null
         .graph  = null
         .writes = null
+        .states = []
     }
 }
 
@@ -363,7 +370,13 @@ private impl MemoryReader
 
         case .Load:
             let read  = IrInst{op: .Load, type: inst.type, a: 0, b: 0}
-            .reuse(at, read, .placeAt(inst, at))
+            let place = .placeAt(inst, at)
+            .inState[inst.dst] = place.isState
+            .reuse(at, read, place)
+            if place.isState and .isFixed(inst.dst)
+            {
+                .inState[.same[inst.dst]] = true
+            }
 
         default:
             if not writesValue(inst) or traitsOf(inst.op) & (IrTraits.Effect | .ReadsImm | .LoadsMemory)
@@ -413,8 +426,34 @@ private impl MemoryReader
     mtd placeAt(inst: *const IrInst, at: u32)->Place
     {
         var place = .placeOf(inst.a, inst.imm, sizeOf(inst.type))
-        place.index = place.kind == .Value ? .valueAt(place.index, at) : place.index
+        place.index   = place.kind == .Value ? .valueAt(place.index, at) : place.index
+        place.isState = .isInState(ref place)
         return place
+    }
+
+    // Returns whether a place can belong to an allocator, or to what its state leads to.
+    mtd const isInState(place: *const Place)->bool
+    {
+        if .states.count == 0
+        {
+            return false
+        }
+
+        if place.kind == .Value and (not .isFixed(place.index) or .inState[place.index])
+        {
+            return true
+        }
+
+        for ref state in .states
+        {
+            let whole = .placeOf(state.value, state.offset, state.size)
+            if whole.kind == place.kind and whole.index == place.index and .meets(place, whole)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     mtd reuse(at: u32, inst: IrInst, place: Place)
@@ -486,6 +525,7 @@ private impl MemoryReader
                 var place = target
                 place.offset += #wrap entry.place.offset - #wrap source.offset
                 place.size   = entry.place.size
+                place.isState = entry.place.isState or .isInState(ref place)
                 .remember(entry.inst, place, at, entry.holder)
             }
         }
@@ -725,7 +765,7 @@ private impl MemoryReader
 
         case .Call, .CallHost, .CallIndirect:
             let call = ref .writes![at]
-            if call.isAll and (place.kind != .Slot or .shared[place.index])
+            if place.isState or call.isAll and (place.kind != .Slot or .shared[place.index])
             {
                 return true
             }

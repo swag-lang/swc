@@ -71,6 +71,7 @@ func nativeToBigEndian!{T}(x: T)->T
 // The value is returned unchanged on a little-endian target and byte-swapped otherwise.
 #[ConstExpr, Inline]
 func littleEndianToNative!{T}(x: T)->T
+    where never writes
 {
     #static if BIG_ENDIAN
     {
@@ -109,7 +110,8 @@ func readBigEndian!{T}(bytes: [..] const u8, offset: u64)->T
 
 // Reads the little-endian integer of type `T` stored at `source`, which needs no alignment.
 #[ConstExpr, Inline]
-func readLittleEndian!{T}(source: [*] const u8)->T => littleEndianToNative(cast([*] const T, source)[0])
+func readLittleEndian!{T}(source: [*] const u8)->T
+    where never writes => littleEndianToNative(cast([*] const T, source)[0])
 
 // Reads the little-endian integer of type `T` at byte `offset` of `bytes`, which must hold all of it.
 #[ConstExpr, Inline]

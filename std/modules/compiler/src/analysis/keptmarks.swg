@@ -25,6 +25,7 @@ struct KeptMarks
     methods:        [..] const MethodMark    = []     // The same
     conditions:     [..] const ConditionMark = []     // The same
     digits:         [..] const u32           = []     // Instructions that follow an address read as a number, by index, for a strict source only
+    allocators:     [..] const AllocatorMark = []     // The same
     failures:       [..] const u32           = []     // Returns of a call that failed, whose result nobody reads, by index
     counts:         [..] const IrValue       = []     // Words that are numbers for the program, and never addresses
     numbers:        [..] const u32           = []     // Stores in the place of a number, by index: nobody reads an address there
@@ -65,6 +66,7 @@ impl KeptMarks
         size += sizeOf(ref marks.methods)
         size += sizeOf(ref marks.conditions)
         size += sizeOf(ref marks.digits)
+        size += sizeOf(ref marks.allocators)
         size += sizeOf(ref marks.failures)
         size += sizeOf(ref marks.counts)
         size += sizeOf(ref marks.numbers)
@@ -98,6 +100,7 @@ impl KeptMarks
         result.methods         = result.copy(ref marks.methods)
         result.conditions      = result.copy(ref marks.conditions)
         result.digits          = result.copy(ref marks.digits)
+        result.allocators      = result.copy(ref marks.allocators)
         result.failures        = result.copy(ref marks.failures)
         result.counts          = result.copy(ref marks.counts)
         result.numbers         = result.copy(ref marks.numbers)

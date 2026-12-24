@@ -119,8 +119,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
-  loop, and the globals that code can write. It also refuses the stale values and the split updates (`threads.stale.swg`). Nothing
-  checks yet the executors and the channels.
+  loop, and the globals that code can write. It also refuses the stale values and the split updates (`threads.stale.swg`). It
+  follows the executors: the storage of `Swag.BoundTo`, the clause `on`, and who waits for whom. Nothing checks yet the channels.
 - Evidence: the stale values are followed in one function, through its variables and the results of its calls. A value that goes through
   another object is not followed, nor what a loop decides for its next turn, since a loop that stops when nothing is left is right.
 - Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
@@ -144,6 +144,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   slow path of `unlock` looks at. On Linux this is the word of the futex. On Windows `SRWLOCK` is opaque, so it needs a lock
   written on `WaitOnAddress`.
 - Evidence: the lock of a local that no task has needs no clause, neither in the function that takes it nor in its callers.
+- Evidence: an executor that has not started runs a task inside its `submit`, on the thread that submits. Two threads that submit at this
+  time reach what is bound to it together, and nothing checks it. Proposal: in a strict source, `submit` to an executor that never
+  started is a panic. An executor that has no thread at compile time stays as it is.
+- Evidence: a closure that runs at once, such as the comparison of a sort, does not know that it runs on the executor of its function, so
+  it cannot use what is bound there.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
@@ -161,17 +166,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a function with such a condition has no address and implements no method of an interface, and an `opDrop` cannot have
   one. A condition that writes is refused.
 - Evidence: a call through a function value does what its function does when the caller always puts the same one there, and is
-  refused under `never` otherwise. A call through an interface has the clauses of its method, and nothing checks yet that the
-  implementation keeps them. A test that `Swag.Safety` turns off inside a function that never panics is not seen: this should be an
-  operation of trusted code.
+  refused under `never` otherwise. A call through an interface has the clauses of its method, and the body of each implementation is
+  checked against them. The implementation repeats `never panics`, since its tests are only written where its source says it.
+- Evidence: `Swag.Safety` does not turn off a test of a function that never panics, except in a block of trusted code.
 - Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
   and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
   `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
 - Evidence: `valuesend.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
   end writes in an owner of its first part. In `core`, the collections, `String` and `Own` promise it. `Shared` does not, since its count is
   seen by others.
-- Question: the promise of these ends leaves out what an allocator writes in itself, as the count of an arena. Proposal: say in the design that
-  `never writes` does not cover the state of the allocators, and give no condition of a signature on this state.
+- Decided: `never writes` leaves out the state of the allocators. `allocatorstate.swg` marks it, each call makes it forgotten, and a condition on
+  it is refused. The address of a field of an allocator that is given to another function as `*u64` is not followed there.
 - Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no
   clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
   promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven
@@ -183,7 +188,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Next: the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
+- Question: how a parameter says what the function that it receives never does. Proposal: a clause on the parameter, `where body never
+  writes`, as `keeps` and `lends` already start with a place. The body of the function is checked with this promise for its calls to `body`.
+  At each call, a closure written there is read like a private function, a function given by its name needs the clause, and a value of the
+  caller needs the same clause on its own parameter. A field or a variable of a function type cannot say it, so that a call through it stays
+  refused under `never`. The design says that the type of the callback has the clauses, as in `func(u32) never writes`: it would make two types of one signature, and
+  each conversion, generic argument and overload would have to choose.
+- Question: `where never writes besides body` for functions such as `sort`, which do what the closure does. Proposal: leave it out. Without a clause
+  on the parameter, the function does not promise anything, as today.
+- Next: the clauses of a parameter that is a function, once the question above is decided.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050
 

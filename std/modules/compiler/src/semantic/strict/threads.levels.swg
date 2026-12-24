@@ -44,6 +44,9 @@ impl ThreadLevels
 {
     // Reads the levels and the orders that the sources declare, and reports what is wrong in them.
     mtd read(program: *Program)
+        where ends .items
+        where ends .reached
+        where ends program.names
     {
         .readModules(program)
         for module in .count
@@ -229,7 +232,8 @@ impl ThreadLevels
         return program.names.get(program.symbols[program.modules[module].space].name)
     }
 
-    private mtd const imports(module, other: u32)->bool
+    // Returns whether a module imports another one, itself or through others.
+    mtd const imports(module, other: u32)->bool
     {
         if module == RuntimeModule or module == other
         {
@@ -316,7 +320,7 @@ private func countGiven(program: *const Program, use: AttributeUse)->u32
 }
 
 // Returns the name that a text given to an attribute spells, or zero.
-private func nameGiven(program: *Program, use: AttributeUse, index: u32)->NameId
+func nameGiven(program: *Program, use: AttributeUse, index: u32)->NameId
 {
     if index >= countGiven(program, use)
     {

@@ -302,6 +302,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
 
 // Adds a mistake at a position of the sources, which is shown up to the end of its word.
 func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunction, id: DiagnosticId, position: u32, args: StrictArgument...)
+    where ends findings
 {
     let program = function.program
     let unit    = unitAt(program, position, function.info.unit)

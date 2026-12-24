@@ -57,9 +57,11 @@ impl FileStream
     }
 
     // Returns whether the stream is open; a live stream's path is checked by its next operation.
-    mtd const isOpen()->bool => .handle != null or .liveRead or .isMemory()
+    mtd const isOpen()->bool
+        where never writes => .handle != null or .liveRead or .isMemory()
 
-    internal mtd const isMemory()->bool => .memoryOpen
+    internal mtd const isMemory()->bool
+        where never writes => .memoryOpen
 
     // Reads at most `length` bytes into `buffer` and returns the number of bytes read.
     //

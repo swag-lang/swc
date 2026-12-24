@@ -69,6 +69,12 @@ impl ThreadPlaces
 {
     // Reads a function and what it captured.
     mtd readClosure(program: *const Program, code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
+        where .code keeps code
+        where .info keeps info
+        where .program keeps program
+        where ends .contents
+        where ends .defined
+        where ends .firsts
     {
         .read(code, tests)
         if info.isClosure and code.paramCount != 0
@@ -80,6 +86,10 @@ impl ThreadPlaces
 
     // Reads a function, forgetting the previous one. `tests` are the functions that a configuration calls to test the code.
     mtd read(code: *const IrFunction, tests: [..] const u32)
+        where .code keeps code
+        where ends .contents
+        where ends .defined
+        where ends .firsts
     {
         .code = code
         .info = null

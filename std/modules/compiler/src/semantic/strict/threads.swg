@@ -26,6 +26,7 @@ struct ThreadChecker
         tried:    Array!{TriedLock}       // Locks that the code has or not, as a value tells
         field:    u64                     // Next one of the marks
         at:       u32                     // The current instruction
+        executor: SymbolId                // The executor that the function runs on, or zero
         waited:   bool                    // The function is the condition of a wait
         isStated: bool                    // The signature tells what the function takes
         stated:   ThreadEffect            // This, or what its interface tells
@@ -89,8 +90,9 @@ impl ThreadChecker
         .uses.clear()
         .waits.clear()
         .readSignature()
-        .waited = function.effects.waitedLock(function.index) != null
-        if .isStated or .waited or .needsWalk()
+        .executor = function.effects.executorOf(function.index)
+        .waited   = function.effects.waitedLock(function.index) != null
+        if .isStated or .executor != 0 or .waited or .needsWalk()
         {
             .places.readClosure(function.program, function.code, function.info, function.effects.testCalls())
             .walk()
@@ -113,7 +115,7 @@ private impl ThreadChecker
         let function = unwrap .function
         let program  = function.program
         let effects  = function.effects
-        for ref mark in function.marks.fields where effects.levels.guardOf(program, mark.uses) != 0
+        for ref mark in function.marks.fields where effects.levels.guardOf(program, mark.uses) != 0 or effects.executors.boundOf(program, mark.uses) != 0
         {
             return true
         }
@@ -123,12 +125,15 @@ private impl ThreadChecker
             if inst.op == .Call
             {
                 let callee = program.owners[inst.a]
-                if effects.callOf(callee) != .None or needsLock(program, callee)
+                if effects.callOf(callee) != .None or
+                   effects.executorOf(callee) != 0 or
+                   effects.of(program, callee).waits or
+                   needsLock(program, callee)
                 {
                     return true
                 }
             }
-            else if inst.op == .GlobalAddress and .guardOfGlobal(inst) != null
+            else if .valueOf(inst) != NoValue or inst.op == .GlobalAddress and (.guardOfGlobal(inst) != null or .boundOfGlobal(inst) != null)
             {
                 return true
             }
@@ -153,13 +158,24 @@ private impl ThreadChecker
             let asked = effects.of(program, method)
             .stated.level = isSaid and not effects.levels.isWithin(.stated.level, asked.level) ? asked.level : isSaid ? .stated.level : asked.level
             .stated.waits = asked.waits
+            .stated.floor = asked.floor
             .isStated     = true
+            let executor = effects.statedExecutor(program, function.info)
+            if executor != 0 and executor != effects.executorOf(method)
+            {
+                .report(.StrictErrMissingClause, positionOf(program, function.info.unit, function.info.node), {"sym", String.from(nameOfCallee(program, function.index).toString())}, {"tok", "on"})
+            }
         }
 
         let info = function.info
         for i in info.firstClause until info.firstClause + info.clauseCount
         {
             let clause = ref program.clauses[i]
+            if clause.kind == .On and function.effects.statedExecutor(program, info) == 0
+            {
+                .report(.SemaErrUnknownSymbol, positionOf(program, info.unit, clause.node), {"sym", String.from(program.names.get(clause.name))})
+            }
+
             if clause.kind == .Locks and effects.levels.find(program, moduleOf(program, info.unit), clause.name) == NoLevel
             {
                 .report(.SemaErrUnknownSymbol, positionOf(program, info.unit, clause.node), {"sym", String.from(program.names.get(clause.name))})
@@ -374,6 +390,12 @@ private impl ThreadChecker
             .visitWaited(at, inst)
         }
 
+        let value = .valueOf(inst)
+        if value != NoValue
+        {
+            .report(.StrictErrMissingClause, inst.position, {"sym", nameOfCallee(.function!.program, value)}, {"tok", .wordOf(value)})
+        }
+
         switch inst.op
         {
         case .Call:
@@ -412,6 +434,13 @@ private impl ThreadChecker
         let callee   = program.owners[inst.a]
         let call     = effects.callOf(callee)
         let first    = inst.imm != 0 ? function.code.arguments[inst.b] : NoValue
+        let executor = effects.executorOf(callee)
+        if executor != 0 and executor != .executor
+        {
+            let name = program.names.get(program.symbols[executor].name)
+            .report(.StrictErrMissingClause, inst.position, {"type", nameOfCallee(program, callee)}, {"value", String.from(name)})
+        }
+
         switch call
         {
         case .Lock, .LockShared:
@@ -461,7 +490,11 @@ private impl ThreadChecker
             return
 
         case .Meet:
-            .meet(at, {waits: true}, nameOfCallee(program, callee).toString())
+            .meet(at, {waits: true, floor: AnyLevel}, nameOfCallee(program, callee).toString())
+            return
+
+        case .Close:
+            .meet(at, {waits: true, floor: effects.levelOfExecutor(program, function.index, .places.placeOf(first))}, nameOfCallee(program, callee).toString())
             return
 
         case .WaitLimited:
@@ -520,6 +553,15 @@ private impl ThreadChecker
             }
         }
 
+        // What waits for an executor from one of its tasks waits for itself.
+        if effect.waits and
+           .executor != 0 and
+           not levels.isAbove(effect.floor, function.effects.executors.levelOf(.executor))
+        {
+            .report(.StrictErrLockOrder, position, {"value", String.from(program.names.get(program.symbols[.executor].name))})
+            return
+        }
+
         .requireStated(position, effect)
     }
 
@@ -533,13 +575,18 @@ private impl ThreadChecker
             .report(.StrictErrMissingClause, position, {"tok", "waits"})
         }
 
+        let program = function.program
+        let levels  = ref function.effects.levels
+        if effect.waits and .stated.waits and not levels.isWithin(effect.floor, .stated.floor)
+        {
+            .report(.StrictErrMissingClause, position, {"what", effect.floor == AnyLevel ? String.from("anything") : levels.nameOf(program, effect.floor)}, {"tok", levels.nameOf(program, .stated.floor)})
+        }
+
         if not .isStated
         {
             return
         }
 
-        let program = function.program
-        let levels  = ref function.effects.levels
         if not levels.isWithin(effect.level, .stated.level)
         {
             let isFree  = .stated.level == NoLevel or .stated.level == levels.bottomOf(RuntimeModule)
@@ -753,6 +800,16 @@ private impl ThreadChecker
             let mark  = ref marks[.field]
             let guard = function.effects.levels.guardOf(program, mark.uses)
             .field += 1
+            let bound = function.effects.executors.boundOf(program, mark.uses)
+            if bound != 0 and bound != .executor
+            {
+                let owner = .places.placeOf(mark.address)
+                if not .isLocal(owner) or owner.root == .Slot and .tasks.isLentAt(function, at, owner.index)
+                {
+                    .reportBound(mark.position, mark.name, bound)
+                }
+            }
+
             if guard == 0
             {
                 continue
@@ -788,7 +845,14 @@ private impl ThreadChecker
     {
         let function = unwrap .function
         let program  = function.program
-        let known    = .guardOfGlobal(inst)
+        let other    = .boundOfGlobal(inst)
+        if other
+        {
+            let variable = ref program.symbols[other.symbol]
+            .reportBound(inst.position, variable.name, function.effects.executors.boundOf(program, variable.attributes.uses))
+        }
+
+        let known = .guardOfGlobal(inst)
         if known == null
         {
             return
@@ -811,6 +875,67 @@ private impl ThreadChecker
         {
             .share({.Global, 0, known.offset}, known.size, symbol.name)
         }
+    }
+
+    mtd reportBound(position: u32, name: NameId, executor: SymbolId)
+    {
+        let program = .function!.program
+        .report(.StrictErrUnguardedStorage, position, {"sym", String.from(program.names.get(name))}, {"type", String.from(program.names.get(program.symbols[executor].name))})
+    }
+
+    // Returns the variable that an address is in when it is bound to an executor that the function does not run on, or null.
+    mtd const boundOfGlobal(inst: *const IrInst)->maybe *const ThreadGlobal
+    {
+        let function = unwrap .function
+        let known    = inst.detail == 1 ? null : function.effects.globalAt(inst.imm)
+        if known == null
+        {
+            return null
+        }
+
+        let bound = function.effects.executors.boundOf(function.program, function.program.symbols[known.symbol].attributes.uses)
+        return bound != 0 and bound != .executor ? known : null
+    }
+
+    // Returns the function whose address an instruction gives, when the type of a function value cannot say what it needs.
+    mtd const valueOf(inst: *const IrInst)->u32
+    {
+        let function = unwrap .function
+        let program  = function.program
+        var target   = NoValue
+        if inst.op == .FuncAddress
+        {
+            target = inst.a
+        }
+        else if inst.op == .GlobalAddress
+        {
+            let known = program.relocationAt(inst.imm)
+            target = known != null and known.isFunction ? cast(u32, known.target) : NoValue
+        }
+
+        if target == NoValue
+        {
+            return NoValue
+        }
+
+        // A closure says nothing: its body is checked as it is. The table of an interface has the clauses of the interface.
+        let index = program.owners[target]
+        let info  = ref program.functions[index]
+        if info.isLambda or info.kind != .Normal or function.effects.methodOf(index) != NoValue
+        {
+            return NoValue
+        }
+
+        return .wordOf(index) == "" ? NoValue : index
+    }
+
+    // Returns the clause that a function has and that no type of function can say, or an empty text.
+    mtd const wordOf(function: u32)->string
+    {
+        let checked = unwrap .function
+        let program = checked.program
+        let effects = checked.effects
+        return effects.executorOf(function) != 0 ? "on" : needsLock(program, function) ? "holds" : effects.of(program, function).waits ? "waits" : ""
     }
 
     // Returns the guarded variable that an address is in, or null.

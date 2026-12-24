@@ -190,14 +190,17 @@ impl SyntaxTree
 
     // Returns the kind of a node.
     #[Swag.Inline]
-    mtd const kindOf(id: NodeId)->AstKind => .nodes[id].kind
+    mtd const kindOf(id: NodeId)->AstKind
+        where never writes => .nodes[id].kind
 
     // Returns the slot at `index`, one of the values of the [[Compiler.Slot]] enum of its kind.
-    mtd const slot(id: NodeId, index: u32)->u32 => .slotAt(id, index)
+    mtd const slot(id: NodeId, index: u32)->u32
+        where never writes => .slotAt(id, index)
 
     // Does what [[Compiler.SyntaxTree.slot]] does, in the code of the caller.
     #[Swag.Inline]
     internal mtd const slotAt(id: NodeId, index: u32)->u32
+        where never writes
     {
         let node = ref .nodes[id]
         if node.kind.isWide()
@@ -230,13 +233,15 @@ impl SyntaxTree
     //
     // The view is valid until the tree changes.
     mtd const list(slot: u32)->[..] const u32
+        where never writes
     {
         let storage = .pool.storage()
         return Swag.makeSlice(cast([*] const u32, storage + slot + 1), slot == 0 ? 0_u64 : cast(u64, storage[slot]))
     }
 
     // Returns the items of the list held by the slot at `index` of a node.
-    mtd const listOf(id: NodeId, index: u32)->[..] const u32 => .list(.slot(id, index))
+    mtd const listOf(id: NodeId, index: u32)->[..] const u32
+        where never writes => .list(.slot(id, index))
 
     // Appends the children of a node to `result`, in source order, without the absent ones.
     mtd const children(id: NodeId, result: *Array!{NodeId})

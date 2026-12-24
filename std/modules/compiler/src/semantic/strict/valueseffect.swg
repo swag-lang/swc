@@ -42,6 +42,9 @@ impl EffectReader
 {
     // Prepares the reading of the functions of a program.
     mtd start(function: *const StrictFunction)
+        where .program keeps function
+        where .signatures keeps function
+        where ends .found
     {
         if .program == function.program and .found.count == function.program.module.functions.count
         {
@@ -58,7 +61,7 @@ impl EffectReader
     mtd check(function: *const StrictFunction, findings: *Array!{StrictFinding})
     {
         // The checker of the threads knows what takes a lock or waits.
-        let never = function.signatures.of(function.index).never & ~(Effects.Locks | .Waits)
+        let never = (function.signatures.of(function.index).never | statedNever(function, findings)) & ~(Effects.Locks | .Waits)
         if never == .Zero and function.marks.conditions.count == 0
         {
             return
@@ -94,6 +97,9 @@ impl EffectReader
     // Prepares the reading of the functions of a program again, with what their signatures say now. `isPlain` tells that only what
     // they write is asked.
     mtd restart(program: *const Program, signatures: *const StrictSignatures, isPlain: bool)
+        where .program keeps program
+        where .signatures keeps signatures
+        where ends .found
     {
         .program    = program
         .signatures = signatures
@@ -107,6 +113,7 @@ impl EffectReader
 
     // Lists the calls of a function that can write what others see, with what they call, when it is known.
     mtd listWriters(target: u32, result: *Array!{KnownWriter})
+        where ends result
     {
         .findCalls(target)
         let code = ref .program!.module.functions[target]
@@ -180,7 +187,7 @@ private impl EffectReader
         }
 
         .buildGraph(ref code)
-        .memory.run(ref code, ref .graph, ref writes)
+        .memory.run(ref code, ref .graph, ref writes, .program.marks[target].allocators)
 
         // The blocks stay, and the values are others.
         .graph.forgetValues()
@@ -290,6 +297,21 @@ private impl EffectReader
             {
                 .checkGiven(function, mark, findings)
             }
+
+            if .readsAllocator(function, mark)
+            {
+                let place = strictPlace(function, mark.isGiven ? mark.first : mark.at)
+                findings.add(StrictFinding{
+                    unit: place.unit,
+                    start: place.start,
+                    length: place.length,
+                    id: .StrictErrUnprovenCondition,
+                    args: [{"what", String.from("the state of an allocator")}, {}, {}]})
+            }
+            else if mark.isGiven
+            {
+                continue
+            }
             else if .isReached(code, mark.at)
             {
                 left.add(cast(u32, i))
@@ -371,6 +393,17 @@ private impl EffectReader
         }
 
         return ""
+    }
+
+    // Tells whether a condition reads what an allocator holds.
+    mtd const readsAllocator(function: *const StrictFunction, mark: *const ConditionMark)->bool
+    {
+        for ref state in function.marks.allocators where mark.first <= state.at and state.at <= mark.at
+        {
+            return true
+        }
+
+        return false
     }
 
     // Refuses a condition that does more than read, in the function that asks for it.
@@ -614,7 +647,8 @@ private impl EffectReader
 // Returns whether the callers of a function read its body in place of its clauses.
 private func isReadHere(program: *const Program, owner, target: u32)->bool
 {
-    if target >= program.owners.count or owner >= program.owners.count
+    // A body with an error has no code.
+    if target >= program.owners.count or owner >= program.owners.count or program.module.functions[target].code.count == 0
     {
         return false
     }
@@ -631,6 +665,30 @@ private func isReadHere(program: *const Program, owner, target: u32)->bool
     default:
         return false
     }
+}
+
+// Returns what the interface says that a method never does, when a function implements one.
+//
+// The tests that `never panics` proves are only written where the source of the function says it, so that the function repeats it.
+private func statedNever(function: *const StrictFunction, findings: *Array!{StrictFinding})->Effects
+{
+    let method = function.signatures.prototypeOf(function.index)
+    if method == NoValue
+    {
+        return .Zero
+    }
+
+    let program = function.program
+    let info    = function.info
+    let stated  = function.signatures.of(method).never
+    if stated & .Panics and not (info.never & .Panics)
+    {
+        addFinding(findings, function, .StrictErrMissingClause, positionOf(program, info.unit, info.node),
+                   {"sym", String.from(program.names.get(program.symbols[info.symbol].name))},
+                   {"what", String.from("never panics")})
+    }
+
+    return stated & ~Effects.Panics
 }
 
 // Returns whether the clauses of a function are what its body does: it says nothing, and only its source can call it.

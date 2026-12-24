@@ -155,6 +155,15 @@ struct ConditionMark
     isGiven:  bool    // The function starts with what its callers have shown
 }
 
+// Tells where an object that implements `Swag.IAllocator` is, for a strict source.
+struct AllocatorMark
+{
+    at:     u32         // Index of the instruction that follows
+    value:  IrValue     // Address, before the offset
+    offset: u64
+    size:   u64
+}
+
 // Tells from where on the code comes from another macro, or from none.
 struct ExpansionMark
 {
@@ -223,6 +232,7 @@ struct FunctionMarks
     scopes:         Array!{u32}               // Scope around each one, which comes before it
     strict:         Array!{StrictMark}
     digits:         Array!{u32}               // Instructions that follow an address read as a number, by index, for a strict source only
+    allocators:     Array!{AllocatorMark}     // The same, for the objects whose state no promise covers
     errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.ChangeMarks      // What the source changes while views can show it
     keepsViews:     bool                      // What the function returns is copied before its variables end
@@ -253,6 +263,7 @@ impl FunctionMarks
         .methods.clear()
         .conditions.clear()
         .digits.clear()
+        .allocators.clear()
         .failures.clear()
         .counts.clear()
         .numbers.clear()
@@ -334,6 +345,11 @@ impl FunctionMarks
         while .conditions.count != 0 and .conditions.back().at >= count
         {
             .conditions.removeBack()
+        }
+
+        while .allocators.count != 0 and .allocators.back().at > count
+        {
+            .allocators.removeBack()
         }
 
         while .digits.count != 0 and .digits.back() > count
@@ -469,6 +485,11 @@ impl FunctionMarks
         for ref at in .digits
         {
             deref at = places[deref at]
+        }
+
+        for ref item in .allocators
+        {
+            item.at = places[item.at]
         }
 
         for list in [ref .renewals, ref .ends, ref .failures, ref .numbers]

@@ -128,6 +128,7 @@ impl ArrayPtr
 
     // Allocates a default-initialized object, appends its pointer, and returns it.
     mtd addNew()->*T
+        where ends .buffer
     {
         .grow(.count + 1)
         let ptr = .allocate()

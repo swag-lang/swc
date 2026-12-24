@@ -23,6 +23,8 @@ impl LzWindowMatchFinder
     const ShortTagMask      = ~ShortPositionMask
 
     mtd init(size: u64, largerLongIndex = false)
+        where ends .longPositions
+        where ends .shortPositions
     {
         let shortSlots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size / 2, 256_u64, 16384_u64)))
         let longLimit  = largerLongIndex ? 131072_u64 : 32768_u64

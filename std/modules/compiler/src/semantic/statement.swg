@@ -414,6 +414,12 @@ private func lowerAttributed(body: *Body, node: NodeId)
     let read     = readAttributes(body.program, body.unit, node, target, {checks: checks, warnings: warnings}, body.parent)
     body.checks   = read.checks
     body.warnings = read.warnings
+    if body.builder.isStrict and not (read.flags & .Trusted) and body.function < body.program.functions.count and provesTests(body.program, ref body.program.functions[body.function])
+    {
+        // Without its test, a mistake would only be silent.
+        body.checks |= checks & ProvenChecks
+    }
+
     if read.flags & .StrictFloat
     {
         // The machine code follows one rule in a whole function.

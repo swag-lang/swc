@@ -12,6 +12,7 @@ using Core
 //
 // This can add functions and clauses to the program, so that it comes before anything that refers to them.
 func resolveEnds(program: *Program)
+    where ends program.names
 {
     var next = 0_u64
     while next < program.types.structs.count
@@ -28,6 +29,7 @@ func resolveEnds(program: *Program)
 
 // Reads what the clauses `drops` add to the signatures of the functions that never write, once the clauses are known.
 func readEnds(program: *Program, items: *Array!{StrictSignature})
+    where ends program.names
 {
     var quiet: HashTable!{TypeId, u8}     // Whether the end of each type is known to write nothing
     for i in items.count
@@ -141,6 +143,7 @@ private func startsWith(program: *const Program, type, other: TypeId, depth: u32
 
 // Adds a finding for each call that puts a value in an owner that does not tell what its end writes.
 func checkHiddenEnds(function: *const StrictFunction, findings: *Array!{StrictFinding})
+    where ends findings
 {
     let program = function.program
     for ref inst, at in function.code.code where inst.op == .Call

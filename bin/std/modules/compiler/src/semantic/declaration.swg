@@ -1552,8 +1552,8 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     if isConst
     {
-        value                     = wholeConstant(ref body, value, init != 0 ? init : symbol.node)
-        value.flags               |= .Constant
+        value       = wholeConstant(ref body, value, init != 0 ? init : symbol.node)
+        value.flags |= .Constant
         program.symbols[id].value = value
         program.symbols[id].type  = value.isError() ? Native.Invalid : type
         return

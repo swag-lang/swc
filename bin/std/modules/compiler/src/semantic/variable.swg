@@ -955,10 +955,7 @@ func write(body: *Body, target, value: Operand, node, valueNode: NodeId, isDropp
 {
     // What `#move` names replaces the target as it is.
     let isTaken = value.flags & .Moved and value.type == target.type
-    if isDropped and
-       value.isValue() and
-       not isTaken and
-       setSpecial(body, target, value, .Invalid, node, valueNode)
+    if isDropped and value.isValue() and not isTaken and setSpecial(body, target, value, .Invalid, node, valueNode)
     {
         return
     }

@@ -32,10 +32,7 @@ private func isKept(shape: Shape)->bool
 {
     switch shape
     {
-    case .ReadAfter, .WriteAfter, .WriteBefore, .Shown,
-         .CallAfter, .TargetRead, .TargetGiven, .Carried:
-        return true
-
+    case .ReadAfter, .WriteAfter, .WriteBefore, .Shown, .CallAfter, .TargetRead, .TargetGiven, .Carried: return true
     default: return false
     }
 }

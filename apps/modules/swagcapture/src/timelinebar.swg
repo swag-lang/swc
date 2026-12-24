@@ -25,6 +25,7 @@ struct TimelineBar
     playTimer:        maybe *Gui.Timer
     seekTimer:        maybe *Gui.Timer
     playStart:        u64     // Monotonic time playback started, in microseconds.
+    pinnedClock:      u64     // Nonzero replaces the monotonic clock of playback, for tests.
     playFrom:         u64     // Capture time playback started from, in microseconds.
     audioReader:      maybe *Video.Reader
     audioVoices:      [2] maybe *Voice
@@ -311,11 +312,11 @@ impl IWnd for TimelineBar
                 }
 
                 catch .startAudio(.playFrom)
-                .playStart = Time.monotonicMicroseconds()
+                .playStart = .playbackClock()
             }
         }
 
-        let now  = Time.monotonicMicroseconds()
+        let now  = .playbackClock()
         var time = .playFrom + (now - .playStart)
         if .audioVoiceCount and .audioVoices[0] and .audioReader
         {
@@ -353,7 +354,7 @@ impl IWnd for TimelineBar
             }
 
             catch .startAudio(time)
-            .playStart = Time.monotonicMicroseconds()
+            .playStart = .playbackClock()
         }
 
         let frame = frames.frameAt(time)
@@ -385,6 +386,8 @@ impl IWnd for TimelineBar
 
 impl TimelineBar
 {
+    internal mtd const playbackClock()->u64 => .pinnedClock ? .pinnedClock : Time.monotonicMicroseconds()
+
     func create(main: *MainWnd, parent: *Wnd)->*TimelineBar
     {
         with let panel = FloatingPanel.create(parent)
@@ -801,7 +804,7 @@ impl TimelineBar
         else
         {
             catch .startAudio(.playFrom)
-            .playStart = Time.monotonicMicroseconds()
+            .playStart = .playbackClock()
         }
 
         .playTimer = .addTimer(Time.Duration.fromSeconds(1.0 / 60))
@@ -1231,7 +1234,7 @@ impl TimelineBar
         {
             .playFrom = frames.timeOf(frame)
             catch .startAudio(.playFrom)
-            .playStart = Time.monotonicMicroseconds()
+            .playStart = .playbackClock()
         }
 
         .invalidate()

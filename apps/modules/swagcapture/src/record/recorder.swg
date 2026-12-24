@@ -1,6 +1,9 @@
 using Core, Pixel, Video
 
 const RecordCountdown = 3_000_000_u64     // Wait before the first frame when the option asks for it, in microseconds.
+
+// The countdown in use. A test holds it open so cancelling it does not race the clock.
+var g_RecordCountdownUs: u64 = RecordCountdown
 const VideoCaptureFramesPerSecond = 30_u32
 
 // Thickness of the frame drawn around the recorded area, in logical units, and the air between
@@ -136,7 +139,7 @@ impl Recorder
         if main.captureOptions.recordCountdown
         {
             recorder.state    = .Counting
-            recorder.startsAt = now + RecordCountdown
+            recorder.startsAt = now + g_RecordCountdownUs
         }
         else
         {
@@ -273,7 +276,7 @@ impl Recorder
         if options.recordCountdown
         {
             recorder.state    = .Counting
-            recorder.startsAt = now + RecordCountdown
+            recorder.startsAt = now + g_RecordCountdownUs
         }
         else
         {

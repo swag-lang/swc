@@ -111,6 +111,7 @@ impl IPageSource for SourcePaper
     var document: Document
     document.name  = "Capture"
     document.image = Image.create(36, 20, .RGB8)
+    document.image.clear()
     let devices: [1] Printer = [{name: "Offline Printer", id: "swag-testing-nonexistent-printer", isDefault: true}]
     PrintDlg.showDocument(ref host.surface, ref document, "", devices)
     Swag.require(previewed)

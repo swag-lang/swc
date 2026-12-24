@@ -43,16 +43,16 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
 
     func settleSeek(host: *Testing.HeadlessHost, timeline: *TimelineBar)
     {
-        var watch: Time.Stopwatch
-        watch.start()
-        while timeline.seekTimer and watch.elapsedMilliseconds() < 3_000
+        Threading.waitUntil("the seek to present its frame", func|host, timeline|()->bool
         {
             Swag.require(not timeline.decoder.hasFailed())
-            host.fireTimer(timeline.seekTimer)
-            Threading.Thread.yield()
-        }
+            if timeline.seekTimer
+            {
+                host.fireTimer(timeline.seekTimer)
+            }
 
-        Swag.require(not timeline.seekTimer)
+            return not timeline.seekTimer
+        })
     }
 
     host.shortcut(.Right, .None)
@@ -115,6 +115,9 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     expect f.capture.adoptVideo()
     let timeline = TimelineBar.create(f.main, ref f.gui.root)
     f.main.timeline = timeline
+
+    // Playback reads a clock the test holds, so a stalled machine does not run it to the end.
+    timeline.pinnedClock = 10_000_000
     timeline.togglePlay()
     defer timeline.stop()
     var event = TimerEvent{timer: unwrap timeline.playTimer}
@@ -127,7 +130,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     expect voice.seekSampleFrame(sound.sampleFrameCount())
 
     timeline.playFrom  = 0
-    timeline.playStart = Time.monotonicMicroseconds() - 700_000
+    timeline.playStart = timeline.pinnedClock - 700_000
     while f.capture.playhead < 7
     {
         Swag.require(timeline.isPlaying() and not timeline.decoder.hasFailed())
@@ -144,7 +147,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     expect voice.seekSampleFrame(2_400)
     timeline.audioClockLast = sound.timelineStartSeconds() + voice.playbackPositionSeconds()
     timeline.playFrom       = 0
-    timeline.playStart      = Time.monotonicMicroseconds() - 800_000
+    timeline.playStart      = timeline.pinnedClock - 800_000
     while f.capture.playhead < 8
     {
         Swag.require(timeline.isPlaying() and not timeline.decoder.hasFailed())

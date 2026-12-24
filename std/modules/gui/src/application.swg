@@ -1585,6 +1585,10 @@ impl Application
         .timing.maximumDeltaSeconds = maximum
     }
 
+    // Returns whether pictures must be complete in one pass, as a headless test host asks: no
+    // streaming or upload budget measured in time applies.
+    mtd const isDeterministicStreaming()->bool => .deterministicStreaming
+
     // Selects the renderer borrowed by every painter and surface of this application.
     //
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the

@@ -17,16 +17,14 @@ using Core, Gui, Pixel, Win32
                                          ["-NoProfile", "-Sta", "-WindowStyle", "Hidden", "-Command", script])
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
 
-    var watch: Time.Stopwatch
-    watch.start()
     var peerWindow: Win32.HWND
-    while peerWindow == null and watch.elapsedMilliseconds() < 5000
+    Threading.waitUntil("the owned external window", func|journey = ref journey, ref peer, ref peerWindow|()->bool
     {
         journey.app.runFrame()
         peerWindow = Win32.FindWindowA(null, title.buffer)
-    }
-
-    Swag.require(peerWindow != null, "the owned external window did not appear")
+        Swag.require(peerWindow != null or peer.isRunning(), "the external window process ended")
+        return peerWindow != null
+    })
     var peerProcessId: Win32.DWORD
     discard Win32.GetWindowThreadProcessId(peerWindow, ref peerProcessId)
     Swag.require(peerProcessId == peer.processId, "the external window belongs to another process")
@@ -34,8 +32,7 @@ using Core, Gui, Pixel, Win32
     journey.main.showHub()
     let panel      = unwrap journey.main.residentPanel
     let hubSurface = unwrap panel.surface
-    watch.restart()
-    while watch.elapsedMilliseconds() < 120
+    for 8
     {
         journey.app.runFrame()
     }
@@ -43,17 +40,14 @@ using Core, Gui, Pixel, Win32
     Swag.require(journey.main.residentPanel == panel, "the capture window closed before the focus change")
 
     // Activate the owned fixture without clicking through whatever the user's desktop shows.
-    discard Win32.SetForegroundWindow(peerWindow)
-    watch.restart()
-    while Win32.GetForegroundWindow() != peerWindow and watch.elapsedMilliseconds() < 1000
+    Threading.waitUntil("the other application to take desktop focus", func|journey = ref journey, peerWindow|()->bool
     {
+        discard Win32.SetForegroundWindow(peerWindow)
         journey.app.runFrame()
-    }
+        return Win32.GetForegroundWindow() == peerWindow
+    })
 
-    Swag.require(Win32.GetForegroundWindow() == peerWindow, "the other application did not take desktop focus")
-
-    watch.restart()
-    while watch.elapsedMilliseconds() < 150
+    for 12
     {
         journey.app.runFrame()
     }

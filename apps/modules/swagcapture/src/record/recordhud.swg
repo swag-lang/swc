@@ -527,7 +527,7 @@ impl RecordHud
         .targetLabel.setText(targetText)
 
         .progress.show((limit != 0 or counting) and not preparing)
-        .progress.setValue(counting ? cast(f32, left) / cast(f32, RecordCountdown) :
+        .progress.setValue(counting ? cast(f32, left) / cast(f32, g_RecordCountdownUs) :
                            limit ? cast(f32, elapsed) / cast(f32, limit) : 0)
         if not .hasShownState or
            .shownState != .recorder.state or

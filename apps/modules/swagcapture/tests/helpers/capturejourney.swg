@@ -12,6 +12,10 @@ enum RecordingJourneyEnd
 
 // Keep each journey on the native desktop, with the same startup wiring and private library
 // that the shipped application uses. The fixture owns every file it creates.
+// Journeys wait for what the application publishes, however long the machine takes. This bound
+// only reports a stage that stopped making progress: it never decides whether one passed.
+const CaptureHangGuardMs = 600_000_u64
+
 struct CaptureJourney
 {
     late app:                *Application
@@ -81,8 +85,14 @@ impl CaptureJourney
     }
 
     // The native event loop yields on idle turns; readiness comes from the task's visible state.
+    mtd requireProgress(what: string)
+    {
+        Swag.require(.watch.elapsedMilliseconds() < CaptureHangGuardMs, Format.toString("Swag Capture journey hung at %", what))
+    }
+
     mtd waitFor(stage: string, ready: func||()->bool)
     {
+        .watch.restart()
         Console.println("Swag Capture journey: ", stage)
         while true
         {
@@ -93,7 +103,7 @@ impl CaptureJourney
                 return
             }
 
-            if .watch.elapsedMilliseconds() > 38_000
+            if .watch.elapsedMilliseconds() > CaptureHangGuardMs
             {
                 Console.println("ready=", ready(), " animations=", .app.animator.activeCount(), " renderFailure=", .surface.renderFailure)
                 Console.println("libraryMode=",
@@ -110,6 +120,19 @@ impl CaptureJourney
                 Swag.require(false, Format.toString("Swag Capture journey timed out at %", stage))
             }
         }
+    }
+
+    // The last window is gone: the application must leave its loop by itself.
+    mtd runUntilQuit()
+    {
+        .watch.restart()
+        defer .app.sigFrame.clear()
+        .app.sigFrame += func|journey = me|(_)
+        {
+            journey.requireProgress("quitting")
+        }
+
+        Swag.require(.app.run() == 0)
     }
 
     mtd openLibrary(count: u64)
@@ -158,12 +181,14 @@ impl CaptureJourney
     // Finish a picture through the in-place bar, optionally starting from an open hub.
     mtd finishInPlacePicture(hub: maybe *ResidentPanel, cancel = false, command = ActionCapture.Area)
     {
+        .watch.restart()
         let app = .app
         var finished: bool
         expect Clipboard.resetFake()
         defer app.sigFrame.clear()
         app.sigFrame += func|journey = me, cancel, command, ref finished|(_)
         {
+            journey.requireProgress("the in-place picture")
             if finished
             {
                 return
@@ -231,6 +256,7 @@ impl CaptureJourney
     {
         let app  = .app
         let main = .main
+        .watch.restart()
         var selected: bool
         main.captureOptions.pictureDestination = .Editor
         defer app.sigFrame.clear()
@@ -241,7 +267,7 @@ impl CaptureJourney
                 return
             }
 
-            Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "picture selector timed out")
+            journey.requireProgress("the picture selector")
             for surface in journey.app.surfaces
             {
                 if surface.view() is CaptureRectWnd as overlay
@@ -264,12 +290,13 @@ impl CaptureJourney
     {
         let app  = .app
         let main = .main
+        .watch.restart()
         var stage: u32
         main.captureOptions.pictureDestination = .InPlace
         defer app.sigFrame.clear()
         app.sigFrame += func|journey = me, stage = ref stage|(_)
         {
-            Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "in-place picture journey timed out")
+            journey.requireProgress("the cancelled in-place picture")
             if deref stage == 0
             {
                 for surface in journey.app.surfaces
@@ -311,14 +338,22 @@ impl CaptureJourney
         var pausedCount: u64
         let main  = .main
         let app   = .app
-        let watch = ref .watch
+        .watch.restart()
         defer app.sigFrame.clear()
+
+        // A countdown to cancel must still be running when the pill appears, however late.
+        let countdown = g_RecordCountdownUs
+        defer g_RecordCountdownUs = countdown
+        if ending == .CancelCountdown
+        {
+            g_RecordCountdownUs = Swag.U32.Max
+        }
 
         main.captureOptions.recordCountdown = ending == .CancelCountdown
         main.captureOptions.captureCursor   = false
-        app.sigFrame += func|journey = me, ending, watch, stage = ref stage, pausedCount = ref pausedCount|(_)
+        app.sigFrame += func|journey = me, ending, stage = ref stage, pausedCount = ref pausedCount|(_)
         {
-            Swag.require((deref watch).elapsedMilliseconds() < 38_000, "recording journey timed out")
+            journey.requireProgress("the recording")
 
             if deref stage == 0
             {

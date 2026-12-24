@@ -109,3 +109,35 @@ UFCS supports overloaded functions, selecting the correct overload based on argu
     c1.multiply(ref c2)
     Swag.require(c1.real == -14.0 and c1.imag == 44.0)
 }
+
+/**
+# The Value Before the Dot Is Always Used
+A value written before the dot is passed to the function, never dropped. A call such as
+'list.clear()' is rejected when no 'clear' has a parameter for 'list', whether 'clear' takes no
+argument at all or is a function of the type of 'list' without a receiver. Call such a function by
+its name, or through the type that declares it.
+
+A leading dot writes no value, so inside a method '.name()' can also name a function of the type
+that takes no receiver.
+*/
+struct Counter
+{
+    count: s32
+}
+
+impl Counter
+{
+    func unit()->s32 => 1
+
+    mtd next()
+    {
+        .count += .unit()
+    }
+}
+
+#test
+{
+    var counter: Counter
+    counter.next()
+    Swag.require(counter.count == Counter.unit())
+}

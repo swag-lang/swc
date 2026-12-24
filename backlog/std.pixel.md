@@ -214,16 +214,15 @@ ships; history lives in Git, not here.
 
 - Evidence: Direct2D's standard effect set includes alpha mask, convolution, morphology,
   displacement, transfer curves, and lighting. Pixel has eager `applyKernel`. The SVG reader
-  evaluates a private sRGB graph with user-space bounds, named inputs and results, flood,
-  color matrix, offset, Gaussian blur, normal blend, and selected composite operators.
-  [Microsoft Fluent Emoji rainbow](https://raw.githubusercontent.com/microsoft/fluentui-emoji/1ffb34c752ecf5d402f04cfb4b392c77f57c54bc/assets/Rainbow/Color/rainbow_color.svg)
-- Evidence: the graph path bounds its source raster around the visible filter region and its
-  sampling halo. The legacy shape filter path still allocates at the scaled view-box size.
-  Object-bounding-box units, linear-light graphs and additional primitives remain open.
+  evaluates a private graph on the CPU, in the axes of the filtered element and in bounded tiles, with
+  sRGB or linear light, named inputs, flood, color matrix, offset, Gaussian blur, drop shadow, merge,
+  all the composite operators, and the normal, multiply, screen, darken and lighten blends.
+- Evidence: an SVG filter with another primitive or blend mode, or with
+  `primitiveUnits='objectBoundingBox'`, leaves its element unfiltered. The `x`, `y`, `width` and
+  `height` of a primitive are ignored.
 - Next: after std.pixel.012 lands, rank the missing node families against SVG filters, capture
   effects, and image-editor consumers; commit only the smallest coherent v1 set and map SVG filter
-  references onto the same DAG. Propagate the viewport back through filter offsets and blur to
-  bound the input and intermediate targets for cropped SVG rasters.
+  references onto the same DAG.
 - Done when: the v1 node matrix records support, fallback, bounds, and color behavior for CPU
   and GPU, and SVG no longer maintains a separate effect execution model.
 - Related: std.pixel.012, std.pixel.001

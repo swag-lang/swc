@@ -341,20 +341,6 @@ ships; history lives in Git, not here.
 - Done when: Release images shrink and the affected fixtures retain identical
   pixels and error behavior, with no measured decode regression.
 
-### std.pixel.image.097 — SVG masks and filter graphs need an upright view
-
-- Evidence: `Svg.Drawing.paintSvgMaskScope` and `paintSvgFilterScope` rasterize their group on the
-  device grid and give up when the transform turns or mirrors it. The group is then painted
-  without its mask or its filter. A masked or filtered element that is itself turned inside an
-  upright drawing keeps its mask, but not its filter graph. A mask or a filter in box units also
-  needs geometry, so a group that holds text gets the region of the whole drawing for a mask and
-  no filter.
-- Next: rasterize the group in its own axes, then draw the result under the transform. Measure
-  text when the drawing is parsed.
-- Done when: a masked and a filtered group match a browser under 30 and 90 degrees, and box units
-  include the text of the group.
-- Related: std.pixel.018, std.pixel.image.096
-
 ### std.pixel.image.098 — Draw the metafile records that `Metafile.convert` simplifies
 
 - Evidence: `src/metafile/` reads WMF, EMF and EMF+ and names what it leaves out in

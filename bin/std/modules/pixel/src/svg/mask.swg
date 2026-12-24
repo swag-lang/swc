@@ -36,14 +36,6 @@ impl Drawing
     {
         const TileSide     = 1024.0_f32
         const SampleBudget = 256.0 * 1024 * 1024
-        if drawingToSurface.m12 != 0 or
-           drawingToSurface.m21 != 0 or
-           drawingToSurface.m11 <= 0 or
-           drawingToSurface.m22 <= 0
-        {
-            return false
-        }
-
         let effectRange = ref .filterScopes[index - 1]
         var output      = drawingToSurface.transformBounds(effectRange.maskBounds)
         if painter.hasClippingRect()
@@ -94,7 +86,12 @@ impl Drawing
                     return true
                 }
 
-                let width    = Math.min(TileSide, right - tileX)
+                let width = Math.min(TileSide, right - tileX)
+                if not .useEffectSamples(width, height, 1)
+                {
+                    return true
+                }
+
                 var toRaster = drawingToSurface
                 toRaster.multiply(Transform2.createScale(device, device, 0, 0))
                 toRaster.tx -= tileX

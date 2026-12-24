@@ -189,6 +189,11 @@ struct MemoryChecker
     sames:  Array!{u32}
     nextOf: Array!{u32}     // By region: where its next link goes
 
+    looseTypes:  MarkTable       // Types with a region that can be any part of something
+    wordTargets: MarkTable       // By region and offset: an address at this offset shows it
+    shownFirst:  MarkTable       // By type and offset: the first region that such an address shows
+    joined:      Array!{u64}     // Two regions to make one
+
     flow:  MemoryFlow
     split: MemorySplit
 }

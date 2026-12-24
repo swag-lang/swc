@@ -66,57 +66,60 @@ impl MemoryChecker
     // the same too.
     private mtd joinLoose()
     {
-        var first:    MarkTable
-        var hasLoose: MarkTable
-        var done:     MarkTable
+        .looseTypes.clear()
         for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.hasWords(cast(u32, i))
         {
-            hasLoose.set(region.type, 1)
+            .looseTypes.set(region.type, 1)
         }
 
-        for i in .graph.words.count where hasLoose.count != 0
+        if .looseTypes.count == 0
         {
-            let word = .graph.words[i]
-            if word.use == .Owned or word.use == .None
-            {
-                continue
-            }
+            return
+        }
 
-            let target = .graph.find(word.target)
-            var at     = .graph.regions[target].firstLink
-            let seen   = mixed(cast(u64, target) << 32 | at, word.offset)
-            if done.contains(seen)
-            {
-                continue
-            }
+        .graph.steps += .graph.words.count + .graph.links.count
+        .wordTargets.clear()
+        for ref word in .graph.words where word.use != .Owned and word.use != .None
+        {
+            .wordTargets.set(mixed(.graph.find(word.target), word.offset), 1)
+        }
 
-            done.set(seen, 1)
+        .shownFirst.clear()
+        .joined.clear()
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
             while at != NoValue
             {
-                let link = .graph.links[at]
+                let link = ref .graph.links[at]
                 at = link.next
-                if link.kind != .Shown or link.first != word.offset
+                if link.kind != .Shown
                 {
                     continue
                 }
 
                 let holder = ref .graph.regions[.graph.find(link.region)]
-                if holder.flags & .Local or not hasLoose.contains(holder.type)
+                if holder.flags & .Local or not .looseTypes.contains(holder.type) or not .wordTargets.contains(mixed(i, link.first))
                 {
                     continue
                 }
 
-                let key   = cast(u64, holder.type) << 32 | word.offset & 0xFFFFFFFF
-                let known = first.find(key)
-                if known != Swag.U64.Max
+                let key   = mixed(holder.type, link.first)
+                let known = .shownFirst.find(key)
+                if known == Swag.U64.Max
                 {
-                    .graph.unite(cast(u32, known), target)
+                    .shownFirst.set(key, i)
                 }
-                else
+                else if known != i
                 {
-                    first.set(key, target)
+                    .joined.add(known << 32 | i)
                 }
             }
+        }
+
+        for pair in .joined
+        {
+            .graph.unite(cast(u32, pair >> 32), cast #wrap (u32, pair))
         }
     }
 

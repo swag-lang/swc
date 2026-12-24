@@ -75,7 +75,7 @@ private struct StrictWorker
     threads:  ThreadChecker
     values:   ValueChecker
     findings: Array!{StrictFinding}
-    order:    Array!{u32}               // Functions of a source, each one after those that it calls and that have no clause
+    order:    Array!{u32}     // Functions of a source, each one after those that it calls and that have no clause
     visits:   HashTable!{u32, bool}     // Functions that are in the order, or false for those that wait for one
 }
 
@@ -241,7 +241,10 @@ impl StrictWorker
         for ref inst in program.module.functions[info.target].code
         {
             let callee = signatures.namedBy(inst)
-            if callee != NoValue and signatures.of(callee).isInferred and program.functions[callee].bodyState == .Done and program.functions[callee].unit == info.unit
+            if callee != NoValue and
+               signatures.of(callee).isInferred and
+               program.functions[callee].bodyState == .Done and
+               program.functions[callee].unit == info.unit
             {
                 .visit(program, signatures, callee)
             }

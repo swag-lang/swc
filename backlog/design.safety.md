@@ -95,6 +95,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   refused, though nearly no error keeps a pointer. As it is done, an error shows only the parameters `string`, `cstring`, slice and
   `any`, and an error that keeps what a pointer parameter leads to is a hole. Proposal: an error always owns what it says, `fail` is
   the only place that is checked, and a call shows nothing.
+- Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and
+  `threads.tls.swg` of `open`. The checker of the tasks can already tell both: the call that gives back a lock
+  (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`) ends the views of the fields that `levels.guardOf` binds to this lock, and
+  a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007
@@ -108,12 +112,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   checks yet the executors and the channels.
 - Evidence: the stale values are followed in one function, through its variables and the results of its calls. A value that goes through
   another object is not followed, nor what a loop decides for its next turn, since a loop that stops when nothing is left is right.
-- Evidence: `threads.outlives.swg` stays in `open` until a strict function has the errors of the strict checkers only: today's
-  `sanity_err_borrow_escape` comes on the same lines (design.safety.004).
 - Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
   Question: any other collection needs a way to say it. Proposal: a clause of the runtime and `core` only.
 - Evidence: two parts of one array that a constant does not separate are refused in one loop, since nothing compares their bounds.
-- Evidence: a view of guarded storage that outlives the scope of its lock needs the origins of the views (design.safety.004):
+- Evidence: a view of guarded storage that outlives the scope of its lock needs an event of the checker of the memory (design.safety.004):
   `tests/strict/open/threads.guarded_views.swg`. The end of the scope is the call of `unlock` in the code of `Swag.scopedLock`.
 - Evidence: a lock without a level that a function takes is below every level of its module. The locks
   that an allocator of the program takes count at each request of memory.
@@ -121,12 +123,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type does not say what it writes.
 - Evidence: an atomic field stays usable while a task has its object, unless the task writes something in the object without an
   atomic operation: the checker does not know then which field.
-- Hole found by the generator: once a task has a local with a guarded field, the function that declares it can still use the field
-  without the lock (`threads.guarded_local.swg`). The same file has the opposite: a field of this local that is assigned before the
-  tasks start, or after their `join`, makes the lock or the task an error.
-- Refusal of right programs, found by the generator: `Own!{Item}` is taken for a type whose end takes any lock, even
-  when `Item` only releases a text, so nothing owned can be added or removed under a lock (`threads.drop_under_lock.swg`). The design
-  computes what the end of each type does.
+- Evidence: the end of an `Own!{T}` counts for the locks that the end of a `T` takes. The rest of an object that only starts with a `T`
+  is not seen.
 - Question: the design names neither the ends of a promise nor the splitters of `parallel for`. The cases write
   `Swag.promise!{T}()` and `Swag.partsOf(values, count)`: `threads.promise.later.swg`, `threads.parts.later.swg`.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),

@@ -1286,6 +1286,12 @@ impl SourceProgram
         return false
     }
 
+    // Returns whether an executable has code to run: `#main`, or the hooks of a module that has nothing else.
+    private mtd const hasProgramCode()->bool
+    {
+        return .hasEntry(.Main) or .hasEntry(.Init) or .hasEntry(.Drop)
+    }
+
     private mtd reportNoMain()
     {
         .writer.error("cmd_err_native_main_missing", "native executable needs a '#main' function", "", "add '#main { ... }' to the executable's sources")
@@ -1376,7 +1382,7 @@ impl SourceProgram
         let isWindows = .options.os == .Windows
         .making.restart()
         defer .making.stop()
-        if artifact == .Executable and not .hasEntry(.Main)
+        if artifact == .Executable and not .hasProgramCode()
         {
             .reportNoMain()
             return false

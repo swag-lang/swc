@@ -67,7 +67,7 @@ struct CompiledProgram
 // [[Compiler.lowerSources]] states the machine parameters of an exported function.
 //
 // The errors of the sources are added to their syntax units, as [[Compiler.lowerSources]] does. It
-// fails for what [[Compiler.buildNative]] refuses, when an executable has no `#main`, or when no
+// fails for what [[Compiler.buildNative]] refuses, when an executable has no `#main`, `#init` or `#drop`, or when no
 // function has the name of an export.
 //
 // ```swag
@@ -234,7 +234,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     {
     case .Executable:
         let work = options.isTest ? EntryKind.Test : EntryKind.Main
-        if not options.isTest and not hasEntry(program, .Main)
+        if not options.isTest and not hasEntry(program, .Main) and not hasEntry(program, .Init) and not hasEntry(program, .Drop)
         {
             fail Errors.BadParameterError{"the program has no `#main`"}
         }

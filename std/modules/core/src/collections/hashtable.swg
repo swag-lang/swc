@@ -446,6 +446,7 @@ impl HashTable
 
     // Drops every entry, releases the slots, and leaves the table empty.
     mtd free()
+        where ends .table
     {
         if not .table
         {
@@ -613,6 +614,8 @@ impl HashTable
     #[Discardable]
     mtd add(key: K, value: #fwd V, updateValue = true)->*HashTableEntry
         where Reflection.canCopy(#typeof(K))
+        where .table.key keeps key
+        where .table.value keeps value
     {
         if not .table
         {
@@ -872,6 +875,7 @@ impl HashTable
     // when the key is borrowed from this table.
     mtd findOrAdd(key: K)->*HashTableEntry
         where Reflection.canCopy(#typeof(K))
+        where .table.key keeps key
     {
         if not .table
         {
@@ -937,6 +941,7 @@ impl HashTable
 
     // Drops every entry and leaves the table empty, keeping its slots for reuse.
     mtd clear()
+        where ends .table
     {
         // Free every slot, dropping what live and deleted slots still hold.
         if .count or .deleted

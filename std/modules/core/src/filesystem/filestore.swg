@@ -909,7 +909,8 @@ impl Reader
     mtd const referenceCapacity()->u64 => .referenceSlotCapacity
 
     // Returns the next never-used fixed reference slot.
-    mtd const nextReferenceSlot()->u64 => .nextReferenceIndex
+    mtd const nextReferenceSlot()->u64
+        where never writes => .nextReferenceIndex
 
     // Returns the chunk directory borrowed from the underlying SCC reader.
     mtd const chunks()->[..] const Scc.ChunkInfo => .reader.chunks()

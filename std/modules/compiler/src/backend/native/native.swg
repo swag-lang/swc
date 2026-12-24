@@ -114,8 +114,8 @@ struct NativeOptions
     // [[Compiler.IrInst.position]] from there on in its upper half. The last one is the end of the code.
     public fault: u32 = NoValue
 
-    // Functions that run when a shared library is loaded and unloaded, or when a program that holds an object for Linux
-    // starts and ends, or [[Compiler.NoValue]].
+    // Functions that run when a shared library is loaded and unloaded, or when a program that holds an object starts
+    // and ends, or [[Compiler.NoValue]].
     //
     // They take no parameter, and what they return is ignored. Windows runs those of a library while no other library can
     // be loaded: they must not wait for another thread.
@@ -328,8 +328,7 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
         }
     }
 
-    let isCalled = options.output == .SharedLibrary or options.output == .Object and options.format == .Elf
-    if isCalled
+    if options.output != .Executable
     {
         for index in [options.initialize, options.finalize] where index != NoValue
         {
@@ -346,9 +345,9 @@ private func checkOptions(module: *const IrModule, options: NativeOptions) fail
     }
 
     let hasCalls = options.initialize != NoValue or options.finalize != NoValue
-    if hasCalls and not isCalled or options.libraryName.count and options.output != .SharedLibrary
+    if hasCalls and options.output == .Executable or options.libraryName.count and options.output != .SharedLibrary
     {
-        fail Errors.BadParameterError{"only a shared library has a name, and an executable or an object for Windows has no functions that start and end it"}
+        fail Errors.BadParameterError{"only a shared library has a name, and an executable has no functions that start and end it"}
     }
 
     if options.trap != NoValue

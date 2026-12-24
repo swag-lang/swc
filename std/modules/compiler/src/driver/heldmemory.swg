@@ -57,7 +57,7 @@ impl HeldMemory
         var place = 0_u64
         for i in Tries where place == 0
         {
-            place = reserveHeld(HeldFirst + (key + #wrap i * 0x9E37_79B9_7F4A_7C15) % HeldCount * HeldRoom, HeldRoom)
+            place = reserveHeld(HeldFirst + (key + #wrap i * #wrap 0x9E37_79B9_7F4A_7C15) % HeldCount * HeldRoom, HeldRoom)
         }
 
         if place == 0

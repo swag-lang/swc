@@ -19,6 +19,7 @@ private enum ObjectFlags: u32
     Discarded  = 0x0200_0000     // Nothing loads it
     Align1     = 0x0010_0000
     Align4     = 0x0030_0000
+    Align8     = 0x0040_0000
     Align16    = 0x0050_0000
     ManyFields = 0x0100_0000     // The first relocation holds their number
     Execute    = 0x2000_0000
@@ -121,6 +122,7 @@ private impl ObjectWriter
         let table   = program.hasUnwind ? buildUnwind(code) : UnwindTable{}
         let isShown = program.sources.count != 0
         let count   = table.entries.isEmpty() ? 3_u64 : 5
+        let lists   = (program.initialize != NoValue ? 1_u64 : 0) + (program.finalize != NoValue ? 1_u64 : 0)
         var notes: Array!{u8}
         for ref it in program.imports where it.library.count
         {
@@ -131,7 +133,7 @@ private impl ObjectWriter
             }
         }
 
-        .zeros(FileHeaderSize + (count + (isShown ? 2_u64 : 0) + (notes.isEmpty() ? 0_u64 : 1)) * SectionEntrySize)
+        .zeros(FileHeaderSize + (count + lists + (isShown ? 2_u64 : 0) + (notes.isEmpty() ? 0_u64 : 1)) * SectionEntrySize)
 
         .add(".text", .Code | .Execute | .Read | .Align16, code.text.storage(), code.text.count)
         .add(".rdata", .Data | .Read | .Align16, code.constants.storage(), code.constants.count * 8)
@@ -174,6 +176,17 @@ private impl ObjectWriter
             .writeDebug()
         }
 
+        // Whoever holds the object calls these: the C library, or the program that [[linkObjects]] makes.
+        if program.initialize != NoValue
+        {
+            .addCalled(".CRT$XCU", code.functions[program.initialize].start)
+        }
+
+        if program.finalize != NoValue
+        {
+            .addCalled(".CRT$XTU", code.functions[program.finalize].start)
+        }
+
         if not notes.isEmpty()
         {
             .add(ImportNotes, .Note | .Removed | .Align1, notes.storage(), notes.count)
@@ -183,6 +196,13 @@ private impl ObjectWriter
         let firstImport = .writeSymbols()
         .writeFields(firstImport)
         .finish()
+    }
+
+    // Adds a list that holds one function. The linker joins those of all the objects, in the order of their names.
+    mtd addCalled(name: string, function: u64)
+    {
+        .add(name, .Data | .Read | .Align8, ref function, 8)
+        .sections[.sections.count - 1].fields.add(Field{0, Text, .Address64})
     }
 
     // Writes the functions, the lines and the names of the sources in one section, and the types in another.

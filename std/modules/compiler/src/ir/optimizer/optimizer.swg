@@ -170,6 +170,7 @@ internal struct Optimizer
     products:  ProductNarrower
     safeLoops: LoopGuardMover
     copies:    CopyCoalescer
+    chains:    ChainShortener
     storer:    StoreCarrier
     sinker:    AddressSinker
     ranges:    RangeSplitter
@@ -325,6 +326,11 @@ internal impl Optimizer
             .unrollLoops(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
+            {
+                .graph.forgetValues()
+            }
+
+            if .chains.run(function)
             {
                 .graph.forgetValues()
             }

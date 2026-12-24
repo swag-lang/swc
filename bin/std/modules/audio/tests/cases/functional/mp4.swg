@@ -58,6 +58,54 @@ private func unsupportedMessage(bytes: [..] const u8)->String
     }
 }
 
+// QuickTime files name Vorbis in two ways, and keep its headers in two places.
+#test
+{
+    const BoxHeaderSize = 8_u64
+    defer removeCopy()
+    let path   = audioGetTestFixturePath("vorbis-stereo-44100.m4a")
+    let known  = expect SoundFile.load(path)
+    let whole  = expect audioDecodeSoundPcm16(ref known)
+    let source = expect File.readAllBytes(path)
+    let bytes  = source.toSlice()
+    let entry  = Slice.findSubslice(bytes, cast([..] const u8, "mp4a"))
+    let box    = Slice.findSubslice(bytes, cast([..] const u8, "esds")) - 4
+    let end    = box + Math.make32(bytes[box], bytes[box + 1], bytes[box + 2], bytes[box + 3])
+
+    // The headers follow their two sizes. The descriptor behind them stays in the box, and changes nothing.
+    let headers = Slice.findSubslice(bytes, [0x01_u8, 'v', 'o', 'r', 'b', 'i', 's'])
+    var first   = headers - 2
+    while bytes[first] != 2 or first < box
+    {
+        first -= 1
+    }
+
+    let start = first - BoxHeaderSize
+    for spelling in [{codec: "vorb", holder: "wave"}, {codec: "msVo", holder: "glbl"}]
+    {
+        func putHeader(copy: *Array!{u8}, at, size: u64, kind: string)
+        {
+            for shift in 4
+            {
+                copy[at + shift]     = cast(u8, (size >> (24 - 8 * shift)) & 255)
+                copy[at + 4 + shift] = kind[shift]
+            }
+        }
+
+        var copy = source
+        for letter, index in cast([..] const u8, spelling.codec)
+        {
+            copy[entry + index] = letter
+        }
+
+        putHeader(ref copy, box, start - box, "free")
+        putHeader(ref copy, start, end - start, spelling.holder)
+        let sound = expect openCopy(copy.toSlice())
+        Swag.require(sound.sampleEncoding() == .Vorbis and sound.sampleRateHz() == 44_100)
+        Swag.require(Slice.equals((expect audioDecodeSoundPcm16(ref sound)).toSlice(), whole.toSlice()))
+    }
+}
+
 // A cut file plays the packets before the cut, and one cut before its first packet is refused.
 #test
 {

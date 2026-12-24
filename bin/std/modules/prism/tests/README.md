@@ -59,12 +59,11 @@ back and return, a tight memory budget. `golden/cpu.lod.swg` zooms the CPU rende
 turned pieces and compares each step with the finest level, so a popping or too coarse level moves
 the numbers and the `goldens/cpu/lod` images.
 
-## CPU image references by host
+## One reference for every host
 
-`cpu/lights/sky-noon` and `cpu/temporal/upscale-30` have separate Windows references. In the
-native Release results, each differs between Windows and Linux by one channel value in one
-pixel. Keep the `.windows.png` variants for exact comparison on Windows and use the unsuffixed
-files on Linux. Every other image has one reference for both hosts.
+The CPU renderer, the shader compiler and the math functions give the same bits on Windows and on
+Linux, so a golden has one file. When the two hosts differ, find the operation that differs: never
+record a second reference.
 
 ## Render graph goldens
 

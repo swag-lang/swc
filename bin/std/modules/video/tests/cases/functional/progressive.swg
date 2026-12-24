@@ -160,7 +160,7 @@ func hasToneAt(sound: *const SoundFile, seconds, expected: f64)->bool
 }
 
 // Opens the long sound `path`, which lasts `duration` seconds, and requires that its beginning plays first.
-func requireLongSound(path: string, duration: f64)
+func requireLongSound(path: string, duration: f64, tolerance = 0.05)
 {
     let reader = expect Reader.open(path)
     Swag.require(reader.width() == 0 and reader.frameCount() == 0 and reader.audioTrackCount() == 1)
@@ -176,9 +176,11 @@ func requireLongSound(path: string, duration: f64)
 
     let whole = unwrap reader.audioTrack(0)
     Swag.require(first != whole and first.sampleFrameCount() < whole.sampleFrameCount() / 2)
-    Swag.require(Math.abs(cast(f64, whole.durationInSeconds()) - duration) < 0.05)
-    Swag.require(Math.abs(reader.durationInSeconds() - duration) < 0.05)
-    Swag.require(hasToneAt(first, 1, 440) and hasToneAt(whole, duration - 1, 440))
+    Swag.require(Math.abs(cast(f64, whole.durationInSeconds()) - duration) < tolerance)
+    Swag.require(Math.abs(reader.durationInSeconds() - duration) < tolerance)
+
+    // A copied piece can hold a silent start, which this place misses.
+    Swag.require(hasToneAt(first, 1, 440) and hasToneAt(whole, duration - 0.5, 440))
 }
 
 // Returns one second of a tone of 440 hertz in stereo at 44100 hertz.
@@ -254,6 +256,19 @@ func writeLongFile(bytes: [..] const u8, extension: string)->LongFile
 
     let file = writeLongFile(bytes.toSlice(), ".mxf")
     requireLongSound(file.path, cast(f64, count) * PieceSeconds)
+}
+
+// The tables of a transport stream, and the first megabytes of a program stream, tell that no picture comes. The clock
+// breaks at the start of every copy: a program stream does not say to the sample where the one before it ends.
+#test
+{
+    const PieceSeconds = 0.96_f64
+    for entry in [{name: "ffmpeg-sine-mp2.ts", drift: 0.0}, {name: "ffmpeg-sine-mp2.mpg", drift: 0.01}]
+    {
+        let file   = repeatFixture(entry.name)
+        let copies = cast(f64, file.copies)
+        requireLongSound(file.path, copies * PieceSeconds, 0.05 + copies * entry.drift)
+    }
 }
 
 // What the reader cannot index past the beginning stops playback there, with the reason.

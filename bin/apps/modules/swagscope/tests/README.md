@@ -19,6 +19,16 @@ event. Both fixtures are authored for this repository.
 SHA-256 `6c35282d421e5afe67ac6b3f7862409075e9140c5147eff4965e67978105135b`. `ts/area.ts` is TypeScript,
 written for this repository.
 
+These two hold sound alone, in a container of films. FFmpeg 6.1.1 made them from its synthetic sine of 440 Hz with
+`-c:a libmp3lame -b:a 64k -ac 1 -bitexact -f flv` and `-c:a mp2 -b:a 64k -ac 1 -bitexact -f mpegts`.
+`mxf/generated-sound.mxf` is the fixture `generated-mxf-sound.mxf` of the video module.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `flv/ffmpeg-sine-mp3.flv` | `36d217a4ad3f0f1614251432fe65df69e03f53d4eb493adb8420b835bb7896d5` |
+| `ts/ffmpeg-sine-mp2.ts` | `1024e2c4a5990eff8e813e6d8a0bbfb7f6183fa8dc3a23586bdb09a878b3e7d8` |
+| `mxf/generated-sound.mxf` | `1e582292e7ac036488a3733aec55c1a7561080ccb101d9d212ce3291c4e55304` |
+
 `sfs/media-demo.sfs/` is a browsable Swag File Store fixture. Open the directory in Swag Scope's
 Explorer. Its `catalog.sfs` indexes 16 media and document items and five virtual folders, including
 an empty folder and a folder nested under Videos. The readme item references `basin.png` and
@@ -194,6 +204,9 @@ header and ASCII `desc` tag. The metadata is a profile-identity probe only; it d
 not claim a usable color transform.
 
 - SHA-256: `85aa7f2de7f429d5c23390fdc131c34da0e987f9008a2611af92689f94b42875`
+
+`tif/icc-p3.tif` and `jpg/icc-p3.jpg` are the Pixel fixtures of the same names: eight flat patches of Display P3
+with a made-up matrix profile, which its `tests/README.md` describes.
 
 `jpg/icc-profile.jpg` is the same generated patch encoded as JPEG with the same synthetic ICC
 identity profile, split into APP2 `ICC_PROFILE` records. It exercises segment assembly and profile

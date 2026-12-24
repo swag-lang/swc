@@ -20,7 +20,7 @@ func cachedMediaIsFresh(image: *const Image, nowTicks: u64)->bool
 // same release keeps every preview, so raise the constant when a renderer changes what it draws.
 struct ThumbnailCache {}
 
-const ThumbnailRendererVersion = 21
+const ThumbnailRendererVersion = 22
 
 // A preview read again is kept for another season: its file is touched at most this often, so a
 // cache in daily use is never pruned while it is read.

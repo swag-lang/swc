@@ -19,24 +19,27 @@ ships; history lives in Git, not here.
 - Evidence: the conversion to sRGB reads matrix, sampled, parametric and lookup-table profiles of RGB and
   gray pictures, and CMYK profiles of PSD, JPEG and TIFF, within one step of Little CMS. Still open:
   black point compensation, output spaces beyond sRGB, the profiles of CMYK JPEG XR and JPEG 2000 files,
-  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Viewers show the
-  stored RGB samples and do not ask for the conversion.
+  12-bit and lossless CMYK JPEG, and a PNG `iCCP` chunk, which decode does not attach. Neither the `cICP`, `gAMA` and `cHRM`
+  chunks of PNG nor the color space that EXIF names are read. Scope converts what the decoders attach.
+  Floating-point pictures are not converted. Large pictures with a lookup profile go through a grid of 33 points per
+  channel, which differs from the exact transform by up to twelve steps of eight bits at the edge of the gamut
+  (`image.displaycolors.swg` checks both ways against each other).
   [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
-- Next: attach the PNG profile, then decide when a viewer converts a picture that carries a profile.
-- Done when: every format that carries a profile attaches it, and a picture in Display P3 shows in Scope
+- Next: attach the PNG profile.
+- Done when: every format that carries a profile attaches it, and a PNG picture in Display P3 shows in Scope
   as it does in Chrome.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
 ### std.pixel.image.027 — Encode VarDCT JPEG XL still images
 
 - Evidence: the JXL decoder reads VarDCT pictures and matches libjxl within one 8-bit step.
-  The encoder only writes lossless modular pictures.
+  The encoder only writes lossless modular pictures and animations.
   [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
 - Next: write fixed-size transforms with one distance setting, then evaluate quality and size
   against libjxl before adding adaptive transform sizes.
 - Done when: RGB, grayscale and alpha files written by Pixel open in libjxl at the requested
   fidelity with a measured size.
-- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064
+- Related: std.pixel.001, std.pixel.image.036
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
@@ -217,27 +220,6 @@ ships; history lives in Git, not here.
   transparent artwork, and long-duration captures.
 - Done when: measured rectangle choices account for CPU, file size, alpha,
   and pixel distortion across the frame corpus.
-
-### std.pixel.image.063 — Write JPEG XL animation
-
-- Evidence: `ImageReader` reads JXL animation with frame durations, loops and composition. The
-  encoder writes one still picture.
-  [libjxl encoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/encode.h)
-- Next: reuse the timed image-set model of the other animation encoders for modular frames,
-  starting with full-canvas replacement and adding crops once their size gain is measured.
-- Done when: native output plays with the same timing, loops and alpha in libjxl.
-- Related: std.pixel.image.027, std.pixel.image.036
-
-### std.pixel.image.064 — Reconstruct original JPEG bytes from JPEG XL
-
-- Evidence: the JXL container path reads codestream boxes and still-image metadata, and does
-  not publish reversible original JPEG data. libjxl has a separate JPEG reconstruction event
-  and byte output. [libjxl decoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/decode.h)
-- Next: recognize reconstruction metadata and expose an explicit JPEG reconstruction operation
-  separate from raster decode and re-encode.
-- Done when: supported JPEG fixtures reconstruct byte for byte, including marker order and
-  payloads, and an ordinary JXL image reports that no original JPEG is present.
-- Related: std.pixel.image.027
 
 ### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 

@@ -35,6 +35,26 @@ func requireTrack(reader: *const Reader, language: string, expected: [..] const 
     }
 }
 
+// Ruby text follows its base. The delimiters of the document set it apart, and else parentheses do.
+#test
+{
+    const Cases = [
+        {ruby: "<span tts:ruby=\"container\"><span tts:ruby=\"base\">漢字</span><span tts:ruby=\"text\">かんじ</span></span>です",
+         text: "漢字(かんじ)です"},
+        {ruby: "<span tts:ruby=\"container\"><span style=\"b\">東</span><span style=\"x t\">とう</span></span>",
+         text: "東(とう)"},
+        {ruby: "<span tts:ruby=\"baseContainer\">東京</span><span tts:ruby=\"textContainer\"><span tts:ruby=\"text\">とう</span><span tts:ruby=\"text\">きょう</span></span>",
+         text: "東京(とうきょう)"},
+        {ruby: "京<span tts:ruby=\"delimiter\">[</span><span tts:ruby=\"text\">きょう</span><span tts:ruby=\"delimiter\">]</span>",
+         text: "京[きょう]"}]
+    const Styles = "<style xml:id=\"b\" tts:ruby=\"base\"/><style xml:id=\"t\" tts:ruby=\"text\"/>"
+    for value in Cases
+    {
+        let document = Format.toString("<tt><head><styling>%</styling></head><body><div><p end=\"1s\">%</p></div></body></tt>", Styles, value.ruby)
+        requireMarkup(document, [MarkupCue{0, 1, value.text}])
+    }
+}
+
 // FFmpeg stores the whole subtitle file as one document.
 #test
 {

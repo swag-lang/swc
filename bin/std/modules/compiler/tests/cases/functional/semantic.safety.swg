@@ -105,6 +105,21 @@
     expectTrap("#main { var a: [3] u64; var i = 1; let s = Swag.makeSlice(cast([*] u8, ref a[i]), 17); discard s }", .Bounds, 1, 49)
 }
 
+// An array of one element that ends a struct does not bound what follows it, as with the structures of a system.
+#test
+{
+    let source =
+        """struct Entry { size: u32; name: [1] u16 }
+           #main { var room: [4] u32 = [0, 0, 0x0008_0007, 9]; let entry = cast(*const Entry, ref room[1])
+               let all = Swag.makeSlice(cast([*] const u16, ref entry.name[0]), 3)
+               Swag.print(all.count, all[2]) }"""
+    expectOutput(source, "39")
+    expectTrap("struct S { name: [1] u16; size: u32 }\n#main { var a: S; let s = Swag.makeSlice(cast([*] u16, ref a.name[0]), 2); discard s }",
+               .Bounds,
+               2,
+               32)
+}
+
 // A strict alias of an interface hides it, except when it can be null.
 #test
 {
@@ -241,4 +256,27 @@
            struct V { x: s32 }
            #main { var v = V{5}; quiet(ref v); Swag.print(v.x == 5) }"""
     expectOutput(source, "false")
+}
+
+// A range that includes the largest number, and a loop that would run a negative number of times.
+#test
+{
+    func ofRange(low, high: string)->String
+    {
+        return Format.toString("func pick(low, high: u64)->u64 { var a: [4] s32; return a[low to high].count; }\n#main { Swag.print(pick(%, %)) }", low, high)
+    }
+
+    func ofCount(count: string)->String
+    {
+        return Format.toString("func run(count: s8)->s32 { var n = 0; for count { n += 1 }; return n; }\n#main { Swag.print(run(%)) }", count)
+    }
+
+    expectOutput(ofRange("0", "3"), "4")
+    expectOutput(ofCount("3"), "3")
+    expectOutput(ofCount("0"), "0")
+    expectTrap(ofRange("0", "Swag.U64.Max"), .Bounds, 1, 59)
+    expectTrap(ofCount("-2"), .BadCount, 1, 43)
+
+    // A range whose first number is after its last one is empty.
+    expectOutput("func run(low, high: s32)->s32 { var n = 0; for low until high { n += 1 }; return n; }\n#main { Swag.print(run(0, -2)) }", "0")
 }

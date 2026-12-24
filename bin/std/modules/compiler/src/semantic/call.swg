@@ -2054,7 +2054,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     defer program.giveList(#move order)
     if info.signatureState == .Running
     {
-        return body.reject(.SemaErrCyclicDependency, site.node, {"sym", program.names.get(symbol.name)})
+        return reportNeeds(program, info.symbol) ? Operand.error() : body.reject(.SemaErrCyclicDependency, site.node, {"sym", program.names.get(symbol.name)})
     }
 
     // A parameter whose type is wrong was already reported.
@@ -2168,7 +2168,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
             if value.isError() and
                program.errors != hadErrors and
                program.lastPlace.id == .SemaErrCannotCast and
-               param.token != NoToken
+               param.token != NoToken and
+               param.name != 0 and
+               program.names.get(param.name).count != 0
             {
                 noteParameter(body, param, symbol)
             }
@@ -2692,7 +2694,11 @@ func returnTypeOf(body: *Body, index: u32, node: NodeId)->TypeId
     if info.bodyState == .Running
     {
         let name = program.names.get(program.symbols[info.symbol].name)
-        body.report(.SemaErrCyclicDependency, node, {"sym", name})
+        if not reportNeeds(program, info.symbol)
+        {
+            body.report(.SemaErrCyclicDependency, node, {"sym", name})
+        }
+
         body.report(.SemaNoteCyclicInferredReturn, node, {"tok", name})
     }
 
@@ -2806,12 +2812,18 @@ func reportMismatch(body: *Body, index: u32, site: *const CallSite, order: *cons
     {
         if order[i] == NoValue and param.init == 0 and param.name != 0
         {
-            return body.rejectCall(.SemaErrTooFewArguments,
-                                   site.node,
-                                   {"sym", name},
-                                   {"param", program.names.get(param.name)},
-                                   {"what", needed},
-                                   {"value", given})
+            discard body.rejectCall(.SemaErrTooFewArguments,
+                                    site.node,
+                                    {"sym", name},
+                                    {"param", program.names.get(param.name)},
+                                    {"what", needed},
+                                    {"value", given})
+            if param.token != NoToken
+            {
+                noteParameter(body, param, program.symbols[info.symbol])
+            }
+
+            return Operand.error()
         }
     }
 

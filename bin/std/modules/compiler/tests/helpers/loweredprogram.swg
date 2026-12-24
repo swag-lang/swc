@@ -106,7 +106,8 @@ func expectCompiledTrap(source: string, trap: IrTrap, caller = #callerlocation)
     }
 }
 
-// Checks the messages of a program with errors, one `line:column id: text` per line.
+// Checks the messages of a program with errors, one `line:column id: text` per line. A note in a source of the runtime has
+// the name of the source instead of the place.
 func expectMessages(source, expected: string, caller = #callerlocation)
 {
     let file = SourceFile.fromText("test.swg", source)
@@ -120,6 +121,13 @@ func expectMessages(source, expected: string, caller = #callerlocation)
     for ref item in unit.diagnostics.items
     {
         errors += item.severity == .Error ? 1 : 0
+        if item.origin.path.count != 0
+        {
+            // The place of a note about the runtime changes with its sources.
+            found.appendFormat("% %: %\n", item.origin.path, item.id.name(), item.message)
+            continue
+        }
+
         let location = file.locationOf(item.start)
         found.appendFormat("%:% %: %\n", location.line, location.column, item.id.name(), item.message)
     }

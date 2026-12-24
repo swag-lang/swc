@@ -115,13 +115,11 @@ private impl Decoder
                 id: track.number,
                 kind: .Sound,
                 codecId: track.name,
-                language: .languageOf(track.language),
+                language: .index.header.languageOf(track.language),
                 isDefault: track == .index.sounds[0],
                 isPlayable: isOpen})
         }
     }
-
-    mtd const languageOf(index: u32)->String => index < .index.header.languages.count ? .index.header.languages[index] : String{}
 }
 
 private const AdvancedCode = 0x31435657_u32
@@ -133,10 +131,10 @@ impl IDecoder for Decoder
     mtd impl open(source: *ByteSource)->StreamInfo fail
     {
         .index.skipsSounds = .pictureOnly
-        try .index.build(source)
+        try .index.readHeader(source)
+        try .index.readPackets(source)
 
-        var info:        StreamInfo
-        var unsupported: String
+        var info: StreamInfo
         let chosen     = .index.pictures.stream
         let isPlayable = chosen != null and not .index.pictures.samples.isEmpty()
         if isPlayable
@@ -144,21 +142,8 @@ impl IDecoder for Decoder
             try .openPictures(source, unwrap chosen, ref info)
         }
 
-        for ref stream in .index.header.streams where stream.kind == .Picture
-        {
-            let isPlaying = isPlayable and stream.number == chosen!.number
-            let codec     = isPlaying ? String.from(info.codecName) : pictureCodecName(stream.compression)
-            let obstacle  = isPlaying ? TrackObstacle.None :
-                            stream.isEncrypted ? .Protection :
-                            not Video.isVc1FourCc(stream.compression) ? .Codec :
-                            isPlayable ? .Unselected : .Data
-            .container.tracks.add(TrackInfo{id: stream.number, kind: .Picture, codecId: codec, language: .languageOf(stream.language), isDefault: isPlaying, isPlayable: isPlaying, obstacle: obstacle})
-            if unsupported.isEmpty()
-            {
-                unsupported = codec
-            }
-        }
-
+        .container.tracks = .index.listPictures(isPlayable ? chosen : null)
+        let unsupported = .container.tracks.isEmpty() ? String{} : .container.tracks[0].codecId
         .openSounds(source)
         if isPlayable
         {
@@ -202,6 +187,30 @@ impl IDecoder for Decoder
 
     mtd impl decodeFrame(_: *ByteSource, target: *Image) fail => try .pictures.video.decodeNext(ref .stream, target)
     mtd impl syncFrameAt(index: u64)->u64 => .pictures.video.syncRankAt(index)
+}
+
+impl ITrackListDecoder for Decoder
+{
+    // The header describes every stream.
+    mtd impl readTracks(source: *ByteSource)->Array!{TrackInfo} fail
+    {
+        var index: Index
+        try index.readHeader(source)
+        var result = index.listPictures(index.pictures.stream)
+        for sound in index.sounds
+        {
+            result.add(TrackInfo{
+                obstacle: sound.obstacle,
+                id: sound.number,
+                kind: .Sound,
+                codecId: sound.name,
+                language: index.header.languageOf(sound.language),
+                isDefault: sound == index.sounds[0],
+                isPlayable: sound.isPlayable})
+        }
+
+        return result
+    }
 }
 
 impl IVideoSignatureProbe for Decoder

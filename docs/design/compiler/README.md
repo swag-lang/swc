@@ -417,6 +417,9 @@ it, so discuss the contract before the code.
   earlier place, as `catchPanic` makes, abandons the calls in between: `emitForget` runs before the functions that
   `jumpsBack` names, and finds the call that holds the frame of this place. Add to it any other function of the system
   that jumps.
+- On Linux, a program can stop in its own handler of a fault, and the system then runs the refused instruction again.
+  `emitRepeatedFault` sees the second call of the handler and changes the address that the system goes back to, so the
+  thread leaves the program. It knows this call by the code of the C library that ends a handler.
 - An executable has a symbol table only when it has debug information.
 - A function that restores several registers has one epilogue. Its other returns jump back to it, which also keeps their
   rows out of the unwind tables.

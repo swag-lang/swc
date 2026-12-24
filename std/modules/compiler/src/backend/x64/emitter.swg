@@ -473,6 +473,7 @@ private impl Emitter
 
         // Save what the host expects to find unchanged, and link this call to the enclosing one.
         .routines[cast(u8, Routine.Enter)] = asm.size()
+        let resumption = .abi.shadow ? 0_u32 : .emitRepeatedFault()
         for i in 16 where savedInts & (1_u32 << i)
         {
             asm.push(cast(u8, i))
@@ -550,6 +551,11 @@ private impl Emitter
         asm.store(2, contextMem(PendingAt), Rax)
         asm.bind(known)
         .routines[cast(u8, Routine.Unwind)] = asm.size()
+        if resumption != 0
+        {
+            asm.bindFar(resumption)
+        }
+
         let isAway = .isOpen ? .skipOtherThread(R10) : 0_u32
         asm.movImm(Rax, 0)
         asm.clearFloat(Xmm0)

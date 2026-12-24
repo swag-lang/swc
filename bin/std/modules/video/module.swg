@@ -354,7 +354,8 @@ are quantized to local palettes. In RGB8, the optional compact mode in
 [[Video.Avif.registerImageDecoder]] reads AVIF stills of the three AV1 profiles: RGB and YUV
 4:2:0, 4:2:2 and 4:4:4 of 8, 10 or 12 bits return RGB8, and monochrome samples return Gray8, or
 Gray16 above eight bits. Grids, overlays, alpha items, clean apertures, rotations and mirrors follow
-the same rules as in HEIF, and so do PQ and HLG pictures. Image sequences are refused.
+the same rules as in HEIF, and so do PQ and HLG pictures. [[Pixel.ImageReader]] plays the image
+sequences of `.avif` and `.avifs` files, with their opacity, durations and loops.
 
 H.264 readers support monochrome, 4:2:0, 4:2:2, and 4:4:4 pictures of 8, 9, and 10 bits, including
 CAVLC and CABAC and the High 10, High 4:2:2, and High 4:4:4 Predictive profiles. Planar output

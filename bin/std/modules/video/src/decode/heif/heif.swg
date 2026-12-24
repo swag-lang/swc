@@ -426,60 +426,7 @@ impl Container
             var decoder: ItemDecoder
             let frame = try decoder.decode(me, item, source, options)
             let color = decoder.color(layout, frame)
-            if highRange
-            {
-                var planes: DeepPlanes
-                let chroma = not frame.chromaWidth ? 0_u8 : frame.subWidthC == 1 ? 3_u8 : frame.subHeightC == 1 ? 2_u8 : 1_u8
-                planes.resize(source.width, source.height, chroma, frame.bitDepth)
-                try planes.copyRegion(frame, 0, 0, 0, 0, source.width, source.height)
-                if color.identityMatrix and planes.chromaWidth != planes.width and planes.chromaWidth
-                {
-                    fail InvalidFormatError{"HEIF identity color matrix requires full-resolution color planes"}
-                }
-
-                planes.convert(ref result, sourceFormat, ref conversion, color.matrix, color.identityMatrix, color.studioRange)
-            }
-            else if av1.monochrome
-            {
-                result = #move grayscaleImage(frame, sourceFormat, color.studioRange)
-            }
-            else if frame.chromaWidth
-            {
-                if color.identityMatrix
-                {
-                    if frame.subWidthC != 1 or frame.subHeightC != 1
-                    {
-                        fail InvalidFormatError{"HEIF identity color matrix requires full-resolution color planes"}
-                    }
-
-                    if frame.chromaDepth != frame.bitDepth
-                    {
-                        fail UnsupportedFormatError{"HEIF image stores luma and chroma at different depths"}
-                    }
-
-                    let left  = cast(s32, frame.cropLeft)
-                    let top   = cast(s32, frame.cropTop)
-                    let red   = frame.chromaAtMutable(1, left, top)
-                    let green = unwrap frame.lumaAt(left, top)
-                    let blue  = frame.chromaAtMutable(0, left, top)
-                    convertIdentityToRgb!{u16}(ref result, source.width, source.height, red, green, blue,
-                                               frame.strideLuma, frame.bitDepth - 8, color.studioRange)
-                }
-                else
-                {
-                    var planes: PlanarFrame
-                    frame.writePlanar(ref planes)
-                    planes.studioRange = color.studioRange
-                    planes.matrix      = color.matrix
-                    planes.view().convertToRgb(ref result)
-                }
-            }
-            else
-            {
-                let samples = unwrap frame.lumaAt(cast(s32, frame.cropLeft), cast(s32, frame.cropTop))
-                convertMonochromeToRgb!{u16}(ref result, source.width, source.height, samples,
-                                             frame.strideLuma, frame.bitDepth - 8, color.studioRange)
-            }
+            result = #move try codedImage(frame, ref color, sourceFormat, highRange ? ref conversion : null)
         }
 
         if highRange and (isUncompressed or isJpeg or isJpeg2000)
@@ -594,75 +541,7 @@ impl Container
     mtd const attachAlpha(image: *Image, alpha: *const ResolvedImage, mode: AlphaMode, alphaFormat, pixelFormat: PixelFormat, options: DecodeOptions) fail
     {
         var mask = #move try .decodeOpacity(alpha, alphaFormat, options)
-        if pixelFormat == .RGBA16 or pixelFormat == .RGBAF16
-        {
-            let float = pixelFormat == .RGBAF16
-            image.convertTo(float ? .RGBF16 : .RGB16)
-            mask.convertTo(float ? .GrayF16 : .Gray16)
-            var packed  = Image.create(image.width, image.height, pixelFormat, alphaMode: mode)
-            let pixels  = cast([*] const u16, image.pixels.storage())
-            let samples = cast([*] const u16, mask.pixels.storage())
-            let output  = cast([*] u16, packed.pixels.storage())
-            for i in mask.pixels.count / 2
-            {
-                output[4 * i]     = pixels[3 * i]
-                output[4 * i + 1] = pixels[3 * i + 1]
-                output[4 * i + 2] = pixels[3 * i + 2]
-                output[4 * i + 3] = samples[i]
-            }
-
-            packed.metadata = #move image.metadata
-            packed.setColorEncoding(image.colorEncoding)
-            deref image = #move packed
-            return
-        }
-
-        image.convertTo(.RGB8)
-        var packed  = Image.create(image.width, image.height, .RGBA8, alphaMode: mode)
-        let pixels  = image.pixels.storage()
-        let samples = mask.pixels.storage()
-        let output  = packed.pixels.storage()
-        let count   = mask.pixels.count
-
-        // Four 12-byte RGB groups and sixteen alpha bytes form one 64-byte output block.
-        const RgbOrder = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
-        const Alpha0   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 0, 128, 128, 128, 1, 128, 128, 128, 2, 128, 128, 128, 3])
-        const Alpha1   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 4, 128, 128, 128, 5, 128, 128, 128, 6, 128, 128, 128, 7])
-        const Alpha2   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 8, 128, 128, 128, 9, 128, 128, 128, 10, 128, 128, 128, 11])
-        const Alpha3   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 12, 128, 128, 128, 13, 128, 128, 128, 14, 128, 128, 128, 15])
-        var index = 0_u64
-        while index + 16 <= count
-        {
-            let source      = pixels + 3 * index
-            let destination = output + 4 * index
-            let opacity     = Math.Simd.load(samples + index)
-            let first       = Math.Simd.load(source)
-            let middle      = Math.Simd.load(source + 16)
-            let last        = Math.Simd.load(source + 32)
-            let rgb0        = Math.Simd.shuffle(first, RgbOrder)
-            let rgb1        = Math.Simd.shuffle(Math.Simd.align(first, middle, 12), RgbOrder)
-            let rgb2        = Math.Simd.shuffle(Math.Simd.align(middle, last, 8), RgbOrder)
-            let rgb3        = Math.Simd.shuffle(Math.Simd.align(last, last, 4), RgbOrder)
-            Math.Simd.store(destination, rgb0 | Math.Simd.shuffle(opacity, Alpha0))
-            Math.Simd.store(destination + 16, rgb1 | Math.Simd.shuffle(opacity, Alpha1))
-            Math.Simd.store(destination + 32, rgb2 | Math.Simd.shuffle(opacity, Alpha2))
-            Math.Simd.store(destination + 48, rgb3 | Math.Simd.shuffle(opacity, Alpha3))
-            index += 16
-        }
-
-        while index < count
-        {
-            let source      = pixels + 3 * index
-            let destination = output + 4 * index
-            destination[0] = source[0]
-            destination[1] = source[1]
-            destination[2] = source[2]
-            destination[3] = samples[index]
-            index += 1
-        }
-
-        packed.metadata = #move image.metadata
-        deref image     = #move packed
+        joinAlpha(image, ref mask, mode, pixelFormat)
     }
 
     // An identity has no coded data. Resolve its inputs before looking at any pixels, so the
@@ -733,6 +612,138 @@ impl Container
 
         return #move result
     }
+}
+
+// Converts a decoded picture to `format`. Monochrome pictures take a gray format or gray samples in RGB.
+// `conversion` leads PQ and HLG samples to linear light.
+func codedImage(frame: *Hevc.Frame, color: *const TileColor, format: PixelFormat, conversion: maybe *const HdrColor)->Image fail
+{
+    let width  = cast(s32, frame.visibleWidth)
+    let height = cast(s32, frame.visibleHeight)
+    if color.identityMatrix and frame.chromaWidth and (frame.subWidthC != 1 or frame.subHeightC != 1)
+    {
+        fail InvalidFormatError{"HEIF identity color matrix requires full-resolution color planes"}
+    }
+
+    var result: Image
+    if conversion
+    {
+        var planes: DeepPlanes
+        let chroma = not frame.chromaWidth ? 0_u8 : frame.subWidthC == 1 ? 3_u8 : frame.subHeightC == 1 ? 2_u8 : 1_u8
+        planes.resize(width, height, chroma, frame.bitDepth)
+        try planes.copyRegion(frame, 0, 0, 0, 0, width, height)
+        planes.convert(ref result, format, conversion, color.matrix, color.identityMatrix, color.studioRange)
+        return #move result
+    }
+
+    if format == .Gray8 or format == .Gray16
+    {
+        return #move grayscaleImage(frame, format, color.studioRange)
+    }
+
+    let left  = cast(s32, frame.cropLeft)
+    let top   = cast(s32, frame.cropTop)
+    let shift = frame.bitDepth - 8
+    if not frame.chromaWidth
+    {
+        convertMonochromeToRgb!{u16}(ref result, width, height, unwrap frame.lumaAt(left, top), frame.strideLuma, shift, color.studioRange)
+        return #move result
+    }
+
+    if color.identityMatrix
+    {
+        if frame.chromaDepth != frame.bitDepth
+        {
+            fail UnsupportedFormatError{"HEIF image stores luma and chroma at different depths"}
+        }
+
+        let red   = frame.chromaAtMutable(1, left, top)
+        let green = unwrap frame.lumaAt(left, top)
+        let blue  = frame.chromaAtMutable(0, left, top)
+        convertIdentityToRgb!{u16}(ref result, width, height, red, green, blue, frame.strideLuma, shift, color.studioRange)
+        return #move result
+    }
+
+    var planes: PlanarFrame
+    frame.writePlanar(ref planes)
+    planes.studioRange = color.studioRange
+    planes.matrix      = color.matrix
+    planes.view().convertToRgb(ref result)
+    return #move result
+}
+
+// Joins the opacity samples of `mask` to the colors of `image` in `pixelFormat`.
+func joinAlpha(image, mask: *Image, mode: AlphaMode, pixelFormat: PixelFormat)
+{
+    if pixelFormat == .RGBA16 or pixelFormat == .RGBAF16
+    {
+        let float = pixelFormat == .RGBAF16
+        image.convertTo(float ? .RGBF16 : .RGB16)
+        mask.convertTo(float ? .GrayF16 : .Gray16)
+        var packed  = Image.create(image.width, image.height, pixelFormat, alphaMode: mode)
+        let pixels  = cast([*] const u16, image.pixels.storage())
+        let samples = cast([*] const u16, mask.pixels.storage())
+        let output  = cast([*] u16, packed.pixels.storage())
+        for i in mask.pixels.count / 2
+        {
+            output[4 * i]     = pixels[3 * i]
+            output[4 * i + 1] = pixels[3 * i + 1]
+            output[4 * i + 2] = pixels[3 * i + 2]
+            output[4 * i + 3] = samples[i]
+        }
+
+        packed.metadata = #move image.metadata
+        packed.setColorEncoding(image.colorEncoding)
+        deref image = #move packed
+        return
+    }
+
+    image.convertTo(.RGB8)
+    var packed  = Image.create(image.width, image.height, .RGBA8, alphaMode: mode)
+    let pixels  = image.pixels.storage()
+    let samples = mask.pixels.storage()
+    let output  = packed.pixels.storage()
+    let count   = mask.pixels.count
+
+    // Four 12-byte RGB groups and sixteen alpha bytes form one 64-byte output block.
+    const RgbOrder = cast(Math.Simd.U8x16, [0_u8, 1, 2, 128, 3, 4, 5, 128, 6, 7, 8, 128, 9, 10, 11, 128])
+    const Alpha0   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 0, 128, 128, 128, 1, 128, 128, 128, 2, 128, 128, 128, 3])
+    const Alpha1   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 4, 128, 128, 128, 5, 128, 128, 128, 6, 128, 128, 128, 7])
+    const Alpha2   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 8, 128, 128, 128, 9, 128, 128, 128, 10, 128, 128, 128, 11])
+    const Alpha3   = cast(Math.Simd.U8x16, [128_u8, 128, 128, 12, 128, 128, 128, 13, 128, 128, 128, 14, 128, 128, 128, 15])
+    var index = 0_u64
+    while index + 16 <= count
+    {
+        let source      = pixels + 3 * index
+        let destination = output + 4 * index
+        let opacity     = Math.Simd.load(samples + index)
+        let first       = Math.Simd.load(source)
+        let middle      = Math.Simd.load(source + 16)
+        let last        = Math.Simd.load(source + 32)
+        let rgb0        = Math.Simd.shuffle(first, RgbOrder)
+        let rgb1        = Math.Simd.shuffle(Math.Simd.align(first, middle, 12), RgbOrder)
+        let rgb2        = Math.Simd.shuffle(Math.Simd.align(middle, last, 8), RgbOrder)
+        let rgb3        = Math.Simd.shuffle(Math.Simd.align(last, last, 4), RgbOrder)
+        Math.Simd.store(destination, rgb0 | Math.Simd.shuffle(opacity, Alpha0))
+        Math.Simd.store(destination + 16, rgb1 | Math.Simd.shuffle(opacity, Alpha1))
+        Math.Simd.store(destination + 32, rgb2 | Math.Simd.shuffle(opacity, Alpha2))
+        Math.Simd.store(destination + 48, rgb3 | Math.Simd.shuffle(opacity, Alpha3))
+        index += 16
+    }
+
+    while index < count
+    {
+        let source      = pixels + 3 * index
+        let destination = output + 4 * index
+        destination[0] = source[0]
+        destination[1] = source[1]
+        destination[2] = source[2]
+        destination[3] = samples[index]
+        index += 1
+    }
+
+    packed.metadata = #move image.metadata
+    deref image     = #move packed
 }
 
 struct Aperture
@@ -820,6 +831,19 @@ impl Layout
         {
             fail UnsupportedFormatError{"HEIF coded picture uses an undeclared HDR transfer function"}
         }
+    }
+
+    // Returns how the samples of `frame` make colors. `coefficients` is the matrix that the coded picture names.
+    mtd const codedColor(frame: *const Hevc.Frame, coefficients: u32)->TileColor
+    {
+        if .hasColor
+        {
+            return {not .fullRange, .matrix, .identityMatrix}
+        }
+
+        // HEIF uses BT.601 when neither the container nor the coded picture names a matrix.
+        let matrix = coefficients == 2 ? YuvMatrix.Bt601 : frame.matrix
+        return {frame.studioRange, matrix, coefficients == 0}
     }
 
     mtd const displaySize()->{width, height: s32}
@@ -1656,7 +1680,7 @@ internal func checkDecodeCancellation() fail
     }
 }
 
-private struct TileColor
+struct TileColor
 {
     studioRange:    bool
     matrix:         YuvMatrix
@@ -2056,15 +2080,7 @@ impl ItemDecoder
 
     mtd const color(layout: *const Layout, frame: *const Hevc.Frame)->TileColor
     {
-        if layout.hasColor
-        {
-            return {not layout.fullRange, layout.matrix, layout.identityMatrix}
-        }
-
-        // HEIF uses BT.601 when neither the container nor the coded picture names a matrix.
-        let coefficients = .av1.decoder ? .av1.matrixCoefficients : .decoder.activeSps!.matrixCoefficients
-        let matrix       = coefficients == 2 ? YuvMatrix.Bt601 : frame.matrix
-        return {frame.studioRange, matrix, coefficients == 0}
+        return layout.codedColor(frame, .av1.decoder ? .av1.matrixCoefficients : .decoder.activeSps!.matrixCoefficients)
     }
 
     private mtd const checkSequence(layout: *const Layout, options: DecodeOptions, opacity: bool) fail

@@ -16,7 +16,8 @@ func runMakeOwnedBytes()->RunOwnedBytes
 
 const RunOwned = #run runMakeOwnedBytes()
 
-// The heap pointer belongs to the compile-time process, not the native image.
-func runReadOwned()->u8 => deref RunOwned.buffer     // swc-expected-error {{sema_err_constant_storage_not_static}}
+// The heap of the evaluation is gone, so the program holds a copy of the byte.
+#[Swag.NoInline]
+func runReadOwned()->u8 => deref RunOwned.buffer
 
-#test { discard runReadOwned() }
+#test { Swag.require(runReadOwned() == 17) }

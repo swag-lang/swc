@@ -61,6 +61,13 @@ Loading a Swag shared library dynamically acquires its dependencies first. All d
 and library '#init' hooks finish before their '#premain' hooks begin. Closing the last
 dynamic reference runs the library's '#drop' hooks before its dependencies' hooks.
 
+A library that a program loads itself shares nothing with that program. It has its own runtime,
+its own [[Swag.Context]] and its own allocators:
+
+- pass what the library needs as arguments,
+- release the memory in the program or the library that allocated it,
+- do not let an error cross the border: catch it on the side that raised it.
+
 A script still drops initialized dependencies after a recoverable failure in its '#main',
 '#init', or '#premain'. A recoverable failure during '#drop' allows the remaining hooks to
 run and makes the command report failure. An uncaught panic or hardware fault stops

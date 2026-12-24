@@ -132,11 +132,13 @@ struct Index
     skipsSounds: bool
 }
 
-// Names a picture codec, which has no decoder here unless it is VC-1.
+// Names a picture codec.
 func pictureCodecName(compression: u32)->String
 {
     switch Mp4.describeId(Swag.byteSwap(Video.upperFourCc(compression))).toString()
     {
+    case "WVC1":                 return String.from("VC-1")
+    case "WMV3":                 return String.from("Windows Media Video 9")
     case "WMV1":                 return String.from("Windows Media Video 7")
     case "WMV2":                 return String.from("Windows Media Video 8")
     case "WMVA":                 return String.from("Windows Media Video 9 Advanced Profile (beta)")
@@ -293,8 +295,8 @@ impl Index
         }
     }
 
-    // Reads the headers and every packet of the file.
-    mtd build(source: *ByteSource) fail
+    // Reads the headers, and chooses the streams to open.
+    mtd readHeader(source: *ByteSource) fail
     {
         try .header.read(source)
         if .header.isProtected
@@ -303,6 +305,35 @@ impl Index
         }
 
         .selectStreams()
+    }
+
+    // Describes the streams of pictures, of which `playing` is the one that plays.
+    mtd const listPictures(playing: maybe *const Stream)->Array!{TrackInfo}
+    {
+        var result: #returntype
+        for ref stream in .header.streams where stream.kind == .Picture
+        {
+            let isPlaying = playing != null and stream.number == playing.number
+            let obstacle  = isPlaying ? TrackObstacle.None :
+                            stream.isEncrypted ? .Protection :
+                            not Video.isVc1FourCc(stream.compression) ? .Codec :
+                            playing ? .Unselected : .Data
+            result.add(TrackInfo{
+                obstacle: obstacle,
+                id: stream.number,
+                kind: .Picture,
+                codecId: pictureCodecName(stream.compression),
+                language: .header.languageOf(stream.language),
+                isDefault: isPlaying,
+                isPlayable: isPlaying})
+        }
+
+        return result
+    }
+
+    // Reads every packet of the file, whose header is known.
+    mtd readPackets(source: *ByteSource) fail
+    {
         const MaxPacketSize = 16 * 1024 * 1024_u64
         let size = .header.packetSize
         if size > MaxPacketSize

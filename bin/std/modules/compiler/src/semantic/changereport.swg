@@ -20,7 +20,7 @@ func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnal
         let taken    = program.names.get(mark.name)
         let changer  = nameOfChange(program, function, view.at)
         let owner    = nameOfOwner(program, function, analyzer, view.region)
-        if reportFirst(program, function, position, .SanityErrBorrowInvalidated, {"value", changer.toString()}, {"sym", owner}, {"what", taken})
+        if reportFirst(program, function, position, .SanityErrBorrowInvalidated, {"value", changer}, {"sym", owner}, {"what", taken})
         {
             noteChange(program, .SemaNoteBorrowTakenHere, mark.position, taken)
             noteChange(program, .SemaNoteBorrowReadHere, code[view.readAt].position, taken)
@@ -68,7 +68,7 @@ private func noteChange(program: *Program, id: DiagnosticId, position: u32, name
 }
 
 // Returns what the source calls to change some storage, at an instruction.
-private func nameOfChange(program: *Program, function, at: u32)->String
+private func nameOfChange(program: *Program, function, at: u32)->string
 {
     let marks = ref program.marks[function].changes
     let index = marks.find(at)
@@ -76,7 +76,7 @@ private func nameOfChange(program: *Program, function, at: u32)->String
        marks.changes[index].at == at and
        marks.changes[index].kind != .Structure
     {
-        return String.from(program.names.get(marks.changes[index].name))
+        return program.names.get(marks.changes[index].name)
     }
 
     let inst = ref program.module.functions[function].code[at]
@@ -85,11 +85,11 @@ private func nameOfChange(program: *Program, function, at: u32)->String
         let symbol = program.function(program.owners[inst.a]).symbol
         if symbol != 0
         {
-            return String.from(program.names.get(program.symbols[symbol].name))
+            return program.names.get(program.symbols[symbol].name)
         }
     }
 
-    return String.from("free")
+    return "free"
 }
 
 // Returns the name of the variable that leads to a region.

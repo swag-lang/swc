@@ -1,6 +1,6 @@
 //! Format: H.264/AVC decoder component.
 //! Supported: Progressive and interlaced 8-, 9- and 10-bit monochrome, 4:2:0, 4:2:2, and 4:4:4 Baseline, Main, High, High 10, High 4:2:2, and High 4:4:4 Predictive streams with CAVLC/CABAC, I/P/B slices, weighted prediction, cropping, reordering, and deblocking.
-//! Not supported: Interlaced separate colour planes, interlaced slice groups, bit depths above 10, planes of different depths, SP and SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
+//! Not supported: Bit depths above 10, planes of different depths, SI slices, the added layers and views of scalable and multiview streams, and lossless separate colour planes.
 //! Role: This file owns prediction/residual combination and macroblock reconstruction.
 //
 #global namespace H264
@@ -208,6 +208,15 @@ impl Slice
         else
         {
             try .compensate!{T}(mb, frame)
+            #static if T == u8
+            {
+                if .header.switching.isUsed
+                {
+                    .requantizeSwitchingMb(mb, frame)
+                    return
+                }
+            }
+
             if mb.skipped
             {
                 return

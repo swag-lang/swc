@@ -5,8 +5,7 @@ Qt, GTK4, Avalonia, Slint, Flutter, and — for the "we render every pixel ourse
 Dear ImGui and egui.
 
 Evidence, investigations, and intended outcomes owned by `bin/std/modules/gui` stay together here.
-Compiler issues belong in [compiler.frontend.md](../src/backlog/compiler.frontend.md), [compiler.build.md](../src/backlog/compiler.build.md),
-[compiler.codegen.md](../src/backlog/compiler.codegen.md), or [compiler.optimization.md](../src/backlog/compiler.optimization.md). Language changes belong in
+Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.
 
 
@@ -270,7 +269,7 @@ Operating-system integrations, including native accessibility and input methods,
 
 ### std.gui.054 — Measure wheel-to-display latency under CPU contention
 
-- Evidence: slow scrolling was reported on `src/backlog/compiler.build.md` in Swag Scope while
+- Evidence: slow scrolling was reported on a long Markdown file in Swag Scope while
   the CPU was busy. The current native path records to an OpenGL target and presents on the
   window thread. Earlier swap and layered bitmap probes did not measure wheel-to-display latency.
 - Next: timestamp wheel input, dispatch, frame recording and visible presentation under
@@ -324,7 +323,7 @@ Operating-system integrations, including native accessibility and input methods,
   changing raster caching.
 - Done when: the normal path meets its measured usable-frame target with both palettes, mixed
   DPI and SVG overrides. Include explicit files, large libraries and unreadable saved selections.
-- Related: std.gui.054, std.gui.057, std.gui.059, compiler.codegen.017
+- Related: std.gui.054, std.gui.057, std.gui.059
 
 ### std.gui.063 — Copied files have not been pasted into a Linux file manager
 
@@ -422,14 +421,3 @@ Operating-system integrations, including native accessibility and input methods,
 - Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
   ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
 - Related: std.core.060, platform.portability.049
-
-### std.gui.075 — Decide whether `Markdown.InlineView` is public
-
-- Evidence: `inlineview.swg` declares it in a `#global internal` file, and a test of Swag Scope
-  (`viewers/markdown/links.swg`) names it. `swc` accepts the test because the API text it writes for
-  gui makes public what other public declarations mention; the compiler written in Swag reads the
-  sources and refuses it.
-- Next: make the type public with its documentation, or let the test look for the link through a
-  public operation of the view.
-- Done when: the test compiles with both compilers.
-- Related: std.compiler.026

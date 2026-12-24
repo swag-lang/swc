@@ -210,15 +210,42 @@ it, so discuss the contract before the code.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
 - A static library is an archive that holds one object. An `export` module makes no file: programs read its sources.
 - No other linker is needed for the code of other languages. When `Swag.Foreign` gives an archive or an object as its
-  `link`, `elf.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
+  `link`, `elf.linker.swg` or `pe.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
   several objects give, weak and common symbols, constructors, destructors and the tables of the exceptions. The result
   is `Native.Linked`, a list of parts that the writer of the file places after the ones of the program.
 - The paths of the archives start at the directory of the compiler. What an archive misses comes from the shared
   libraries that `#foreignlib` names, then from those of C and C++, when this machine has them. A simple name given as
   a `link`, such as `c`, is ignored: the `module` of `Swag.Foreign` already names the library.
-- The constructors run before any code of the program, and `exit` of the C library runs the destructors. The JIT and the
+- For Windows, an archive can also be an import library, whose functions are then those of its `.dll`. What is missing
+  comes from the libraries that `#foreignlib` and the `/DEFAULTLIB` of the objects name, a `.lib` or else a `.dll`, in the
+  directory of the compiler, in those of the variable `LIB`, then in the directory of the system. An object of `swcs`
+  names the library of each import in a section `.swagimp`, so a program can hold it without any of these files.
+- The constructors run before any code of the program, and `exit` of the C library runs the destructors. Windows may
+  have no such library: `pe.linker.swg` then writes `atexit`, the function that touches the pages of a large frame, and
+  the function that runs the destructors before `ExitProcess`, or when the `.dll` is unloaded. The JIT and the
   interpreter cannot hold an archive, so `run` and `test` make a file for such a program.
-- Variables of threads and functions chosen at the start (`IFUNC`) in an archive are refused, with the name of the object.
+- Variables of threads and functions chosen at the start (`IFUNC`) in an archive for Linux are refused, with the name of
+  the object. So are, for Windows, objects of MinGW with constructors and objects made for link-time optimization.
+- A program that imports a module takes its sources, so no library is needed. With `--export-api-dir`, a shared or a
+  static library also gives a module to other programs. `moduleinterface.swg` writes the sources again, where
+  `Swag.Foreign` replaces the body of each function that the library holds. What the user of the module copies or runs
+  itself keeps its body: generic, inline and constant functions, macros, and what the module ran while it was compiled.
+- `--import-api-dir`, `--import-api-module` and `--import-api-file` find such an interface before the sources of an
+  import. The build puts the shared libraries beside the program, which looks for them there.
+- A library exports every function that is not generic, private ones too, by its whole name, since the code of a generic
+  function can call them. The second function with a name gets `#2`, and the interface says which one it means.
+- Each library holds its own copy of the runtime and of the modules it took from sources, but they must share their
+  variables: the context, the allocator, the scheduler, and the globals. The first program that has a variable owns it.
+  The others read its address in a slot, which `runtime/links.swg` adds and which their start fills from the keys of the
+  variables. The executable comes first and owns the runtime, so it pays nothing. A program without such a library has
+  no slot and no table.
+- The program calls `name#start` of each library when its runtime is ready, in the order of the imports, then its own
+  `#init`. It calls `name#stop` in the other order at the end.
+- A dynamic cast compares addresses of descriptions, which are different in each library. When none is known, a program
+  that uses libraries asks the runtime, which compares what the descriptions say. The same is done for the texts of an
+  error that comes from another library.
+- A function whose body left the interface cannot run while its user is compiled, and the variable of a function is not
+  shared.
 - `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
   sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
   a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
@@ -239,6 +266,8 @@ it, so discuss the contract before the code.
   writes in the other.
 - `splitConstants` runs before `placeData`. A constant that the program only copies, such as the first value of a
   large structure, keeps its long runs of zeros out of the file: each copy clears their place and writes the rest.
+  Words that come back at a regular distance, as in an array of structures, are listed as runs that one function
+  of the program writes.
   The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.
 - `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
   address never changes, and the places in the sources count only where a trap or a debugger shows them.

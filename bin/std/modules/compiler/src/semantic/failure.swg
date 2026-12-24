@@ -537,7 +537,8 @@ func lowerTexts(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    builder.leave(builder.constant(.I64, 0))
+    // The error can come from another program of the process.
+    builder.leave(program.describesLinks ? builder.call(.Call, .I64, runtimeEntry(program, LinkNames[2]), [kind]) : builder.constant(.I64, 0))
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -1064,6 +1065,10 @@ private func viewOf(body: *Body, value: Operand, type: TypeId, isWritable = fals
             container: RootSymbol,
             receiver: type})
         program.views.add(key, index)
+        if program.describesLinks
+        {
+            discard describe(program, type)
+        }
     }
 
     let parts  = body.pair(value)
@@ -1298,7 +1303,26 @@ func lowerView(program: *Program, index: u32)
         builder.begin(next)
     }
 
-    builder.leave(builder.constant(.I64, 0))
+    if program.describesLinks
+    {
+        // The value can come from another program of the process.
+        let zero   = builder.constant(.I64, 0)
+        let target = builder.compute(.GlobalAddress, .I64, imm: describe(program, goal))
+        let writes = builder.constant(.I8, info.isWritable ? 0_u64 : 1_u64)
+        let found  = builder.call(.Call, .I64, runtimeEntry(program, LinkNames[1]), [kind, address, target, isShape ? view : zero, writes])
+        if isShape
+        {
+            // The runtime only returns the object.
+            builder.store(.I64, view, 0, found)
+        }
+
+        builder.leave(isShape ? builder.compute(.ExtendU, .I64, builder.compare(.Ne, .I64, builder.load(.I64, view, 8), zero)) : found)
+    }
+    else
+    {
+        builder.leave(builder.constant(.I64, 0))
+    }
+
     builder.finish()
     deref ref program.module.functions[info.target] = #move builder.target
     program.function(index).bodyState = .Done
@@ -1638,6 +1662,14 @@ func castDynamic(body: *Body, value: Operand, type: TypeId, node: NodeId)->Opera
             // `null` itself is the value of any pointer that can be null.
             let info = builder.compute(.GlobalAddress, .I64, imm: describe(body.program, Native.Null, i != 0))
             isFound = builder.compute(.Or, .I8, isFound, builder.compare(.Eq, .I64, parts.second, info))
+        }
+
+        if body.program.describesLinks
+        {
+            // The description can be the one of another program.
+            let kind = Operand.value(body.program.types.withFlags(infoPointer(body.program), .Maybe), parts.second)
+            let same = compareInfos(body, kind, Operand{kind: .Data, type: infoPointer(body.program), bits: describe(body.program, Native.Null)})
+            isFound = builder.compute(.Or, .I8, isFound, body.scalar(same))
         }
     }
 

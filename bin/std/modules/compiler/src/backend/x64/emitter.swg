@@ -112,6 +112,15 @@ struct MoveList
     count: u32
 }
 
+// Tells how much the code of a function uses a stack slot.
+struct SlotUse
+{
+    slot:   u32
+    size:   u32
+    count:  u32      // Number of instructions
+    isUsed: bool     // It needs a place
+}
+
 // Place in the pool of the address of the first host function, after the masks. Those of the others follow.
 const FirstHost = 4_u32
 
@@ -151,8 +160,9 @@ struct Emitter
         cold:      Array!{ColdJump}
         isSkipped: Array!{bool}     // For each block, whether it only leads to another one; none when no block does
         tableUses: Array!{TableUse}
-        tableAt:   Array!{u32}     // Offset of each table
-        slots:     Array!{s32}     // Offset of each stack slot
+        tableAt:   Array!{u32}         // Offset of each table
+        slots:     Array!{s32}         // Offset of each stack slot
+        slotUses:  Array!{SlotUse}     // Those that have a place, in the order of the frame
         function:  u32
         block:     u32      // Block being written
         codeBlock: u32      // The one that the instructions come from
@@ -312,7 +322,7 @@ impl Emitter
     // Returns whether the function that was prepared has a loop, whose start is aligned.
     mtd const hasLoop()->bool
     {
-        for ref block in .body.blocks where block.isLoop
+        for ref block in .body.blocks where block.isAligned
         {
             return true
         }
@@ -715,7 +725,7 @@ private impl Emitter
             let block = .body.blocks[i]
             .block     = cast(u32, i)
             .codeBlock = cast(u32, i)
-            if block.isLoop
+            if block.isAligned
             {
                 .asm.alignLoop()
             }
@@ -931,20 +941,18 @@ private impl Emitter
         .spillBase = size
         size       += cast(s32, .allocator.spillCount) * 8
 
-        // The small slots come first, where their offsets are short.
         var align = .hasCalls ? 16_s32 : 8
         .slots.clear()
         .slots.resize(function.slots.count)
-        for isLarge in 2
+        .orderSlots(function)
+        for it in .slotUses
         {
-            for slot, i in function.slots where (slot.size > 64) == (isLarge == 1)
-            {
-                let wanted = cast(s32, Math.max(slot.align, 1_u32))
-                align     = Math.max(align, wanted)
-                size      = (size + wanted - 1) & ~(wanted - 1)
-                .slots[i] = size
-                size      += cast(s32, slot.size)
-            }
+            let slot   = ref function.slots[it.slot]
+            let wanted = cast(s32, Math.max(slot.align, 1_u32))
+            align = Math.max(align, wanted)
+            size  = (size + wanted - 1) & ~(wanted - 1)
+            .slots[it.slot] = size
+            size  += cast(s32, slot.size)
         }
 
         let own = .ownAbi()
@@ -981,6 +989,74 @@ private impl Emitter
         }
 
         .incoming = (.moved ? size : 0) + above + cast(s32, own.shadow)
+    }
+
+    // Lists the stack slots that the code uses, the ones with the most uses for their size first: the first offsets of
+    // the frame are short.
+    mtd orderSlots(function: *const IrFunction)
+    {
+        .slotUses.clear()
+        if function.slots.isEmpty()
+        {
+            return
+        }
+
+        .slotUses.resize(function.slots.count)
+        for ref it, i in .slotUses
+        {
+            deref it = {cast(u32, i), Math.max(function.slots[i].size, 1_u32), 0, false}
+        }
+
+        for ref it in .body.addresses where it.kind == .Slot
+        {
+            .slotUses[it.base].isUsed = true
+        }
+
+        // A debugger reads them too.
+        for ref it in function.shown
+        {
+            .slotUses[it.slot].isUsed = true
+        }
+
+        for ref inst in .body.insts where inst.op != .Nop
+        {
+            if inst.op == .MemCopy
+            {
+                .countSlot(inst.a)
+                .countSlot(inst.c)
+            }
+            else if inst.flags & (.MemA | .MemB) or
+                    inst.op == .Load or
+                    inst.op == .Store or
+                    inst.op == .MemZero or
+                    inst.op == .SlotAddress
+            {
+                .countSlot(inst.c)
+            }
+        }
+
+        var kept = 0_u64
+        for i in .slotUses.count where .slotUses[i].isUsed
+        {
+            .slotUses[kept] = .slotUses[i]
+            kept += 1
+        }
+
+        .slotUses.resize(kept)
+        .slotUses.sort(func(a, b)->s32
+        {
+            let left  = cast(u64, a.count) * b.size
+            let right = cast(u64, b.count) * a.size
+            return left != right ? right <=> left : a.slot <=> b.slot
+        })
+    }
+
+    mtd countSlot(address: u32)
+    {
+        if address < .body.addresses.count and .body.addresses[address].kind == .Slot
+        {
+            .slotUses[.body.addresses[address].base].count += 1
+        }
     }
 
     // Returns whether a routine does the work of an instruction.

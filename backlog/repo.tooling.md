@@ -26,7 +26,7 @@ being compiled by it.
   documentation and `--optimizer-stats` runs under their own stated controls.
 - Done when: GUI, Pixel, and OGL regressions can be assessed with repeatable paired module
   timings and memory peaks, and a disturbed sample is identified in the record.
-- Related: compiler.optimization.029
+- Related: std.compiler.073
 
 ### repo.tooling.010 — Separate cross-language build scenarios from compiler throughput
 
@@ -67,7 +67,7 @@ being compiled by it.
   repair attempts, time to verified success and use of unchecked assertions or escape
   hatches. Use the results to rank migrations with compatibility costs, including generic
   delimiters, multidimensional array forms, conditional chains and control-body delimiters.
-- Related: compiler.query.002, compiler.command.test.001.
+- Related: std.compiler.056, std.compiler.061.
 
 ### repo.tooling.014 — Report equivalent test campaign outcomes on both hosts
 
@@ -79,4 +79,4 @@ being compiled by it.
   skipped, stopped, timed out or failed.
 - Done when: both hosts emit the same schema with exact commands, durations, outcome and log
   paths for attempted stages, and a partial run identifies every remaining stage.
-- Related: compiler.command.test.001, platform.portability.001
+- Related: std.compiler.061, platform.portability.001

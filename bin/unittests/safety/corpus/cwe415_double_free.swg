@@ -12,8 +12,8 @@ using Corpus
 // Swag: proven at compile time on the direct shape, through the same FREES summary that
 // carries CWE-416, on a copy of the pointer into a second local, and closed on the ownership
 // shape: a value that declares 'opDrop' owns what it releases and states no copy, so two
-// owners of one block cannot be written. A plain struct copy can still retain a released field
-// when a callee frees and clears only the original struct.
+// owners of one block cannot be written. It is proven too on a plain struct copy, which retains
+// the released field when a callee frees and clears only the original struct.
 // -----------------------------------------------------------------------------
 
 // --- Faults ---
@@ -113,6 +113,7 @@ struct OwnerHolder
 // --- Faults ---
 
 // A plain struct copy retains the field after the callee releases and clears the original.
+// The retaining heap counts the second release where the analysis is off.
 struct Handle { pointer: maybe *s32 }
 
 #[Swag.Sanity(.Lifecycle, true)]
@@ -125,6 +126,17 @@ func releaseHandle(handle: *Handle)
     }
 }
 
+#[Swag.Sanity(.Lifecycle, true)]
+func releaseCopiedHandle()
+{
+    var first: Handle
+    first.pointer = cast(*s32, heapAlloc(4))
+    var second = first
+    releaseHandle(ref first)      // swc-expected-note {{sanity_note_pointer_released_here}}
+    releaseHandle(ref second)     // swc-expected-error {{sanity_err_double_free}}
+}
+
+#[Swag.Sanity(.Lifecycle, false)]
 #test
 {
     let context = Swag.getContext()

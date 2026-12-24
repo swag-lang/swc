@@ -153,6 +153,7 @@ private impl FunctionMerger
            x.isKept != y.isKept or
            x.isInlined != y.isInlined or
            x.isOpening != y.isOpening or
+           x.findsContext != y.findsContext or
            x.hasNewResult != y.hasNewResult or
            x.isStrictFloat != y.isStrictFloat or
            x.code.count != y.code.count or

@@ -131,8 +131,9 @@ impl RuntimeConstSliceBox
         return 4
     }
 
+    // A read-only receiver gives a read-only view.
     #[Swag.NoInline]
-    mtd const opSlice(low, up: u64)->[..] s32
+    mtd const opSlice(low, up: u64)->[..] const s32
     {
         return Swag.makeSlice(ref .values[low], (up + 1) - low)
     }

@@ -14,30 +14,27 @@ that `swc` has to reach, not work on `swc-cpp`.
   opened many lines above, and give it there.
 - Done when: a source of `bin/unittests/errors/parser` checks the fact for each of these places.
 
-### std.compiler.004 — Pass the whole language suite
-
-- Evidence: `swc suite -d bin/unittests/<suite> -bc release` is the measure. The sources of `errors/sema` and of
-  `sanity` pass. Left: 2 rejected of `jit`, 2 rejected of `sema`, 3 of `safety` and 3 of `native`.
-- Next: correct what is left, one suite at a time.
-- Done when: the tool reports every source as passed, except those that the design document lists.
-- Related: std.compiler.022, std.compiler.028, std.compiler.036
-
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
-- Evidence: 35 of the 39 modules of `bin/unittests/workspace` tried in release on Linux pass their tests.
-  `borrow_field_consumer`, `owns_field_consumer` and `verify_expectations` expect messages of std.compiler.022.
+- Evidence: run one by one in release on Linux, 37 of the 40 modules of `bin/unittests/workspace` pass their tests.
+  `runtime_context_dynamic_consumer` fails without `--dynamic-runtime-library=<path>`, which a plain `swc test` does not give.
   In `artifact_shared_jit_consumer`, a `#run` calls a module linked as a shared library, and the assertion on
   the shared context does not hold.
 - Decision of the owner: a library that a program loads itself shares the context of the program. The reference states
   it, and `runtime_context_dynamic_consumer` checks it.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
+- Evidence: `verify_expectations` misses these. `list_nodes`: `list.remove(node)` gives
+  `sanity_err_borrow_invalidated` where `sanity_err_use_after_free` is expected, and the node that `addFront` returns
+  is not followed after `clear`. `lifecycle_summary`: a second use of released memory that a global still leads to.
+  `borrow_effects`, `borrow_indirect` and `opaque/lifecycle`: an imported function without a summary can read the
+  memory of the caller (std.compiler.044). `opaque/defaults.errors` and `opaque/union.defaults`: `sema_err_expr_not_const`.
 - Evidence: a program for Windows holds COFF objects and archives of clang, and uses import libraries. Nothing has tried
   the static library of C of MSVC (`libcmt`, `libucrt`) yet, nor objects of `cl.exe`. An object that has thread-safe
   local statics or type information needs that library, and a machine without it gets the name of the missing symbol.
 - Next: decide what a `#run` shares with a module linked as a shared library. Try the objects of `cl.exe` on Windows.
 - Done when: `bin/unittests/workspace` passes on both systems, and a program holds an archive made by `cl.exe`.
-- Related: std.compiler.022, platform.portability.003
+- Related: platform.portability.003
 
 ### std.compiler.011 — Describe programs to a debugger
 
@@ -93,7 +90,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   bounded number of times.
 - Done when: sources with a million nested or chained constructs of each kind end with a diagnostic
   in every layer, on a thread with a 512 KiB stack.
-- Related: std.compiler.004
 
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
@@ -109,7 +105,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
-- Related: std.compiler.028
 
 ### std.compiler.020 — Retire the C++ sources
 
@@ -129,22 +124,10 @@ that `swc` has to reach, not work on `swc-cpp`.
   before the rename, which needs every session to pause.
 - Evidence: the JIT now registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
   It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
-- Next: settle std.compiler.022, 028, 036, 038, 039 and 040, then these tools.
+- Next: settle std.compiler.036, 038, 039 and 040, then these tools.
 - Done when: `src/` is removed, no tool, instruction or page names it, and a clean checkout builds `swc` and every
   workspace.
 - Related: std.compiler.035, std.compiler.042
-
-### std.compiler.022 — Report the errors that need the values of a program
-
-- Evidence: the 64 sources of `bin/unittests/sanity` pass, and `core`, the other modules of `std`, the
-  applications and `swc` give no false error, in `release` and in `devmode`.
-- Evidence: `sanity_err_borrow_owning_cast` does not exist here. `borrow_effects.swg`, in the module
-  `verify_expectations` of `bin/unittests/workspace`, expects it.
-- Evidence: a function that stores the address of its own variable in the memory of its caller, then clears it, is
-  accepted, also when a check can fail in between and leave it there.
-- Next: write `sanity_err_borrow_owning_cast`, then decide the last case.
-- Done when: every source of `bin/unittests/sanity` passes, and `core` gives no false error.
-- Related: std.compiler.004, std.compiler.020
 
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
@@ -170,7 +153,6 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: index the candidates by the type of their first parameter, without losing the ones that a conversion
   accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
-- Related: std.compiler.022
 
 ### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
 
@@ -178,21 +160,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
 - Next: find the type through the whole path of names when the receiver of a call is checked.
 - Done when: both forms give `sema_err_cannot_cast_const` at the call.
-
-### std.compiler.028 — Account for the wrong sources of `bin/unittests/native`
-
-- Evidence: `swc suite -d bin/unittests/native` reports four sources whose assertion does not hold, on Linux and on
-  Windows alike.
-- Evidence: `operators/fresh_aggregate_ownership.swg:24` counts lifecycle calls that this compiler avoids. The
-  difference is intended and described in `docs/design/compiler/README.md`.
-- Evidence: `runtime/error_storage.swg:342` counts the blocks that hold the errors of a thread after each level of
-  handling. It expects each level to give its storage back.
-- Evidence: `functions/value_borrow_edges.swg:9` does not hold either, and has no known cause yet.
-- Next: give back the storage of an error with the level that handled it. Build the returned local in the storage
-  of the caller in the cases above. Then let the suite know an intended
-  difference, so that it reports no wrong source.
-- Done when: the suite reports no wrong source on both systems, without an assertion removed.
-- Related: std.compiler.017, std.compiler.036
 
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
@@ -207,7 +174,6 @@ that `swc` has to reach, not work on `swc-cpp`.
   depend on a fact that changed, in place of the whole block. Generic instances with the same code can share
   one summary.
 - Done when: the analysis adds less than 10 % on `core`, `pixel` and `gui`, with the same reports.
-- Related: std.compiler.022
 
 ### std.compiler.030 — Shorten the first run of a script
 
@@ -218,7 +184,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   thread. The very first script of a set of modules still waits for all of them: 2 s for `chess.swgs`.
 - Next: make the lowering of the first part cheaper.
 - Done when: the window of `chess.swgs` is drawn less than 500 ms after a change.
-- Related: std.compiler.022, std.compiler.024
+- Related: std.compiler.024
 
 ### std.compiler.032 — Say what ends the global variables of a program
 
@@ -267,21 +233,16 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Done when: every golden pass of the repository is green with `swc` on both systems.
 - Related: std.compiler.020
 
-### std.compiler.036 — Accept every program of the language suites
+### std.compiler.036 — Pass the language suites on Windows
 
-- Evidence: these sources of `bin/unittests` fail. `execution_lane`: a `#run` that changes a
-  global variable that the next one reads. `sema/literals/basic` and `sema/types/integer_arithmetic`: constants of more than
-  64 bits, since `WideInteger` in `src/semantic/constant.swg` holds a magnitude of 64.
-- Evidence: `value_borrow_edges`, `value_borrow_dynamic`, `error_storage`, `bound_check` and, in
-  `safety`, `cwe415` and `cwe416` fail too. `fresh_aggregate_ownership` counts a move that
-  `docs/design/compiler/README.md` decides to spare.
+- Evidence: `swc suite -d bin/unittests/<suite> -bc release` passes every source of `jit`, `sema`, `errors/sema`,
+  `errors/native`, `sanity` and `native` on Linux, and those of `safety` with `--tag Swag.AllocatorSafety`, which the
+  allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
-- Next: correct them in this order, without removing or weakening a test. Several sources also cast the address of a
-  field of a `const` receiver to a pointer that can write, which is refused here: decide whether the reference states
-  that rule, then change the sources or the compiler.
-- Done when: the suites of `bin/unittests` pass, or each source left has its reason in the design document.
-- Related: std.compiler.004, std.compiler.028
+- Next: run the suites on Windows with `-e native` too.
+- Done when: the suites of `bin/unittests` pass on both systems, or each source left has its reason in the design document.
+- Related: std.compiler.009
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 
@@ -303,7 +264,7 @@ that `swc` has to reach, not work on `swc-cpp`.
   `catch ... into`: `bin/std/modules/win32/tests/cases/functional/errors.swg:29` (line 88) and
   `bin/std/modules/core/tests/cases/functional/thread/event.swg:122` (line 227).
   Run `python tools/tool.py std test win32 -bc release`.
-- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` failed once with `each run keeps blocks`
+- Evidence: `bin/std/modules/prism/tests/cases/functional/usd.memory.swg:143` fails each time with `each run keeps blocks`
   in the whole suite of `prism`, and passes alone.
 - Next: count the blocks before and after one `catch failWinError(...) into`, and find which value is not dropped.
 - Done when: the three tests pass with `swc`.
@@ -333,7 +294,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: choose what a foreign function without a summary does: either it may keep all that it receives, or its call
   needs the marker of std.compiler.046. Count the declarations of `win32` and `linux` that each choice changes.
 - Done when: the choice is in the language reference and in the compiler.
-- Related: std.compiler.022, std.compiler.046
+- Related: std.compiler.046
 
 ### std.compiler.045 — Report a view that is read after the block of its variable
 
@@ -345,7 +306,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: give the end of a variable to the analysis of the changes, as a call of the source is. A value that was moved
   before must stay without error.
 - Done when: these two programs are errors in every configuration, and `core`, `pixel` and `gui` get no false error.
-- Related: std.compiler.022, std.compiler.029
+- Related: std.compiler.029
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 
@@ -366,7 +327,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: list the classes of faults of `bin/unittests/safety/corpus/README.md`, with what excludes each one and where.
   Publish the page once std.compiler.046 has settled the marker.
 - Done when: one page of the reference states it for each class, and a test of `bin/unittests` backs each statement.
-- Related: std.compiler.022, std.compiler.046, std.compiler.050
+- Related: std.compiler.046, std.compiler.050
 
 ### std.compiler.048 — Let a module declare the unchecked operations that it uses
 
@@ -763,7 +724,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Next: keep the bounds of the array with the step in `BorrowPlace`, from the type that the index is applied to. An
   address without known bounds stays as today.
 - Done when: the change above compiles, and the time of `swc sema` on `gui` does not grow.
-- Related: std.compiler.022, std.compiler.045
+- Related: std.compiler.045
 
 ### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
 
@@ -787,7 +748,21 @@ that `swc` has to reach, not work on `swc-cpp`.
   the language reference states.
 - Related: std.compiler.009
 
-### std.compiler.091 — Infer the size of an array of constant elements
+### std.compiler.091 — Bring the checks of the CPU shaders to the speed of `swc-cpp`
+
+- Evidence: `cpu.gi.emissive` and `cpu.gi.sky` of prism took 105 s and 117 s of processor time with `swc` in release on
+  Linux, and 87 s and 90 s with `swc-cpp`. Without the checks of the shaders (`PRISM_CPU_UNCHECKED=1`) they took 30 to
+  32 s and 32 s with `swc`, and 29 to 30 s and 28 s with `swc-cpp`. The machine was loaded, so a tenth means nothing.
+- Evidence: in 60 samples of the first part of `cpu.gi.emissive`, `Machine.checkFlow` of
+  `bin/std/modules/prism/src/device/cpu/softgpu/spirv/checks.swg` held 43 of the 96 that did not wait. 27 of them were on
+  its two lines that read the arrays of a lane, before the `switch` in the loop over the lanes. The code of the two
+  compilers was not compared.
+- Next: compare the machine code of `checkFlow` from both compilers: the reads of the two arrays, then the `switch` whose
+  value does not change in the loop.
+- Done when: both tests take no more processor time with `swc` than with `swc-cpp`, measured on a quiet machine.
+- Related: std.softgpu.006
+
+### std.compiler.092 — Infer the size of an array of constant elements
 
 - Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
   `[3] u32` to `[?] const u32`. `swc-cpp` accepts it, and `swc` accepts `[?] u32` and the prefix form in a parser test.

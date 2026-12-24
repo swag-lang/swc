@@ -132,11 +132,17 @@ struct Packer
 
 impl Packer
 {
-    // Converts the blocks of `body`, whose instructions were folded.
-    mtd run(body: *Body, hasNewResult: bool)
+    // Tells what the accesses that [[areDisjoint]] compares belong to.
+    mtd setTarget(body: *Body, hasNewResult: bool)
     {
         .target       = body
         .hasNewResult = hasNewResult
+    }
+
+    // Converts the blocks of the target, whose instructions were folded.
+    mtd run()
+    {
+        let body = .body()
         .latest.clear()
         .latest.resize(body.values.count)
         .taken.clear()
@@ -216,7 +222,7 @@ private impl Packer
     }
 
     // Tells whether no access can move across `inst`.
-    mtd isBarrier(inst: *const Inst)->bool
+    internal mtd isBarrier(inst: *const Inst)->bool
     {
         switch inst.op
         {
@@ -381,7 +387,7 @@ private impl Packer
 }
 
 // Tells whether two addresses only differ by their offset, when their values did not change in between.
-private func hasSameBase(a, b: *const Address)->bool
+func hasSameBase(a, b: *const Address)->bool
 {
     return a.kind == b.kind and
            (a.kind == .Data or a.base == b.base) and
@@ -957,7 +963,7 @@ private impl Packer
     }
 
     // Tells whether two accesses are known not to share a byte.
-    mtd areDisjoint(first, firstSize, second, secondSize: u32)->bool
+    internal mtd areDisjoint(first, firstSize, second, secondSize: u32)->bool
     {
         let a = ref .body().addresses[first]
         let b = ref .body().addresses[second]

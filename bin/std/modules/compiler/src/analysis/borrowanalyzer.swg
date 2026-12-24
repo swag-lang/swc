@@ -61,6 +61,7 @@ struct BorrowAnalyzer
     writes:   u64                      // One bit for each parameter whose own bytes it can write
     hasLeft:  bool                     // An end was reached
     hasLent:  bool                     // It wrote an address that a parameter gives in the memory of its caller
+    hasOwn:   bool                     // It wrote the address of one of its variables in memory that stays after it
     canTrap:  bool                     // One of its checks can fail
     trapped:  Array!{TrappedWord}      // Addresses that are in the memory of its caller then
     isLeaky:  bool                     // It copies an address from a variable of the module to a place that lasts
@@ -206,6 +207,7 @@ private impl BorrowAnalyzer
         .visits  = 0
         .hasLeft = false
         .hasLent = false
+        .hasOwn  = false
         .canTrap = false
         .trapped.clear()
         .returned = NoPlace
@@ -2271,6 +2273,7 @@ private impl BorrowAnalyzer
             .lose()
         }
 
+        .changes.endSet(me, inst)
         if inst.dst != NoValue
         {
             .setNumber(inst.dst, {0, 1})
@@ -2490,7 +2493,12 @@ private impl BorrowAnalyzer
             .judgeBlockStores(summary, inst.position)
         }
 
-        .callTrap(summary)
+        if not all.watchers.contains(target)
+        {
+            // The checks that only a build adds are not in the source.
+            .callTrap(summary)
+        }
+
         .openLoss()
         for i in summary.lostCount
         {

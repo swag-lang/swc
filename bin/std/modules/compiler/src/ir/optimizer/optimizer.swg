@@ -261,7 +261,7 @@ internal impl Optimizer
             discard .ranges.run(function, ref .graph)
         }
 
-        .deadCode.run(function)
+        .deadCode.run(module, function)
         .deadCode.compact(function)
     }
 
@@ -514,7 +514,7 @@ internal impl Optimizer
         .graph.build(function)
         .webs.run(function, ref .graph)
         .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures)
-        .deadCode.run(function)
+        .deadCode.run(module, function)
         .graph.forgetValues()
     }
 

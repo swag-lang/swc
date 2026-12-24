@@ -197,6 +197,7 @@ struct Inliner
 
 private const MaxCalleeSize   = 24       // Instructions
 private const MaxCallerSize   = 7        // Instructions of a function that makes calls
+private const MaxAskedCaller  = 40       // The same, for a function that asks to be copied
 private const MaxLoopSize     = 48       // Instructions of a function called in a loop
 private const MaxOnlySize     = 400      // Instructions of a function called in one place
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
@@ -710,15 +711,15 @@ private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call
 // Returns how many instructions a function can have to be copied in place of one of its calls.
 private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
 {
-    if callee.isInlined
-    {
-        return MaxInlinedSize
-    }
-
     // The copy of the only call replaces the function.
     if callee.isLocal and callers == 1
     {
-        return MaxOnlySize
+        return callee.isInlined ? MaxInlinedSize : MaxOnlySize
+    }
+
+    if callee.isInlined
+    {
+        return isInLoop or not makesCalls(callee) ? MaxInlinedSize : MaxAskedCaller
     }
 
     if isInLoop
@@ -727,12 +728,17 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
     }
 
     // The calls that such a function makes cost more than the one to it.
-    for ref inst in callee.code where inst.op == .Call or inst.op == .CallIndirect or inst.op == .CallHost
+    return makesCalls(callee) ? MaxCallerSize : MaxCalleeSize
+}
+
+private func makesCalls(function: *const IrFunction)->bool
+{
+    for ref inst in function.code where isCall(inst.op)
     {
-        return MaxCallerSize
+        return true
     }
 
-    return MaxCalleeSize
+    return false
 }
 
 private func sizeOfSlots(function: *const IrFunction)->u64

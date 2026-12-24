@@ -1246,15 +1246,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   with its neighbors. A clock at its floor points to power; a full clock points to the memory traffic.
 - Done when: the cause is known, and Prism avoids it if its submissions trigger it.
 
-### std.prism.203 — Find what keeps memory during the USD memory test of a whole run
-
-- Evidence: on Windows in Release, `usd.memory.swg:143` stops with "each run keeps blocks" when every functional test
-  runs before it, on `origin/master` as on a branch, and passes when its file runs alone.
-- Evidence: the test counts the live blocks of the process. A job that an earlier test left running, or a cache that
-  still grows, changes this count too. The suite stops there, so the files after it do not run.
-- Next: print the count at each run, then run the test after halves of the files before it.
-- Done when: the whole functional suite passes, and the test still finds a block that an import keeps.
-
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

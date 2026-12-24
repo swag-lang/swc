@@ -275,14 +275,23 @@ func readTableElementAfterFree()->s32
     discard readTableElementAfterFree()
 }
 
-// --- Known misses ---
-
-// BY DESIGN - an object is named by one storage slot, not an arbitrary chain of fields.
-// A retaining heap makes this documented miss executable without a real stale heap read.
+// A field reached through another object is followed too.
 struct NestedOwner { child: maybe *Owner }
 
 #[Swag.Sanity(.Lifecycle, true)]
 func readNestedFieldAfterFree()->s32
+{
+    let outer = cast(*NestedOwner, heapAlloc(#sizeof(NestedOwner)))
+    outer.child              = cast(*Owner, heapAlloc(#sizeof(Owner)))
+    outer.child.buffer       = cast(*s32, heapAlloc(4))
+    deref outer.child.buffer = 11
+    heapFree(outer.child.buffer, 4)     // swc-expected-note {{sanity_note_pointer_released_here}}
+    return deref outer.child.buffer     // swc-expected-error {{sanity_err_use_after_free}}
+}
+
+// A retaining heap makes the same read executable where the analysis is off, without a real stale one.
+#[Swag.Sanity(.Lifecycle, false)]
+func readNestedFieldUnchecked()->s32
 {
     let outer = cast(*NestedOwner, heapAlloc(#sizeof(NestedOwner)))
     outer.child              = cast(*Owner, heapAlloc(#sizeof(Owner)))
@@ -299,13 +308,15 @@ func readNestedFieldAfterFree()->s32
     context.allocator = ref heap
     defer context.allocator = heap.base
 
-    let value = readNestedFieldAfterFree()
+    let value = readNestedFieldUnchecked()
     Swag.require(value == 11)
     Swag.require(heap.count == 3)
     Swag.require(heap.frees == 1)
     Swag.require(heap.liveCount() == 2)
     Swag.require(heap.duplicates == 0)
 }
+
+// --- Conditional releases ---
 
 // A conditional release is reported as a warning rather than a proof: the retained
 // allocation lets both runtime paths execute without physically reading freed storage.

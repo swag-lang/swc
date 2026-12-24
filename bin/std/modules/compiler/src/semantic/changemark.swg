@@ -10,6 +10,7 @@ enum ChangeKind: u8
     Case          // Gives another case to a tagged union
     Error         // Gives another error to a `Swag.Error`, which releases the one it held
     Structure     // Calls a method that can write its receiver
+    Set           // Calls the `opSet` that makes a value of a type with a lifetime
 }
 
 // Tells that an instruction changes what is at an address.
@@ -79,6 +80,18 @@ impl ChangeMarks
         {
             .turns.removeBack()
         }
+    }
+
+    // Adds a mark in the order of the instructions, after the others of its own.
+    mtd insert(mark: ChangeMark)
+    {
+        var index = .changes.count
+        while index != 0 and .changes[index - 1].at > mark.at
+        {
+            index -= 1
+        }
+
+        .changes.insertAt(index, mark)
     }
 
     // Follows the instructions, once the one at each index is at the place that `places` tells.
@@ -192,33 +205,60 @@ func markStructure(body: *Body, info: *const FunctionInfo, first: u64)
         return
     }
 
-    var target = info.target
-    var shared = info.shared
+    let at = lastCall(body, info, first)
+    if at == NoValue
+    {
+        return
+    }
+
+    // The place of the result comes before the receiver.
+    let inst  = ref builder.target.code[at]
+    let place = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+    if place < inst.imm
+    {
+        let address = builder.target.arguments[inst.b + place]
+        builder.marks.changes.changes.add(ChangeMark{at, .Structure, address, 0, 0, inst.position, program.symbols[info.symbol].name, info.receiver})
+    }
+}
+
+// Tells that the code written since `first` makes the value in `place` with a function `opSet` of its type.
+func markSet(body: *Body, place: Operand, info: *const FunctionInfo, first: u64)
+{
+    let builder = ref body.builder
+    if place.kind != .Place or lifetimeOf(body.program, place.type) == .Zero
+    {
+        return
+    }
+
+    let at = lastCall(body, info, first)
+    if at != NoValue
+    {
+        let position = builder.target.code[at].position
+        builder.marks.changes.insert(ChangeMark{at, .Set, place.first, place.bits, body.sizeOf(place.type), position, 0, place.type})
+    }
+}
+
+// Returns the last call of a function in the code written since `first`, or `NoValue`.
+//
+// Other calls can follow it: when it fails, what the function has built ends there.
+private func lastCall(body: *Body, info: *const FunctionInfo, first: u64)->u32
+{
+    let program = body.program
+    let code    = ref body.builder.target.code
+    var target  = info.target
+    var shared  = info.shared
     while shared != 0
     {
         target = program.function(shared - 1).target
         shared = program.function(shared - 1).shared
     }
 
-    // Other calls can follow it: when it fails, what the function has built ends there.
-    for i in reversed(builder.target.code.count - first)
+    for i in reversed(code.count - first) where code[first + i].op == .Call and code[first + i].a == target
     {
-        let inst = ref builder.target.code[first + i]
-        if inst.op != .Call or inst.a != target
-        {
-            continue
-        }
-
-        // The place of the result comes before the receiver.
-        let place = returnsInMemory(program, info.returnType) ? 1_u32 : 0
-        if place < inst.imm
-        {
-            let address = builder.target.arguments[inst.b + place]
-            builder.marks.changes.changes.add(ChangeMark{cast(u32, first + i), .Structure, address, 0, 0, inst.position, program.symbols[info.symbol].name, info.receiver})
-        }
-
-        return
+        return cast(u32, first + i)
     }
+
+    return NoValue
 }
 
 // Tells that the instructions from `first` on visit the elements of `value`.

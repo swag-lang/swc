@@ -166,6 +166,8 @@ struct LoweredProgram
 
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
+
+    internal lentCount: u32     // First functions of the module, whose code is in the memory of a file
 }
 
 // A value given to the program by its name, for `#hastag` and `#gettag`.

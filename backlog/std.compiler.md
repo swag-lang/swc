@@ -545,6 +545,13 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   8.1 s. An edit of `swagcapture` takes 2.9 to 3.4 s. The views and the releases take 0.72 to 0.84 s of this edit in
   `swagscope`, where the imports have 80% of the instructions, and 0.31 to 0.34 s in `swagcapture`, where they have 95%:
   step 3 can save about 0.6 and 0.3 s at most.
+- Evidence: `KeptCode` keeps the optimized code of a release program since 2026-12-24. After an edit of `swagscope` with four
+  threads, the optimizer takes 0.2 s in place of 2.4, and the whole build 4.6 to 4.7 s in place of 7.3 to 8.1. The part after
+  the semantic pass takes 1.6 s in place of 3.9, of which 0.86 s for the machine code. In `swagcapture`, it takes 0.8 to
+  1.0 s in place of 1.9. A build from nothing takes 0.1 to 0.2 s more. Copying the code of the imports out of their
+  memory before the first change saves 0.27 s of this.
+- Evidence: changes made at random in the sources of the program, `core`, `gui`, `pixel` and the runtime, 1 to 12 at once, are built
+  with what is kept and from nothing. Of 27 pairs of files, all are the same but for the date.
 - Evidence: two facts keep the summaries of the imports from being used as they are. A function reached only through a
   constant is unknown when its group comes later in the order, and `VariableUses` looks at which functions of the whole
   program write a variable. What depends on them has to be judged again.
@@ -552,8 +559,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   starts from nothing.
 - Next, in this order, each step being useful alone:
   3. Keep the summaries of the views with the imports.
-  4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
-     The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
+  4. Keep the machine code of each function too. `mergeTails`, `mergeFunctions`, `splitEntries` and `shareSlots` come between
+     it and the optimized code, and what a function saves depends on the registers of those that it calls.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
      them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.

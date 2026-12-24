@@ -1,0 +1,134 @@
+#global private
+
+using Core
+
+const Command = "build --module app -od out -bc release"
+
+// Functions that the optimizer copies, computes, and gives constants to, with addresses, tables and recursive calls.
+const Start = """
+    const Names = ["one", "two", "three"]
+    const Table: [6] s32 = [1, 2, 3, 5, 8, 13]
+    var g_Left, g_Right: s32
+    struct Point { x, y: s32; }
+    func small(p: *Point)->s32 => p.x + p.y
+    func large(p: *Point, k: s32)->s32
+    {
+        var sum: s32
+        for i in k { sum += Table[i] * small(p); }
+        // What can stop the program keeps its place in the sources.
+        return sum / p.y
+    }
+    func fibonacci(n: s32)->s32 => n < 2 ? n : fibonacci(n - 1) + fibonacci(n - 2)
+    func even(n: s32)->bool => n == 0 ? true : odd(n - 1)
+    func odd(n: s32)->bool => n == 0 ? false : even(n - 1)
+    func apply(call: func(s32)->s32, n: s32)->s32 => call(n) + call(n + 1)
+    func left(n: s32) { g_Left += n; g_Right -= n; }
+    """
+
+const End = """
+    #main
+    {
+        var p = Point{3, 4}
+        left(2)
+        Swag.print(large(ref p, 5), " ", fibonacci(10), " ", fibonacci(p.x), " ", even(p.y), " ")
+        Swag.print(apply(func(n) => n * 3, 2), " ", Names[p.x - 1], " ", g_Left, " ", g_Right, "\\n")
+    }
+    """
+
+// Compiles sources with what was kept, then with nothing, and requires the same file.
+func requireSame(work: *DriverWorkspace, first, last: string, loc = #callerlocation)
+{
+    Threading.Thread.sleep(5_ms)
+    work.add("app/src/a.swg", first)
+    work.add("app/src/b.swg", last)
+    let actual = work.run(Command)
+    Swag.require(actual.endsWith("exit 0\n"), actual.toString(), loc)
+    let cache = work.options.cacheDirectory
+    work.options.cacheDirectory = ""
+    let plain = work.run(Format.toString("% -od plain", Command).toString())
+    work.options.cacheDirectory = cache
+    Swag.require(plain.endsWith("exit 0\n"), plain.toString(), loc)
+    let name  = #os == Swag.TargetOs.Windows ? "app.exe" : "app"
+    let left  = expect File.readAllBytes(Path.combine(work.directory, "out", name))
+    let right = expect File.readAllBytes(Path.combine(work.directory, "plain", name))
+    Swag.require(left.toSlice() == right.toSlice(), "another file", loc)
+}
+
+func replaced(text, from, by: string)->String
+{
+    var result = String.from(text)
+    Swag.require(result.contains(from), from)
+    result.replace(from, by)
+    return result
+}
+
+// Every change gives the file that a compiler without a cache writes, and so does going back.
+#test
+{
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    work.add("app/module.swg", "#run {}\n")
+    work.options.cacheDirectory = Path.combine(work.directory, "cache")
+    work.options.compiler       = Path.combine(work.directory, "compiler")
+    requireSame(ref work, Start, End)
+    let kept = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/imports"), ".code")
+    Swag.require(kept.count == 1)
+    let changes: [..] const {from, by: string} = [
+        {"const Names", "\n\nconst Names"},     // The place of every function
+        {"\"two\"", "\"twenty\""},              // The place of the data
+        {"5, 8, 13", "5, 9, 13"},               // Data that the optimizer reads
+        {"p.x + p.y", "p.x * p.y"},             // A function that is copied
+        {"n < 2 ? n", "n < 2 ? 1"},             // One that is computed
+        {"? true", "? false"},                  // One of a cycle
+        {"g_Left += n; g_Right -= n", "g_Right += n; g_Left -= n"},     // The same code with other variables
+        {"call(n) + call", "call(n) - call"},
+        {"func small(", "func more(n: s32)->s32 => n * fibonacci(n)\nfunc small("}]
+    for change in changes
+    {
+        requireSame(ref work, replaced(Start, change.from, change.by), End)
+        requireSame(ref work, Start, End)
+    }
+
+    requireSame(ref work, Start, replaced(End, "large(ref p, 5)", "large(ref p, 5), large(ref p, 6)"))
+    requireSame(ref work, Start, replaced(End, "large(ref p, 5)", "large(ref p, 5), \"more\", small(ref p)"))
+}
+
+// Optimizes a source with what is kept in a file, and returns the functions that were optimized and those that were not.
+func countReused(work: *const DriverWorkspace, text: string)->{made, reused: u64}
+{
+    let file = SourceFile.fromText("test.swg", text)
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    var program = lowerSources([LoweringSource{ref file, ref unit}], {isFile: true})
+    Swag.require(program.errorCount == 0)
+    let path = Path.combine(work.directory, "test.code")
+    var kept = KeptCode{path: path.toString()}
+    var names: ModuleNames
+    names.read(ref program.module)
+    names.readLinks(ref program.module)
+    discard placeData(ref program.module, ref names, ref kept.places)
+    kept.addSource("test.swg", cast([..] const u8, file.text()))
+    names.read(ref program.module)
+    optimizeModule(ref program.module, ref names, .Full, 2, code: ref kept)
+    let reused = kept.reused.load()
+    return {program.module.functions.count - reused, reused}
+}
+
+// A change goes to the functions that read the code of the one that changed, and no further.
+#test
+{
+    var work: DriverWorkspace
+    work.add("compiler", "1")
+    let text  = String.join(Start, End)
+    let first = countReused(ref work, text)
+    Swag.require(first.reused == 0 and first.made > 5)
+    Swag.require(countReused(ref work, text).made == 0)
+
+    // The place of every function, then of the data.
+    Swag.require(countReused(ref work, String.join("\n\n", text)).made == 0)
+    Swag.require(countReused(ref work, replaced(text, "\" \", fibonacci(10)", "\"  \", fibonacci(10)")).made == 1)
+
+    // Only the caller that copies the function is optimized again, and not the one that calls this caller.
+    Swag.require(countReused(ref work, replaced(text, "g_Left += n;", "g_Left += n * 2;")).made == 2)
+    Swag.require(countReused(ref work, replaced(text, "p.x + p.y", "p.x * p.y")).made == 2)
+}

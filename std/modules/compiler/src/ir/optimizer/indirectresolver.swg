@@ -78,7 +78,7 @@ impl IndirectResolver
     // `index` is the one of `function`, and `links` holds the calls of the module and the functions whose
     // address is taken. The code of those that reach `function` too is not read: another thread can be
     // changing it.
-    mtd run(module: *const IrModule, function: *IrFunction, index: u32, links: *const CallOrder)->bool
+    mtd run(module: *const IrModule, function: *IrFunction, index: u32, links: *const CallOrder, reads: *Array!{u32})->bool
     {
         let code = function.code.toSlice()
 
@@ -108,7 +108,7 @@ impl IndirectResolver
             target.function = .storedAt(target.place)
         }
 
-        .refuteTargets(module, index, links)
+        .refuteTargets(module, index, links, reads)
         isFound = false
         for target in .targets where target.function != NoValue
         {
@@ -339,7 +339,7 @@ private impl IndirectResolver
     }
 
     // Drops the targets that a call could change, until those that remain agree with each other.
-    mtd refuteTargets(module: *const IrModule, index: u32, links: *const CallOrder)
+    mtd refuteTargets(module: *const IrModule, index: u32, links: *const CallOrder, reads: *Array!{u32})
     {
         var isDone: bool
         while not isDone
@@ -348,6 +348,11 @@ private impl IndirectResolver
             for argument in .arguments where not .isEscaped[argument.slot]
             {
                 let function = argument.target != NoValue ? .targets[argument.target].function : argument.function
+                if function != NoValue
+                {
+                    reads.add(function << 2 | cast(u32, KeptRead.Output))
+                }
+
                 if function == NoValue or
                    links.cycleOf[function] == links.cycleOf[index] or
                    not .onlyReads(ref module.functions[function], argument.index)

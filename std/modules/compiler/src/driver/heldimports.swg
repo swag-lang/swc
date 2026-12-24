@@ -6,7 +6,7 @@ using Core
 // Changes when what is kept has another form that the compiler itself does not tell.
 private const HeldVersion = 1_u32
 
-// Bytes that the memories kept for every module can take together.
+// Bytes that what is kept for every module can take together.
 private const HeldLimit = 0x1_8000_0000_u64
 
 // Keeps what the compiler knows of the modules that another one imports, from one command to the next.
@@ -19,6 +19,7 @@ struct HeldImports
 {
     private
     {
+        choice:   u64                          // Changes with the compiler and with its options
         path:     String                       // Files of the module, without their extension, or nothing when it cannot have any
         state:    u64                          // Everything that the content depends on, the sources of the module itself aside
         memory:   maybe *HeldMemory = null     // What was read, or made
@@ -80,6 +81,7 @@ impl HeldImports
         }
 
         let setup = ref inputs.set.modules[index]
+        .choice = Hash.xxHash64(cast([..] const u8, choicesOf(options).toString()), stampOfFile(options.compiler.toString()) + HeldVersion)
         let place = Format.toString("%\n%\n%", setup.directory, choicesOf(options), options.os)
         let state = Format.toString("% % %", start, inputs.stateOfImports(index), HeldVersion)
         .state = Hash.xxHash64(cast([..] const u8, state.toString()))
@@ -102,6 +104,12 @@ impl HeldImports
     }
 
     mtd const isOpen()->bool => .path.length != 0
+
+    // Returns the file that keeps the optimized code of a program.
+    mtd const codePath(artifact: Artifact)->String => Format.toString("%.%.code", .path, cast(u8, artifact))
+
+    // Returns a number that changes with the compiler and with its options.
+    mtd const choices()->u64 => .choice
 
     // Returns whether the last build left what it knew of the imported modules.
     mtd const isReady()->bool => .memory != null
@@ -154,11 +162,13 @@ impl HeldImports
 
         if .memory != null and .content().names == names
         {
-            let lowering = ref .content().lowering
-            let before   = lowering.count()
+            let lowering  = ref .content().lowering
+            let before    = lowering.count()
+            let lentCount = lowering.program.module.functions.count
             lowering.startOwn(sources.toSlice(), options)
             .note(ref lowering.program, before)
-            deref result = lowering.finish()
+            deref result     = lowering.finish()
+            result.lentCount = cast(u32, lentCount)
             return true
         }
 
@@ -360,13 +370,13 @@ private impl HeldImports
         .useKey = Hash.xxHash64(content)
     }
 
-    // Deletes the oldest memories when all of them take too much room.
+    // Deletes the oldest files when all of them take too much room.
     mtd limit()
     {
         let directory = Path.directoryName(.path) orelse ""
         var entries   = catch Directory.enumerate(directory, {wantDirectories: false}) { return; }
         var total     = 0_u64
-        for ref entry in entries where Path.hasExtension(entry.fullName, ".held")
+        for ref entry in entries
         {
             total += entry.size
         }
@@ -374,7 +384,7 @@ private impl HeldImports
         while total > HeldLimit
         {
             var oldest = Swag.U64.Max
-            for ref entry, i in entries where Path.hasExtension(entry.fullName, ".held")
+            for ref entry, i in entries
             {
                 if oldest == Swag.U64.Max or entry.lastWriteTime < entries[oldest].lastWriteTime
                 {

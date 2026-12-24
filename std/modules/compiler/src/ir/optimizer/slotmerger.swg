@@ -13,7 +13,7 @@ struct SlotMerger
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         places:      Array!{MergedPlace}     // Where each value points
         states:      Array!{MergedSlot}      // The slots, then the memory of the result
         exposures:   Array!{Exposure}        // First place of each block where the address of a slot goes elsewhere
@@ -64,7 +64,7 @@ impl SlotMerger
     // Rewrites `function`, and tells whether a copy was removed. `graph` must be built.
     mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph)->bool
     {
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         .findPlaces(function)
         if not .hasCandidate(function)
         {
@@ -100,12 +100,12 @@ private impl SlotMerger
     mtd findPlaces(function: *IrFunction)
     {
         reset(ref .places, function.values.count, MergedPlace{})
-        if function.hasNewResult and not .definitions.isVariable[0]
+        if function.hasNewResult and not .definitions!.isVariable[0]
         {
             .places[0] = {slot: cast(u32, function.slots.count), isKnown: true}
         }
 
-        for ref inst in function.code where writesValue(inst) and not .definitions.isVariable[inst.dst]
+        for ref inst in function.code where writesValue(inst) and not .definitions!.isVariable[inst.dst]
         {
             switch inst.op
             {
@@ -117,7 +117,7 @@ private impl SlotMerger
 
             case .Add:
                 let isLeft = .places[inst.a].slot != NoValue
-                let other  = .definitions.at[isLeft ? inst.b : inst.a]
+                let other  = .definitions!.at[isLeft ? inst.b : inst.a]
                 var place  = .places[isLeft ? inst.a : inst.b]
                 if other != NoValue and
                    function.code[other].op == .Const and
@@ -195,7 +195,7 @@ private impl SlotMerger
             switch inst.op
             {
             case .SlotAddress:
-                if .definitions.isVariable[inst.dst]
+                if .definitions!.isVariable[inst.dst]
                 {
                     .expose(inst.a, block, at)
                 }

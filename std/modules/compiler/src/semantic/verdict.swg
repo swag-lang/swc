@@ -89,9 +89,6 @@ func lowerCheck(body: *Body, node: NodeId, given: *const GivenAssertion)->Operan
 }
 
 // Gives each test a function that tells the host whether one of its checks failed. Returns whether it added some.
-//
-// The imported modules can ask for the checks before the tests of the program are met, so each
-// call takes those that the previous ones did not see.
 func judgeTests(program: *Program)->bool
 {
     if not program.library.hasVerdict
@@ -99,14 +96,14 @@ func judgeTests(program: *Program)->bool
         return false
     }
 
-    let first = program.judgedFrom
-    let count = cast(u32, program.functions.count)
-    let had   = program.judged.count
-    program.judgedFrom = count
-    for i in first until count where program.functions[i].kind == .Test
+    // The tests of the program come after the modules that it imports, which can need the checks before.
+    let known = program.judged.count
+    let first = program.searched
+    program.searched = program.functions.count
+    for i in first until program.searched where program.functions[i].kind == .Test
     {
-        let test    = program.function(i).target
-        let unit    = program.function(i).unit
+        let test    = program.function(cast(u32, i)).target
+        let unit    = program.function(cast(u32, i)).unit
         let index   = addFunction(program, {kind: .Judged, signatureState: .Done, bodyState: .Done, container: RootSymbol, returnType: Native.Void})
         let target  = targetOf(program, index)
         var body    = Body.forConstants(program, unit, RootSymbol)
@@ -118,10 +115,10 @@ func judgeTests(program: *Program)->bool
         builder.leave()
         builder.finish()
         deref ref program.module.functions[target] = #move builder.target
-        program.judged.add({i, target})
+        program.judged.add({cast(u32, i), target})
     }
 
-    return program.judged.count != had
+    return program.judged.count != known
 }
 
 // Returns what runs a test.

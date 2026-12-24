@@ -12,6 +12,7 @@ struct NativeRun
 {
     memory:   *CompilerMemory
     dataSize: u64        // Bytes of the data, with the result
+    workers:  u32        // Largest number of threads that write its machine code, or zero for one per processor
     why:      String     // Why it could not start
 
     private
@@ -73,7 +74,7 @@ impl NativeRun
             return {}
         }
 
-        var program = catch JitProgram.compile(module, {stackSize: StackLimit})
+        var program = catch JitProgram.compile(module, {stackSize: StackLimit, workers: .workers})
         {
             .why = NoCodeMemory
             return {}

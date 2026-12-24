@@ -45,19 +45,38 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.012 — Reach the speed of the best native compilers
 
-- Evidence: with `-bc release`, on a shared machine with interleaved runs, 13 small programs written like real ones
-  (codecs, hashes, parsers, containers, images, matrices) take 0.98 times the time of clang 18 `-O2`, as a geometric mean. The largest gaps with clang are a JSON reader (59.7 against 32.5 ms), a product of
-  a matrix and a vector (38.3 against 24.4) and a UTF-8 decoder (45.4 against 33.4). ChaCha20 (261 against 226) and an
-  image resize (236 against 204) are behind too.
-- Evidence: a matrix applied to the elements of an array stays scalar, since the matrix and the array can be the same
-  memory; clang tests it once before the loop. The short sides of a loop, as in a decoder, all jump to the same end,
-  where clang repeats it.
+- Evidence: with `-bc release`, on a loaded machine with interleaved runs, 21 small kernels (filters, codecs, hashes,
+  searches, pixels) take, as a geometric mean, 0.59 times the time of clang 18 `-O2`, 0.88 times that of clang
+  `-O3 -march=x86-64-v3`, and 0.98 times that of the best of clang and gcc with these options. The largest gaps with that
+  clang are a search with three tests per byte (292 against 120 ms), Adler-32 (35 against 18), a DCT (30 against 18) and a
+  running sum of floats (50 against 40).
+- Evidence: in `bench/codegen-benchmark`, the kernels on vectors and matrices are level with the best C compiler or
+  ahead of it, but for `matmul` (218 against 196 ms) and `sieve` (1961 against 1783). Transposed: 589 against 1572 ms;
+  `saxpy`: 73 against 796 ms.
+- Evidence: clang wins the search by a copy of its loop body four times, which a length known at compile time allows.
+  Most real searches do not know theirs, and the copies would make every program larger.
+- Evidence: the short sides of a loop, as in a decoder, all jump to the same end, where clang repeats it.
 - Evidence: the copies of variables that go to a function by address stay, since nothing tells whether the function
   keeps the address. In swagvault, about 800 copies stayed for this reason.
 - Evidence: short loops over a few elements and a `switch` over a short sequence that repeats, which jumps through a
   table, could be 1.5 times slower than a chain of comparisons. They were not measured again.
-- Evidence: the video decoders of `bench/video-benchmark` and the automaton of `Parser.RegExp` were not measured with
-  this compiler.
+- Evidence: in `bench/video-benchmark`, the reloads of values from the stack take 3 to 10% of the samples, and the
+  copies between registers 6 to 11%, depending on the stream. The arithmetic decoders and the transforms show no other
+  waste above about 1%. The CPU side of `bench/render-benchmark` is mostly the decoding of JPEG, with the same reloads.
+- Evidence: the automaton of `Parser.RegExp` was not measured with this compiler.
+- Evidence: when `swc` builds itself on one thread, it executes 15.9 billion instructions. 10% save registers or make
+  calls, and 0.4% copy to its place a value built on the stack. `list.add(T{...})` and `deref p = T{...}` do this: the
+  copy reads together what several stores wrote, so the processor waits, at least 15 million times.
+- Evidence: a test done twice, a truth value tested again and a mask tested after its operation take less than 0.2% of
+  these instructions together.
+- Evidence: the fields of a structure that has default values, that `list.add` receives, or that is a copy with a few
+  changes are now written in the destination. A loop on `deref p = T{...}` takes 0.48 instead of 2.05 s. When `swc`
+  builds `std/modules/net` on one thread, 100,403 wide loads read what narrower stores just wrote, instead of 289,160.
+  One start of `swagvault` has 69,262 of them for 438 million instructions: little is left to gain there.
+- Next: `return a.isSet ? a : T{...}` builds the value in the result, copies it to the stack, then back. Remove both
+  copies when nothing writes to either place between them.
+- Next: raise `MaxOnlySize` of the inliner from 400 to 1000. It removes 0.7% of these instructions and adds 0.15% to the
+  size of `swc`. Times, applications and suites were not checked.
 - Next: take the largest gap first, and add the transformation that closes it. Measure with the runs of the compilers
   interleaved: one measure on a loaded machine is wrong by up to 40%.
 - Done when: each program of `bench/codegen-benchmark` runs within 10% of the time of the best C compiler, or an entry
@@ -73,19 +92,31 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   a type, 1 % a description of a type, 10 % a name, 13 % a function, 31 % a symbol, and 54 % some data. Those that add
   nothing but data are 63 % of the bodies, but take only 21 % of the time. So it is not enough to give the threads the
   bodies that are alone: the ones that add something must run beside the others too. `swagcapture` gives the same shares.
-- Plan: lower the bodies by waves. A wave takes the functions that wait, in their order. Each thread reads the tables
-  as they were when the wave started, and writes what it adds in tables of its own: names, types, symbols, functions,
-  instances, descriptions, and data with its relocations. Their numbers start after those of the shared tables.
-- Plan: after a wave, one thread adds the results to the shared tables, in the order of the functions, and gives the
-  numbers their last value in the code and in the marks. An instance that two bodies asked for is made once. The
-  order never depends on the threads, so neither do the numbers, the data or the messages.
-- Plan: a body that needs more than the shared tables stops, and one thread lowers it after the wave. This is the case
-  of an evaluation that runs a body of the same wave, of a return type that another body tells, and of a value that
-  changes state for all, such as the steps left for the evaluations.
-- Plan: go there in steps that each keep the same files. First, keep the symbols of the inside of a body out of the
-  shared table. Then make `Body` reach the tables only through functions that can add, and record what a body added.
-  Then lower one wave on one thread with separate tables, and compare its files. Threads come last.
-- Next: measure the scaling of the parsing on a quiet machine, then take the first step of this plan.
+- Evidence: lowering the bodies takes 9.3 s of the 18.5 s of the semantic pass of `swagscope` in devmode with one thread.
+  The optimizer that follows is not in the way: its order lets four threads do four times the work of one, by a
+  simulation on the size of the functions. In devmode the processor time of a build is the same with 1, 2 and 4 threads
+  (19.7, 19.3 and 18.6 s). In release it went from 24.4 to 29.7 s with two threads, on a loaded machine: to measure again.
+- Evidence: what a body changes in the records that exist already matters more than what it adds. In `swagscope`, 21 %
+  of the bodies settle a declaration or ask for a function that nothing used before, and they take 70 % of the time:
+  25 % of the bodies and 73 % in `swagcapture`. The bodies that change nothing but data are two thirds, for 9 % of it.
+- Evidence: settling itself, with the bodies that it needs at once, takes 25 % of the time of the bodies of `swagscope`
+  and 22 % in `swagcapture`. The evaluations outside of it take 7 %. About 67 % is left for the plain work of the
+  bodies, between two of these steps. So four threads can at best make the bodies twice as fast.
+- Rejected: waves where a body that needs more than the shared tables stops, and is lowered again by one thread. The
+  bodies that would stop take 70 % of the time.
+- Plan: let a body wait for a declaration rather than stop. The threads read the tables while one of them, which holds a
+  lock, settles what a body asks for. The tables must then grow without moving their records: many functions keep the
+  address of a symbol, a type or a function. This part changes no output and can come first, one table at a time.
+- Plan: the numbers would depend on the threads, so each body records what it asked for first. Once all the bodies are
+  written, one thread gives the types, the symbols, the functions and the data their last numbers, in the order that one
+  thread would have met them. The messages wait too, and come out in that order. What reads a number before the end,
+  such as an evaluation that looks at the descriptions of the types, is the risk of this plan.
+- Evidence: a trial gave the symbols, the functions, the types and the fields an allocator that reserves a range of
+  addresses for each table, and asks for its memory as the table grows (`mmap` and `mprotect`, `VirtualAlloc` on
+  Windows). Three generations were identical, and so was a release build of `swagcapture`. The time of one thread was not
+  settled: the measures on a loaded machine vary more than the difference. Windows was not tried. It was not kept.
+- Next: count the instructions of one thread with such an allocator, and keep it if they do not grow. Then measure
+  the time that the threads would wait for the lock, from the steps that one thread records.
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
@@ -136,13 +167,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: index the candidates by the type of their first parameter, without losing the ones that a conversion
   accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
 - Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
-
-### std.compiler.027 — Refuse the result of a function of a namespace as a receiver
-
-- Evidence: for `mtd get()` without `const`, `D.make().get()` is refused, because the result of a
-  function cannot be changed. `N.D.make().get()`, with the namespace `N` in front, is accepted.
-- Next: find the type through the whole path of names when the receiver of a call is checked.
-- Done when: both forms give `sema_err_cannot_cast_const` at the call.
 
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
@@ -504,12 +528,26 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   after an edit is the one of a build from nothing, but for the date. The builds of `swagscope` in release take 7.2 s from
   nothing, 7.7 to make the memory and 5.3 with it; an edit of one file then takes 5.9 s. Giving the free pages back to
   the system made the second one take 47 s.
+- Evidence: since the analyses of the views and of the releases run together on every thread, and the passes on a module read
+  it once, `swagscope` in release takes 12.4 s from nothing in place of 13.8 with four threads, and an edit takes 7.3 to
+  8.1 s. An edit of `swagcapture` takes 2.9 to 3.4 s. The views and the releases take 0.72 to 0.84 s of this edit in
+  `swagscope`, where the imports have 80% of the instructions, and 0.31 to 0.34 s in `swagcapture`, where they have 95%:
+  step 3 can save about 0.6 and 0.3 s at most.
+- Evidence: `KeptCode` keeps the optimized code of a release program since 2026-12-24. With four threads and both compilers
+  measured in turn, an edit of `swagscope` takes 5.1 to 5.8 s in place of 7.1 to 8.1, and one of `swagcapture` 1.7 to 2.2 s
+  in place of 2.9 to 3.4. The optimizer takes 0.2 s in place of 2.4 in `swagscope`, and the machine code 0.8 s. A build
+  from nothing takes the same time but for the noise, which is about 1 s.
+- Evidence: changes made at random in the sources of the program, `core`, `gui`, `pixel` and the runtime, 1 to 12 at once,
+  were built with what is kept and from nothing. The 35 pairs of files are the same but for the date.
+- Evidence: two facts keep the summaries of the imports from being used as they are. A function reached only through a
+  constant is unknown when its group comes later in the order, and `VariableUses` looks at which functions of the whole
+  program write a variable. What depends on them has to be judged again.
 - Not verified: that the kept imports are found again after a restart of Windows. When they are not, each build only
   starts from nothing.
 - Next, in this order, each step being useful alone:
   3. Keep the summaries of the views with the imports.
-  4. Keep the optimized and the machine code of each function, with the list of the functions that the optimizer read for it.
-     The passes on the whole module, `placeData`, `mergeFunctions` and `ParameterPropagator`, need an answer of their own.
+  4. Keep the machine code of each function too. `mergeTails`, `mergeFunctions`, `splitEntries` and `shareSlots` come between
+     it and the optimized code, and what a function saves depends on the registers of those that it calls.
   5. Keep the module itself in the memory of `HeldImports`. When only bodies changed, check these again, with what ran
      them, copied them or inferred a type from them. Any other change goes back to the imports alone. Each source then needs
      room of its own for its positions.
@@ -521,13 +559,15 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
-- Evidence: on Linux with four threads, the peak of a build is 952 MB for `swagscope` in release and 998 MB in devmode,
-  559 and 603 MB for `swagcapture`. It is at the analysis of the views. In `swagscope`, 5.4 million instructions then
-  take 175 MB, the trees 100, the tokens 58, the texts 46, the symbols 57, the marks 49 and the names of the tokens 29.
-- Evidence: the allocator keeps blocks and pages for later, up to 290 MB in the native writer. Freeing the names of the
-  tokens before the analysis changes nothing, for this reason. Its attributes still read the trees.
-- Next: resolve the attributes before the analysis, then free the trees and the names together. Let a command compare a
-  build with its limit.
+- Evidence: on Linux with four threads, the peak of a build of `swagscope` is 890 MB in release and 957 MB in devmode.
+  It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
+  200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
+  under 810 MB, now that the allocator gives back what it keeps before the optimizer and before that writer.
+- Evidence: each thread of the analysis of the views adds about 15 MB: 60 MB with one thread and 100 with four.
+- Evidence: about forty places read the trees by their source, and some of them resolve a symbol of the runtime after the
+  bodies. A task can still write the trees of a module for the next command.
+- Next: list what reads the trees once the bodies are written, with a compiler in devmode that finds them empty, then
+  free those of the imported modules there. Let a command compare a build with its limit.
 - Done when: the builds of `core`, `gui` and `swagscope` have a limit that a command checks, and stay under it.
 - Related: std.compiler.072
 
@@ -698,13 +738,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   change in the loop.
 - Done when: the two tests take 87 s and 90 s of processor time or less, measured on a quiet machine.
 - Related: std.softgpu.006
-
-### std.compiler.092 — Infer the size of an array of constant elements
-
-- Evidence: `let a: [?] const u32 = [1, 2, 3]` stops with `sema_err_array_cast_too_many_values`, cannot cast from
-  `[3] u32` to `[?] const u32`. `swc` accepts `[?] u32`, and the prefix form in a parser test.
-- Next: compare the element types without their `const` where the size of `[?]` is inferred from the value.
-- Done when: the declaration compiles in a local, a global and a field, and a test covers it.
 
 ### std.compiler.096 — Build an application on the interfaces of the standard modules
 

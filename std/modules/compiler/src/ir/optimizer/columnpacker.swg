@@ -232,7 +232,7 @@ private impl ColumnPacker
             }
 
             .at[inst.dst] = at
-            if indices.definitions.isVariable[inst.dst]
+            if indices.definitions!.isVariable[inst.dst]
             {
                 // The counter is the only variable.
                 if .counter != NoValue

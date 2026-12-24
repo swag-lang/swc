@@ -285,6 +285,7 @@ func selectedPath(explorer: *Explorer)->string
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentFile == last and not window.recent.contains(skip))
     window.closeFile()
+    completeViewerRetirement(ref host, window)
     Swag.require(window.isExploring() and selectedPath(explorer) == last and explorer.filter.text() == "txt")
 }
 
@@ -327,6 +328,7 @@ func selectedPath(explorer: *Explorer)->string
     Swag.require(window.readingLine.fileSteps.ordinal.text() == "3/3")
     Swag.require(window.recent.count == 1 and window.recent[0] == archive)
     window.closeFile()
+    completeViewerRetirement(ref host, window)
     Swag.require(window.isExploring() and selectedPath(explorer) == "C.txt")
 }
 

@@ -91,8 +91,11 @@ private func buildClosure(module: *IrModule, reader: Reader, setting: Setting)
             buildClosure(ref module, reader, setting)
             var resolver: IndirectResolver
             var links:    CallOrder
-            links.build(ref module, hasAddresses: true)
-            let isFound = resolver.run(ref module, ref module.functions[3], 3, ref links)
+            var names:    ModuleNames
+            names.read(ref module)
+            links.build(ref module, ref names, hasAddresses: true)
+            var reads: Array!{u32}
+            let isFound = resolver.run(ref module, ref module.functions[3], 3, ref links, ref reads)
             let isKnown = setting == .Once and reader == .Plain
             Swag.require(isFound == isKnown, Format.toString("% %", reader, setting).toString())
             var optimized: IrModule

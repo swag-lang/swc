@@ -84,8 +84,9 @@ and compiled at once, while one thread takes them in order to report their messa
 them. A program must then not change what the others read: the sources of an imported module are shared, but not
 the messages about them. The analysis of the bodies of one program stays on one thread, because most of them add to
 its tables. The judgments that follow only read the finished code. Threads share those of the values and of the
-views: `ViewSchedule` gives a function to a thread once those that it calls are judged, and the order of the
-groups, not the one of the threads, decides what is known of another function and which message comes first.
+views and of the releases: `GroupSchedule` gives a group of functions to a thread as soon as those that it calls are
+judged, the longest chain first. The order of the groups, not the one of the threads, decides what is known of another
+function and which message comes first.
 
 ## Contracts
 
@@ -321,6 +322,9 @@ it, so discuss the contract before the code.
 - `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
   loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
   enough turns. The loop as it was stays for the other case.
+- `totalpacker.swg` gives vectors to totals that a loop of one block adds side by side, such as the four of
+  `loopjammer.swg`, when each of them divides: a division of two numbers takes no longer than one. It brings the operands
+  together without moving any access to the memory, and gives the totals back after the loop.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -335,6 +339,9 @@ it, so discuss the contract before the code.
   Words that come back at a regular distance, as in an array of structures, are listed as runs that one function
   of the program writes.
   The shortest run that it takes out is chosen for each constant, from the size of the code that the copies need.
+- The passes that work on the whole module read little of its code. `ModuleNames` lists the instructions that name a
+  function or the data, once before the optimizer and once after it, and each pass keeps the list right. What is done for
+  each function runs on several threads, and what they find is put together in the order of the functions.
 - `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
   address never changes, and the places in the sources count only where a trap or a debugger shows them.
 - The table that gives the line of a trap is written once the code is final, for the lines that can stop only.
@@ -428,7 +435,10 @@ it, so discuss the contract before the code.
   A place without a mark never gives a message.
 - Functions are judged after those that they call. `CallSummary` holds what each one writes in the memory
   of its caller and what it returns, in terms of its parameters. A finished group is only read, so independent
-  groups are judged at the same time in a large program, each thread with its own `BorrowAnalyzer`.
+  groups are judged at the same time in a large program, each thread with its own `BorrowAnalyzer`. The same thread
+  then follows what the group releases, while other threads judge its callers.
+- The regions and the entries of a `CallSummary` are numbered inside it, so its content does not depend on the
+  program that it is in.
 - A summary is exact or absent. Functions that call each other have four turns to settle. After that, or when a
   function writes more than 64 places, or puts together the places it reaches, nothing is known of it. Its
   callers then report nothing about the call.
@@ -539,11 +549,39 @@ it, so discuss the contract before the code.
   and `HeldNames` lists them.
 - Nothing is kept when an evaluation of the imports read something outside, or when they gave a message: the next build has
   to show it again. The build of a whole workspace keeps nothing, as the memories of its modules would be there together.
-- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all of them at most
+- `lentCount` tells `finishProgram` which functions have their code in the memory. `ModuleNames.read` copies this code, since
+  the first change of each page of the memory would stop all the threads.
+- The files are in `imports`, beside the code of the scripts. One module takes 0.3 to 1.5 GB, and all the files at most
   6 GB: the oldest ones leave. `clean --cache` removes them.
+- A compiler of another size, date or identity takes nothing of what an earlier one kept. The runtime is in the compiler, so
+  that a change in `runtime` counts from the next compiler. `--rebuild` also deletes what is kept of the module: the next
+  build cannot find a wrong memory again.
 - The file of a program does not depend on what was kept. `orderModule` puts the functions, the data and the shown types in
   the order that the entry leads to, `orderHosts` sorts the functions of the system, and the functions that compare types
   follow `rankOf`, which depends on the name of a type and not on when it was met.
+
+### Kept optimized code
+
+- `KeptCode` keeps the optimized code of a release program in a `.code` file, beside what is kept of its imports.
+  `ProgramOptions.keptPath` names it, so that a program which uses the module can have one too. A debugger needs more than what
+  this file has: a build with `--debug` does not use it.
+- The optimizer reads other functions than the one it improves. The file has the list for each function, with one of four
+  `KeptRead`: how the other one is called; that with its size and with what it does to its parameters; its code before the
+  optimizer; its optimized code. A function gets its code back when it is the same before the optimizer and when what the
+  list names is the same. One that was optimized again and that ends up the same stops the change there.
+- A pass that starts to read something else of another function must add it to the list, or to what `faceOf` and `outlineOf`
+  hash. The inliner, the evaluator and the resolver of the indirect calls note the functions whose code they read.
+- The numbers of the functions, the offsets of the data and the positions in the sources change with nearly every edit. A
+  function is compared without them, and they must then lead to the same things for the whole module: `match` pairs the
+  functions, the functions of the system and the values of the data, and `compareSources` finds the lines that
+  did not move. The optimizer only copies these numbers, so that they are replaced in its result. Where a loop
+  adds an offset in the data to another number, `WholeData` marks the function, which is then optimized each time.
+- `reuseAll` gives their code to the functions that depend on nothing that changed, in any order and from every thread. The
+  queue only has the others.
+- `PackedCode` writes an instruction in 7 bytes instead of 32. The file takes 40 to 70 MB, and is written while the machine
+  code is made, only when more than 3% of the functions changed.
+- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `shareSlots`, and
+  the machine code.
 
 ### Scripts
 

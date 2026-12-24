@@ -14,8 +14,9 @@ struct CallOrder
 
     private
     {
-        callers:   Array!{u32}     // Number of calls to each function, before any is replaced
-        firstCall: Array!{u32}     // Where the calls of each function start in `calls`
+        isKept:    Array!{bool}     // As in [[Compiler.IrFunction.isKept]]
+        callers:   Array!{u32}      // Number of calls to each function, before any is replaced
+        firstCall: Array!{u32}      // Where the calls of each function start in `calls`
         calls:     Array!{u32}
         number:    Array!{u32}     // Order of the visit of each function, or `NoValue`
         low:       Array!{u32}     // Earliest function each one reaches
@@ -40,19 +41,25 @@ impl CallOrder
     //
     // With `hasAddresses`, every call counts, and taking the address of a function too, since the optimizer can
     // find that it is a call: the cycles hold all the functions that reach each other.
-    mtd build(module: *const IrModule, hasAddresses = false)
+    mtd build(module: *const IrModule, names: *const ModuleNames, hasAddresses = false)
     {
         let count = module.functions.count
         reset(ref .callers, count, 0)
+        reset(ref .isKept, count, false)
+        for ref function, i in module.functions
+        {
+            .isKept[i] = function.isKept
+        }
+
         .calls.clear()
         .firstCall.clear()
-        for ref function in module.functions
+        for list in names.lists
         {
             .firstCall.add(cast(u32, .calls.count))
-            for ref inst in function.code where inst.op == .Call or hasAddresses and inst.op == .FuncAddress
+            for ref it in list.names where it.op == .Call or hasAddresses and it.op == .FuncAddress
             {
-                .calls.add(inst.a)
-                .callers[inst.a] += 1
+                .calls.add(it.index)
+                .callers[it.index] += 1
             }
         }
 
@@ -73,16 +80,19 @@ impl CallOrder
         var clock = 0_u32
         for isKept in [true, false]
         {
-            for i in cast(u32, count) where .number[i] == NoValue and (module.functions[i].isKept or not isKept)
+            for i in cast(u32, count) where .number[i] == NoValue and (.isKept[i] or not isKept)
             {
                 .enter(i, ref clock)
                 while .visits.count != 0
                 {
-                    .advance(module, hasAddresses, ref clock)
+                    .advance(hasAddresses, ref clock)
                 }
             }
         }
     }
+
+    // Tells whether the program calls `function` in one place.
+    mtd const hasOneCall(function: u32)->bool => .callers[function] == 1
 
     // Returns the functions that `function` calls.
     mtd const callsOf(function: u32)->[..] const u32 => .calls.toSlice()[.firstCall[function] until .firstCall[function + 1]]
@@ -101,7 +111,7 @@ private impl CallOrder
     }
 
     // Follows one link of the function being visited, or ends its visit.
-    mtd advance(module: *const IrModule, hasAddresses: bool, clock: *u32)
+    mtd advance(hasAddresses: bool, clock: *u32)
     {
         let visit    = .visits.backPtr()
         let function = visit.function
@@ -109,7 +119,7 @@ private impl CallOrder
         {
             let callee = .calls[visit.link]
             visit.link += 1
-            if callee != function and module.functions[callee].isKept and not hasAddresses
+            if callee != function and .isKept[callee] and not hasAddresses
             {
                 .isLate[callee] = .isLate[callee] or .number[callee] == NoValue or .isOpen[callee]
             }
@@ -216,7 +226,7 @@ impl Inliner
     // Replaces calls of function `index`, and tells whether there was one.
     //
     // `calls` holds the direct calls of the module, and `links` the functions whose address is taken too.
-    mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)->bool
+    mtd run(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
     {
         let function = ref module.functions[index]
         if calls.firstCall[index] == calls.firstCall[index + 1]
@@ -228,7 +238,7 @@ impl Inliner
         .asked    = Swag.max(function.code.count, MinAskedBudget)
         .folded   = Swag.max(function.code.count, MinFoldedBudget)
         .isCopied = false
-        if not .chooseCalls(module, function, index, calls, links, copies)
+        if not .chooseCalls(module, function, index, calls, links, copies, reads)
         {
             return false
         }
@@ -239,7 +249,7 @@ impl Inliner
         if .bringsCalls
         {
             .isCopied = true
-            if .chooseCalls(module, function, index, calls, links, copies)
+            if .chooseCalls(module, function, index, calls, links, copies, reads)
             {
                 .replaceCalls(function)
             }
@@ -249,14 +259,14 @@ impl Inliner
     }
 
     // Does the same for the calls of function `index` that were found since, and the other ones left.
-    mtd runAgain(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)->bool
+    mtd runAgain(module: *IrModule, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
     {
         let function = ref module.functions[index]
         .budget   = Swag.max(function.code.count, MinGrowthBudget)
         .asked    = Swag.max(function.code.count, MinAskedBudget)
         .folded   = Swag.max(function.code.count, MinFoldedBudget)
         .isCopied = true
-        if not .chooseCalls(module, function, index, calls, links, copies)
+        if not .chooseCalls(module, function, index, calls, links, copies, reads)
         {
             return false
         }
@@ -418,7 +428,7 @@ private impl Inliner
     }
 
     // Selects the calls to replace, and numbers the blocks as they will be afterwards.
-    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)->bool
+    mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
     {
         .newIndex.clear()
         .chosen.clear()
@@ -461,6 +471,7 @@ private impl Inliner
                               (isFit or (depth > 0 and size <= MaxFoldedSize))
                 if chosen and not isFit
                 {
+                    reads.add(target << 2 | cast(u32, copy ? KeptRead.Input : .Output))
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
                     chosen = rest <= Math.min(.folded, MaxLoopSize)
                     if chosen
@@ -483,6 +494,7 @@ private impl Inliner
                 .chosen.add(chosen ? callee : null)
                 if chosen
                 {
+                    reads.add(target << 2 | cast(u32, copy ? KeptRead.Input : .Output))
                     count += cast(u32, callee.blocks.count) + 1
                     found = true
                     if depth > 0 and calls.firstCall[target] != calls.firstCall[target + 1]
@@ -729,6 +741,22 @@ private func sizeLimitOf(callee: *IrFunction, callers: u32, isInLoop: bool)->u64
 
     // The calls that such a function makes cost more than the one to it.
     return makesCalls(callee) ? MaxCallerSize : MaxCalleeSize
+}
+
+// Returns a number that changes with what a call depends on when nothing reads the code of `callee` for it.
+func outlineOfSize(callee: *const IrFunction, isCalledOnce: bool)->u64
+{
+    if callee.isKept
+    {
+        return 0
+    }
+
+    let isLarge = callee.isInlined or callee.isLocal and isCalledOnce
+    let limit   = Math.max(cast(u64, MaxFoldedSize), isLarge ? Math.max(MaxInlinedSize, MaxOnlySize) : MaxLoopSize)
+    let size    = Math.min(callee.code.count, limit + 1)
+    return (size << 2) |
+           (makesCalls(callee) ? 1_u64 : 0) |
+           (sizeOfSlots(callee) > MaxCalleeSlots ? 2_u64 : 0)
 }
 
 private func makesCalls(function: *const IrFunction)->bool

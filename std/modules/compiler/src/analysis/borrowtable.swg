@@ -252,8 +252,34 @@ func commonStride(a, b: u64)->u32
     return x > 0x4000_0000 ? 1_u32 : cast(u32, x)
 }
 
+// Returns whether every address of a set is in another one. Both are in their order.
+private func holdsAll(places, items: [..] const BorrowPlace)->bool
+{
+    if items.count > places.count
+    {
+        return false
+    }
+
+    var at = 0_u64
+    for ref item in items
+    {
+        while at < places.count and places[at].isBefore(item)
+        {
+            at += 1
+        }
+
+        if at == places.count or places[at] != deref item
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 impl BorrowTable
 {
+    // Starts with no region besides those that always exist.
     //
     // The roots keep their level when the table is for the same function, and it is never below `lowest`.
     mtd clear(isSame: bool, lowest: MergeLevel)
@@ -313,7 +339,7 @@ impl BorrowTable
     {
         .work.clear()
         .work.add(place)
-        return .keep()
+        return .keepSettled()
     }
 
     // Returns the set of the addresses of two others.
@@ -336,10 +362,9 @@ impl BorrowTable
         }
 
         var result = a
-        if not .holds(a, b)
+        if not holdsAll(.placesOf(a), .placesOf(b))
         {
-            .mergeInto(a, b)
-            result = .keep()
+            result = .mergeInto(.placesOf(a), .placesOf(b)) ? .keep() : .keepSettled()
         }
 
         deref known = {a, b, result}
@@ -347,15 +372,16 @@ impl BorrowTable
         return result
     }
 
-    // Writes in `work` the addresses of two sets, in their order.
-    private mtd mergeInto(first, second: PlaceSet)
+    // Writes in `work` the addresses of two sets, in their order. Returns whether both have some in the same region:
+    // otherwise, there is nothing to settle.
+    private mtd mergeInto(left, right: [..] const BorrowPlace)->bool
     {
         .work.clear()
-        let left  = .placesOf(first)
-        let right = .placesOf(second)
         var a, b  = 0_u64
+        var meets = false
         while a < left.count and b < right.count
         {
+            meets = meets or left[a].region == right[b].region
             if right[b].isBefore(ref left[a])
             {
                 .work.add(right[b])
@@ -370,28 +396,7 @@ impl BorrowTable
 
         .work.add(left[a to])
         .work.add(right[b to])
-    }
-
-    // Returns whether every address of a set is in another one.
-    private mtd const holds(set, part: PlaceSet)->bool
-    {
-        let places = .placesOf(set)
-        var at     = 0_u64
-        for i in .placesOf(part).count
-        {
-            let item = .placesOf(part)[i]
-            while at < places.count and places[at].isBefore(ref item)
-            {
-                at += 1
-            }
-
-            if at == places.count or places[at] != item
-            {
-                return false
-            }
-        }
-
-        return true
+        return meets
     }
 
     // Returns the addresses `offset` bytes after others, plus any number of times `stride`.
@@ -463,7 +468,16 @@ impl BorrowTable
         let known = unwrap .constants
         if place.region != GlobalRegion or place.stride != 0 or known.isVariable(place.offset)
         {
-            return .only(.content(place, isOwned))
+            let target = .content(place, isOwned)
+            let start  = .regions[target.region].start
+            if start != NoPlace and .placesOf(start)[0] == target
+            {
+                return start
+            }
+
+            let result = .only(target)
+            .regions[target.region].start = result
+            return result
         }
 
         let function = known.functionAt(place.offset)
@@ -643,15 +657,25 @@ impl BorrowTable
     private mtd keep()->PlaceSet
     {
         .settle()
-        var hash = 2166136261_u32
+        return .keepSettled()
+    }
+
+    // Returns the set of the addresses in `work`, which are sorted and as few as they can be.
+    private mtd keepSettled()->PlaceSet
+    {
+        var sum = 0_u64
         for ref place in .work
         {
-            let offset = cast(u32, place.offset & 0xFFFF_FFFF) ^ cast(u32, place.offset >> 32)
-            hash = (hash ^ place.region) * #wrap 16777619
-            hash = (hash ^ place.stride) * #wrap 16777619
-            hash ^= place.first * #wrap 31 + #wrap place.last
-            hash = (hash ^ offset) * #wrap 16777619
+            // The places are different from each other, so that their order tells nothing.
+            const First  = 0x9E37_79B9_7F4A_7C15_u64
+            const Second = 0xC2B2_AE3D_27D4_EB4F_u64
+            let bounds = cast(u64, place.first) << 32 | place.last
+            var item   = (cast(u64, place.region) << 32 | place.stride) * #wrap First
+            item = (item ^ item >> 32 ^ place.offset ^ bounds * #wrap Second) * #wrap Second
+            sum += #wrap (item ^ item >> 29)
         }
+
+        let hash = cast #wrap (u32, sum ^ sum >> 32)
 
         let bucket = (hash ^ hash >> 15) % Buckets
         var set    = .buckets[bucket]
@@ -686,7 +710,14 @@ impl BorrowTable
     // bounds: those of an address that a loop moves would never stop to grow.
     private mtd settle()
     {
-        if .work.count < 2
+        // Most sets have one address of each region, and are in order.
+        var isSettled = true
+        for i in 1_u64 until .work.count
+        {
+            isSettled = isSettled and .work[i - 1].region < .work[i].region
+        }
+
+        if isSettled
         {
             return
         }
@@ -701,13 +732,24 @@ impl BorrowTable
                 at        -= 1
             }
 
-            .work[at] = place
+            if at != i
+            {
+                .work[at] = place
+            }
         }
 
         var kept, from = 0_u64
         while from < .work.count
         {
             let place = .work[from]
+            if from + 1 == .work.count or .work[from + 1].region != place.region
+            {
+                // Most regions have one address in a set.
+                .work[kept] = place
+                kept        += 1
+                from        += 1
+                continue
+            }
 
             // One that can be at any word of the region takes the place of the others.
             var isWhole = false

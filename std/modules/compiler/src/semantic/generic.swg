@@ -675,7 +675,7 @@ private func structInstance(body: *Body, index: u32, binding: *Binding, node: No
 
     if instance.state == .Failed and program.quiet != 0
     {
-        body.report(.SemaErrGenericStructWhereFailed, node)
+        body.report(.SemaErrGenericStructWhereFailed, node, {"sym", program.names.get(decl.name)})
         return Native.Invalid
     }
 

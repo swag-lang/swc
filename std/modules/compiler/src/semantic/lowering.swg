@@ -166,6 +166,8 @@ struct LoweredProgram
 
     // Errors that were not reported because something not supported yet was left out, which can be their only reason.
     public withheldNames, withheldOthers: u32
+
+    internal lentCount: u32     // First functions of the module, whose code is in the memory of a file
 }
 
 // A value given to the program by its name, for `#hastag` and `#gettag`.
@@ -574,6 +576,7 @@ internal impl Lowering
         program.otherChecks = Semantic.checksOf(options.otherSafety)
         program.context     = options.context
         program.system      = options.system
+        program.workers     = options.workers
         program.hasTests    = options.hasTests
         program.testFiles.add(options.testFiles)
         program.testTags.add(options.testTags)
@@ -653,6 +656,7 @@ internal impl Lowering
         program.context = options.context
         program.config  = cast(u64, options.config)
         program.facts   = options.facts
+        program.workers = options.workers
         for i in first
         {
             program.units[i + 1].messages = sources[i].messages

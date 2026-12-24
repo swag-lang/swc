@@ -1545,7 +1545,7 @@ private func resolveVariable(program: *Program, id: SymbolId)
     {
         value = settle(ref body, evaluateInitial(ref body, init, type, symbol.name), init)
         value = requireKnown(ref body, value, init)
-        if type == Native.Invalid
+        if type == Native.Invalid or isOpenArray(program, type)
         {
             type = value.type
         }
@@ -1824,7 +1824,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
                 rejectThreadLocal(body, child)
             }
 
-            if field.type != Native.Invalid and program.types.get(field.type).count == OpenCount
+            if isOpenArray(program, field.type)
             {
                 field.type = requireKnown(body, evaluateInitial(body, field.init, field.type, 0), field.init).type
             }

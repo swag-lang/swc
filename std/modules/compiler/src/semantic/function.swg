@@ -40,6 +40,11 @@ func lowerProgram(program: *Program, first = 0_u32)
 
     lowerNeeded(program)
     checkEntryPoints(program)
+    if program.later.items.isEmpty()
+    {
+        program.forgetTokenNames()
+    }
+
     runAtBuild(program)
 }
 

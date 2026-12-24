@@ -19,9 +19,10 @@ struct CallEvaluator
         budget:     s64     // Instructions that can still run
         kept:       maybe *const KeptFunctions
         links:      maybe *const CallOrder
-        function:   u32             // Function whose calls are evaluated, or `NoValue`
-        cycle:      u32             // Its cycle in `links`
-        definition: Array!{u32}     // Definition of each value of the caller, or `NoValue`
+        reads:      maybe *Array!{u32}     // Receives the functions whose code runs, with a [[KeptRead]]
+        function:   u32                    // Function whose calls are evaluated, or `NoValue`
+        cycle:      u32                    // Its cycle in `links`
+        definition: Array!{u32}            // Definition of each value of the caller, or `NoValue`
         given:      Array!{u64}
 
         frames:    Array!{EvaluatedCall}
@@ -116,10 +117,11 @@ impl CallEvaluator
 {
     // Forgets the functions of the previous module. `kept` holds the ones of this module that were kept, and
     // `links` the functions that each one can reach.
-    mtd start(kept: *const KeptFunctions, links: *const CallOrder)
+    mtd start(kept: *const KeptFunctions, links: *const CallOrder, reads: maybe *Array!{u32} = null)
     {
         .kept  = kept
         .links = links
+        .reads = reads
         reset(ref .buckets, BucketCount, NoValue)
         .results.clear()
         .startFunction(NoValue)
@@ -263,6 +265,11 @@ private impl CallEvaluator
         if index != .function and .links!.cycleOf[index] == .cycle
         {
             return false
+        }
+
+        if .reads and index != .function
+        {
+            .reads.add(index << 2 | cast(u32, KeptRead.Output))
         }
 
         let function = .codeOf(module, index)

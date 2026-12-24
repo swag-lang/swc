@@ -130,8 +130,10 @@ private func optimizedText(optimizer: *Optimizer, module: *IrModule)->String
     var calls, links: CallOrder
     var copies:       CycleCopies
     var queue:        FunctionQueue
-    calls.build(ref module)
-    links.build(ref module, hasAddresses: true)
+    var names:        ModuleNames
+    names.read(ref module)
+    calls.build(ref module, ref names)
+    links.build(ref module, ref names, hasAddresses: true)
     copies.start(ref module, ref calls)
     queue.start(ref module, ref calls, ref links, ref copies)
     Swag.require(queue.next(NoValue) == 2)

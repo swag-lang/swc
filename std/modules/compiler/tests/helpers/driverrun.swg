@@ -67,6 +67,7 @@ impl DriverWorkspace
         if isReady
         {
             let code = Driver.run(ref options, ref writer)
+            Swag.require(openPlaceholder(result) == "", result)
             result.appendFormat("exit %\n", code)
         }
 

@@ -197,7 +197,7 @@ clang, rustc and Go.
 | Distribution | [Archives](https://github.com/swag-lang/swc/releases/latest) for Windows and Linux, with the sources of the standard modules |
 | Stability | Syntax and library APIs can change between revisions |
 | Memory proofs | The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the [compiler backlog](https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md) |
-| Builds | A build compiles the module and all its imports from their sources, each time. It keeps no compiled code between two builds |
+| Builds | A build keeps what it knows of the imports and the optimized code of the functions that did not change. It still checks and links the whole module |
 
 The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the
 repository's [`backlog`](https://github.com/swag-lang/swc/tree/master/backlog) folder.

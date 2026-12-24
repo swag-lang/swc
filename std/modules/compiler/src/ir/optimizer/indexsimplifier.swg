@@ -16,7 +16,7 @@ struct IndexSimplifier
 {
     internal
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         writers:     Array!{Writer}     // Instructions that write each variable, as linked lists
         firstWriter: Array!{u32}
         isExtended:  Array!{bool}     // An extension reads the value, directly or through a sum
@@ -88,7 +88,7 @@ private impl IndexSimplifier
 {
     internal mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         reset(ref .firstWriter, function.values.count, NoValue)
         .writers.clear()
         for ref block, i in function.blocks
@@ -108,7 +108,7 @@ private impl IndexSimplifier
     // Returns the only instruction that computes `value`, or null.
     internal mtd definitionOf(function: *IrFunction, value: u32)->maybe *IrInst
     {
-        let at = .definitions.at[value]
+        let at = .definitions!.at[value]
         return .definitions.isVariable[value] or at == NoValue ? null : ref function.code[at]
     }
 
@@ -174,7 +174,7 @@ private impl IndexSimplifier
             return limit
         }
 
-        if .definitions.isVariable[value]
+        if .definitions!.isVariable[value]
         {
             return Swag.min(limit, .mostOfCounter(function, graph, value, steps - 1))
         }
@@ -210,11 +210,8 @@ private impl IndexSimplifier
             let less = .decreaseOf(function, inst)
             return not less ? a + b : .leastOf(function, graph, inst.a, steps - 1) >= less ? a - less : Unbounded
 
-        case .Mul:
-            return a * b
-
-        default:
-            return b < 32 ? a << cast(u32, b) : Unbounded
+        case .Mul: return a * b
+        default:   return b < 32 ? a << cast(u32, b) : Unbounded
         }
     }
 
@@ -235,9 +232,7 @@ private impl IndexSimplifier
         }
 
         // A counter only grows from its first value, which is written once before the loop.
-        if not steps or
-           not .definitions.isVariable[value] or
-           .mostOfCounter(function, graph, value, steps - 1) == Unbounded
+        if not steps or not .definitions!.isVariable[value] or .mostOfCounter(function, graph, value, steps - 1) == Unbounded
         {
             return 0
         }
@@ -300,7 +295,7 @@ private impl IndexSimplifier
         var sumAt = step.at
         if sum.op == .Copy
         {
-            sumAt = .definitions.at[sum.a]
+            sumAt = .definitions!.at[sum.a]
             let def = .definitionOf(function, sum.a)
             if not def or .definitions.block[sum.a] != step.block or sumAt > step.at
             {
@@ -317,8 +312,8 @@ private impl IndexSimplifier
            sum.a != value or
            not .isConstant(function, sum.b, ref growth) or
            not test or
-           .definitions.block[last.dst] != step.block or
-           .definitions.at[last.dst] < step.at or
+           .definitions!.block[last.dst] != step.block or
+           .definitions!.at[last.dst] < step.at or
            (test.a != value and test.a != sum.dst) or
            test.type != function.values[value]
         {
@@ -472,8 +467,8 @@ private impl IndexSimplifier
     {
         return (inst.op == .Add or inst.op == .Mul or inst.op == .Shl) and
                inst.type == .I32 and
-               not .definitions.isVariable[inst.dst] and
-               graph.loopOf[.definitions.block[inst.dst]] != NoValue
+               not .definitions!.isVariable[inst.dst] and
+               graph.loopOf[.definitions!.block[inst.dst]] != NoValue
     }
 
     mtd widen(function: *IrFunction, value, position: u32)->u32
@@ -522,7 +517,7 @@ private impl IndexSimplifier
         }
 
         var found: bool
-        for value in cast(u32, .isExtended.count) where .definitions.isVariable[value] and function.values[value] == .I32
+        for value in cast(u32, .isExtended.count) where .definitions!.isVariable[value] and function.values[value] == .I32
         {
             // Another value can hold the sum, before the counter gets it.
             let sum = .sumOf(function, value)
@@ -635,7 +630,7 @@ private impl IndexSimplifier
         case .Add:
 
             // This is the step when the counter gets the result, at once or by this other name.
-            if inst.a != inst.dst and (.wideOf(inst.a) == NoValue or .definitions.isVariable[inst.dst])
+            if inst.a != inst.dst and (.wideOf(inst.a) == NoValue or .definitions!.isVariable[inst.dst])
             {
                 return false
             }
@@ -654,15 +649,12 @@ private impl IndexSimplifier
     // Compares a counter on 64 bits with what its loop does not change. Returns whether `inst` is such a test.
     mtd compareWide(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block: u32)->bool
     {
-        if not (traitsOf(inst.op) & .Compares) or
-           inst.type != .I32 or
-           .wideOf(inst.a) == NoValue or
-           .wideOf(inst.b) != NoValue
+        if not (traitsOf(inst.op) & .Compares) or inst.type != .I32 or .wideOf(inst.a) == NoValue or .wideOf(inst.b) != NoValue
         {
             return false
         }
 
-        let at = .definitions.at[inst.b]
+        let at = .definitions!.at[inst.b]
         if .definitions.isVariable[inst.b] or
            at != NoValue and
            graph.loopOf[.definitions.block[inst.b]] == graph.loopOf[block] and
@@ -685,8 +677,12 @@ private impl IndexSimplifier
 {
     mtd splitAddresses(function: *IrFunction, graph: *const FlowGraph)->bool
     {
-        var found: bool
         .findHomes(function, graph)
+        if not .hasSplit(function, graph)
+        {
+            return false
+        }
+
         reset(ref .replaced, function.values.count, Replacement{})
         .rewrite(function)
         {
@@ -695,18 +691,47 @@ private impl IndexSimplifier
             {
                 if .replaced[inst.a].block != block
                 {
-                    let address = .split(function, graph, at, graph.loopOf[block])
+                    var offset: u64
+                    let isSplit = .findParts(function, graph, at, graph.loopOf[block], ref offset)
+                    let address = isSplit ? .addParts(function, offset, inst.position) : inst.a
                     .replaced[inst.a] = Replacement{block, address}
                 }
 
                 copy.a = .replaced[inst.a].value
-                found  = found or copy.a != inst.a
             }
 
             deref append(ref .code) = copy
         }
 
-        return found
+        return true
+    }
+
+    // Tells whether an address is worth another computation. Few functions have one.
+    mtd hasSplit(function: *IrFunction, graph: *const FlowGraph)->bool
+    {
+        reset(ref .replaced, function.values.count, Replacement{})
+        for ref range, i in function.blocks where graph.loopOf[i] != NoValue
+        {
+            let block = cast(u32, i)
+            for at in range.first until range.first + range.count
+            {
+                let inst = ref function.code[at]
+                if inst.op != .Load and inst.op != .Store or .replaced[inst.a].block == block
+                {
+                    continue
+                }
+
+                var offset: u64
+                if .findParts(function, graph, at, graph.loopOf[block], ref offset)
+                {
+                    return true
+                }
+
+                .replaced[inst.a].block = block
+            }
+        }
+
+        return false
     }
 
     // Finds the innermost loop around each value where something it is computed from changes.
@@ -719,7 +744,7 @@ private impl IndexSimplifier
             for at in range.first until range.first + range.count
             {
                 let inst = ref function.code[at]
-                if not writesValue(inst) or .definitions.isVariable[inst.dst]
+                if not writesValue(inst) or .definitions!.isVariable[inst.dst]
                 {
                     continue
                 }
@@ -754,7 +779,7 @@ private impl IndexSimplifier
     {
         const MaxWriters = 32
 
-        if not .definitions.isVariable[value]
+        if not .definitions!.isVariable[value]
         {
             return isInside(graph, .home[value], loop)
         }
@@ -778,21 +803,15 @@ private impl IndexSimplifier
         return true
     }
 
-    // Returns the value of the address that access `at` reads, computed again when more of it can leave `loop`.
-    mtd split(function: *IrFunction, graph: *const FlowGraph, at, loop: u32)->u32
+    // Finds the parts of the address that access `at` reads, with their depth, and tells whether more of it can leave
+    // `loop`.
+    mtd findParts(function: *IrFunction, graph: *const FlowGraph, at, loop: u32, offset: *u64)->bool
     {
-        let root     = function.code[at].a
-        let position = function.code[at].position
-        var offset: u64
-        if .definitions.isVariable[root] or .isSeparate(function, graph, at, loop)
+        if .definitions!.isVariable[function.code[at].a] or
+           .isSeparate(function, graph, at, loop) or
+           not .splitAddress(function, at, offset)
         {
-            return root
-        }
-
-        .terms.clear()
-        if not .collect(function, root, 1, MaxSteps, ref offset, at)
-        {
-            return root
+            return false
         }
 
         var fixed   = 0_u64
@@ -809,16 +828,17 @@ private impl IndexSimplifier
             fixed      += term.depth < deepest ? 1 : 0
             if not term.factor
             {
-                return root
+                return false
             }
         }
 
         // One part leaves by itself, and all of them do together.
-        if fixed < 2 or fixed + 1 != .terms.count
-        {
-            return root
-        }
+        return fixed >= 2 and fixed + 1 == .terms.count
+    }
 
+    // Computes the sum of the parts that `findParts` found, and returns its value.
+    mtd addParts(function: *IrFunction, offset: u64, position: u32)->u32
+    {
         // Start with what leaves the most loops.
         for i in 1 until .terms.count
         {
@@ -876,7 +896,7 @@ private impl IndexSimplifier
     {
         const MaxWriters = 32
 
-        if not .definitions.isVariable[value]
+        if not .definitions!.isVariable[value]
         {
             return true
         }

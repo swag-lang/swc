@@ -44,58 +44,6 @@ func markRequest(body: *Body, info: FunctionInfo)
     }
 }
 
-// Reports the blocks that are used, or released again, after their release.
-//
-// `groups` holds the functions of the program, each one after those that it calls.
-func reportReleases(program: *Program, groups: *const CallGroups, isWrong: *const Array!{bool})
-{
-    let count = program.module.functions.count
-    var follower: ReleaseFollower
-    follower.program = program
-    follower.isWrong = isWrong
-    follower.summaries.resize(count + program.module.hosts.count)
-    fixReleases(program, ref follower.summaries)
-    follower.lost.resize(count)
-    follower.isTried.resize(count)
-    for ref code, i in program.module.functions where findsContext(code)
-    {
-        follower.isTried[i] = true
-        follower.summaries[i].isKnown = true
-    }
-
-    // The checks of the values that a call uses only look at the addresses that they receive.
-    follower.isWatcher.resize(count)
-    for function in borrowChecks(program)
-    {
-        follower.isWatcher[function]         = true
-        follower.isTried[function]           = true
-        follower.summaries[function].isKnown = true
-    }
-
-    for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
-    {
-        follower.uses.variables.add({symbol.value.bits, symbol.value.bits + program.types.sizeOf(symbol.type)})
-    }
-
-    follower.analyzer.module = ref program.module
-    follower.analyzer.uses   = ref follower.uses
-    follower.uses.watchers   = follower.isWatcher
-    follower.groups          = groups
-    follower.groupOf.resize(count)
-    for i in groups.starts.count - 1
-    {
-        for j in groups.starts[i] until groups.starts[i + 1]
-        {
-            follower.groupOf[groups.functions[j]] = cast(u32, i)
-        }
-    }
-
-    for i in groups.starts.count - 1
-    {
-        follower.follow(groups.functions.toSlice()[groups.starts[i] until groups.starts[i + 1]])
-    }
-}
-
 // Returns whether a function only looks for the context of the thread, which changes nothing that the program sees.
 private func findsContext(function: *const IrFunction)->bool
 {
@@ -104,40 +52,176 @@ private func findsContext(function: *const IrFunction)->bool
            function.name == "Swag.__contextOf"
 }
 
-// What is known of the functions of a program while they are followed, each one after those that it calls.
-private struct ReleaseFollower
+// A thread follows the functions of a group.
+private const OpenGroup = 1_u32
+
+// What the functions of a group release is known.
+private const FollowedGroup = 2_u32
+
+// What is known of the blocks that the functions of a program release.
+//
+// Several threads read it, while each one writes what is known of the functions that it follows.
+struct KnownReleases
 {
-    program:   maybe *Program
-    isWrong:   maybe *const Array!{bool}
-    summaries: Array!{ReleaseSummary}
-    lost:      Array!{bool}     // Functions that always leave with an error
-    isTried:   Array!{bool}     // Functions whose code was looked at
-    isWatcher: Array!{bool}     // Functions that check the program, and change nothing that it sees
+    isWrong:   Array!{bool}                       // Functions of which nothing can be said
+    summaries: Array!{ReleaseSummary}             // Those of the functions, then those of the hosts
+    lost:      Array!{bool}                       // Functions that always leave with an error
+    isApart:   Array!{bool}                       // Functions that check the program or find its context, and change nothing that it sees
+    states:    Array!{Swag.AtomicValue!{u32}}     // Whether each group is followed: zero, [[OpenGroup]] or [[FollowedGroup]]
     groups:    maybe *const CallGroups
-    groupOf:   Array!{u32}     // Group of each function, by index in `groups`
-    analyzer:  ReleaseAnalyzer
+    groupOf:   maybe *const Array!{u32}           // Group of each function
     uses:      VariableUses
+    naming:    Swag.Mutex                         // Held to read the types of the program. Those that the code uses are complete, so nothing is added to the module
 }
 
-private impl ReleaseFollower
+impl KnownReleases
 {
-    // Follows the functions of a group, when one of them releases something.
-    mtd follow(group: [..] const u32)
+    mtd start(program: *Program, groups: *const CallGroups, groupOf: *const Array!{u32})
     {
-        for function in group where .mustFollow(function)
+        .groups  = groups
+        .groupOf = groupOf
+        .states.resize(groups.starts.count - 1)
+        let count = program.module.functions.count
+        .summaries.resize(count + program.module.hosts.count)
+        .lost.resize(count)
+        .isApart.resize(count)
+        .uses.watchers.resize(count)
+        fixReleases(program, ref .summaries)
+        for ref code, i in program.module.functions
         {
-            for item in group
-            {
-                .followSmall(item)
-            }
+            .isApart[i] = findsContext(code)
+        }
 
-            .judge(group)
+        // The checks of the values that a call uses only look at the addresses that they receive.
+        for function in borrowChecks(program)
+        {
+            .isApart[function]       = true
+            .uses.watchers[function] = true
+        }
+
+        for isApart, i in .isApart where isApart
+        {
+            .summaries[i].isKnown = true
+        }
+
+        for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
+        {
+            .uses.variables.add({symbol.value.bits, symbol.value.bits + program.types.sizeOf(symbol.type)})
+        }
+    }
+}
+
+// Mistakes of a function, to report once those of the functions before it are known.
+struct ReleaseFindings
+{
+    function: u32
+    items:    Array!{ReleaseFinding}
+}
+
+// Finds the blocks that are used, or released again, after their release, for one thread.
+struct ReleaseFollower
+{
+    program:  maybe *Program
+    known:    maybe *KnownReleases
+    findings: Array!{ReleaseFindings}     // The mistakes, those of one group being in order
+
+    private
+    {
+        analyzer: ReleaseAnalyzer
+        judged:   Array!{u32}
+        doneAt:   Array!{u32}
+        movedAt:  Array!{u32}
+        found:    Array!{Array!{ReleaseFinding}}     // Mistakes of each one of these when it was last looked at
+    }
+}
+
+impl ReleaseFollower
+{
+    // Follows the functions of a group, once those that they call are known.
+    //
+    // Only a function that releases something can have a mistake. The small ones that it calls are followed too: they often
+    // only hand over what they receive.
+    mtd follow(group: u32)
+    {
+        let program   = unwrap .program
+        let known     = unwrap .known
+        let list      = known.groups!.groupAt(group)
+        var isRelease = false
+        for function in list
+        {
+            isRelease = isRelease or .releasesSome(function)
+        }
+
+        // Whether a function always fails is only looked at when a caller of it, or its group, comes first.
+        if not isRelease or .callEachOther(list)
+        {
+            for function in list
+            {
+                known.lost[function] = alwaysFails(ref program.module.functions[function], ref program.marks[function])
+            }
+        }
+
+        if isRelease
+        {
+            .followCallees(group)
+            .judge(list)
+            known.states[group].storeRelease(FollowedGroup)
+        }
+    }
+
+    // Follows the small functions that those of a group call, when nothing did.
+    private mtd followCallees(group: u32)
+    {
+        let program = unwrap .program
+        let known   = unwrap .known
+        for function in known.groups!.groupAt(group)
+        {
+            for ref inst in program.module.functions[function].code where inst.op == .Call
+            {
+                let callee = known.groupOf![inst.a]
+                if callee != group and known.states[callee].loadAcquire() != FollowedGroup and .isSmall(callee)
+                {
+                    .followSmall(callee)
+                }
+            }
+        }
+    }
+
+    private mtd const isSmall(group: u32)->bool
+    {
+        const MaxSmall = 48
+        for function in .known!.groups!.groupAt(group)
+        {
+            if .program!.module.functions[function].code.count > MaxSmall
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Follows a group of small functions, or waits for the thread that does.
+    private mtd followSmall(group: u32)
+    {
+        let known = unwrap .known
+        let state = ref known.states[group]
+        if state.compareExchange(0, OpenGroup) == 0
+        {
+            .followCallees(group)
+            .judge(known.groups!.groupAt(group))
+            state.storeRelease(FollowedGroup)
             return
+        }
+
+        while state.loadAcquire() != FollowedGroup
+        {
+            Threading.Thread.yield()
         }
     }
 
     // Returns whether a function releases something that its own code, or the one of its callers, can still use.
-    mtd const mustFollow(function: u32)->bool
+    private mtd const releasesSome(function: u32)->bool
     {
         let program = unwrap .program
         for ref request in program.marks[function].requests where request.kind == .Release
@@ -145,10 +229,11 @@ private impl ReleaseFollower
             return true
         }
 
-        for ref inst in program.module.functions[function].code where inst.op == .Call or inst.op == .CallHost
+        let module = ref program.module
+        for ref inst in module.functions[function].code where inst.op == .Call or inst.op == .CallHost
         {
-            let target = inst.op == .CallHost ? program.module.functions.count + inst.a : cast(u64, inst.a)
-            if not .summaries[target].releases.isEmpty()
+            let target = inst.op == .CallHost ? module.functions.count + inst.a : cast(u64, inst.a)
+            if not .known!.summaries[target].releases.isEmpty()
             {
                 return true
             }
@@ -157,137 +242,144 @@ private impl ReleaseFollower
         return false
     }
 
-    // Looks at the small functions that a function calls, which can only hand over what they receive.
-    mtd followSmall(function: u32)
+    // Returns whether a function of a group calls one of them.
+    private mtd const callEachOther(group: [..] const u32)->bool
     {
-        const MaxSmall = 48
-        let program = unwrap .program
-        for ref inst in program.module.functions[function].code where inst.op == .Call and not .isTried[inst.a]
-        {
-            // Those that call each other are only known together.
-            let known   = unwrap .groups
-            let number  = .groupOf[inst.a]
-            let group   = known.functions.toSlice()[known.starts[number] until known.starts[number + 1]]
-            var isSmall = true
-            for item in group
-            {
-                let code = ref program.module.functions[item]
-                .isTried[item] = true
-                .lost[item]    = alwaysFails(code, ref program.marks[item])
-                isSmall        = isSmall and code.code.count <= MaxSmall
-            }
-
-            if isSmall
-            {
-                for item in group
-                {
-                    .followSmall(item)
-                }
-
-                .judge(group)
-            }
-        }
-    }
-
-    // Judges the functions of a group. Those that call each other are judged again until nothing changes, and
-    // nothing is known of them when that takes too long.
-    mtd judge(all: [..] const u32)
-    {
-        const MaxTurns = 4
-        let program = unwrap .program
-        var group: Array!{u32}
-        for function in all where not .isWatcher[function] and not findsContext(ref program.module.functions[function])
-        {
-            group.add(function)
-        }
-
         for function in group
         {
-            .isTried[function] = true
-            if program.module.functions[function].code.isEmpty() or (unwrap .isWrong)[function]
+            for ref inst in .program!.module.functions[function].code where inst.op == .Call and not .known!.isApart[inst.a]
             {
-                return
-            }
-        }
-
-        for function in group
-        {
-            .summaries[function] = {isKnown: true, isNever: true}
-        }
-
-        for MaxTurns
-        {
-            var isDone = true
-            for function in group
-            {
-                if not .analyzer.analyze(ref program.module.functions[function], ref program.marks[function], ref .summaries, ref .lost)
+                if Slice.contains(group, inst.a)
                 {
-                    .forget(group.toSlice())
-                    return
-                }
-
-                var found: ReleaseSummary = .analyzer.summary
-                keepShown(program, function, ref found)
-                isDone = isDone and found.isLike(ref .summaries[function])
-                .summaries[function] = found
-                if group.count == 1 and not .callsItself(function)
-                {
-                    reportFindings(program, function, ref .analyzer.findings)
-                    return
+                    return true
                 }
             }
-
-            if isDone
-            {
-                for function in group where .analyzer.analyze(ref program.module.functions[function], ref program.marks[function], ref .summaries, ref .lost)
-                {
-                    reportFindings(program, function, ref .analyzer.findings)
-                }
-
-                return
-            }
-        }
-
-        .forget(group.toSlice())
-    }
-
-    mtd const callsItself(function: u32)->bool
-    {
-        for ref inst in (unwrap .program).module.functions[function].code where inst.op == .Call and inst.a == function
-        {
-            return true
         }
 
         return false
     }
 
-    mtd forget(group: [..] const u32)
+    // Judges the functions of a group. Those that call each other are judged again until nothing changes, and
+    // nothing is known of them when that takes too long.
+    private mtd judge(all: [..] const u32)
     {
-        for function in group
+        const MaxTurns = 4
+        let program = unwrap .program
+        let known   = unwrap .known
+        .judged.clear()
+        for function in all where not known.isApart[function]
         {
-            .summaries[function] = {}
+            if program.module.functions[function].code.isEmpty() or known.isWrong[function]
+            {
+                return
+            }
+
+            .judged.add(function)
+        }
+
+        for function in .judged
+        {
+            known.summaries[function] = {isKnown: true, isNever: true}
+        }
+
+        // The number of the analysis that last looked at each function, and of the one that last changed what it does. The
+        // analysis of a function only depends on those that it calls.
+        var turn  = 1_u32
+        let count = .judged.count
+        reset(ref .doneAt, count, 0_u32)
+        reset(ref .movedAt, count, 0_u32)
+        .found.resize(count)
+        for MaxTurns
+        {
+            var isDone = true
+            for function, i in .judged
+            {
+                let code = ref program.module.functions[function]
+                if .doneAt[i] != 0 and not callsChanged(code, .judged.toSlice(), .movedAt.toSlice(), .doneAt[i])
+                {
+                    continue
+                }
+
+                if not .analyze(function)
+                {
+                    .forget()
+                    return
+                }
+
+                turn       += 1
+                .doneAt[i] = turn
+                .found[i]  = .analyzer.findings
+                .keepShown(function, ref .analyzer.summary)
+                if not .analyzer.summary.isLike(ref known.summaries[function])
+                {
+                    known.summaries[function] = .analyzer.summary
+                    .movedAt[i] = turn
+                    isDone      = false
+                }
+
+                if count == 1 and not isRecursive(code, function)
+                {
+                    isDone = true
+                }
+            }
+
+            if isDone
+            {
+                for function, i in .judged where not .found[i].isEmpty()
+                {
+                    .findings.add(ReleaseFindings{function, .found[i]})
+                }
+
+                return
+            }
+        }
+
+        .forget()
+    }
+
+    private mtd analyze(function: u32)->bool
+    {
+        let program = unwrap .program
+        let known   = unwrap .known
+        let module  = ref program.module
+        return .analyzer.analyze(module, ref module.functions[function], ref program.marks[function], ref known.summaries, ref known.lost, ref known.uses)
+    }
+
+    private mtd forget()
+    {
+        for function in .judged
+        {
+            .known!.summaries[function] = {}
         }
     }
-}
 
-// Keeps what the callers of a function learn that it releases.
-//
-// A type that ends its own values can release a field under conditions of its own. Its callers only learn of the
-// fields that the program marks with `Swag.Owns`.
-private func keepShown(program: *Program, function: u32, summary: *ReleaseSummary)
-{
-    var count = 0_u64
-    for i in summary.releases.count
+    // Keeps what the callers of a function learn that it releases.
+    //
+    // A type that ends its own values can release a field under conditions of its own. Its callers only learn of the
+    // fields that the program marks with `Swag.Owns`.
+    private mtd keepShown(function: u32, summary: *ReleaseSummary)
     {
-        var item = summary.releases[i]
-        if isShown(program, function, ref item)
+        let known = unwrap .known
+        if summary.releases.isEmpty()
         {
-            summary.releases[count] = item
-            count += 1
+            return
         }
-    }
 
-    summary.releases.resize(count)
+        known.naming.lock()
+        defer known.naming.unlock()
+        var count = 0_u64
+        for i in summary.releases.count
+        {
+            var item = summary.releases[i]
+            if isShown(unwrap .program, function, ref item)
+            {
+                summary.releases[count] = item
+                count += 1
+            }
+        }
+
+        summary.releases.resize(count)
+    }
 }
 
 // Returns whether the callers of a function learn that it releases what a path leads to.
@@ -381,9 +473,10 @@ private func alwaysFails(code: *const IrFunction, marks: *const KeptMarks)->bool
     return true
 }
 
-private func reportFindings(program: *Program, function: u32, findings: *const Array!{ReleaseFinding})
+func reportReleases(program: *Program, findings: *const ReleaseFindings)
 {
-    for ref finding in deref findings
+    let function = findings.function
+    for ref finding in findings.items
     {
         // Several instances of a generic function come from one source.
         let key = cast(u64, finding.position) << 16 | cast(u16, finding.id)

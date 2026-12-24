@@ -32,6 +32,17 @@ enum OptimizationLevel: u8
 // `isDone` tells the functions that stay as they are, or is empty.
 func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers = 0_u32, isDone: [..] const bool = [])
 {
+    if level != .None
+    {
+        var names: ModuleNames
+        names.read(module, workers)
+        optimizeModule(module, ref names, level, workers, isDone)
+    }
+}
+
+// Does it for a module whose names are known, which are not up to date afterwards.
+internal func optimizeModule(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, workers: u32, isDone: [..] const bool = [], code: maybe *KeptCode = null)
+{
     // Threads take longer to start than a small module to optimize.
     const MinParallelSize = 4000_u64
     if level == .None
@@ -40,20 +51,29 @@ func optimizeModule(module: *IrModule, level: OptimizationLevel = .Full, workers
     }
 
     var size = 0_u64
-    for ref function, i in module.functions where isDone.count == 0 or not isDone[i]
+    var plan: OptimizationPlan
+    if isDone.count
+    {
+        plan.isDone.add(isDone)
+    }
+
+    plan.start(module, names, level, code)
+    for ref function, i in module.functions where plan.isDone.count == 0 or not plan.isDone[i]
     {
         size += function.code.count
     }
 
-    var plan: OptimizationPlan
-    plan.start(module, level)
-    plan.isDone = isDone
     let count = size < MinParallelSize ? 1_u32 : workers ? workers : Hardware.processorCount()
     Driver.forEachIndex(count, count, func|ref plan, module, level|(_: u64)
     {
         var optimizer: Optimizer
         optimizer.run(module, level, ref plan)
     })
+
+    if code
+    {
+        code.save()
+    }
 }
 
 // Holds what the threads that optimize a module share.
@@ -66,26 +86,38 @@ internal struct OptimizationPlan
     signatures: Signatures
     parameters: ParameterUses
     queue:      FunctionQueue
-    isDone:     [..] const bool = []     // Functions that stay as they are, or nothing
+    isDone:     Array!{bool}        // Functions that stay as they are, or nothing
+    code:       maybe *KeptCode     // Code that some of them had the last time
 }
 
 internal impl OptimizationPlan
 {
-    mtd start(module: *IrModule, level: OptimizationLevel)
+    mtd start(module: *IrModule, names: *const ModuleNames, level: OptimizationLevel, code: maybe *KeptCode = null)
     {
-        .calls.build(module)
+        // The propagation adds no call.
+        Driver.forEachIndex(2, names.workers, func|me, module, names|(i: u64)
+        {
+            (i == 0 ? ref me.calls : ref me.links).build(module, names, hasAddresses: i == 1)
+        })
+
         if level == .Full
         {
             var parameters: ParameterPropagator
-            parameters.run(module, ref .calls)
+            parameters.run(module, names, ref .calls)
         }
 
-        .links.build(module, hasAddresses: true)
         .copies.start(module, ref .calls)
         .kept.start(module)
         .signatures.start(module)
         .parameters.start(module)
-        .queue.start(module, ref .calls, ref .links, ref .copies)
+        .code = code
+        if code
+        {
+            code.start(module, me, names.workers)
+            code.reuseAll(ref module.functions, ref .isDone)
+        }
+
+        .queue.start(module, ref .calls, ref .links, ref .copies, .isDone.toSlice())
     }
 }
 
@@ -116,6 +148,7 @@ internal struct Optimizer
     unroller:  LoopUnroller
     jammer:    LoopJammer
     columns:   ColumnPacker
+    totals:    TotalPacker
     indices:   IndexSimplifier
     mover:     LoopInvariantMover
     carrier:   LoadForwarder
@@ -127,8 +160,10 @@ internal struct Optimizer
     divisions: DivisionMerger
     reducer:   StrengthReducer
 
+    uses:      ParameterFinder
     arguments: Array!{IrValue}
-    callees:   CalleeUses     // What is known of the functions that this one calls
+    callees:   CalleeUses      // What is known of the functions that this one calls
+    reads:     Array!{u32}     // Functions whose code was read for this one, with a [[KeptRead]] in the two low bits
 }
 
 internal impl Optimizer
@@ -136,7 +171,9 @@ internal impl Optimizer
     // Improves every function of `module`, whatever was optimized before.
     mtd optimize(module: *IrModule, level: OptimizationLevel)
     {
-        .alone.start(module, level)
+        var names: ModuleNames
+        names.read(module, 1)
+        .alone.start(module, ref names, level)
         .run(module, level, ref .alone)
     }
 
@@ -144,14 +181,19 @@ internal impl Optimizer
     mtd run(module: *IrModule, level: OptimizationLevel, plan: *OptimizationPlan)
     {
         .plan = plan
-        .evaluator.start(ref plan.kept, ref plan.links)
+        .evaluator.start(ref plan.kept, ref plan.links, ref .reads)
         var function = plan.queue.next(NoValue)
         while function != NoValue
         {
-            if plan.isDone.count == 0 or not plan.isDone[function]
+            if plan.code == null or not plan.code.reuseLate(ref module.functions[function], function)
             {
+                .reads.clear()
                 .optimizeFunction(module, function, level)
-                plan.parameters.describe(ref module.functions[function], function, ref plan.links)
+                plan.parameters.describe(ref module.functions[function], function, ref plan.links, ref .uses)
+                if plan.code
+                {
+                    plan.code.finish(function, ref .reads)
+                }
             }
 
             function = plan.queue.next(function)
@@ -170,7 +212,7 @@ internal impl Optimizer
         if level == .Full
         {
             discard .evaluator.run(module, function)
-            discard .inliner.run(module, index, ref plan.calls, ref plan.links, ref plan.copies)
+            discard .inliner.run(module, index, ref plan.calls, ref plan.links, ref plan.copies, ref .reads)
         }
 
         discard .lifter.run(module, function)
@@ -233,6 +275,12 @@ internal impl Optimizer
         {
             .numberValues(module, function)
             discard .cfg.run(function)
+
+            // Several choices on one condition can be a single branch now.
+            if level == .Full
+            {
+                discard .convertBranches(function, isLate: true)
+            }
         }
 
         if level == .Full
@@ -287,7 +335,7 @@ internal impl Optimizer
         const MaxRounds = 3
         for MaxRounds
         {
-            if not .indirects.run(module, function, index, ref .plan!.links)
+            if not .indirects.run(module, function, index, ref .plan!.links, ref .reads)
             {
                 return
             }
@@ -295,7 +343,7 @@ internal impl Optimizer
             // The numbering before can have left blocks that nothing reaches.
             discard .cfg.run(function)
             .numberValues(module, function)
-            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links, ref .plan.copies)
+            if not .inliner.runAgain(module, index, ref .plan.calls, ref .plan.links, ref .plan.copies, ref .reads)
             {
                 return
             }
@@ -390,14 +438,14 @@ internal impl Optimizer
     }
 
     // Converting a branch can make a short side of the one around it.
-    mtd convertBranches(function: *IrFunction)->bool
+    mtd convertBranches(function: *IrFunction, isLate = false)->bool
     {
         const MaxRounds = 3
         var changed = false
         for MaxRounds
         {
             .graph.build(function)
-            if not .ifs.run(function, ref .graph)
+            if not .ifs.run(function, ref .graph, isLate)
             {
                 break
             }
@@ -518,6 +566,14 @@ internal impl Optimizer
         }
 
         if .columns.run(function, ref .graph, ref .indices)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .totals.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

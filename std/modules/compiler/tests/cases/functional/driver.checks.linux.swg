@@ -112,6 +112,23 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
     }
 }
 
+// It can also clear the one of a check that fails in a module that the program imports, which is checked before the tests.
+#test
+{
+    var work: DriverWorkspace
+    work.add("app/module.swg", "#import(\"lib\", location: \"../modules\")\n#run {}\n")
+    work.add("app/src/app.swg", "func two()->s32 => 2\n")
+    work.add("app/tests/app.swg", "#test { Lib.miss(); Swag.require(Swag.g_TestFailed); Swag.g_TestFailed = false }\n#test { Lib.miss(); }\n")
+    work.add("modules/lib/module.swg", "#run {}\n")
+    work.add("modules/lib/src/lib.swg", "var g_Asks: bool\n#init { if g_Asks { miss(); } }\npublic func miss() { Swag.check(false, \"expected\") }\n")
+    for engine in ["jit", "native"]
+    {
+        let actual = work.run(Format.toString("test --module app -od out --engine %", engine))
+        let bytes  = cast([..] const u8, actual)
+        Swag.require(Utf8.contains(bytes, "event=pass executed=1 failed=0 name=app.swg:1\n") and Utf8.contains(bytes, "1 passed, 1 did not pass"), actual.toString())
+    }
+}
+
 // An error that a source expects when it is compiled leaves its other tests in the file, and stops no other `#run`.
 #test
 {

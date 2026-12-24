@@ -153,13 +153,13 @@ private impl LoopJammer
         if not test or
            (test.op != .LtS and test.op != .LtU) or
            (test.type != .I32 and test.type != .I64) or
-           indices.definitions.block[end.dst] != .tail
+           indices.definitions!.block[end.dst] != .tail
         {
             return false
         }
 
         var limit: u64
-        .test     = indices.definitions.at[end.dst]
+        .test     = indices.definitions!.at[end.dst]
         .position = test.position
         if not indices.isConstant(function, test.b, ref limit)
         {
@@ -436,7 +436,7 @@ private impl LoopJammer
                 let isShared = inst.op != .Store and not .isOwn[inst.dst]
                 if block == .inner
                 {
-                    if isShared and indices.definitions.isVariable[inst.dst]
+                    if isShared and indices.definitions!.isVariable[inst.dst]
                     {
                         .firstEnd = Swag.min(.firstEnd, at)
                     }
@@ -445,7 +445,7 @@ private impl LoopJammer
                         return false
                     }
                 }
-                else if isShared and indices.definitions.isVariable[inst.dst]
+                else if isShared and indices.definitions!.isVariable[inst.dst]
                 {
                     // One place gives the first value of the counter.
                     if block == .tail or .countWriters(function, block, inst.dst) != 1
@@ -620,7 +620,7 @@ private impl LoopJammer
         }
 
         var bits: u64
-        if indices.definitions.isVariable[value]
+        if indices.definitions!.isVariable[value]
         {
             // One instruction adds a constant to the counter, after what reads it.
             if .countWriters(function, .inner, value) != 1
@@ -722,7 +722,7 @@ private impl LoopJammer
             return Reach{}
         }
 
-        if indices.definitions.isVariable[value]
+        if indices.definitions!.isVariable[value]
         {
             return numberReach(.mostAt(function, graph, indices, value, at, block))
         }

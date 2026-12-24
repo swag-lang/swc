@@ -12,20 +12,33 @@ using Core
 //
 // Call it before [[Compiler.optimizeModule]], which can compute an address outside of the value it comes from. The
 // values cannot move any more afterwards, and the list is empty.
-func placeData(module: *IrModule)->u64
+//
+// At most `workers` threads take part, or one per processor when it is zero.
+func placeData(module: *IrModule, workers = 0_u32)->u64
+{
+    var names: ModuleNames
+    names.read(module, workers)
+    names.readLinks(module)
+    return placeData(module, ref names)
+}
+
+// Does it for a module whose names and links are known. No name has a value afterwards.
+//
+// `placed` receives where the values are.
+internal func placeData(module: *IrModule, names: *ModuleNames, placed: maybe *Array!{KeptPlace} = null)->u64
 {
     if module.variables.isEmpty()
     {
         return 0
     }
 
-    var placer: DataPlacer
-    return placer.run(module)
+    var placer = DataPlacer{owners: ref names.links}
+    return placer.run(module, names, placed)
 }
 
 // Makes room for `size` bytes that the program never writes before the module data, and returns how many were
 // added, a multiple of [[Compiler.IrModule.dataAlign]]. Every address of the module moves by this number.
-internal func addDataBefore(module: *IrModule, size: u64)->u64
+internal func addDataBefore(module: *IrModule, size: u64, workers = 0_u32)->u64
 {
     let shift = Memory.align(size, module.dataAlign)
     var data: Array!{u8}
@@ -33,13 +46,16 @@ internal func addDataBefore(module: *IrModule, size: u64)->u64
     data.resize(shift)
     data.add(module.data.toSlice())
     module.data = #move data
-    for ref function in module.functions
+    forEachGroup(module.functions.count, workersFor(module, workers), func|module, shift|(start, end: u64)
     {
-        for ref inst in function.code where inst.op == .GlobalAddress
+        for ref function in module.functions[start until end]
         {
-            inst.imm += #wrap shift
+            for ref inst in function.code where inst.op == .GlobalAddress
+            {
+                inst.imm += #wrap shift
+            }
         }
-    }
+    })
 
     for ref it in module.relocations
     {
@@ -88,32 +104,32 @@ private enum DataPart: u8
 
 private struct DataPlacer
 {
-    owners:   Array!{u32}              // The value that each address leads to, in the order of [[visit]]
+    owners:   *LinkOwners
     parts:    Array!{DataPart}         // Part of each value
     isFixed:  Array!{bool}             // The value holds a distance
     places:   Array!{u64}              // New offset of each value
     shared:   Array!{u32}              // Equal constant that each value gives its place to, or its own index
+    hashes:   Array!{u64}              // Number made from the bytes of each constant
     known:    HashTable!{u64, u32}     // By hash, the first constant that has it
     links:    Array!{u32}              // First address that each value holds, among the relocations, or `NoValue`
     nextLink: Array!{u32}              // For each relocation, the next one of the same value
-    linkOf:   Array!{u64}              // For each relocation, its place in `owners`
-    next:     u64                      // Address to move next
-    isMoving: bool                     // The values have their places
-    isWhole:  bool                     // An address belongs to no value
 }
 
 private impl DataPlacer
 {
-    mtd run(module: *IrModule)->u64
+    mtd run(module: *IrModule, names: *ModuleNames, placed: maybe *Array!{KeptPlace})->u64
     {
-        var targets = readDistances(module)
-        .visitAll(module, ref targets)
-        if .isWhole
+        for place in [module.interpreted, module.sources] where place != 0 and findVariable(module, place - 1) == NoValue
         {
             return 0
         }
 
-        .choose(module)
+        if names.hasStray(module)
+        {
+            return 0
+        }
+
+        .choose(module, names.workers)
         .shareConstants(module)
         var data: Array!{u8}
         var constantSize = 0_u64
@@ -134,6 +150,11 @@ private impl DataPlacer
                 let gap    = part == .Zero and it.size >= PageSize ? ArrayGap : 0
                 let place  = Memory.align(data.count + gap, isWide ? Math.max(it.align, cast(u32, VectorSize)) : it.align)
                 .places[i] = place
+                if placed
+                {
+                    placed.add({place, it.size})
+                }
+
                 data.resize(place)
                 if part == .Zero
                 {
@@ -151,54 +172,49 @@ private impl DataPlacer
             .places[i] = .places[other]
         }
 
-        .isMoving = true
-        .visitAll(module, ref targets)
+        .moveAll(module, names)
         .moveShown(module)
         .dropLinks(module)
         module.variables.clear()
         module.data = #move data
-        writeDistances(module, targets.toSlice())
+        writeDistances(module, .owners.ends.toSlice())
+        names.links = {}
         return constantSize
     }
 
-    // Visits each number of the module that is the offset of a byte of the data, in the same order every time.
-    mtd visitAll(module: *IrModule, targets: *Array!{u64})
+    // Moves every address with the value that it is in.
+    mtd moveAll(module: *IrModule, names: *ModuleNames)
     {
-        for ref function in module.functions
+        var gains: Array!{u64}
+        gains.reserve(module.variables.count)
+        for ref it, i in module.variables
         {
-            for ref inst in function.code where inst.op == .GlobalAddress
-            {
-                .visit(module, ref inst.imm)
-            }
+            gains.add(.places[i] - #wrap it.offset)
         }
 
-        for ref it in module.relocations
-        {
-            if not .isMoving
-            {
-                .linkOf.add(.owners.count)
-            }
-
-            .visit(module, ref it.offset)
-            if not it.isFunction
-            {
-                .visit(module, ref it.target)
-            }
-        }
-
-        for i in targets.count
-        {
-            .visit(module, ref module.distances[i])
-            .visit(module, ref (deref targets)[i])
-        }
-
-        // These two are offsets plus one.
         for place in [ref module.interpreted, ref module.sources] where deref place != 0
         {
-            var offset = deref place - 1
-            .visit(module, ref offset)
-            deref place = offset + 1
+            deref place += #wrap gains[findVariable(module, deref place - 1)]
         }
+
+        for ref it, i in module.relocations
+        {
+            let target = .owners.targets[i]
+            it.offset += #wrap gains[.owners.places[i]]
+            it.target += #wrap target == NoValue ? 0 : gains[target]
+        }
+
+        let count = module.relocations.count
+        for i in module.distances.count
+        {
+            module.distances[i] += #wrap gains[.owners.places[count + i]]
+            .owners.ends[i]     += #wrap gains[.owners.targets[count + i]]
+        }
+
+        var values: Array!{u32}
+        values.resize(module.variables.count)
+        values.fill(NoValue)
+        names.move(values: values.toSlice(), gains: gains.toSlice())
     }
 
     // Tells a debugger where the variables are now. One that the program does not use has no place.
@@ -220,52 +236,47 @@ private impl DataPlacer
         module.shown.globals.resize(count)
     }
 
-    // Finds the value of an address, then moves the address with the value.
-    mtd visit(module: *const IrModule, address: *u64)
-    {
-        if not .isMoving
-        {
-            let owner = findVariable(module, deref address)
-            .owners.add(owner)
-            .isWhole = .isWhole or owner == NoValue
-            return
-        }
-
-        let owner = .owners[.next]
-        .next         += 1
-        deref address = .places[owner] + (deref address - module.variables[owner].offset)
-    }
-
     // Chooses the part of each value.
-    mtd choose(module: *const IrModule)
+    mtd choose(module: *const IrModule, workers: u32)
     {
         const Block = 64_u64
-
-        for ref it in module.variables
+        let count = module.variables.count
+        .parts.resize(count)
+        .hashes.resize(count)
+        forEachGroup(count, workers, func|me, module|(start, end: u64)
         {
-            let isZeros = (it.size > Block or not it.isConstant) and isZero(module.data.toSlice()[it.offset until it.offset + it.size - 1])
-            .shared.add(cast(u32, .shared.count))
-            .parts.add(isZeros ? DataPart.Zero : not it.isConstant ? DataPart.Variable : it.align < 8 ? DataPart.Text : DataPart.Constant)
+            for i in start until end
+            {
+                let it      = ref module.variables[i]
+                let bytes   = module.data.toSlice()[it.offset until it.offset + it.size - 1]
+                let isZeros = (it.size > Block or not it.isConstant) and isZero(bytes)
+                me.parts[i]  = isZeros ? DataPart.Zero : not it.isConstant ? DataPart.Variable : it.align < 8 ? DataPart.Text : DataPart.Constant
+                me.hashes[i] = it.isConstant ? hashOf(bytes) : 0
+            }
+        })
+
+        .shared.reserve(count)
+        for i in cast(u32, count)
+        {
+            .shared.add(i)
         }
 
-        .isFixed.resize(module.variables.count)
-        .links.resize(module.variables.count)
+        .isFixed.resize(count)
+        .links.resize(count)
         .links.fill(NoValue)
         .nextLink.resize(module.relocations.count)
-        for i in module.relocations.count
+        for owner, i in .owners.places
         {
-            let owner = .owners[.linkOf[i]]
             .keepLinked(module, owner)
+            if i >= module.relocations.count
+            {
+                // The place of a distance is a part of it.
+                .isFixed[owner] = true
+                continue
+            }
+
             .nextLink[i]  = .links[owner]
             .links[owner] = cast(u32, i)
-        }
-
-        // The place of a distance is a part of it.
-        for offset in module.distances
-        {
-            let owner = findVariable(module, offset)
-            .keepLinked(module, owner)
-            .isFixed[owner] = true
         }
     }
 
@@ -311,6 +322,29 @@ private impl DataPlacer
         }
     }
 
+    func hashOf(bytes: [..] const u8)->u64
+    {
+        // A short constant must not start as a word of a longer one does.
+        const Factor = 0x9E37_79B9_7F4A_7C15_u64
+        var hash = (bytes.count + 1) * #wrap Factor
+        var at   = 0_u64
+        while bytes.count - at >= 8
+        {
+            hash = (hash ^ Math.readLittleEndian!{u64}(bytes, at)) * #wrap Factor
+            hash ^= hash >> 32
+            at   += 8
+        }
+
+        while at < bytes.count
+        {
+            hash = (hash ^ bytes[at]) * #wrap Factor
+            hash ^= hash >> 32
+            at   += 1
+        }
+
+        return hash
+    }
+
     // Returns what an address leads to: a function, or a byte of a value.
     mtd const linkTarget(module: *const IrModule, link: u32)->{owner: u32, offset: u64}
     {
@@ -320,7 +354,7 @@ private impl DataPlacer
             return {NoValue, it.target}
         }
 
-        let owner = .owners[.linkOf[link] + 1]
+        let owner = .owners.targets[link]
         return {.shared[owner], it.target - module.variables[owner].offset}
     }
 
@@ -374,7 +408,7 @@ private impl DataPlacer
         var count = 0_u64
         for i in module.relocations.count
         {
-            let owner = .owners[.linkOf[i]]
+            let owner = .owners.places[i]
             if .shared[owner] == owner
             {
                 let kept = module.relocations[i]
@@ -391,11 +425,7 @@ private impl DataPlacer
     {
         let it    = ref module.variables[index]
         let bytes = module.data.toSlice()[it.offset until it.offset + it.size - 1]
-        var hash  = 0xCBF2_9CE4_8422_2325_u64 ^ it.size
-        for byte in bytes
-        {
-            hash = (hash ^ byte) * #wrap 0x100_0000_01B3
-        }
+        var hash  = .hashes[index]
 
         // The addresses are in no order.
         var link = .links[index]

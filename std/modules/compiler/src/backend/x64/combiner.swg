@@ -10,6 +10,8 @@ using Core
 // - `a ? (b ? x : y) : y` chooses once;
 // - `c ? x + 1 : x` adds a truth value, or a carry, and `x + c` does too when `c` is one;
 // - `x & 0xFFFFFFFF` needs no constant;
+// - `x & ((1 << n) - 1)` keeps the low bits of `x` at once;
+// - `(x >> 24) & 0xFF` reads one byte of `x` when it is in memory;
 // - `x << n | x >> (width - n)` is a rotation, whether `n` is known or not;
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
@@ -73,6 +75,13 @@ impl Combiner
                     continue
                 }
 
+                if inst.op == .And and inst.form == .None and inst.flags == .ImmB and body.values[inst.dst].uses
+                {
+                    .at = i
+                    .takeField(inst)
+                    continue
+                }
+
                 if (inst.type != .I32 and inst.type != .I64) or
                    inst.form != .None or
                    inst.flags != .Zero or
@@ -100,7 +109,7 @@ impl Combiner
                     }
 
                 case .And:
-                    if not .keepLowHalf(inst)
+                    if not .keepLowHalf(inst) and not .keepLowBits(inst)
                     {
                         .invertOperand(inst)
                     }
@@ -575,6 +584,74 @@ private impl Combiner
         inst.c    = NoValue
         inst.form = .LowHalf
         return true
+    }
+
+    // Finds the mask that `(1 << n) - 1` gives.
+    mtd keepLowBits(inst: *Inst)->bool
+    {
+        let body = .body()
+        for isSecond in [true, false] where inst.a != inst.b
+        {
+            let mask = .innerDef(isSecond ? inst.b : inst.a)
+            if not mask or
+               mask.type != inst.type or
+               mask.form != .None or
+               mask.flags != .ImmB or
+               not (mask.op == .Add and cast #bit(s64, mask.imm) == -1 or mask.op == .Sub and mask.imm == 1)
+            {
+                continue
+            }
+
+            let shift = .innerDef(mask.a)
+            var bits  = 0_u64
+            if not shift or
+               shift.op != .Shl or
+               shift.type != inst.type or
+               shift.form != .None or
+               shift.flags != .Zero or
+               not body.constantOf(shift.a, ref bits) or
+               bits != 1 or
+               not .isSame(shift.b, .indexOf(shift))
+            {
+                continue
+            }
+
+            let count = shift.b
+            let taken = isSecond ? inst.b : inst.a
+            body.values[count].uses += 1
+            inst.a    = isSecond ? inst.a : inst.b
+            inst.b    = count
+            inst.c    = NoValue
+            inst.form = .LowBits
+            body.release(taken)
+            return true
+        }
+
+        return false
+    }
+
+    mtd takeField(inst: *Inst)
+    {
+        let width = inst.imm == 0xFF ? 8_u64 : inst.imm == 0xFFFF ? 16 : 0
+        let shift = .innerDef(inst.a)
+        if not width or
+           not shift or
+           shift.op != .ShrU or
+           shift.type != inst.type or
+           (inst.type != .I32 and inst.type != .I64) or
+           shift.form != .None or
+           shift.flags != .ImmB or
+           shift.imm % 8 != 0 or
+           shift.imm + width > 8_u64 << sizeLog2(inst.type) or
+           not .isSame(shift.a, .indexOf(shift))
+        {
+            return
+        }
+
+        inst.a    = shift.a
+        inst.imm  |= shift.imm << 16
+        inst.form = .Field
+        .erase(shift)
     }
 
     // `-x * y + z` subtracts the product, two opposites cancel out, and `x * y + -z` subtracts `z`.

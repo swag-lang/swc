@@ -14,7 +14,7 @@ struct LoopUnroller
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         counters:    Array!{Counter}     // One for each loop
         vanishes:    Array!{bool}        // The value is a constant in the copies
         sizes:       Array!{u32}         // Instructions each loop leaves in a copy, without the loops inside
@@ -44,13 +44,13 @@ private const TooLarge        = Swag.U32.Max
 private struct Counter
 {
     value:      u32 = NoValue     // Counter, or `NoValue` when the turns cannot be counted
-    start:      u32     // Instruction that gives its first value
+    start:      u32               // Instruction that gives its first value
     startBlock: u32
-    sum:        u32      // The one that adds
-    test:       u32      // The one that compares
-    latch:      u32      // Block that ends each turn
-    stays:      bool     // The loop goes on when the test holds
-    isSwapped:  bool     // The test compares the limit with the counter
+    sum:        u32               // The one that adds
+    test:       u32               // The one that compares
+    latch:      u32               // Block that ends each turn
+    stays:      bool              // The loop goes on when the test holds
+    isSwapped:  bool              // The test compares the limit with the counter
 }
 
 private struct Known
@@ -116,7 +116,7 @@ private impl LoopUnroller
     mtd prepare(function: *IrFunction, graph: *FlowGraph)
     {
         let count = graph.loops.count
-        graph.describeValues(function, ref .definitions)
+        .definitions = graph.describeValues(function)
         reset(ref .counters, count, Counter{})
         reset(ref .sizes, count, 0)
         reset(ref .isBranched, count, false)
@@ -126,7 +126,7 @@ private impl LoopUnroller
         {
             if loop.parent != NoValue
             {
-                .nextInner[i] = .firstInner[loop.parent]
+                .nextInner[i]            = .firstInner[loop.parent]
                 .firstInner[loop.parent] = cast(u32, i)
             }
 
@@ -179,16 +179,16 @@ private impl LoopUnroller
             return not .vanishes[inst.dst]
 
         case .Const, .SlotAddress, .GlobalAddress:
-            .vanishes[inst.dst] = not .definitions.isVariable[inst.dst]
+            .vanishes[inst.dst] = not .definitions!.isVariable[inst.dst]
             return false
 
         case .Copy, .ExtendU, .ExtendS, .Truncate:
-            .vanishes[inst.dst] = .vanishes[inst.dst] or .vanishes[inst.a] and not .definitions.isVariable[inst.dst]
+            .vanishes[inst.dst] = .vanishes[inst.dst] or .vanishes[inst.a] and not .definitions!.isVariable[inst.dst]
             return not .vanishes[inst.dst] and inst.op != .Copy
 
         case .Add, .Sub, .Mul, .Shl, .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
             let isKnown = .vanishes[inst.a] and .vanishes[inst.b]
-            .vanishes[inst.dst] = .vanishes[inst.dst] or isKnown and not .definitions.isVariable[inst.dst]
+            .vanishes[inst.dst] = .vanishes[inst.dst] or isKnown and not .definitions!.isVariable[inst.dst]
 
             // An access adds a constant to its address by itself.
             let isOffset = inst.op == .Add and inst.type == .I64 and (.vanishes[inst.a] or .vanishes[inst.b])
@@ -215,15 +215,13 @@ private impl LoopUnroller
         }
 
         let last = function.terminatorOf(latch)
-        if last.op != .Branch or
-           graph.loopOf[latch] != loop or
-           graph.isInLoop(last.a, loop) == graph.isInLoop(last.b, loop)
+        if last.op != .Branch or graph.loopOf[latch] != loop or graph.isInLoop(last.a, loop) == graph.isInLoop(last.b, loop)
         {
             return Counter{}
         }
 
         // The test can be in another block that each turn goes through once.
-        let test = .definitions.at[last.dst]
+        let test = .definitions!.at[last.dst]
         if .definitions.isVariable[last.dst] or
            test == NoValue or
            graph.loopOf[.definitions.block[last.dst]] != loop or
@@ -253,11 +251,9 @@ private impl LoopUnroller
             // Another name can hold the sum, before the counter gets it.
             let inst = ref function.code[at]
             var sum  = at
-            if inst.op == .Copy and
-               not .definitions.isVariable[inst.a] and
-               .definitions.at[inst.a] != NoValue
+            if inst.op == .Copy and not .definitions!.isVariable[inst.a] and .definitions!.at[inst.a] != NoValue
             {
-                sum = .definitions.at[inst.a]
+                sum = .definitions!.at[inst.a]
             }
 
             let add = ref function.code[sum]
@@ -265,15 +261,14 @@ private impl LoopUnroller
                add.op != .Add or
                add.a != inst.dst or
                not .isConstant(function, add.b) or
-               sum != at and
-               graph.loopOf[.definitions.block[inst.a]] != loop
+               sum != at and graph.loopOf[.definitions!.block[inst.a]] != loop
             {
                 continue
             }
 
             // The test reads the sum, or the counter once it has grown.
             let isSum = sum != at and inst.a == compared
-            if isSum or inst.dst == compared and at < test and .definitions.block[last.dst] == latch
+            if isSum or inst.dst == compared and at < test and .definitions!.block[last.dst] == latch
             {
                 var result = Counter{value: inst.dst, sum: sum, test: test, latch: latch, stays: last.a == graph.loops[loop].header, isSwapped: isSwapped}
                 return .findStart(function, graph, ref result, loop) ? result : Counter{}
@@ -285,7 +280,7 @@ private impl LoopUnroller
 
     mtd isConstant(function: *IrFunction, value: u32)->bool
     {
-        let at = .definitions.at[value]
+        let at = .definitions!.at[value]
         return not .definitions.isVariable[value] and at != NoValue and function.code[at].op == .Const
     }
 
@@ -294,7 +289,7 @@ private impl LoopUnroller
     {
         const MaxDistance = 8
 
-        if .definitions.writes[counter.value] != 2 or counter.value < function.paramCount
+        if .definitions!.writes[counter.value] != 2 or counter.value < function.paramCount
         {
             return false
         }
@@ -338,7 +333,7 @@ private impl LoopUnroller
         // The limit is the same at each turn: it cannot depend on the counter.
         let sum    = function.code[counter.sum]
         let test   = function.code[counter.test]
-        let growth = function.code[.definitions.at[sum.b]].imm
+        let growth = function.code[.definitions!.at[sum.b]].imm
         let start  = .evaluate(function, graph, counter.start, counter.startBlock, 0)
         let end    = .valueOf(function, graph, counter.isSwapped ? test.a : test.b, counter.latch, 0)
         if not start.isKnown or not end.isKnown
@@ -402,7 +397,7 @@ private impl LoopUnroller
             return graph.isInLoop(block, it.loop) ? Folded{true, it.bits} : Folded{}
         }
 
-        let at = .definitions.at[value]
+        let at = .definitions!.at[value]
         if .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
         {
             return Folded{}
@@ -484,7 +479,7 @@ private impl LoopUnroller
             else if .firstBlock[loop] == NoValue
             {
                 .firstBlock[loop] = next
-                next += .length[loop] * .turns[loop]
+                next              += .length[loop] * .turns[loop]
             }
         }
     }

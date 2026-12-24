@@ -80,12 +80,12 @@ func innerCount(module: *const IrModule)->u32
 #test
 {
     // Everything that depends on the row leaves the inner loop when the index cannot wrap: what remains
-    // is the scale of the column and its sum for the address, the load, the sum and its copy,
+    // is the scale of the column and its sum for the address, the load, the sum,
     // the next column, the test and the branch.
     var module = buildTable(100, 100)
     optimizeModule(ref module, .Full)
     let count = innerCount(ref module)
-    Swag.require(count == 8)
+    Swag.require(count == 7)
 
     // With a limit that is not known, or a product too large, the index stays as it is.
     module = buildTable(0, 100)

@@ -13,15 +13,13 @@ using Core
 // result does not depend on their number.
 func shareSlots(module: *IrModule, workers = 0_u32)
 {
-    const GroupSize = 64_u64
-    let groups = (module.functions.count + GroupSize - 1) / GroupSize
     var uses: ParameterUses
     uses.find(module, workers)
-    Driver.forEachIndex(groups, workers, func|module, ref uses|(group: u64)
+    forEachGroup(module.functions.count, workers, func|module, ref uses|(start, end: u64)
     {
         var sharer:   SlotSharer
         var deadCode: DeadCodeEliminator
-        for i in group * GroupSize until Math.min((group + 1) * GroupSize, module.functions.count)
+        for i in start until end
         {
             let function = ref module.functions[i]
             if function.slots.count > 1 and sharer.run(function, ref uses)

@@ -40,7 +40,9 @@ private func isKept(source: IrModule)->bool
 private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, function: *IrFunction))
 {
     var optimizer: Optimizer
-    optimizer.alone.start(module, .Full)
+    var names:     ModuleNames
+    names.read(module)
+    optimizer.alone.start(module, ref names, .Full)
     optimizer.plan = ref optimizer.alone
     let function = ref module.functions[0]
     let source   = deref module

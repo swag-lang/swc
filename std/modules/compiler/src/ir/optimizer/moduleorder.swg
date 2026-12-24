@@ -2,22 +2,46 @@
 
 using Core
 
-// Puts the functions and the data of a module in an order that only depends on what they do.
+// Removes the functions and the data that the program cannot reach from `kept`, and puts the others in an order that only
+// depends on what they do.
 //
 // A program can be checked in several orders, when an earlier build already checked a part of it. The functions follow the
 // calls from `kept`, each one with what it uses after it, and the values of the data come the first time that one of
-// them is used. Nothing else in the module may be left: call [[Compiler.removeUnusedFunctions]] before, with the data.
+// them is used. What stays is what [[Compiler.removeUnusedFunctions]] leaves with the data.
 //
-// Returns the new index of each function.
-func orderModule(module: *IrModule, kept: [..] const u32)->Array!{u32}
+// Returns the new index of each function, or [[Compiler.NoValue]] for a removed one. `names` is up to date afterwards, with
+// its links.
+func orderModule(module: *IrModule, names: *ModuleNames, kept: [..] const u32)->Array!{u32}
 {
+    names.readLinks(module)
+    if not module.variables.isEmpty() and not names.hasStray(module)
+    {
+        var order: ModuleOrder
+        order.run(module, names, kept, hasData: true)
+        return #move order.functions
+    }
+
+    // Some of the data has no known owner. It can be data that nothing uses.
+    var moved = removeUnusedFunctions(module, names, kept, dropsData: true)
+    var starts: Array!{u32}
+    for function in kept
+    {
+        starts.add(moved[function])
+    }
+
+    names.readLinks(module)
     var order: ModuleOrder
-    order.run(module, kept)
-    return #move order.functions
+    order.run(module, names, starts.toSlice(), hasData: not module.variables.isEmpty() and not names.hasStray(module))
+    for i in moved.count where moved[i] != NoValue
+    {
+        moved[i] = order.functions[moved[i]]
+    }
+
+    return moved
 }
 
 // Puts the functions of the host in the order of their names, and gives their new places to the code.
-func orderHosts(module: *IrModule)
+func orderHosts(module: *IrModule, names: *ModuleNames)
 {
     let count = module.hosts.count
     var order: Array!{u32}
@@ -45,13 +69,7 @@ func orderHosts(module: *IrModule)
     }
 
     module.hosts = #move sorted
-    for ref function in module.functions
-    {
-        for ref inst in function.code where inst.op == .CallHost or inst.op == .HostAddress
-        {
-            inst.a = places[inst.a]
-        }
-    }
+    names.moveHosts(places.toSlice())
 }
 
 private func compareHosts(a, b: *const IrHostFunction)->s32
@@ -84,34 +102,31 @@ private func compareHosts(a, b: *const IrHostFunction)->s32
 
 private struct ModuleOrder
 {
-    functions: Array!{u32}             // New index of each function
-    values:    Array!{u32}             // New index of each value of the data
-    ordered:   Array!{u32}             // Functions in their new order
-    placed:    Array!{u32}             // Values in their new order
-    first:     Array!{u32}             // For each value, its first link among `links`, then the end of the last one
-    links:     Array!{OrderedLink}     // Addresses and distances of the data, by offset
-    waiting:   Array!{u64}             // What to visit next, the last one first; a value has the bit [[ValueBit]]
-}
-
-// Tells what the data leads to from one of its places.
-private struct OrderedLink
-{
-    offset: u64
-    item:   u64     // As in [[ModuleOrder.waiting]]
+    functions: Array!{u32}     // New index of each function
+    values:    Array!{u32}     // New index of each value of the data
+    ordered:   Array!{u32}     // Functions in their new order
+    placed:    Array!{u32}     // Values in their new order
+    first:     Array!{u32}     // For each value, its first link among `held`, then the end of the last one
+    held:      Array!{u32}     // Links of the values, by offset for each one; their indices are those of [[LinkOwners]]
+    waiting:   Array!{u64}     // What to visit next, the last one first; a value has the bit [[ValueBit]]
 }
 
 private const ValueBit = 1_u64 << 32
 
 private impl ModuleOrder
 {
-    mtd run(module: *IrModule, kept: [..] const u32)
+    // Without `hasData`, the data stays as it is, and so does every function.
+    mtd run(module: *IrModule, names: *ModuleNames, kept: [..] const u32, hasData: bool)
     {
         .functions.resize(module.functions.count)
         .functions.fill(NoValue)
         .values.resize(module.variables.count)
         .values.fill(NoValue)
-        let targets = readDistances(module)
-        let hasData = .readLinks(module, targets.toSlice())
+        if hasData
+        {
+            .sortLinks(module, ref names.links)
+        }
+
         for i in reversed(kept.count)
         {
             .waiting.add(kept[i])
@@ -122,30 +137,30 @@ private impl ModuleOrder
             .waiting.insertAt(0, findVariable(module, place - 1) | ValueBit)
         }
 
-        .visit(module, hasData)
+        .visit(module, names, hasData)
         if module.trapped != NoValue
         {
             .waiting.add(module.trapped)
-            .visit(module, hasData)
+            .visit(module, names, hasData)
         }
 
-        // Nothing is left when the caller removed what is not used.
-        for i in reversed(.functions.count) where .functions[i] == NoValue
-        {
-            .waiting.add(i)
-        }
-
-        .visit(module, hasData)
-        for i in cast(u32, .values.count) where .values[i] == NoValue
-        {
-            .values[i] = cast(u32, .placed.count)
-            .placed.add(i)
-        }
-
-        .moveFunctions(module)
         if hasData
         {
-            .moveData(module, targets.toSlice())
+            .moveFunctions(module, names)
+            let gains = .moveData(module, ref names.links)
+            names.move(.functions.toSlice(), .values.toSlice(), gains.toSlice())
+            .findLocals(module, names, kept)
+        }
+        else
+        {
+            for i in reversed(.functions.count) where .functions[i] == NoValue
+            {
+                .waiting.add(i)
+            }
+
+            .visit(module, names, hasData)
+            .moveFunctions(module, names)
+            names.move(.functions.toSlice())
         }
 
         orderTypes(module)
@@ -216,62 +231,54 @@ private impl ModuleOrder
         shown.members = #move members
     }
 
-    // Finds what each value of the data leads to. Returns whether every address belongs to a value.
-    mtd readLinks(module: *IrModule, targets: [..] const u64)->bool
+    // Lists what each value of the data holds.
+    mtd sortLinks(module: *const IrModule, links: *const LinkOwners)
     {
-        if module.variables.isEmpty()
-        {
-            return false
-        }
-
-        for ref it in module.relocations where findVariable(module, it.offset) == NoValue or
-                                               not it.isFunction and
-                                               findVariable(module, it.target) == NoValue
-        {
-            return false
-        }
-
-        for offset, i in module.distances where findVariable(module, offset) == NoValue or findVariable(module, targets[i]) == NoValue
-        {
-            return false
-        }
-
-        for ref function in module.functions
-        {
-            for ref inst in function.code where inst.op == .GlobalAddress and findVariable(module, inst.imm) == NoValue
-            {
-                return false
-            }
-        }
-
-        for ref it in module.relocations
-        {
-            .links.add({it.offset, it.isFunction ? it.target : findVariable(module, it.target) | ValueBit})
-        }
-
-        for offset, i in module.distances
-        {
-            .links.add({offset, findVariable(module, targets[i]) | ValueBit})
-        }
-
-        .links.sort(func(a, b) => a.offset <=> b.offset)
+        // The place after each value starts as the number of its links, and ends as the place of the next one.
         .first.resize(module.variables.count + 1)
-        var at = 0_u32
+        .first.fill(0)
+        for owner in links.places
+        {
+            .first[owner + 1] += 1
+        }
+
         for i in module.variables.count
         {
-            .first[i] = at
-            let end = module.variables[i].offset + module.variables[i].size
-            while at < .links.count and .links[at].offset < end
-            {
-                at += 1
-            }
+            .first[i + 1] += .first[i]
         }
 
-        .first[module.variables.count] = at
-        return true
+        var next: Array!{u32} = .first
+        .held.resize(links.places.count)
+        for owner, link in links.places
+        {
+            .held[next[owner]] = cast(u32, link)
+            next[owner]        += 1
+        }
+
+        for i in module.variables.count where .first[i + 1] - .first[i] > 1
+        {
+            let list     = .held.toSlice()[.first[i] until .first[i + 1]]
+            var isSorted = true
+            for k in 1 until list.count
+            {
+                isSorted = isSorted and offsetOf(module, list[k - 1]) < offsetOf(module, list[k])
+            }
+
+            if not isSorted
+            {
+                Slice.sort(list, func|module|(a, b) => offsetOf(module, a) <=> offsetOf(module, b))
+            }
+        }
     }
 
-    mtd visit(module: *const IrModule, hasData: bool)
+    #[Swag.Inline]
+    func offsetOf(module: *const IrModule, link: u32)->u64
+    {
+        let count = module.relocations.count
+        return link < count ? module.relocations[link].offset : module.distances[link - count]
+    }
+
+    mtd visit(module: *const IrModule, names: *const ModuleNames, hasData: bool)
     {
         while not .waiting.isEmpty()
         {
@@ -289,7 +296,9 @@ private impl ModuleOrder
                 .placed.add(index)
                 for i in .first[index] until .first[index + 1]
                 {
-                    .waiting.add(.links[i].item)
+                    let link       = .held[i]
+                    let isFunction = link < module.relocations.count and module.relocations[link].isFunction
+                    .waiting.add(isFunction ? module.relocations[link].target : names.links.targets[link] | ValueBit)
                 }
             }
             else
@@ -301,22 +310,18 @@ private impl ModuleOrder
 
                 .functions[index] = cast(u32, .ordered.count)
                 .ordered.add(index)
-                for ref inst in module.functions[index].code
+                for ref it in names.lists[index].names
                 {
-                    if inst.op == .Call or inst.op == .FuncAddress
+                    if it.op == .Call or it.op == .FuncAddress
                     {
-                        if .functions[inst.a] == NoValue
+                        if .functions[it.index] == NoValue
                         {
-                            .waiting.add(inst.a)
+                            .waiting.add(it.index)
                         }
                     }
-                    else if inst.op == .GlobalAddress and hasData
+                    else if it.op == .GlobalAddress and hasData and .values[it.index] == NoValue
                     {
-                        let value = findVariable(module, inst.imm)
-                        if .values[value] == NoValue
-                        {
-                            .waiting.add(value | ValueBit)
-                        }
+                        .waiting.add(it.index | ValueBit)
                     }
                 }
             }
@@ -326,26 +331,24 @@ private impl ModuleOrder
         }
     }
 
-    mtd moveFunctions(module: *IrModule)
+    mtd moveFunctions(module: *IrModule, names: *ModuleNames)
     {
         var functions: Array!{IrFunction}
+        var lists:     Array!{NameList}
         functions.reserve(.ordered.count)
+        lists.reserve(.ordered.count)
         for index in .ordered
         {
             functions.add(#move module.functions[index])
+            lists.add(names.lists[index])
         }
 
         module.functions = #move functions
-        for ref function in module.functions
-        {
-            for ref inst in function.code where inst.op == .Call or inst.op == .FuncAddress
-            {
-                inst.a = .functions[inst.a]
-            }
-        }
+        names.lists      = #move lists
 
         for ref it in module.relocations where it.isFunction
         {
+            // The data that holds it can be left out.
             it.target = .functions[it.target]
         }
 
@@ -355,56 +358,69 @@ private impl ModuleOrder
         }
     }
 
-    mtd moveData(module: *IrModule, targets: [..] const u64)
+    // Returns what each value gains, by its old index.
+    mtd moveData(module: *IrModule, links: *LinkOwners)->Array!{u64}
     {
-        var data:      Array!{u8}
-        var variables: Array!{IrVariable}
-        var moved:     Array!{u64}     // What each value gains, by its old index
-        moved.resize(.placed.count)
-        data.reserve(module.data.count)
+        var gains: #returntype
+        var size = 0_u64
+        gains.resize(module.variables.count)
         for index in .placed
         {
+            let it    = module.variables[index]
+            let place = Memory.align(size, it.align)
+            gains[index] = place - #wrap it.offset
+            size         = place + it.size
+        }
+
+        var data:        Array!{u8}
+        var variables:   Array!{IrVariable}
+        var relocations: Array!{IrRelocation}
+        var distances:   Array!{u64}
+        var moved, last: LinkOwners     // The addresses, then the distances
+        data.reserve(size)
+        variables.reserve(.placed.count)
+        relocations.reserve(module.relocations.count)
+        distances.reserve(module.distances.count)
+        for index, owner in .placed
+        {
             var it = module.variables[index]
-            data.resize(Memory.align(data.count, it.align))
-            let place = data.count
+            data.resize(it.offset + #wrap gains[index])
             data.add(module.data.toSlice()[it.offset until it.offset + it.size - 1])
             data.add(0)
-            moved[index] = place - #wrap it.offset
-            it.offset    = place
+            it.offset += #wrap gains[index]
             variables.add(it)
-        }
-
-        for ref function in module.functions
-        {
-            for ref inst in function.code where inst.op == .GlobalAddress
+            for i in .first[index] until .first[index + 1]
             {
-                inst.imm += #wrap moved[findVariable(module, inst.imm)]
+                let link   = .held[i]
+                let target = links.targets[link]
+                let list   = link < module.relocations.count ? ref moved : ref last
+                list.places.add(cast(u32, owner))
+                list.targets.add(target == NoValue ? NoValue : .values[target])
+                if link >= module.relocations.count
+                {
+                    let distance = link - module.relocations.count
+                    distances.add(module.distances[distance] + #wrap gains[index])
+                    moved.ends.add(links.ends[distance] + #wrap gains[target])
+                    continue
+                }
+
+                var relocation = module.relocations[link]
+                relocation.offset += #wrap gains[index]
+                relocation.target += #wrap target == NoValue ? 0 : gains[target]
+                relocations.add(relocation)
+
+                // The bytes of the address are written later, whatever is there.
+                let before = cast(*u64, ref data[relocation.offset])
+                deref before = wordOfParts(relocation.parts, 0, deref before)
             }
         }
 
-        for ref it in module.relocations
-        {
-            if not it.isFunction
-            {
-                it.target += #wrap moved[findVariable(module, it.target)]
-            }
-
-            // The bytes of the address are written later, whatever is there.
-            it.offset += #wrap moved[findVariable(module, it.offset)]
-            let before = cast(*u64, ref data[it.offset])
-            deref before = wordOfParts(it.parts, 0, deref before)
-        }
-
-        var ends: Array!{u64}
-        for target, i in targets
-        {
-            ends.add(target + #wrap moved[findVariable(module, target)])
-            module.distances[i] += #wrap moved[findVariable(module, module.distances[i])]
-        }
-
+        moved.places.add(last.places.toSlice())
+        moved.targets.add(last.targets.toSlice())
+        deref links = #move moved
         for place in [ref module.interpreted, ref module.sources] where deref place != 0
         {
-            deref place += #wrap moved[findVariable(module, deref place - 1)]
+            deref place += #wrap gains[findVariable(module, deref place - 1)]
         }
 
         var count = 0_u64
@@ -412,19 +428,39 @@ private impl ModuleOrder
         {
             var it    = #copy module.shown.globals[i]
             let owner = findVariable(module, it.offset)
-            if owner != NoValue
+            if owner != NoValue and .values[owner] != NoValue
             {
-                it.offset += #wrap moved[owner]
+                it.offset += #wrap gains[owner]
                 module.shown.globals[count] = it
                 count     += 1
             }
         }
 
         module.shown.globals.resize(count)
-        module.data      = #move data
-        module.variables = #move variables
-        writeDistances(module, ends.toSlice())
-        module.relocations.sort(func(a, b) => a.offset <=> b.offset)
-        module.distances.sort()
+        module.data        = #move data
+        module.variables   = #move variables
+        module.relocations = #move relocations
+        module.distances   = #move distances
+        writeDistances(module, links.ends.toSlice())
+        return gains
+    }
+
+    // Tells which functions only direct calls reach, among those that stay.
+    mtd const findLocals(module: *IrModule, names: *const ModuleNames, kept: [..] const u32)
+    {
+        var starts: Array!{u32}
+        for function in kept
+        {
+            starts.add(.functions[function])
+        }
+
+        markLocal(module, starts.toSlice())
+        for ref list in names.lists
+        {
+            for ref it in list.names where it.op == .FuncAddress
+            {
+                module.functions[it.index].isLocal = false
+            }
+        }
     }
 }

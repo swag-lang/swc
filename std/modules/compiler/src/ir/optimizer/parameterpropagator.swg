@@ -10,10 +10,10 @@ struct ParameterPropagator
 {
     private
     {
-        first:      Array!{u32}     // First of the parameters of each function in `known`
-        known:      Array!{KnownArgument}
-        definition: Array!{u32}     // Definition of each value of the caller, or `NoValue`
-        code:       Array!{IrInst}
+        first: Array!{u32}     // First of the parameters of each function in `known`
+        known: Array!{KnownArgument}
+        given: Array!{Array!{GivenArgument}}     // What the calls pass, for each group of functions
+        ends:  Array!{u32}     // Where the arguments that each function gives end in the list of its group
     }
 }
 
@@ -31,14 +31,24 @@ private enum ArgumentState: u8
     Different
 }
 
+// An argument of a call, for a parameter whose value is not known yet.
+private struct GivenArgument
+{
+    into: u32      // Index of the parameter in [[ParameterPropagator.known]]
+    from: u32 = NoValue     // The same for the parameter of the caller that it is, or `NoValue`
+    op:   IrOp     // As in [[KnownArgument]], or `Nop` for a value that is neither a constant nor a parameter
+    imm:  u64      // The constant, or the bits that the parameter has
+}
+
 private const Rewritten = NoValue - 1     // Definition of a value that has several ones
 
 impl ParameterPropagator
 {
-    mtd run(module: *IrModule, calls: *const CallOrder)
+    mtd run(module: *IrModule, names: *const ModuleNames, calls: *const CallOrder)
     {
         .first.clear()
         .known.clear()
+        .first.reserve(module.functions.count + 1)
         for ref function, i in module.functions
         {
             let isKnown = function.isLocal and not calls.isLate[i] and not calls.isRecursive[i]
@@ -49,32 +59,136 @@ impl ParameterPropagator
             }
         }
 
-        for i in calls.order.count
+        .first.add(cast(u32, .known.count))
+        .readCalls(module, names)
+        for i in reversed(calls.order.count)
         {
-            let index    = calls.order[calls.order.count - 1 - i]
-            let function = ref module.functions[index]
-            .receive(function, index)
-            .giveArguments(function, index)
+            let index = calls.order[i]
+            let start = index % GroupSize ? .ends[index - 1] : 0
+            for ref it in .given[index / GroupSize].toSlice()[start until .ends[index]]
+            {
+                .meet(it)
+            }
         }
+
+        forEachGroup(module.functions.count, names.workers, func|me, module|(start, end: u64)
+        {
+            var code: Array!{IrInst}
+            for i in start until end
+            {
+                me.receive(ref module.functions[i], i, ref code)
+            }
+        })
     }
 }
 
 private impl ParameterPropagator
 {
-    // Writes in the parameters of a function what its callers always give.
-    mtd receive(function: *IrFunction, index: u32)
+    // Finds what each function passes to the parameters that can receive a constant.
+    mtd readCalls(module: *const IrModule, names: *const ModuleNames)
     {
-        .code.clear()
+        let count = module.functions.count
+        .ends.resize(count)
+        .given.clear()
+        .given.resize((count + GroupSize - 1) / GroupSize)
+        forEachGroup(count, names.workers, func|me, module, names|(start, end: u64)
+        {
+            var definition: Array!{u32}
+            let list = ref me.given[start / GroupSize]
+            for i in start until end
+            {
+                me.readFunction(ref module.functions[i], i, names.lists[i].names, ref definition, list)
+                me.ends[i] = cast(u32, list.count)
+            }
+        })
+    }
+
+    mtd readFunction(function: *const IrFunction, index: u64, names: [..] const ModuleName, definition: *Array!{u32}, list: *Array!{GivenArgument})
+    {
+        var isRead = false     // `definition` is that of this function
+        for ref name in names where name.op == .Call
+        {
+            let first = .first[name.index]
+            for place in first until .first[name.index + 1] where .known[place].state != .Different
+            {
+                if not isRead
+                {
+                    // Definition of each value, or `NoValue`.
+                    reset(definition, function.values.count, NoValue)
+                    for ref inst, at in function.code where writesValue(inst)
+                    {
+                        (deref definition)[inst.dst] = (deref definition)[inst.dst] == NoValue ? cast(u32, at) : Rewritten
+                    }
+
+                    isRead = true
+                }
+
+                let value = function.arguments[name.inst.b + place - first]
+                let at    = (deref definition)[value]
+                var given = GivenArgument{into: place}
+                if value < function.paramCount
+                {
+                    // One that the function writes has several values.
+                    given.from = at == NoValue ? .first[index] + value : NoValue
+                    given.imm  = maskOf(function.values[value])
+                }
+                else if at < Rewritten
+                {
+                    let inst = ref function.code[at]
+                    if inst.op == .Const or inst.op == .GlobalAddress
+                    {
+                        given.op  = inst.op
+                        given.imm = inst.op == .Const ? inst.imm & maskOf(inst.type) : inst.imm
+                    }
+                }
+
+                list.add(given)
+            }
+        }
+    }
+
+    mtd meet(given: *const GivenArgument)
+    {
+        let argument = ref .known[given.into]
+        if argument.state == .Different
+        {
+            return
+        }
+
+        var next = KnownArgument{.Same, given.op, given.imm}
+        if given.from != NoValue
+        {
+            // The callers of the caller come first.
+            next     = .known[given.from]
+            next.imm &= next.op == .Const ? given.imm : Swag.U64.Max
+        }
+
+        if next.state != .Same or
+           next.op == .Nop or
+           argument.state == .Same and
+           (argument.op != next.op or argument.imm != next.imm)
+        {
+            argument.state = .Different
+            return
+        }
+
+        deref argument = next
+    }
+
+    // Writes in the parameters of a function what its callers always give.
+    mtd const receive(function: *IrFunction, index: u64, code: *Array!{IrInst})
+    {
+        code.clear()
         for i in function.paramCount
         {
             let argument = .known[.first[index] + i]
             if argument.state == .Same
             {
-                .code.add(IrInst{op: argument.op, type: function.values[i], dst: i, imm: argument.imm})
+                code.add(IrInst{op: argument.op, type: function.values[i], dst: i, imm: argument.imm})
             }
         }
 
-        let added = cast(u32, .code.count)
+        let added = cast(u32, code.count)
         if added == 0
         {
             return
@@ -82,57 +196,14 @@ private impl ParameterPropagator
 
         // The entry is the first block, whose code can be anywhere.
         let entry = function.blocks[0]
-        .code.insertAt(0, rangeOf(ref function.code, 0, entry.first))
-        .code.add(rangeOf(ref function.code, entry.first, function.code.count - entry.first))
+        code.insertAt(0, rangeOf(ref function.code, 0, entry.first))
+        code.add(rangeOf(ref function.code, entry.first, function.code.count - entry.first))
         for ref block, i in function.blocks where i != 0 and block.first >= entry.first
         {
             block.first += added
         }
 
         function.blocks[0].count += added
-        swap(ref function.code, ref .code)
-    }
-
-    mtd giveArguments(function: *IrFunction, index: u32)
-    {
-        // A parameter that received a constant is defined by it, unless something else writes it.
-        reset(ref .definition, function.values.count, NoValue)
-        for i in function.paramCount where .known[.first[index] + i].state != .Same
-        {
-            .definition[i] = Rewritten
-        }
-
-        for ref inst, i in function.code where writesValue(inst)
-        {
-            .definition[inst.dst] = .definition[inst.dst] == NoValue ? cast(u32, i) : Rewritten
-        }
-
-        for ref inst in function.code where inst.op == .Call
-        {
-            for value, i in rangeOf(ref function.arguments, inst.b, inst.imm)
-            {
-                .meet(function, ref .known[.first[inst.a] + i], value)
-            }
-        }
-    }
-
-    mtd meet(function: *IrFunction, argument: *KnownArgument, value: u32)
-    {
-        let definition = .definition[value]
-        if definition >= Rewritten or argument.state == .Different
-        {
-            argument.state = .Different
-            return
-        }
-
-        let inst = ref function.code[definition]
-        let bits = inst.op == .Const ? inst.imm & maskOf(inst.type) : inst.imm
-        if inst.op != .Const and inst.op != .GlobalAddress or argument.state == .Same and (argument.op != inst.op or argument.imm != bits)
-        {
-            argument.state = .Different
-            return
-        }
-
-        deref argument = {.Same, inst.op, bits}
+        swap(ref function.code, code)
     }
 }

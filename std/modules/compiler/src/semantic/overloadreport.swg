@@ -484,14 +484,29 @@ private func noteFailed(body: *Body, site: *const CallSite, node: NodeId, item: 
 // Returns the text of an error without the call and the argument, which the note around it tells.
 //
 // `given` replaces the type of the argument, unless it is empty.
-private func reasonOf(error: *const KeptMessage, given: string)->String
+func reasonOf(error: *const KeptMessage, given: string)->String
 {
     var values: Array!{DiagnosticArgument}
     var list:   DiagnosticList
-    values.add(DiagnosticArgument{"", ""})
-    for ref value in error.values where not Slice.contains(["index", "sym", "param", "receiver-fn"], value.name)
+    const CallNames = ["index", "param", "receiver-fn", "sym"]
+
+    // Such a name can also be what the error is about, and no other text of it does without.
+    var hidden = CallNames.count
+    for
     {
-        values.add(DiagnosticArgument{value.name, given.count != 0 and value.name == "type" ? given : value.text.toString()})
+        values.clear()
+        values.add(DiagnosticArgument{"", ""})
+        for ref value in error.values where not Slice.contains(CallNames[0 until hidden], value.name)
+        {
+            values.add(DiagnosticArgument{value.name, given.count != 0 and value.name == "type" ? given : value.text.toString()})
+        }
+
+        if hidden == 0 or fillsMessage(error.id, values.toSlice())
+        {
+            break
+        }
+
+        hidden -= 1
     }
 
     list.report(error.id, 0, 0, values.toSlice())

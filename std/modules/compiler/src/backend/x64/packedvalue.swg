@@ -64,6 +64,19 @@ impl Body
             return
         }
 
+        if op == .Insert and packedLane(detail) == .F64 and selectorOf(detail) == 1 and not isWideVector(detail)
+        {
+            // The high lane is written: the low one needs no copy there.
+            let start = .onlyDef(inst.a)
+            if start and start.op == .Packed and vectorOpOf(cast(u32, start.imm)) == .Splat and start.a != NoValue and .onlyDef(start.a)
+            {
+                let source = start.a
+                .values[source].uses += 1
+                .release(inst.a)
+                inst.a = source
+            }
+        }
+
         if inst.a == inst.b or (op == .Insert and packedLane(detail) == .F64)
         {
             return
@@ -400,7 +413,20 @@ impl Emitter
             source = regOperand(scratch)
         }
 
-        .asm.vex(isWide, form.prefix, form.map, form.opcode, target, NoReg, source)
+        // Moves made for integers would make floats wait.
+        if lane == .F64 and not isWide
+        {
+            .asm.vex(false, .PF2, .Op0F, 0x12, target, NoReg, source)
+        }
+        else if isFloat(lane)
+        {
+            .asm.vex(isWide, .P66, .Op0F38, lane == .F64 ? 0x19 : 0x18, target, NoReg, source)
+        }
+        else
+        {
+            .asm.vex(isWide, form.prefix, form.map, form.opcode, target, NoReg, source)
+        }
+
         .storePlace(inst.dst, target)
     }
 
@@ -438,8 +464,8 @@ impl Emitter
             let target = .floatTarget(inst.dst)
             if index
             {
-                .asm.vex(false, .P66, .Op0F, 0x70, target, NoReg, regOperand(source))
-                .asm.byte(lane == .F64 ? 0xEE : index)
+                .asm.vex(false, lane == .F64 ? .P66 : .None, .Op0F, 0xC6, target, source, regOperand(source), 1)
+                .asm.byte(lane == .F64 ? 1 : index)
             }
             else
             {

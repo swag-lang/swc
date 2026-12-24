@@ -206,7 +206,7 @@ private impl StoreCarrier
                first.type == second.type and
                first.a == second.a and
                function.values[first.a] == .I32 and
-               indices.definitions.isVariable[first.a] and
+               indices.definitions!.isVariable[first.a] and
                indices.mostOfCounter(function, graph, first.a, MaxSteps) <= 0x7FFF_FFFF
     }
 
@@ -232,7 +232,7 @@ private impl StoreCarrier
     // Finds how much `value`, that the instruction at `at` depends on, grows from one turn of `loop` to the next.
     mtd stepOf(function: *IrFunction, graph: *const FlowGraph, indices: *IndexSimplifier, loop, value, at: u32, step: *u64)->bool
     {
-        let definitions = ref indices.definitions
+        let definitions = unwrap indices.definitions
         deref step = 0
         if definitions.isVariable[value]
         {
@@ -265,7 +265,7 @@ private impl StoreCarrier
         const MaxWriters = 32
 
         // Only one instruction changes the counter in the loop.
-        let definitions = ref indices.definitions
+        let definitions = unwrap indices.definitions
         var step        = NoValue
         var writer      = indices.firstWriter[value]
         for MaxWriters
@@ -404,7 +404,7 @@ private impl StoreCarrier
         for i in carrier.firstTerm until carrier.endTerm
         {
             let term        = .terms[i]
-            let definitions = ref indices.definitions
+            let definitions = unwrap indices.definitions
             var value       = term.value
             if not definitions.isVariable[value] and
                definitions.at[value] != NoValue and

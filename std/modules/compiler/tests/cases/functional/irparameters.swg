@@ -41,8 +41,10 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
 
         var calls:      CallOrder
         var parameters: ParameterPropagator
-        calls.build(ref module)
-        parameters.run(ref module, ref calls)
+        var names:      ModuleNames
+        names.read(ref module)
+        calls.build(ref module, ref names)
+        parameters.run(ref module, ref names, ref calls)
         Swag.require(verifyModule(ref module).isValid())
 
         // The second parameter of the last one changes, and the others receive 7 and 3. A parameter that
@@ -106,8 +108,10 @@ private func addChain(module: *IrModule, isWriting: bool)->u32
         let size = module.functions[0].code.count
         var calls:      CallOrder
         var parameters: ParameterPropagator
-        calls.build(ref module)
-        parameters.run(ref module, ref calls)
+        var names:      ModuleNames
+        names.read(ref module)
+        calls.build(ref module, ref names)
+        parameters.run(ref module, ref names, ref calls)
         Swag.require(module.functions[0].code.count == size)
     }
 }

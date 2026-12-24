@@ -10,7 +10,7 @@ struct DeadStores
 {
     private
     {
-        definitions: Definitions
+        definitions: maybe *Definitions
         own:         PrivateSlots
         words:       u32             // Words that hold one bit for each slot
         reads:       Array!{u64}     // Slots that each block reads before it writes the whole of them
@@ -34,8 +34,8 @@ impl DeadStores
             return false
         }
 
-        graph.describeValues(function, ref .definitions)
-        .own.find(function, graph, ref .definitions, callees)
+        .definitions = graph.describeValues(function)
+        .own.find(function, graph, .definitions, callees)
         .words = cast(u32, (function.slots.count + 63) / 64)
         let count = function.blocks.count * .words
         if not .own.hasAny or count > MaxWords
@@ -115,7 +115,7 @@ private impl DeadStores
     // Tells whether `inst` writes every byte of `slot`.
     mtd isWhole(function: *IrFunction, inst: *const IrInst, slot: u32)->bool
     {
-        let address = ref function.code[.definitions.at[inst.a]]
+        let address = ref function.code[.definitions!.at[inst.a]]
         let size    = inst.op == .Store ? inst.imm == 0 ? cast(u64, sizeOf(inst.type)) : 0 : inst.imm
         return address.op == .SlotAddress and address.imm == 0 and size >= function.slots[slot].size
     }

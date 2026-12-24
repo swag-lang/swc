@@ -121,14 +121,14 @@ private func skipLatmTrailer(reader: *BitReader, hasLengths: bool) fail
 //
 // The multiplex does not align access units to bytes. An element that repeats the stream's
 // configuration must repeat it unchanged: the decoder keeps the state it was set up with.
-func readLatmAccessUnit(element: [..] const u8, rateIndex, channelIndex: u32)->Array!{u8} fail
+func readLatmAccessUnit(element: [..] const u8, stream: *const AudioConfig)->Array!{u8} fail
 {
     var reader = BitReader.create(element.buffer, element.count)
     if not reader.get1()
     {
         var config: LatmConfig
         try config.parse(ref reader)
-        if config.audio.rateIndex != rateIndex or config.audio.channelIndex != channelIndex
+        if not config.audio.matches(stream)
         {
             fail InvalidFormatError{"LATM stream changes its audio configuration"}
         }

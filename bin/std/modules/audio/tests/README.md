@@ -51,6 +51,23 @@ on the left and 600 Hz on the right.
 
 - `aac-lc-stereo-48000-noise.aac` (4,224 bytes) SHA-256: `a0eb07e992222040a65a97322a0f9ece078eba158780e84255916f45eee438cb`; same license as this repository.
 
+`aac-program-7.1-48000.aac` and `aac-960-stereo-44100.latm` hold random but valid access units that a script written for
+this repository generated, without any recording. The first one has 8 frames of channel configuration 0, whose program names a
+center, three pairs and a low-frequency channel. Its elements change their order, and carry pulses, noise shaping, and two
+coupling channels: a dependent one and an independent one. FFmpeg 6.1.1 copied it into the `.m4a` and `.mka` files. The
+second one has 10 frames of 960 samples with the four window sequences, and the script wrote the same access units into the
+`.caf` file. The `.pcm` files are FFmpeg's decode, interleaved: sample frames 1,024 to 3,071 of the first one, and
+all of the second one.
+
+- `aac-program-7.1-48000.aac` (9,370 bytes) SHA-256: `07f840bfbd43ec2630d1d70c7b27def7680964b36fa2fdf6731a5f6e532316e0`
+- `aac-program-7.1-48000.m4a` (10,125 bytes) SHA-256: `d362e73494528304b36b317831990c8c09397f2b59095dc95d7dbeae06328df6`
+- `aac-program-7.1-48000.mka` (10,139 bytes) SHA-256: `c714546a951cd6dd6b23a1759691ba2d9bfa7e61ab8fb23ef9474640457d0e6a`
+- `aac-program-7.1-48000.pcm` (32,768 bytes) SHA-256: `91441214eb31c2ae179aed3d4a23f252a0c78c0fc42346ebfd420777f7ab43c0`
+- `aac-960-stereo-44100.latm` (2,581 bytes) SHA-256: `80ae65cfa9537d8120ef5616593c86c2fddde37a46101044cb3373b6a98f3b2f`
+- `aac-960-stereo-44100.caf` (2,648 bytes) SHA-256: `04fbf2c5c06e8e150e32fa231dae5c9e8b9b7cfef8c500c79d9006e6e66f1fe7`
+- `aac-960-stereo-44100.pcm` (38,400 bytes) SHA-256: `40b03e3c1aa659827c7eb5638985f14bd7e96f58ecab8ca429841b67ec1b7192`
+- License: same as this repository.
+
 `ffmpeg-latm-stereo-32000.latm` is one second of two synthetic sweeps in LATM elements, whose
 configuration comes once every eight. FFmpeg 6.1.1 generated it with
 `-f lavfi -i "aevalsrc='0.4*sin(2*PI*(200+4000*t)*t)|0.3*sin(2*PI*(3000-900*t)*t)':s=32000:d=1"

@@ -150,8 +150,9 @@ public struct AacFormat
         coreChannels:        u32      // Number of coded channels.
         sampleRate:          u32      // Sample rate of the decoded sound, in hertz.
         channels:            u32      // Number of decoded channels.
-        packetFrames:        u32      // Decoded sample frames in every packet. The coded channels have 1024.
+        packetFrames:        u32      // Decoded sample frames in every packet.
         usesBandReplication: bool     // The stream is HE-AAC.
+        coreFrames:          u32      // Sample frames of the coded channels in every packet, 1024 or 960.
     }
 }
 
@@ -284,8 +285,8 @@ public func elementaryDecoderConfig(encoding: SoundFileEncoding, bytes: [..] con
 // A container builds its packet index before any decoding happens, so this reads the count from
 // the packet header rather than decoding the packet. `packet` needs to hold the header only, not
 // the whole access unit. Opus duration is in its table of contents; Vorbis duration also depends
-// on the preceding packet, and ALAC duration on the configuration: [[Audio.PacketDurationProbe]]
-// measures both.
+// on the preceding packet, and the ones of ALAC and of 960-sample AAC on the configuration:
+// [[Audio.PacketDurationProbe]] measures them.
 #[Swag.Propagate]
 public func packetFrameCount(encoding: SoundFileEncoding, packet: [..] const u8)->u32 fail
 {
@@ -360,6 +361,7 @@ public struct PacketDurationProbe
     vorbis:   maybe *void     // The Vorbis stream state, which the module keeps to itself.
     wavPack:  u32             // Version of the blocks, which a container without it leaves in the packets.
     alac:     Alac.StreamConfig
+    aac:      u32     // Sample frames of the coded channels in every AAC packet.
 }
 
 public impl PacketDurationProbe
@@ -388,6 +390,12 @@ public impl PacketDurationProbe
             .alac = try Alac.readConfig(config)
         }
 
+        if encoding == .AacLc or encoding == .AacLatm
+        {
+            let format = catch Aac.AudioConfig.parse(config) orelse {}
+            .aac = format.frameSamples
+        }
+
         .wavPack = WavPack.configVersion(config)
 
         if encoding != .Vorbis
@@ -414,6 +422,9 @@ public impl PacketDurationProbe
 
         case .Alac:
             return try Alac.packetFrameCount(.alac, packet)
+
+        case .AacLc, .AacLatm:
+            return .aac
 
         case .WavPack:
             return try WavPack.packetFrameCount(.wavPack, packet)

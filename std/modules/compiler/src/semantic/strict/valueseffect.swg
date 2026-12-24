@@ -145,7 +145,7 @@ private impl EffectReader
         {
             let index = cast(u32, i)
             let bit   = 1_u64 << index
-            if index == 0 and (program.module.functions[target].hasNewResult or endsReceiver(program, target)) or i + 1 == inst.imm and program.functions[function].isFallible
+            if index == 0 and program.module.functions[target].hasNewResult or takesArgument(program, target, index) or i + 1 == inst.imm and program.functions[function].isFallible
             {
                 result.given |= bit
             }
@@ -266,7 +266,7 @@ private impl EffectReader
     {
         var seen: Array!{WriteState}
         .writes.read(unwrap .program, unwrap .signatures, target, code, ref seen)
-        .readCaptures(target, ref seen)
+        .readCaptures(target, code, ref seen)
 
         // What a call does can read another body, with the same graph.
         var blocks = .graph.order
@@ -300,10 +300,17 @@ private impl EffectReader
     }
 
     // Tells in `seen` who sees what the closures that a function calls write, when they only write what it gave them.
-    mtd readCaptures(target: u32, seen: *Array!{WriteState})
+    mtd readCaptures(target: u32, code: *const IrFunction, seen: *Array!{WriteState})
     {
         for ref call in .found[target].calls
         {
+            let taken = .writes.stateOfTaken(code.code.opIndexPtr(call.at), call.target)
+            if taken != .Unknown
+            {
+                seen[call.at] = taken
+                continue
+            }
+
             let found = ref .found[call.target]
             if call.slot == NoValue or found.state != .Done or found.isOther or found.captured.isEmpty()
             {

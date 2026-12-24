@@ -330,7 +330,7 @@ func resolveUse(program: *Program, index: u32)
        use.target & ~(AttributeTarget.List | .Block | .Other) != .Zero and
        usage & use.target == .Zero
     {
-        let name = program.fullName(symbol)
+        let name = nameFor(program, use.unit, symbol)
         program.report(use.unit, .SemaErrAttributeUsage, use.item, {"sym", name}, {"what", nameOfTarget(use.target)})
         program.reportToken(program.symbols[symbol].unit, .SemaNoteAttributeDeclaredUsage, program.symbols[symbol].token)
         return
@@ -342,7 +342,7 @@ func resolveUse(program: *Program, index: u32)
        not (program.symbols[symbol].attributes.flags & .Multi) and
        findRepeated(program, self, use.previous)
     {
-        program.report(use.unit, .SemaErrAttributeRepeated, use.name, {"sym", program.fullName(symbol)})
+        program.report(use.unit, .SemaErrAttributeRepeated, use.name, {"sym", nameFor(program, use.unit, symbol)})
         return
     }
 

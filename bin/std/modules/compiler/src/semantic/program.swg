@@ -168,6 +168,7 @@ struct Program
     included:        Array!{String}                     // Paths of the files that `#include` read
     linked:          Array!{String}                     // Names that `#foreignlib` gives
     facts:           maybe *SourceFacts                 // Receives what the sources do not say, or null when nobody asks
+    needs:           Array!{SymbolId}                   // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     changingRuns:    Array!{ChangingRun}                // Those with a value that changed variables

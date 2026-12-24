@@ -831,7 +831,7 @@
            #main { Swag.print(f({1, 2, 3})) }"""
     let expected =
         """4:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
-           4:22 sema_note_overload_candidate_failed: candidate 'f' stops here: struct literal for 'P' provides 3 fields, but the destination needs 2
+           4:29 sema_note_overload_candidate_failed: candidate 'f' stops here: struct literal for 'P' provides 3 fields, but the destination needs 2
            4:23 sema_note_overload_candidate_failed: candidate 'f' stops here: record construction needs a field name"""
     expectMessages(source, expected)
 }

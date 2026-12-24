@@ -56,7 +56,8 @@
             Swag.print(r) }"""
     let expected =
         """4:7 sema_err_cannot_cast: cannot cast from 'u32' to 'u8'
-           4:7 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           4:7 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+           4:2 sema_note_assignment_target_here: while checking this assignment target"""
     expectMessages(source, expected)
 }
 
@@ -83,7 +84,8 @@
             Swag.print(r) }"""
     let expected =
         """5:7 sema_err_cannot_cast: cannot cast from 's64' to 'u32'
-           5:7 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           5:7 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+           5:2 sema_note_assignment_target_here: while checking this assignment target"""
     expectMessages(source, expected)
 }
 

@@ -496,12 +496,12 @@ func lowerPatternDeclaration(body: *Body, node: NodeId)
                 : evaluateValue(body, init)
     let value = settle(body, known, init)
 
-    unpack(body, tree.child(node, Slot.VarDeclDestructuring.Pattern), value, flags)
+    unpack(body, tree.child(node, Slot.VarDeclDestructuring.Pattern), value, flags, init)
 }
 
 // Gives each name of a pattern the field it stands for. `flags` tells how the names are declared,
 // and is zero when they are existing places.
-private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8)
+private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8, source = 0_u32)
 {
     let program = body.program
     let tree    = body.tree()
@@ -516,7 +516,8 @@ private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8)
     var problem  = value.isError()
     if not problem and kind != .Struct and kind != .Record
     {
-        body.report(.SemaErrDecompositionNotStruct, pattern, {"type", program.typeName(value.type)})
+        let literal = plainLiteral(tree, source)
+        body.report(.SemaErrDecompositionNotStruct, pattern, {"type", literal.count != 0 ? String.from(literal) : program.typeName(value.type)})
         problem = true
     }
 
@@ -545,7 +546,9 @@ private func unpack(body: *Body, pattern: NodeId, given: Operand, flags: u8)
     {
         let isMore = children.count > layout.fieldCount
         let count  = Format.toString("%", layout.fieldCount)
-        body.report(isMore ? .SemaErrDecompositionTooManyNames : .SemaErrDecompositionNotEnoughNames, pattern, {"count", count})
+        body.report(isMore ? .SemaErrDecompositionTooManyNames : .SemaErrDecompositionNotEnoughNames,
+                    isMore ? children[layout.fieldCount] : pattern,
+                    {"count", count})
     }
 
     for child, i in children
@@ -863,6 +866,10 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
        value.isValue()
     {
         other = convert(body, value, target.type, right)
+        if other.isError()
+        {
+            body.report(.SemaNoteAssignmentTargetHere, left)
+        }
     }
 
     if value.isValue() and modifiers == 0 and setSpecial(body, target, value, operator, node, right)
@@ -879,9 +886,21 @@ private func lowerCompound(body: *Body, operator: TokenKind, modifiers: u16, tar
     var current = target
     current.flags &= ~OperandFlags.Variable
     let result = applyBinary(body, operator, modifiers, current, other, node, left, right)
+    let error  = body.program.lastPlace.id
+    if result.isError() and (error == .SemaErrLiteralOverflow or error == .SemaErrSignedUnsigned)
+    {
+        body.report(.SemaNoteAssignmentTargetHere, left)
+    }
+
     if not result.isError()
     {
-        write(body, target, convert(body, result, target.type, node), left, node)
+        let final = convert(body, result, target.type, node, {isComputed: true})
+        if final.isError()
+        {
+            body.report(.SemaNoteAssignmentTargetHere, left)
+        }
+
+        write(body, target, final, left, node)
         forgetFields(body, target.path)
     }
 }

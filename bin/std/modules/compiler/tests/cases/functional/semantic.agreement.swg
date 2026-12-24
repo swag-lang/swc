@@ -1360,7 +1360,8 @@
            impl S { mtd f() { .c = 1 } }
            #main {}"""
     let expected =
-        """3:21 sema_err_auto_scope_missing_struct_member: struct 'S' has no field 'c'"""
+        """3:21 sema_err_auto_scope_missing_struct_member: struct 'S' has no field 'c'
+           3:21 sema_note_available_struct_fields: available fields: 'a', 'b'"""
     expectMessages(source, expected)
 }
 
@@ -1739,8 +1740,7 @@
         """func f(cb: func(s32), v: u64) { cb(v) }
            #main {}"""
     let expected =
-        """1:36 sema_err_cannot_cast: argument 1 for call to 'cb' has type 'u64', but the parameter needs 's32'
-           1:36 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+        """1:36 sema_err_cannot_cast: argument 1 for call to 'cb' has type 'u64', but the parameter needs 's32'"""
     expectMessages(source, expected)
 }
 
@@ -1793,7 +1793,6 @@
             discard c }"""
     let expected =
         """2:56 sema_err_closure_capture_missing: closure does not capture outer variable 'o'; [help] capture it by value with 'func|o| ...', or use 'ref o' when the closure needs to modify the outer variable
-           2:35 sema_note_function_declared_here: function 'func' is declared here
            2:15 sema_note_capture_source_declared_here: outer-scope variable 'o' is declared here"""
     expectMessages(source, expected)
 }
@@ -1982,8 +1981,8 @@
            #main { A("a") }"""
     let expected =
         """3:9 sema_err_no_overload_match: no overload of 'A' accepts the supplied arguments
-           3:11 sema_note_overload_candidate_failed: candidate 'A' stops here: parameter 'a' needs 's32', but argument 1 has type 'string'
-           3:11 sema_note_overload_candidate_failed: candidate 'A' stops here: parameter 'a' needs 'f32', but argument 1 has type 'string'"""
+           3:11 sema_note_overload_candidate_argument_type: candidate 'A' stops here: parameter 'a' needs 's32', but argument 1 has type 'string'
+           3:11 sema_note_overload_candidate_argument_type: candidate 'A' stops here: parameter 'a' needs 'f32', but argument 1 has type 'string'"""
     expectMessages(source, expected)
 }
 
@@ -1995,8 +1994,8 @@
            #main { A(1, 2, 3) }"""
     let expected =
         """3:9 sema_err_no_overload_match: no overload of 'A' accepts the supplied arguments
-           3:14 sema_note_overload_candidate_failed: candidate 'func(%: )' stops here: accepts 1 argument, found 3
-           3:17 sema_note_overload_candidate_failed: candidate 'func(%: %: , )' stops here: accepts 2 arguments, found 3"""
+           3:17 sema_note_overload_candidate_too_many_arguments: candidate 'func(b: s32, a: s32)' stops here: accepts 2 arguments, found 3
+           3:14 sema_note_overload_candidate_too_many_arguments: candidate 'func(a: s32)' stops here: accepts 1 argument, found 3"""
     expectMessages(source, expected)
 }
 
@@ -3497,6 +3496,7 @@
     let source =
         """#main { let records = [ {lanes: [1_u8, 2_u8], tag: 3_u8}, {lanes: [4, 5], tag: 6} ]
             #assert(#typeof(records[1].tag) == s32)
+            #assert(#typeof(records[1].lanes[0]) == u8)
             Swag.print(records[1].lanes[0]) }"""
     expectOutput(source, "4")
 }
@@ -7117,7 +7117,7 @@
             q(a) }"""
     let expected =
         """4:4 sema_err_cannot_cast: argument 1 for call to 'q' has type 's8', but parameter 'v' needs 'S'
-           4:4 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           2:8 sema_note_parameter_declared_here: parameter 'v' of 'q' is declared here"""
     expectMessages(source, expected)
 }
 

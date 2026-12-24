@@ -1,6 +1,6 @@
-//! Format: Native FLAC PCM16 streaming writer.
+//! Format: Native FLAC streaming writer.
 //! Supported: One to eight channels, variable-block frames, constant, verbatim, and fixed subframes of orders one through four.
-//! Role: This file writes bounded PCM blocks and keeps every flushed file prefix playable.
+//! Role: This file writes bounded PCM blocks and keeps every flushed file prefix playable. `writer.wide.swg` codes 24-bit blocks.
 //
 #global namespace Flac
 #global export
@@ -8,7 +8,7 @@
 using Core, Core.Errors
 
 private const WriterMinBlockFrames = 16_u16
-private const WriterBlockFrames    = 4_096_u32
+internal const WriterBlockFrames   = 4_096_u32
 private const WriterMaxSamples     = (1_u64 << 36) - 1
 private const WriterPrologueBytes  = 58_u64
 
@@ -40,11 +40,12 @@ private enum WriterStereoMode
     Constant
 }
 
-// Writes signed PCM16 frames to a native FLAC file without retaining the recording.
+// Writes signed 16-bit or 24-bit samples to a native FLAC file without retaining the recording.
 //
 // The writer buffers at most 4096 sample frames and one encoded frame. A flush completes a
 // partial frame, updates STREAMINFO (including its PCM MD5), and makes the prefix playable.
-// Frames with duplicated stereo use mid/side coding.
+// Frames with duplicated stereo use mid/side coding, and 24-bit stereo codes the difference of
+// its channels in place of one of them when that is smaller.
 // Input samples are interleaved and owned by the caller. Each channel chooses constant,
 // fixed prediction of orders one to four with partitioned Rice coding, or verbatim coding.
 // Shared trailing zero bits let a channel use a narrower width.
@@ -54,7 +55,9 @@ struct Writer
     private
     {
         sink:          ByteSink
-        pending:       Array!{s16}
+        pending:       Array!{s16}     // Samples of the next block in a 16-bit file.
+        widePending:   Array!{s32}     // The same in a 24-bit file.
+        widePlanes:    Array!{s32}
         planeScratch:  Array!{s16}
         frame:         Array!{u8}
         residuals:     Array!{u32}
@@ -65,6 +68,7 @@ struct Writer
         writtenFrames: u64
         sampleRate:    u32
         channels:      u16
+        sampleBytes:   u16     // Two or three bytes for each sample.
         minBlock:      u16
         maxBlock:      u16
         minFrameBytes: u32
@@ -75,12 +79,19 @@ struct Writer
 
 impl Writer
 {
-    // Creates a native PCM16 FLAC file, replacing any file at `fileName`.
+    // Creates a native FLAC file, replacing any file at `fileName`.
     //
     // `channels` must be between one and eight and `sampleRate` must fit FLAC's 20-bit field.
+    // `encoding` is the precision that the file keeps: [[Audio.SoundFileEncoding.Pcm16]] or
+    // [[Audio.SoundFileEncoding.Pcm24]].
     // A newly created file has no audio frame; add samples and flush or end it to make it playable.
-    func create(fileName: string, channels: u16, sampleRate: u32)->Writer fail
+    func create(fileName: string, channels: u16, sampleRate: u32, encoding: SoundFileEncoding = .Pcm16)->Writer fail
     {
+        if encoding != .Pcm16 and encoding != .Pcm24
+        {
+            fail BadParameterError{"FLAC writer stores 16-bit or 24-bit samples"}
+        }
+
         if not channels or channels > 8 or not sampleRate or sampleRate > 0xFFFFF
         {
             fail BadParameterError{"FLAC writer needs one to eight channels and a representable sample rate"}
@@ -88,9 +99,10 @@ impl Writer
 
         with var result: #returntype
         {
-            .sink       = try ByteSink.createFile(fileName, .Read)
-            .channels   = channels
-            .sampleRate = sampleRate
+            .sink        = try ByteSink.createFile(fileName, .Read)
+            .channels    = channels
+            .sampleRate  = sampleRate
+            .sampleBytes = encoding == .Pcm24 ? 3 : 2
             .checksum.reset()
         }
 
@@ -99,7 +111,7 @@ impl Writer
         return result
     }
 
-    // Continues a stopped file after its last flushed sample frame.
+    // Continues a stopped file after its last flushed sample frame, with the precision it has.
     //
     // The writer's APPLICATION checkpoint marks the complete prefix. Its frames and PCM MD5
     // are validated with bounded buffers before any trailing bytes are removed. A partial or
@@ -133,18 +145,22 @@ impl Writer
 
         var codec: Codec
         try codec.readStreamInfo(prologue[until 42])
-        if codec.info.bitsPerSample != 16 or
+        let bits = codec.info.bitsPerSample
+        if (bits != 16 and bits != 24) or
            codec.info.maxBlockSize > WriterBlockFrames or
            codec.info.channels > 8 or
            not codec.info.sampleRate
         {
-            fail UnsupportedFormatError{"FLAC resume needs a PCM16 recording from this writer"}
+            fail UnsupportedFormatError{"FLAC resume needs a 16-bit or 24-bit recording from this writer"}
         }
 
         let channelCount = codec.info.channels
         let sampleRateHz = codec.info.sampleRate
         let declared     = codec.info.totalSamples
-        let frameLimit   = cast(u64, WriterBlockFrames) * channelCount * 2 + 64
+        let sampleBytes  = bits / 8
+
+        // The difference of two channels has one more bit than a channel.
+        let frameLimit = cast(u64, WriterBlockFrames) * channelCount * sampleBytes + WriterBlockFrames / 8 + 64
         var expectedDigest: [16] u8
         Memory.copy(ref expectedDigest[0], prologue.buffer + 26, 16)
         try source.seek(50)
@@ -156,10 +172,15 @@ impl Writer
             fail InvalidFormatError{"FLAC resume checkpoint is outside the committed prefix"}
         }
 
+        // Float32 holds every sample of 24 bits.
+        let isWide      = bits == 24
+        let output      = isWide ? SoundFileEncoding.Float32 : SoundFileEncoding.Pcm16
+        let outputBytes = isWide ? #sizeof(f32) : #sizeof(s16)
+        codec.base.configure(.Flac, output, #typeof(Codec), unwrap Swag.getContext().allocator)
         let decoder: IPacketCodec = ref codec
         try decoder.initialize(prologue[until 42], sampleRateHz, channelCount)
         var pcm: Array!{u8}
-        pcm.resize(cast(u64, WriterBlockFrames) * channelCount * 2)
+        pcm.resize(cast(u64, WriterBlockFrames) * channelCount * outputBytes)
         var checksum: Hash.Md5
         checksum.reset()
         var frames        = 0_u64
@@ -192,12 +213,16 @@ impl Writer
             }
 
             let decoded = try decoder.decodePacket(pcm.storage(), pcm.count, packet)
-            if decoded != cast(u64, block) * channelCount * 2
+            if decoded != cast(u64, block) * channelCount * outputBytes
             {
                 fail InvalidFormatError{"FLAC resume frame decoded an unexpected sample count"}
             }
 
-            if Core.BIG_ENDIAN
+            if isWide
+            {
+                addWideChecksum(ref checksum, Swag.makeSlice(cast([*] const f32, pcm.storage()), decoded / outputBytes))
+            }
+            else if Core.BIG_ENDIAN
             {
                 let samples = cast([*] const s16, pcm.storage())
                 for index in decoded / 2
@@ -267,6 +292,7 @@ impl Writer
         result.checksum      = checksum
         result.sampleRate    = sampleRateHz
         result.channels      = cast(u16, channelCount)
+        result.sampleBytes   = cast(u16, sampleBytes)
         result.frameCount    = frames
         result.writtenFrames = frames
         result.minBlock      = frames ? minBlock : 0
@@ -284,59 +310,55 @@ impl Writer
 
     // Adds complete interleaved PCM16 sample frames.
     //
+    // A 24-bit file stores the same values with eight zero bits below them, which cost nothing.
     // Input is copied or encoded before returning. The 36-bit FLAC sample count is checked
     // before appending; a malformed input leaves the file and writer state unchanged.
     mtd addFrames(samples: [..] const s16) fail
     {
-        if .isEnded
+        try .checkFrames(samples.count)
+        if .sampleBytes == 3
         {
-            fail BadParameterError{"cannot append to an ended FLAC writer"}
-        }
-
-        if samples.count % .channels
-        {
-            fail BadParameterError{"FLAC samples must contain complete interleaved frames"}
-        }
-
-        let added = samples.count / .channels
-        if added > WriterMaxSamples - .frameCount
-        {
-            fail OverflowError{"FLAC sample count exceeds its 36-bit limit"}
-        }
-
-        if not added
-        {
-            return
-        }
-
-        if Core.BIG_ENDIAN
-        {
-            for sample in samples
-            {
-                var little = Math.nativeToLittleEndian(sample)
-                .checksum.update(Swag.makeSlice(cast([*] const u8, ref little), 2))
-            }
+            try .appendWide(samples)
         }
         else
         {
-            .checksum.update(Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * 2))
+            try .appendNarrow(samples)
         }
 
-        var offset = 0_u64
-        while offset < samples.count
+        .frameCount += samples.count / .channels
+    }
+
+    // Adds complete interleaved Float32 sample frames, where full scale is one.
+    //
+    // A 24-bit file holds every sample that [[Audio.SoundFile.decodeFloat32]] gives for a source of
+    // up to 24 bits exactly. Samples beyond full scale saturate, and one that is infinite or not
+    // a number is silence. A 16-bit file has the nearest value that it can store.
+    // The other rules are those of [[Audio.Flac.Writer.addFrames]].
+    mtd addFloat32Frames(samples: [..] const f32) fail
+    {
+        try .checkFrames(samples.count)
+        if .sampleBytes == 3
         {
-            let room = cast(u64, WriterBlockFrames) * .channels - .pending.count
-            let take = Math.min(room, samples.count - offset)
-            .pending.add(samples[offset until offset + take])
-            offset += take
-            if .pending.count == cast(u64, WriterBlockFrames) * .channels
+            try .appendWide(samples)
+        }
+        else
+        {
+            var rounded: [1024] s16
+            var offset = 0_u64
+            while offset < samples.count
             {
-                try .writeFrame()
-                .pending.clear()
+                let count = Math.min(samples.count - offset, rounded.count)
+                for index in count
+                {
+                    rounded[index] = cast(s16, quantizeSample(samples[offset + index], 32_768))
+                }
+
+                try .appendNarrow(rounded[until count])
+                offset += count
             }
         }
 
-        .frameCount += added
+        .frameCount += samples.count / .channels
     }
 
     // Completes a partial frame and updates a playable file prefix.
@@ -350,12 +372,7 @@ impl Writer
             fail BadParameterError{"cannot flush an ended FLAC writer"}
         }
 
-        if .pending.count
-        {
-            try .writeFrame()
-            .pending.clear()
-        }
-
+        try .writePending()
         try .patchStreamInfo()
         try .sink.flush()
     }
@@ -376,6 +393,69 @@ impl Writer
 
 private impl Writer
 {
+    // Fails unless `count` samples can follow the ones of the file.
+    mtd checkFrames(count: u64) fail
+    {
+        if .isEnded
+        {
+            fail BadParameterError{"cannot append to an ended FLAC writer"}
+        }
+
+        if count % .channels
+        {
+            fail BadParameterError{"FLAC samples must contain complete interleaved frames"}
+        }
+
+        if count / .channels > WriterMaxSamples - .frameCount
+        {
+            fail OverflowError{"FLAC sample count exceeds its 36-bit limit"}
+        }
+    }
+
+    mtd appendNarrow(samples: [..] const s16) fail
+    {
+        if Core.BIG_ENDIAN
+        {
+            for sample in samples
+            {
+                var little = Math.nativeToLittleEndian(sample)
+                .checksum.update(Swag.makeSlice(cast([*] const u8, ref little), 2))
+            }
+        }
+        else
+        {
+            .checksum.update(Swag.makeSlice(cast([*] const u8, samples.buffer), samples.count * 2))
+        }
+
+        let blockSamples = cast(u64, WriterBlockFrames) * .channels
+        var offset       = 0_u64
+        while offset < samples.count
+        {
+            let take = Math.min(blockSamples - .pending.count, samples.count - offset)
+            .pending.add(samples[offset until offset + take])
+            offset += take
+            if .pending.count == blockSamples
+            {
+                try .writePending()
+            }
+        }
+    }
+
+    // Writes the buffered samples as one frame.
+    mtd writePending() fail
+    {
+        if .pending.count
+        {
+            try .writeFrame()
+            .pending.clear()
+        }
+        else if .widePending.count
+        {
+            try .writeWideFrame()
+            .widePending.clear()
+        }
+    }
+
     func readSampleNumber(packet: [..] const u8)->u64
     {
         let lead = packet[4]
@@ -455,7 +535,7 @@ private impl Writer
 
         let description = (cast(u64, .sampleRate) << 44) |
                           (cast(u64, .channels - 1) << 41) |
-                          (15_u64 << 36)
+                          (cast(u64, .sampleBytes * 8 - 1) << 36)
         try .sink.writeBigEndian(description)
         for 16
         {
@@ -492,7 +572,7 @@ private impl Writer
 
         var description = Math.nativeToBigEndian((cast(u64, .sampleRate) << 44) |
                                                  (cast(u64, .channels - 1) << 41) |
-                                                 (15_u64 << 36) | .writtenFrames)
+                                                 (cast(u64, .sampleBytes * 8 - 1) << 36) | .writtenFrames)
         try .sink.patch(18, Swag.makeSlice(cast([*] const u8, ref description), 8))
         var hash   = .checksum
         let digest = hash.finalize()
@@ -501,16 +581,13 @@ private impl Writer
         try .sink.patch(50, Swag.makeSlice(cast([*] const u8, ref checkpoint), 8))
     }
 
-    mtd writeFrame() fail
+    // Starts a frame of `count` sample frames whose channels have the given FLAC assignment.
+    mtd beginFrame(count: u32, assignment: u16)
     {
-        let count = cast(u32, .pending.count / .channels)
         Swag.assert(count and count <= WriterBlockFrames)
         .frame.clear()
         .bitBuffer    = 0
         .bufferedBits = 0
-
-        let stereo     = .channels == 2 ? stereoMode(.pending.storage(), count) : WriterStereoMode.Independent
-        let assignment = stereo == .Duplicated ? 10_u16 : .channels - 1
         .writeByte(0xFF)
         .writeByte(0xF9)     // Variable-block stream, with an absolute sample number.
         .writeByte(0x70)     // Explicit 16-bit block size, sample rate from STREAMINFO.
@@ -520,7 +597,31 @@ private impl Writer
         .writeByte(cast(u8, (count - 1) & 0xFF))
         let headerChecksum = crc8(.frame.toSlice())
         .writeByte(headerChecksum)
+    }
 
+    // Ends the frame and gives it to the sink.
+    mtd endFrame(count: u32) fail
+    {
+        .alignByte()
+        let checksum = frameCrc16(.frame.toSlice())
+        .writeByte(cast(u8, checksum >> 8))
+        .writeByte(cast(u8, checksum & 0xFF))
+
+        let bytes = cast(u32, .frame.count)
+        try .sink.write(.frame.toSlice())
+        .writtenFrames += count
+        .minBlock      = .minBlock ? cast(u16, Math.min(.minBlock, count)) : cast(u16, count)
+        .maxBlock      = cast(u16, Math.max(.maxBlock, count))
+        .minFrameBytes = .minFrameBytes ? Math.min(.minFrameBytes, bytes) : bytes
+        .maxFrameBytes = Math.max(.maxFrameBytes, bytes)
+    }
+
+    mtd writeFrame() fail
+    {
+        let count      = cast(u32, .pending.count / .channels)
+        let stereo     = .channels == 2 ? stereoMode(.pending.storage(), count) : WriterStereoMode.Independent
+        let assignment = stereo == .Duplicated ? 10_u16 : .channels - 1
+        .beginFrame(count, assignment)
         switch stereo
         {
         case .Duplicated:
@@ -559,18 +660,7 @@ private impl Writer
             }
         }
 
-        .alignByte()
-        let checksum = frameCrc16(.frame.toSlice())
-        .writeByte(cast(u8, checksum >> 8))
-        .writeByte(cast(u8, checksum & 0xFF))
-
-        let bytes = cast(u32, .frame.count)
-        try .sink.write(.frame.toSlice())
-        .writtenFrames += count
-        .minBlock      = .minBlock ? cast(u16, Math.min(.minBlock, count)) : cast(u16, count)
-        .maxBlock      = cast(u16, Math.max(.maxBlock, count))
-        .minFrameBytes = .minFrameBytes ? Math.min(.minFrameBytes, bytes) : bytes
-        .maxFrameBytes = Math.max(.maxFrameBytes, bytes)
+        try .endFrame(count)
     }
 
     // Stereo frames with two copies of a varying signal need to code that signal once.

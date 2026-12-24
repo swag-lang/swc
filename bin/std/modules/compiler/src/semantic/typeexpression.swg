@@ -149,7 +149,7 @@ func resolveType(body: *Body, node: NodeId)->TypeId
 
         if not value.isError()
         {
-            body.report(.SemaErrNotType, node)
+            discard rejectFamily(body, .SemaErrNotType, value, node)
         }
 
         return Native.Invalid
@@ -291,7 +291,7 @@ private func evaluateDimension(outer: *Body, node: NodeId, indexer: *TypeId)->u6
     if isTooLarge(outer, node)
     {
         let text = program.tokenText(outer.unit, outer.tree().node(node).token)
-        outer.report(.SemaErrLiteralTooBig, node, {"value", text})
+        outer.report(.SemaErrLiteralTooBig, node, {"value", decimalOf(text)})
         return 0
     }
 

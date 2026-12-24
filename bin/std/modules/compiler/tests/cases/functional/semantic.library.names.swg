@@ -558,7 +558,9 @@
            func eq(src: [..] const s32)->s32 => 32 * cast(s32, src.count)
            #main { Swag.print(eq([1, 2, 3])) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'
+           1:6 sema_note_could_be: could refer to a function 'eq'
+           2:6 sema_note_could_be: could refer to a function 'eq'"""
     expectMessages(source, expected)
 }
 
@@ -569,7 +571,9 @@
            func eq(src: [..] const s32)->s32 => 32 * cast(s32, src.count)
            #main { Swag.print(eq([1, 2, 3])) }"""
     let expected =
-        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'"""
+        """3:20 sema_err_ambiguous_symbol: ambiguous function name 'eq'
+           1:6 sema_note_could_be: could refer to a function 'eq'
+           2:6 sema_note_could_be: could refer to a function 'eq'"""
     expectMessages(source, expected)
 }
 
@@ -634,7 +638,8 @@
     let expected =
         """3:5 sema_err_cannot_cast: argument 1 for call to 'w' has type 'maybe string', but parameter 's' needs 'string'
            2:6 sema_note_generic_context: while checking generic function 'f' with T = maybe string
-           5:2 sema_note_generic_requested_here: this specialization originates here"""
+           5:2 sema_note_generic_requested_here: this specialization originates here
+           1:8 sema_note_parameter_declared_here: parameter 's' of 'w' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -650,7 +655,8 @@
     let expected =
         """3:5 sema_err_cannot_cast: argument 1 for call to 'w' has type 'maybe string', but parameter 's' needs 'string'
            2:6 sema_note_generic_context: while checking generic function 'f' with T = maybe string
-           5:2 sema_note_generic_requested_here: this specialization originates here"""
+           5:2 sema_note_generic_requested_here: this specialization originates here
+           1:8 sema_note_parameter_declared_here: parameter 's' of 'w' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -759,7 +765,9 @@
            func f(_: R)->s32 => 2
            #main { Swag.print(f({1, 2})) }"""
     let expected =
-        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           3:6 sema_note_could_be: could refer to a function 'f'
+           4:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -808,7 +816,9 @@
            func f(_: Q)->s32 => 2
            #main { Swag.print(f({1, 2})) }"""
     let expected =
-        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'"""
+        """5:20 sema_err_ambiguous_symbol: ambiguous function name 'f'
+           3:6 sema_note_could_be: could refer to a function 'f'
+           4:6 sema_note_could_be: could refer to a function 'f'"""
     expectMessages(source, expected)
 }
 
@@ -820,7 +830,9 @@
            func f(_: s32)->s32 => 2
            #main { Swag.print(f({1, 2, 3})) }"""
     let expected =
-        """4:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments"""
+        """4:20 sema_err_no_overload_match: no overload of 'f' accepts the supplied arguments
+           4:22 sema_note_overload_candidate_failed: candidate 'f' stops here: struct literal for 'P' provides 3 fields, but the destination needs 2
+           4:23 sema_note_overload_candidate_failed: candidate 'f' stops here: record construction needs a field name"""
     expectMessages(source, expected)
 }
 
@@ -871,7 +883,9 @@
            func g!{T}(a, b, c: T)->s32 => cast(s32, a + b + c) + 300
            #main { Swag.print(g(1, 2), " ", g(1, 2, 3), " ", g(1.0, 2.0), " ", g(1_f32, 2_f32), " ", g(1_u8, 2)) }"""
     let expected =
-        """7:51 sema_err_ambiguous_symbol: ambiguous function name 'g'"""
+        """7:51 sema_err_ambiguous_symbol: ambiguous function name 'g'
+           4:6 sema_note_could_be: could refer to a function 'g'
+           5:6 sema_note_could_be: could refer to a function 'g'"""
     expectMessages(source, expected)
 }
 
@@ -970,7 +984,9 @@
            func min(x, y: f64)->f64 => Swag.min(x, y)
            #main { Swag.print(min(5, 2), min(5, 2, 1), min(1.5, 2.5)) }"""
     let expected =
-        """5:45 sema_err_ambiguous_symbol: ambiguous function name 'min'"""
+        """5:45 sema_err_ambiguous_symbol: ambiguous function name 'min'
+           3:6 sema_note_could_be: could refer to a function 'min'
+           4:6 sema_note_could_be: could refer to a function 'min'"""
     expectMessages(source, expected)
 }
 
@@ -1323,7 +1339,7 @@
             c(b) }"""
     let expected =
         """8:4 sema_err_cannot_cast: argument 1 for call to 'c' has type 'B', but parameter 'v' needs 's32'
-           8:4 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           6:8 sema_note_parameter_declared_here: parameter 'v' of 'c' is declared here"""
     expectMessages(source, expected)
 }
 

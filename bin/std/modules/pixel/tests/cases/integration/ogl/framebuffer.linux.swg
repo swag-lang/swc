@@ -82,6 +82,26 @@ using Core
     requireError(try closed.makeCurrent(), Errors.BadParameterError)
 }
 
+// Releasing a connection ends its displays, and leaves owners that can be destroyed and a connection that works.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    var window     = expect Env.createWindow({identifier: "egl-release", title: "EGL release", width: 32, height: 32})
+    var context    = expect Platform.Xcb.createContext(ref window)
+    let connection = unwrap (expect window.xcbDrawable()).connection
+    Platform.Xcb.releaseConnection(connection)
+    Platform.Xcb.releaseConnection(connection)
+    context.destroy()
+    Swag.require(not context.isValid())
+
+    var again = expect Platform.Xcb.createContext(ref window)
+    glClearColor(0, 1, 0, 1)
+    glClear(GL_COLOR_BUFFER_BIT)
+    var pixel: u32
+    glReadPixels(16, 16, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, ref pixel)
+    Swag.require(pixel == 0xFF00FF00 and glGetError() == GL_NO_ERROR)
+}
+
 // Surfaces share one context's objects; releasing its first window keeps the second drawable alive.
 #[Swag.TestTag("integration.renderer.opengl")]
 #test

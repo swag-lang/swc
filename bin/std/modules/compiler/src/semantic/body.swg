@@ -12,6 +12,19 @@ struct UnusedName
     name:  NameId           // Itself
 }
 
+// Holds the use of a variable that can still have no value.
+struct EarlyUse
+{
+    id:        DiagnosticId     // What it is
+    unit:      u32              // Source that uses it
+    node:      NodeId           // Its use, or zero for the end of its block
+    name:      NameId           // Itself
+    field:     NameId           // Its field that is used, or zero
+    source:    u32              // Source of its declaration
+    token:     TokenId          // Its declaration
+    expansion: u32              // Macro that uses it
+}
+
 // Holds one name declared inside a function body.
 struct Local
 {
@@ -21,6 +34,7 @@ struct Local
     value:      Operand                      // Where it is, or its value when it is constant
     known:      Operand                      // Value for the code that the compiler runs, when it is known but also has a place
     isParam:    bool                         // Declared by the parameter list
+    isTaken:    bool                         // Such a parameter, which `#move` lets the function take
     isCapture:  bool                         // Captured by the closure
     isShared:   bool                         // A closure holds its address
     isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
@@ -67,7 +81,7 @@ struct JumpScope
     defers:     u64               // Number of `defer` statements active outside
     merged:     Array!{u32}       // What every way out of a `switch` agrees on
     isMerged:   bool              // `merged` is set
-    node:       NodeId            // The loop, for `assumed`
+    node:       NodeId            // The loop, for `assumed`, or the `scope`
     assumed:    Array!{u32}       // Proofs that every turn of a loop must make again
 }
 
@@ -131,6 +145,7 @@ struct Body
     hadErrors:      u32                          // Number of errors before the function
     frameSize:      u64                          // Bytes of the variables declared until now, as `#offsetof` counts them
     unused:         Array!{UnusedName}           // Names it declares and does not use
+    early:          Array!{EarlyUse}             // Uses of variables that can still have no value
     contracts:      Array!{NullContract}         // Variables it declares `maybe` with a value
     returnsAny:     bool                         // A `return` gives a value that could be null
     returnsNull:    bool                         // One of them can be null
@@ -201,6 +216,8 @@ struct Body
     failed:         Array!{u64}                  // Loops, each with a proof that a turn does not make again
     lendsLets:      bool                         // The arrays declared with `let` need a place, since something can write in one
     statements:     [..] const u32 = []          // Statements of the current block
+    hasOuter:       bool                         // It was already told that a variable of the function around cannot be used
+    untyped:        NodeId                       // Argument, or element of one, whose type nothing around it tells
     openRecord:     NodeId                       // Last tuple or record literal that got its type from its fields
     openFields:     Array!{u32}                  // The name and the type of each one, before a number without type gets one
     returnedName:   NameId                       // Variable being declared that every `return` gives, or zero
@@ -292,10 +309,10 @@ impl Body
     {
         if .tree().node(node).token != NoToken
         {
-            .builder.position = positionOf(.program, .unit, node)
-            .builder.checks   = sanityOf(.checks)
+            .builder.position  = positionOf(.program, .unit, node)
+            .builder.checks    = sanityOf(.checks)
             .builder.isGuarded = guardsBorrows(me)
-            .builder.levels   = .warnings
+            .builder.levels    = .warnings
         }
     }
 
@@ -382,6 +399,7 @@ impl Body
                 if known.isParam
                 {
                     .program.reportToken(unit, .SemaErrGhosting, token, {"tok", .program.names.get(name)})
+                    .program.reportToken(known.source, .SemaNoteOtherDefinition, known.token, {"tok", .program.names.get(name)})
                     known.isUsed = true
                     break
                 }
@@ -493,10 +511,43 @@ impl Body
         }
     }
 
-    // Reports the names that a whole function does not use, when nothing else is wrong in it.
+    // Reports the variables used too soon, then the names that a whole function does not use, when nothing else is
+    // wrong in it.
     mtd reportUnused()
     {
         if .program.errors != .hadErrors
+        {
+            return
+        }
+
+        let expansion = .program.expansion
+        for item in .early
+        {
+            let name  = Argument{"sym", .program.names.get(item.name)}
+            let field = Argument{"value", .program.names.get(item.field)}
+            .program.expansion = item.expansion
+            if item.node != 0
+            {
+                .program.report(item.unit, item.id, item.node, field, name)
+            }
+            else
+            {
+                .program.reportToken(item.source, item.id, item.token, name)
+            }
+
+            if item.node != 0 and item.unit == item.source
+            {
+                .program.label(item.source, item.token, "declared here")
+            }
+        }
+
+        .program.expansion = expansion
+        if not .early.isEmpty()
+        {
+            return
+        }
+
+        if .unused.isEmpty() or callsFailed(me)
         {
             return
         }

@@ -57,6 +57,7 @@ private enum DynamicTag: u64
     Initialize   = 12              // Function that the loader calls first
     Finalize     = 13              // Function that the loader calls last
     Name         = 14              // Name that the programs linked with the library look for
+    RunPath      = 29              // Where to look first for the libraries
     Debug        = 21              // A place for the loader to help a debugger
     Versions     = 0x6FFF_FFF0     // Version of each symbol
     RelativeRela = 0x6FFF_FFF9     // Number of relocations that need no symbol, which come first
@@ -80,6 +81,8 @@ private struct ImageWriter
     constants:   u64            // Offset of its constants
     data:        u64            // Offset of the module data
     section:     u32            // Index of the section of the code
+    linked:      [Native.LinkedPartCount] u64     // Offset of each part of the linked objects
+    linkedData:  u32            // Index of the section of their data
 
     // The constants of the module data hold addresses that are only known once the file has one: they
     // are written before they are protected, as the slots are.
@@ -107,6 +110,16 @@ func writeImage(program: *const Native.Program)->Array!{u8} fail
     size += (program.imports.count + program.exports.count + module.functions.count) * 128
     size += program.code.functions.count * 128 + program.code.map.frames.count * 8
     size += program.isRelocatable ? module.relocations.count * RelaSize : 0
+    if let linked = program.linked
+    {
+        for ref part in linked.parts
+        {
+            size += part.count + PageSize
+        }
+
+        size += (linked.fields.count + linked.copies.count) * RelaSize + linked.frames.count * 8
+    }
+
     if size > cast(u64, Swag.S32.Max) - FixedBase
     {
         fail Swag.SystemError{"the module does not fit in two gigabytes"}
@@ -151,6 +164,7 @@ private impl ImageWriter
         .constants = .size()
         .copy(code.constants.storage(), code.constants.count * 8)
         discard .endLoaded(Section{name: ".rodata", type: .Program, flags: .Allocated, align: 16}, .constants)
+        .writeLinked(.Constants)
         if .program.hasUnwind
         {
             .writeFrames()
@@ -162,7 +176,16 @@ private impl ImageWriter
         .text = .size()
         .copy(code.text.storage(), code.text.count)
         .section = .endLoaded(Section{name: ".text", type: .Program, flags: .Allocated | .Instructions, align: 16}, .text)
-        .endSegment(.Read | .Execute, .text, code.text.count)
+        .writeLinked(.Text)
+        .endSegment(.Read | .Execute, .text, .size() - .text)
+        if .program.linked != null
+        {
+            .align(PageSize)
+            let start = .size()
+            .writeLinked(.Data)
+            .linkedData = cast(u32, .sections.count - 1)
+            .endSegment(.Read | .Write, start, .size() - start)
+        }
 
         if isDynamic
         {
@@ -197,6 +220,64 @@ private impl ImageWriter
         .writeSegments()
     }
 
+    // Writes a part of the objects of other languages, whose addresses come later.
+    mtd writeLinked(part: Native.LinkedPart)
+    {
+        const Names: [3] string       = [".rodata.linked", ".text.linked", ".data.linked"]
+        const Flags: [3] SectionFlags = [.Allocated, .Allocated | .Instructions, .Allocated | .Writable]
+
+        if let linked = .program.linked
+        {
+            let index = cast(u8, part)
+            let bytes = ref linked.parts[index]
+            .align(Native.LinkedAlign)
+            .linked[index] = .size()
+            .copy(bytes.storage(), bytes.count)
+            discard .endLoaded(Section{name: Names[index], type: .Program, flags: Flags[index], align: Native.LinkedAlign}, .linked[index])
+        }
+    }
+
+    // Returns the offset of what a field of the linked objects refers to.
+    mtd const offsetOf(place: *const Native.LinkedPlace)->s64
+    {
+        switch place.target
+        {
+        case .Nothing:
+            return cast(s64, place.offset) - cast(s64, .base)
+
+        case .Part:
+            return cast(s64, .linked[cast(u8, place.part)] + place.offset)
+
+        case .Slot:
+            return cast(s64, .slots + place.index * 8_u64)
+
+        case .Import:
+            return -cast(s64, .base)     // The loader writes it
+
+        case .Image:
+            unreachable     // Only Windows has it
+        }
+    }
+
+    // Writes the addresses that the linked objects need.
+    mtd relocateLinked(linked: *const Native.Linked)
+    {
+        let bytes = .bytes.storage()
+        for ref it in linked.fields
+        {
+            let place  = .linked[cast(u8, it.part)] + it.offset
+            let target = .offsetOf(ref it.place) + it.addend
+            switch it.form
+            {
+            case .Address:   Math.writeLittleEndian(bytes + place, target + cast(s64, .base))
+            case .Address4:  Math.writeLittleEndian(bytes + place, cast(u32, target + cast(s64, .base)))
+            case .Distance:  Math.writeLittleEndian(bytes + place, cast(s32, target - cast(s64, place)))
+            case .Distance8: Math.writeLittleEndian(bytes + place, target - cast(s64, place))
+            case .Image4, .SectionIndex: unreachable
+            }
+        }
+    }
+
     mtd endLoaded(section: Section, offset: u64)->u32
     {
         var added = section
@@ -217,10 +298,14 @@ private impl ImageWriter
         var table = Dwarf.buildFrames(ref .program.code)
         .align(8)
         let start  = .size()
-        let length = Dwarf.indexSize(ref table)
+        let linked = .program.linked
+        let length = Dwarf.indexSize(ref table, linked)
         let frames = (start + length + 7) & ~7_u64
-        let text   = (frames + table.bytes.count + PageSize - 1) & ~(PageSize - 1)
-        let index  = Dwarf.buildFrameIndex(ref table, start, frames, text)
+        let others = frames + table.bytes.count     // The records of the linked objects
+        let size   = table.bytes.count + (linked ? linked.parts[cast(u8, Native.LinkedPart.Frames)].count : 0)
+        let text   = (frames + size + PageSize - 1) & ~(PageSize - 1)
+        let code   = (text + .program.code.text.count + Native.LinkedAlign - 1) & ~(Native.LinkedAlign - 1)
+        let index  = Dwarf.buildFrameIndex(ref table, start, frames, text, linked, others, code)
         Swag.assert(index.count == length)
         .copy(index.storage(), length)
         discard .endLoaded(Section{name: ".eh_frame_hdr", type: .Program, flags: .Allocated, align: 8}, start)
@@ -234,6 +319,13 @@ private impl ImageWriter
 
         .align(8)
         .copy(table.bytes.storage(), table.bytes.count)
+        if linked
+        {
+            let part = cast(u8, Native.LinkedPart.Frames)
+            .linked[part] = .size()
+            .copy(linked.parts[part].storage(), linked.parts[part].count)
+        }
+
         discard .endLoaded(Section{name: ".eh_frame", type: .Program, flags: .Allocated, align: 8}, frames)
     }
 
@@ -317,6 +409,11 @@ private impl ImageWriter
             .addDynamic(.Name, names.add(program.name))
         }
 
+        if program.runPath.count
+        {
+            .addDynamic(.RunPath, names.add(program.runPath))
+        }
+
         start = .size()
         .names(ref names)
         discard .endLoaded(Section{name: ".dynstr", type: .Strings, flags: .Allocated}, start)
@@ -344,7 +441,9 @@ private impl ImageWriter
         }
 
         let relativeCount = program.isRelocatable ? program.module.relocations.count : 0
-        let bytes         = (relativeCount + program.imports.count) * RelaSize
+        let linkedCount   = program.linked ? program.linked.loadedCount(program.isRelocatable) : {moving: 0_u64, named: 0_u64}
+        let movingCount   = relativeCount + linkedCount.moving
+        let bytes         = (movingCount + linkedCount.named + program.imports.count) * RelaSize
         .align(8)
         .loaded = .size()
         .zeros(bytes)
@@ -356,9 +455,9 @@ private impl ImageWriter
             .addDynamic(.RelaEntry, RelaSize)
         }
 
-        if relativeCount
+        if movingCount
         {
-            .addDynamic(.RelativeRela, relativeCount)
+            .addDynamic(.RelativeRela, movingCount)
         }
 
         if program.output == .Executable
@@ -412,6 +511,18 @@ private impl ImageWriter
             symbols.symbol(names.add(it.symbol), .GlobalUnknown, 0, 0, 0)
         }
 
+        if let linked = program.linked
+        {
+            // The libraries use the copy of a variable too.
+            for ref it in linked.copies
+            {
+                var copy: Writer
+                let name = Math.readLittleEndian!{u32}(symbols.bytes.storage() + (it.import + 1) * SymbolSize)
+                copy.symbol(name, .GlobalData, .linkedData, .base + .linked[cast(u8, Native.LinkedPart.Data)] + it.offset, it.size)
+                Memory.copy(symbols.bytes.storage() + (it.import + 1) * SymbolSize, copy.bytes.storage(), SymbolSize)
+            }
+        }
+
         if program.output == .SharedLibrary
         {
             for ref it in program.exports
@@ -429,6 +540,27 @@ private impl ImageWriter
             for ref it in program.module.relocations
             {
                 table.rela(.data + it.offset, 0, .Relative, cast(s64, .addressOf(it)))
+            }
+        }
+
+        if let linked = program.linked
+        {
+            for ref it in linked.fields where program.isRelocatable and
+                                              it.form == .Address and
+                                              it.place.target != .Import and
+                                              it.place.target != .Nothing
+            {
+                table.rela(.linked[cast(u8, it.part)] + it.offset, 0, .Relative, .offsetOf(ref it.place) + it.addend)
+            }
+
+            for ref it in linked.fields where it.form == .Address and it.place.target == .Import
+            {
+                table.rela(.base + .linked[cast(u8, it.part)] + it.offset, it.place.index + 1, .Address, it.addend)
+            }
+
+            for ref it in linked.copies
+            {
+                table.rela(.base + .linked[cast(u8, Native.LinkedPart.Data)] + it.offset, it.import + 1, .Copy, 0)
             }
         }
 
@@ -561,6 +693,7 @@ private impl ImageWriter
             case .Constants:      target = .constants
             case .Data:           target = .data
             case .Import:         target = .slots + it.target * 8_u64
+            case .Linked:         target = .linked[cast(u8, Native.LinkedPart.Data)] + it.target
             case .Image:          target = 0
             case .Loaded:         target = .loaded
             case .Protected:      target = .protected
@@ -574,6 +707,11 @@ private impl ImageWriter
         for ref it in .program.module.relocations
         {
             Math.writeLittleEndian(bytes + .data + it.offset, .addressOf(it))
+        }
+
+        if let linked = .program.linked
+        {
+            .relocateLinked(linked)
         }
     }
 

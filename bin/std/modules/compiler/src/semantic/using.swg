@@ -382,6 +382,7 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
         else
         {
             result.isMany = true
+            result.other  = result.other != 0 ? result.other : found
         }
     }
 
@@ -394,20 +395,14 @@ func foundOperand(body: *Body, found: Found, node: NodeId)->Operand
     let program = body.program
     if found.isMany
     {
-        let kind = found.owner != Native.Invalid ? SymbolKind.Enum : program.symbols[found.symbol].kind
-        var what = "name"
-        switch kind
+        if found.owner != Native.Invalid
         {
-        case .Enum:     what = found.owner != Native.Invalid ? "enum value name" : "enum name"
-        case .Constant: what = "constant name"
-        case .Function: what = "function name"
-        case .Struct:   what = "struct name"
-        case .Alias:    what = "alias name"
-        case .Global:   what = "variable name"
-        default:        break
+            return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "enum value name"}, {"sym", program.names.get(found.name)})
         }
 
-        return body.reject(.SemaErrAmbiguousSymbol, node, {"what", what}, {"sym", program.names.get(found.name)})
+        return found.other != 0
+               ? rejectAmbiguous(body, node, found.name, [found.symbol, found.other])
+               : rejectAmbiguous(body, node, found.name, [found.symbol])
     }
 
     if found.owner != Native.Invalid
@@ -491,6 +486,12 @@ private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bo
             }
         }
 
+        if not isKnown and first == child and namesVariable(program, item, body.nameOf(child))
+        {
+            program.report(item.unit, .SemaErrUsingNotScope, child, {"sym", program.tokenText(item.unit, tree.node(child).token)})
+            continue
+        }
+
         let target = evaluate(ref body, child)
         var from   = 0_u32
         if target.kind == .Scope
@@ -532,10 +533,39 @@ private func applyUsing(program: *Program, item: WaitingUsing, isLast: bool)->bo
     return true
 }
 
+// Returns whether a name that no scope has is the one of a parameter or of a variable of the function around.
+//
+// The functions are not read yet: their text tells it.
+private func namesVariable(program: *Program, item: WaitingUsing, name: NameId)->bool
+{
+    var place = item.place
+    while program.symbols[place].kind == .Block and program.symbols[place].value.count < program.functions.count
+    {
+        let info  = ref program.functions[program.symbols[place].value.count]
+        let tree  = program.treeOf(item.unit)
+        let start = tree.node(info.node).token
+        let last  = tree.node(item.node).token
+        for token in start + 1 until last where program.tokenKind(item.unit, token) == .Identifier and program.nameOf(item.unit, token) == name
+        {
+            let before = program.tokenKind(item.unit, token - 1)
+            let after  = program.tokenKind(item.unit, token + 1)
+            let isIn   = (before == .SymLeftParen or before == .SymComma) and after == .SymColon
+            if isIn or before == .KwdVar or before == .KwdLet
+            {
+                return true
+            }
+        }
+
+        place = program.symbols[place].parent
+    }
+
+    return false
+}
+
 // Returns whether the code of a source can use the names that a scope lends.
 //
 // A module shares those of its namespaces, as it shares what they declare.
-private func isLentTo(program: *const Program, item: Using, unit: u32)->bool
+func isLentTo(program: *const Program, item: Using, unit: u32)->bool
 {
     return item.unit == unit or
            not item.isPrivate and

@@ -92,6 +92,11 @@ func buildFrames(code: *const Native.Code)->FrameTable
         table.addFunction(code, code.trap)
     }
 
+    if code.routines.size
+    {
+        table.addFunction(code, code.routines)
+    }
+
     for range in code.functions
     {
         table.addFunction(code, range)
@@ -111,10 +116,12 @@ func buildFrames(code: *const Native.Code)->FrameTable
 }
 
 // Returns the size of what [[buildFrameIndex]] returns.
-func indexSize(table: *const FrameTable)->u64 => 12 + table.functions.count * 8
+func indexSize(table: *const FrameTable, linked: maybe *const Native.Linked)->u64 => 12 + (table.functions.count + (linked ? linked.frames.count : 0)) * 8
 
 // Writes the table that finds the record of a function by its address, from its own address.
-func buildFrameIndex(table: *const FrameTable, address, frames, text: u64)->Array!{u8}
+//
+// The functions of `linked` start at `linkedText`, after those of the program, and their records at `linkedFrames`.
+func buildFrameIndex(table: *const FrameTable, address, frames, text: u64, linked: maybe *const Native.Linked, linkedFrames, linkedText: u64)->Array!{u8}
 {
     const PositionRelative = 0x1B_u8
     const Count            = 0x03_u8     // An unsigned number of 32 bits
@@ -125,11 +132,20 @@ func buildFrameIndex(table: *const FrameTable, address, frames, text: u64)->Arra
     var bytes: #returntype
     bytes.add([1_u8, PositionRelative, Count, IndexRelative])
     bytes.addLittleEndian(distance(address + 4, frames))
-    bytes.addLittleEndian(cast(u32, table.functions.count))
+    bytes.addLittleEndian(cast(u32, table.functions.count + (linked ? linked.frames.count : 0)))
     for ref field, i in table.fields
     {
         bytes.addLittleEndian(distance(address, text + field.target))
         bytes.addLittleEndian(distance(address, frames + table.functions[i]))
+    }
+
+    if linked
+    {
+        for ref it in linked.frames
+        {
+            bytes.addLittleEndian(distance(address, linkedText + it.function))
+            bytes.addLittleEndian(distance(address, linkedFrames + it.record))
+        }
     }
 
     return bytes

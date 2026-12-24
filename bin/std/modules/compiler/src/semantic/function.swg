@@ -32,6 +32,12 @@ func lowerProgram(program: *Program)
         program.testGuard = addTestGuard(program)
     }
 
+    if program.describesLinks
+    {
+        // The programs of the process share its state.
+        discard loadContext(program)
+    }
+
     lowerNeeded(program)
     checkEntryPoints(program)
     runAtBuild(program)
@@ -108,6 +114,7 @@ private func checkEntryPoints(program: *Program)
         if known != NoValue
         {
             program.report(info.unit, .SemaErrAlreadyDefined, info.node, {"tok", "#main"})
+            program.report(program.function(known).unit, .SemaNoteOtherDefinition, program.function(known).node, {"tok", "#main"})
         }
 
         known = cast(u32, i)
@@ -202,6 +209,12 @@ func lowerFunction(program: *Program, index: u32)
     if info.kind == .Entry
     {
         lowerEntry(program, index)
+        return
+    }
+
+    if info.attributes.foreign != 0
+    {
+        lowerImported(program, index)
         return
     }
 
@@ -487,6 +500,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
         value.flags = param.isMove and value.kind == .Place ? .Mutable : .Parameter
         let local = body.declareLocal(param.name, param.token, value)
         local.isParam = true
+        local.isTaken = param.isMove and not param.isForward
         local.isUsed  = param.name == 0 or param.isMe or param.type == Native.Invalid
     }
 

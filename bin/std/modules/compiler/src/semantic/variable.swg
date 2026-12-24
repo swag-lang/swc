@@ -748,7 +748,7 @@ func lowerAssignment(body: *Body, node: NodeId)
 
         if value.flags & .Temporary and body.kindOf(value.type) == .Struct
         {
-            body.report(.SemaErrAssignToTemporary, left)
+            discard rejectTemporary(body, left)
             discard evaluateQuietly(body, right)
             return
         }
@@ -1016,8 +1016,13 @@ private func lentStruct(body: *Body, node: NodeId)->u32
         return 0
     }
 
-    let kind = body.kindOf(body.locals[local - 1].value.type)
-    return kind == .Struct or kind == .Record ? local : 0_u32
+    // A function has its own copy of an array, but a macro only has the one of its caller.
+    let kind    = body.kindOf(body.locals[local - 1].value.type)
+    let isArray = kind == .Array and
+                  body.locals[local - 1].isExpanded and
+                  tree.kindOf(node) == .IndexExpr and
+                  tree.slot(node, 0) == root
+    return kind == .Struct or kind == .Record or isArray ? local : 0_u32
 }
 
 // Checks that a value can be written, and tells why it cannot.
@@ -1051,7 +1056,7 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
     {
         if target.flags & .Temporary
         {
-            return body.reject(.SemaErrAssignToTemporary, node)
+            return rejectTemporary(body, node)
         }
 
         return target
@@ -1118,10 +1123,19 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
 
     if target.flags & .Temporary
     {
-        return body.reject(.SemaErrAssignToTemporary, node)
+        return rejectTemporary(body, node)
     }
 
-    return target.kind == .Place
+    return target.kind == .Place or isConstElement(body, node)
            ? body.reject(.SemaErrAssignToConst, node)
            : body.reject(.SemaErrAssignNotLvalue, node)
+}
+
+// Returns whether an expression names an element of what a constant slice or pointer refers to.
+private func isConstElement(body: *Body, node: NodeId)->bool
+{
+    let tree  = body.tree()
+    let inner = insideParens(tree, node)
+    return tree.kindOf(inner) == .IndexExpr and
+           body.typeOf(lookQuietly(body, tree.slot(inner, 0)).type).flags & .Const != .Zero
 }

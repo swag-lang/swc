@@ -1,6 +1,6 @@
-//! Format: MPEG-4 AAC Low Complexity and HE-AAC packet decoder component.
-//! Supported: AAC-LC access units of 1024 or 960 samples, standard sample-rate indexes, channel configurations 1 through 7, 11, and 12, program configurations of up to eight channels, long/short windows, pulse data, TNS, intensity stereo, coupling channels, and perceptual noise substitution, with the spectral band replication and parametric stereo of HE-AAC. Data stream elements are skipped.
-//! Not supported: Other AAC profiles, 960-sample frames of HE-AAC, explicit sample rates, gain control, core-coder dependencies, and extension flags.
+//! Format: MPEG-4 AAC packet decoder component.
+//! Supported: AAC-LC access units of 1024 or 960 samples, AAC Main and AAC LTP ones of 1024 with their prediction, any sample rate, channel configurations 1 through 7, 11, and 12, program configurations of up to eight channels, long/short windows, pulse data, TNS, intensity stereo, coupling channels, and perceptual noise substitution, with the spectral band replication and parametric stereo of HE-AAC. Data stream elements are skipped.
+//! Not supported: Other AAC object types, gain control, core-coder dependencies, and extension flags.
 //! Role: This file owns AAC syntax, scale factors, spectral decoding, stereo tools, IMDCT, overlap, and PCM output.
 //
 #global namespace Aac
@@ -17,7 +17,10 @@ private const CodedChannels   = MaxChannels + 1
 
 internal const MaxPacketBatchSize  = 512_u64
 internal const MaxPacketBatchLanes = 4_u64
-private const BatchStateCount      = 64_u64
+
+// The transforms work at the scale of PCM16.
+private const Float32Step     = 1.0_f32 / 32_768
+private const BatchStateCount = 64_u64
 
 // A nonzero lookup entry packs four biased six-bit coefficients followed by the number
 // of bits consumed. Long words, and prefixes near the end of the packet, use the tree.
@@ -657,7 +660,9 @@ private var g_ShortWindows:           [2, 128] f32
 private var g_QuantizedPowers:        [1024] f64
 
 // Codebook of the bands that hold noise instead of coded lines.
-private const NoiseBook = 13_s32
+internal const NoiseBook = 13_s32
+
+private const MaxTnsOrder = 20_s32     // Of the filters of AAC Main; the other object types stop at twelve.
 
 // Limits of the noise scales, past which a stream is damaged.
 private const MinNoiseScale = -100_s32
@@ -874,12 +879,26 @@ internal struct Ics
     groupLength:     [8] s32
 }
 
+// Returns the window of the first half of a frame that is not a sequence of short ones.
+private func longLeftWindow(value: *const Ics, previousShape: s32)->[*] const f32
+{
+    return value.windowSequence == 3 ? cast([*] const f32, ref g_TransitionWindows[previousShape, 0]) :
+           cast([*] const f32, ref g_LongWindows[previousShape, 0])
+}
+
+// Returns the window of the second half.
+private func longRightWindow(value: *const Ics)->[*] const f32
+{
+    return value.windowSequence == 1 ? cast([*] const f32, ref g_RightTransitionWindows[value.windowShape, 0]) :
+           cast([*] const f32, ref g_RightLongWindows[value.windowShape, 0])
+}
+
 private struct TnsFilter
 {
     order:     s32
     length:    s32
     direction: s32
-    lpc:       [13] f64
+    lpc:       [MaxTnsOrder + 1] f64
 }
 
 // Skips a data stream element, table 4.10: broadcasters use it for ancillary data.
@@ -946,13 +965,17 @@ internal struct AacCodec
     couplings:       Array!{Coupling}
     isBatched:       bool     // Access units are decoded out of order.
     outputChannels:  s32
-    isProbe:         bool                        // Packets are looked at, each on its own.
-    isDownsampled:   bool                        // Band replication keeps the rate of the coded channels.
-    sawReplication:  bool                        // The last access unit had an extension payload.
-    sawStereo:       bool                        // It had parametric stereo.
-    sawHeader:       bool                        // Its extension payloads can be read without the ones before.
-    replications:    Array!{SbrElement}          // One for each element, or none for the Low Complexity profile alone.
-    work:            Array!{ReplicationWork}     // One when HE-AAC is decoded.
+    isProbe:         bool                          // Packets are looked at, each on its own.
+    isDownsampled:   bool                          // Band replication keeps the rate of the coded channels.
+    sawReplication:  bool                          // The last access unit had an extension payload.
+    sawStereo:       bool                          // It had parametric stereo.
+    sawHeader:       bool                          // Its extension payloads can be read without the ones before.
+    replications:    Array!{SbrElement}            // One for each element, or none for the Low Complexity profile alone.
+    work:            Array!{ReplicationWork}       // One when HE-AAC is decoded.
+    predictions:     Array!{PredictionData}        // One for each coded channel of AAC Main and AAC LTP.
+    mainPredictors:  Array!{MainPredictor}         // One for each coded channel of AAC Main.
+    longTerms:       Array!{LongTermPredictor}     // One for each channel of AAC LTP.
+    analysis:        Array!{Mdct}                  // One for AAC LTP.
 }
 
 internal impl AacCodec
@@ -962,6 +985,16 @@ internal impl AacCodec
         for ref replication in .replications
         {
             replication.restart()
+        }
+
+        for ref predictor in .mainPredictors
+        {
+            deref predictor = {}
+        }
+
+        for ref predictor in .longTerms
+        {
+            deref predictor = {}
         }
 
         .couplings.clear()
@@ -978,7 +1011,25 @@ internal impl AacCodec
         .frameSamples    = cast(s32, config.frameSamples)
         .channels        = cast(s32, config.coreChannels())
         .sources         = config.outputSources()
+        .predictions.clear()
+        .mainPredictors.clear()
+        .longTerms.clear()
+        .analysis.clear()
+        if config.objectType == .Main
+        {
+            .predictions.resize(CodedChannels)
+            .mainPredictors.resize(CodedChannels)
+        }
+        else if config.objectType == .LongTermPrediction
+        {
+            .predictions.resize(CodedChannels)
+            .longTerms.resize(cast(u64, .channels))
+            .analysis.add(Mdct.create(2 * FrameSamples))
+        }
     }
+
+    // Whether access units need more of the ones before than their overlap.
+    mtd const isPredicted()->bool => not .predictions.isEmpty()
 
     mtd const isShortFrame()->bool => .frameSamples != FrameSamples
 
@@ -988,7 +1039,8 @@ internal impl AacCodec
 
     mtd const longBands()->s32 => .isShortFrame() ? cast(s32, shortFrameLongBands(.sampleRateIndex)) : NumSwbLong[.sampleRateIndex]
 
-    mtd parseIcsInfo(reader: *BitReader, value: *Ics) fail
+    // Reads the windows and the prediction that `channel` states, for `sharing` channels.
+    mtd parseIcsInfo(reader: *BitReader, value: *Ics, channel, sharing: s32) fail
     {
         discard reader.get1()
         value.windowSequence = cast(s32, reader.get(2))
@@ -1025,15 +1077,41 @@ internal impl AacCodec
             value.numWindows      = 1
             value.numWindowGroups = 1
             value.groupLength[0]  = 1
-            if reader.get1()
-            {
-                fail UnsupportedFormatError{"AAC prediction is not supported by the Low Complexity profile"}
-            }
-
             if value.maxSfb > .longBands()
             {
                 fail InvalidFormatError{"AAC long window exceeds its scalefactor bands"}
             }
+
+            if reader.get1()
+            {
+                try .readPrediction(reader, value.maxSfb, channel, sharing)
+            }
+        }
+    }
+
+    // Reads what follows the bit that announces prediction, table 4.6.
+    #[Swag.NoInline]
+    mtd readPrediction(reader: *BitReader, maxSfb, channel, sharing: s32) fail
+    {
+        if not .isPredicted()
+        {
+            fail InvalidFormatError{"AAC Low Complexity access unit uses prediction"}
+        }
+
+        if not .mainPredictors.isEmpty()
+        {
+            let data = try PredictionData.readMain(reader, .sampleRateIndex, maxSfb)
+            for index in sharing
+            {
+                .predictions[channel + index] = data
+            }
+
+            return
+        }
+
+        for index in sharing where reader.get1()
+        {
+            .predictions[channel + index] = PredictionData.readLongTerm(reader, maxSfb)
         }
     }
 
@@ -1147,7 +1225,8 @@ internal impl AacCodec
         Memory.copy(ref .coefficients[channel, 0], ref natural, #sizeof(natural))
     }
 
-    mtd applyTns(channel: s32)
+    // Undoes the filters that shaped the noise of `lines`, the spectrum of a channel, or applies them again with `Shapes`.
+    mtd const applyTns!{Shapes: bool}(channel: s32, lines: [*] f32)
     {
         let value    = ref .ics[channel]
         let isShort  = value.windowSequence == 2
@@ -1180,14 +1259,16 @@ internal impl AacCodec
 
                 let increment = filter.direction ? -1 : 1
                 var line      = filter.direction ? end - 1 : start
-                var history: [13] f64
+                var history: [MaxTnsOrder + 1] f64
                 for sample in end - start
                 {
-                    var valueAtLine  = cast(f64, .coefficients[channel, base + line])
+                    let input        = cast(f64, lines[base + line])
+                    var valueAtLine  = input
                     let historyCount = Math.min(sample, filter.order)
                     for order in 1 until historyCount + 1
                     {
-                        valueAtLine -= filter.lpc[order] * history[order - 1]
+                        let past = filter.lpc[order] * history[order - 1]
+                        valueAtLine += Shapes ? past : -past
                     }
 
                     var order = filter.order - 1
@@ -1197,9 +1278,9 @@ internal impl AacCodec
                         order -= 1
                     }
 
-                    history[0] = valueAtLine
-                    .coefficients[channel, base + line] = cast(f32, valueAtLine)
-                    line       += increment
+                    history[0]         = Shapes ? input : valueAtLine
+                    lines[base + line] = cast(f32, valueAtLine)
+                    line               += increment
                 }
             }
         }
@@ -1222,7 +1303,6 @@ internal impl AacCodec
     // `isSparse` tells that no line after the sixteenth is coded.
     mtd const transform(value: *const Ics, previousShape: s32, spectrum: [*] const f32, overlap: [*] f32, output: [*] f32, isSparse = false)
     {
-        let currentShape = value.windowShape
         if .isShortFrame()
         {
             transformShortFrame(value, previousShape, spectrum, overlap, output)
@@ -1231,11 +1311,7 @@ internal impl AacCodec
 
         if value.windowSequence != 2
         {
-            let leftWindow = value.windowSequence == 3 ? cast([*] const f32, ref g_TransitionWindows[previousShape, 0]) :
-                             cast([*] const f32, ref g_LongWindows[previousShape, 0])
-            let rightWindow = value.windowSequence == 1 ? cast([*] const f32, ref g_RightTransitionWindows[currentShape, 0]) :
-                              cast([*] const f32, ref g_RightLongWindows[currentShape, 0])
-            let window: ImdctOverlap = {leftWindow, rightWindow, overlap}
+            let window: ImdctOverlap = {longLeftWindow(value, previousShape), longRightWindow(value), overlap}
             if isSparse
             {
                 g_ImdctLong.run!{512, true}(spectrum, output, ref window)
@@ -1248,8 +1324,9 @@ internal impl AacCodec
         else
         {
             var time: [2048] f32
-            let buffer      = cast([*] f32, ref time[0])
-            let rightWindow = cast([*] const f32, ref g_ShortWindows[currentShape, 0])
+            let currentShape = value.windowShape
+            let buffer       = cast([*] f32, ref time[0])
+            let rightWindow  = cast([*] const f32, ref g_ShortWindows[currentShape, 0])
             const Reverse = cast(Simd.U32x4, [3_u32, 2, 1, 0])
             for window in 8
             {
@@ -1345,6 +1422,7 @@ internal impl AacCodec
         Memory.set(ref .tnsFilterCount[channel, 0], 0, #sizeof(.tnsFilterCount[0]))
         let value       = ref .ics[channel]
         let windowCount = value.windowSequence == 2 ? 8 : 1
+        let maxOrder    = value.windowSequence == 2 ? 7_s32 : .config.objectType == .Main ? MaxTnsOrder : 12
         for window in windowCount
         {
             let filterCount = cast(s32, reader.get(value.windowSequence == 2 ? 1 : 2))
@@ -1352,10 +1430,14 @@ internal impl AacCodec
             for filterIndex in filterCount
             {
                 let length = cast(s32, reader.get(value.windowSequence == 2 ? 4 : 6))
-                var order  = cast(s32, reader.get(value.windowSequence == 2 ? 3 : 5))
-                order = Math.min(order, value.windowSequence == 2 ? 7 : 12)
+                let order  = cast(s32, reader.get(value.windowSequence == 2 ? 3 : 5))
+                if order > maxOrder
+                {
+                    fail InvalidFormatError{"AAC noise shaping filter has too many coefficients"}
+                }
+
                 var direction = 0_s32
-                var lpc: [13] f64
+                var lpc: [MaxTnsOrder + 1] f64
                 lpc[0] = 1
                 if order
                 {
@@ -1366,7 +1448,7 @@ internal impl AacCodec
                     let half       = cast(f64, (1 << (resolution - 1)))
                     let positive   = (half - 0.5) / Math.ConstF64.PiBy2
                     let negative   = (half + 0.5) / Math.ConstF64.PiBy2
-                    var reflection: [13] f64
+                    var reflection: [MaxTnsOrder + 1] f64
                     for index in order
                     {
                         var raw  = cast(s32, reader.get(bitCount))
@@ -1531,7 +1613,7 @@ internal impl AacCodec
         let value      = ref .ics[channel]
         if not commonWindow
         {
-            try .parseIcsInfo(reader, value)
+            try .parseIcsInfo(reader, value, channel, 1)
         }
 
         let bandCount = value.windowSequence == 2 ? value.numWindowGroups * value.maxSfb : value.maxSfb
@@ -1604,7 +1686,7 @@ internal impl AacCodec
 
         if reader.get1()
         {
-            fail UnsupportedFormatError{"AAC gain control is not supported by the Low Complexity profile"}
+            fail InvalidFormatError{"AAC access unit uses gain control without its profile"}
         }
 
         try .decodeSpectral(reader, channel)
@@ -1670,7 +1752,8 @@ internal impl AacCodec
         }
     }
 
-    mtd applyStereoPair(left: s32)
+    // Restores the channels that a pair codes together, those of `Intensity`, of `Sums`, or both.
+    mtd applyStereoPair!{Sums: bool, Intensity: bool}(left: s32)
     {
         let right      = left + 1
         let value      = ref .ics[left]
@@ -1699,7 +1782,7 @@ internal impl AacCodec
             let rightBook = .books[right, band]
             let intensity = rightBook == 14 or rightBook == 15
             let hasNoise  = .books[left, band] == NoiseBook or rightBook == NoiseBook
-            if .usesMs[left] and .msUsed[left, band] and not intensity and not hasNoise
+            if Sums and .usesMs[left] and .msUsed[left, band] and not intensity and not hasNoise
             {
                 // AAC scalefactor band widths are multiples of four.
                 let middleBand = cast([*] f32, ref .coefficients[left, line])
@@ -1714,7 +1797,7 @@ internal impl AacCodec
                 }
             }
 
-            if intensity
+            if Intensity and intensity
             {
                 var sign = rightBook == 15 ? 1_f64 : -1_f64
                 if .usesMs[left] and .msUsed[left, band]
@@ -1748,15 +1831,17 @@ internal impl AacCodec
         .deinterleaveShort(channel)
         if .couplings.isEmpty()
         {
-            .applyTns(channel)
+            .applyTns!{false}(channel, ref .coefficients[channel, 0])
             .imdctChannel(channel, output)
+            .rememberSamples(channel, output)
             return
         }
 
         .addCouplings(channel, .BeforeShaping, ref .coefficients[channel, 0])
-        .applyTns(channel)
+        .applyTns!{false}(channel, ref .coefficients[channel, 0])
         .addCouplings(channel, .AfterShaping, ref .coefficients[channel, 0])
         .imdctChannel(channel, output)
+        .rememberSamples(channel, output)
         .addCouplings(channel, .Samples, output)
     }
 
@@ -1780,15 +1865,105 @@ internal impl AacCodec
             .synthesizeNoise(channel, channel > 0 and .pairStart[channel - 1])
         }
 
-        for channel in .channels where .pairStart[channel]
+        if .isPredicted()
         {
-            .applyStereoPair(channel)
+            .predictPairs()
+        }
+        else
+        {
+            for channel in .channels where .pairStart[channel]
+            {
+                .applyStereoPair!{true, true}(channel)
+            }
         }
 
         for ref coupling in .couplings where coupling.isUsed and coupling.stage == .Samples
         {
             .transform(ref coupling.ics, coupling.previousShape, ref coupling.lines[0], ref coupling.overlap[0], ref coupling.samples[0])
             coupling.previousShape = coupling.ics.windowShape
+        }
+    }
+
+    // Restores the pairs and adds the prediction, which works on the channels without their sum and difference.
+    //
+    // The right channel takes its intensity bands from the left one with the prediction of AAC Main, but
+    // without that of AAC LTP.
+    #[Swag.NoInline]
+    mtd predictPairs()
+    {
+        for channel in .channels where .pairStart[channel]
+        {
+            if .mainPredictors.isEmpty()
+            {
+                .applyStereoPair!{true, true}(channel)
+            }
+            else
+            {
+                .applyStereoPair!{true, false}(channel)
+            }
+        }
+
+        for channel in .channels
+        {
+            .predict(channel)
+        }
+
+        for channel in .channels where .pairStart[channel] and not .mainPredictors.isEmpty()
+        {
+            .applyStereoPair!{false, true}(channel)
+        }
+    }
+
+    // Adds the prediction to the lines of a channel, before their noise is shaped.
+    mtd predict(channel: s32)
+    {
+        let data = ref .predictions[channel]
+        if not .mainPredictors.isEmpty()
+        {
+            .mainPredictors[channel].process(data, ref .ics[channel], .sampleRateIndex, ref .books[channel, 0], ref .coefficients[channel, 0])
+            return
+        }
+
+        if not data.isPresent
+        {
+            return
+        }
+
+        // The encoder predicts the spectrum with the windows and the filters that this frame has.
+        let value = ref .ics[channel]
+        let left  = longLeftWindow(value, .previousShape[channel])
+        let right = longRightWindow(value)
+        var time:     [2 * FrameSamples] f32
+        var spectrum: [FrameSamples] f32
+        .longTerms[channel].estimate(data, ref .overlap[channel, 0], ref time[0])
+        for index in FrameSamples
+        {
+            time[index] *= left[index]
+            time[FrameSamples + index] *= right[index]
+        }
+
+        .analysis[0].forward(ref time[0], ref spectrum[0])
+        for index in FrameSamples
+        {
+            spectrum[index] *= 2
+        }
+
+        .applyTns!{true}(channel, ref spectrum[0])
+        let offsets = .longOffsets()
+        for band in Math.min(value.maxSfb, cast(s32, data.isUsed.count)) where data.isUsed[band]
+        {
+            for line in offsets[band] until offsets[band + 1]
+            {
+                .coefficients[channel, line] += spectrum[line]
+            }
+        }
+    }
+
+    mtd rememberSamples(channel: s32, samples: [*] const f32)
+    {
+        if not .longTerms.isEmpty()
+        {
+            .longTerms[channel].add(samples)
         }
     }
 
@@ -1916,6 +2091,11 @@ internal impl AacCodec
             coupling.isUsed = false
         }
 
+        for ref prediction in .predictions
+        {
+            prediction.isPresent = false
+        }
+
         var readElements    = 0_u32     // One bit for each element.
         var decodedChannels = 0_s32
         var lastElement     = 0_s32
@@ -1970,7 +2150,7 @@ internal impl AacCodec
                 if commonWindow
                 {
                     var shared: Ics
-                    try .parseIcsInfo(ref reader, ref shared)
+                    try .parseIcsInfo(ref reader, ref shared, pair, 2)
                     let msMaskPresent = cast(s32, reader.get(2))
                     if msMaskPresent == 3
                     {
@@ -2093,8 +2273,17 @@ internal impl AacCodec
         let value = ref .ics[CouplingChannel]
         try coupling.readGains(reader, ref .books[CouplingChannel, 0], value.numWindowGroups * value.maxSfb)
         .synthesizeNoise(CouplingChannel, false)
+        if not .mainPredictors.isEmpty()
+        {
+            .predict(CouplingChannel)
+        }
+        else if .isPredicted() and .predictions[CouplingChannel].isPresent
+        {
+            fail UnsupportedFormatError{"long-term prediction of AAC coupling channels is not supported"}
+        }
+
         .deinterleaveShort(CouplingChannel)
-        .applyTns(CouplingChannel)
+        .applyTns!{false}(CouplingChannel, ref .coefficients[CouplingChannel, 0])
         coupling.ics    = deref value
         coupling.lines  = .coefficients[CouplingChannel]
         coupling.isUsed = true
@@ -2157,7 +2346,6 @@ internal impl AacCodec
     #[Swag.NoInline]
     mtd reconstructFloat32(destination: [*] f32)
     {
-        const Step = 1.0_f32 / 32_768
         if .replications.isEmpty()
         {
             .prepareSpectrum()
@@ -2185,7 +2373,7 @@ internal impl AacCodec
 
             for frame in frames
             {
-                destination[frame * stride + cast(u64, channel)] = samples[frame] * Step
+                destination[frame * stride + cast(u64, channel)] = samples[frame] * Float32Step
             }
         }
     }
@@ -2203,7 +2391,7 @@ internal impl AacCodec
         .replications.resize(cast(u64, .channels))
         for ref replication in .replications
         {
-            replication.initialize(SampleRates[.sampleRateIndex])
+            replication.initialize(SampleRates[.sampleRateIndex], .frameSamples)
         }
     }
 
@@ -2285,7 +2473,7 @@ internal impl AacCodec
     }
 
     // Returns the sample frames one packet decodes to.
-    mtd const packetFrames()->u64 => not .replications.isEmpty() and not .isDownsampled ? SbrFrameSamples : cast(u64, .frameSamples)
+    mtd const packetFrames()->u64 => not .replications.isEmpty() and not .isDownsampled ? cast(u64, 2 * .frameSamples) : cast(u64, .frameSamples)
 }
 
 #[Swag.Inline]
@@ -2455,7 +2643,7 @@ private func mergeSurroundPcm16(worker: [*] AacCodec, head: [*] const f32, prev:
     }
 }
 
-private func mergeChunk(states: [*] AacCodec, heads: [*] const f32, initialOverlap: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] s16)
+private func mergeChunk!{T}(states: [*] AacCodec, heads: [*] const f32, initialOverlap: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] T)
 {
     for index in first until end
     {
@@ -2463,29 +2651,7 @@ private func mergeChunk(states: [*] AacCodec, heads: [*] const f32, initialOverl
         let prev         = index ? ref states[index - 1].overlap : initialOverlap
         let head         = heads + index * stride
         let packetOutput = output + stride * index
-        if worker.channels == 2
-        {
-            let left      = head
-            let right     = head + FrameSamples
-            let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
-            let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
-            for group in FrameSamples / 4
-            {
-                let frame = 4 * group
-                let l     = Simd.load(left + frame) + Simd.load(leftTail + frame)
-                let r     = Simd.load(right + frame) + Simd.load(rightTail + frame)
-                Simd.store(packetOutput + 2 * frame, packStereoPcm16(l, r))
-            }
-        }
-        else if worker.channels == 1
-        {
-            mergeMonoPcm16(head, ref (deref prev)[0, 0], packetOutput)
-        }
-        else if worker.channels == 6
-        {
-            mergeSurroundPcm16(worker, head, prev, packetOutput)
-        }
-        else
+        #static if #typeof(T) == f32
         {
             for channel in worker.channels
             {
@@ -2494,14 +2660,52 @@ private func mergeChunk(states: [*] AacCodec, heads: [*] const f32, initialOverl
                 let tail    = cast([*] const f32, ref (deref prev)[source, 0])
                 for frame in FrameSamples
                 {
-                    packetOutput[frame * worker.channels + channel] = roundPcm16(current[frame] + tail[frame])
+                    packetOutput[frame * worker.channels + channel] = (current[frame] + tail[frame]) * Float32Step
+                }
+            }
+        }
+        else
+        {
+            if worker.channels == 2
+            {
+                let left      = head
+                let right     = head + FrameSamples
+                let leftTail  = cast([*] const f32, ref (deref prev)[0, 0])
+                let rightTail = cast([*] const f32, ref (deref prev)[1, 0])
+                for group in FrameSamples / 4
+                {
+                    let frame = 4 * group
+                    let l     = Simd.load(left + frame) + Simd.load(leftTail + frame)
+                    let r     = Simd.load(right + frame) + Simd.load(rightTail + frame)
+                    Simd.store(packetOutput + 2 * frame, packStereoPcm16(l, r))
+                }
+            }
+            else if worker.channels == 1
+            {
+                mergeMonoPcm16(head, ref (deref prev)[0, 0], packetOutput)
+            }
+            else if worker.channels == 6
+            {
+                mergeSurroundPcm16(worker, head, prev, packetOutput)
+            }
+            else
+            {
+                for channel in worker.channels
+                {
+                    let source  = worker.sourceChannel(channel)
+                    let current = head + source * FrameSamples
+                    let tail    = cast([*] const f32, ref (deref prev)[source, 0])
+                    for frame in FrameSamples
+                    {
+                        packetOutput[frame * worker.channels + channel] = roundPcm16(current[frame] + tail[frame])
+                    }
                 }
             }
         }
     }
 }
 
-private func synthesizeMergeChunk(states: [*] AacCodec, heads: [*] f32, shape: *const ([MaxChannels] s32), history: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] s16)
+private func synthesizeMergeChunk!{T}(states: [*] AacCodec, heads: [*] f32, shape: *const ([MaxChannels] s32), history: *const ([MaxChannels, FrameSamples] f32), first, end, stride: u64, output: [*] T)
 {
     for index in first until end
     {
@@ -2510,7 +2714,7 @@ private func synthesizeMergeChunk(states: [*] AacCodec, heads: [*] f32, shape: *
         // The first packet of a later lane still needs the adjacent lane's tail.
         if not first or index > first
         {
-            mergeChunk(states, heads, history, index, index + 1, stride, output)
+            mergeChunk!{T}(states, heads, history, index, index + 1, stride, output)
         }
     }
 }
@@ -2519,12 +2723,15 @@ private func synthesizeMergeChunk(states: [*] AacCodec, heads: [*] f32, shape: *
 internal func canDecodePacketBatch(decoder: IPacketCodec)->bool
 {
     let codec = catch cast(*AacCodec, decoder) { return false }
-    return codec.replications.isEmpty() and codec.couplings.isEmpty() and not codec.isShortFrame()
+    return codec.replications.isEmpty() and
+           codec.couplings.isEmpty() and
+           not codec.isShortFrame() and
+           not codec.isPredicted()
 }
 
 // Synthesizes bounded batches in packet order and publishes the decoder's history
 // only when every packet succeeds. Discard partial PCM before replaying a failed batch.
-internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..] const u8), output: [..] s16, laneCount: u64) fail
+internal func decodePacketBatch!{T}(decoder: IPacketCodec, packets: [..] const ([..] const u8), output: [..] T, laneCount: u64) fail
 {
     let initial = try cast(*AacCodec, decoder)
     let stride  = cast(u64, initial.channels) * FrameSamples
@@ -2588,17 +2795,17 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
                 let end   = count * (lane + 1) / lanes
                 group.spawn(func|states, heads, shape, history, first, end, stride, target|()
                 {
-                    synthesizeMergeChunk(states, heads, shape, history, first, end, stride, target)
+                    synthesizeMergeChunk!{T}(states, heads, shape, history, first, end, stride, target)
                 })
             }
 
-            synthesizeMergeChunk(states, heads, shape, history, 0, count / lanes, stride, target)
+            synthesizeMergeChunk!{T}(states, heads, shape, history, 0, count / lanes, stride, target)
             try group.join()
 
             for lane in 1 until lanes
             {
                 let first = count * lane / lanes
-                mergeChunk(states, heads, history, first, first + 1, stride, target)
+                mergeChunk!{T}(states, heads, history, first, first + 1, stride, target)
             }
         }
         else
@@ -2612,7 +2819,7 @@ internal func decodePacketBatch(decoder: IPacketCodec, packets: [..] const ([..]
 
             synthesizeChunk(states, heads, shape, 0, count / lanes, stride)
             try group.join()
-            mergeChunk(states, heads, history, 0, count, stride, target)
+            mergeChunk!{T}(states, heads, history, 0, count, stride, target)
         }
 
         let final = states + count - 1
@@ -2635,8 +2842,10 @@ impl IPacketCodec for AacCodec
 
     mtd impl initialize(config: [..] const u8, sampleRateHz, channels: u32) fail
     {
-        let audio      = try AudioConfig.parse(config)
-        let isDoubled  = sampleRateHz == 2 * audio.coreRate() and audio.bandReplication != .Absent
+        let audio     = try AudioConfig.parse(config)
+        let isDoubled = sampleRateHz == 2 * audio.coreRate() and
+                        audio.bandReplication != .Absent and
+                        not audio.explicitRate
         let isSpread   = channels == 2 and audio.coreChannels() == 1 and audio.parametricStereo != .Absent
         let replicates = isDoubled or audio.bandReplication == .Present and audio.outputRate == sampleRateHz
         if not isDoubled and audio.coreRate() != sampleRateHz or audio.coreChannels() != channels and not (isSpread and replicates)
@@ -2713,7 +2922,7 @@ internal func packetCodec(_: SoundFileEncoding)->PacketCodecDesc => describePack
         decoder.coefficients[1, index] = 2
     }
 
-    decoder.applyStereoPair(0)
+    decoder.applyStereoPair!{true, true}(0)
     for index in FrameSamples
     {
         Swag.require(decoder.coefficients[1, index] == 2)

@@ -8,6 +8,7 @@ namespace ExitCode
 {
     const Success      = 0_s32     // Everything was accepted
     const CommandLine  = 1_s32     // The arguments or the files are wrong, and nothing was compiled
+    const CommandError = 4_s32     // `new` or `fix` could not do what it was asked
     const CompileError = 5_s32     // A source has an error, or a program did not end as it should
 }
 
@@ -33,9 +34,14 @@ func run(options: *const Options, writer: *RecordWriter)->s32
     writer.isSilent     = options.isSilent
     writer.hasDurations = options.hasDurations
 
+    if not checkOptions(options, writer)
+    {
+        return ExitCode.CommandLine
+    }
+
     var session = Session{options, writer}
     let exit    = session.run()
-    if exit != ExitCode.CommandLine
+    if exit != ExitCode.CommandLine and options.command != .Info
     {
         let outcome  = exit != ExitCode.Success ? Outcome.Error : writer.warningCount ? Outcome.Warning : Outcome.Ok
         let name     = commandName(options.command)
@@ -46,7 +52,9 @@ func run(options: *const Options, writer: *RecordWriter)->s32
                        options.command != .Sema and
                        options.command != .Format and
                        options.command != .Clean and
-                       options.command != .Doc
+                       options.command != .Doc and
+                       options.command != .New and
+                       options.command != .Fix
         let shownOptions = hasCode ? configurationName(options.configuration) : ""
         writer.stage("command", outcome, [title.toString(), shownOptions, errors.toString(), warnings.toString()], watch.elapsedMicroseconds())
     }
@@ -54,9 +62,22 @@ func run(options: *const Options, writer: *RecordWriter)->s32
     return exit
 }
 
+// Reports that the filters of the command leave no test to run.
+func reportNoTest(writer: *RecordWriter)
+{
+    writer.error("cmd_err_test_filter_no_match",
+                 "no '#test' function ran with the active test filters",
+                 help: "check '--test-tag' and '--test-file', or run without it")
+}
+
 // Returns what a command works on, as its last line names it.
 private func scopeName(options: *const Options)->String
 {
+    if options.command == .New and options.workspace.isEmpty()
+    {
+        return options.project == .Script ? scriptName(options) : options.projectName
+    }
+
     if options.workspace.length
     {
         let name = String.from(Path.fileName(absolutePath(options.directory, options.workspace)))
@@ -80,10 +101,26 @@ private func scopeName(options: *const Options)->String
 
     if options.files.count
     {
-        return options.files.count == 1 ? options.files[0] : Format.toString("% files", options.files.count)
+        return options.files.count == 1 ? displayPath(options.directory, absolutePath(options.directory, options.files[0])) : Format.toString("% files", options.files.count)
     }
 
     return "sources"
+}
+
+internal
+{
+    // Reports that the options leave nothing to read.
+    func reportNoInput(writer: *RecordWriter)
+    {
+        writer.error("cmd_err_no_input", "no source input was selected", "", "check the input paths and any file filter")
+    }
+
+    // Returns the name of the file that sources given one by one or by directory make, `first` being one of them.
+    func nameOfSources(options: *const Options, first: string)->String
+    {
+        let source = options.directories.isEmpty() ? first : options.directories[0].toString()
+        return Path.fileNameWithoutExtension(absolutePath(options.directory, source)) orelse ""
+    }
 }
 
 private struct Session
@@ -96,9 +133,32 @@ private impl Session
 {
     mtd run()->s32
     {
-        if .options.command == .Clean
+        if .options.showsLayout
         {
-            return Cleaner{.options, .writer}.run()
+            return showLayout(.options, .writer)
+        }
+
+        if .options.showsOptions
+        {
+            return Description{.options, .writer}.showOptions()
+        }
+
+        // The other commands have a count of their own to show.
+        if .options.isDryRun and
+           .options.command != .Format and
+           .options.command != .Clean and
+           .options.command != .Fix
+        {
+            return Description{.options, .writer}.showPlan()
+        }
+
+        switch .options.command
+        {
+        case .Clean: return Cleaner{.options, .writer}.run()
+        case .New:   return ProjectMaker{.options, .writer}.run()
+        case .Fix:   return Fixer{.options, .writer}.run()
+        case .Info:  return Information{.options, .writer}.run()
+        default:     break
         }
 
         if .options.module.length or .options.workspace.length
@@ -120,7 +180,7 @@ private impl Session
         let paths = collectPaths(.options, .writer)
         if not .writer.errorCount and paths.isEmpty()
         {
-            .writer.error("cmd_err_no_input", "no source input was selected", "", "check the input paths and any file filter")
+            reportNoInput(.writer)
         }
 
         if .writer.errorCount
@@ -131,11 +191,22 @@ private impl Session
         var name = .options.artifactName
         if name.isEmpty()
         {
-            let source = .options.directories.isEmpty() ? paths[0] : .options.directories[0]
-            name = Path.fileNameWithoutExtension(absolutePath(.options.directory, source))
+            name = nameOfSources(.options, paths[0])
         }
 
-        var program = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var program  = SourceProgram{options: .options, writer: .writer, name: name, space: .options.moduleNamespace.length ? .options.moduleNamespace : spaceNamed(name)}
+        var set:      ModuleSet
+        var imported = ImportedSources{.options, ref set}
+        if not isReadOnly(.options.command) and (.options.importModules.count or .options.importFiles.count)
+        {
+            if not set.loadInterfaces(.options, .writer)
+            {
+                return ExitCode.CompileError
+            }
+
+            program.imports = imported.importsOf(0, .writer)
+        }
+
         .runSources(ref program, paths.toSlice(), .options.artifact == .Default ? .Executable : .options.artifact)
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
     }
@@ -220,12 +291,11 @@ private impl Session
         var set: ModuleSet
         if not set.load(.options, .writer)
         {
-            if not .options.workspace.length
+            if .options.workspace.length
             {
-                return ExitCode.CommandLine
+                .writer.stage("workspace", .Error, [scopeName(.options).toString()], watch.elapsedMicroseconds())
             }
 
-            .writer.stage("workspace", .Error, [scopeName(.options).toString()], watch.elapsedMicroseconds())
             return ExitCode.CompileError
         }
 
@@ -247,11 +317,19 @@ private impl Session
 
         if .options.workspace.length
         {
+            if .options.command == .Test and
+               .options.isFiltered() and
+               passed == 0 and
+               .writer.errorCount == 0
+            {
+                reportNoTest(.writer)
+            }
+
             let title   = scopeName(.options)
             let modules = countText(set.order.count, "module")
             let shown   = done == set.order.count ? modules : Format.toString("%/%", done, modules)
             let tests   = passed ? Format.toString("% passed", passed) : String{}
-            .writer.stage("workspace", .writer.errorCount ? .Error : .Ok, [title.toString(), shown.toString(), tests.toString()], watch.elapsedMicroseconds())
+            .writer.stage("workspace", .writer.errorCount ? .Error : .writer.warningCount ? .Warning : .Ok, [title.toString(), shown.toString(), tests.toString()], watch.elapsedMicroseconds())
         }
 
         return .writer.errorCount ? ExitCode.CompileError : ExitCode.Success
@@ -453,7 +531,7 @@ private impl ModuleRun
         {
             let files = countText(.fileCount + .program.importedCount(), "file")
             let tests = .program.passed ? Format.toString("% passed", .program.passed) : String{}
-            .writer.stage("module", .writer.errorCount != .errors ? .Error : .Ok, [.setup.name.toString(), files.toString(), tests.toString()], .watch.elapsedMicroseconds())
+            .writer.stage("module", .writer.errorCount != .errors ? .Error : .writer.warningCount != .warnings ? .Warning : .Ok, [.setup.name.toString(), files.toString(), tests.toString()], .watch.elapsedMicroseconds())
         }
 
         writer.errorCount   += .writer.errorCount - .errors

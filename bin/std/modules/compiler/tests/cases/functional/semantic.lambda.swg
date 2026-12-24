@@ -120,21 +120,21 @@
     expectMessages("#main { let f: func(s32)->s32 = func(x)->s64 => x\n discard f }",
                    "1:33 sema_err_cannot_cast: 'f' needs 'func(s32)->s32', but its initial value has type 'func(x: s32)->s64'")
     expectMessages("#main { let f: func(s32)->s32 = func(_) => \"a\"\n discard f }",
-                   "1:44 sema_err_cannot_cast: return value has type 'string', but function 'func' returns 's32'")
+                   "1:44 sema_err_cannot_cast: cannot cast from 'string' to 's32'")
     expectMessages("#main { let f: func(s32)->s32 = func(_) { }\n discard f }",
                    "1:41 sema_err_missing_return: the function can reach its end without returning a 's32'; [help] return a 's32' value on the path shown\n1:41 sema_note_function_continues: the function can reach its end from here")
     expectMessages("#main { let f: func(s32) = func(x) => x\n f(1) }",
-                   "1:39 sema_err_return_value_in_void: cannot return a value from void function 'func'; [help] remove the value, or give the function a return type\n1:28 sema_note_function_declared_here: function 'func' is declared here")
+                   "1:39 sema_err_return_value_in_void: cannot return a value from a void function; [help] remove the value, or give the function a return type")
     expectMessages("#main { let f = func(x: s32) { }\n f(1) }",
                    "1:22 sema_err_unused_parameter: unused parameter 'x'; [help] name it '_', or keep the name with 'discard x'")
     expectMessages("#main { let f = func() { return 5 }\n f() }",
-                   "1:33 sema_err_return_value_in_void: cannot return a value from void function 'func'; [help] remove the value, or give the function a return type\n1:17 sema_note_function_declared_here: function 'func' is declared here")
+                   "1:33 sema_err_return_value_in_void: cannot return a value from a void function; [help] remove the value, or give the function a return type")
     expectMessages("func go(v: s32, f: func(s32)->s32)->s32 => f(v)\n#main { var k = 3\n k += 1\n Swag.print(go(4, func(x) => x * k)) }",
-                   "4:34 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'k'; [help] use a closure expression if you need to capture outer locals\n4:19 sema_note_function_declared_here: function 'func' is declared here\n2:13 sema_note_capture_source_declared_here: outer-scope variable 'k' is declared here")
+                   "4:34 sema_err_local_function_outer_scope_variable: local function cannot reference outer-scope variable 'k'; [help] use a closure expression if you need to capture outer locals\n2:13 sema_note_capture_source_declared_here: outer-scope variable 'k' is declared here")
     expectMessages("func go(v: s32, f: func(s32)->s32)->s32 => f(v)\nfunc bad(v: s32)->s32 fail { if v == 1 { fail \"no\" }\n return v }\n#main { Swag.print(go(1, ref bad)) }",
-                   "4:26 sema_err_cannot_cast: argument 2 for call to 'go' has type 'func(s32)->s32 fail', but parameter 'f' needs 'func(s32)->s32'")
+                   "4:26 sema_err_cannot_cast: argument 2 for call to 'go' has type 'func(s32)->s32 fail', but parameter 'f' needs 'func(s32)->s32'\n1:17 sema_note_parameter_declared_here: parameter 'f' of 'go' is declared here")
     expectMessages("#main { let f: func(s32)->s32 fail = func(x) { if x > 3 { fail \"a\" }\n return x }\n Swag.print(expect f(1)) }",
-                   "1:59 sema_err_fail_outside_fallible_context: 'fail' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here\n1:38 sema_note_function_declared_here: function 'func' is declared here")
+                   "1:59 sema_err_fail_outside_fallible_context: 'fail' can only be used in a context that can propagate errors; [help] declare the enclosing function with 'fail', or handle the error here")
 }
 
 // What the call of a function value needs.
@@ -145,7 +145,7 @@
     expectMessages("#main { let f: func(s32)->s32 = func(a = 5) => a\n Swag.print(f()) }",
                    "2:13 sema_err_too_few_arguments: call to 'f' needs 1 argument, found 0")
     expectMessages("#main { let f = func(a: s32, b: s32) => a + b\n Swag.print(f(1), f(1, 2, 3), f(a: 1, c: 2), f(\"a\", 1)) }",
-                   "2:13 sema_err_too_few_arguments: call to 'f' is missing required parameter 'b'; it needs 2 arguments, found 1\n2:27 sema_err_too_many_arguments: call to 'f' accepts 2 arguments, found 3\n2:39 sema_err_named_argument_unknown: unknown named argument 'c' in call to 'f'\n2:48 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'a' needs 's32'")
+                   "2:13 sema_err_too_few_arguments: call to 'f' is missing required parameter 'b'; it needs 2 arguments, found 1\n2:27 sema_err_too_many_arguments: call to 'f' accepts 2 arguments, found 3\n2:39 sema_err_named_argument_unknown: unknown named argument 'c' in call to 'f'\n2:39 sema_note_available_named_arguments: available named arguments: 'a', 'b'\n2:48 sema_err_cannot_cast: argument 1 for call to 'f' has type 'string', but parameter 'a' needs 's32'")
     expectMessages("#main { var f: maybe func()->s32\n f = null\n Swag.print(f()) }",
                    "3:13 sema_err_nullable_call: cannot call a 'maybe func()->s32' value that can still be null; [help] test the function value against null before calling. Use '!' only when null would break an invariant")
 }

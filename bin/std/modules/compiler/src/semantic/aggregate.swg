@@ -48,7 +48,7 @@ private impl AggregateWriter
     // Adds an element that has its final type.
     mtd add(body: *Body, offset: u64, value: Operand, node: NodeId, destination: Operand)
     {
-        if value.isError()
+        if value.isError() or not givesElement(body, value, node)
         {
             .isFailed = true
             return
@@ -387,9 +387,11 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
     let isTuple     = body.typeOf(type).flags & .Tuple
     var writer      = AggregateWriter{type: type}
     var isGiven: Array!{bool}
+    var givers:  Array!{NodeId}     // What gives each field its value
     var hasName     = false
     var next        = 0_u64
     isGiven.resize(layout.fieldCount)
+    givers.resize(layout.fieldCount)
     if layout.state == .Failed
     {
         return Operand.error()
@@ -406,7 +408,9 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         for child in children where not isPositional(tree, child) and fieldNamed(program, layout, body.nameOf(child)) == layout.fieldCount
         {
             let name = program.names.get(body.nameOf(child))
-            return body.reject(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+            body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+            noteFields(program, layout)
+            return Operand.error()
         }
 
         let count = Format.toString("%", children.count)
@@ -434,6 +438,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
             {
                 let name = program.names.get(body.nameOf(child))
                 body.report(.SemaErrMissingStructMember, child, {"requested-type", program.typeName(type)}, {"value", name})
+                noteFields(program, layout)
                 writer.isFailed = true
                 continue
             }
@@ -457,6 +462,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         if isGiven[index]
         {
             body.report(.SemaErrStructCastDuplicateField, child, {"requested-type", program.typeName(type)}, {"value", fieldName})
+            body.report(.SemaNotePreviousStructFieldInitializer, givers[index], {"value", fieldName})
             writer.isFailed = true
             continue
         }
@@ -467,6 +473,7 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         }
 
         isGiven[index] = true
+        givers[index]  = child
         let context = CastContext{role: .Field, name: field.name, callee: layout.name, isPassed: body.isArgument}
         let value   = evaluateElement(body, ref writer, valueNode, field.type, field.offset)
         writer.add(body, field.offset, convert(body, value, field.type, valueNode, context), valueNode, destination)
@@ -486,8 +493,17 @@ private func buildStruct(body: *Body, node: NodeId, children: [..] const u32, ty
         let field = deref ref program.types.fields[layout.firstField + i]
         if not isGiven[i] and field.init == 0 and not field.isLate and needsValue(body, field.type)
         {
+            // The name of a field that another module hides would not help.
+            if isForeign(body, ref layout, ref field)
+            {
+                body.report(.SemaErrTypeRequiresInit, node, {"type", program.typeName(type)})
+                writer.isFailed = true
+                break
+            }
+
             let name = program.names.get(field.name)
             body.report(.SemaErrStructCastMissingFieldNoDefault, node, {"what", "struct literal"}, {"requested-type", program.typeName(type)}, {"value", name})
+            noteField(program, layout, field)
             writer.isFailed = true
         }
     }
@@ -638,6 +654,7 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
     var values: Array!{Operand}
     var nodes:  Array!{NodeId}
     var isKnown = true
+    let isGiven = body.isArgument or node == body.untyped
     discard body.takeDestination(0)
     for child in children
     {
@@ -656,7 +673,9 @@ private func buildRecord(body: *Body, node: NodeId, children: [..] const u32)->O
         }
 
         // A value known not to be null gives a field that never is.
+        body.untyped = isGiven ? insideParens(tree, valueNode) : 0_u32
         let value = body.detach(evaluateGivenItem(body, valueNode))
+        body.untyped = isGiven ? node : 0_u32
         if value.isError()
         {
             return value
@@ -822,6 +841,11 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     }
 
     completeType(program, element)
+    if isArray and children.count < count and needsValue(body, element)
+    {
+        return rejectDefault(body, expected, node)
+    }
+
     let isWhole = isArray and wanted.count != OpenCount
     let type    = isWhole
                   ? expected
@@ -832,7 +856,12 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
     {
         let offset = i * size
         let value  = evaluateElement(body, ref writer, child, element, offset)
-        writer.add(body, offset, convert(body, value, element, child, {isGiven: true, isPassed: body.isArgument}), child, placed)
+        let result = convert(body, value, element, child, {isGiven: true, isPassed: body.isArgument})
+        if not writer.isFailed or result.isError()
+        {
+            // An element that cannot be written says it for the next ones, which have the same type.
+            writer.add(body, offset, result, child, placed)
+        }
     }
 
     var result = writer.finish(body)
@@ -1033,8 +1062,8 @@ func elementOfLiteral(body: *Body, node: NodeId, least: *Operand)->Operand
 // later.
 private func commonElement(body: *Body, children: [..] const u32, first: *Operand, literals: *Array!{Operand})->TypeId
 {
-    let mark = body.builder.mark()
-    let ends = body.defers.count
+    let mark  = body.builder.mark()
+    let ends  = body.defers.count
     let facts = saveFacts(body)
     defer
     {
@@ -1167,6 +1196,40 @@ private func adaptsTo(body: *Body, node: NodeId, type: TypeId)->bool
     return true
 }
 
+// Returns the type `alone` of a record literal, where the array literals that fit in the record `type` have its types.
+private func keepLists(body: *Body, type, alone: TypeId, node: NodeId)->TypeId
+{
+    let tree  = body.tree()
+    let types = ref body.program.types
+    if tree.kindOf(node) != .StructLiteral or
+       types.kindOf(type) != .Record or
+       types.kindOf(alone) != .Record
+    {
+        return alone
+    }
+
+    let known    = deref types.structOf(type)
+    let own      = deref types.structOf(alone)
+    let children = tree.childList(node, Slot.StructLiteral.Children)
+    if known.fieldCount != own.fieldCount or children.count != own.fieldCount
+    {
+        return alone
+    }
+
+    var fields: Array!{u32}
+    for child, i in children
+    {
+        let field = deref ref types.fields[own.firstField + i]
+        let given = types.fields[known.firstField + i].type
+        let value = tree.kindOf(child) == .NamedArgument ? tree.child(child, Slot.NamedArgument.Value) : child
+        let fits  = tree.kindOf(value) == .ArrayLiteral and adaptsTo(body, value, given)
+        fields.add(field.name)
+        fields.add(fits ? given : field.type)
+    }
+
+    return types.recordOf(fields.toSlice(), types.get(alone).flags)
+}
+
 // Returns the type that holds both the elements met so far and `value`, or reports it.
 private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeId)->TypeId
 {
@@ -1176,7 +1239,7 @@ private func joinElements(body: *Body, type: TypeId, value: Operand, node: NodeI
     }
 
     let isNumber = TypeTable.isNumeric(body.kindOf(type)) and TypeTable.isNumeric(body.kindOf(value.type))
-    let joined   = isNumber ? promote(body.program, type, value.type) : joinArrays(body, type, value.type)
+    let joined   = isNumber ? promote(body.program, type, value.type) : joinArrays(body, type, keepLists(body, type, value.type, node))
     if joined != Native.Invalid
     {
         return joined

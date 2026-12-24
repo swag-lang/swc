@@ -27,6 +27,20 @@ struct ProgramOptions
     public isTest:       bool                                  // Run the `#test` functions in place of `#main`
     public workers:      u32                                   // Largest number of threads, or zero for one per processor; the bytes do not depend on it
 
+    // Directory of the archives that the sources name, when they do not give a whole path, or nothing for the current one.
+    public directory: string = ""
+
+    // Name under which other programs of this compiler use this library, with the interface that
+    // [[Compiler.writeInterface]] makes, or nothing. The program must be lowered with [[Compiler.LoweringOptions.describesLinks]].
+    public interfaceName: string = ""
+
+    // Libraries made that way which the program uses, each one after those it needs itself, with the module of the
+    // program that holds the interface of each one.
+    public libraries:       [..] const string = []
+    public libraryModules:  [..] const u32    = []
+    public libraryArchives: [..] const string = []     // Path of each one that is an archive, or nothing for a shared library
+    public ownModule:       u32
+
     // Kind of file, and the names in it.
     //
     // Its functions, its imports, its exports and its sources are chosen by [[Compiler.compileProgram]], which
@@ -93,6 +107,37 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
     }
 
+    var exports:   Array!{NativeExport}
+    var linkNames: Array!{String}
+    let isShared = options.interfaceName.count != 0
+    if isShared or options.libraries.count
+    {
+        linkProgram(program,
+                    {libraries: options.libraries, modules: options.libraryModules, own: isShared ? options.ownModule : NoValue, name: options.interfaceName},
+                    ref runtime,
+                    ref exports,
+                    ref linkNames)
+    }
+
+    // The interface of a library names it without what the system adds.
+    for ref host in module.hosts
+    {
+        let place = Slice.findLinear(options.libraries, host.library.toString())
+        if place == Swag.U64.Max
+        {
+            continue
+        }
+
+        if options.libraryArchives[place].count
+        {
+            host.archive = options.libraryArchives[place]
+            host.library = ""
+            continue
+        }
+
+        host.library.append(isWindows ? ".dll" : ".so")
+    }
+
     // What the program writes through the streams of the C library only leaves them when it ends.
     var end = NoValue
     for i in module.hosts.count
@@ -103,12 +148,34 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         }
     }
 
+    // The objects of other languages have constructors, and destructors that the C library runs.
+    var inputs: LinkInputs
+    var first = NoValue
+    if options.native.output != .Object
+    {
+        inputs = try readLinkInputs(program, options.directory, isWindows)
+    }
+
+    if not inputs.archives.isEmpty()
+    {
+        first = cast(u32, module.hosts.count)
+        module.hosts.add(IrHostFunction{name: Native.LinkedStart, archive: inputs.archives[0].name})
+        runtime.imports.add(NativeImport{})
+        if end == NoValue
+        {
+            // Only its library matters.
+            end = first
+        }
+    }
+
     // Windows has no other way to end a process whose other threads still run.
     if (end != NoValue or isWindows) and options.native.output == .Executable
     {
-        var host = end == NoValue
+        var host = isWindows and first != NoValue
+                   ? IrHostFunction{name: Native.LinkedExit, archive: inputs.archives[0].name}
+                   : end == NoValue
                    ? IrHostFunction{name: "ExitProcess", library: "kernel32.dll"}
-                   : IrHostFunction{name: "exit", library: module.hosts[end].library}
+                   : IrHostFunction{name: "exit", library: end == first ? Elf.LibraryC : module.hosts[end].library.toString()}
         host.params.add(.I32)
         end = cast(u32, module.hosts.count)
         module.hosts.add(#move host)
@@ -125,10 +192,19 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         runtime.imports[i] = NativeImport{library: module.hosts[i].library.toString()}
     }
 
-    var exports: Array!{NativeExport}
+    for i in runtime.imports.count where not module.hosts[i].archive.isEmpty() and options.native.output != .Object
+    {
+        runtime.imports[i] = NativeImport{library: module.hosts[i].archive.toString()}
+    }
+
     for ref it in options.exports
     {
         exports.add(NativeExport{try findFunction(module, it.name), it.symbol orelse lastPart(it.name)})
+    }
+
+    for ref it in program.functions where isShared and it.module == options.ownModule
+    {
+        exports.add(NativeExport{it.function, it.symbol.toString()})
     }
 
     var debugged: Array!{NativeSource}
@@ -138,6 +214,9 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
     }
 
     var native = options.native
+    native.runPath    = options.libraries.count and not isWindows ? "$ORIGIN" : ""
+    native.archives   = inputs.archives.toSlice()
+    native.libraries  = inputs.libraries.toSlice()
     native.sources    = debugged.toSlice()
     native.entry      = NoValue
     native.exit       = end
@@ -156,17 +235,32 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
             fail Errors.BadParameterError{"the program has no `#main`"}
         }
 
-        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources)
+        native.entry = addEntry(program, "main", [.Need, .Run, .Init, work, .Drop], ref runtime, sources, first)
 
     case .SharedLibrary:
-        if hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)
+        // The program that uses the library through its interface calls its start and its end. The loader only calls those
+        // of the objects of other languages.
+        let isAlone = not isShared
+        let starts: [..] const EntryKind = isAlone ? [.Need, .Run, .Init] : []
+        let stops: [..] const EntryKind = isAlone ? [.Drop, .Stop] : []
+        if isAlone and (hasEntry(program, .Need) or hasEntry(program, .Run) or hasEntry(program, .Init)) or first != NoValue
         {
-            native.initialize = addEntry(program, "initialize", [.Need, .Run, .Init], ref runtime, sources)
+            native.initialize = addEntry(program, "initialize", starts, ref runtime, sources, first)
         }
 
-        if hasEntry(program, .Drop) or hasEntry(program, .Stop)
+        // The loader runs the destructors itself on Linux.
+        var last = NoValue
+        if isWindows and first != NoValue
         {
-            native.finalize = addEntry(program, "finalize", [.Drop, .Stop], ref runtime, sources)
+            last = cast(u32, module.hosts.count)
+            module.hosts.add(IrHostFunction{name: Native.LinkedStop, archive: inputs.archives[0].name})
+            runtime.imports.add(NativeImport{library: inputs.archives[0].name})
+            native.imports = runtime.imports.toSlice()
+        }
+
+        if isAlone and (hasEntry(program, .Drop) or hasEntry(program, .Stop)) or last != NoValue
+        {
+            native.finalize = addEntry(program, "finalize", stops, ref runtime, sources, NoValue, last)
         }
 
     case .Object:
@@ -175,11 +269,16 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
 
     dropInterpreter(module)
     dropUnused(module, ref native, ref exports, dropsData: true)
-    native.constantSize = placeData(module)
 
     // Any instruction can fault, and a debugger shows them all.
     let comparesPlaces = options.hasDebugInfo or native.fault != NoValue
     let isOptimized    = options.level != .None
+    if isOptimized
+    {
+        splitConstants(module)
+    }
+
+    native.constantSize = placeData(module)
     if isOptimized and mergeFunctions(module, comparesPlaces)
     {
         dropUnused(module, ref native, ref exports)
@@ -307,13 +406,19 @@ private func hasEntry(program: *const LoweredProgram, kind: EntryKind)->bool
 //
 // The tests run only when [[Compiler.LoweredProgram.testGuard]] tells so, and `#main` runs in their place otherwise.
 // Such a process first gives its faults back to the system: they are those of an ordinary program.
-private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource)->u32
+private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const EntryKind, runtime: *const NativeRuntime, sources: [..] const LoweringSource, linked = NoValue, unlinked = NoValue)->u32
 {
     let release = runtime.release
     var function: IrFunction
     function.name = name
     var block = function.addBlock()
     function.beginBlock(block)
+    if linked != NoValue
+    {
+        // The objects of other languages are ready before any code of the program.
+        function.emit(block, IrInst{op: .CallHost, type: .Void, dst: NoValue, a: linked, b: 0, position: NoValue})
+    }
+
     if program.testGuard != NoValue and release != NoValue
     {
         let answer  = function.addValue(IrType.I8)
@@ -352,6 +457,11 @@ private func addEntry(program: *LoweredProgram, name: string, kinds: [..] const 
         }
 
         addCalls(program, ref function, block, kind, runtime, sources)
+    }
+
+    if unlinked != NoValue
+    {
+        function.emit(block, IrInst{op: .CallHost, type: .Void, dst: NoValue, a: unlinked, b: 0, position: NoValue})
     }
 
     function.emit(block, IrInst{op: .Return, type: .Void, dst: NoValue, a: NoValue, b: NoValue, position: NoValue})

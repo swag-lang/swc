@@ -185,6 +185,7 @@ private func lowerExpression(body: *Body, node: NodeId)
 {
     let tree = body.tree()
     body.isDiscardable = false
+    let start = body.builder.target.code.count
     let value = evaluate(body, node)
     if value.isError()
     {
@@ -223,7 +224,10 @@ private func lowerExpression(body: *Body, node: NodeId)
             return
         }
 
-        discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+        if not callsFailed(body, start)
+        {
+            discard body.rejectCall(.SemaErrReturnValueMustBeUsed, node, {"sym", name})
+        }
     }
 }
 
@@ -261,7 +265,7 @@ func lowerList(body: *Body, children: [..] const u32)
 
         body.isFollowed   = i + 1 < children.count
         body.isBeforeMore = isEarly or body.isFollowed
-        body.isPast     = false
+        body.isPast       = false
         lowerStatement(body, child)
         if isTaken and body.trailing != 0
         {
@@ -682,7 +686,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     let before = saveFacts(body)
     let first  = body.locals.count
     let local  = declareBinding(body, decl, constraint != 0, no)
-    var facts = saveFacts(body)
+    var facts  = saveFacts(body)
     if body.locals.count > first
     {
         facts.remove(addPath(body, 0, cast(u32, body.locals.count)))
@@ -738,7 +742,7 @@ private func lowerIfVariable(body: *Body, node: NodeId)
     for i in reversed(body.checked.count)
     {
         let path = body.checked[i]
-        if body.paths[path - 1].name != AssignedName and not before.contains(path)
+        if not isValueMark(body.paths[path - 1].name) and not before.contains(path)
         {
             body.checked.removeAt(i)
         }
@@ -842,10 +846,12 @@ private func lowerJump(body: *Body, node: NodeId)
     else if isInScope and innermost.name != 0 and kind == .BreakStmt
     {
         body.report(.SemaErrBreakTargetsScope, node, {"sym", program.names.get(innermost.name)})
+        noteScope(body, ref innermost)
     }
     else if isInScope
     {
         body.report(kind == .BreakStmt ? .SemaErrBreakTargetsScope : .SemaErrContinueInScope, node)
+        noteScope(body, ref innermost)
     }
     else if kind == .BreakStmt
     {
@@ -960,6 +966,10 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
         {
             body.report(info.kind == .Run ? .SemaErrReturnValueInRunBlock : .SemaErrReturnValueInVoid, valueNode)
         }
+        else if value.isValue() and info.isLambda
+        {
+            body.report(.SemaErrReturnValueInVoid, valueNode)
+        }
         else if value.isValue()
         {
             body.report(.SemaErrReturnValueInVoid, valueNode, {"sym", name})
@@ -997,7 +1007,7 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     body.bareEnum    = previous
     body.destination = {}
     body.locate(node)
-    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 ? program.symbols[info.symbol].name : 0_u32})
+    value = convert(body, value, type, valueNode, {role: .Return, callee: info.symbol != 0 and not info.isLambda ? program.symbols[info.symbol].name : 0_u32})
     if inMemory
     {
         // A variable leaves with the function rather than being copied, then ended.
@@ -1198,7 +1208,7 @@ private func removeDeferred(body: *Body, facts: *Array!{u32}, node: NodeId)
     for i in reversed(facts.count)
     {
         let path = facts[i]
-        if body.paths[path - 1].name == AssignedName
+        if isValueMark(body.paths[path - 1].name)
         {
             continue
         }
@@ -1221,7 +1231,8 @@ private func lowerScope(body: *Body, node: NodeId)
         kind: .Named,
         name: token == NoToken ? 0_u32 : body.program.nameOf(body.unit, token),
         onBreak: after,
-        defers: body.defers.count})
+        defers: body.defers.count,
+        node: node})
 
     let inner = tree.child(node, Slot.ScopeStmt.Body)
     lowerStatement(body, inner)

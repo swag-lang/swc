@@ -500,7 +500,8 @@
                Swag.print(a[1], "\\n")
            }"""
     let expected =
-        """9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"""
+        """9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           9:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here"""
     expectMessages(source, expected)
 }
 
@@ -519,8 +520,10 @@
                Swag.print(a[1], a[2], "\\n")
            }"""
     let expected =
-        """8:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
-           9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first"""
+        """8:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           8:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here
+           9:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           9:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here"""
     expectMessages(source, expected)
 }
 
@@ -537,7 +540,8 @@
                Swag.print(row()[2], "\\n")
            }"""
     let expected =
-        """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by a call; [help] write through a pointer to the original, or store the copy in a 'var' first
+        """7:5 sema_err_assign_to_temporary: cannot assign into the temporary copy returned by 'row'; [help] write through a pointer to the original, or store the copy in a 'var' first
+           7:5 sema_note_temporary_copy_here: temporary copy of type 'Row' originates here
            8:16 sema_err_cannot_cast_const: 'opIndexPtr' needs a receiver of type '*Row', but it is called on 'Row'; [help] call it on a mutable value, or declare it with 'mtd const' if it does not change its receiver"""
     expectMessages(source, expected)
 }
@@ -971,7 +975,7 @@
            }"""
     let expected =
         """7:18 sema_err_cannot_cast: argument 1 for call to 'f' has type 'integer', but parameter 'v' needs 'V'
-           7:18 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional"""
+           5:8 sema_note_parameter_declared_here: parameter 'v' of 'f' is declared here"""
     expectMessages(source, expected)
 }
 
@@ -1200,7 +1204,7 @@
            }"""
     let expected =
         """4:18 sema_err_compare_operand_type: cannot compare 'V' with 'V' using '<'
-           4:16 sema_note_operand_has_type: operand has type 'V'"""
+           1:8 sema_help_missing_spec_op: operator overload 'opCompare' is not implemented for current-module type 'V'"""
     expectMessages(source, expected)
 }
 
@@ -1293,7 +1297,9 @@
                Swag.print((a + b).x, "\\n")
            }"""
     let expected =
-        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'"""
+        """8:17 sema_err_ambiguous_symbol: ambiguous function name 'opBinary'
+           3:20 sema_note_could_be: could refer to a function 'opBinary'
+           4:20 sema_note_could_be: could refer to a function 'opBinaryRight'"""
     expectMessages(source, expected)
 }
 
@@ -1639,6 +1645,7 @@
            #main { Swag.print(f(A{1, 2}), f(B{1, 2, 3})) }"""
     expectMessages(wrong,
                    """4:22 sema_err_cannot_cast: argument 1 for call to 'f' has type 'A', but parameter 'p' needs '{x: s32, y: s32}'
+           3:8 sema_note_parameter_declared_here: parameter 'p' of 'f' is declared here
            4:34 sema_err_struct_cast_field_count: argument 1 for call to 'f' cannot cast from 'B' to '{x: s32, y: s32}'; source provides 3 fields, destination needs 2""")
 }
 

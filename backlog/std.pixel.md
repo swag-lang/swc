@@ -5,8 +5,7 @@ texture-sampling, vector-output, and geometry contracts of `std/pixel`. Image de
 metadata, multi-image input, and SVG decoding live in [std.pixel.image.md](std.pixel.image.md).
 
 Evidence, investigations, and intended outcomes owned by `bin/std/modules/pixel` stay together in
-these two scopes. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+these two scopes. Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). Font parsing and shaping belongs in
 [std.truetype.md](std.truetype.md). Platform renderer selection belongs in
 [platform.portability.md](platform.portability.md). [README.md](README.md) has the whole layout.
@@ -454,7 +453,7 @@ ships; history lives in Git, not here.
   remaining gradients, and compare packed source-over with the row-wise scalar path.
 - Done when: each retained kernel beats callback dispatch and existing behavior holds for supported
   formats, alpha, odd widths, stride, overlap and tails.
-- Related: std.core.042, std.core.043, compiler.codegen.022
+- Related: std.core.042, std.core.043, std.compiler.082
 
 ### std.pixel.041 — Vectorize the remaining convolution, resize, smart-crop and Haar kernels
 
@@ -465,7 +464,7 @@ ships; history lives in Git, not here.
   gathers where they perform better.
 - Done when: representative large images show per-stage gains. Preserve the existing resize
   bounds of one integer unit or 1e-6 for RGBAF32, exact 8-bit alpha and odd-width fusion parity.
-- Related: std.core.044, compiler.codegen.022
+- Related: std.core.044, std.compiler.082
 
 ### std.pixel.042 — Add profitable packed paths to the remaining image filters
 

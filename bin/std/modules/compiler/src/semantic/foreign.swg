@@ -647,7 +647,7 @@ func addressedHost(program: *Program, function: u32)->u32
     return addHost(program, function, #move params, type, [.Void, .Void])
 }
 
-private func addHost(program: *Program, function: u32, params: Array!{IrType}, type: IrType, words: [2] const IrType)->u32
+func addHost(program: *Program, function: u32, params: Array!{IrType}, type: IrType, words: [2] const IrType)->u32
 {
     if function == NoValue
     {
@@ -664,6 +664,7 @@ private func addHost(program: *Program, function: u32, params: Array!{IrType}, t
     var host   = IrHostFunction{
         name: program.names.get(symbol),
         library: program.names.get(origin.library),
+        archive: program.names.get(origin.archive),
         returnType: type,
         words: words}
     host.params = params

@@ -635,6 +635,12 @@ private impl ValueNumbering
             return
         }
 
+        // The processor compares a number of bytes that is known with fewer instructions.
+        if size.isKnown
+        {
+            inst.imm = .constant(.I64, size.bits)
+        }
+
         .emit(deref inst)
         .unreadCount = 0
         .defineUnknown(inst.dst)

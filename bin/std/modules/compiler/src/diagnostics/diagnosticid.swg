@@ -510,6 +510,27 @@ enum DiagnosticId: u16
     SemaErrRecordDuplicateField
     SemaErrRuntimeUsesCompilerOnlySymbol
     SemaNoteCompilerOnlySymbol
+    SemaNoteOverloadCandidateTooManyArguments
+    SemaNoteOverloadCandidateTooFewArguments
+    SemaNoteOverloadCandidateArgumentType
+    SemaNoteTooManyOverloads
+    SemaNoteCouldBe
+    SemaNoteAvailableEnumValues
+    SemaNoteAvailableStructFields
+    SemaNoteRequiredStructFieldDeclaredHere
+    SemaNoteAvailableNamedArguments
+    SemaNoteCallHasNoNamedArguments
+    SemaHelpMissingSpecOp
+    SemaErrCstStructMemberType
+    SemaErrSymbolPrivate
+    SemaNotePrivateSymbolDeclaredHere
+    SemaErrCannotInferAggregateFieldType
+    SemaNotePreviousStructFieldInitializer
+    SemaNoteTemporaryCopyHere
+    SemaNoteExpressionNotAddressable
+    SemaNoteEnclosingScopeHere
+    SemaNoteEnumUnderlyingCast
+    SemaNoteSwitchMissingEnumValueHere
 }
 
 // Holds the English text of one message.
@@ -1060,7 +1081,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrSpecOpUnknown,                        "sema_err_spec_op_unknown",                          .Error,   "unknown operator overload '{tok}'"},
     {.SemaNoteSpecOpReserved,                      "sema_note_spec_op_reserved",                        .Note,    "function names starting with 'op' followed by an uppercase letter are reserved for operator overloading"},
     {.SemaErrCallerLocationDefaultOnly,            "sema_err_caller_location_default_only",             .Error,   "'#callerlocation' can only be used as the direct default value of a function parameter"},
-    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' needs a symbol reference; [help] pass a variable, function, type, namespace, or enum value name"},
+    {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' cannot be applied to this expression because it does not name a symbol; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
     {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'tls' can only qualify a global variable; [help] move the declaration to global storage, or remove 'tls'"},
@@ -1124,4 +1145,28 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrNullableReturnContract,               "sema_err_nullable_return_contract",                 .Error,   "the return type is nullable, but no return path can produce null; [help] remove 'maybe' from the return type, or return null where it is meant to happen"},
     {.SemaErrRecordDuplicateField,                 "sema_err_record_duplicate_field",                   .Error,   "record construction already initializes field '{value}'; [help] remove the duplicate initializer"},
     {.SemaErrRuntimeUsesCompilerOnlySymbol,        "sema_err_runtime_uses_compiler_only_symbol",        .Error,   "runtime function '{what}' cannot reference compile-time-only {sym-fam} '{sym}'"},
-    {.SemaNoteCompilerOnlySymbol,                  "sema_note_compiler_only_symbol",                    .Note,    "compile-time-only {sym-fam} '{sym}' is declared here"}]
+    {.SemaNoteCompilerOnlySymbol,                  "sema_note_compiler_only_symbol",                    .Note,    "compile-time-only {sym-fam} '{sym}' is declared here"},
+    {.SemaNoteOverloadCandidateTooManyArguments,   "sema_note_overload_candidate_too_many_arguments",   .Note,    "candidate '{sym}' stops here: accepts {what}, found {value}"},
+    {.SemaNoteOverloadCandidateTooFewArguments,    "sema_note_overload_candidate_too_few_arguments",    .Note,    "candidate '{sym}' stops here: parameter '{param}' has no argument; needs {what}, found {value}"},
+    {.SemaNoteOverloadCandidateTooFewArguments,    "sema_note_overload_candidate_too_few_arguments",    .Note,    "candidate '{sym}' stops here: needs {what}, found {value}"},
+    {.SemaNoteOverloadCandidateArgumentType,       "sema_note_overload_candidate_argument_type",        .Note,    "candidate '{sym}' stops here: parameter '{param}' needs '{requested-type}', but argument {index} has type '{type}'"},
+    {.SemaNoteOverloadCandidateArgumentType,       "sema_note_overload_candidate_argument_type",        .Note,    "candidate '{sym}' stops here: argument {index} has type '{type}', but the parameter needs '{requested-type}'"},
+    {.SemaNoteTooManyOverloads,                    "sema_note_too_many_overloads",                      .Note,    "... and {value} more overloads"},
+    {.SemaNoteCouldBe,                             "sema_note_could_be",                                .Note,    "could refer to {a-sym-fam} '{sym}'"},
+    {.SemaNoteCouldBe,                             "sema_note_could_be",                                .Note,    "could be"},
+    {.SemaNoteAvailableEnumValues,                 "sema_note_available_enum_values",                   .Note,    "available enum values: {values}"},
+    {.SemaNoteAvailableStructFields,               "sema_note_available_struct_fields",                 .Note,    "available fields: {values}"},
+    {.SemaNoteRequiredStructFieldDeclaredHere,     "sema_note_required_struct_field_declared_here",     .Note,    "required field '{value}' is declared here"},
+    {.SemaNoteAvailableNamedArguments,             "sema_note_available_named_arguments",               .Note,    "available named arguments: {values}"},
+    {.SemaNoteCallHasNoNamedArguments,             "sema_note_call_has_no_named_arguments",             .Note,    "this call has no named parameters"},
+    {.SemaHelpMissingSpecOp,                       "sema_help_missing_spec_op",                         .Help,    "operator overload '{spec-op}' is not implemented for current-module type '{decl-sym}'"},
+    {.SemaErrCstStructMemberType,                  "sema_err_cst_struct_member_type",                   .Error,   "struct field type '{type}' cannot be evaluated at compile time; [help] use a field type that is known at compile time"},
+    {.SemaErrSymbolPrivate,                        "sema_err_symbol_private",                           .Error,   "'{sym}' is private to file '{value}'; [help] declare it 'internal' to share it with the other files of the module"},
+    {.SemaNotePrivateSymbolDeclaredHere,           "sema_note_private_symbol_declared_here",            .Note,    "private '{sym}' is declared here"},
+    {.SemaErrCannotInferAggregateFieldType,        "sema_err_cannot_infer_aggregate_field_type",        .Error,   "cannot infer the type of this value in the aggregate literal; [help] provide explicit type context, for example qualify an enum value as '<Type>.value'"},
+    {.SemaNotePreviousStructFieldInitializer,      "sema_note_previous_struct_field_initializer",       .Note,    "previous initializer of field '{value}' is here"},
+    {.SemaNoteTemporaryCopyHere,                   "sema_note_temporary_copy_here",                     .Note,    "temporary copy of type '{type}' originates here"},
+    {.SemaNoteExpressionNotAddressable,            "sema_note_expression_not_addressable",              .Note,    "this expression is not addressable"},
+    {.SemaNoteEnclosingScopeHere,                  "sema_note_enclosing_scope_here",                    .Note,    "the enclosing 'scope' starts here"},
+    {.SemaNoteEnumUnderlyingCast,                  "sema_note_enum_underlying_cast",                    .Note,    "the enum's underlying type is '{opt-type}'"},
+    {.SemaNoteSwitchMissingEnumValueHere,          "sema_note_switch_missing_enum_value_here",          .Note,    "missing enum value is declared here"}]

@@ -27,6 +27,10 @@
 <section class="right"><article class="right-page" id="content">
 <h1 id="Measured__not_claimed">Measured, not claimed</h1>
 <p>Swag is judged here on two things an agent loop depends on: how long the compiler takes to answer, and how fast the program it produces runs. Every figure below was measured on one machine, with the reference compilers installed beside <span class="code-inline">swc</span>, and the programs and the method are given so you can repeat it. Where Swag is slower, the table says so.</p>
+<div class="blockquote blockquote-note">
+<div class="blockquote-title-block"><span class="blockquote-title">Note</span></div>
+<p>These figures are those of <span class="code-inline">swc</span>, the compiler in C++ that <span class="code-inline">swcs</span> replaces. They are not measured again with <span class="code-inline">swcs</span> yet.</p>
+</div>
 <h2 id="The_machine_and_the_method">The machine and the method</h2>
 <table class="table-markdown">
 <thead>
@@ -99,7 +103,7 @@
 <li><b>Recursive Fibonacci</b> is 1.5 times slower than clang and 2.7 times slower than gcc. <b>Collatz</b> is about 1.5 times slower than clang and rustc, and <b>trial division</b> 1.6 times slower than clang and rustc.</li>
 <li><b>Scalar floating-point loops</b> such as N-body and the transposed matrix multiply are 13 to 20 percent behind the best compiler.</li>
 </ul>
-<p>None of these is a property of the language. Each is recorded with its evidence in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/compiler.optimization.md">optimization backlog</a>, entries 166 to 172.</p>
+<p>None of these is a property of the language. Each is recorded with its evidence in the <a href="https://github.com/swag-lang/swc/blob/master/src/backlog/compiler.optimization.md">optimization backlog</a>, entries 166 to 172.</p>
 <h2 id="Reproduce_it">Reproduce it</h2>
 <p>The kernels, in C, Rust, Go and Swag, the runner that builds and times them all, and the generator for the compile-time test are in <a href="https://github.com/swag-lang/swc/tree/master/bench/codegen-benchmark">`bench/codegen-benchmark`</a>. The build commands are the ordinary ones:</p>
 <div class="code-block"><span class="SCde">swc build -w bench -m nbody -bc release
@@ -111,7 +115,7 @@ go build -o nbody nbody.go</span></div>
 <p>The repository also carries harnesses that compare whole subsystems with established libraries: <a href="https://github.com/swag-lang/swc/tree/master/bench/pdf-benchmark">`bench/pdf-benchmark`</a> against PDFium, <a href="https://github.com/swag-lang/swc/tree/master/tools/crypto-benchmark">`tools/crypto-benchmark`</a> against OpenSSL and ISA-L, and <a href="https://github.com/swag-lang/swc/tree/master/bench/serialization-benchmark">`bench/serialization-benchmark`</a> against Protobuf and FlatBuffers.</p>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1197</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swcs</a> 0.1.1199</div>
 </footer>
 </section>
 </main>

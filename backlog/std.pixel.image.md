@@ -3,8 +3,7 @@
 This backlog covers image decoding, encoding, metadata, multi-image containers, and SVG input
 owned by `bin/std/modules/pixel`. Module-wide rendering, effects, image transformations, surface,
 texture-sampling, vector-output, and geometry work lives in [std.pixel.md](std.pixel.md).
-Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compiler.build.md](compiler.build.md),
-[compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
+Compiler issues belong in [std.compiler.md](std.compiler.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.
 
 PNG decoding includes the 8-bit BGR and premultiplied BGRA CgBI stills distributed with
@@ -135,7 +134,7 @@ ships; history lives in Git, not here.
   independently of image conversion.
 - Done when: representative decodes justify each retained conversion kernel, odd and Adam7 tails
   remain exact and bounded, and malformed rows still fail safely.
-- Related: std.core.043, std.core.044, compiler.codegen.022
+- Related: std.core.043, std.core.044, std.compiler.082
 
 ### std.pixel.image.054 — Measure remaining JPEG coefficient and temporary-buffer costs
 
@@ -145,7 +144,7 @@ ships; history lives in Git, not here.
 - Next: measure temporary storage and coefficient output on camera and desktop workloads.
 - Done when: interleaved comparisons reduce camera time at comparable PSNR and packet size,
   with unchanged uniform, saturated, and odd-sized output.
-- Related: std.core.042, compiler.codegen.022
+- Related: std.core.042, std.compiler.082
 
 ### std.pixel.image.055 — Profile residual WebP decoding and decide chroma-upsample policy
 
@@ -156,7 +155,7 @@ ships; history lives in Git, not here.
   Decide whether to expose fancy chroma upsampling separately from the fast matching mode.
 - Done when: each hot stage has a measured decision and the covered VP8 and VP8L outputs retain
   predictor, filter, and image-boundary behavior.
-- Related: std.core.043, compiler.codegen.022
+- Related: std.core.043, std.compiler.082
 
 ### std.pixel.image.056 — Remaining palette lookups need a profitable packed strategy
 
@@ -335,7 +334,7 @@ ships; history lives in Git, not here.
   one at about 70% entropy decoding, a Paeth-filtered PNG at 65% Inflate (almost only literals,
   3.6 bits each) and 20% unfiltering, and UASTC at 55% block decoding and 14% Zstandard
   literals. These loops are already table driven and vectorized; what is left is latency of the
-  bit cursor and register allocation (compiler.codegen.022). Two trials changed no wall time
+  bit cursor and register allocation (std.compiler.012). Two trials changed no wall time
   and were dropped: storing each UASTC block row as one vector instead of `Memory.copy`, and an
   Inflate table decoding two literals per lookup, which removed 13% of the instructions of a
   normal map but stayed as slow, the dependent lookups being the cost.

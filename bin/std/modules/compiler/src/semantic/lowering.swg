@@ -8,12 +8,13 @@ using Core
 // and a wrong index reaches other memory.
 struct SafetyOptions
 {
-    public overflow: bool = true     // Integer arithmetic, shifts and conversions
-    public bounds:   bool = true     // Indices and ranges
-    public math:     bool = true     // Integer divisions by zero
-    public nullness: bool = true     // `!` and `unwrap` applied to `null`
-    public asserts:  bool = true     // `Swag.assert`; `Swag.require` always runs
-    public cases:    bool = true     // `!` and `unwrap` applied to a payload that is not the active one
+    public overflow: bool = true      // Integer arithmetic, shifts and conversions
+    public bounds:   bool = true      // Indices and ranges
+    public math:     bool = true      // Integer divisions by zero
+    public nullness: bool = true      // `!` and `unwrap` applied to `null`
+    public asserts:  bool = true      // `Swag.assert`; `Swag.require` always runs
+    public cases:    bool = true      // `!` and `unwrap` applied to a payload that is not the active one
+    public borrows:  bool = false     // Writes to a value that a call is using
 }
 
 // Configures [[Compiler.lowerSources]].
@@ -33,6 +34,8 @@ struct LoweringOptions
     public showsVariables:  bool                                      // Describe the variables of the program in [[Compiler.IrModule.shown]] and [[Compiler.IrFunction.shown]], for a debugger
     public configuration:   string                    = "devmode"     // Value of `#cfg`
     public config:          maybe *const Swag.Build.Config            // What `Swag.compiler` gives at the start, or null for the default one
+    public warnings:        Swag.Build.Warnings                       // How the warnings of the sources are reported, before what `config` states
+    public cpu:             string                    = "x86_64"      // Value of `#cpu`
     public tags:            [..] const CompilerTag    = []            // What `#hastag` and `#gettag` find, besides what the compiler gives
     public isSetup:         bool                                      // The source is the `module.swg` of a module, which can import others
     public target:          Swag.TargetOs             = #os           // Value of `#os` in a setup, whose own code runs on `system`
@@ -43,6 +46,7 @@ struct LoweringOptions
     public isRuntime:       bool                                      // The sources are those of the runtime, which declare all that others find in it
     public tellsAdded:      bool                                      // The caller reports [[Compiler.LoweredProgram.addedError]]; otherwise the first source has this error
     public canStop:         bool                                      // Give up when the task of the caller is cancelled: the result then has an error and no code
+    public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
 
@@ -97,6 +101,26 @@ struct LoweredEntry
     public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
 }
 
+// Describes a function that another program can call.
+struct LinkedFunction
+{
+    public symbol:   String     // Name for the other programs, which no other function has
+    public function: u32        // Index in [[Compiler.IrModule.functions]]
+    public source:   u32        // Source that declares it
+    public module:   u32        // Module that declares it
+    public node:     u32        // Its declaration there
+    public isKept:   bool       // The other programs need its code too
+}
+
+// Describes a variable that the programs of a process share.
+struct LinkedVariable
+{
+    public key:    u64     // Number that stands for its name in every program
+    public offset: u64     // Place in [[Compiler.IrModule.data]]
+    public size:   u64     // Number of bytes
+    public module: u32     // Module that declares it, or [[Swag.U32.Max]] for the runtime
+}
+
 // Holds the code of a program.
 struct LoweredProgram
 {
@@ -115,6 +139,12 @@ struct LoweredProgram
 
     // Functions whose code is not whole because of an error, which nothing can call.
     public broken: Array!{u32}
+
+    public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
+
+    // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
+    public functions: Array!{LinkedFunction}
+    public variables: Array!{LinkedVariable}
 
     public printed:  String             // What the code that ran at compile time printed
     public included: Array!{String}     // Paths of the files that `#include` read
@@ -484,7 +514,15 @@ internal impl Lowering
         program.isDevmode       = options.isDevmode
         program.contractsFloats = options.contractsFloats
         program.showsVariables  = options.showsVariables
+        program.describesLinks  = options.describesLinks
         program.configuration   = options.configuration
+        program.cpu             = options.cpu
+        program.warnings        = 0
+        Semantic.setWarnings(ref program.warnings, ref options.warnings)
+        if let config = options.config
+        {
+            Semantic.setWarnings(ref program.warnings, ref config.warnings)
+        }
 
         // The limits come first, so that declaring them again is an error in the source that does it.
         var base = 0_u32
@@ -526,7 +564,13 @@ internal impl Lowering
         }
 
         Semantic.describeShown(ref .program)
+        if .options.describesLinks and result.errorCount == 0
+        {
+            Semantic.describeLinks(ref .program, ref result)
+        }
+
         result.included = #move .program.included
+        result.linked   = #move .program.linked
         result.printed  = #move .program.printed
         result.module   = #move .program.module
         return result
@@ -568,6 +612,7 @@ internal impl Lowering
         split.calls     = program.addData(count, 1, isVariable: true)
         result.module   = program.module
         result.included = program.included
+        result.linked   = program.linked
         result.printed  = #move program.printed
         return result
     }

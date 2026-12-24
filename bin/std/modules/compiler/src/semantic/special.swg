@@ -503,9 +503,7 @@ func callSpecial(body: *Body, site: *CallSite, name: string, choice: SpecialChoi
         symbol = program.symbols[symbol].next
     }
 
-    body.report(.SemaErrNoOverloadMatch, site.node, {"sym", name})
-    noteCandidates(body, site, candidates.toSlice())
-    return Operand.error()
+    return rejectOverloads(body, site, name, site.node, candidates.toSlice())
 }
 
 // Calls the function of an operator, or returns `Nothing` when the type has none that accepts it.
@@ -607,7 +605,14 @@ func applySpecialBinary(body: *Body, operator: TokenKind, left, right: Operand, 
         let isRightExact = takesExactly(body, ref onRight, other)
         if isLeftExact == isRightExact and first.function != other
         {
-            return body.reject(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            body.report(.SemaErrAmbiguousSymbol, node, {"what", "function name"}, {"sym", "opBinary"})
+            for index in [first.function, other]
+            {
+                let symbol = deref ref program.symbols[program.function(index).symbol]
+                program.reportToken(symbol.unit, .SemaNoteCouldBe, symbol.token, {"sym", program.names.get(symbol.name)}, {"a-sym-fam", "a function"})
+            }
+
+            return Operand.error()
         }
 
         isRight = isRightExact and not isLeftExact
@@ -914,6 +919,11 @@ func convertSpecial(body: *Body, value: Operand, target: TypeId, decided: CastPl
         var site   = openSpecial(value, node)
         let result = callFunction(body, decided.function, ref site)
         return result.isError() ? result : convert(body, result, target, node, {role: .Explicit})
+    }
+
+    if needsValue(body, target) and leavesUnset(body.program, decided.function)
+    {
+        return rejectDefault(body, target, node)
     }
 
     let place    = body.addStorage(target)

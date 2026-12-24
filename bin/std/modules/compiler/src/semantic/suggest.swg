@@ -6,11 +6,11 @@ using Core
 // Finds the name that a program probably meant, for the errors about a name that nothing declares.
 
 // Names seen so far, and the closest one to what is written.
-private struct NameSearch
+struct NameSearch
 {
     text:     string          // Name written in the program
     best:     string = ""     // Closest name, or nothing
-    distance: u64 = Swag.U64.Max     // Number of letters to change to get from one to the other
+    distance: u64    = Swag.U64.Max     // Number of letters to change to get from one to the other
 }
 
 impl NameSearch
@@ -85,6 +85,11 @@ func rejectUnknown(body: *Body, node: NodeId, name: NameId)->Operand
     var search  = NameSearch{text: program.names.get(name)}
     if program.quiet == 0
     {
+        if reportHidden(body, node, name, 0)
+        {
+            return Operand.error()
+        }
+
         for ref local in body.locals where not local.isOuter
         {
             search.add(program.names.get(local.name))
@@ -143,4 +148,60 @@ func nearestMember(body: *Body, space: SymbolId, type: TypeId, name: NameId)->st
     }
 
     return search.result()
+}
+
+// ------------------------------------------------------------------------------------------------
+// Choices
+
+// Holds the names that a message lists, only the first ones when there are many.
+struct NameList
+{
+    text:  String     // The names, each one between quotes
+    count: u32        // Number of names given
+}
+
+impl NameList
+{
+    mtd add(name: string)
+    {
+        const Limit = 8
+        .count += 1
+        if .count <= Limit
+        {
+            .text.append(.count != 1 ? ", " : "")
+            .text.appendFormat("'%'", name)
+        }
+        else if .count == Limit + 1
+        {
+            .text.append(", ...")
+        }
+    }
+}
+
+// Tells in a note which values an enum has, or which fields a struct has.
+func explainMembers(program: *Program, type: TypeId)
+{
+    var names: NameList
+    let kind = program.types.kindOf(type)
+    if kind == .Enum
+    {
+        let layout = deref program.types.enumOf(type)
+        for i in layout.memberCount
+        {
+            names.add(program.names.get(program.types.members[layout.firstMember + i].name))
+        }
+    }
+    else if kind == .Struct or kind == .Record
+    {
+        let layout = deref program.types.structOf(type)
+        for i in layout.fieldCount
+        {
+            names.add(program.names.get(program.types.fields[layout.firstField + i].name))
+        }
+    }
+
+    if names.count != 0
+    {
+        program.explain(kind == .Enum ? DiagnosticId.SemaNoteAvailableEnumValues : .SemaNoteAvailableStructFields, {"values", names.text})
+    }
 }

@@ -184,6 +184,45 @@ private func declares(text: [..] const u8, name: string)->bool
     return false
 }
 
+// Finds the source of the same directory that lends to the whole module the namespace in which one of `known` declares
+// a name.
+private func findLending(paths: [..] const String, index: u64, name: string, known: [..] const u64)->u64
+{
+    let directory = Path.directoryName(paths[index].toString())
+    var wanted: String
+    for item in known
+    {
+        var file = catch SourceFile.fromFile(paths[item])
+        {
+            continue
+        }
+
+        let line = namespaceLine(ref file)
+        if line.count != 0 and declares(cast([..] const u8, file.text()), name)
+        {
+            wanted = Format.toString("\nusing %", Latin1.trim(line["#global namespace ".count to]))
+        }
+    }
+
+    for ref path, i in paths where wanted.length != 0 and
+                                   i != index and
+                                   not Slice.contains(known, i) and
+                                   Path.directoryName(path.toString()) == directory
+    {
+        var file = catch SourceFile.fromFile(path.toString())
+        {
+            continue
+        }
+
+        if Utf8.contains(cast([..] const u8, file.text()), wanted.toString())
+        {
+            return i
+        }
+    }
+
+    return paths.count
+}
+
 // Finds the source that declares a name, in the directory of the one that uses it if possible.
 private func findDeclaring(paths: [..] const String, index: u64, name: string, known: [..] const u64)->u64
 {
@@ -232,7 +271,8 @@ private func measureSource(options: *const Options, paths: [..] const String, in
     var result = measureWith(options, paths, index, others.toSlice(), starting)
     while result.outcome == .Rejected and not result.missing.isEmpty() and others.count < MaxCompanions
     {
-        let other = findDeclaring(paths, index, result.missing.toString(), others.toSlice())
+        var other = findDeclaring(paths, index, result.missing.toString(), others.toSlice())
+        other = other == paths.count ? findLending(paths, index, result.missing.toString(), others.toSlice()) : other
         if other == paths.count
         {
             break
@@ -316,6 +356,11 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
         {
             return describe(.Refused, ref files[i], item)
         }
+    }
+
+    for ref other in units
+    {
+        expected.meetNotes(ref file, other.diagnostics.items.toSlice())
     }
 
     let list  = ref unit.diagnostics
@@ -505,7 +550,7 @@ private func runSource(options: *const Options, sources: [..] const LoweringSour
 
         if engine == .Jit and not isOptimized
         {
-            optimizeModule(ref lowered.module, levelOf(options.configuration), 1)
+            optimizeModule(ref lowered.module, options.optimizationLevel(), 1)
             isOptimized = true
         }
 
@@ -587,7 +632,7 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
             configuration: configurationName(options.configuration),
             contractsFloats: contractsFloats(options.configuration),
             showsVariables: options.hasDebugInfo},
-        level: levelOf(options.configuration),
+        level: options.optimizationLevel(),
         hasDebugInfo: options.hasDebugInfo,
         isTest: isTest,
         workers: 1,

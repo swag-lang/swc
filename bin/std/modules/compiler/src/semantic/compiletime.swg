@@ -161,13 +161,13 @@ private impl StandIn
 // Reads the result of an evaluation from the memory of the interpreter.
 struct ResultReader
 {
-    program: *Program              // Receives the constants
-    run:     *Interpreter          // Ran the evaluation, without `native`
-    native:  maybe *NativeRun      // Ran it as machine code
-    image:   *const Image          // What it ran
-    start:   u64                   // Address of the module data
-    keeps:   bool                  // The variables of what ran still hold their values
-    room:    u64 = ResultLimit     // Bytes that can still be added
+    program: *Program                 // Receives the constants
+    run:     *Interpreter             // Ran the evaluation, without `native`
+    native:  maybe *NativeRun         // Ran it as machine code
+    image:   *const Image             // What it ran
+    start:   u64                      // Address of the module data
+    keeps:   bool                     // The variables of what ran still hold their values
+    room:    u64 = ResultLimit        // Bytes that can still be added
     copies:  Array!{PointedValue}     // Values that the pointers of the result lead to
     copyOf:  HashTable!{u64, u64}     // The last of them for each address
     memory:  maybe *const CompilerMemory = null     // What the evaluation allocated
@@ -186,11 +186,43 @@ struct PointedValue
 // ------------------------------------------------------------------------------------------------
 // Constant expressions
 
+// Reports a field that a constant takes from another one, when what it leads to is only known by the running program.
+private func checkField(body: *Body, value: Operand, node: NodeId)->bool
+{
+    let program = body.program
+    let name    = body.tree().child(node, Slot.MemberAccessExpr.Name)
+    if value.kind == .Function
+    {
+        body.report(.SemaErrExprNotConst, node)
+        body.report(.SemaNoteNotConstant, name, {"sym", program.names.get(body.nameOf(name))}, {"a-sym-fam", "a variable"})
+        return false
+    }
+
+    let isAddress = value.kind == .Data and
+                    TypeTable.isAddress(body.kindOf(value.type)) and
+                    value.bits < program.module.data.count
+    if isAddress and not program.module.variables[program.dataMap.indexOf(value.bits)].isConstant
+    {
+        body.report(.SemaErrCstStructMemberType, name, {"type", program.typeName(value.type)})
+        return false
+    }
+
+    return true
+}
+
 // Returns the constant that `value` stands for, running the code written so far when it needs it.
 //
 // The body, which only evaluates constants, starts again without instructions.
 func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 {
+    if body.isConstant and
+       (value.kind == .Data or value.kind == .Function) and
+       body.tree().kindOf(node) == .MemberAccessExpr and
+       not checkField(body, value, node)
+    {
+        return Operand.error()
+    }
+
     if value.isError() or value.isKnown()
     {
         if body.isConstant
@@ -208,7 +240,7 @@ func requireKnown(body: *Body, value: Operand, node: NodeId)->Operand
 
     if not body.isConstant
     {
-        return body.reject(.SemaErrExprNotConst, node)
+        return rejectNotConst(body, node)
     }
 
     return runExpression(body, value, node)
@@ -391,7 +423,7 @@ func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
         if known.isUsed and known.value.isValue() and not known.value.isKnown()
         {
             body.builder.start("", .Void)
-            return body.reject(.SemaErrExprNotConst, node)
+            return rejectNotConst(body, node)
         }
     }
 
@@ -407,7 +439,7 @@ func runExpression(body: *Body, value: Operand, node: NodeId)->Operand
     if body.builder.isDead
     {
         body.builder.start("", .Void)
-        return body.reject(.SemaErrExprNotConst, node)
+        return rejectNotConst(body, node)
     }
 
     let address = body.builder.compute(.GlobalAddress, .I64, imm: place)
@@ -453,7 +485,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     if not body.readsGlobals and (body.isPure and image.hasHosts or usesVariable(program, ref image))
     {
-        return body.reject(.SemaErrExprNotConst, node)
+        return rejectNotConst(body, node)
     }
 
     // A function that always fails is not run: its mistake is reported where it is.
@@ -556,7 +588,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
     {
         if not body.readsGlobals and callsRuntimeOnly(program, code)
         {
-            return body.reject(.SemaErrExprNotConst, node)
+            return rejectNotConst(body, node)
         }
 
         if image.isPart
@@ -619,7 +651,7 @@ private func tellPrinted(body: *Body, memory: *CompilerMemory, node: NodeId)->bo
 
     if not memory.canPrint
     {
-        discard body.reject(.SemaErrExprNotConst, node)
+        discard rejectNotConst(body, node)
         return false
     }
 
@@ -1312,6 +1344,12 @@ private func include(body: *Body, image: *Image, target: u32, node: NodeId)->u32
     let place = cast(u32, image.sources.count)
     image.places.add(target, place)
     image.sources.add(target)
+    if program.evaluated.count <= target
+    {
+        program.evaluated.resize(target + 1)
+    }
+
+    program.evaluated[target] = true
     image.versions.add(info.version)
 
     // This one can be written again while the others are.
@@ -1394,18 +1432,36 @@ private func reportStop(body: *Body, result: InterpreterResult, node: NodeId, mi
     var reason: String
     switch result.status
     {
-    case .Trapped:       return reportTrap(body, result.trap, result.position, node)
-    case .OutOfBudget:   reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
-    case .StackOverflow: reason = "its calls nest too deeply"
-    case .BadAddress:    reason = "it uses the address of memory it does not own"
-    case .HostMissing:   reason = missing.count ? Format.toString("it calls '%', which only the running program has", missing) : "it calls a function that only the running program has"
-    case .BadCall:       reason = "it calls an address that is not a function"
-    default:             reason = "it was stopped"
+    case .Trapped:
+        return reportTrap(body, result.trap, result.position, node)
+
+    case .OutOfBudget:
+        reason = Format.toString("it does not end after % million instructions", StepLimit / 1_000_000)
+
+    case .StackOverflow:
+        reason = "its calls nest too deeply"
+
+    case .BadAddress:
+        reason = "it uses the address of memory it does not own"
+
+    case .HostMissing:
+        reason = missing.count ? Format.toString("it calls '%', which only the running program has", missing) : "it calls a function that only the running program has"
+
+    case .BadCall where body.program.errors != 0:
+
+        // The function was refused, which is told already.
+        return Operand.error()
+
+    case .BadCall:
+        reason = "it calls an address that is not a function"
+
+    default:
+        reason = "it was stopped"
     }
 
     if result.status == .HostMissing and not body.readsGlobals
     {
-        body.report(.SemaErrExprNotConst, node)
+        discard rejectNotConst(body, node)
     }
     else
     {
@@ -1466,7 +1522,7 @@ func trapText(trap: IrTrap)->string
 func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: TokenId)->string
 {
     let items = ref tokens.items
-    let first = cast(u64, token) + 2
+    var first = cast(u64, token) + 2
     if first >= items.count or items[first - 1].kind != .SymLeftParen
     {
         return ""
@@ -1481,7 +1537,18 @@ func conditionOf(source: *const SourceFile, tokens: *const TokenList, token: Tok
             depth += 1
 
         case .SymComma, .SymRightParen where depth == 0:
-            let start = items[first].start
+
+            // Another argument can come before the condition, by its name.
+            let isNamed = first + 1 < i and
+                          items[first].kind == .Identifier and
+                          items[first + 1].kind == .SymColon
+            if isNamed and source.slice(items[first].start, tokens.lengthOf(cast(u32, first))) != "value"
+            {
+                first = i + 1
+                continue
+            }
+
+            let start = items[isNamed ? first + 2 : first].start
             let last  = cast(u32, i) - 1
             return i == first ? "" : source.slice(start, items[last].start + tokens.lengthOf(last) - start)
 

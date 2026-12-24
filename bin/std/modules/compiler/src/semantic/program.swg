@@ -25,6 +25,15 @@ impl SourceUnit
     mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }
 
+// Holds the range of an error.
+struct ErrorPlace
+{
+    unit:   u32     // Source
+    start:  u32     // Byte offset
+    length: u32     // Byte length
+    id:     DiagnosticId     // Which error it is
+}
+
 // Fills one placeholder of a message.
 struct Argument
 {
@@ -138,7 +147,10 @@ struct Program
     target:          Swag.TargetOs                      // System that a setup asks about, while its own code runs on `system`
     imports:         Array!{LoweredImport}              // Those that it imports
     isDevmode:       bool                               // Its configuration is the one that looks for the most mistakes
+    cpu:             String                             // Value of `#cpu`
+    warnings:        WarningLevels                      // Levels of the warnings where no attribute decides
     contractsFloats: bool                               // Its functions round once a product and the sum that uses it
+    describesLinks:  bool                               // Other programs can share its functions and its variables
     showsVariables:  bool                               // A debugger shows the variables of its functions
     hasRuntime:      bool                               // Its sources include those of the runtime
     system:          Swag.TargetOs                      // System the program is made for
@@ -151,6 +163,8 @@ struct Program
     module:          IrModule                           // Result
     printed:         String                             // What `#print` and the code that ran at compile time printed, until someone takes it
     included:        Array!{String}                     // Paths of the files that `#include` read
+    linked:          Array!{String}                     // Names that `#foreignlib` gives
+    evaluated:       Array!{bool}                       // Functions of the module that ran at compile time
     runs:            Array!{u32}                        // Functions that [[runAtBuild]] runs, while it does
     variables:       HashTable!{u64, SymbolId}          // Variable of the program at each place of its data
     dataMap:         DataMap                            // Where the values and the addresses of its data are
@@ -184,6 +198,7 @@ struct Program
     checkedUses:     u64                                // Number of attributes already checked
     origins:         Array!{ForeignOrigin}              // Where the functions without a body come from
     foreignHosts:    Array!{ForeignHost}                // Places of these functions in the hosts, one for each way they are called
+    announced:       Array!{AnnouncedFunction}          // Functions without a body met until now
     generics:        Array!{GenericDecl}                // Generic declarations
     mixins:          Array!{MixinName}                  // Macros and mixins
     firstMixins:     HashTable!{NameId, u32}            // Place of the first one of each name
@@ -202,7 +217,12 @@ struct Program
     quiet:           u32                                // Number of attempts under way, whose errors only count
     hushed:          u32                                // Number of errors that were not shown
     lastHushed:      DiagnosticId                       // The last of them
+    kept:            Array!{KeptMessage}                // Messages of the attempt that keeps them
+    keptLevel:       u32                                // Value of `quiet` in this attempt, or zero
     wasReported:     bool                               // The last error was added to the messages
+    lastPlace:       ErrorPlace                         // Where the last error is
+    notedUnit:       u32                                // Source of the last error or warning, whose notes follow it
+    dropsNotes:      bool                               // This error or warning was already there, with its notes
     isFlushing:      bool                               // The statements that wait for every name are being handled
     isApplying:      bool                               // The `using` declarations that wait are being applied
     expansion:       u32                                // Number of the macro being expanded, for its `#uniq` names
@@ -271,6 +291,8 @@ impl Program
         .tokenNames.clear()
         .nameScopes.clear()
         .provided.clear()
+        .linked.clear()
+        .evaluated.clear()
         .included.clear()
         .printed.clear()
         .lookup.clear()
@@ -294,6 +316,7 @@ impl Program
         .attributeValues.clear()
         .checkedUses = 0
         .foreignHosts.clear()
+        .announced.clear()
         .generics.clear()
         .mixins.clear()
         .firstMixins.clear()
@@ -309,12 +332,14 @@ impl Program
         .instances.clear()
         .instanceKeys.clear()
         .conditions.clear()
-        .assumed             = Swag.U64.Max
-        .instance            = 0
-        .expansion           = 0
-        .lastExpansion       = 0
-        .quiet               = 0
-        .hushed              = 0
+        .assumed       = Swag.U64.Max
+        .instance      = 0
+        .expansion     = 0
+        .lastExpansion = 0
+        .quiet         = 0
+        .hushed        = 0
+        .kept.clear()
+        .keptLevel           = 0
         .texts               = 0
         .library.space       = 0
         .library.spaceName   = 0
@@ -562,14 +587,30 @@ impl Program
     mtd reportAt(unit: u32, id: DiagnosticId, start, length: u32, args: Argument...)
     {
         .wasReported = false
+        let severity = severityOf(id)
+        if severity <= .Warning
+        {
+            .notedUnit = unit
+        }
+
+        if severity == .Error
+        {
+            .lastPlace = {unit, start, length, id}
+        }
+
         if .quiet != 0
         {
-            let count = isError(id) ? 1_u32 : 0_u32
+            let count = severity == .Error ? 1_u32 : 0_u32
             .errors += count
             .hushed += count
             if count != 0
             {
                 .lastHushed = id
+            }
+
+            if .keepsMessages()
+            {
+                .keepMessage(unit, id, start, length, args)
             }
 
             return
@@ -589,20 +630,26 @@ impl Program
 
         .isPartial = .isPartial or id == .SemaErrNotSupported
 
-        // The same code can be looked at more than once, such as the body of a `defer`.
-        let list    = .units[unit].diagnostics()
-        var isKnown = false
-        var first   = 0_u64
-        for ref known, i in list.items where known.id == id and known.start == start and known.length == length
+        // A note stays with its error, even when it shows another source.
+        let isNote = severity > .Warning
+        let owner  = isNote ? .notedUnit : unit
+        let list   = .units[owner].diagnostics()
+        if isNote and .dropsNotes
         {
-            if known.severity != .Note
-            {
-                .errors += known.severity == .Error ? 1 : 0
-                return
-            }
+            return
+        }
 
-            isKnown = true
-            first   = i
+        // The same code can be looked at more than once, such as the body of a `defer`.
+        .dropsNotes = false
+        for ref known in list.items where not isNote and
+                                          known.id == id and
+                                          known.start == start and
+                                          known.length == length and
+                                          known.severity <= .Warning
+        {
+            .errors     += known.severity == .Error ? 1 : 0
+            .dropsNotes = true
+            return
         }
 
         var values: Array!{DiagnosticArgument}
@@ -614,9 +661,13 @@ impl Program
 
         let count = list.errorCount
         list.report(id, start, length, values.toSlice())
-        if isKnown and list.items.back().message == list.items[first].message
+        if owner != unit
         {
-            // A note is only repeated when it says something else.
+            list.placeLast(.units[unit].source)
+        }
+
+        if isNote and repeatsNote(list)
+        {
             discard list.items.popBack()
         }
 
@@ -632,6 +683,15 @@ impl Program
     // Adds a note to the error that was just reported, unless it was not shown.
     mtd note(unit: u32, id: DiagnosticId, first, last: TokenId, args: Argument...)
     {
+        let tokens = ref .units[unit].syntax.tokens
+        let start  = tokens.items[first].start
+        let length = tokens.items[last].start + tokens.lengthOf(last) - start
+        if .keepsMessages()
+        {
+            .keepMessage(unit, id, start, length, args)
+            return
+        }
+
         if not .wasReported
         {
             return
@@ -644,9 +704,65 @@ impl Program
             values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
         }
 
-        let tokens = ref .units[unit].syntax.tokens
-        let start  = tokens.items[first].start
-        .units[unit].diagnostics().report(id, start, tokens.items[last].start + tokens.lengthOf(last) - start, values.toSlice())
+        .addNote(unit, id, start, length, values.toSlice())
+    }
+
+    // Adds a note after the error or the warning that was just reported.
+    mtd addNote(unit: u32, id: DiagnosticId, start, length: u32, values: [..] const DiagnosticArgument)
+    {
+        let list = .units[.notedUnit].diagnostics()
+        list.report(id, start, length, values)
+        if unit != .notedUnit
+        {
+            list.placeLast(.units[unit].source)
+        }
+    }
+
+    // Adds a note that has no place of its own to the error that was just reported, unless it was not shown.
+    mtd explain(id: DiagnosticId, args: Argument...)
+    {
+        let place = .lastPlace
+        if .keepsMessages()
+        {
+            .keepMessage(place.unit, id, place.start, place.length, args)
+            return
+        }
+
+        if not .wasReported
+        {
+            return
+        }
+
+        var values: Array!{DiagnosticArgument}
+        values.add(DiagnosticArgument{"", ""})
+        for arg in args
+        {
+            values.add(DiagnosticArgument{arg.placeholder, arg.insertion.toString()})
+        }
+
+        .addNote(place.unit, id, place.start, place.length, values.toSlice())
+        .units[.notedUnit].diagnostics().items.backPtr().isBare = true
+    }
+
+    // Shows a token of the same source beside the error that was just reported.
+    mtd label(unit: u32, token: TokenId, text: string)
+    {
+        if .wasReported
+        {
+            let tokens = ref .units[unit].syntax.tokens
+            .units[unit].diagnostics().labelError(tokens.items[token].start, tokens.lengthOf(token), text)
+        }
+    }
+
+    // Shows other tokens of the same source beside the error that was just reported.
+    mtd labelRange(unit: u32, first, last: TokenId, text: string)
+    {
+        if .wasReported
+        {
+            let tokens = ref .units[unit].syntax.tokens
+            let start  = tokens.items[first].start
+            .units[unit].diagnostics().labelError(start, tokens.items[last].start + tokens.lengthOf(last) - start, text)
+        }
     }
 
     // Reports a message at a token.
@@ -697,8 +813,9 @@ impl Program
             deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
             deref last  = deref first
 
-        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr, .IndexListExpr, .ParenExpr,
-             .StructLiteral, .ArrayLiteral, .StructInitializerList, .CastExpr, .CompilerCallOne:
+        case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr,
+             .IndexListExpr, .ParenExpr, .StructLiteral, .ArrayLiteral,
+             .StructInitializerList, .CastExpr, .CompilerCallOne, .ConstraintBlock:
             var depth = 0
             for i in deref first until cast(u32, tokens.items.count)
             {
@@ -1047,15 +1164,38 @@ impl Program
     }
 }
 
-// Returns whether a message is an error, rather than a note about one.
-private func isError(id: DiagnosticId)->bool
+// Returns whether the last note says what another one of the same error does.
+private func repeatsNote(list: *const DiagnosticList)->bool
+{
+    let count = list.items.count - 1
+    let last  = ref list.items[count]
+    for known in list.items[0 until count].reversed()
+    {
+        if known.severity <= .Warning
+        {
+            break
+        }
+
+        if known.start == last.start and
+           known.origin.path == last.origin.path and
+           known.message == last.message
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns how much a message matters.
+private func severityOf(id: DiagnosticId)->DiagnosticSeverity
 {
     for ref template in DiagnosticTemplates where template.id == id
     {
-        return template.severity == .Error
+        return template.severity
     }
 
-    return true
+    return .Error
 }
 
 // Returns whether a message can come from a part of the program that was already refused.

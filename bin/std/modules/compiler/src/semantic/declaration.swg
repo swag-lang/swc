@@ -16,7 +16,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
     // What the compiler declares is only written when something calls it.
     let isLazy  = program.units[unit].isLazy
     let isOther = isLazy and not program.units[unit].isOwn
-    var traits  = Traits{attributes: {checks: isOther ? program.otherChecks : program.checks}, isLazy: isLazy}
+    var traits  = Traits{attributes: {checks: isOther ? program.otherChecks : program.checks, warnings: isOther or isLazy ? 0 : program.warnings}, isLazy: isLazy}
     if tree.kindOf(root) != .File
     {
         return
@@ -86,6 +86,7 @@ private func collectUsings(program: *Program, unit: u32, parent: SymbolId, root:
 func resolveAll(program: *Program)
 {
     flushPostponed(program)
+    declareAnnounced(program)
     var i, j = 0_u64
 
     // A declaration can ask for an instance of a generic one, which adds others.
@@ -597,8 +598,7 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
 
     case .CompilerCallOne where program.tokenKind(unit, tree.node(node).token) == .CompilerForeignLib:
 
-        // Nothing here gives a program to a linker, which alone uses the name of an import library.
-        break
+        addLinkedLibrary(program, unit, node)
 
     case .CompilerImport where canImport(program, unit):
 
@@ -619,6 +619,26 @@ private func collect(program: *Program, unit: u32, parent: SymbolId, node, befor
     default:
         program.report(unit, .SemaErrNotSupported, node, {"what", "this declaration"})
     }
+}
+
+// Keeps the name of a library or of an archive that the code of other languages needs.
+private func addLinkedLibrary(program: *Program, unit: u32, node: NodeId)
+{
+    let tree     = program.treeOf(unit)
+    let argument = tree.child(node, Slot.CompilerCallOne.Argument)
+    if tree.kindOf(argument) != .StringLiteral
+    {
+        return
+    }
+
+    let quoted = program.tokenText(unit, tree.node(argument).token)
+    let name   = quoted[1 until quoted.count - 1]
+    for ref it in program.linked where it.toString() == name
+    {
+        return
+    }
+
+    program.linked.add(String.from(name))
 }
 
 // Changes who sees the declarations inside `public`, `internal` or `private`.
@@ -861,8 +881,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
     let isShape  = owner.kind == .Interface
     let isInType = owner.kind == .Struct or owner.kind == .Enum or isShape or owner.kind == .Implementation
     let hasBody  = tree.child(item.node, Slot.FunctionDecl.Body) != 0
+    let isOurs   = item.attributes.foreign != 0 and program.origins[item.attributes.foreign - 1].convention == .Swag
     var info     = FunctionInfo{
-        kind: hasBody ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
+        kind: hasBody or isOurs ? .Normal : isShape ? .Prototype : item.attributes.foreign != 0 ? .Foreign : .Host,
         isMethod: flags & NodeFlag.FuncMethod != 0,
         isFallible: flags & NodeFlag.FuncFallible != 0,
         isLazy: traits.isLazy,
@@ -894,16 +915,21 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
             return
         }
 
-        if info.isFallible or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
+        if info.isFallible and not isOurs or tree.child(item.node, Slot.FunctionDecl.GenericParams) != 0
         {
-            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible ? "a foreign function that can fail" : "a generic foreign function"})
+            program.report(item.unit, .SemaErrNotSupported, item.node, {"what", info.isFallible and not isOurs ? "a foreign function that can fail" : "a generic foreign function"})
             return
         }
     }
     else if not hasBody and not isShape and not program.units[item.unit].isHost
     {
         // It only announces a function that another declaration gives, or an operation of the compiler.
-        return
+        if program.units[item.unit].isOwn or program.units[item.unit].isLazy
+        {
+            return
+        }
+
+        info.kind = .Prototype
     }
 
     var added = item
@@ -926,9 +952,33 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         program.generics[info.generic - 1].receiver = info.receiver
     }
 
+    if info.kind == .Prototype and not isShape
+    {
+        program.announced.add(AnnouncedFunction{added, info})
+        return
+    }
+
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
+}
+
+// Gives a name to the functions that no declaration gives the code of, once every other name is known.
+private func declareAnnounced(program: *Program)
+{
+    let count = program.symbols.count
+    for ref item in program.announced
+    {
+        let known = program.find(item.symbol.parent, item.symbol.name)
+        if known == 0 or known >= count
+        {
+            var added = item.symbol
+            added.index = addFunction(program, item.info)
+            program.function(added.index).symbol = program.declare(added)
+        }
+    }
+
+    program.announced.clear()
 }
 
 // Returns the type that the function around a block is for, which those declared inside are for too.
@@ -2043,6 +2093,7 @@ func requireDefault(body: *Body, type: TypeId, token: TokenId)->bool
     }
 
     body.program.reportToken(body.unit, .SemaErrTypeRequiresInit, token, {"type", body.program.typeName(type)})
+    noteRequired(body, type)
     return false
 }
 
@@ -2400,9 +2451,10 @@ private func receiverType(program: *Program, type: TypeId, isConst: bool)->TypeI
 
 private func collectParams(body: *Body, children: [..] const u32, params: *Array!{Parameter})
 {
-    let program    = body.program
-    let tree       = body.tree()
-    var hasDefault = not params.isEmpty() and params.back().init != 0
+    let program     = body.program
+    let tree        = body.tree()
+    var hasDefault  = not params.isEmpty() and params.back().init != 0
+    var withDefault = hasDefault ? params.back().name : 0_u32     // The last parameter with a default value
     for child in children
     {
         var param = Parameter{token: tree.node(child).token}
@@ -2469,13 +2521,15 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
                                program.types.kindOf(param.type) == .Variadic or
                                body.isPattern and
                                namesVariadic(body, typeNode)
+            let nameToken = kind == .SingleVarDecl ? tree.slot(child, 0) : tree.listOf(child, 0)[0]
             if param.init != 0
             {
-                hasDefault = true
+                hasDefault  = true
+                withDefault = program.nameOf(body.unit, nameToken)
             }
             else if hasDefault and not param.isVariadic and not isCodeParam(program, body.unit, ref param)
             {
-                body.report(.SemaErrParameterDefaultValueNotLast, child)
+                body.report(.SemaErrParameterDefaultValueNotLast, child, {"sym", program.names.get(program.nameOf(body.unit, nameToken))}, {"value", program.names.get(withDefault)})
             }
 
             if kind == .SingleVarDecl
@@ -2505,7 +2559,8 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
 
         case .VarDeclList:
             collectParams(body, tree.listOf(child, 0), params)
-            hasDefault = params.back().init != 0
+            hasDefault  = params.back().init != 0
+            withDefault = params.back().name
 
         default:
             discard body.unsupported(child, "this parameter")
@@ -2555,6 +2610,13 @@ func parameterName(body: *Body, token: TokenId)->NameId
     return isUnnamed ? 0 : body.program.nameOf(body.unit, token)
 }
 
+// Returns whether a function is only announced, which can be done again.
+private func isAnnounced(program: *Program, index: u32)->bool
+{
+    let info = program.function(index)
+    return info.kind == .Prototype and program.symbols[program.symbols[info.symbol].parent].kind != .Interface
+}
+
 // Reports two overloads that take the same types.
 private func reportSameSignature(program: *Program, index: u32)
 {
@@ -2573,6 +2635,8 @@ private func reportSameSignature(program: *Program, index: u32)
         if known.kind != .Function or
            known.index == index or
            program.function(known.index).signatureState != .Done or
+           isAnnounced(program, index) and
+           isAnnounced(program, known.index) or
            program.function(known.index).generic != 0 or
            program.function(known.index).hasConstraints
         {

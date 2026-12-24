@@ -37,6 +37,7 @@
 <li><a href="#guide_Mathematics__reflection__and_diagnostics">Mathematics, reflection, and diagnostics</a></li>
 <li><a href="#guide_JSON_and_globalization">JSON and globalization</a></li>
 <li><a href="#guide_Swag_File_Store">Swag File Store</a></li>
+<li><a href="#file-documentation">File documentation</a></li>
 </ul>
 <h3>API reference</h3>
 <ul>
@@ -44,7 +45,7 @@
 <li><a href="#detailed-reference">Detailed reference</a></li>
 </ul>
 <details class="toc-group">
-<summary><span class="toc-label">Namespaces</span><span class="toc-count">61</span></summary>
+<summary><span class="toc-label">Namespaces</span><span class="toc-count">62</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-namespaces">All Namespaces</a></li>
 <li><a href="#namespace_Core">Core</a></li>
@@ -53,6 +54,7 @@
 <li><a href="#namespace_Core_CommandLine">Core.CommandLine</a></li>
 <li><a href="#namespace_Core_Commands">Core.Commands</a></li>
 <li><a href="#namespace_Core_Compress">Core.Compress</a></li>
+<li><a href="#namespace_Core_Compress_Brotli">Core.Compress.Brotli</a></li>
 <li><a href="#namespace_Core_Compress_Bzip2">Core.Compress.Bzip2</a></li>
 <li><a href="#namespace_Core_Compress_Filters">Core.Compress.Filters</a></li>
 <li><a href="#namespace_Core_Compress_Lz4">Core.Compress.Lz4</a></li>
@@ -618,7 +620,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">2343</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">2344</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Core_Hash_Adler32_compute">Adler32.compute</a></li>
@@ -810,6 +812,7 @@
 <li><a href="#Core_Math_Geometry_Bounds3_size">Bounds3.size</a></li>
 <li><a href="#Core_Math_Geometry_Bounds3_surfaceArea">Bounds3.surfaceArea</a></li>
 <li><a href="#Core_Math_Geometry_Bounds3_volume">Bounds3.volume</a></li>
+<li><a href="#Core_Compress_Brotli_decompress">Brotli.decompress</a></li>
 <li><a href="#Core_Resources_Bundle_addEmbedded">Bundle.addEmbedded</a></li>
 <li><a href="#Core_Resources_Bundle_addEmbeddedZlib">Bundle.addEmbeddedZlib</a></li>
 <li><a href="#Core_Resources_Bundle_addFolder">Bundle.addFolder</a></li>
@@ -3387,6 +3390,12 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <p>Use <span class="code-inline">Catalog.rebuild()</span> to regenerate the database from SCC files. A failed rebuild preserves the open snapshot. Full scans are intended for first creation, explicit reconciliation, or repair. Normal open loads the saved catalog without scanning the object tree.</p>
 <p>The catalog is process-local while open. Coordinate writes from a single process and call <span class="code-inline">refreshItem</span> or <span class="code-inline">refresh</span> after edits made by other processes. SCC mutable payloads rely on the owning payload format for integrity outside the reference-slot CRCs.</p>
 </section>
+<section class="api-guide api-file-documentation"><h2 id="file-documentation">File documentation</h2>
+<h3 id="file_src_compress_brotli_decoder_swg"><code>src/compress/brotli/decoder.swg</code></h3>
+<p>Role: Decodes Brotli streams (RFC 7932).</p>
+<h3 id="file_src_compress_brotli_dictionary_swg"><code>src/compress/brotli/dictionary.swg</code></h3>
+<p>Role: The static dictionary of Brotli and the transforms of its words (RFC 7932, appendices A and B).</p>
+</section>
 <section class="api-overview">
 <h2 id="api-reference">API reference</h2>
 <p>Use these summaries to find the right entry point. Every linked symbol also has one standalone, fully qualified reference entry below.</p>
@@ -3400,6 +3409,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#namespace_Core_CommandLine">Core.CommandLine</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Commands">Core.Commands</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress">Core.Compress</a></td></tr>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Brotli">Core.Compress.Brotli</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Bzip2">Core.Compress.Bzip2</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Filters">Core.Compress.Filters</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Lz4">Core.Compress.Lz4</a></td></tr>
@@ -4830,6 +4840,8 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Math_Geometry_Bounds3_surfaceArea">Bounds3.surfaceArea</a></td><td><p>Returns the total surface area, or zero for an invalid box.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Math_Geometry_Bounds3_volume">Bounds3.volume</a></td><td><p>Returns the volume, or zero for an invalid box.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Core_Compress_Brotli_decompress">Brotli.decompress</a></td><td><p>Decompresses the Brotli stream in <span class="code-inline">buffer</span> into an owned array (RFC 7932).</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Resources_Bundle_addEmbedded">Bundle.addEmbedded</a></td><td><p>Registers compile-time bytes as the fallback provider for <span class="code-inline">name</span>.</p>
 </td></tr>
@@ -9487,6 +9499,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <table class="api-summary">
 <thead><tr><th>Namespace</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#namespace_Core_Compress_Brotli">Core.Compress.Brotli</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Bzip2">Core.Compress.Bzip2</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Filters">Core.Compress.Filters</a></td></tr>
 <tr><td class="code-type"><a href="#namespace_Core_Compress_Lz4">Core.Compress.Lz4</a></td></tr>
@@ -9520,6 +9533,18 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 <tr><td class="code-type"><a href="#Core_Compress_ZLib">Compress.ZLib</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Compresses and decompresses zlib streams (RFC 1950).</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Compress_ZLibChunks">Compress.ZLibChunks</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns consecutive byte ranges of one complete zlib stream.</p>
+</td></tr>
+</tbody>
+</table>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-namespace"><span id="namespace_Core_Compress_Brotli" class="api-item-title"><span class="api-item-title-kind">namespace</span> <span class="api-item-title-strong">Core.Compress.Brotli</span> <a class="api-item-permalink" href="#namespace_Core_Compress_Brotli" aria-label="Permalink">#</a></span></div>
+<p>Public API declared directly in <span class="code-inline">Core.Compress.Brotli</span>.</p>
+<h3 id="namespace_Core_Compress_Brotli_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Core_Compress_Brotli_decompress">Brotli.decompress</a></td><td><p>Decompresses the Brotli stream in <span class="code-inline">buffer</span> into an owned array (RFC 7932).</p>
 </td></tr>
 </tbody>
 </table>
@@ -24495,6 +24520,12 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">volume</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Core_Compress_Brotli_decompress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Brotli.decompress</span> <a class="api-item-permalink" href="#Core_Compress_Brotli_decompress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/compress/brotli/decoder.swg#L828">src</a></div>
+<p>Decompresses the Brotli stream in <span class="code-inline">buffer</span> into an owned array (RFC 7932).</p>
+<p>The stream must fill <span class="code-inline">buffer</span>: Brotli data has no signature and no checksum. Malformed data fails with <a href="#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>. Output beyond <span class="code-inline">maxOutputSize</span> fails with <a href="#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decompress</span>(buffer: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, maxOutputSize: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Resources_Bundle_addEmbedded" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Bundle.addEmbedded</span> <a class="api-item-permalink" href="#Core_Resources_Bundle_addEmbedded" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/resources/bundle.swg#L58">src</a></div>
 <p>Registers compile-time bytes as the fallback provider for <span class="code-inline">name</span>.</p>
 <p>The bundle borrows <span class="code-inline">bytes</span> and never frees them; pass a compile-time constant such as the result of <span class="code-inline">#include</span>. Registering the same name again replaces the previous bytes, so registration is idempotent.</p>
@@ -37878,7 +37909,7 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>
@@ -38140,6 +38171,7 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 "n|Core.CommandLine|namespace_Core_CommandLine|",
 "n|Core.Commands|namespace_Core_Commands|",
 "n|Core.Compress|namespace_Core_Compress|",
+"n|Core.Compress.Brotli|namespace_Core_Compress_Brotli|",
 "n|Core.Compress.Bzip2|namespace_Core_Compress_Bzip2|",
 "n|Core.Compress.Filters|namespace_Core_Compress_Filters|",
 "n|Core.Compress.Lz4|namespace_Core_Compress_Lz4|",
@@ -39998,6 +40030,7 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 "f|Core.StaticArray.sort|Core_StaticArray_sort|Sorts the elements in ascending order.",
 "f|Core.StaticArray.sortReverse|Core_StaticArray_sortReverse|Sorts the elements in descending order.",
 "f|Core.StaticArray.toSlice|Core_StaticArray_toSlice|Returns a mutable slice over the elements.",
+"f|Core.Compress.Brotli.decompress|Core_Compress_Brotli_decompress|Decompresses the Brotli stream in buffer into an owned array (RFC 7932).",
 "f|Core.Compress.Bzip2.decompress|Core_Compress_Bzip2_decompress|Decompresses the bzip2 streams in buffer into an owned array.",
 "f|Core.Compress.BitStream.advanceBytes|Core_Compress_BitStream_advanceBytes|Skips count whole source bytes; the bit buffer must be empty.",
 "f|Core.Compress.BitStream.bytePosition|Core_Compress_BitStream_bytePosition|Returns the index of the next source byte not yet loaded into the bit buffer.",
@@ -42057,6 +42090,7 @@ view.<span class="SFct">sendCommandEvent</span>(<span class="SCst"><a href="#Cor
 "h|Mathematics, reflection, and diagnostics|guide_Mathematics__reflection__and_diagnostics|",
 "h|JSON and globalization|guide_JSON_and_globalization|",
 "h|Swag File Store|guide_Swag_File_Store|",
+"h|File documentation|file-documentation|",
 ]);
 </script>
 </body>

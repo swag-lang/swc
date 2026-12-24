@@ -1182,6 +1182,12 @@ indent-style = spaces</span></div>
 <h3 id="_002_010_module_lifecycle_swg_Shutdown">Shutdown</h3>
 <p><span class="code-inline">#drop</span> hooks run when a module unloads. Use them to release resources acquired by <span class="code-inline">#init</span>. Multiple module drop hooks execute in reverse source-location order. Dependency modules unload after modules that import them.</p>
 <p>Loading a Swag shared library dynamically acquires its dependencies first. All dependency and library <span class="code-inline">#init</span> hooks finish before their <span class="code-inline">#premain</span> hooks begin. Closing the last dynamic reference runs the library's <span class="code-inline">#drop</span> hooks before its dependencies' hooks.</p>
+<p>A library that a program loads itself shares nothing with that program. It has its own runtime, its own <a href="swag.runtime.html#Swag_Context">Swag.Context</a> and its own allocators:</p>
+<ul>
+<li>pass what the library needs as arguments,</li>
+<li>release the memory in the program or the library that allocated it,</li>
+<li>do not let an error cross the border: catch it on the side that raised it.</li>
+</ul>
 <p>A script still drops initialized dependencies after a recoverable failure in its <span class="code-inline">#main</span>, <span class="code-inline">#init</span>, or <span class="code-inline">#premain</span>. A recoverable failure during <span class="code-inline">#drop</span> allows the remaining hooks to run and makes the command report failure. An uncaught panic or hardware fault stops subsequent hooks in native, script, and JIT execution. An abandoned frame may still hold resources that further cleanup would need.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#drop</span>
 {
@@ -10975,6 +10981,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_013_004_borrowing_swg_Across_Calls">Across Calls</h3>
 <p>The rule is not confined to one function body. Each function carries a summary of what it does with the storage its parameters view: whether the result borrows a parameter, whether the callee keeps one, whether it frees one, whether it can move what a parameter owns. Summaries are inferred, never written, they chain through wrappers, and they cross module boundaries in the generated module API (the <span class="code-inline">Swag.BorrowSummary</span> attribute).</p>
 <p>The call site is then judged against what was really passed in. Wrapping a borrowing function does not hide the borrow.</p>
+<p>A foreign function has no body to infer from. Without <span class="code-inline">Swag.BorrowSummary</span> it is taken as one that keeps nothing and returns nothing of its parameters, so write the attribute on one that does.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">func</span> <span class="SFct">passthrough</span>(p: *<span class="STpe">s32</span>)-&gt;*<span class="STpe">s32</span>
@@ -11063,6 +11070,7 @@ text.<span class="SFct">append</span>(<span class="SStr">" world"</span>)       
 <p>Who owns the storage makes no difference here. A global outlives every frame, so a view of one can never dangle by outliving its owner — that is why the rules about ESCAPING leave globals alone — but growing a global container moves the very bytes a view was reading, exactly like growing a local one, and both are rejected. What is judged is one function body at a time: a global changed by some other function, while a view taken here is still live, is beyond what the compiler can see, and it stays silent rather than guess.</p>
 <h4 id="_013_004_borrowing_swg_Saying_Which_Pointer_Owns">Saying Which Pointer Owns</h4>
 <p>What a value owns is read from its fields. A '[<i>] T' buffer inside a type with a lifecycle of its own — an <span class="code-inline">opDrop</span>, say — is owned storage. A plain '</i>T' field is not: nothing tells a child node from a back-reference to a parent or a callback target, and treating every pointer as an owner would report borrows that do not exist.</p>
+<p>What the code does can still show it. When the <span class="code-inline">opDrop</span> of a type releases the block that a plain field leads to, a view of this block ends with the value, and with each method that releases the same block.</p>
 <p><span class="code-inline">#[Swag.Owns]</span> on the field removes the doubt. The pointee then lives and dies with the struct exactly like a buffer does, and a pointer read out of the field is a view that a releasing or replacing method invalidates.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Tree</span>
 {
@@ -12016,7 +12024,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 </ul>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1199</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
 </footer>
 </section>
 </main>

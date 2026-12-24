@@ -7,7 +7,7 @@ using Core
 struct Cleaner
 {
     #[Swag.View]
-    text: *String
+    text: maybe *String
 }
 
 impl Cleaner
@@ -15,7 +15,7 @@ impl Cleaner
     mtd opDrop()
         where ends .text
     {
-        .text.clear()
+        .text!.clear()
     }
 }
 

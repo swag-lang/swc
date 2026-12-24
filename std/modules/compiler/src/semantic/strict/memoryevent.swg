@@ -1,0 +1,1147 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// What each event ends, where each place comes from, and whether the signature says what the body does.
+
+// Tells who can reach a region beside the function.
+private const OnlyLocal = 0_u8
+private const OfParam   = 1_u8     // It belongs to what a parameter shows, and the caller keeps the parameters apart
+private const OfOthers  = 2_u8     // Something else can show it too
+
+impl MemoryChecker
+{
+    // Ends the first walk: the regions are the last ones from here.
+    private mtd finish()
+    {
+        .joinLoose()
+        let count = .graph.regions.count
+        reset(ref .backStart, count + 1, 0_u32)
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
+            while at != NoValue
+            {
+                let link = ref .graph.links[at]
+                if link.kind == .Inside
+                {
+                    .backStart[.graph.find(link.region) + 1] += 1
+                }
+
+                at = link.next
+            }
+        }
+
+        for i in count
+        {
+            .backStart[i + 1] += .backStart[i]
+        }
+
+        var next: Array!{u32}
+        next = .backStart
+        .backLinks.resize(.backStart[count])
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var at = region.firstLink
+            while at != NoValue
+            {
+                let link = deref ref .graph.links[at]
+                if link.kind == .Inside
+                {
+                    let goal = .graph.find(link.region)
+                    var back = link
+                    back.region = cast(u32, i)
+                    .backLinks[next[goal]] = back
+                    next[goal] += 1
+                }
+
+                at = link.next
+            }
+        }
+
+        reset(ref .stamps, count, 0_u32)
+        .stamp = 0
+        reset(ref .outside, count, OnlyLocal)
+        for i in count where .graph.regions[i].up == i
+        {
+            .climb(cast(u32, i), 0, WholeSize, [])
+            for ref root in .climbed
+            {
+                let isShown = root.shown != NoValue
+                let kind    = root.flags == .Local or root.flags == .Fixed or root.flags == .Result
+                              ? OnlyLocal
+                              : root.flags == .Global or isShown ? OfOthers : root.flags & .Given ? OnlyLocal : OfParam
+                .outside[i] = Math.max(.outside[i], kind)
+            }
+        }
+
+        for i in .events.count
+        {
+            .spread(.events.opIndexPtr(i))
+        }
+    }
+
+    // Two regions of the same type can be the same object when one of them can be any part of something. What they show is then
+    // the same too.
+    private mtd joinLoose()
+    {
+        var first: HashTable!{u64, u32}
+        var hasLoose: HashSet!{TypeId}
+        for ref region, i in .graph.regions where region.up == i and region.isLoose and region.firstWord != NoValue
+        {
+            discard hasLoose.add(region.type)
+        }
+
+        if hasLoose.isEmpty()
+        {
+            return
+        }
+
+        for i in .graph.words.count
+        {
+            let word = .graph.words[i]
+            if word.use == .Owned or word.use == .None
+            {
+                continue
+            }
+
+            // The holder of a word is not written in it: the target knows it.
+            let target = .graph.find(word.target)
+            var at     = .graph.regions[target].firstLink
+            while at != NoValue
+            {
+                let link   = .graph.links[at]
+                let holder = .graph.find(link.region)
+                if link.kind == .Shown and link.first == word.offset and hasLoose.contains(.graph.regions[holder].type) and not (.graph.regions[holder].flags & .Local)
+                {
+                    let key   = cast(u64, .graph.regions[holder].type) << 32 | word.offset & 0xFFFFFFFF
+                    let known = first.tryFind(key)
+                    if known != null
+                    {
+                        .graph.unite(known.value, target)
+                    }
+                    else
+                    {
+                        first.add(key, target)
+                    }
+                }
+
+                at = link.next
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Where a place comes from
+
+    // Finds the variables and the parameters that a part of a region belongs to, or that show it, in `climbed`. The ways that go
+    // through one of the `allowed` places are left out.
+    mtd climb(region: u32, first, size: u64, allowed: [..] const MemoryPlace)
+    {
+        const MaxSteps = 256
+        .climbed.clear()
+        .roots.clear()
+        .roots.add(MemoryRoot{region: .graph.find(region), first: first, size: size})
+        var at = 0_u64
+        while at < .roots.count and at < MaxSteps
+        {
+            let step  = .roots[at]
+            let item  = deref ref .graph.regions[step.region]
+            at += 1
+            if .isAllowed(ref step, item.type, allowed)
+            {
+                continue
+            }
+
+            if item.flags != .Zero
+            {
+                var root = step
+                root.flags = item.flags
+                root.index = item.root
+                .climbed.add(root)
+                var other = item.firstAlias
+                while other != NoValue
+                {
+                    root.flags = .graph.aliases[other].flags
+                    root.index = .graph.aliases[other].root
+                    .climbed.add(root)
+                    other = .graph.aliases[other].next
+                }
+            }
+
+            var link = item.firstLink
+            while link != NoValue
+            {
+                let part = .graph.links[link]
+                var next = step
+                next.region = .graph.find(part.region)
+                next.first  = part.first
+                next.size   = part.size
+                next.hops = step.shown != NoValue ? step.hops + 1 : 0_u32
+                if part.kind == .Shown and next.shown == NoValue
+                {
+                    next.shown  = step.region
+                    next.from   = step.first
+                    next.length = step.size
+                }
+
+                var isKnown: bool
+                for ref known in .roots where known.region == next.region and known.first == next.first and known.size == next.size and (known.shown == NoValue) == (next.shown == NoValue)
+                {
+                    isKnown = true
+                    break
+                }
+
+                if not isKnown
+                {
+                    .roots.add(next)
+                }
+
+                link = part.next
+            }
+        }
+    }
+
+    // Returns whether the function says that it ends a part of a region.
+    private mtd isAllowed(step: *const MemoryRoot, type: TypeId, allowed: [..] const MemoryPlace)->bool
+    {
+        for ref place in allowed where .graph.find(place.region) == step.region
+        {
+            let isWhole = place.size == WholeSize
+            if isWhole or step.first != AnyOffset and step.first >= place.first and step.size != WholeSize and step.first + step.size <= place.first + place.size
+            {
+                return true
+            }
+        }
+
+        if type == Native.Invalid
+        {
+            return false
+        }
+
+        for ref known in .classes where .isJudging
+        {
+            let isSame = .types.endsWith(known.type, type)
+            if known.count == 0 and isSame
+            {
+                return true
+            }
+
+            if known.count != 0
+            {
+                let field = known.steps[0]
+                let isIn  = startsWith(ref .program!.types, type, known.type) and step.first != AnyOffset and step.first >= field.first and step.size != WholeSize and step.first + step.size <= field.first + field.size
+                let held  = .typeAt(known.type, field.first, field.size)
+                if isIn or held != Native.Invalid and .types.ownsInside(held, type)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // What an event ends
+
+    private mtd push(region: u32)
+    {
+        let index = .graph.find(region)
+        if .stamps[index] != .stamp and not .graph.isFixed(index)
+        {
+            .stamps[index] = .stamp
+            .queue.add(index)
+        }
+    }
+
+    // Lists the regions that an event ends.
+    private mtd spread(event: *MemoryEvent)
+    {
+        .stamp += 1
+        .queue.clear()
+        let place = event.place
+        if event.kind == .Class
+        {
+            let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)
+            for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].flags != .Fixed
+            {
+                let type = .graph.regions[i].type
+                if .graph.regions[i].flags & .Local and type == Native.Invalid
+                {
+                    continue
+                }
+
+                if event.isStorage ? .types.endsWith(held, type) : .types.ownsInside(held, type)
+                {
+                    .push(cast(u32, i))
+                }
+            }
+        }
+        else
+        {
+            let region = .graph.find(place.region)
+            if event.isStorage
+            {
+                .push(region)
+            }
+
+            .pushWords(region, place.first, place.size)
+            .pushParts(region, place.first, place.size, place.type)
+            .pushOthers(region, place.type)
+        }
+
+        var at = 0_u64
+        while at < .queue.count
+        {
+            let region = .queue[at]
+            at += 1
+            .pushWords(region, 0, WholeSize)
+            for i in .backStart[region] until .backStart[region + 1]
+            {
+                .push(.backLinks[i].region)
+            }
+        }
+
+        // Constants stay, whatever the variable that also shows them.
+        event.firstRegion = cast(u32, .ended.count)
+        .ended.add(.queue.toSlice())
+        event.regionCount = cast(u32, .queue.count)
+    }
+
+    private mtd pushWords(region: u32, first, size: u64)
+    {
+        var at = .graph.regions[region].firstWord
+        while at != NoValue
+        {
+            let word = .graph.words[at]
+            if (word.use == .Owned or word.use == .Unknown) and meets(word.offset, 8, first, size)
+            {
+                .push(word.target)
+            }
+
+            at = word.next
+        }
+    }
+
+    // Adds what can be a part of the content that ends, and that calls gave without saying where it is.
+    private mtd pushParts(region: u32, first, size: u64, type: TypeId)
+    {
+        var steps: Array!{MemoryRoot}
+        steps.add(MemoryRoot{region: region, first: first, size: size})
+        var isLoose: bool
+        var at = 0_u64
+        while at < steps.count
+        {
+            let step = steps[at]
+            for i in .backStart[step.region] until .backStart[step.region + 1]
+            {
+                let back = .backLinks[i]
+                if back.region != region and meets(back.first, back.size, step.first, step.size) and .graph.regions[back.region].isLoose and .types.ownsInside(type, .graph.regions[back.region].type)
+                {
+                    .push(back.region)
+                }
+
+                if isLoose and meets(back.first, back.size, step.first, step.size)
+                {
+                    .pushInside(back.region, region, type)
+                }
+            }
+
+            isLoose = isLoose or .graph.regions[step.region].isLoose
+            var link = .graph.regions[step.region].firstLink
+            while link != NoValue
+            {
+                let part = .graph.links[link]
+                let goal = .graph.find(part.region)
+                var isKnown: bool
+                for ref known in steps where known.region == goal
+                {
+                    isKnown = true
+                    break
+                }
+
+                if part.kind == .Inside and not isKnown
+                {
+                    steps.add(MemoryRoot{region: goal, first: part.first, size: part.size})
+                }
+
+                link = part.next
+            }
+
+            at += 1
+        }
+    }
+
+    // Adds the regions of a content that a type can have, from `start` down. The region of the event can stand for several objects.
+    private mtd pushInside(start, event: u32, type: TypeId)
+    {
+        var seen: Array!{u32}
+        seen.add(start)
+        var at = 0_u64
+        while at < seen.count
+        {
+            let region = seen[at]
+            at += 1
+            let isEvent = region == event and not .graph.regions[region].isLoose
+            if not isEvent and .types.ownsInside(type, .graph.regions[region].type)
+            {
+                .push(region)
+            }
+
+            for i in .backStart[region] until .backStart[region + 1] where not Slice.contains(seen.toSlice(), .backLinks[i].region)
+            {
+                seen.add(.backLinks[i].region)
+            }
+        }
+    }
+
+    // Adds what others can show of the content that ends.
+    private mtd pushOthers(region: u32, type: TypeId)
+    {
+        let kind = .outside[region]
+        if kind == OnlyLocal
+        {
+            return
+        }
+
+        for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isShowing
+        {
+            if .outside[i] + kind > 2 and .types.ownsInside(type, .graph.regions[i].type) and (i != region or kind == OfOthers)
+            {
+                .push(cast(u32, i))
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Signature against body
+
+    // Compares what the function ends with its clauses.
+    private mtd judgeEvents()
+    {
+        .isJudging = true
+        defer .isJudging = false
+        for i in .events.count
+        {
+            let event = .events[i]
+            if event.isGiven
+            {
+                continue
+            }
+
+            if event.kind == .Class
+            {
+                .judgeClass(ref event)
+                continue
+            }
+
+            .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice())
+            for ref root in .climbed
+            {
+                let isOwn = root.flags == .Local or root.flags == .Fixed or root.flags == .Result or root.flags & .Given
+                if isOwn and (root.shown == NoValue or not (root.flags & .Param))
+                {
+                    continue
+                }
+
+                if event.kind == .Moves and not .hasOwned(ref event.place)
+                {
+                    continue
+                }
+
+                if .isInferred()
+                {
+                    .addFound(StrictFact{kind: .Ends, place: .factOf(root, true)})
+                }
+                else
+                {
+                    let text = .placeText(root)
+                    .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
+                }
+
+                break
+            }
+        }
+    }
+
+    private mtd judgeClass(event: *const MemoryEvent)
+    {
+        for ref known in .classes
+        {
+            if known.count == 0 and (known.type == event.place.type or .types.endsWith(known.type, event.place.type))
+            {
+                return
+            }
+
+            if known.count != 0 and known.type == event.place.type and not event.isStorage and event.place.first >= known.steps[0].first and event.place.first + event.place.size <= known.steps[0].first + known.steps[0].size
+            {
+                return
+            }
+        }
+
+        var place = StrictPlace{root: .Class, type: event.place.type}
+        if not event.isStorage
+        {
+            place.count = 1
+            place.steps[0] = {event.place.first, event.place.size}
+        }
+
+        if .isInferred()
+        {
+            .addFound(StrictFact{kind: .Ends, place: place})
+            return
+        }
+
+        .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(event))}, {"what", Format.toString("ends any %", .classText(ref place))})
+    }
+
+    // Returns whether a value that moves had something that a view can show.
+    private mtd hasOwned(place: *const MemoryPlace)->bool
+    {
+        var words: Array!{AddressWord}
+        if place.type == Native.Invalid
+        {
+            return true
+        }
+
+        .types.addWords(place.type, 0, ref words)
+        for word in words where word.use != .View
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Compares the views that leave with the signature.
+    private mtd judgeStores()
+    {
+        let signature = .signatures!.of(.index)
+        if signature.needsResult and not signature.isInferred and .info!.symbol != 0
+        {
+            let info   = unwrap .info
+            .reportAt(.StrictErrWrongResult, positionOf(unwrap .program, info.unit, info.node), {"sym", String.from(.program.names.get(.program.symbols[info.symbol].name))})
+        }
+
+        for i in .stores.count
+        {
+            let store = .stores[i]
+            .climb(store.target.region, store.target.first, store.target.size, [])
+            var goal: MemoryRoot
+            goal.flags = .Local
+            for ref root in .climbed where not (root.flags & .Local) and root.flags != .Fixed
+            {
+                goal = root
+                break
+            }
+
+            if goal.flags == .Local or goal.flags & .Given and goal.shown == NoValue
+            {
+                continue
+            }
+
+            .climb(store.source, store.first, store.size, [])
+            if .hasLocal(store.at)
+            {
+                continue
+            }
+
+            if goal.flags == .Result
+            {
+                if goal.index == 0 and (signature.isInferred or not signature.needsResult)
+                {
+                    .judgeResult(ref store)
+                }
+
+                continue
+            }
+
+            .judgeKeeps(ref store, ref goal)
+        }
+    }
+
+    // Reports a view of a variable of the function that leaves it.
+    private mtd hasLocal(at: u32)->bool
+    {
+        for ref root in .climbed where root.shown == NoValue and (root.flags & .Local or root.flags & .Given)
+        {
+            let name = root.flags & .Local ? .slotName[root.index] : .program!.params[.info!.firstParam + root.index].name
+            if name != 0
+            {
+                .report(.StrictErrEscapingView, at, {"sym", String.from(.program!.names.get(name))})
+            }
+            else
+            {
+                .report(.StrictErrEscapingView, at)
+            }
+
+            return true
+        }
+
+        return false
+    }
+
+    private mtd judgeResult(store: *const MemoryStore)
+    {
+        let signature = .signatures!.of(.index)
+        let info      = unwrap .info
+        if signature.isInferred
+        {
+            for ref root in .climbed where root.flags & .Param
+            {
+                .addFound(StrictFact{kind: .Result, place: .factOf(root, false)})
+            }
+
+            return
+        }
+
+        var places: Array!{MemoryPlace}
+        if signature.hasResult
+        {
+            for ref clause in signature.clauses where clause.kind == .Result
+            {
+                for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+                {
+                    let known = placeOf(.program, info, written)
+                    let place = .resolveKnown(ref known)
+                    if place.region != NoValue
+                    {
+                        places.add(place)
+                    }
+                }
+            }
+        }
+        else
+        {
+            for i in Math.min(.paramPlace.count, 63) where signature.result & 1_u64 << i
+            {
+                places.add(.paramPlace[i])
+            }
+        }
+
+        .climb(store.source, store.first, store.size, places.toSlice())
+        for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
+        {
+            .report(.StrictErrWrongResult, store.at, {"value", .placeText(root)})
+            return
+        }
+    }
+
+    // Finds a place of the signature once the first walk is done: it makes no region, since nothing else shows a new one.
+    private mtd resolveKnown(place: *const StrictPlace)->MemoryPlace
+    {
+        if place.root == .Param and place.index >= .paramPlace.count or place.root != .Param and place.root != .Global
+        {
+            return {}
+        }
+
+        var result = place.root == .Param ? .paramPlace[place.index] : MemoryPlace{}
+        if place.root == .Global
+        {
+            let known = .globals.tryFind(place.index)
+            if known == null
+            {
+                return {}
+            }
+
+            result.region = known.value
+        }
+
+        for k in place.count
+        {
+            if k != 0
+            {
+                let word = .graph.wordOf(.graph.find(result.region), result.first)
+                if word == NoValue
+                {
+                    return {}
+                }
+
+                result.region = .graph.words[word].target
+                result.first  = .graph.words[word].shift
+            }
+
+            result.first = shifted(result.first, place.steps[k].first)
+            result.size  = place.steps[k].size
+        }
+
+        return result
+    }
+
+    private mtd judgeKeeps(store: *const MemoryStore, goal: *const MemoryRoot)
+    {
+        let signature = .signatures!.of(.index)
+        let info      = unwrap .info
+        for ref root in .climbed where root.flags & .Param
+        {
+            let isSame = goal.flags & .Param and goal.index == root.index
+            if isSame
+            {
+                if root.shown == NoValue
+                {
+                    .report(.StrictErrEscapingView, store.at)
+                    return
+                }
+
+                continue
+            }
+
+            // A value that was handed over goes with what it shows.
+            if root.index < info.paramCount
+            {
+                let param = ref .program!.params[info.firstParam + root.index]
+                if param.isMove or param.isForward
+                {
+                    continue
+                }
+            }
+
+            var isSaid: bool
+            for ref clause in signature.clauses where clause.kind == .Keeps
+            {
+                let subject = ref clause.subject
+                let place   = placeOf(unwrap .program, info, subject)
+                let isGoal  = place.root == .Param and goal.flags & .Param and place.index == goal.index or
+                              place.root == .Global and goal.flags == .Global and place.index == goal.index
+                if not isGoal or place.count != 0 and (goal.first == AnyOffset or goal.first < place.steps[0].first or goal.size == WholeSize or goal.first + goal.size > place.steps[0].first + place.steps[0].size)
+                {
+                    continue
+                }
+
+                for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+                {
+                    isSaid = isSaid or written.root == .Param and written.index == root.index
+                }
+            }
+
+            if isSaid
+            {
+                continue
+            }
+
+            if signature.isInferred
+            {
+                .addFound(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: .factOf(root, false)})
+                continue
+            }
+
+            .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), .placeText(root))})
+            return
+        }
+    }
+
+    // Refuses the address of a function whose clauses a call through this address would not follow.
+    mtd judgeGiven(at, function: u32)
+    {
+        if function == NoValue
+        {
+            return
+        }
+
+        let info      = ref .program!.functions[function]
+        let signature = .signatures!.of(function)
+        var text: String
+        for ref clause in signature.clauses where clause.kind == .Ends or clause.kind == .Keeps
+        {
+            text = String.from(clause.kind == .Ends ? "ends" : "keeps")
+        }
+
+        for ref fact in signature.found where fact.kind != .Result and (fact.place.root != .Param or fact.place.index < info.paramCount)
+        {
+            text = String.from(fact.kind == .Ends ? "ends" : "keeps")
+        }
+
+        if not text.isEmpty()
+        {
+            let name = info.symbol != 0 ? .program.names.get(.program.symbols[info.symbol].name) : "function"
+            .report(.StrictErrMissingClause, at, {"sym", String.from(name)}, {"tok", text})
+        }
+    }
+
+    // Refuses the arguments of a call that lead to what another one of them loses.
+    private mtd judgeArguments()
+    {
+        let code = unwrap .code
+        for e in .events.count
+        {
+            let event = .events[e]
+            if event.callee == NoValue or event.param == NoValue or .isTrusted[event.at] or .isEnd[event.at]
+            {
+                continue
+            }
+
+            let info = ref .program!.functions[event.callee]
+            let inst = ref code.code[event.at]
+            let args = rangeOf(ref code.arguments, inst.b, inst.imm)
+            var at   = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
+            for i in info.paramCount
+            {
+                let type   = .program.types.plainOf(.program.params[info.firstParam + i].type)
+                let kind   = .program.types.storageKind(type)
+                let target = TypeTable.isAggregate(kind) ? type : .types.targetOf(type)
+                let isOne  = TypeTable.isAggregate(kind) or kind == .Pointer
+                if i != event.param and at < args.count and .isAddress(args[at]) and not .isTreeOwner(info, i)
+                {
+                    let size = isOne and .types.sizeOf(target) != 0 ? .types.sizeOf(target) : WholeSize
+                    if .leadsToEnded(ref event, .graph.find(.regionOf[args[at]]), .shiftOf[args[at]], size)
+                    {
+                        .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
+                        break
+                    }
+                }
+
+                at += TypeTable.isPair(kind) ? 2_u64 : 1
+            }
+        }
+    }
+
+    // Returns whether a parameter is the object whose `Children` a call changes: its fields `Up` need it.
+    private mtd const isTreeOwner(info: *const FunctionInfo, param: u32)->bool
+    {
+        if param != 1 or .program!.types.kindOf(info.receiver) != .Struct
+        {
+            return false
+        }
+
+        let symbol = .program!.types.structOf(info.receiver).symbol
+        return .program.names.get(.program.symbols[symbol].name) == "Children"
+    }
+
+    // Returns the regions that an event ends.
+    mtd const endedBy(event: *const MemoryEvent)->[..] const u32 => rangeOf(ref .ended, event.firstRegion, event.regionCount)
+
+    private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
+    {
+        let ended = .endedBy(event)
+        var seen: Array!{u32}
+        seen.add(start)
+        var at = 0_u64
+        while at < seen.count
+        {
+            let region = seen[at]
+            let isPlace = region == .graph.find(event.place.region) and (at != 0 or meets(first, size, event.place.first, event.place.size))
+            if isPlace or Slice.contains(ended, region)
+            {
+                return true
+            }
+
+            var word = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                let item = .graph.words[word]
+                let next = .graph.find(item.target)
+                if item.use != .None and (at != 0 or meets(item.offset, item.size, first, size)) and not Slice.contains(seen.toSlice(), next)
+                {
+                    seen.add(next)
+                }
+
+                word = item.next
+            }
+
+            at += 1
+        }
+
+        return false
+    }
+
+    // Refuses to put a value in an object that can be inside this value: nobody would release them.
+    private mtd judgeCircles()
+    {
+        for i in .circles.count
+        {
+            let circle = .circles[i]
+            if circle.type == Native.Invalid or .isTrusted[circle.at]
+            {
+                continue
+            }
+
+            .climb(circle.target.region, circle.target.first, circle.target.size, [])
+            for ref root in .climbed where root.shown != NoValue and not (root.flags & .Local)
+            {
+                let type = .graph.regions[root.shown].type
+                if type != Native.Invalid and .types.ownsInside(circle.type, type) and not .signatures!.structs.hasUp(unwrap .program, type)
+                {
+                    .report(.StrictErrPossibleCircle, circle.at, {"type", String.from(.program!.typeName(type))})
+                    break
+                }
+            }
+        }
+    }
+
+    // Compares the generic values that can end with the clauses `drops`.
+    private mtd judgeDrops()
+    {
+        let info      = unwrap .info
+        let program   = unwrap .program
+        let signature = .signatures!.of(.index)
+        let isStruct  = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
+        let owner     = isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
+        for number in [info.bindings, owner] where number != 0
+        {
+            let instance = ref program.instances[number - 1]
+            let generic  = ref program.generics[instance.generic]
+            for i in generic.paramCount
+            {
+                let type  = program.genericArgs[instance.firstArg + i].type
+                let known = program.lifetimes.tryFind(program.types.plainOf(type))
+                if type == Native.Invalid or known == null or not (known.value & .Drop)
+                {
+                    continue
+                }
+
+                var isSaid: bool
+                for ref clause in signature.clauses where clause.kind == .Drops
+                {
+                    isSaid = isSaid or .types.holds(program.clausePlaces[clause.firstPlace].type, type)
+                }
+
+                for drop in .drops where not isSaid and drop.type != Native.Invalid
+                {
+                    if not .types.holds(drop.type, type)
+                    {
+                        continue
+                    }
+
+                    if signature.isInferred
+                    {
+                        .addFound(StrictFact{kind: .Drops, place: {root: .Class, type: type}})
+                    }
+                    else
+                    {
+                        let name = program.names.get(program.genericParams[generic.firstParam + i].name)
+                        .report(.StrictErrMissingClause, drop.at, {"value", String.from("this end of a value")}, {"what", Format.toString("drops %", name)})
+                    }
+
+                    break
+                }
+            }
+        }
+    }
+
+    // Compares the clauses of a method with those of its interface, which are what the calls follow.
+    private mtd judgePrototype()
+    {
+        let program = unwrap .program
+        let method  = .signatures!.prototypeOf(.index)
+        if method == NoValue
+        {
+            return
+        }
+
+        let info   = unwrap .info
+        let stated = .signatures.of(method)
+        for ref clause in .signatures.of(.index).clauses where clause.kind == .Ends or clause.kind == .Keeps
+        {
+            let place = placeOf(program, info, clause.kind == .Ends ? ref program.clausePlaces[clause.firstPlace] : ref clause.subject)
+            var isSaid: bool
+            for ref other in stated.clauses where other.kind == clause.kind
+            {
+                let goal = placeOf(program, ref program.functions[method], other.kind == .Ends ? ref program.clausePlaces[other.firstPlace] : ref other.subject)
+                isSaid = isSaid or goal.root == place.root and
+                                   goal.index == place.index and
+                                   (goal.root != .Class or goal.type == place.type) and
+                                   goal.count <= place.count and
+                                   startsPlace(ref goal, ref place)
+            }
+
+            if not isSaid
+            {
+                let name = program.names.get(program.symbols[info.symbol].name)
+                .reportAt(.StrictErrMissingClause, positionOf(program, info.unit, info.node), {"sym", String.from(name)}, {"tok", String.from(clause.kind == .Ends ? "ends" : "keeps")})
+                return
+            }
+        }
+    }
+
+    private mtd const isInferred()->bool => .signatures!.of(.index).isInferred
+
+    // Adds something that a function without clause does, once.
+    private mtd addFound(fact: StrictFact)
+    {
+        for ref known in .facts where known.kind == fact.kind and samePlace(ref known.place, ref fact.place) and samePlace(ref known.source, ref fact.source)
+        {
+            return
+        }
+
+        .facts.add(fact)
+    }
+
+    // Returns a place of the function as its callers see it.
+    private mtd factOf(root: *const MemoryRoot, isEnd: bool)->StrictPlace
+    {
+        var result: StrictPlace
+        if isEnd and root.shown != NoValue and .graph.regions[root.shown].type != Native.Invalid
+        {
+            // What is behind a view can be reached from elsewhere.
+            if root.hops == 0 and root.flags & .Param and root.size != WholeSize and root.first != AnyOffset and root.from != AnyOffset
+            {
+                result.root  = .Param
+                result.index = root.index
+                result.count = root.length != WholeSize ? 2_u32 : 1
+                result.steps[0] = {root.first, root.size}
+                result.steps[1] = {root.from, root.length}
+                result.type = root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
+                return result
+            }
+
+            result.root = .Class
+            result.type = .graph.regions[root.shown].type
+            if root.length != WholeSize and root.from != AnyOffset
+            {
+                result.count = 1
+                result.steps[0] = {root.from, root.length}
+            }
+
+            return result
+        }
+
+        result.root  = root.flags == .Global ? .Global : .Param
+        result.index = root.index
+        if root.size != WholeSize and root.first != AnyOffset
+        {
+            result.count = 1
+            result.steps[0] = {root.first, root.size}
+        }
+
+        let type = .graph.regions[root.region].type
+        result.type = result.count != 0 ? .typeAt(type, root.first, root.size) : type
+        return result
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // Texts
+
+    private mtd classText(place: *const StrictPlace)->String
+    {
+        var text = String.from(.program!.typeName(place.type))
+        if place.count != 0
+        {
+            text += .fieldText(place.type, place.steps[0].first, place.steps[0].size)
+        }
+
+        return text
+    }
+
+    // Writes the fields that lead to a part of a type, down to the first one that hides the rest.
+    private mtd const fieldText(type: TypeId, first, size: u64)->String
+    {
+        let types = ref .program!.types
+        var text: String
+        var item  = types.plainOf(type)
+        var rest  = first
+        while first != AnyOffset and size != WholeSize
+        {
+            let kind = types.kindOf(item)
+            if kind != .Struct and kind != .Record or types.sizeOf(item) == size and rest == 0 and not text.isEmpty()
+            {
+                break
+            }
+
+            let layout = types.structOf(item)
+            var next   = Native.Invalid
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                if field.offset <= rest and rest + size <= field.offset + types.sizeOf(field.type) and (text.isEmpty() or not field.isPrivate) and field.name != 0
+                {
+                    text += "."
+                    text += .program.names.get(field.name)
+                    rest -= field.offset
+                    next = types.plainOf(field.type)
+                    break
+                }
+            }
+
+            if next == Native.Invalid
+            {
+                break
+            }
+
+            item = next
+        }
+
+        return text
+    }
+
+    private mtd placeText(root: *const MemoryRoot)->String
+    {
+        let info = unwrap .info
+        if root.shown != NoValue and .graph.regions[root.shown].type != Native.Invalid
+        {
+            let type = .graph.regions[root.shown].type
+            var text = String.from("any ")
+            text += .program!.typeName(type)
+            text += .fieldText(type, root.from, root.length)
+            return text
+        }
+
+        if root.flags == .Global
+        {
+            return String.from(root.index != 0 ? .program!.names.get(.program.symbols[root.index].name) : "tls")
+        }
+
+        if root.index >= info.paramCount
+        {
+            return String.from("what the closure captured")
+        }
+
+        let param = ref .program!.params[info.firstParam + root.index]
+        let field = .fieldText(.paramPlace[root.index].type, root.first, root.size)
+        if param.isMe and not field.isEmpty()
+        {
+            return field
+        }
+
+        var text = String.from(param.isMe ? "me" : .program.names.get(param.name))
+        text += field
+        return text
+    }
+
+    // Names what an event is for the message about it.
+    mtd const eventName(event: *const MemoryEvent)->string
+    {
+        if event.callee != NoValue
+        {
+            let symbol = .program!.functions[event.callee].symbol
+            if symbol != 0
+            {
+                return .program.names.get(.program.symbols[symbol].name)
+            }
+        }
+
+        return event.name != 0 ? .program!.names.get(event.name) : "this"
+    }
+}
+
+// Returns whether a place contains another one, whose steps are at least as many.
+private func startsPlace(place, inner: *const StrictPlace)->bool
+{
+    for i in place.count
+    {
+        let step  = ref place.steps[i]
+        let other = ref inner.steps[i]
+        if other.first < step.first or other.first + other.size > step.first + step.size
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
+private func samePlace(left, right: *const StrictPlace)->bool
+{
+    if left.root != right.root or left.index != right.index or left.type != right.type or left.count != right.count
+    {
+        return false
+    }
+
+    for i in left.count where left.steps[i].first != right.steps[i].first or left.steps[i].size != right.steps[i].size
+    {
+        return false
+    }
+
+    return true
+}

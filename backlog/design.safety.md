@@ -78,14 +78,24 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.004 — Check owners and views in strict sources
 
-- Evidence: `src/semantic/strict/memory.swg` receives each strict function with its code, its marks and the signatures, and checks
-  nothing yet. A prototype of the two walks [measured](../docs/design/safety/measures.md) 11 to 25% of today's analyses, and
-  refused 306 of the 368 memory errors of `tests/sanity`, with summaries in place of the signatures.
-- Evidence: today's analyses also report in a strict source, such as `sanity_err_borrow_invalidated` on the line of a
-  `strict_err_ended_view`, or `sanity_err_borrow_escape`: the suite then rejects 6 of the 19 cases `memory.*` of
-  `tests/strict/open`. Proposal: a function of a strict source gets the errors of the strict checker only, once it judges views.
-- Next: the events and the origins of the [design](../docs/design/safety/README.md#storage-and-views), then the clauses of the body
-  against those of the signature, then what a private function does, found in its file.
+- Evidence: `src/semantic/strict/memory*.swg` checks each strict function in two walks, with no body of a callee except those of private
+  functions of the same file, in the order of their calls. It judges ended and moved views, views that leave, the clauses `ends`,
+  `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
+  closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
+  function no longer has the errors of today's analyses on views, releases and changes.
+- Evidence: not judged yet: a pointer field without a mark, an `Up` field outside `Children`, the operations that need a trusted
+  block, a drop that reads its parent, and an arena. The cases are in `tests/strict/open`.
+- Evidence: a value has no value once it moved only when its type owns one object, as `Own` does. An `Array` or a `String` that
+  moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
+- Question: at `copyOver(left, right)`, two parameters of the same type can be the same object, and the design refuses the call. But
+  it also says that a body uses its parameters without asking, since the caller showed that they are apart. Proposal, as it is done:
+  they are apart in the body for reads and for calls alike. `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect
+  the opposite, and leave with the answer.
+- Question: an error shows the view parameters of the call that raised it, so `try load(ref config)` with a local `config` would be
+  refused, though nearly no error keeps a pointer. As it is done, an error shows only the parameters `string`, `cstring`, slice and
+  `any`, and an error that keeps what a pointer parameter leads to is a hole. Proposal: an error always owns what it says, `fail` is
+  the only place that is checked, and a call shows nothing.
+- Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007
 
@@ -129,17 +139,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   rest, on the code as it was written.
 - Evidence: a function with such a condition has no address and implements no method of an interface, and an `opDrop` cannot have
   one. A condition that writes is refused.
-- Evidence: a call through a function value is always refused under `never`. A call through an interface has the clauses of
-  its method, and nothing checks yet that the implementation keeps them. A test that `Swag.Safety` turns off inside a function that never
-  panics is not seen: this should be an operation of trusted code.
-- Evidence: a function that never writes can write its own variables, its result and its error, and nothing else.
-  `values.writes_new.swg`, which writes what it just allocated, is refused too: such a block is not told from the storage of
-  the caller yet. So is a closure that writes what it captured by reference, in `values.writes_closure.swg`.
+- Evidence: a call through a function value does what its function does when the caller always puts the same one there, and is
+  refused under `never` otherwise. A call through an interface has the clauses of its method, and nothing checks yet that the
+  implementation keeps them. A test that `Swag.Safety` turns off inside a function that never panics is not seen: this should be an
+  operation of trusted code.
+- Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
+  and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
+  `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
+- Evidence: an `opDrop` can write its receiver and still promise `never writes`. A caller then ends its own values, and not the ones that
+  others see. `String.opDrop` can promise it. `Own.opDrop` and `Array.opDrop` cannot, since the end of `T` can write anything.
+- Question: `never writes` on a function with `drops T` could mean "besides what the end of `T` does", and each caller would add what the end
+  of its `T` does. A function that never writes could then have a local `Array!{u32}`.
+- Evidence: the calls of `Array.opIndexPtr` and `opIndexSet`, with `where index < .count` in place of the test, were counted in code that has no
+  clause. In `std/modules/compiler`, 10894 of 11157 are not proven. 1170 of these are proven once each function that writes nothing
+  promises it, and 412 more if no call ever made anything forgotten. In `core` it is 290 of 328, then 40 and 17. So one refusal in seven
+  comes only from a call before it, and the clause answers three quarters of them. The others are indexes that come from memory or from another function.
 - Evidence: a strict caller needs `never writes` on what only reads in `core` (`Own.get`, `Array.opIndexPtr`, `String.toString`), as in
   `tests/strict/support`.
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
-- Question: `Swag.prove` in a source that is not strict is a test that stays, since nothing checks it there. The other choice is an error.
 - Next: the clauses of the methods of an interface against the ones of their implementations, then the clauses of function types.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, std.compiler.050

@@ -372,9 +372,20 @@ func expansionOf(program: *Program, function, position: u32)->u32
     return function < program.owners.count ? expansionAround(program, program.function(program.owners[function])) : 0
 }
 
+// Returns whether the checkers of strict safety judge the views of a function of the code, instead of the analysis.
+func isStrictCode(program: *const Program, function: u32)->bool
+{
+    return function < program.owners.count and program.units[program.functions[program.owners[function]].unit].isStrict
+}
+
 // Reports the mistakes of one function, except those that its changes make.
 func reportViewFindings(program: *Program, function: u32, findings: *const Array!{BorrowFinding})
 {
+    if isStrictCode(program, function)
+    {
+        return
+    }
+
     let marks = ref program.marks[function]
     if not findings.isEmpty()
     {

@@ -186,7 +186,7 @@ const Ended = """
 // Returns what the program prints.
 func outputOf(work: *DriverWorkspace)->String
 {
-    let process = expect Env.runProcess(Path.combine(work.directory, "out/app"))
+    let process = expect Env.runProcess(Env.StartInfo{fileName: Path.combine(work.directory, "out/app"), standardOutput: .Pipe, standardError: .Pipe, consoleWindow: false})
     return String.from(process.standardOutput())
 }
 

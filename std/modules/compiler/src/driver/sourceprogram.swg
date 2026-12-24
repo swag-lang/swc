@@ -1332,7 +1332,7 @@ impl SourceProgram
             arguments.add(argument.toString())
         }
 
-        let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe}
+        let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe, consoleWindow: false}
         var process = catch Env.startProcess(info)
         {
             .writer.error("cmd_err_native_artifact_start_failed", Format.toString("cannot start '%': the system refuses it", shown))

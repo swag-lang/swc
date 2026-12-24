@@ -127,6 +127,7 @@ internal struct Optimizer
     divisions: DivisionMerger
     reducer:   StrengthReducer
 
+    uses:      ParameterFinder
     arguments: Array!{IrValue}
     callees:   CalleeUses     // What is known of the functions that this one calls
 }
@@ -151,7 +152,7 @@ internal impl Optimizer
             if plan.isDone.count == 0 or not plan.isDone[function]
             {
                 .optimizeFunction(module, function, level)
-                plan.parameters.describe(ref module.functions[function], function, ref plan.links)
+                plan.parameters.describe(ref module.functions[function], function, ref plan.links, ref .uses)
             }
 
             function = plan.queue.next(function)

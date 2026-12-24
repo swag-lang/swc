@@ -176,3 +176,122 @@ private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
         }
     }
 }
+
+// Tells what a function that can fail does before the code that called it tests the error.
+private enum FailShape
+{
+    Direct
+    After           // Another part of the error is written after its address
+    Number          // A number that can be zero is written, and not an address
+    Over            // Something overwrites a part of the address
+    Hidden          // Something writes where nobody knows
+}
+
+// Writes a loop that stores the address of an error at parameter 0 for some values, and that stops when there is one.
+private func addFailure(module: *IrModule, shape: FailShape)
+{
+    var b     = IrWriter.start(module, "fail", .I64, [.I64, .I64, .I64])
+    let loop  = b.addBlock()
+    let fails = b.addBlock()
+    let works = b.addBlock()
+    let join  = b.addBlock()
+    let next  = b.addBlock()
+    let done  = b.addBlock()
+    let zero  = b.integer(.I64, 0)
+    let turn  = b.value(.I64)
+    let value = b.value(.I64)
+    let sum   = b.value(.I64)
+    b.copy(turn, zero)
+    b.copy(sum, zero)
+    b.store(.I64, 0, zero)
+    b.jump(loop)
+    b.begin(loop)
+    b.branch(b.op(.Eq, .I64, turn, 1), fails, works)
+    b.begin(fails)
+    let slot = b.op(.SlotAddress, .I64, b.slot(8))
+    b.store(.I64, 0, shape == .Number ? 2 : slot)
+    switch shape
+    {
+    case .After:  b.store(.I64, b.op(.Add, .I64, 0, b.integer(.I64, 8)), zero)
+    case .Over:   b.store(.I32, b.op(.Add, .I64, 0, b.integer(.I64, 4)), b.integer(.I32, 0))
+    case .Hidden: b.store(.I64, 2, zero)
+    default:      break
+    }
+
+    b.copy(value, b.integer(.I64, 100))
+    b.jump(join)
+    b.begin(works)
+    b.copy(value, turn)
+    b.jump(join)
+    b.begin(join)
+    b.branch(b.op(.Ne, .I64, b.op(.Load, .I64, 0), zero), done, next)
+    b.begin(next)
+    b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 7)), value))
+    b.copy(turn, b.op(.Add, .I64, turn, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, turn, b.integer(.I64, 5)), loop, done)
+    b.begin(done)
+    b.ret(b.op(.Add, .I64, sum, b.op(.Mul, .I64, turn, b.integer(.I64, 1000))))
+    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+}
+
+// Tells whether the block that stores the address of the error goes to one that tests it.
+private func testsFailure(module: *const IrModule)->bool
+{
+    let function = ref module.functions[0]
+    for block in function.blocks
+    {
+        var stores = false
+        for i in block.first until block.first + block.count
+        {
+            stores = stores or function.code[i].op == .SlotAddress
+        }
+
+        let last = function.code[block.first + block.count - 1]
+        if not stores or last.op != .Jump
+        {
+            continue
+        }
+
+        let target = function.blocks[last.a]
+        for i in target.first until target.first + target.count where function.code[i].op == .Load
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// A path that has just written an error does not test whether there is one.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Run = func(*u64, u64, u64)->u64
+
+    for shape in FailShape
+    {
+        var plain, threaded: IrModule
+        addFailure(ref plain, shape)
+        addFailure(ref threaded, shape)
+        optimizeModule(ref threaded)
+        if shape <= .After
+        {
+            Swag.require(not testsFailure(ref threaded), Format.toString("%", shape).toString())
+        }
+
+        let expected = expect JitProgram.compile(ref plain)
+        let found    = expect JitProgram.compile(ref threaded)
+        for at in 7_u64
+        {
+            for number in 2_u64
+            {
+                // The number is an address in the last shape.
+                var a, b: [3] u64
+                let other = shape == .Hidden
+                let x = cast(Run, expected.address(0))(ref a[0], at, other ? cast(u64, ref a[number]) : number)
+                let y = cast(Run, found.address(0))(ref b[0], at, other ? cast(u64, ref b[number]) : number)
+                Swag.require(x == y and (a[0] == 0) == (b[0] == 0))
+            }
+        }
+    }
+}

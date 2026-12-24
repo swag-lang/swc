@@ -122,6 +122,8 @@ enum InstForm: u8
     AndNot        // `And`: `~a & b`
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
+    LowBits       // `And`: the low bits of `a`, as many as the low bits of `b` tell
+    Field         // `And`: one or two bytes of `a`, from bit `imm >> 16` on, with `imm` as their mask
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled        // `Add`: `a + (b << imm)`
     SwapBytes     // `Load` and `Store`: the first byte is the highest one
@@ -988,6 +990,9 @@ private impl Body
 
         return since > .first and info.lastDef < since
     }
+
+    // Tells whether two accesses are known not to share a byte.
+    internal mtd areApart(first, firstSize, second, secondSize: u32)->bool => .packer.areDisjoint(first, firstSize, second, secondSize)
 
     internal mtd const isRecomputable(inst: *const Inst)->bool
     {

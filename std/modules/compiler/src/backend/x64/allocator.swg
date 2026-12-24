@@ -4,11 +4,12 @@
 using Core
 
 // Tells where a value lives: a register below 32, a spill slot from [[SpillBase]], a stack
-// argument of the function from [[IncomingBase]], or nowhere.
+// argument of the function from [[IncomingBase]], the address it was loaded from after [[LoadedBase]], or nowhere.
 alias Place = u32
 
 const NoPlace      = Swag.U32.Max
 const SpillBase    = 0x100_u32
+const LoadedBase   = 0x2000_0000_u32
 const IncomingBase = 0x4000_0000_u32
 
 // The largest copy or clear written as plain moves, then as a loop of vector moves. Past it, a string
@@ -161,6 +162,7 @@ impl Allocator
         .saveAroundCalls(body, abi)
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
+        .leaveInMemory(body)
         .assignSlots(body, entry)
         .placeMerged()
     }
@@ -673,7 +675,7 @@ private impl Allocator
 
         case .Add, .Sub, .Mul, .And, .Or, .Xor, .Neg, .Not, .AddF, .SubF, .MulF, .DivF,
              .NegF, .Select, .CountOnes, .LeadingZeros, .TrailingZeros, .SwapBytes:
-            .intervals[inst.dst].hintValue = inst.form == .None or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
+            .intervals[inst.dst].hintValue = inst.form == .None or inst.b == NoValue or inst.op == .Select and inst.form != .Count ? inst.a : inst.b
 
         case .Packed:
             let op = vectorOpOf(cast(u32, inst.imm))
@@ -1322,6 +1324,128 @@ private impl Allocator
                 def.flags      |= .Fused
             }
         }
+    }
+
+    // Reads again, where they are used, the spilled values that a load gives and that nothing writes in between. They
+    // need no slot, and no copy to it.
+    mtd leaveInMemory(body: *Body)
+    {
+        const MaxSteps = 20000_u32
+
+        var steps = 0_u32
+        for value in .spilled where .places[value] == SpillBase and not .intervals[value].isShared and steps < MaxSteps
+        {
+            let info = body.values[value]
+            let def  = body.onlyDef(value)
+            if not def or
+               def.op != .Load or
+               def.form != .None or
+               def.flags != .Zero or
+               def.type != info.type or
+               info.isParam or
+               sizeLog2(info.type) < 2 or
+               not .isAddressKept(body, value, def.c) or
+               .isWrittenOver(body, value, def, ref steps)
+            {
+                continue
+            }
+
+            var isLocal = false
+            for ref local in .locals where local.value == value
+            {
+                isLocal = true
+                break
+            }
+
+            if not isLocal
+            {
+                .places[value] = LoadedBase + def.c
+                def.flags      |= .Fused
+            }
+        }
+    }
+
+    // Tells whether an address is still in registers wherever `value` is used, and past the instruction that uses it.
+    mtd const isAddressKept(body: *const Body, value, index: u32)->bool
+    {
+        let address = ref body.addresses[index]
+        if address.disp != cast(s64, cast #wrap(s32, address.disp)) or (address.kind == .Data and address.index != NoValue)
+        {
+            return false
+        }
+
+        for part in [address.kind == .Value ? address.base : NoValue, address.index] where part != NoValue
+        {
+            let interval = ref .intervals[part]
+            if .places[part] >= 32 or
+               body.values[part].remat or
+               body.values[part].defs != 1 or
+               interval.merged != NoValue or
+               interval.isShared or
+               interval.saved != NoValue
+            {
+                return false
+            }
+
+            var use  = .intervals[value].first
+            var kept = interval.first
+            while use != NoValue
+            {
+                let end = Memory.align(.ranges[use].end, 4)
+                while kept != NoValue and .ranges[kept].end < end
+                {
+                    kept = .ranges[kept].next
+                }
+
+                if kept == NoValue or .ranges[kept].from > .ranges[use].from
+                {
+                    return false
+                }
+
+                use = .ranges[use].next
+            }
+        }
+
+        return true
+    }
+
+    // Tells whether an instruction can write what `load` read while `value` is in use.
+    mtd const isWrittenOver(body: *Body, value: u32, load: *const Inst, steps: *u32)->bool
+    {
+        let address = ref body.addresses[load.c]
+        let base    = address.kind == .Value ? address.base : NoValue
+        let size    = 1_u32 << sizeLog2(load.type)
+        var use     = .intervals[value].first
+        while use != NoValue
+        {
+            // The load itself is before the range that it starts.
+            let range = .ranges[use]
+            for i in (range.from + 3) / 4 until (range.end + 3) / 4
+            {
+                deref steps += 1
+                let inst = ref body.insts[i]
+                if inst.op == .Store
+                {
+                    if not body.areApart(inst.c, 1_u32 << sizeLog2(inst.type), load.c, size)
+                    {
+                        return true
+                    }
+                }
+                else if (inst.op == .Nop and inst.flags & .Vector) or (traits(inst.op) & .Writes)
+                {
+                    return true
+                }
+
+                if inst.dst != NoValue and (inst.dst == base or inst.dst == address.index)
+                {
+                    return true
+                }
+            }
+
+            use = range.next
+        }
+
+        return false
     }
 
     // Gives the spilled values their stack slots, shared by those that are never alive together.

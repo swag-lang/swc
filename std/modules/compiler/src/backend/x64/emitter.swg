@@ -1070,7 +1070,7 @@ private impl Emitter
         }
 
         .countFrameUses()
-        for place, value in .allocator.places where place != NoPlace and place >= SpillBase and place < IncomingBase
+        for place, value in .allocator.places where place != NoPlace and place >= SpillBase and place < LoadedBase
         {
             let info = ref .body.values[value]
             .countFrameUse(.spillBase + cast(s64, place - SpillBase) * 8, info.uses + info.defs)
@@ -1669,8 +1669,13 @@ private impl Emitter
         return place < 32 ? cast(u8, place) : NoReg
     }
 
-    mtd const homeOf(place: Place)->Mem
+    mtd homeOf(place: Place)->Mem
     {
+        if place >= LoadedBase and place < IncomingBase
+        {
+            return .addressOf(place - LoadedBase)
+        }
+
         if place >= IncomingBase
         {
             return Mem{base: Rsp, disp: .incoming + cast(s32, place - IncomingBase) * 8}
@@ -2132,6 +2137,14 @@ private impl Emitter
                 .asm.op(0, 0x8B, 0, target, .source(inst.a, target))
                 .storePlace(inst.dst, target)
             }
+            else if inst.form == .LowBits
+            {
+                .emitLowBits(inst)
+            }
+            else if inst.form == .Field
+            {
+                .emitField(inst)
+            }
             else
             {
                 .emitAlu(inst, .And)
@@ -2537,7 +2550,8 @@ private impl Emitter
             let imm = cast(s32, cast #bit(s64, inst.imm))
             if same
             {
-                .asm.aluImm(what, wide, .placeOperand(place), imm)
+                // The high half of the result is clear.
+                .asm.aluImm(what, wide and (what != .And or dst == NoReg or imm < 0), .placeOperand(place), imm)
                 .noteZeroFlag(dst, wide)
                 return
             }
@@ -2557,7 +2571,7 @@ private impl Emitter
             else
             {
                 .load(target, inst.a)
-                .asm.aluImm(what, wide, regOperand(target), imm)
+                .asm.aluImm(what, wide and (what != .And or imm < 0), regOperand(target), imm)
                 .noteZeroFlag(target, wide)
             }
 
@@ -2661,7 +2675,7 @@ private impl Emitter
         }
     }
 
-    mtd const placeOperand(place: Place)->Operand
+    mtd placeOperand(place: Place)->Operand
     {
         return place < 32 ? regOperand(cast(u8, place)) : memOperand(.homeOf(place))
     }
@@ -2786,6 +2800,39 @@ private impl Emitter
         let target = .intTarget(inst.dst)
         .asm.andNot(inst.type == .I64, target, .registerOf(inst.a, R10), .second(inst))
         .noteZeroFlag(target, inst.type == .I64)
+        .storePlace(inst.dst, target)
+    }
+
+    // Only the low byte of the count matters, and it must be less than the width: a shift takes it modulo the width.
+    mtd emitLowBits(inst: *const Inst)
+    {
+        let wide   = inst.type == .I64
+        let target = .intTarget(inst.dst)
+        .load(R10, inst.b)
+        .asm.aluImm(.And, false, regOperand(R10), wide ? 63 : 31)
+        .asm.vex(false, .None, .Op0F38, 0xF5, target, R10, .source(inst.a, R11), w: wide)
+        .noteZeroFlag(target, wide)
+        .storePlace(inst.dst, target)
+    }
+
+    mtd emitField(inst: *const Inst)
+    {
+        let size   = (inst.imm & 0xFFFF) == 0xFF ? 0_u8 : 1
+        let shift  = cast(u8, inst.imm >> 16)
+        let target = .intTarget(inst.dst)
+        var source = .source(inst.a, R11)
+        if source.reg == NoReg
+        {
+            source.mem.disp += cast(s32, shift) / 8
+            .asm.loadZero(size, target, source.mem)
+        }
+        else
+        {
+            .asm.mov(inst.type == .I64, target, source.reg)
+            .asm.shiftImm(.Shr, inst.type == .I64, regOperand(target), shift)
+            .asm.extend(false, size, false, target, regOperand(target))
+        }
+
         .storePlace(inst.dst, target)
     }
 

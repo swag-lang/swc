@@ -194,8 +194,7 @@ that `swc` has to reach, not work on `swc-cpp`.
 - Open decision: remove the call of `__swc_rt_stage` from `Core.NativeLibrary` and from the Windows part of the consumer
   with `swc-cpp`, or export this function from the libraries of swc.
 - Evidence: a program that the compiler runs in memory lends nothing, so a library that it loads has a runtime of its own,
-  and the copy fails with `--test-jit`.
-  A program that only takes the address of `dlopen` lends nothing either.
+  and the copy fails with `--test-jit`. A program that only takes the address of `dlopen` lends nothing either.
 - Evidence: a workspace never writes an interface, as its programs take the sources, so `--import-api-module` only finds
   one that `--export-api-dir` put in the output directory of the standard library.
 - Evidence: a function that the interface gives without its body cannot run while the program is compiled, as in

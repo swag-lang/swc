@@ -63,9 +63,17 @@ enum FunctionKind: u8
     Equal         // Written by the compiler: tells whether two values of the type `receiver` are equal
     Fields        // Written by the compiler: an operator of the struct `receiver` that compares its fields
     Hook          // Written by the compiler: runs the part `hook` of the lifetime of a value of the type `receiver`
-    Globals       // Written by the compiler: ends the variables of the program, after `#drop`
+    Entry         // Written by the compiler: what C calls for the function `entry`, whose structures are in registers
+    Judged        // Written by the compiler: runs a test, which fails after it when one of its checks did
     Attribute     // An attribute, which has parameters and nothing else
     Prototype     // A method that an interface declares without a body, and that nothing writes
+}
+
+// Holds a function without a body, until every other name is known.
+struct AnnouncedFunction
+{
+    symbol: Symbol           // Its name
+    info:   FunctionInfo     // The function
 }
 
 // Holds one parameter.
@@ -84,6 +92,14 @@ struct Parameter
     isForward:  bool        // Written `#fwd`, which declares one form that copies and one that moves
 }
 
+// Holds the form of an inline function that only makes some of its checks.
+struct UncheckedForm
+{
+    function: u32     // The function as it is declared
+    checks:   SafetyChecks     // Checks that this form makes
+    written:  u32     // The function that holds this form
+}
+
 // Holds one function, with a body or provided by the host.
 struct FunctionInfo
 {
@@ -99,6 +115,7 @@ struct FunctionInfo
     isClosure:      bool              // A function value that receives what it captured
     canCapture:     bool              // A function value that could capture the variables around
     hasConstraints: bool              // Has a `where`
+    isRightShape:   bool              // An operator was told what it is
     verdict:        ResolveState      // Whether its constraints were checked, and accept it
     symbol:         SymbolId          // Name, or zero
     container:      SymbolId          // Scope its body looks names up in
@@ -114,9 +131,11 @@ struct FunctionInfo
     firstCapture:   u32               // First of the values it captures in [[Compiler.Semantic.Program.closureCaptures]]
     captureCount:   u32               // Number of these
     shared:         u32               // Function that has the code of this one plus one, for an instance with erased parameters
+    entry:          u32               // Function that C calls instead of this one plus one, or the one that an `Entry` calls, or zero
     target:         u32               // Index in the functions of the module, or in its hosts, except for one of a shared library
     generic:        u32               // Generic declaration plus one, or zero for a function that can be called
     bindings:       u32               // Generic instance plus one, or zero
     attributes:     Attributes        // What its attributes change
     version:        u64               // What was known when it was last written, for one that looks for a type in all the others
+    verified:       u64               // Version plus one of the code that an evaluation already verified, or zero
 }

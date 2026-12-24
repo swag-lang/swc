@@ -24,7 +24,8 @@ internal var rootNodeTotal = 0
 //#[Swag.Sanity(Swag.SafetyWhat.All, false)]
 func day8B()
 {
-    let values = Tokenize.split(expect File.readAllText(puzzleInputPath("day08.txt")), ' '_u8)
+    let text   = expect File.readAllText(puzzleInputPath("day08.txt"))
+    let values = Tokenize.split(text, ' '_u8)
     let nums   = Slice.map(values.toSlice(), func(v) => expect StrConv.toU32(v))
 
     func read(n: Array!{u32}, s: u32)->{ nStart, sum: u32 }

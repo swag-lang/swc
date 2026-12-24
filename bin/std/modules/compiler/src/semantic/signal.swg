@@ -82,7 +82,7 @@ func signalType(body: *Body, type, owner: TypeId, value: Operand)->TypeId
     var params: Array!{TypeId}
     for i in program.types.get(type).count
     {
-        params.add(program.types.paramOf(type, i))
+        params.add(program.types.statedParamOf(type, i))
     }
 
     params[0] = program.types.pointerTo(receives, program.types.get(params[0]).flags)

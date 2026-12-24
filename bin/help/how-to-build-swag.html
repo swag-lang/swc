@@ -26,7 +26,7 @@
 <main class="container single-page">
 <section class="right"><article class="right-page" id="content">
 <h1 id="Build_Swag_from_source">Build Swag from source</h1>
-<p><span class="code-inline">swc</span> is a C++ application with no LLVM inside, and it builds on either supported host: Windows first, then Linux below. On Windows, MSBuild and <span class="code-inline">swc.sln</span> are the maintained path. On Linux, a script generates a GNU Make build from the same source list. Once built, the compiler needs nothing from the toolchain that produced it.</p>
+<p><span class="code-inline">swc</span> is a C++ application with no LLVM inside, and it builds on either supported host: Windows first, then Linux below. On Windows, MSBuild and <span class="code-inline">src/swc.sln</span> are the maintained path. On Linux, a script generates a GNU Make build from the same source list. Once built, the compiler needs nothing from the toolchain that produced it.</p>
 <h2 id="Windows">Windows</h2>
 <h3 id="Prerequisites">Prerequisites</h3>
 <p>Install Visual Studio 2026 or its standalone Build Tools with:</p>
@@ -35,10 +35,10 @@
 <li>the MSVC <span class="code-inline">v145</span> x64/x86 toolset;</li>
 <li>Windows SDK <span class="code-inline">10.0.26100.0</span>.</li>
 </ul>
-<p>The exact toolset and SDK are pinned in <span class="code-inline">swc.vcxproj</span>. If MSBuild reports that either component is missing, install that component through Visual Studio Installer before changing the project target.</p>
+<p>The exact toolset and SDK are pinned in <span class="code-inline">src/swc.vcxproj</span>. If MSBuild reports that either component is missing, install that component through Visual Studio Installer before changing the project target.</p>
 <h3 id="Build_the_compiler">Build the compiler</h3>
 <p>Open a Developer PowerShell for Visual Studio, change to the repository root, and build the release configuration:</p>
-<div class="code-block"><span class="SCde">msbuild swc.sln /m /p:Configuration=Release /p:Platform=x64</span></div>
+<div class="code-block"><span class="SCde">msbuild src/swc.sln /m /p:Configuration=Release /p:Platform=x64</span></div>
 <p>The solution also opens directly in Visual Studio. Select <span class="code-inline">x64</span> and the desired configuration, then build the <span class="code-inline">swc</span> project.</p>
 <table class="table-markdown">
 <thead>

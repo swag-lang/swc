@@ -283,7 +283,9 @@ private impl CodePainter
         }
 
         .open(color)
-        if .asksNames and (color == "SCst" or color == "STpe") and .links.appendLink(.html, word)
+        if .asksNames and
+           (color == "SCst" or color == "STpe") and
+           .links.appendOwnedLink(.html, .ownerOf(.at), word)
         {
             .at = stop
         }
@@ -294,6 +296,23 @@ private impl CodePainter
 
         .close()
         return false
+    }
+
+    // Returns the word before the dot that precedes `at`, or nothing.
+    mtd const ownerOf(at: u64)->string
+    {
+        if at < 2 or .code[at - 1] != '.'
+        {
+            return ""
+        }
+
+        var first = at - 1
+        while first and isWordPart(.code[first - 1])
+        {
+            first -= 1
+        }
+
+        return cut(.code, first, at - 1)
     }
 
     // Writes a list of attributes, where the name of the `Swag` namespace has its own color.

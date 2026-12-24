@@ -8,7 +8,7 @@ using Core
 // This comes after everything that puts operations in vectors, which knows them one by one:
 //
 // - `a ? (b ? x : y) : y` chooses once;
-// - `c ? x + 1 : x` adds a truth value, or a carry;
+// - `c ? x + 1 : x` adds a truth value, or a carry, and `x + c` does too when `c` is one;
 // - `x & 0xFFFFFFFF` needs no constant;
 // - `x << n | x >> (width - n)` is a rotation, whether `n` is known or not;
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
@@ -81,7 +81,10 @@ impl Combiner
 
                 case .Add:
                     // The two parts share no bit.
-                    discard .rotate(inst)
+                    if not .rotate(inst)
+                    {
+                        .addCarry(inst)
+                    }
 
                 case .And:
                     if not .keepLowHalf(inst)
@@ -420,6 +423,44 @@ private impl Combiner
             inst.flags |= isInverted ? .Invert : .Zero
             inst.a     = NoValue
             inst.b     = base
+            return
+        }
+    }
+
+    // Finds the sum of an integer and of a comparison that the carry tells.
+    mtd addCarry(inst: *Inst)
+    {
+        let body = .body()
+        for isSecond in [false, true]
+        {
+            let extended = .innerDef(isSecond ? inst.b : inst.a)
+            let base     = isSecond ? inst.a : inst.b
+            if not extended or extended.op != .ExtendU or extended.flags != .Zero or extended.form != .None or inst.a == inst.b
+            {
+                continue
+            }
+
+            let truth   = extended.a
+            let compare = .innerDef(truth)
+            if not compare or
+               not (traits(compare.op) & .Compare) or
+               compare.flags & (.MemA | .MemB) or
+               not .isCarry(compare) or
+               not .isSame(compare.a, .indexOf(compare)) or
+               not .isSame(compare.b, .indexOf(compare))
+            {
+                continue
+            }
+
+            .erase(extended)
+            body.values[truth].uses = 0
+            compare.flags |= .Fused
+            inst.c        = .indexOf(compare)
+            inst.op       = .Select
+            inst.form     = .Count
+            inst.flags    = .Fused
+            inst.a        = NoValue
+            inst.b        = base
             return
         }
     }

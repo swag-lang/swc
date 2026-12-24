@@ -109,7 +109,7 @@ impl RichEditLexerSwag
         .mapStyles[State.Attribute]          = Preprocessor
         .mapStyles[State.Error]              = Error
 
-        // Keep compiler spellings aligned with src/Compiler/Lexer/Tokens.Def.inc.
+        // Keep compiler spellings aligned with the syntax tables of the compiler module.
         .addWords(.Control, [
             "if", "else", "for", "while", "parallel", "switch", "defer", "scope", "where", "break",
             "fallthrough", "unreachable", "return", "case", "continue", "default", "and", "or", "orelse",

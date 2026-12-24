@@ -35,6 +35,12 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
         batch.addFuzz(seed, seed & 1 ? .Full : .None)
     }
 
+    // Few programs trap, and these ones do.
+    for seed in [114_u64, 151, 170]
+    {
+        batch.addFuzz(seed, seed & 1 ? .Full : .None)
+    }
+
     Swag.require(batch.cases.count > 100 and batch.traps.count > 0)
     checkBatch(ref batch, false)
 }
@@ -54,7 +60,7 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
 
 #test
 {
-    // The optimized program and its file do not depend on the number of threads.
+    // The optimized program, its file and its image do not depend on the number of threads.
     var batch: ElfBatch
     batch.begin()
     for seed in 120_u64
@@ -67,6 +73,7 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
     var alone   = batch.module
     optimizeModule(ref alone, .Full, workers: 1)
     let wanted = expect buildNative(ref alone, options, workers: 1)
+    let placed = expect JitImage.make(ref alone, {})
     for workers in [2_u32, 3, 8]
     {
         var shared = batch.module
@@ -74,5 +81,9 @@ func checkBatch(batch: *ElfBatch, isPositionIndependent: bool)
         Swag.require(printModule(ref shared) == printModule(ref alone))
         let bytes = expect buildNative(ref shared, options, workers)
         Swag.require(bytes.toSlice() == wanted.toSlice())
+
+        let image = expect JitImage.make(ref shared, {workers: workers})
+        Swag.require(image.code.toSlice() == placed.code.toSlice() and image.pool.toSlice() == placed.pool.toSlice())
+        Swag.require(image.entries.toSlice() == placed.entries.toSlice() and image.sites.count == placed.sites.count)
     }
 }

@@ -42,6 +42,11 @@ func foldBinary(op: IrOp, type: IrType, left, right: u64)->Folded
     case .Mul:
         return known(a * #wrap b, type)
 
+    case .MulHigh:
+        var high: u64
+        discard Swag.mulWide(a, b, ref high)
+        return known(high, type)
+
     case .And:
         return known(a & b, type)
 
@@ -181,6 +186,11 @@ func foldUnary(op: IrOp, type, from: IrType, operand: u64)->Folded
     case .Not:
         return known(~a, type)
 
+    case .CountOnes:     return known(Swag.countOnes(a), type)
+    case .LeadingZeros:  return known(Swag.leadingZeros(a) - (64 - sizeOf(type) * 8), type)
+    case .TrailingZeros: return known(Swag.min(Swag.trailingZeros(a), sizeOf(type) * 8), type)
+    case .SwapBytes:     return known(Swag.byteSwap(a) >> (64 - sizeOf(type) * 8), type)
+
     case .NegF:
         return known(a ^ (1_u64 << (sizeOf(type) * 8 - 1)), type)
 
@@ -191,6 +201,11 @@ func foldUnary(op: IrOp, type, from: IrType, operand: u64)->Folded
         }
 
         return type == .F32 ? knownFloat(Swag.sqrt(float32Of(a))) : knownFloat(Swag.sqrt(cast #bit (f64, a)))
+
+    case .FloorF, .CeilF, .TruncF, .RoundF:
+        let x      = floatOf(a, type)
+        let result = op == .FloorF ? Swag.floor(x) : op == .CeilF ? Swag.ceil(x) : op == .TruncF ? Swag.trunc(x) : roundAway(x)
+        return type == .F32 ? knownFloat(cast(f32, result)) : knownFloat(result)
 
     case .IntToFloatS:
         let value = signedOf(a, from)
@@ -226,6 +241,14 @@ private func foldToInteger(value: f64, type: IrType, signed: bool)->Folded
 
 private func knownFloat(value: f32)->Folded => {value == value, cast #bit (u32, value)}
 private func knownFloat(value: f64)->Folded => {value == value, cast #bit (u64, value)}
+
+// Returns the nearest whole number, away from zero when there are two. `Swag.round` can come from a
+// compiler that adds one half first, which is not always exact.
+func roundAway(x: f64)->f64
+{
+    let whole = Swag.trunc(x)
+    return Swag.abs(x - whole) >= 0.5 ? whole + (x < 0 ? -1.0 : 1.0) : whole
+}
 
 private func float32Of(bits: u64)->f32 => cast #bit (f32, cast(u32, bits & 0xFFFF_FFFF))
 private func floatOf(bits: u64, type: IrType)->f64 => type == .F32 ? cast(f64, float32Of(bits)) : cast #bit (f64, bits)

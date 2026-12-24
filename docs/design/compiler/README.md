@@ -34,7 +34,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Diagnostics | `src/diagnostics/` | `DiagnosticList` | Exists |
 | Tree | `src/syntax/parser.swg`, `syntaxtree.swg`, `astkind.swg` | `SyntaxTree` | Exists |
 | Semantic | `src/semantic/` | `LoweredProgram`: an `IrModule` and its entry points | Exists for a core subset; the rest is refused |
-| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains and moved values |
+| Analysis | `src/analysis/` | The mistakes that the values of a function prove, from its IR and its marks | Exists for null, division, bounds, domains, moved values, and views that outlive what they show |
 | IR | `src/ir/` | `IrModule`, its verifier, printer and optimizer | Exists |
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
@@ -52,12 +52,26 @@ pages when the program first reads them. A short evaluation runs the code as it 
 passes a first limit starts again, after the optimizer and `interpreter/fusion.swg`, which makes one
 instruction of several ones. Both forms of the decoded code must give the same result.
 
+The interpreter cannot give the system one of its functions, nor run on a thread that the system starts. An
+evaluation that calls a function of a shared library starts again as machine code, with the JIT, under the same
+guard as a program. One evaluation at a time does so in the process. Outside of `#run`, the function needs
+`Swag.ConstExpr`. This is only possible when the program is made for the system that compiles it.
+
+Under the same condition, an evaluation can print. The text waits until the evaluation has a value, because one
+that starts again would print twice, and comes out before the program runs. The code of a script that prints
+while it is compiled is not kept, so that each run says the same.
+
 Threads share the optimizer and the generation of machine code, and their number never changes the result. A
 thread takes a function when all those it can reach are optimized, except the ones that reach it too: between
 these, a function only waits for the ones it can copy, which are not recursive, and `FunctionQueue` gives the
 order. So a pass only writes in its function, never reads the code of the other functions of the same cycle, and
 keeps nothing from one function to the next that could change what it does. The machine code is written in parts
 of consecutive functions, which are then joined in order.
+
+Threads also share the modules of a workspace. Each module has its own program, so several of them are analyzed
+and compiled at once, while one thread takes them in order to report their messages, write their files and run
+them. A program must then not change what the others read: the sources of an imported module are shared, but not
+the messages about them. The analysis of one program stays on one thread, because most bodies add to its tables.
 
 ## Contracts
 
@@ -102,6 +116,11 @@ it, so discuss the contract before the code.
 - A message can have several templates. The first one that the given arguments fill is used, so list
   them from the most to the least specific.
 - A token reports its first error only.
+- A failed attempt keeps its messages when its caller asks. `semantic/overloadreport.swg` tries each candidate of
+  a call again and turns the first error of each one into the reason of a note, so an overload and a direct call
+  refuse an argument for the same reason.
+- What an error causes stays silent: a name that has a type with errors, the variables that a function with
+  errors leaves unused, the second use of a variable that a local function cannot reach.
 
 ### Modules
 
@@ -116,6 +135,27 @@ it, so discuss the contract before the code.
 - The `#init` functions of the needed modules run before any `#run`, and their `#drop` ones last. Their
   `#test`, `#main` and `#run` belong to their own program and are left out.
 - `ImportedSources` parses the sources of a module once for all the programs of a command.
+- `module.swg` is a program of its own, compiled and run before its module like any other `#run`. The driver
+  writes the preset of the configuration in the data of that program, and reads there what the setup left.
+  Nothing reads the meaning of a setup from its text, except the commands that only read sources.
+- The code of a setup runs on this machine: `#os` is the system of the module, and `system` the one that runs.
+- `#hastag` and `#gettag` read the same tags in a setup and in the sources: those of `--tag`, then those
+  that the compiler gives.
+- `publishDependencies` and `embeddedImports` have no effect: a program holds the code of all its modules
+  and needs none of their files. The icon and the texts of an executable stay in `ModuleSetup.config` for the writer.
+
+### Commands
+
+- Each command of `swc` exists, and each is a function of `src/driver`: `ProjectMaker` for `new`, `Fixer` for `fix`,
+  `Information` for `info`. A library reads the `edit` records of an output with the public `EditSet`.
+- `checkOptions` refuses what the options cannot ask for together, before anything is read. `ArgumentReader` only
+  knows one argument at a time, whether it comes from the command line, from `--config-file` or from `@file`.
+- The level of the optimizer, the names and the directories that the command line gives win over the setup of a
+  module, and the setup sees them. For the warnings, the setup comes after the command line, and the attributes
+  of the sources after the setup.
+- `--module-file` names the setup and chooses no source: `--file` and `--directory` do, from the directory of the setup.
+- `--work-dir` only gives `workDir` to the setup, as this compiler writes no intermediate file.
+- `--dry-run` runs no setup, so it shows what the options and the directories tell, and not what the setup would change.
 
 ### IR
 
@@ -153,23 +193,70 @@ it, so discuss the contract before the code.
 - The convention of C is that of the target system. The IR has no structure, so `foreign.swg` turns each one into
   words: on Linux in the registers that its parts choose, on Windows in one integer register for 1, 2, 4 or 8
   bytes and by the address of a copy for the rest. The backend only sees integers and floats.
+- C can call a function of the program by its address. When its signature has a structure or a small integer,
+  the address is that of an entry, a function that turns the words of C into the arguments of Swag. An entry can
+  have the convention of Windows in a program of Linux.
 - A program reads the sources of the runtime of its target: `os.win32.swg` or the `os.linux.*.swg` ones.
+- A Windows executable always has a manifest, which asks for the rights of the user and for the real pixels of each
+  screen. Its icon and the texts of its properties come from the setup of the module, and nothing is written for
+  what the setup leaves empty.
+- A shared library for Windows comes with a `.lib`, the archive that linkers of other languages read. It holds the
+  three objects that end and describe the table of the imports, so no other tool has to know our file.
+- The debug information of a Windows program is in a `.pdb` beside it. A number links the two, and it comes from the
+  content of the `.pdb`: the same program always gives the same two files, and a debugger refuses the file of
+  another build.
 - Windows finds how to leave a function from its prologue: pushes, one move of the stack pointer, then the vector
   registers. The epilogue is read from its instructions, so it must stay `add rsp`, `pop`, `ret`.
 - A host function becomes an imported symbol. A Linux program that needs none is a static executable.
-- `contractFloats` rounds a product and the sum that follows once instead of twice. The library leaves it
-  off. The driver sets it for what it builds in `release`, as `swc` does, so a release executable can
-  differ in the last digit from the interpreter, the JIT, `run`, and the code run at compile time. A function
-  under `Swag.StrictFloat` always rounds twice, and the inliner never copies its products and sums in a
-  caller that is not strict.
+- A static library is an archive that holds one object. An `export` module makes no file: programs read its sources.
+- No other linker is needed for the code of other languages. When `Swag.Foreign` gives an archive or an object as its
+  `link`, `elf.linker.swg` or `pe.linker.swg` takes the objects that the program needs from the archives, as a linker does: groups that
+  several objects give, weak and common symbols, constructors, destructors and the tables of the exceptions. The result
+  is `Native.Linked`, a list of parts that the writer of the file places after the ones of the program.
+- The paths of the archives start at the directory of the compiler. What an archive misses comes from the shared
+  libraries that `#foreignlib` names, then from those of C and C++, when this machine has them. A simple name given as
+  a `link`, such as `c`, is ignored: the `module` of `Swag.Foreign` already names the library.
+- For Windows, an archive can also be an import library, whose functions are then those of its `.dll`. What is missing
+  comes from the libraries that `#foreignlib` and the `/DEFAULTLIB` of the objects name, a `.lib` or else a `.dll`, in the
+  directory of the compiler, in those of the variable `LIB`, then in the directory of the system. An object of `swcs`
+  names the library of each import in a section `.swagimp`, so a program can hold it without any of these files.
+- The constructors run before any code of the program, and `exit` of the C library runs the destructors. Windows may
+  have no such library: `pe.linker.swg` then writes `atexit`, the function that touches the pages of a large frame, and
+  the function that runs the destructors before `ExitProcess`, or when the `.dll` is unloaded. The JIT and the
+  interpreter cannot hold an archive, so `run` and `test` make a file for such a program.
+- Variables of threads and functions chosen at the start (`IFUNC`) in an archive for Linux are refused, with the name of
+  the object. So are, for Windows, objects of MinGW with constructors and objects made for link-time optimization.
+- `contractFloats` rounds a product and the sum that uses it once instead of twice. It works on each function as the
+  sources give it, before any pass, and writes the operation as one instruction. Nothing later merges a product and
+  a sum: an executable, the JIT, the interpreter and what runs at compile time give the same bits. A module does it
+  with `backend.math.fma`, which `release` and `release-safe` set, as with `swc`.
+- `swc` merges when its allocator leaves the operands in the right registers, so of two equal lines one can be
+  merged and not the other. We copy the part that a rule can state: never `a * b - c`, a product read twice, a
+  total that a loop adds to unless it is a vector, or a function under `Swag.StrictFloat`. Golden images made by `swc` can
+  differ from ours: by one level in most cases, and by more where a rounding decides the side of an edge or the sign of
+  a zero.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
   gives the result a storage of its own: a new variable, a temporary, the aggregate being built, or the
   result of the caller. `packer.swg` relies on it to work on several fields of a result at once.
+- A module lists the values of its data. The ones that the program reaches decide which functions stay, and
+  `placeData` writes the constants first, then the variables, then what is all zeros. It runs before the
+  optimizer, which can compute an address outside of a value.
+- `mergeFunctions` makes the calls to equal functions run the same one, before the optimizer and after it. An
+  address never changes, and the places in the sources count only where a trap or a debugger shows them.
+- The table that gives the line of a trap is written once the code is final, for the lines that can stop only.
 - A module states which bytes at the start of its data never change. Only an executable can protect
   them when the rest of the data changes.
 
 - Every change of the stack pointer and every source line is recorded while the code is emitted, and
   becomes unwind tables, and DWARF lines on Linux. A new way to move the stack pointer must call `noteFrame`.
+- Only `--debug` writes debug information, in any configuration: the lines and the variables.
+  `shownvariable.swg` copies each local variable to a slot marked `isShown` when it starts and after each store, and
+  the optimizer keeps these copies. The program computes as without them, and a debugger that changes one of these
+  copies does not change the program. A name already in memory needs no copy. A function with shown variables is only
+  inlined when `Swag.Inline` asks for it.
+- `IrModule.shown` holds the types, the globals and the variables. `shownscopes.swg` finds the code where each
+  name exists from the line rows, and the emitter gives the places in the frame. `debug.variables.swg` writes them as DWARF 4,
+  and `codeview.swg` as the records that a `.pdb` and a COFF object share. An object leaves the addresses to the linker.
 - The runtime is a Swag source lowered with the program. `compileProgram` adds it; a host that provides
   its own functions leaves it out.
 
@@ -203,8 +290,84 @@ it, so discuss the contract before the code.
   that settle too slowly loses facts instead.
 - `ValueAnalyzer` owns all its state, so functions can be judged at the same time. `skipsValues` leaves the
   analysis out.
-- `Swag.Sanity` selects the messages of this analysis. The borrow rules will use the same facts, and are
-  rules of the language: no attribute turns them off.
+- `Swag.Sanity` selects the messages of this analysis.
+
+### Analysis of the views
+
+- It judges the borrow rules, which are rules of the language: no attribute and no optimization level changes
+  them. It reads the same IR as the analysis of the values, right after it. `skipsValues` leaves both out.
+- A fact holds on one path at least, since a view that escapes on one path is a mistake. The two analyses do not
+  share their facts for this reason.
+- An address is a region and an offset. A region is a stack variable, what a parameter shows, a variable of the
+  module, or what an address read in another region shows. `BorrowTable` keeps each set of addresses once, so
+  two sets are compared by their number.
+- `FunctionMarks` says what the IR does not: the name of a stack variable, the block or statement that ends it,
+  whether something runs at its end, the fields that own what they point to, and the values that leave by `fail`.
+  A place without a mark never gives a message.
+- Functions are judged after those that they call. `CallSummary` holds what each one writes in the memory
+  of its caller and what it returns, in terms of its parameters. A finished group is only read, so independent
+  groups can be judged at the same time.
+- A summary is exact or absent. Functions that call each other have four turns to settle. After that, or when a
+  function writes more than 64 places, or puts together the places it reaches, nothing is known of it. Its
+  callers then report nothing about the call.
+- A store that a call does under a condition, deep in what it was given, is often a cache or a flag that goes
+  with a move. It counts only when it keeps the very address, or pair, that the caller gave. A store in what a
+  global only points to, such as a pool, does not count.
+- What the function returns, raises, or stores itself is judged when it shows a variable or a value without name.
+  A view that a call keeps counts when the caller gave that very address, and what the call only found in memory
+  does not. The address of what a variable owns, such as the buffer of an array, ends with the variable.
+- `ReleaseAnalyzer` finds what is true on every path: a block used or given back again after its release, and the
+  release of an address that no allocator gave. It names each value, and forgets what an unknown call can write.
+- What a value owns goes where the value is moved, and its views with it.
+- What a value keeps of itself when it ends, in its `opDrop`, is not judged: only a later read of that address is
+  wrong.
+- After a move or a copy, the new value shows its own content and no longer the old place. A type with
+  `opPostCopy` or `opPostMove` puts it right, and the marks say where.
+- A number is not an address, whatever it was made from. A constant of the module is read exactly.
+- `fail` copies the error, with its texts, so only what else it shows leaves the function. The result of a call
+  that failed is never read, so it is not judged.
+- What a function gives an unknown function is not followed further, and nothing is reported for it.
+- A method that takes a `Swag.AllocatorRequest` keeps nothing: a block that is given back is not a view.
+- The nodes of a list or a tree have no end. When more than 16 regions are behind one variable, they are put
+  together by the word of the variable that leads to them, then above 48 into one. The function is judged again
+  from the start with this known.
+
+### Scripts
+
+- `swcs name.swgs arguments` runs a script with the modules that it imports, and shows only what it writes.
+- The first run keeps the machine code of the script, and the next ones start it without reading a source.
+  With `core`, a run takes 3 to 4 ms instead of 45 ms. Each script and configuration has one file, in
+  `~/.cache/swag/scripts` or `%LOCALAPPDATA%\swag\scripts`.
+- The code does not depend on its address. What does is listed beside it: the addresses that the data holds,
+  and the functions of the host, whose addresses the constants start with. The first argument of the
+  functions of the engine is one of these entries, so that no constant of the IR is an address of the process.
+- The file states what the compilation read: the text of the script and of each `module.swg`, the names, sizes
+  and dates of the sources of the modules, the files that the sources include, the places where an import was
+  searched without success, and the compiler itself. A run that finds one of them changed compiles again.
+  `--rebuild` does so in any case, and `clean --cache` removes the files, or those that no run has used for some
+  days with `--cache-days`.
+- The first run of another script, or of one that changed, does not parse the modules again: their tokens and
+  their trees are kept in `modules`, beside the code, in one file for each module. It takes 32 ms with `core`,
+  where a run without any cache takes 45 ms. The files of the modules of `bin/std` have 90 MB.
+- A large script runs before all of it is compiled. `modules` also remembers which functions of the modules the
+  scripts used at their start, in `FunctionUse`. When a script changes, `EarlyStart` first compiles its own code, the
+  functions that were used and those that nothing knows yet, and runs it. The other ones had no error in another
+  program: another thread compiles them meanwhile, then writes the cache. The window of `chess.swgs` is drawn 0.8 s
+  after a change instead of 2 s, and 0.3 s without one.
+- `Lowering` checks the program in two steps, `start` and `finish`, and `split` copies what is between them. The
+  indexes of the functions and the places of the data stay the same. An absent function reads the address of its body
+  in a slot of the data; while the slot is null, it waits for the other thread. What depends on the whole program,
+  such as the search of a type, reads a slot too, and goes on with its first code while it is null.
+- `JitProgram.extend` puts the second part after the first one, in the same memory. Both have the same data and the
+  same addresses of functions: the second part takes the entries of the first one when there is one.
+- A function tells that it runs only while nothing knows yet whether scripts use it, so that the others lose no time.
+- What `core` prepares when a program starts is compiled with every program. A table is therefore filled when
+  something uses it, and `Swag.NoSandboxArgument` tells `core` that no argument asks for its sandbox.
+- The text of the messages is not kept. A script with a warning is compiled at each run. One that stops reads
+  its sources again to show the place.
+- A program that uses memory that it does not own stops at the place of the mistake, and `swcs` goes on. When a
+  function of a library made it, the place is the call of the program that led there.
+- The file is code that the process runs. On Linux, one that another user owns or can write is not read.
 
 ### Documentation
 
@@ -240,6 +403,19 @@ The lexer also differs in its results, where the C++ lexer has a defect:
 - `EolBefore` holds for every line ending between two tokens. The C++ lexer looks at the last
   comment or run of whitespace only.
 
+The semantic messages have the identifiers of the C++ compiler on the lines where it reports them. The suites compare
+nothing more, and std.compiler.004 counts the texts and the notes that still differ. The range or the number of
+messages differs on purpose here:
+
+- The range of a call, an index or a literal between brackets includes its closing token, and the one of a call that no
+  function takes its opening one. The C++ compiler stops before.
+- A variable read before it has a value, or declared without the value its type needs, is marked at its name. The C++
+  compiler marks a whole statement, or the first token of the type.
+- A field that a literal cannot give a type to is marked at its value, not at its name.
+- An error does not hide the independent ones of the same statement, nor those of the next functions.
+- A function that is only announced has a name for `#nameof` and for its overloads. A call to it is an unknown name,
+  where the C++ compiler only finds at the link that it has no code.
+
 The formatter counts a tab as one level of indentation. With tabs and a `tab-width` other than
 `indent-width`, the C++ formatter indents a little more at each level.
 
@@ -270,10 +446,23 @@ the C++ generator has a defect:
 The `doc` command has a `syntax` record where `swc` has a `sema` one, and counts the sources of the
 imported modules where `swc` counts their published interfaces.
 
+The commands differ from those of `swc` in these cases:
+
+- The options of the backend of `swc` do not exist: `--no-runtime-symbols`, `--print-micro`, `--optimizer-stats`,
+  `--optimizer-remarks`, `--guard-report` and `--guard-sites`. `--os` is for `build`, `sema` and `doc`, as the
+  other commands run what they make on this machine.
+- `--workspace` accepts `--out-dir` and `--work-dir`, which `swc` refuses.
+- The help that goes with an error is a `help:` record of its own. `swc` writes it inside some messages.
+- `fix` counts a repeated edit once, and tells how many it left out because their text has other bytes than printable
+  ASCII. `swc` counts it each time, and leaves the others out without a word.
+- `info` says what this compiler needs, which is no tool of the system, and exits with 1 for a wrong folder.
+
 The semantic layer differs on purpose in these cases:
 
 - A variable declared `public` can be used by the modules that need its own, as the reference says. `swc`
   leaves it out of the published interface.
+- A type that is internal to a module stays so when a public declaration names it. `swc` writes it in the
+  published interface, which gives it to the other modules.
 - A name that a module takes from another with `using` is not one of its own names. `swc` finds
   `Beta.Depth` when the published interface of `beta` holds `using Delta`.
 - The checks and the optimization of a program are those of its own module, also in the code of the modules it
@@ -303,8 +492,8 @@ The semantic layer differs on purpose in these cases:
 
 ## Defects not to repeat
 
-The [frontend](../../../backlog/compiler.frontend.md) and
-[code generation](../../../backlog/compiler.codegen.md) backlogs of the C++ compiler, and the fixes that
+The [frontend](../../../src/backlog/compiler.frontend.md) and
+[code generation](../../../src/backlog/compiler.codegen.md) backlogs of the C++ compiler, and the fixes that
 closed their entries, show the same few causes again and again. This module is designed against the
 cause, and does not wait for the symptom. The C++ sources stay as they are.
 
@@ -372,6 +561,7 @@ the semantic pass accepts:
 ```text
 bin/swc build --module tools/compiler/swcs -bc release -od <output>
 <output>/swcs run -f hello.swg
+<output>/swcs hello.swgs arguments
 ```
 
 ## Validation

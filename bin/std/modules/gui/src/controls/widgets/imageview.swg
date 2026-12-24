@@ -65,6 +65,7 @@ struct ImageView
     // so a picture that changes it needs a new texture rather than an upload into this one.
     planarChromaShift:      s32
     planarFullHeightChroma: bool
+    planarHasAlpha:         bool     // Whether the planar picture on screen has an opacity.
 
     // Size the content is laid out and drawn at, when that is not its own pixel size.
     //
@@ -438,7 +439,8 @@ impl IWnd for ImageView
         let destination = .contentRect()
         let sourceRect  = .sourceRect()
         let tint        = .themeColors().imageRect_Fg
-        let transparent = source.isValid() and source.pixelFormat.hasAlpha() and texture.pixelFormat.hasAlpha()
+        let transparent = source.isValid() ? source.pixelFormat.hasAlpha() and texture.pixelFormat.hasAlpha() :
+                          .planarWidth and .planarHasAlpha
 
         // A picture that covers the view with opaque samples hides the ground completely, and a
         // video repaints this view as many times a second as it has frames. Filling first would
@@ -979,11 +981,13 @@ impl ImageView
             .planarHeight           = view.height
             .planarChromaShift      = view.chromaShift
             .planarFullHeightChroma = view.fullHeightChroma
+            .planarHasAlpha         = view.alpha != null
             .uploadedTexture        = uploaded
             .zoomToFit()
             return
         }
 
+        .planarHasAlpha = view.alpha != null
         if not .app().renderer.updateTexture(.uploadedTexture, view)
         {
             .app().renderer.removeTexture(ref .uploadedTexture)

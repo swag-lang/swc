@@ -1,0 +1,140 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Tells the analysis of the views that the variable just declared has a place of its own.
+func nameLocal(body: *Body)
+{
+    let local   = body.locals.backPtr()
+    let value   = local.value
+    let program = body.program
+    let isHeld  = value.kind == .Place or value.kind == .Value and holdsAddress(program, value.type)
+    if not isHeld or local.token == NoToken
+    {
+        return
+    }
+
+    // The variable that every `return` names is the result itself.
+    if value.kind == .Place and (value.bits != 0 or value.first == body.resultAddress)
+    {
+        return
+    }
+
+    let source    = ref program.units[local.source]
+    let position  = source.base + source.syntax.tokens.items[local.token].start
+    let isDropped = value.kind == .Place and
+                    lifetimeOf(program, value.type) & .Drop != .Zero and
+                    not isCaughtError(program, value.type)
+    let isBox = body.framed.contains(local.name) and holdsAddress(program, value.type)
+    body.builder.markPlace(isBox ? .Frame : .Named, value.first, position, local.name, isDropped)
+}
+
+// Returns whether a type is `Swag.Error`: what runs at its end frees its text, and takes back no address.
+private func isCaughtError(program: *Program, type: TypeId)->bool
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    let id    = space == 0 ? 0_u32 : program.find(space, program.names.intern("Error"))
+    return id != 0 and program.symbols[id].type == type
+}
+
+// Tells the same for a parameter. The value of the caller serves when it is in memory.
+func nameParam(body: *Body, local: *const Local, isCopied: bool)
+{
+    if local.value.kind != .Place or local.token == NoToken
+    {
+        return
+    }
+
+    let program  = body.program
+    let source   = ref program.units[local.source]
+    let position = source.base + source.syntax.tokens.items[local.token].start
+    let isBox    = body.framed.contains(local.name) and holdsAddress(program, local.value.type)
+    let kind     = isBox ? PlaceMarkKind.Frame : isCopied ? PlaceMarkKind.Named : PlaceMarkKind.Parameter
+    body.builder.markPlace(kind, local.value.first, position, local.name)
+}
+
+// Tells that the error at `state` lives as long as the handler that names it.
+func nameState(body: *Body, state: IrValue, token: TokenId)
+{
+    let source   = ref body.program.units[body.unit]
+    let position = source.base + source.syntax.tokens.items[token].start
+    let name     = body.program.nameOf(body.unit, token)
+    body.builder.markPlace(.Caught, state, position, name)
+}
+
+// Returns whether a value in registers is an address.
+private func holdsAddress(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.storageKind(type)
+    return TypeTable.isPair(kind) or TypeTable.isAddress(kind)
+}
+
+// Returns whether the values of a type are numbers, which show nothing even when they are made from an address.
+func isNumber(program: *const Program, type: TypeId)->bool
+{
+    let kind = program.types.storageKind(type)
+    return kind >= .Bool and kind <= .FloatLiteral
+}
+
+// Tells that a call wrote its result in `place`: a structure ends with the statement that built it, and an
+// array stays as long as the variables of the block.
+func nameResult(body: *Body, place: Operand)
+{
+    if place.kind != .Place or place.first == body.resultAddress or not body.isAggregate(place.type)
+    {
+        return
+    }
+
+    let kind     = body.kindOf(place.type)
+    let isStruct = kind == .Struct or kind == .Record
+    body.builder.markPlace(isStruct ? .Temporary : .Frame, place.first, body.builder.position)
+}
+
+// Tells that a value without name stays as long as the variables of the block, unless something runs at its end.
+func keepInFrame(body: *Body, place: Operand)
+{
+    let isAlone = place.kind == .Place and place.flags & .Temporary != .Zero and place.first != body.resultAddress
+    if isAlone and lifetimeOf(body.program, place.type) & .Drop == .Zero and place.local == 0
+    {
+        body.builder.markPlace(.Frame, place.first, body.builder.position)
+    }
+}
+
+// Tells whether what a field points to ends with the value around it: such is the buffer of a type that
+// releases it, and what the program says with `Swag.Owns`.
+func nameField(body: *Body, subject: Operand, field: *const Field)
+{
+    let program = body.program
+    let kind    = program.types.kindOf(field.type)
+    let owner   = program.types.kindOf(subject.type)
+    if subject.kind != .Place or owner != .Struct or kind != .BlockPointer and (kind != .Pointer or field.uses == 0)
+    {
+        return
+    }
+
+    let isOwned = kind == .BlockPointer
+                  ? lifetimeOf(program, subject.type) & .Drop != .Zero
+                  : hasOwner(program, field)
+    if isOwned
+    {
+        body.builder.markOwned(subject.first, subject.bits + field.offset)
+    }
+}
+
+func hasOwner(program: *Program, field: *const Field)->bool
+{
+    var item = field.uses
+    while item != 0
+    {
+        let use = ref program.attributeUses[item - 1]
+        if use.known != 0 and program.names.get(use.known) == "Owns"
+        {
+            return true
+        }
+
+        item = use.previous
+    }
+
+    return false
+}

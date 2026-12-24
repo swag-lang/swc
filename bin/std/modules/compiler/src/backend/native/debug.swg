@@ -9,9 +9,11 @@ enum DebugTarget: u8
     Code              // A byte of the code, as a 64-bit address
     Abbreviations     // A byte of `.debug_abbrev`, as a 32-bit offset
     Lines             // A byte of `.debug_line`, as a 32-bit offset
+    Ranges            // A byte of `.debug_ranges`, as a 32-bit offset
+    Data              // A byte of the module data, as a 64-bit address
 }
 
-// Asks for a place to be written in the debug information, which holds zeros there.
+// Asks for a place to be written in the debug information. An offset is already there, for a file that needs no linker.
 struct DebugField
 {
     offset: u32     // Place of the field
@@ -22,36 +24,51 @@ struct DebugField
 // Holds the sections that a debugger reads, in the version 4 of DWARF.
 struct DebugInfo
 {
-    info:          Array!{u8}     // The functions
+    info:          Array!{u8}     // The functions, the types and the variables
     abbreviations: Array!{u8}     // The shape of the records of `info`
     lines:         Array!{u8}     // The line of each place of the code
+    ranges:        Array!{u8}     // The parts of the code that name the same variables, when they do not follow each other
     infoFields:    Array!{DebugField}
     lineFields:    Array!{DebugField}
 }
 
-private enum Attribute: u8
+enum Attribute: u8
 {
-    End      = 0x00
-    Name     = 0x03
-    Lines    = 0x10
-    LowPc    = 0x11
-    HighPc   = 0x12
-    Language = 0x13
-    Producer = 0x25
-    External = 0x3F
-    File     = 0x3A
-    Line     = 0x3B
+    End        = 0x00
+    Location   = 0x02
+    Name       = 0x03
+    Size       = 0x0B
+    Lines      = 0x10
+    LowPc      = 0x11
+    HighPc     = 0x12
+    Language   = 0x13
+    Value      = 0x1C
+    Producer   = 0x25
+    Prototyped = 0x27
+    Count      = 0x37
+    Place      = 0x38
+    File       = 0x3A
+    Line       = 0x3B
+    Encoding   = 0x3E
+    External   = 0x3F
+    FrameBase  = 0x40
+    Type       = 0x49
+    Ranges     = 0x55
 }
 
-private enum Form: u8
+enum Form: u8
 {
     End           = 0x00
     Address       = 0x01
     Data2         = 0x05
     Data4         = 0x06
     Text          = 0x08
+    Data1         = 0x0B
+    Signed        = 0x0D
     Unsigned      = 0x0F
+    Reference     = 0x13
     SectionOffset = 0x17
+    Expression    = 0x18
     Present       = 0x19
 }
 
@@ -68,136 +85,60 @@ private enum LineOp: u8
 }
 
 // Describes a value of a record.
-private struct Shape
+struct Shape
 {
     what: Attribute
     form: Form
 }
 
-private struct Place
-{
-    file:   u32     // From one, or zero for no source
-    line:   u32
-    column: u32
-}
-
 private const LineBase  = -5_s32
 private const LineRange = 14_s32
 
-private struct DebugWriter
+// Refers to a type in the records.
+struct TypeUse
 {
-    program: *const Native.Program
-    result:  DebugInfo
-    firsts:  Array!{u32}             // Position of the first byte of each source
-    lines:   Array!{Array!{u32}}     // Offset of each line of each source
+    offset: u32     // Place of the reference
+    addend: u32     // Type
 }
 
-// Describes the functions of a program and the lines of its sources.
-//
-// The language has no number of its own: the C one makes a debugger accept the addresses and the
-// integers that a user writes. The IR has no name for a variable, so nothing describes them.
-func buildDebugInfo(program: *const Native.Program)->DebugInfo
+struct DebugWriter
 {
-    var writer = DebugWriter{program: program}
-    var first  = 0_u32
-    for ref source in program.sources
+    program:  *const Native.Program
+    places:   Native.SourcePlaces
+    frames:   Native.ShownFrames
+    result:   DebugInfo
+    typeAt:   Array!{u32}     // Place of the record of each type
+    typeUses: Array!{TypeUse}
+}
+
+// Adds the shape of the records of number `code`.
+func addShape(bytes: *Array!{u8}, code, tag: u8, hasChildren: bool, shape: [..] const Shape)
+{
+    bytes.add([code, tag, hasChildren ? 1_u8 : 0_u8])
+    for ref it in shape
     {
-        writer.firsts.add(first)
-        writer.lines.add(indexLines(source.file))
-        first += cast(u32, source.file.count()) + 1
+        bytes.add([cast(u8, it.what), cast(u8, it.form)])
     }
 
+    bytes.add([0_u8, 0])
+}
+
+// Describes the functions of a program, the lines of its sources and what [[Compiler.IrModule.shown]] holds.
+//
+// The language has no number of its own: the C one makes a debugger accept the addresses and the
+// integers that a user writes.
+func buildDebugInfo(program: *const Native.Program)->DebugInfo
+{
+    var writer = DebugWriter{program: program, places: Native.SourcePlaces.of(program), frames: Native.ShownFrames.of(program)}
     writer.writeLines()
     writer.writeAbbreviations()
     writer.writeInfo()
     return #move writer.result
 }
 
-private impl DebugWriter
+impl DebugWriter
 {
-    mtd const placeOf(position: u32)->Place
-    {
-        // Returns the last value that is not above `wanted`.
-        func search(values: *const Array!{u32}, wanted: u32)->u32
-        {
-            var low  = 0_u64
-            var high = values.count
-            while high - low > 1
-            {
-                let middle = (low + high) / 2
-                if values[middle] <= wanted
-                {
-                    low = middle
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            return cast(u32, low)
-        }
-
-        if position == NoValue or .firsts.isEmpty()
-        {
-            return {}
-        }
-
-        let source = search(ref .firsts, position)
-        let offset = position - .firsts[source]
-        if offset > .program.sources[source].file.count()
-        {
-            return {}
-        }
-
-        let line = search(ref .lines[source], offset)
-        return Place{source + 1, line + 1, offset - .lines[source][line] + 1}
-    }
-
-    // Returns the rows of a function.
-    mtd const rowsOf(range: Native.Range)->[..] const Native.LineRow
-    {
-        let rows = ref .program.code.map.lines
-
-        func find(rows: *const Array!{Native.LineRow}, at: u32)->u64
-        {
-            var low  = 0_u64
-            var high = rows.count
-            while low < high
-            {
-                let middle = (low + high) / 2
-                if rows[middle].at < at
-                {
-                    low = middle + 1
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            return low
-        }
-
-        let first = find(rows, range.start)
-        let end   = find(rows, range.start + range.size)
-        return Swag.makeSlice(rows.storage() + first, end - first)
-    }
-
-    // Returns the place of the first row of a function that has one.
-    mtd const startOf(range: Native.Range)->Place
-    {
-        for ref row in .rowsOf(range)
-        {
-            let place = .placeOf(row.position)
-            if place.file
-            {
-                return place
-            }
-        }
-
-        return {}
-    }
+    mtd const hasVariables()->bool => not .program.module.shown.types.isEmpty()
 
     mtd writeLines()
     {
@@ -231,7 +172,7 @@ private impl DebugWriter
     // Writes the lines of a function, unless none of its code comes from the sources.
     mtd writeSequence(range: Native.Range)
     {
-        if not .startOf(range).file
+        if not .places.startOf(range).file
         {
             return
         }
@@ -249,12 +190,12 @@ private impl DebugWriter
         .result.lineFields.add(DebugField{cast(u32, bytes.count), range.start, .Code})
         bytes.addLittleEndian(0_u64)
 
-        var last = Place{file: 1, line: 1}
+        var last = Native.Place{file: 1, line: 1}
         var at   = range.start
-        for ref row in .rowsOf(range)
+        for ref row in .places.rowsOf(range)
         {
             // Code without a source keeps the file, and has line zero.
-            var place = .placeOf(row.position)
+            var place = .places.placeOf(row.position)
             if not place.file
             {
                 place.file = last.file
@@ -313,35 +254,29 @@ private impl DebugWriter
         const CompileUnit = 0x11_u8
         const Function    = 0x2E_u8
 
-        func record(bytes: *Array!{u8}, code, tag: u8, hasChildren: bool, shape: [..] const Shape)
-        {
-            bytes.add([code, tag, hasChildren ? 1_u8 : 0_u8])
-            for ref it in shape
-            {
-                bytes.add([cast(u8, it.what), cast(u8, it.form)])
-            }
-
-            bytes.add([0_u8, 0])
-        }
-
         let bytes = ref .result.abbreviations
-        record(bytes, 1, CompileUnit, true, [
+        addShape(bytes, 1, CompileUnit, true, [
             Shape{.Producer, .Text},
             Shape{.Language, .Data2},
             Shape{.Name, .Text},
             Shape{.Lines, .SectionOffset},
             Shape{.LowPc, .Address},
             Shape{.HighPc, .Data4}])
-        record(bytes, 2, Function, false, [
+        addShape(bytes, 2, Function, false, [
             Shape{.Name, .Text},
             Shape{.LowPc, .Address},
             Shape{.HighPc, .Data4}])
-        record(bytes, 3, Function, false, [
+        addShape(bytes, 3, Function, false, [
             Shape{.Name, .Text},
             Shape{.LowPc, .Address},
             Shape{.HighPc, .Data4},
             Shape{.File, .Unsigned},
             Shape{.Line, .Unsigned}])
+        if .hasVariables()
+        {
+            addVariableShapes(bytes)
+        }
+
         bytes.add(0_u8)
     }
 
@@ -370,9 +305,21 @@ private impl DebugWriter
         .field(.Lines, 0)
         .field(.Code, 0)
         bytes.addLittleEndian(cast(u32, code.text.count))
+        if .hasVariables()
+        {
+            .writeTypes()
+        }
+
         for range, i in code.functions
         {
-            let place = .startOf(range)
+            let place = .places.startOf(range)
+            if place.file and not .program.module.functions[i].shown.isEmpty()
+            {
+                .beginFunction(i, range, place)
+                .writeVariables(i)
+                continue
+            }
+
             bytes.add(place.file ? 3_u8 : 2_u8)
             text(bytes, .program.module.functions[i].name.toString())
             .field(.Code, range.start)
@@ -385,6 +332,7 @@ private impl DebugWriter
         }
 
         bytes.add(0_u8)
+        .settleTypes()
         Math.writeLittleEndian(bytes.storage(), cast(u32, bytes.count - 4))
     }
 
@@ -392,13 +340,13 @@ private impl DebugWriter
     {
         let bytes = ref .result.info
         .result.infoFields.add(DebugField{cast(u32, bytes.count), addend, target})
-        if target == .Code
+        if target == .Code or target == .Data
         {
             bytes.addLittleEndian(0_u64)
         }
         else
         {
-            bytes.addLittleEndian(0_u32)
+            bytes.addLittleEndian(addend)
         }
     }
 }

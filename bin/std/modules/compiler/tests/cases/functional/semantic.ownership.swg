@@ -332,7 +332,6 @@
         """5:10 sema_err_cannot_copy_nocopy: cannot copy a value of type 'B', because its member type 'A' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'
            6:10 sema_err_cannot_copy_nocopy: cannot copy a value of non-copyable type 'A'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type
            7:11 sema_err_cannot_copy_nocopy: cannot copy a value of type 'B', because its member type 'A' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'
-           7:14 sema_err_cannot_copy_nocopy: cannot copy a value of type 'B', because its member type 'A' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'
            8:6 sema_err_cannot_copy_nocopy: cannot copy a value of type 'B', because its member type 'A' is marked '#[Swag.NoCopy]'; [help] transfer ownership with '#move'"""
     expectMessages(source, expected)
 }
@@ -353,10 +352,11 @@
             discard h(#move b)
             discard r(b) }"""
     let expected =
-        """5:8 sema_err_unused_parameter: unused parameter 'a'; [help] name it '_', or keep the name with 'discard a'
-           6:20 sema_err_cannot_copy_nocopy: cannot copy a value of non-copyable type 'A'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type
+        """6:20 sema_err_cannot_copy_nocopy: cannot copy a value of non-copyable type 'A'; [help] transfer ownership with '#move', or remove '#[Swag.NoCopy]' from the type
            9:12 sema_err_move_arg_not_copyable: cannot copy a value of non-copyable type 'A' into a '#move' parameter; [help] pass the value with '#move'
-           10:12 sema_err_fwd_not_copyable: cannot copy a value of non-copyable type 'A' into a '#fwd' parameter; [help] pass the value with '#move'"""
+           10:10 sema_err_no_overload_match: no overload of 'h' accepts the supplied arguments
+           10:12 sema_note_overload_candidate_failed: candidate 'func(a: A)->s32' stops here: its '#fwd' parameter 'a' cannot take a copy of non-copyable type 'A' unless the value is passed with '#move'
+           10:12 sema_note_overload_candidate_failed: candidate 'h' stops here: its '#move' parameter 'a' cannot take a copy of non-copyable type 'A' unless the value is passed with '#move'"""
     expectMessages(source, expected)
 }
 

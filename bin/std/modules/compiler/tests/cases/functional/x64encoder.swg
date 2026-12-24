@@ -504,84 +504,100 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "FF E0")     // jmp rax
 }
 
-// Floats.
+// Floats, with the forms that forget the high half of the register.
 #test
 {
     using X64
     var asm: Assembler
     asm.clear()
-    asm.sse(true, 0x58, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F2 41 0F 58 C9")     // addsd xmm1,xmm9
-    asm.sse(true, 0x58, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F2 45 0F 58 64 D5 FC")     // addsd xmm12,[r13+rdx*8-4]
-    asm.sse(true, 0x59, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F2 41 0F 59 C9")     // mulsd xmm1,xmm9
-    asm.sse(true, 0x59, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F2 45 0F 59 64 D5 FC")     // mulsd xmm12,[r13+rdx*8-4]
-    asm.sse(true, 0x5C, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F2 41 0F 5C C9")     // subsd xmm1,xmm9
-    asm.sse(true, 0x5C, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F2 45 0F 5C 64 D5 FC")     // subsd xmm12,[r13+rdx*8-4]
-    asm.sse(true, 0x5E, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F2 41 0F 5E C9")     // divsd xmm1,xmm9
-    asm.sse(true, 0x5E, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F2 45 0F 5E 64 D5 FC")     // divsd xmm12,[r13+rdx*8-4]
-    asm.sse(true, 0x51, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F2 41 0F 51 C9")     // sqrtsd xmm1,xmm9
-    asm.sse(true, 0x51, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F2 45 0F 51 64 D5 FC")     // sqrtsd xmm12,[r13+rdx*8-4]
+    asm.scalar(true, 0x58, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 73 58 C9")     // vaddsd xmm1,xmm1,xmm9
+    asm.scalar(true, 0x58, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1B 58 64 D5 FC")     // vaddsd xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(true, 0x59, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 73 59 C9")     // vmulsd xmm1,xmm1,xmm9
+    asm.scalar(true, 0x59, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1B 59 64 D5 FC")     // vmulsd xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(true, 0x5C, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 73 5C C9")     // vsubsd xmm1,xmm1,xmm9
+    asm.scalar(true, 0x5C, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1B 5C 64 D5 FC")     // vsubsd xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(true, 0x5E, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 73 5E C9")     // vdivsd xmm1,xmm1,xmm9
+    asm.scalar(true, 0x5E, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1B 5E 64 D5 FC")     // vdivsd xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(true, 0x51, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 73 51 C9")     // vsqrtsd xmm1,xmm1,xmm9
+    asm.scalar(true, 0x51, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1B 51 64 D5 FC")     // vsqrtsd xmm12,xmm12,[r13+rdx*8-4]
     asm.movFloat(true, Xmm0 + 8, regOperand(Xmm0 + 3))
-    require(ref asm, "44 0F 28 C3")     // movaps xmm8,xmm3
+    require(ref asm, "C5 78 28 C3")     // vmovaps xmm8,xmm3
     asm.movFloat(true, Xmm0 + 2, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "F2 0F 10 54 24 08")     // movsd xmm2,[rsp+8]
+    require(ref asm, "C5 FB 10 54 24 08")     // vmovsd xmm2,[rsp+8]
     asm.storeFloat(true, Mem{base: R13, index: Rdx, scale: 3, disp: -4}, Xmm0 + 10)
-    require(ref asm, "F2 45 0F 11 54 D5 FC")     // movsd [r13+rdx*8-4],xmm10
+    require(ref asm, "C4 41 7B 11 54 D5 FC")     // vmovsd [r13+rdx*8-4],xmm10
     asm.ucomis(true, Xmm0 + 7, regOperand(Xmm0 + 8))
-    require(ref asm, "66 41 0F 2E F8")     // ucomisd xmm7,xmm8
+    require(ref asm, "C4 C1 79 2E F8")     // vucomisd xmm7,xmm8
     asm.ucomis(true, Xmm0, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "66 0F 2E 44 24 08")     // ucomisd xmm0,[rsp+8]
-    asm.sse(false, 0x58, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F3 41 0F 58 C9")     // addss xmm1,xmm9
-    asm.sse(false, 0x58, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F3 45 0F 58 64 D5 FC")     // addss xmm12,[r13+rdx*8-4]
-    asm.sse(false, 0x59, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F3 41 0F 59 C9")     // mulss xmm1,xmm9
-    asm.sse(false, 0x59, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F3 45 0F 59 64 D5 FC")     // mulss xmm12,[r13+rdx*8-4]
-    asm.sse(false, 0x5C, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F3 41 0F 5C C9")     // subss xmm1,xmm9
-    asm.sse(false, 0x5C, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F3 45 0F 5C 64 D5 FC")     // subss xmm12,[r13+rdx*8-4]
-    asm.sse(false, 0x5E, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F3 41 0F 5E C9")     // divss xmm1,xmm9
-    asm.sse(false, 0x5E, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F3 45 0F 5E 64 D5 FC")     // divss xmm12,[r13+rdx*8-4]
-    asm.sse(false, 0x51, Xmm0 + 1, regOperand(Xmm0 + 9))
-    require(ref asm, "F3 41 0F 51 C9")     // sqrtss xmm1,xmm9
-    asm.sse(false, 0x51, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
-    require(ref asm, "F3 45 0F 51 64 D5 FC")     // sqrtss xmm12,[r13+rdx*8-4]
+    require(ref asm, "C5 F9 2E 44 24 08")     // vucomisd xmm0,[rsp+8]
+    asm.scalar(false, 0x58, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 72 58 C9")     // vaddss xmm1,xmm1,xmm9
+    asm.scalar(false, 0x58, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1A 58 64 D5 FC")     // vaddss xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(false, 0x59, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 72 59 C9")     // vmulss xmm1,xmm1,xmm9
+    asm.scalar(false, 0x59, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1A 59 64 D5 FC")     // vmulss xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(false, 0x5C, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 72 5C C9")     // vsubss xmm1,xmm1,xmm9
+    asm.scalar(false, 0x5C, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1A 5C 64 D5 FC")     // vsubss xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(false, 0x5E, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 72 5E C9")     // vdivss xmm1,xmm1,xmm9
+    asm.scalar(false, 0x5E, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1A 5E 64 D5 FC")     // vdivss xmm12,xmm12,[r13+rdx*8-4]
+    asm.scalar(false, 0x51, Xmm0 + 1, Xmm0 + 1, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 C1 72 51 C9")     // vsqrtss xmm1,xmm1,xmm9
+    asm.scalar(false, 0x51, Xmm0 + 12, Xmm0 + 12, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 1A 51 64 D5 FC")     // vsqrtss xmm12,xmm12,[r13+rdx*8-4]
     asm.movFloat(false, Xmm0 + 8, regOperand(Xmm0 + 3))
-    require(ref asm, "44 0F 28 C3")     // movaps xmm8,xmm3
+    require(ref asm, "C5 78 28 C3")     // vmovaps xmm8,xmm3
     asm.movFloat(false, Xmm0 + 2, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "F3 0F 10 54 24 08")     // movss xmm2,[rsp+8]
+    require(ref asm, "C5 FA 10 54 24 08")     // vmovss xmm2,[rsp+8]
     asm.storeFloat(false, Mem{base: R13, index: Rdx, scale: 3, disp: -4}, Xmm0 + 10)
-    require(ref asm, "F3 45 0F 11 54 D5 FC")     // movss [r13+rdx*8-4],xmm10
+    require(ref asm, "C4 41 7A 11 54 D5 FC")     // vmovss [r13+rdx*8-4],xmm10
     asm.ucomis(false, Xmm0 + 7, regOperand(Xmm0 + 8))
-    require(ref asm, "41 0F 2E F8")     // ucomiss xmm7,xmm8
+    require(ref asm, "C4 C1 78 2E F8")     // vucomiss xmm7,xmm8
     asm.ucomis(false, Xmm0, memOperand(Mem{base: Rsp, disp: 8}))
-    require(ref asm, "0F 2E 44 24 08")     // ucomiss xmm0,[rsp+8]
+    require(ref asm, "C5 F8 2E 44 24 08")     // vucomiss xmm0,[rsp+8]
     asm.clearFloat(Xmm0 + 11)
-    require(ref asm, "45 0F 57 DB")     // xorps xmm11,xmm11
+    require(ref asm, "C4 41 20 57 DB")     // vxorps xmm11,xmm11,xmm11
     asm.movToFloat(true, Xmm0 + 5, regOperand(R8))
-    require(ref asm, "66 49 0F 6E E8")     // movq xmm5,r8
+    require(ref asm, "C4 C1 F9 6E E8")     // vmovq xmm5,r8
     asm.movToFloat(false, Xmm0 + 13, regOperand(Rax))
-    require(ref asm, "66 44 0F 6E E8")     // movd xmm13,eax
+    require(ref asm, "C5 79 6E E8")     // vmovd xmm13,eax
     asm.movFromFloat(true, regOperand(R12), Xmm0 + 1)
-    require(ref asm, "66 49 0F 7E CC")     // movq r12,xmm1
+    require(ref asm, "C4 C1 F9 7E CC")     // vmovq r12,xmm1
     asm.movFromFloat(false, regOperand(Rdi), Xmm0 + 15)
-    require(ref asm, "66 44 0F 7E FF")     // movd edi,xmm15
+    require(ref asm, "C5 79 7E FF")     // vmovd edi,xmm15
     asm.loadVector(Xmm0 + 4, Mem{base: Rsp, disp: 8})
-    require(ref asm, "0F 10 64 24 08")     // movups xmm4,[rsp+8]
+    require(ref asm, "C5 F8 10 64 24 08")     // vmovups xmm4,[rsp+8]
     asm.storeVector(Mem{base: R13, index: Rdx, scale: 3, disp: -4}, Xmm0 + 9)
-    require(ref asm, "45 0F 11 4C D5 FC")     // movups [r13+rdx*8-4],xmm9
+    require(ref asm, "C4 41 78 11 4C D5 FC")     // vmovups [r13+rdx*8-4],xmm9
+    asm.toFloat(true, true, Xmm0 + 9, regOperand(R10))
+    require(ref asm, "C4 41 B3 2A CA")     // vcvtsi2sd xmm9,xmm9,r10
+    asm.toFloat(true, false, Xmm0 + 2, regOperand(Rax))
+    require(ref asm, "C5 EB 2A D0")     // vcvtsi2sd xmm2,xmm2,eax
+    asm.toFloat(false, true, Xmm0 + 2, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 C1 EA 2A 54 D5 FC")     // vcvtsi2ss xmm2,xmm2,qword ptr [r13+rdx*8-4]
+    asm.toFloat(false, false, Xmm0 + 9, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 41 32 2A 4C D5 FC")     // vcvtsi2ss xmm9,xmm9,dword ptr [r13+rdx*8-4]
+    asm.toInteger(true, true, R10, regOperand(Xmm0 + 9))
+    require(ref asm, "C4 41 FB 2C D1")     // vcvttsd2si r10,xmm9
+    asm.toInteger(true, false, Rax, memOperand(Mem{base: R13, index: Rdx, scale: 3, disp: -4}))
+    require(ref asm, "C4 C1 7B 2C 44 D5 FC")     // vcvttsd2si eax,[r13+rdx*8-4]
+    asm.toInteger(false, true, Rdi, regOperand(Xmm0 + 3))
+    require(ref asm, "C4 E1 FA 2C FB")     // vcvttss2si rdi,xmm3
+    asm.toInteger(false, false, R12, regOperand(Xmm0 + 3))
+    require(ref asm, "C5 7A 2C E3")     // vcvttss2si r12d,xmm3
 }

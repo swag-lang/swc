@@ -3115,6 +3115,23 @@ impl IAllocator for Allocator
 
     mtd impl realloc(request: *AllocatorRequest)
     {
+        // The first buffer of a container has nothing to keep.
+        if not request.address
+        {
+            let block = .allocateFast(request.size, request.alignment)
+            if block != 0
+            {
+                request.address = cast(*void, block)
+                return
+            }
+        }
+
+        .reallocateGeneral(request)
+    }
+
+    #[Swag.NoInline]
+    mtd reallocateGeneral(request: *AllocatorRequest)
+    {
         let locked = .lockDiagnostic()
         defer .unlockDiagnostic(locked)
         .reallocate(request)

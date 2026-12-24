@@ -37,6 +37,8 @@ using Core, Pixel, Gui, Viewers
     let view   = assume cast(*Film.Panel, window.currentView)
     waitForVideoFrame(view)
     pinVideoFrame(view, 0)
+    view.stopTimer(ref view.timer)
+    view.timeline.setBuffered(cast(f32, view.frameSeconds(19)))
     view.showPlaybackHelp()
     Swag.require(view.helpLine != null and view.helpLine.isLocallyVisible())
     var image = host.renderSettled(ref host.surfaceWnd)

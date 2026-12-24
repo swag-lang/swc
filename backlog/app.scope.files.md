@@ -103,3 +103,15 @@ belong to platform.portability.108 and platform.portability.109.
   open tabs and a scoped Lens query, the switch from folder results to NTFS, and journal replay
   after a rename. Keep the elevated index out of the standard user's cache.
 - Related: app.scope.files.003, platform.portability.108
+
+### app.scope.files.007 — Explain a folder mark that did not follow its drive
+
+- Evidence: on 2026-12-24, on Windows, the test of `foldertree.swg:1400` failed once in a release run of twelve
+  processes. After the only subfolder of `Disk/Full` was deleted, its row still offered to unfold ten seconds
+  later, with no work pending in the tree. The other marks were right. Two runs of the whole file did not
+  reproduce it, 48 passes each, one of them beside a program that creates and deletes files.
+- Evidence: the test runs once with `watchWholeDrives` and a second look every ten minutes, so there only a report
+  of the drive can update the mark. The log does not say which of the two passes failed.
+- Next: print `wholeDrive` and the last reports of the drive in the message of `followTree`. Then check what the
+  tree does when Windows drops the reports of a drive: every visible mark must be looked at again.
+- Done when: the lost report is reproduced and the mark recovers from it, or the test is shown to be at fault.

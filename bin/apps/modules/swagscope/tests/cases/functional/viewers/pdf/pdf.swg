@@ -233,7 +233,7 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     let text = expect reader.loadPageText(0)
     Swag.require(Utf8.contains(text, "ALPHA marker is searchable"))
 
-    let scanned = expect reader.loadPage(1)
+    var scanned = expect reader.loadPage(1)
     let image   = expect scanned.render({scale: 0.25, maxDimension: 256, maxPixels: 65_536})
     Swag.require(image.isValid() and image.width > 0 and image.height > 0)
     Swag.require(expect reader.loadPageText(1) == "")

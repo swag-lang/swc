@@ -299,7 +299,7 @@ impl SlidePage
                 groupDepth -= 1
                 if groupDepth == 0
                 {
-                    let group = try SlideGroup.parse(source[groupStart until scan.offset], theme, images, pageWidth, ref frames)
+                    var group = try SlideGroup.parse(source[groupStart until scan.offset], theme, images, pageWidth, ref frames)
                     if not group.supported
                     {
                         result.simplify(group.omissions)

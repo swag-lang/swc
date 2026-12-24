@@ -19,13 +19,13 @@ live under 'bin/std/modules' and are outside this module's scope.
 From a repository checkout, test only this module with:
 
 ```text
-swc test --workspace <repository-root>/bin/reference --workspace-module language
+swcs test --workspace <repository-root>/bin/reference --workspace-module language
 ```
 
 The shorter forms are equivalent:
 
 ```text
-swc test -w <repository-root>/bin/reference -m language
+swcs test -w <repository-root>/bin/reference -m language
 ```
 
 Run the command without '-m language' to test every module in the reference
@@ -33,7 +33,7 @@ workspace. The 'test' command uses the 'devmode' build configuration by
 default; select another registered configuration with '--build-cfg' (or '-bc'):
 
 ```text
-swc test -w <repository-root>/bin/reference -m language -bc release
+swcs test -w <repository-root>/bin/reference -m language -bc release
 ```
 
 # How to Read the Examples

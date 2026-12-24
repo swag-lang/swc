@@ -37,7 +37,16 @@ impl Array
     mtd opData()->maybe *const T => .buffer
 
     // Drops every element and releases the buffer.
-    mtd opDrop() { .free() }
+    //
+    // Many arrays end without one, and only the others are worth a call.
+    #[Inline]
+    mtd opDrop()
+    {
+        if .buffer
+        {
+            .free()
+        }
+    }
 
     // Returns whether both arrays hold equal elements in the same order.
     //

@@ -802,8 +802,12 @@ impl PictureIndex
         let frames = ref .packets.frames
         for index in frames.count where not index or frames[index].presentationTime > frames[0].presentationTime
         {
-            frames[kept] = frames[index]
-            kept         += 1
+            if kept != index
+            {
+                frames[kept] = frames[index]
+            }
+
+            kept += 1
         }
 
         frames.resize(kept)

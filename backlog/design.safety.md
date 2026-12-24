@@ -112,6 +112,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   refused (`strict_err_function_too_large`). Each of the 351 sources of `core` was made strict in turn, alone: no crash and no
   check without an end, but 38 refusals for this limit, most of them in `serialization/tagbin` and `filesystem`, whose type `Value`
   contains itself. They can be right code, so the limit or the walk is still to correct.
+- Evidence: from the second address on, the regions of one type share the list of their words (`RegionGraph.outlineOf`), as long as the
+  code names none of them and each of their addresses has a type. A region that gets a name, or joins another kind of region, takes a
+  copy (`open`). The check of the compiler module takes half of the time, and the 17 functions that were refused as too large pass
+  (`memory.many_places.swg`). Every other error stays, but for three of `swagvault` that name another owner of the same place. A type with an
+  address without a type, as the state of a closure, stays apart: what two of them show is not the same thing.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and

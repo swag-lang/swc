@@ -16,6 +16,9 @@ const HeaderSize = 26_u64
 // Image resources that change how the composite is read.
 private const ResourceSignature = 0x3842494D_u32     // "8BIM"
 private const ProfileId         = 1039_u16
+private const DensityId         = 1005_u16
+private const ExifId            = 1058_u16
+private const XmpId             = 1060_u16
 
 // Meaning of the first plane after the colors of a composite.
 enum ExtraPlane
@@ -23,6 +26,39 @@ enum ExtraPlane
     Unnamed          // The document does not tell. Many writers store transparency this way.
     Transparency     // The merged transparency of the layers, over white.
     Selection        // A saved selection or a spot color, which does not change the picture.
+}
+
+// Reads the resources that other formats also have. The density is a 16.16 number per inch
+// whatever the unit that Photoshop shows.
+private func readMetadata(resources: [..] const u8, options: DecodeOptions, metadata: *Array!{ImageMetadata}) fail
+{
+    let density = findResource(resources, DensityId) orelse []
+    if density.count >= 16
+    {
+        let x = cast(f64, Math.readBigEndian!{u32}(density.buffer)) / 65536
+        let y = cast(f64, Math.readBigEndian!{u32}(density.buffer + 8)) / 65536
+        if x > 0 and y > 0
+        {
+            metadata.add(Metadata.densityRecord({x, y}))
+        }
+    }
+
+    let exif = findResource(resources, ExifId) orelse []
+    let xmp  = findResource(resources, XmpId) orelse []
+    try options.checkRetainedBytes(0, exif.count + xmp.count)
+    if exif.count
+    {
+        var record = ImageMetadata{signature: 1}
+        record.tag = "Exif"
+        record.value.add(exif)
+        metadata.add(#move record)
+        Exif.resetOrientation(metadata)     // Documents store upright pixels.
+    }
+
+    if xmp.count
+    {
+        metadata.add(Metadata.xmpRecord(xmp))
+    }
 }
 
 // Fixed fields of a document.
@@ -459,6 +495,11 @@ internal impl IImageDecoder for Decoder
         {
             // Documents of 32 bits per channel hold linear light.
             result.setColorEncoding(.Linear)
+        }
+
+        if options.decodeMetadata
+        {
+            try readMetadata(resources, options, ref result.metadata)
         }
 
         if not options.decodePixels

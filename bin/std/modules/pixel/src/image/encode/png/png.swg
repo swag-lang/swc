@@ -122,6 +122,9 @@ private
     }
 }
 
+private const TypeITxt: [4] u8 = ['i', 'T', 'X', 't']
+private const TypeZTxt: [4] u8 = ['z', 'T', 'X', 't']
+
 // PNG tEXt keywords use the Latin-1 keyword alphabet and have at most 79 bytes.
 private func isValidTextKeyword(keyword: [..] const u8)->bool
 {
@@ -303,26 +306,65 @@ impl Encoder
         dst[12] = header.interlaceMethod
     }
 
+    mtd writeRecordChunk(type: [4] const u8, payload: [..] const u8) fail
+    {
+        if payload.count
+        {
+            .writePtr = try .writeHeader(type, payload.count)
+            Memory.copy(.writePtr, payload.buffer, payload.count)
+            .finishChunk()
+        }
+    }
+
+    // A JFIF header and a PNG record hold the same values. EXIF keeps its own.
+    mtd writeDensity(image: Image) fail
+    {
+        const TypePHys: [4] u8 = ['p', 'H', 'Y', 's']
+        for ref md in image.metadata where Metadata.isDensityRecord(md)
+        {
+            try .writeRecordChunk(TypePHys, md.toSlice())
+            return
+        }
+
+        for ref md in image.metadata where Metadata.isJfif(md)
+        {
+            let density = Metadata.densityOf(Swag.makeSlice(md, 1))
+            if density.isKnown()
+            {
+                try .writeRecordChunk(TypePHys, Metadata.densityRecord(density).toSlice())
+            }
+
+            return
+        }
+    }
+
     mtd writeMetadata(image: Image) fail
     {
-        for md in image.metadata
+        try .writeDensity(image)
+        for ref md in image.metadata
         {
-            if not md.tag.count
+            if not md.tag.count or Metadata.isJfif(md) or Metadata.isDensityRecord(md)
             {
                 continue
             }
 
             if md.signature == 1 and md.isTag("Exif")
             {
-                if not md.value.count
-                {
-                    continue
-                }
-
                 const TypeEXIf: [4] u8 = ['e', 'X', 'I', 'f']
-                .writePtr = try .writeHeader(TypeEXIf, md.value.count)
-                Memory.copy(.writePtr, md.value.storage(), md.value.count)
-                .finishChunk()
+                try .writeRecordChunk(TypeEXIf, Exif.blockOf(md))
+                continue
+            }
+
+            if Metadata.isXmp(md)
+            {
+                try .writeRecordChunk(TypeITxt, Metadata.internationalXmp(md.toSlice()).toSlice())
+                continue
+            }
+
+            // The payload of these chunks starts with a keyword that the decoder checked.
+            if md.signature == 0 and (md.isTag("iTXt") or md.isTag("zTXt"))
+            {
+                try .writeRecordChunk(md.isTag("iTXt") ? TypeITxt : TypeZTxt, md.toSlice())
                 continue
             }
 

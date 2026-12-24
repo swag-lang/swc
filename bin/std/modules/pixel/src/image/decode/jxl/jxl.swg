@@ -196,7 +196,7 @@ func selectFormat(header: *const ImageHeader, stream: *Codestream) fail
 
 impl Codestream
 {
-    internal mtd open(bytes, exif: [..] const u8, options: DecodeOptions) fail
+    internal mtd open(bytes, exif, xmp: [..] const u8, options: DecodeOptions) fail
     {
         .input  = {source: bytes}
         .header = try readImageHeader(ref .input)
@@ -248,6 +248,11 @@ impl Codestream
 
             // The codestream orientation defines the upright raster.
             Exif.resetOrientation(ref .metadata)
+        }
+
+        if options.decodeMetadata and xmp.count
+        {
+            .metadata.add(Metadata.xmpRecord(xmp))
         }
 
         let isLinear = color.transfer == .Pq or color.transfer == .Hlg
@@ -357,7 +362,7 @@ impl Decoder
     {
         .stream = {}
         .next   = 0
-        try .stream.open(.view.bytes, .view.exif.toSlice(), .options)
+        try .stream.open(.view.bytes, .view.exif.toSlice(), .view.xmp.toSlice(), .options)
     }
 }
 

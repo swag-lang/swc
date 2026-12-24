@@ -228,6 +228,7 @@ struct Sequence
         alpha:       PictureTrack
         hasAlpha:    bool
         alphaMode:   AlphaMode
+        signal:      Heif.ColorSignal
         highRange:   bool
         conversion:  HdrColor
         colorFormat: PixelFormat     // Format of the pictures before their opacity joins them.
@@ -316,6 +317,7 @@ impl Sequence
             layout.colorTransfer = cast(u16, signal.transfer)
         }
 
+        .signal = signal
         let monochrome = .color.configuration.monochrome
         .highRange = signal.isHighRange()
         if .highRange
@@ -401,7 +403,7 @@ impl Sequence
 
         if options.decodeMetadata and not .highRange
         {
-            .color.layout.writeIccProfile(ref result)
+            .color.layout.writeColors(.signal, ref result)
         }
 
         return #move result

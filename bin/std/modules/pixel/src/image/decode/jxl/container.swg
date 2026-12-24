@@ -192,13 +192,23 @@ func appendBoxHeader(output: *ConcatBuffer, kind: u32, count: u64)
     }
 }
 
-internal func writeContainer(output: *ConcatBuffer, exif: [..] const u8, codestream: *ConcatBuffer)
+internal func writeContainer(output: *ConcatBuffer, exif, xmp: [..] const u8, codestream: *ConcatBuffer)
 {
     output.addBytes(SignatureBox)
     output.addBytes(JxlFileType)
-    appendBoxHeader(output, ExifBox, exif.count + 4)
-    output.addBigEndian(0_u32)     // TIFF starts immediately after the offset field.
-    output.addBytes(exif)
+    if exif.count
+    {
+        appendBoxHeader(output, ExifBox, exif.count + 4)
+        output.addBigEndian(0_u32)     // TIFF starts immediately after the offset field.
+        output.addBytes(exif)
+    }
+
+    if xmp.count
+    {
+        appendBoxHeader(output, XmpBox, xmp.count)
+        output.addBytes(xmp)
+    }
+
     appendBoxHeader(output, CompleteBox, codestream.count())
     for bucket in deref codestream where bucket.count
     {

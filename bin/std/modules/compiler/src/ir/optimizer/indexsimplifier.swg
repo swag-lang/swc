@@ -166,7 +166,7 @@ private impl IndexSimplifier
 private impl IndexSimplifier
 {
     // Returns a number that `value`, an integer, never exceeds.
-    mtd mostOf(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
+    internal mtd mostOf(function: *IrFunction, graph: *const FlowGraph, value, steps: u32)->u64
     {
         let limit = maskOf(function.values[value])
         if not steps

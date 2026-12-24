@@ -58,11 +58,9 @@ using Core, Pixel
 #test
 {
     let bytes  = expect File.readAllBytes(guiTestFixturePath("icc-p3.jpg"))
-    let markup = Format.toString("<style>body { margin: 0 } img { position: absolute; left: 0; top: 0 }</style>" +
-                                 "<img src='data:image/jpeg;base64,%' width='64' height='8'>",
-                                 Base64.encode(bytes.toSlice()))
-    let image = expect HtmlView.renderFixedImage(markup, {64, 8}, {0, 0, 64, 8}, 1)
-    let color = image.pixelColor(20, 4)
+    let markup = Format.toString("<img style='position: absolute; left: 0; top: 0' src='data:image/jpeg;base64,%'>", Base64.encode(bytes.toSlice()))
+    let image  = expect HtmlView.renderFixedImage(markup, {64, 8}, {0, 0, 64, 8}, 1)
+    let color  = image.pixelColor(20, 4)
     Swag.require(Math.abs(cast(s32, color.r) - 0xD9) <= 2 and
                  Math.abs(cast(s32, color.g) - 0x2A) <= 2 and
                  Math.abs(cast(s32, color.b) - 0x17) <= 2,

@@ -47,9 +47,7 @@ func requirePatches(image: *const Image, side: s32, expected: [..] const u32, to
     requirePatches(ref direct, 2, Shown, 2)
 
     // A picture inside a drawing is always shown.
-    let markup = Format.toString("<svg xmlns='http://www.w3.org/2000/svg' width='64' height='8'>" +
-                                 "<image href='data:image/jpeg;base64,%' width='64' height='8'/></svg>",
-                                 Base64.encode(bytes.toSlice()))
+    let markup  = Format.toString("<svg width='64' height='8'><image href='data:image/jpeg;base64,%' width='64' height='8'/></svg>", Base64.encode(bytes.toSlice()))
     let drawing = expect Svg.Drawing.parse(markup.toString())
     let raster  = drawing.rasterize(64, 8, 1)
     requirePatches(ref raster, 8, Shown, 2)

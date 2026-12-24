@@ -105,7 +105,7 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
     }
 }
 
-// Two tracks of one channel are the sides of one sound.
+// The two tracks of one channel of a file are the sides of one sound.
 #test
 {
     var reader = expect Reader.open(fixturePath("ffmpeg-mxf-mono-pair"))
@@ -115,6 +115,21 @@ func crossingsOf(sound: *const SoundFile, channel: u64)->u32
     Swag.require(sound.numChannels() == 2 and sound.sampleRateHz() == 48_000 and sound.sampleFrameCount() == 4800)
     Swag.require(Math.abs(cast(f64, crossingsOf(sound, 0)) - 44) <= 1)
     Swag.require(Math.abs(cast(f64, crossingsOf(sound, 1)) - 88) <= 1)
+}
+
+// Any other number of them stay apart, as nothing says which ones belong together.
+#test
+{
+    let reader = expect Reader.open(fixturePath("ffmpeg-mxf-mono-three"))
+    Swag.require(reader.trackCount() == 4 and reader.audioTrackCount() == 3)
+    for index in 3_u32
+    {
+        let sound = unwrap reader.audioTrack(index)
+        Swag.require(sound.sampleEncoding() == .Pcm16 and
+                     sound.numChannels() == 1 and
+                     sound.sampleFrameCount() == 1920)
+        Swag.require(reader.track(index + 1)!.isPlayable)
+    }
 }
 
 // VC-1 pictures of the advanced profile, wrapped by frame.

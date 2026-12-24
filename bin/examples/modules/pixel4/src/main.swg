@@ -210,7 +210,7 @@ func drawPreviewCaption(painter: *Pixel.Painter, preview: Math.Rectangle, text: 
     drawWrappedText(painter, caption, text, g_HelpFont, Argb.DimGray)
 }
 
-func drawClosedOutline(painter: *Pixel.Painter, points: [..] Math.Vector2, pen: Pen)
+func drawClosedOutline(painter: *Pixel.Painter, points: [..] const Math.Vector2, pen: Pen)
 {
     if points.count < 2
     {

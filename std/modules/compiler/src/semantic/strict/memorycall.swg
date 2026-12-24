@@ -181,7 +181,8 @@ impl MemoryChecker
             let type   = .types.targetOf(info.returnType)
             let region = .graph.add(.Zero, 0, type)
             .graph.regions[region].isEmpty = true
-            discard .show(region, type, shown.toSlice(), true)
+            .shownTypes.clear()
+            discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
             .graph.regions[.graph.find(region)].isEmpty = false
             .bind(inst.dst, region, type != Native.Invalid ? 0_u64 : AnyOffset)
         }
@@ -590,7 +591,7 @@ impl MemoryChecker
 
             let shown = .graph.add(.Zero, 0, word.target)
             .graph.regions[shown].isEmpty = true
-            if .showParts(shown, word.target, sources, false)
+            if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
             {
                 .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
@@ -614,7 +615,7 @@ impl MemoryChecker
             let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
             if word.use != .Owned
             {
-                discard .showParts(.graph.words[index].target, word.target, sources, true)
+                discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, true)
                 .graph.words[index].shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
             }
             else if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
@@ -628,15 +629,15 @@ impl MemoryChecker
     private mtd show(region: u32, type: TypeId, sources: [..] const MemoryPlace, isResult = false)->bool
     {
         .shownTypes.clear()
-        return .showParts(region, type, sources, isResult)
+        return .showParts(region, type, type, sources, isResult)
     }
 
     // Does the same as [[show]] for one address of a value: those of a same type show the same places.
-    private mtd showParts(region: u32, type: TypeId, sources: [..] const MemoryPlace, isResult: bool)->bool
+    private mtd showParts(region: u32, type, goal: TypeId, sources: [..] const MemoryPlace, isResult: bool)->bool
     {
         const ManyParts = 8
         var known = NoValue
-        for ref item, i in .shownTypes where item.type == type
+        for ref item, i in .shownTypes where item.type == goal
         {
             known = cast(u32, i)
         }
@@ -647,10 +648,10 @@ impl MemoryChecker
             var found: Array!{ShownPart}
             for source in sources
             {
-                .addParts(source, type, ref found)
+                .addParts(source, goal, ref found)
             }
 
-            .shownTypes.add(ShownType{type, NoValue, #move found})
+            .shownTypes.add(ShownType{goal, NoValue, #move found})
         }
 
         .keepClosures(region, type, sources)
@@ -756,9 +757,9 @@ impl MemoryChecker
                .types.ownsInside(source.type, type)
             {
                 let isSame = source.type != Native.Invalid and
-                             source.type == type and
+                             source.type == (type == TextBytes ? Native.U8 : type) and
                              source.size == WholeSize and
-                             not .types.ownsInside(type, type)
+                             not .types.ownsInside(source.type, type)
                 parts.add({source.region, source.first, source.size, isSame})
             }
         }

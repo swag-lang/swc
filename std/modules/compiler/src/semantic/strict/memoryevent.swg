@@ -1216,11 +1216,11 @@ impl MemoryChecker
                 continue
             }
 
-            let info  = ref .program!.functions[event.given != NoValue ? .callees[event.at] : event.callee]
+            let info  = ref .program!.functions[event.given != NoValue ? .calledAt(event.at) : event.callee]
             let param = event.given != NoValue ? event.given : event.param
             let inst  = ref code.code[event.at]
             let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
-            if event.closure != NoValue and .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
+            if event.closure != NoValue and event.kind != .Class and .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
             {
                 .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
                 continue
@@ -1251,6 +1251,13 @@ impl MemoryChecker
         }
     }
 
+    // Returns the function that an instruction calls, by its name or in a closure.
+    private mtd const calledAt(at: u32)->u32
+    {
+        let closure = .called.tryFind(at)
+        return closure != null ? closure.value : .callees[at]
+    }
+
     // Returns whether a parameter is the object whose `Children` a call changes: its fields `Up` need it.
     private mtd const isTreeOwner(info: *const FunctionInfo, param: u32)->bool
     {
@@ -1272,6 +1279,8 @@ impl MemoryChecker
     // shows cannot. The capture that the event itself ends does not count.
     private mtd leadsToEnded(event: *const MemoryEvent, start: u32, first, size: u64)->bool
     {
+        // What ends every object of a type has no place.
+        let goal  = event.place.region != NoValue ? .graph.find(event.place.region) : NoValue
         let ended = .endedBy(event)
         var seen: Array!{u32}     // Regions, twice their number, with one more when a closure leads there
         seen.add(2 * start)
@@ -1285,7 +1294,7 @@ impl MemoryChecker
                            region == .graph.find(event.closure) and
                            .isCapture(event.place.first, event.closureAt)
             let isPlace  = not isOwn and
-                           region == .graph.find(event.place.region) and
+                           region == goal and
                            (at != 0 or meets(first, size, event.place.first, event.place.size))
             if not isInside and (isPlace or Slice.contains(ended, region))
             {

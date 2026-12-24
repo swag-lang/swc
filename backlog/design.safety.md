@@ -89,11 +89,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
-- Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
-  (`memory.interface_view.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
+- Holes found by the attack, each with its case in `tests/strict/open`. A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
   which goes with the drop that reads its parent.
-- Refusal of a right program, found by the attack: two records with a text and a number of 8 bits cannot change places, since a text shows
-  numbers of this type (`memory.swapped_records.swg`).
+- Decided: a text never shows a field that is one number of 8 bits, so that two records with a text and such a number can change places
+  (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
+- Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
+  looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts 1 function of 342 with an
@@ -103,10 +104,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a hole is left (`memory.closure_stored.swg`). When the checker does not know the code of a closure that an object has, a call that
   receives the object can run it, and so can a method of the object. What the closure captured, which can be the object itself, can end
   there, and no signature says it.
-- Question: what can a stored closure end? A type `func||` has no clause. Proposal: a closure that ends something of its captures can be
-  called, held by a local and given to a parameter that only runs it during the call, and it is refused where something else keeps it. The
-  other way is that each call that can reach a stored closure ends all that this one shows. To count first in `gui` and in the applications,
-  whose handlers are such closures.
+- Question: what can a stored closure end? A type `func||` has no clause. The first way is the rule of the design: a type without
+  clauses accepts only functions that need none, so a closure that ends something is refused where something else keeps it. The second is
+  that a call of a stored closure ends every view that is not local, `me` and the parameters included, unless something says what stays.
+  The third is that the type of the field says it with the clause that exists, as `onChange: func||() where ends any Editor.items`.
+  To count first with the checker, in `gui` and in two applications: how many stored closures end something that others show, and how
+  many functions use a view that is not local after they call one. Until then the hole stays.
 - Next, only if step 3 shows that many tasks move an `Own` out of their closure: a clause on the parameter of `TaskGroup.spawn`,
   `Task.submit` and `Work.submit` that says that the closure runs once. `Swag.MovedFunc` cannot say it, since it is also the type of a closure
   that is called many times, and a `maybe Own!{T}` does not exist.

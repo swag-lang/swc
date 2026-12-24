@@ -209,7 +209,7 @@ impl MemoryChecker
             case .Call, .CallHost, .CallIndirect:
                 if inst.op == .CallIndirect
                 {
-                    .callees[i] = .methodCalled(inst)
+                    .callees[i] = .methodCalled(cast(u32, i), inst)
                 }
 
                 .readCall(at, inst)
@@ -278,8 +278,13 @@ impl MemoryChecker
     }
 
     // Finds the method that a call through an interface asks for, or `NoValue`.
-    private mtd methodCalled(inst: *const IrInst)->u32
+    private mtd methodCalled(at: u32, inst: *const IrInst)->u32
     {
+        for ref mark in .marks!.methods where mark.at == at
+        {
+            return mark.function
+        }
+
         if .loads[inst.a] == NoValue
         {
             return NoValue

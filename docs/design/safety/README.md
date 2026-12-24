@@ -176,6 +176,9 @@ These rules make a call safe without its body:
 - What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
   to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
   they are the same.
+- An address leads to what its type can show. A `string`, a `cstring` and a slice of `u8` only show the bytes of a text: those that
+  a value owns, a constant, or an array of `u8`. They never show a field that is one number of 8 bits, since only trusted code
+  makes a text from the address of a number, and this code answers for it.
 - An error that a call raises shows nothing. It has its own copy of its fields `string`, and `fail` refuses any other view of a
   parameter or of a local, such as a slice, a pointer or an `any`.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.
@@ -203,6 +206,7 @@ The same holds for every `never`, as in `sort` that `never writes` with a compar
 parameter still forgets what it had proven there, since it does not know what the closure writes. Under `never`, a call through any
 other function value is refused, and so is giving one to a parameter `func||`.
 
+An interface shows the object that it was made from, so what its methods give shows this object too, and `ends me` ends it.
 An override cannot do more than what its interface states. A closure can change what it
 captured: the type of the parameter says it, and the call that receives the closure is then the event.
 

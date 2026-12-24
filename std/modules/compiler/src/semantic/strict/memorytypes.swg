@@ -223,6 +223,10 @@ func startsWith(types: *const TypeTable, type, base: TypeId)->bool
 // Stands for an offset that nothing tells.
 const AnyOffset = Swag.U64.Max
 
+// Stands for the bytes of a text, among the types that an address can show. A field that is one number of 8 bits is none: only trusted
+// code makes a text from its address.
+const TextBytes = Swag.U32.Max - 1
+
 private struct TypeStep
 {
     type:      TypeId
@@ -432,7 +436,7 @@ impl MemoryTypes
 
         let types  = ref .program!.types
         let first  = types.plainOf(type)
-        let goal   = types.plainOf(item)
+        let goal   = item == TextBytes ? TextBytes : types.plainOf(item)
         let key    = cast(u64, first) << 32 | goal
         let answer = known.tryFind(key)
         if answer != null
@@ -462,7 +466,7 @@ impl MemoryTypes
         {
             let step   = .waiting.popBack()
             let record = types.get(step.type)
-            if step.isContent and step.type == goal
+            if step.isContent and (step.type == goal or goal == TextBytes and step.type == Native.U8)
             {
                 return true
             }
@@ -564,6 +568,15 @@ impl MemoryTypes
 
             heir = facts.nextHeir[heir]
         }
+    }
+
+    // Returns what an address of a type shows, for the search of a place that has it: a text only shows bytes of texts.
+    mtd const goalOf(type, target: TypeId)->TypeId
+    {
+        let types = ref .program!.types
+        let kind  = types.kindOf(types.plainOf(type))
+        let isText = kind == .String or kind == .CString or kind == .Slice and types.plainOf(target) == Native.U8
+        return isText ? TextBytes : target
     }
 
     // Returns whether nothing is known of the values of a type.
@@ -749,16 +762,17 @@ impl MemoryTypes
     mtd wayOf(word: AddressWord, goal: TypeId)->TypeWay
         where ends .waiting
     {
-        let isAny = goal == Native.Invalid or word.target == Native.Invalid
+        let isAny  = goal == Native.Invalid or word.target == Native.Invalid
+        let isGoal = word.target == (goal == TextBytes ? Native.U8 : goal)
         return {
             word,
             word.use != .Owned and
             (isAny or
-             word.target == goal or
+             isGoal or
              .holds(word.target, goal) or
              .ownsInside(word.target, goal)),
             isAny or .leadsTo(word.target, goal),
-            word.target == goal and goal != Native.Invalid and not .ownsInside(goal, goal)}
+            isGoal and goal != Native.Invalid and not .ownsInside(word.target, goal)}
     }
 
     // Lists the ways from the addresses of a type to an object of type `goal`, or to anything when `goal` is `Invalid`.

@@ -162,11 +162,16 @@ impl MemoryChecker
         for ref closure in found
         {
             let word   = .codeAt(closure.region, closure.first)
-            let target = .graph.find(.graph.words[word].target)
-            if not .graph.isKnownCode(target)
+            let target = word != NoValue ? .graph.find(.graph.words[word].target) : NoValue
+            if target == NoValue or not .graph.isKnownCode(target)
             {
                 .endCaptured(at, MemoryPlace{region: closure.region, first: closure.first, size: ClosureCaptureSize + 8})
                 isKnown = false
+            }
+
+            if target == NoValue
+            {
+                continue
             }
 
             for function in .functionsOf(target)
